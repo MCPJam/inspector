@@ -209,6 +209,7 @@ export function openRuleStream(
 ): RuleStream {
   const controller = new AbortController();
   const onAbort = () => controller.abort();
+  if (signal.aborted) onAbort();
   signal.addEventListener("abort", onAbort, { once: true });
   const seen: Array<{ subscription: unknown; message: RuleStreamMessage }> = [];
   const waiters = new Set<() => void>();
@@ -248,7 +249,10 @@ export function openRuleStream(
           requestId = id;
           wake();
         },
-        onRequestStreamEnd: () => {},
+        // A final answer settles the request first. With none it never would.
+        onRequestStreamEnd: () => {
+          setTimeout(onAbort, FINAL_FRAME_GRACE_MS);
+        },
       },
     })
     .then(

@@ -3,23 +3,33 @@ import {
   SdkHttpError,
   type OAuthClientProvider,
 } from "@modelcontextprotocol/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   LOGIN_NEEDED_MESSAGE,
   LOGIN_REJECTED_MESSAGE,
 } from "../../src/conformance-login.js";
-import { requestRule } from "../../src/events-conformance/rules/context.js";
+import {
+  openRuleStream,
+  requestRule,
+} from "../../src/events-conformance/rules/context.js";
 import {
   RuleCouldNotRun,
   type EventsRuleCheck,
   type RuleContext,
 } from "../../src/events-conformance/rules/types.js";
 import type { MCPClientManager } from "../../src/mcp-client-manager/index.js";
+import type { WireRequest } from "../client-rules/harness.js";
 import {
   FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
 } from "../support/dual-era-events.js";
-import { rubricStatus, runRulesOnFixture } from "../support/events-rule-run.js";
+import { methodOf, paramsOf } from "../support/events-raw-requests.js";
+import {
+  answering,
+  rubricStatus,
+  runRulesOnFixture,
+  withEventsFixture,
+} from "../support/events-rule-run.js";
 
 /**
  * The runner every rule check goes through, with checks made up for this test,
@@ -198,6 +208,33 @@ describe("the Events rule check runner", () => {
     expect(only.message).toContain("no.such");
   });
 
+  describe("when events/list names a next page on every page", () => {
+    const endlessList = (events: unknown[]) =>
+      answering(({ method }) =>
+        method === "events/list"
+          ? { result: { resultType: "complete", events, nextCursor: "more" } }
+          : undefined
+      );
+
+    it("warns that a type may be missing, and does not call the rule not applicable", async () => {
+      const { status, only } = await statusOf(
+        check(async () => "ok"),
+        { connection: endlessList([]) }
+      );
+      expect(only.message).toMatch(/no event type .* in its first 20 pages/);
+      expect(status).toBe("Warning");
+    });
+
+    it("still runs with an event type it did read", async () => {
+      const type = { name: FIXTURE_EVENT_NAME, delivery: ["poll"] };
+      const { status } = await statusOf(
+        check(async () => "ok"),
+        { connection: endlessList([type]) }
+      );
+      expect(status).toBe("Pass");
+    });
+  });
+
   it("picks an event type itself when the run names none", async () => {
     const { status } = await statusOf(
       check(async () => "ok"),
@@ -279,6 +316,47 @@ describe("the Events rule check runner", () => {
         config: { checkIds: ["events-9"] },
       })
     ).rejects.toThrow("Unknown rule check id: events-9");
+  });
+});
+
+describe("one request of a check", () => {
+  const params = { name: FIXTURE_EVENT_NAME, arguments: {}, cursor: null };
+
+  it("opens no stream for a run that is already cancelled", async () => {
+    const sent: WireRequest[] = [];
+    await withEventsFixture({ sent }, async ({ manager, serverId }) => {
+      const signal = AbortSignal.abort();
+      const stream = openRuleStream(manager, serverId, params, signal);
+      await vi.waitFor(() => expect(stream.end).toEqual({ kind: "closed" }));
+    });
+    expect(sent.map(methodOf)).not.toContain("events/stream");
+  });
+
+  it("does not connect again for a run that is already cancelled", async () => {
+    const sent: WireRequest[] = [];
+    await withEventsFixture({ sent }, async ({ manager, serverId }) => {
+      await manager.disconnectServer(serverId);
+      const before = sent.length;
+      const signal = AbortSignal.abort();
+      expect(
+        await requestRule(manager, serverId, "events/poll", params, signal)
+      ).toMatchObject({ ok: false });
+      expect(sent.length).toBe(before);
+    });
+  });
+
+  it("sends a stream's own _meta as given", async () => {
+    const sent: WireRequest[] = [];
+    const mine = { "com.example/trace": "abc" };
+    await withEventsFixture({ sent }, async ({ manager, serverId }) => {
+      const { signal } = new AbortController();
+      const more = { ...params, _meta: mine };
+      const stream = openRuleStream(manager, serverId, more, signal);
+      await stream.waitFor(() => true, 5_000);
+      await stream.close();
+    });
+    const opened = sent.find((one) => methodOf(one) === "events/stream");
+    expect(paramsOf(opened!)._meta).toMatchObject(mine);
   });
 });
 

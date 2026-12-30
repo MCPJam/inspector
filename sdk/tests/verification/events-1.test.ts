@@ -85,6 +85,13 @@ describe("what counts as a purely additive change", () => {
       schemaChange(schema, { ...added, additionalProperties: false })
     ).toBe("other");
     expect(schemaChange(schema, undefined)).toBe("other");
+    // JSON Schema can require a name that is not among the properties.
+    const external = { ...schema, required: ["external"] };
+    expect(schemaChange(schema, external)).toBe("other");
+    expect(schemaChange(schema, { ...added, ...external })).toBe("other");
+    expect(schemaChange(external, { ...added, required: ["external"] })).toBe(
+      "additive"
+    );
     // Text for people is not part of the contract.
     expect(descriptorChange(type, { ...type, description: "new words" })).toBe(
       "none"

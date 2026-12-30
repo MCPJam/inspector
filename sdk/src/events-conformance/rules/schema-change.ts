@@ -24,7 +24,8 @@ function readSchema(schema: unknown) {
   const { properties, required, ...rest } = schema;
   return {
     fields: isRecord(properties) ? properties : {},
-    required: new Set<unknown>(Array.isArray(required) ? required : []),
+    /** In any order. JSON Schema lets it name what is no property. */
+    required: Array.isArray(required) ? [...required].sort() : [],
     rest,
   };
 }
@@ -34,17 +35,16 @@ export function schemaChange(before: unknown, after: unknown): SchemaChange {
   const old = readSchema(before);
   const now = readSchema(after);
   if (!old || !now || !same(old.rest, now.rest)) return "other";
+  if (!same(old.required, now.required)) return "other";
   const names = new Set([
     ...Object.keys(old.fields),
     ...Object.keys(now.fields),
   ]);
   return worst(
     [...names].map((name): SchemaChange => {
-      const required = now.required.has(name);
       if (!Object.hasOwn(now.fields, name)) return "other";
       if (!Object.hasOwn(old.fields, name))
-        return required ? "other" : "additive";
-      if (old.required.has(name) !== required) return "other";
+        return now.required.includes(name) ? "other" : "additive";
       return schemaChange(old.fields[name], now.fields[name]);
     })
   );

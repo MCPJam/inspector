@@ -12,7 +12,10 @@ import {
   FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
 } from "../support/dual-era-events.js";
+import { recordingFetch, type WireRequest } from "../client-rules/harness.js";
+import { methodOf } from "../support/events-raw-requests.js";
 import {
+  answering,
   deliverToReceiver,
   rubricStatus,
   runRulesOnFixture,
@@ -115,6 +118,17 @@ const ROWS: Row[] = [
   ]),
 ];
 
+/** A server, or a proxy before it, that drops a stream after one message. */
+const dropStreams = async (request: Request) => {
+  const body = await request.clone().text();
+  const response = await fetch(request);
+  if (!body.includes('"method":"events/stream"')) return response;
+  const reader = response.body!.getReader();
+  const { value } = await reader.read();
+  await reader.cancel();
+  return new Response(value, response);
+};
+
 describe.concurrent("batch 1 of the Events rule checks", () => {
   it.each(ROWS)(
     "%s %s: %s is a %s",
@@ -132,6 +146,61 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
       expect(result.cleanupErrors).toBeUndefined();
     },
     30_000
+  );
+
+  it.each([
+    ["events-1", "Skip", /did not change/],
+    ["events-2", "Warning", /ended before it was quiet/],
+  ] as const)(
+    "%s does not blame the server for a stream that was dropped",
+    async (id, expected, message) => {
+      const sent: WireRequest[] = [];
+      const result = await runRulesOnFixture({
+        connection: { baseFetch: recordingFetch(dropStreams, sent, () => id) },
+        config: { checkIds: [id], waitForEventMs: 1_000 },
+      });
+      const [check] = result.checks;
+      expect(check!.message).toMatch(message);
+      expect(rubricStatus(check!)).toBe(expected);
+      const methods = sent.map(methodOf);
+      expect(methods.filter((name) => name === "events/stream")).toHaveLength(
+        1
+      );
+      // The stream paces events-1, so without it the check could list in a rush.
+      const lists = methods.filter((name) => name === "events/list");
+      expect(lists.length).toBeLessThan(10);
+    }
+  );
+
+  it.each(["push", "webhook"] as const)(
+    "events-3 fires the trigger when only the request with no cursor is refused (%s)",
+    async (mode) => {
+      const result = await runRulesOnFixture({
+        query: "?eventsCaller=trusted",
+        // Only the trigger publishes, so cursor: null shows nothing without it.
+        events: { autoEmitMs: 0 },
+        connection: answering(({ method, params }) =>
+          ["events/stream", "events/subscribe"].includes(method ?? "") &&
+          params?.cursor === undefined
+            ? { error: { code: -32602, message: "InvalidParams" } }
+            : undefined
+        ),
+        config: {
+          checkIds: ["events-3"],
+          deliveryModes: [mode],
+          checkInputs: {
+            "events-3": {
+              eventName: FIXTURE_EVENT_NAME,
+              waitForEventMs: 1_500,
+              trigger: { kind: "tool", toolName: FIXTURE_EMIT_TOOL },
+            },
+          },
+        },
+      });
+      const [check] = result.checks;
+      expect(check!.message).toMatch(/with no cursor is refused/);
+      expect(rubricStatus(check!)).toBe("Fail");
+    }
   );
 
   it("events-5 W2: a trigger that publishes nothing is a Warning", async () => {
@@ -232,8 +301,8 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
 
   it("skips every check on an older MCP version", async () => {
     const result = await runRulesOnFixture({ protocolVersion: "2025-11-25" });
-    expect(result.checks.map(rubricStatus)).toEqual(
-      result.checks.map(() => "Skip")
+    expect(result.checks.map((c) => [c.id, rubricStatus(c)])).toEqual(
+      EVENTS_RULE_CHECKS.map(({ id }) => [id, "Skip"])
     );
   });
 

@@ -11,7 +11,7 @@ import type {
 } from "./types.js";
 
 /** `events/list` is read page by page; a server that never ends it stops here. */
-const MAX_LIST_PAGES = 20;
+export const MAX_LIST_PAGES = 20;
 /** How often {@link readUntil} reads again, unless the receiver says so. */
 const LOOK_AGAIN_MS = 50;
 /** How long a server gets to confirm a stream. */
@@ -36,18 +36,21 @@ export function isKind(kind: string) {
     message.method === `notifications/events/${kind}`;
 }
 
-/** Every event type `events/list` offers, or the page that was refused. */
+/** The event types `events/list` offers, as far as it could be read. */
 export async function readEventTypes(
   list: (params: Record<string, unknown>) => Promise<RuleReply>
 ): Promise<{
   eventTypes: RuleEventType[];
+  /** There was more to read, so a type that is not here may still be offered. */
+  unfinished: boolean;
+  /** The page that was refused. */
   refused?: RuleReply & { ok: false };
 }> {
   const eventTypes: RuleEventType[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
     const reply = await list(cursor === undefined ? {} : { cursor });
-    if (!reply.ok) return { eventTypes, refused: reply };
+    if (!reply.ok) return { eventTypes, unfinished: true, refused: reply };
     const { events, nextCursor } = reply.result;
     for (const descriptor of Array.isArray(events) ? events : []) {
       if (!isRecord(descriptor) || typeof descriptor.name !== "string")
@@ -57,10 +60,12 @@ export async function readEventTypes(
         : [];
       eventTypes.push({ name: descriptor.name, delivery, descriptor });
     }
-    if (typeof nextCursor !== "string") break;
+    if (typeof nextCursor !== "string") {
+      return { eventTypes, unfinished: false };
+    }
     cursor = nextCursor;
   }
-  return { eventTypes };
+  return { eventTypes, unfinished: true };
 }
 
 /** Read again and again until `enough`, and return what was read last. */

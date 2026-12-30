@@ -10,6 +10,8 @@ import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
 import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
 import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
+import { events10 } from "../../src/events-conformance/rules/events-10.js";
+import type { RuleContext } from "../../src/events-conformance/rules/types.js";
 import type { EventsConformanceModeTarget } from "../../src/events-conformance/types.js";
 import { FIXTURE_PRIVATE_WORKSPACE } from "../support/dual-era-events.js";
 import {
@@ -148,6 +150,20 @@ describe.concurrent("batch 2 of the Events rule checks", () => {
       }
     }
   );
+
+  it("events-10: the order of nested argument names makes no other request", async () => {
+    const event = (filter: Record<string, unknown>) => ({
+      name: "order",
+      arguments: { filter },
+    });
+    const ctx: Partial<RuleContext> = {
+      target: event({ city: "Rome", open: true }),
+      offLimits: event({ open: true, city: "Rome" }),
+    };
+    await expect(events10.observe(ctx as RuleContext)).rejects.toThrow(
+      "same as the normal one"
+    );
+  });
 
   it("events-10: is a Warning when the off-limits request is the normal one", async () => {
     const result = await runRulesOnFixture({
