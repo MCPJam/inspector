@@ -10,6 +10,7 @@ import { observeDesktopResponses } from "../shared/desktop-response.js";
 import { telemetryOptedOut } from "../shared/sentry-identity.js";
 
 type Link = Pick<DesktopOperation, "trace_id" | "span_id">;
+const queueLimit = 128;
 const endpoint = "https://app.mcpjam.com/tlm/desktop-operations";
 
 export function createDesktopOperations(
@@ -123,9 +124,9 @@ export function createDesktopOperations(
     ) {
       if (!eligible()) {
         discard();
-        return;
+        return false;
       }
-      if (!enabled) return;
+      if (!enabled) return false;
       const parsed = desktopOperation.safeParse({
         ...link,
         ...(parent ? { parent_span_id: parent.span_id } : {}),
@@ -142,22 +143,23 @@ export function createDesktopOperations(
           : {}),
         durationMs: Math.min(86400000, Math.max(0, duration)),
       });
-      if (!parsed.success || pending.length >= 128) {
+      if (!parsed.success || pending.length >= queueLimit) {
         dropped++;
-        return;
+        return false;
       }
       pending.push(parsed.data);
       schedule();
       if (name === "desktop.start") onStartup?.(parsed.data);
+      return true;
     }
     function end(
       outcome: DesktopOperation["outcome"],
       duration = Date.now() - start,
       milestone?: DesktopMilestone,
     ) {
-      if (ended) return;
+      if (ended) return false;
       ended = true;
-      publish(operation, outcome, duration, milestone);
+      return publish(operation, outcome, duration, milestone);
     }
     function attempt() {
       if (
@@ -185,6 +187,24 @@ export function createDesktopOperations(
     // the original window was closed before the main process became ready.
     let settled = rendererClaimed || attemptTrace !== load.trace_id;
     if (!settled) rendererClaimed = true;
+    // Keep at most the first block and first terminal until local enqueue.
+    // Later heartbeats can retry a refused row without resetting its clock or
+    // counting another drop while full. Dispatch owns retries after enqueue.
+    function observation(progress: DesktopMilestone) {
+      const duration = Date.now() - start;
+      let attempted = false;
+      return () => {
+        if (attempted && pending.length >= queueLimit) return false;
+        attempted = true;
+        return begin("renderer.startup", load).end(
+          progress.outcome,
+          duration,
+          progress,
+        );
+      };
+    }
+    let sendBlock: (() => boolean) | undefined;
+    let sendTerminal: (() => boolean) | undefined;
     let blocked: Exclude<DesktopMilestone, { outcome: "ready" }> | undefined;
     return (value: unknown) => {
       if (settled) return;
@@ -197,18 +217,21 @@ export function createDesktopOperations(
       const progress = parsed.data.milestone;
       if (
         blocked &&
-        (progress.outcome !== "recovered" ||
+        (progress.outcome === "ready" ||
           progress.startup_stage !== blocked.startup_stage ||
           progress.startup_trigger !== blocked.startup_trigger)
       )
         return;
-      if (progress.outcome === "blocked") blocked = progress;
-      else settled = true;
-      begin("renderer.startup", load).end(
-        progress.outcome,
-        Date.now() - start,
-        progress,
-      );
+      if (progress.outcome === "blocked") {
+        if (!blocked && !sendTerminal) {
+          blocked = progress;
+          sendBlock = observation(progress);
+        }
+      } else {
+        sendTerminal ??= observation(progress);
+      }
+      if (sendBlock?.()) sendBlock = undefined;
+      if (sendTerminal?.()) settled = true;
     };
   }
 
