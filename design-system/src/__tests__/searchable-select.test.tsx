@@ -100,10 +100,16 @@ describe("SearchableSelect", () => {
     trigger.focus();
     await user.keyboard("{ArrowDown}");
 
+    const scrollIntoView = vi.fn();
+    for (const option of screen.getAllByRole("option")) {
+      option.scrollIntoView = scrollIntoView;
+    }
+
     const search = screen.getByRole("searchbox", { name: "Search servers…" });
     await user.type(search, "a"); // matches All servers, Alpha, Beta, Gamma
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
 
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
     expect(onValueChange).toHaveBeenCalledWith("srv_2");
   });
 

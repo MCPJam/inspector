@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon, Search, X } from "lucide-react";
 import { cn } from "../cn";
 import { Input } from "./input";
@@ -50,7 +50,12 @@ export function SearchableSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const listboxId = useId();
+
+  const scrollOptionIntoView = (index: number) => {
+    optionRefs.current[index]?.scrollIntoView?.({ block: "nearest" });
+  };
 
   const selectedOption = useMemo(
     () => options.find((option) => option.value === value) ?? null,
@@ -150,18 +155,24 @@ export function SearchableSelect({
                 if (event.key === "ArrowDown") {
                   event.preventDefault();
                   if (visibleOptions.length > 0) {
-                    setActiveIndex((prev) =>
-                      prev + 1 < visibleOptions.length ? prev + 1 : 0,
-                    );
+                    const nextIndex =
+                      clampedActiveIndex + 1 < visibleOptions.length
+                        ? clampedActiveIndex + 1
+                        : 0;
+                    setActiveIndex(nextIndex);
+                    scrollOptionIntoView(nextIndex);
                   }
                   return;
                 }
                 if (event.key === "ArrowUp") {
                   event.preventDefault();
                   if (visibleOptions.length > 0) {
-                    setActiveIndex((prev) =>
-                      prev > 0 ? prev - 1 : visibleOptions.length - 1,
-                    );
+                    const nextIndex =
+                      clampedActiveIndex > 0
+                        ? clampedActiveIndex - 1
+                        : visibleOptions.length - 1;
+                    setActiveIndex(nextIndex);
+                    scrollOptionIntoView(nextIndex);
                   }
                   return;
                 }
@@ -214,6 +225,9 @@ export function SearchableSelect({
               return (
                 <button
                   key={option.value}
+                  ref={(node) => {
+                    optionRefs.current[index] = node;
+                  }}
                   id={`${listboxId}-option-${index}`}
                   type="button"
                   role="option"
