@@ -1156,6 +1156,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // documented catalogue of what that runtime exposes.
       base.mcpProfile = {
         profileVersion: 1,
+        extensions: {
+          [MCPJAM_EVENTS_EXTENSION_ID]: { poll: true, push: true },
+        },
         // The 2026-09-03 capture, on the 2026-07-28 `server/discover` lane:
         // followed `nextCursor` to page two of tools/list, and opened
         // `subscriptions/listen` — which is how a client listens on that lane,
@@ -1243,6 +1246,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
+        extensions: {
+          [MCPJAM_EVENTS_EXTENSION_ID]: { poll: true, push: true },
+        },
         webmcp: catalog.mcpProfile.webmcp,
         modelResources: { ...catalog.mcpProfile.modelResources },
         // Same connector stack as Claude Desktop, so the same documented
