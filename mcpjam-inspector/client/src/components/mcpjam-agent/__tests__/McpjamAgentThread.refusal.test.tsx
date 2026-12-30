@@ -53,10 +53,15 @@ vi.mock("@/hooks/use-mcpjam-agent-session", () => ({
 // follow-up callback is kept so a test can send as a widget would.
 const transcript = vi.hoisted(() => ({
   sendFollowUpMessage: undefined as ((text: string) => void) | undefined,
+  showToolDetails: undefined as boolean | undefined,
 }));
 vi.mock("@/components/chat-v2/thread", () => ({
-  Thread: (props: { sendFollowUpMessage: (text: string) => void }) => {
+  Thread: (props: {
+    sendFollowUpMessage: (text: string) => void;
+    showToolDetails?: boolean;
+  }) => {
     transcript.sendFollowUpMessage = props.sendFollowUpMessage;
+    transcript.showToolDetails = props.showToolDetails;
     return null;
   },
 }));
@@ -162,6 +167,12 @@ describe("McpjamAgentThread refusal copy", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("asks the transcript to keep each tool call's input and output", () => {
+    sessionState.messages = blockedChat;
+    renderThread();
+    expect(transcript.showToolDetails).toBe(true);
   });
 
   it("offers no Retry for a server error", () => {

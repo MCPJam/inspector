@@ -60,7 +60,7 @@ async function replayAfter(
   await catchUp(ctx, again, finished, () => returned().filter(Boolean).length);
   return {
     ...leg,
-    answered: finished() || (mode === "webhook" && again.events().length > 0),
+    answered: finished() || (await again.settled?.()) === true,
     returned: returned(),
     truncated: again.truncated(),
   };

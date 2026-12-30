@@ -303,6 +303,13 @@ describe("ConformanceHistory — search, filter and sort (CQT-113)", () => {
         (option) => option.textContent,
       ),
     ).toEqual(["All servers", "Alpha", "Beta"]);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search servers…" }),
+      "alp",
+    );
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["Alpha"]);
     await user.click(screen.getByRole("option", { name: "Alpha" }));
 
     await waitFor(() => expect(rowTexts()).toHaveLength(1));

@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Command } from "commander";
+import type { TunnelEvent } from "@mcpjam/sdk/internal/telemetry";
 import { deploymentPolicy } from "@mcpjam/sdk/internal/deployment";
 import { isV1ErrorCode } from "@mcpjam/sdk/public-api";
 import { PostHog } from "posthog-node";
@@ -31,7 +32,6 @@ const TELEMETRY_STATE_FILE = "telemetry.json";
 const TELEMETRY_EVENT_NAME = "cli_command";
 /** One per conformance run, the same name the SDK and the Inspector send. */
 const CONFORMANCE_EVENT_NAME = "conformance_run_triggered";
-const MCP_TOOL_EVENT_NAME = "cli_mcp_tool_called";
 const TELEMETRY_STATE_VERSION = 1;
 const DEFAULT_FLUSH_TIMEOUT_MS = 3_000;
 /** A forced quit was asked for twice, so it waits on telemetry for less. */
@@ -440,43 +440,38 @@ export function captureConformanceRunEvent(
   }
 }
 
-/**
- * One `cli_mcp_tool_called` per tool call that `mcpjam mcp` serves, under the
- * same opt-outs and install id as the command. The tool name is from a fixed
- * list, and nothing about arguments, results or error text is sent.
- */
-export function captureMcpToolEvent(call: McpJamToolCall): void {
+// Long-lived commands may report multiple events before command exit.
+function captureRunEvent(event: string, props: Record<string, unknown>): void {
   const run = activeRun;
-  if (!run || !run.shouldCapture || !run.command) {
-    return;
-  }
-
+  if (!run?.shouldCapture || !run.command) return;
   try {
     const decision = runDecision(run);
-    if (!decision.enabled) {
-      return;
-    }
-
-    const properties: Record<string, unknown> = {
-      tool: call.tool,
-      success: call.success,
-      duration_ms: Math.max(0, Math.round(call.durationMs)),
+    if (!decision.enabled) return;
+    sendEvent(run, decision, resolveInstallId(run, decision.state), event, {
+      ...props,
       cli_version: run.cliVersion,
-    };
-    if (!call.success) {
-      properties.error_code = normalizeTelemetryErrorCode(call.errorCode);
-    }
-
-    sendEvent(
-      run,
-      decision,
-      resolveInstallId(run, decision.state),
-      MCP_TOOL_EVENT_NAME,
-      properties,
-    );
+    });
   } catch {
     // Telemetry is best-effort and must never affect CLI behavior.
   }
+}
+
+export function captureTunnelEvent(
+  event: TunnelEvent,
+  environment: "production" | "custom",
+): void {
+  captureRunEvent("tunnel_lifecycle", { ...event, environment });
+}
+
+export function captureMcpToolEvent(call: McpJamToolCall): void {
+  captureRunEvent("cli_mcp_tool_called", {
+    tool: call.tool,
+    success: call.success,
+    duration_ms: Math.max(0, Math.round(call.durationMs)),
+    ...(!call.success && {
+      error_code: normalizeTelemetryErrorCode(call.errorCode),
+    }),
+  });
 }
 
 function sendEvent(
