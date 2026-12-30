@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { toast } from "@/lib/toast";
+import { formatUserError } from "@/lib/user-error";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { Card } from "@mcpjam/design-system/card";
 import { Button } from "@mcpjam/design-system/button";
@@ -500,7 +501,10 @@ export function ServerConnectionCard({
           ? error.message
           : "Couldn't create the tunnel. Try again.";
       if (errorMessage.includes("No access token available")) {
-        toast.error("Sign in to create tunnels");
+        setTunnelError("Sign in to create a tunnel.");
+        if (!showTunnelExplanation) {
+          setShowTunnelExplanation(true);
+        }
       } else {
         setTunnelError(errorMessage);
         if (!showTunnelExplanation) {
@@ -532,9 +536,9 @@ export function ServerConnectionCard({
         server_id: server.name,
       });
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to close tunnel";
-      toast.error(`Failed to close tunnel: ${errorMessage}`);
+      toast.error(
+        formatUserError(error, "Couldn't close the tunnel. Try again."),
+      );
     } finally {
       setIsClosingTunnel(false);
     }
@@ -553,9 +557,9 @@ export function ServerConnectionCard({
         server_id: server.name,
       });
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to rotate tunnel";
-      toast.error(`Failed to rotate tunnel: ${errorMessage}`);
+      toast.error(
+        formatUserError(error, "Couldn't rotate the tunnel. Try again."),
+      );
       // A failed rotation may have already torn down the listener (the old
       // secret dies at close). Re-sync with the server's live state so the
       // card never offers a copyable URL that no longer works.

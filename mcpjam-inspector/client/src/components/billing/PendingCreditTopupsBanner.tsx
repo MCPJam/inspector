@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Clock, CircleAlert } from "lucide-react";
+import { Clock } from "lucide-react";
+import { ErrorCard } from "@/components/ui/error-card";
 import { usePendingCreditTopups } from "@/hooks/usePendingCreditTopups";
 import type { PendingCreditTopup } from "@/hooks/usePendingCreditTopups";
 
@@ -81,22 +82,12 @@ interface FailedNoticeProps {
 
 function FailedNotice({ topup }: FailedNoticeProps) {
   return (
-    <div
-      role="alert"
-      data-testid="pending-credit-topups-failed"
-      className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive dark:border-destructive/60"
-    >
-      <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-      <div className="space-y-0.5">
-        <p className="font-medium">
-          Credit purchase of {formatUsd(topup.pricePaidCents)} could not be
-          completed
-        </p>
-        <p className="text-destructive/80">
-          Your payment was declined or returned. No credits were granted —
-          please try again with a different payment method.
-        </p>
-      </div>
+    <div data-testid="pending-credit-topups-failed">
+      <ErrorCard
+        title={`Credit purchase of ${formatUsd(topup.pricePaidCents)} failed`}
+        error="Your payment was declined or returned. No credits were granted. Try again with a different payment method."
+        density="card"
+      />
     </div>
   );
 }

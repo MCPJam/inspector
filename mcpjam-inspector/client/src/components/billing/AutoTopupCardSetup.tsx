@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError } from "@/lib/user-error";
 import {
   mountAutoTopupCard,
   type AutoTopupCardSession,
@@ -77,9 +79,11 @@ export function AutoTopupCardSetup({
         className="rounded-md border border-input bg-background p-4"
       />
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <ErrorCard
+          title="Couldn't save card"
+          error={formatUserError(error, "Check your card details and try again.")}
+          density="card"
+        />
       )}
       <Button disabled={!ready || busy} onClick={() => void confirm()}>
         {busy ? "Confirming…" : "Save card and enable refills"}

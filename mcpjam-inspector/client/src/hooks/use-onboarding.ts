@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { useMutation } from "convex/react";
 import { track } from "@/lib/analytics";
 import { toast } from "@/lib/toast";
+import { formatUserError } from "@/lib/user-error";
 import type {
   OnboardingPersistedState,
   OnboardingPhase,
@@ -353,7 +354,12 @@ export function useOnboarding({
       toast.dismiss("excalidraw-connect-error");
       return;
     }
-    toast.error(connectError, {
+    toast.error(
+      formatUserError(
+        connectError,
+        "Couldn't connect to Excalidraw. Try again.",
+      ),
+      {
       id: "excalidraw-connect-error",
       action: {
         label: "Retry",

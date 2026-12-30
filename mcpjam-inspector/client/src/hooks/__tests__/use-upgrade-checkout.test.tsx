@@ -156,7 +156,7 @@ describe("useUpgradeCheckout", () => {
 
     expect(openUpgradePage).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith(
-      "Checkout is not available for this plan right now.",
+      "Couldn't open checkout for this plan right now. Try again in a few minutes.",
     );
     expect(trackMock).toHaveBeenCalledWith(
       "plan_limit_upgrade_failed",

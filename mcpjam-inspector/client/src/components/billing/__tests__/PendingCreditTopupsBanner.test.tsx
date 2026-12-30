@@ -118,10 +118,10 @@ describe("PendingCreditTopupsBanner", () => {
     const failedNotices = screen.getAllByTestId("pending-credit-topups-failed");
     expect(failedNotices).toHaveLength(2);
     expect(failedNotices[0]).toHaveTextContent(
-      /Credit purchase of \$10 could not be completed/
+      /Credit purchase of \$10 failed/
     );
     expect(failedNotices[1]).toHaveTextContent(
-      /Credit purchase of \$20 could not be completed/
+      /Credit purchase of \$20 failed/
     );
   });
 

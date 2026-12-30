@@ -105,19 +105,25 @@ export function TunnelExplanationModal({
         {error ? (
           <Alert variant="destructive">
             <AlertDescription className="space-y-1.5">
-              <p>
-                Couldn&apos;t create the tunnel. MCPJam couldn&apos;t reach its
-                tunnel service. Try again, or restart MCPJam if it keeps
-                happening.
-              </p>
-              <details className="text-xs">
-                <summary className="cursor-pointer select-none">
-                  Technical details
-                </summary>
-                <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">
-                  {scrubLogText(error)}
-                </pre>
-              </details>
+              {error === "Sign in to create a tunnel." ? (
+                <p>{error}</p>
+              ) : (
+                <>
+                  <p>
+                    Couldn&apos;t create the tunnel. MCPJam couldn&apos;t reach
+                    its tunnel service. Try again, or restart MCPJam if it keeps
+                    happening.
+                  </p>
+                  <details className="text-xs">
+                    <summary className="cursor-pointer select-none">
+                      Technical details
+                    </summary>
+                    <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+                      {scrubLogText(error)}
+                    </pre>
+                  </details>
+                </>
+              )}
             </AlertDescription>
           </Alert>
         ) : null}

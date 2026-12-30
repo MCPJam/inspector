@@ -385,9 +385,9 @@ export function ServerInfoContent({
       {server.lastError ? (
         <div className="space-y-1">
           {oauthFailureStep ? (
-            <div className="text-sm font-medium text-red-700 dark:text-red-300">
-              OAuth failed during {oauthFailureStep.title}
-            </div>
+            <p className="text-xs font-medium text-muted-foreground">
+              Couldn&apos;t finish OAuth during {oauthFailureStep.title}
+            </p>
           ) : null}
           <ErrorCard
             error={server.lastNormalizedError ?? server.lastError}

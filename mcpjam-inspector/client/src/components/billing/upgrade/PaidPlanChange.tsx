@@ -3,6 +3,8 @@ import { useAction } from "convex/react";
 import { CreditCard, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError } from "@/lib/user-error";
 import { convexErrMessage } from "@/lib/convex-error";
 import type { BillingInterval } from "@/hooks/useOrganizationBilling";
 import { formatMinorAmount } from "@/lib/currency";
@@ -139,9 +141,11 @@ export function PaidPlanChange(props: {
         </div>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <ErrorCard
+          title="Couldn't change plan"
+          error={formatUserError(error, "Try changing your plan again.")}
+          density="card"
+        />
       ) : null}
       {state ? (
         <div className="space-y-3">
