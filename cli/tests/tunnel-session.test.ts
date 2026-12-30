@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import test from "node:test";
 import type { CreateTunnelResult } from "@mcpjam/sdk/platform";
+import { Command } from "commander";
+import { WebSocketServer } from "ws";
+import { initTelemetry } from "../src/lib/telemetry.js";
+import {
+  cleanTelemetryEnv,
+  createStatePath,
+} from "./support/telemetry-harness.js";
+import { RelayConnection } from "../src/lib/tunnel/relay-client.js";
 import {
   TunnelSession,
   type LocalBridgeLike,
@@ -8,6 +17,49 @@ import {
   type TunnelSessionDeps,
   type TunnelSessionResult,
 } from "../src/lib/tunnel/tunnel-session.js";
+
+test("the relay declares only the CLI kind and honors telemetry opt-outs", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  let declaration: string | string[] | undefined;
+  server.on("connection", (socket, request) => {
+    declaration = request.headers["x-mcpjam-client"];
+    socket.send(JSON.stringify({ t: "hello" }));
+  });
+  const relayWsUrl = `ws://127.0.0.1:${address.port}/agent`;
+  async function handshake(args: string[], env: NodeJS.ProcessEnv = {}) {
+    const program = new Command().name("mcpjam").option("--no-telemetry");
+    initTelemetry(program, "test", {
+      statePath: await createStatePath(),
+      env: cleanTelemetryEnv(env),
+    });
+    program.command("tunnel").action(async () => {
+      const relay = new RelayConnection({
+        ...makeGrantResult().grant,
+        relayWsUrl,
+        localAddr: "http://127.0.0.1:9090",
+        publicHost: "tunnel.example.com",
+      });
+      try {
+        await relay.connect();
+      } finally {
+        relay.close();
+      }
+    });
+    await program.parseAsync(["node", "mcpjam", ...args, "tunnel"]);
+    return declaration;
+  }
+  try {
+    assert.equal(await handshake([]), '{"kind":"cli"}');
+    assert.equal(await handshake(["--no-telemetry"]), undefined);
+    assert.equal(await handshake([], { DO_NOT_TRACK: "1" }), undefined);
+    assert.equal(await handshake([], { MCPJAM_TELEMETRY_DEBUG: "1" }), undefined);
+  } finally {
+    server.close();
+  }
+});
 
 function makeGrantResult(secretVersion = 1): CreateTunnelResult {
   return {
