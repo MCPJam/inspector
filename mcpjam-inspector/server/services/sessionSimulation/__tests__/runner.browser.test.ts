@@ -2578,10 +2578,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(notice.message).toMatch(/simulated \(swarm\) sessions/);
   });
 
-  it.each([
-    ["swarm", true],
-    ["scenario", false],
-  ])("offers MCP resource tools to a %s session: %s", async (origin, offered) => {
+  it.each(["swarm", "scenario"])("offers MCP resource tools to a %s session", async (origin) => {
     createBrowserSessionContextMock.mockReturnValue(
       buildFakeBrowserContext({ computerUse: false }),
     );
@@ -2595,7 +2592,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     );
 
     expect(prepareChatV2Mock.mock.calls[0]![0]).toMatchObject({
-      mcpResourceTools: offered,
+      mcpResourceTools: true,
       modelResources,
     });
   });

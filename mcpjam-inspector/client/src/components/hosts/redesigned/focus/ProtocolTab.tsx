@@ -264,7 +264,7 @@ type ProtocolDoc = {
     listens?: boolean;
     refetches?: boolean;
   };
-  /** Which MCP resource requests the model can make in the Playground. */
+  /** Which MCP resource requests the model can make. */
   modelResources?: HostConfigMcpProfileV1["modelResources"];
   /**
    * Mid-session sign-in knobs. Absent → the SDK default for each, written
