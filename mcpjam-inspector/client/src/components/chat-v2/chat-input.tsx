@@ -2345,7 +2345,7 @@ export function ChatInput({
                             type="button"
                             className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
                             onClick={() => {
-                              setPlusPopoverOpen(false);
+                              handlePlusPopoverOpenChange(false);
                               setAddServerModalOpen(true);
                             }}
                           >
@@ -2375,7 +2375,7 @@ export function ChatInput({
                             track("chat_attachment_button_clicked", {
                               location: "chat_input",
                             });
-                            setPlusPopoverOpen(false);
+                            handlePlusPopoverOpenChange(false);
                             openFilePicker();
                           }}
                         >
@@ -2388,7 +2388,7 @@ export function ChatInput({
                         type="button"
                         className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/60 cursor-pointer"
                         onClick={() => {
-                          setPlusPopoverOpen(false);
+                          handlePlusPopoverOpenChange(false);
                           setSystemPromptOpen(true);
                         }}
                       >

@@ -1992,6 +1992,7 @@ describe("ChatInput", () => {
           allServerConfigs={serverConfigs}
           onDisconnectServer={vi.fn()}
           onReconnectServer={vi.fn().mockResolvedValue(undefined)}
+          onChangeFileAttachments={vi.fn()}
         />
       );
 
@@ -2007,8 +2008,8 @@ describe("ChatInput", () => {
         screen.getByText("No servers match your search.")
       ).toBeInTheDocument();
 
-      // Close and reopen: query resets so all servers are visible again.
-      fireEvent.click(screen.getByRole("button", { name: "Options" }));
+      // Closing via a menu action also resets the search query.
+      fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
       fireEvent.click(screen.getByRole("button", { name: "Options" }));
       expect(screen.getByText("alpha")).toBeInTheDocument();
       expect(screen.getByText("beta")).toBeInTheDocument();
