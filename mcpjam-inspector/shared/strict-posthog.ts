@@ -66,6 +66,20 @@ type EventRules = Readonly<Record<string, Rule>>;
 const CATALOG: Readonly<
   Record<string, EventRules> & Record<OutcomeEvent, EventRules>
 > = {
+  tunnel_lifecycle: {
+    tunnel_surface: ["ui"],
+    environment: EXTENSION_OPERATION_PROPERTIES.environment,
+    outcome: [
+      "started",
+      "ready",
+      "failed",
+      "reused",
+      "cancelled",
+      "disconnected",
+    ],
+    tunnel_stage: ["authorization", "request", "grant", "relay"],
+    failure_code: ["timeout", "failed"],
+  },
   app_admission_recovery: {
     outcome: ["attempt", "approved", "denied", "timeout", "retry", "unavailable"],
   },
@@ -322,6 +336,15 @@ export function rebuildStrictPostHogEvent(
       if (typeof candidate === "boolean") properties[key] = candidate;
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
+    }
+  }
+  if (event.event === "tunnel_lifecycle") {
+    if (!properties.tunnel_surface || !properties.outcome) return null;
+    if (properties.outcome === "failed") {
+      if (!properties.tunnel_stage || !properties.failure_code) return null;
+    } else {
+      delete properties.tunnel_stage;
+      delete properties.failure_code;
     }
   }
   // Older and current Tools-tab requests carry only their original location.
