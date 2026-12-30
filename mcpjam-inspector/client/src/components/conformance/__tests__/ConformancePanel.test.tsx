@@ -482,7 +482,9 @@ describe("ConformanceTab", () => {
       1 + eventsRuleCatalog.length,
     );
     expect(section.getByLabelText("Run Reads a stream")).toBeInTheDocument();
-    expect(section.getByLabelText("Run Reads a SHOULD rule")).toBeInTheDocument();
+    expect(
+      section.getByLabelText("Run Reads a SHOULD rule"),
+    ).toBeInTheDocument();
   });
 
   it.each([true, false])("uses the Events receipt immediately (alone=%s)", async alone => {
