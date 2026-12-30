@@ -18,7 +18,7 @@ import {
 export const MIN_TELLING_LENGTH = 6;
 
 export interface Events20Observation {
-  /** How many characters the `eventId` has. */
+  /** How many characters of the `eventId` were looked for (`eventIdIn`). */
   eventIdLength: number;
   /** Both subscriptions got this event with one `webhook-id`. */
   sameWebhookId: boolean;
@@ -31,6 +31,33 @@ interface DeliveredEvent {
   webhookId: string;
 }
 
+const lettersAndDigits = (id: string) =>
+  id.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+
+/**
+ * Look for the `eventId` in the `webhook-id` values. A server may change it to
+ * fit a header, for example `evt:order-42` to `evt_order_42`, and the id is
+ * still made from it. So when it is not there as it is, its letters and digits
+ * are looked for, if they are enough to tell: a good server must not get a
+ * warning by chance.
+ */
+export function eventIdIn(
+  webhookIds: readonly string[],
+  eventId: string
+): Pick<Events20Observation, "eventIdLength" | "containing"> {
+  const exact = webhookIds.filter((id) => id.includes(eventId)).length;
+  const changed = lettersAndDigits(eventId);
+  if (exact > 0 || changed.length < MIN_TELLING_LENGTH) {
+    return { eventIdLength: eventId.length, containing: exact };
+  }
+  return {
+    eventIdLength: changed.length,
+    containing: webhookIds.filter((id) =>
+      lettersAndDigits(id).includes(changed)
+    ).length,
+  };
+}
+
 function identified(events: readonly ReceiverObservation[]): DeliveredEvent[] {
   return events.flatMap(({ eventId, webhookId }) =>
     eventId !== undefined && webhookId ? [{ eventId, webhookId }] : []
@@ -39,7 +66,9 @@ function identified(events: readonly ReceiverObservation[]): DeliveredEvent[] {
 
 export const events20: EventsRuleCheck<Events20Observation> = {
   id: "events-20",
-  title: "webhook-id is not made from the eventId",
+  title: "Each webhook gets its own webhook-id for the same event",
+  description:
+    "When one event goes to two webhooks, each delivery must have a different webhook-id. The server must not make it from the eventId, which is the same for both.",
   specLines: "626",
   modes: ["webhook"],
   needsReceiver: true,
@@ -79,9 +108,8 @@ export const events20: EventsRuleCheck<Events20Observation> = {
     }
     const { eventId, webhookIds } = shared;
     return {
-      eventIdLength: eventId.length,
+      ...eventIdIn(webhookIds, eventId),
       sameWebhookId: webhookIds[0] === webhookIds[1],
-      containing: webhookIds.filter((id) => id.includes(eventId)).length,
     };
   },
 

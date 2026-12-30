@@ -17,6 +17,7 @@ const plain = {
   usesReceiver: false,
   usesTrigger: false,
   namesOffLimits: false,
+  takesReplayLimit: false,
 };
 
 export const eventsRuleCatalog: typeof EVENTS_RULE_CHECK_CATALOG = [
@@ -42,6 +43,7 @@ export const eventsRuleCatalog: typeof EVENTS_RULE_CHECK_CATALOG = [
     description: "The event must happen during the check.",
     modes: ["poll"],
     usesTrigger: true,
+    takesReplayLimit: true,
   },
   {
     ...plain,

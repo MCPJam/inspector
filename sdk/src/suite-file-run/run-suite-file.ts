@@ -95,17 +95,19 @@ import {
   resolveInferenceCredentials,
   type ResolvedInferenceCredentials,
 } from "./inference.js";
-import {
-  preflightSuiteFile,
-  type PlannedCase,
-  type SuiteFilePlan,
-} from "./preflight.js";
+import { preflightSuiteFile, type PlannedCase } from "./preflight.js";
 import {
   LocalEvalRunReportError,
   buildLocalEvalRunReport,
   type LocalEvalRunMetadata,
 } from "./report.js";
 import { setupStep } from "./deadline.js";
+import {
+  reportedHost,
+  discoveryConfig,
+  withProjectClient,
+  type ClientPlan,
+} from "./project-client.js";
 import {
   addHeaderSecrets,
   addServerConfigSecrets,
@@ -308,7 +310,7 @@ async function executeSuiteFile(
   if (options.signal?.aborted) throw cancelledError("validation");
 
   // Steps 1–3. Throws before anything starts.
-  const plan = preflightSuiteFile(sourceText, options);
+  let plan: ClientPlan = preflightSuiteFile(sourceText, options);
   assertLocalCodeGradingSupported(plan.loaded.resolved);
 
   // Every secret value this run was handed, scrubbed from everything it
@@ -389,6 +391,19 @@ async function executeSuiteFile(
       resolvedMcpjam = credentials.mcpjam;
     }
 
+    // The app's engine runs the cases on the project's client, as a hosted
+    // run of this file does: read before the run starts (`project-client.ts`).
+    if (runtime.caseEngine && !plan.host && credentials.mcpjam) {
+      const connection = credentials.mcpjam;
+      plan = await withProjectClient(plan, {
+        connection,
+        signal: runController.signal,
+        warnings,
+      }).catch((error: unknown) => {
+        throw runController.signal.aborted ? cancelledError("setup") : error;
+      });
+    }
+
     const started = await startEvalRun({
       surface: options.surface, clientVersion: options.clientVersion,
       mcpjamAuth: credentials.mcpjam,
@@ -397,7 +412,7 @@ async function executeSuiteFile(
       } : undefined,
       plannedIterations: plan.cases.reduce((total, entry) => total + entry.testCase.iterations, 0),
       providers: plan.cases.map((entry) => entry.model.provider),
-      usedClientProfile: Boolean(plan.host), signal: runController.signal,
+      usedClientProfile: Boolean(plan.host ?? plan.client), signal: runController.signal,
     });
     bindRunEvents(started, events);
     events.emit({ type: "identity", organizationId: started.organizationId, projectId: started.projectId });
@@ -425,8 +440,9 @@ async function executeSuiteFile(
       plan.targetServers.map(async (name) => {
         events.emit({ type: "setup", stage: "connect", server: name });
         const binding = plan.bindings[name]!;
-        const config = plan.host
-          ? applyHostConnectionProfile(binding.config, plan.host.connection)
+        const profile = plan.host?.connection ?? plan.client?.connection;
+        const config = profile
+          ? applyHostConnectionProfile(binding.config, profile)
           : binding.config;
         try {
           await setupStep(
@@ -453,6 +469,7 @@ async function executeSuiteFile(
     }
 
     events.emit({ type: "setup", stage: "discover" });
+    const discovery = discoveryConfig(plan);
     let byServer: Record<string, ToolSet>;
     try {
       byServer = (await setupStep(
@@ -461,11 +478,11 @@ async function executeSuiteFile(
         runController.signal,
         () =>
           activeManager.getToolsForAiSdkByServer(plan.targetServers, {
-            includeAppOnly: plan.host?.json.respectToolVisibility === false,
-            ...(plan.host?.json.modelVisibleMcpToolResults !== undefined
+            includeAppOnly: discovery.respectToolVisibility === false,
+            ...(discovery.modelVisibleMcpToolResults !== undefined
               ? {
                   modelVisibleMcpToolResults:
-                    plan.host.json.modelVisibleMcpToolResults,
+                    discovery.modelVisibleMcpToolResults,
                 }
               : {}),
           })
@@ -851,7 +868,7 @@ async function executeSuiteFile(
 }
 
 async function executeCases(args: {
-  plan: SuiteFilePlan;
+  plan: ClientPlan;
   runContext: EvalRunContext;
   tools: ToolSet;
   toolServers: ReadonlyMap<string, string>;
@@ -940,7 +957,7 @@ function notStartedCase(
 }
 
 async function executeCase(args: {
-  plan: SuiteFilePlan;
+  plan: ClientPlan;
   runContext: EvalRunContext;
   planned: PlannedCase;
   tools: ToolSet;
@@ -1342,7 +1359,7 @@ async function executeCase(args: {
 }
 
 function finalize(args: {
-  plan: SuiteFilePlan;
+  plan: ClientPlan;
   executed: Awaited<ReturnType<typeof executeCases>>;
   snapshot: ToolPolicySnapshot | undefined;
   warnings: string[];
@@ -1407,7 +1424,7 @@ function finalize(args: {
   const systemPromptSource: LocalEvalRunMetadata["execution"]["settings"]["systemPrompt"] =
     plan.settings.systemPrompt !== undefined
       ? "authored"
-      : plan.host?.json.systemPrompt
+      : (plan.host?.json ?? plan.client?.json)?.systemPrompt
         ? "host"
         : "default";
   // On the app's engine with no host, the case ran on the app's default client.
@@ -1415,40 +1432,17 @@ function finalize(args: {
   const temperature =
     plan.settings.temperature ??
     (typeof client?.temperature === "number" ? client.temperature : null);
-  const clientInfo = plan.host?.connection.clientInfo as
-    { name?: unknown; version?: unknown } | undefined;
+  const reported = reportedHost(plan);
   const engineLimits = executed.outcomes.find((outcome) => outcome.limits)?.limits;
   const reportInput = {
     execution: {
       mode: "local" as const,
       engine: "emulated" as const,
       ...(args.onEngine ? { runner: "mcpjam-app" as const } : {}),
-      host: {
-        templateId: plan.host?.id ?? null,
-        ...(clientInfo && typeof clientInfo.name === "string"
-          ? {
-              clientInfo: {
-                name: clientInfo.name,
-                ...(typeof clientInfo.version === "string"
-                  ? { version: clientInfo.version }
-                  : {}),
-              },
-            }
-          : {}),
-        ...(plan.host?.connection.supportedProtocolVersions
-          ? {
-              supportedProtocolVersions: [
-                ...plan.host.connection.supportedProtocolVersions,
-              ],
-            }
-          : {}),
-      },
+      host: reported.host,
       sdkVersion: readSdkVersion(),
       evaluatorVersion: `predicates-v${PREDICATES_VERSION}`,
-      declaredHosts: plan.declaredHosts.map((entry) => ({
-        ...entry,
-        executed: false as const,
-      })),
+      declaredHosts: reported.declaredHosts,
       declaredEnvironment: plan.declaredEnvironment
         ? { name: plan.declaredEnvironment, resolved: false as const }
         : null,

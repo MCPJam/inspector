@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describeError } from "@mcpjam/sdk";
+import { checkProperty } from "@mcpjam/testing/property";
+import { WebRouteError } from "../../web/errors.js";
+import { withConnectFailure } from "../../../utils/connect-failure.js";
 import type { Hono } from "hono";
 import {
   createMockMcpClientManager,
@@ -407,6 +411,15 @@ describe("POST /api/mcp/connect", () => {
       });
 
       expect(res.status).toBe(403);
+      expect(mcpClientManager.connectToServer).not.toHaveBeenCalled();
+      expect(await res.json()).toMatchObject({
+        success: false,
+        error: "Not a member of project",
+        normalized: {
+          rawCode: 403,
+          connectFailure: { step: "setup" },
+        },
+      });
     });
 
     it("returns 502 when Convex is unreachable", async () => {
@@ -467,6 +480,14 @@ describe("POST /api/mcp/connect", () => {
       expect(data.error).toBe("Connection refused");
       expect(data.serverName).toBe(SERVER_NAME);
       expect(data.details).toBe("Connection refused");
+      expect(data).toMatchObject({
+        normalized: {
+          connectFailure: {
+            step: "connect",
+            errorType: "error",
+          },
+        },
+      });
       expect(mcpClientManager.removeServer).toHaveBeenCalledWith(SERVER_NAME);
     });
 
@@ -501,5 +522,127 @@ describe("POST /api/mcp/connect", () => {
         mcpClientManager.connectToServer.mock.invocationCallOrder[0];
       expect(disconnectOrder).toBeLessThan(connectOrder);
     });
+  });
+});
+
+describe("connection diagnostic projection", () => {
+  it("attributes combined failures to the Streamable HTTP attempt regardless of the SSE fallback", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const attempts = [
+          [Object.assign(new Error(), { name: "SdkHttpError", status: 401 }), undefined],
+          [Object.assign(new Error(), { name: "SdkHttpError", status: 503 }), "user_server"],
+          [Object.assign(new Error(), { code: "ENETUNREACH" }), "network"],
+          [new Error("timeout"), undefined],
+        ] as const;
+        const [streamableCause, expected] = draw.pick(attempts);
+        const [cause] = draw.pick(attempts);
+        const combined = Object.assign(new Error("combined", { cause }), {
+          streamableCause,
+        });
+        const error = draw.pick([combined, new Error("wrapped", { cause: combined })]);
+        const result = withConnectFailure(describeError(error), error, "connect");
+        draw.saw(expected ?? "unknown");
+        expect(result.connectFailure?.origin).toBe(expected);
+      },
+      { everyCase: true, maxCases: 32, maxMs: 100 },
+    );
+    expect(saw).toEqual({ user_server: 8, network: 8, unknown: 16 });
+  });
+
+  it("requires structured evidence of the failing hop", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const step = draw.pick(["setup", "list_tools"] as const);
+        const status = draw.pick([401, 403, 404, 429, 500, 502, 503, 504]);
+        const message = "HTTP 500 ENOTFOUND";
+        const transport = Object.assign(new Error(message), {
+          name: "SdkHttpError",
+          status,
+        });
+        const [error, origin] = draw.pick([
+          [
+            new Error(message, { cause: transport }),
+            status === 500 || status === 503 ? "user_server" : undefined,
+          ],
+          [Object.assign(new Error(message), { code: "ENETUNREACH" }), "network"],
+          [Object.assign(new Error(message), { code: "ECONNRESET" }), undefined],
+          [Object.assign(new Error(message), { code: "ECONNREFUSED" }), undefined],
+          [Object.assign(new Error(message), { code: "ETIMEDOUT" }), undefined],
+          [Object.assign(new Error(message), { code: "ENOTFOUND" }), undefined],
+          [Object.assign(new Error(message), { status }), undefined],
+          [
+            Object.assign(new Error(message, { cause: transport }), {
+              streamableCause: new Error("timeout"),
+            }),
+            undefined,
+          ],
+        ] as const);
+        const expected = step === "setup" ? undefined : origin;
+        const result = withConnectFailure(describeError(error), error, step);
+        draw.saw(expected ?? "unknown");
+        expect(result.connectFailure?.origin).toBe(expected);
+      },
+      { everyCase: true, maxCases: 128, maxMs: 100 },
+    );
+    expect(saw).toEqual({ network: 8, user_server: 2, unknown: 118 });
+  });
+
+  it("distinguishes a credential refresh from a tool listing failure", () => {
+    const normalized = describeError(new Error("opaque"));
+    const error = new WebRouteError(503, "INTERNAL_ERROR", "unavailable");
+    const listing = withConnectFailure(normalized, error, "list_tools");
+    expect(listing.connectFailure?.step).toBe("list_tools");
+
+    const result = withConnectFailure(
+      normalized,
+      error.withSetupFailureSource("oauth_refresh"),
+      "list_tools",
+    );
+    expect(result.connectFailure?.step).toBe("setup");
+    expect(result.connectFailure?.upstreamStatus).toBeUndefined();
+  });
+
+  it("preserves the original error when reading optional diagnostics throws", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const key = draw.pick(["name", "status", "statusCode", "cause"]);
+        const throws = draw.pick([true, false]);
+        const error = Object.defineProperty(new Error("private details"), key, {
+          get() {
+            if (throws) throw new Error("private getter");
+            return key === "name" ? "TypeError" : key === "cause" ? undefined : 415;
+          },
+        });
+        const original = Object.freeze(describeError(new Error("opaque")));
+        const result = withConnectFailure(original, error, "list_tools");
+        draw.saw(throws ? "unreadable" : "readable");
+        if (throws) {
+          expect(result).toBe(original);
+        } else {
+          expect(result.connectFailure).toMatchObject({
+            step: "list_tools",
+            errorType: key === "name" ? "type_error" : "error",
+          });
+          if (key === "status" || key === "statusCode") {
+            expect(result.connectFailure?.upstreamStatus).toBe(415);
+          }
+        }
+        expect(JSON.stringify(result)).not.toContain("private");
+      },
+      { everyCase: true, maxCases: 8, maxMs: 100 },
+    );
+    expect(saw).toMatchObject({ unreadable: 4, readable: 4 });
+  });
+
+  it("does not attribute a setup service refusal to the target server", () => {
+    const cause = Object.assign(new Error("private details"), { status: 403 });
+    const result = withConnectFailure(
+      describeError(new Error("opaque")),
+      new Error("could not load config", { cause }),
+      "setup",
+    );
+    expect(result.connectFailure?.upstreamStatus).toBeUndefined();
+    expect(result.connectFailure?.causeSlug).toBeUndefined();
   });
 });

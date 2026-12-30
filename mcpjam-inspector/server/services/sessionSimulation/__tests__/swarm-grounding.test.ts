@@ -404,6 +404,10 @@ describe("setup turn integration", () => {
     expect(vi.mocked(prepareChatV2).mock.calls[0]![0]).not.toHaveProperty(
       "skills",
     );
+    // Setup only creates test data, so it gets no resource tools either.
+    expect(vi.mocked(prepareChatV2).mock.calls[0]![0]).not.toHaveProperty(
+      "mcpResourceTools",
+    );
   });
   it("keeps the record-limit reason when setup throws after overflowing it", async () => {
     vi.mocked(prepareChatV2).mockResolvedValue({

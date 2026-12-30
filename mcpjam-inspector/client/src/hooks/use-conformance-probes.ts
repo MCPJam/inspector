@@ -224,7 +224,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
       tasksOverrides === undefined &&
-      !probes.logLevelOverride &&
+      probes.logLevelOverride === undefined &&
       !probes.loggingCapabilityProbe &&
       !hasEventsInput
     ) {

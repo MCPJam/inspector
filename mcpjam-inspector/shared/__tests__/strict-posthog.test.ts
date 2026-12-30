@@ -304,34 +304,37 @@ describe("strict PostHog reconstruction", () => {
 });
 
 describe("strict startup events", () => {
-  it("counts a startup that has no actor yet, with closed fields only", () => {
-    const result = rebuildStrictPostHogEvent({
-      event: "app_startup_blocked",
-      properties: {
-        location: "app",
-        platform: "win",
-        deployment: "self_hosted",
-        stage: "app_load/session_refresh_failed",
-        trigger: "failure",
-        elapsed_ms: 21_400,
-        user_agent: secret,
-      },
-    });
-    expect(result).toEqual({
-      event: "app_startup_blocked",
-      properties: expect.objectContaining({
-        distinct_id: "strict",
-        $process_person_profile: false,
-        location: "app",
-        platform: "win",
-        deployment: "self_hosted",
-        stage: "app_load/session_refresh_failed",
-        trigger: "failure",
-        elapsed_ms: 21_400,
-      }),
-    });
-    expect(JSON.stringify(result)).not.toContain("SENTINEL");
-  });
+  it.each(["app_startup_blocked", "app_startup_recovered"])(
+    "keeps only closed fields for %s",
+    (event) => {
+      const result = rebuildStrictPostHogEvent({
+        event,
+        properties: {
+          location: "app",
+          platform: "win",
+          deployment: "self_hosted",
+          stage: "app_load/session_refresh_failed",
+          trigger: "failure",
+          elapsed_ms: 21_400,
+          user_agent: secret,
+        },
+      });
+      expect(result).toEqual({
+        event,
+        properties: expect.objectContaining({
+          distinct_id: "strict",
+          $process_person_profile: false,
+          location: "app",
+          platform: "win",
+          deployment: "self_hosted",
+          stage: "app_load/session_refresh_failed",
+          trigger: "failure",
+          elapsed_ms: 21_400,
+        }),
+      });
+      expect(JSON.stringify(result)).not.toContain("SENTINEL");
+    },
+  );
 
   it("drops a stage or trigger outside the catalog", () => {
     const result = rebuildStrictPostHogEvent({

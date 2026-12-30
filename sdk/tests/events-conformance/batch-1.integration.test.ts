@@ -7,7 +7,15 @@ import {
   EVENTS_RULE_CHECKS,
   type EventsRuleCheckId,
 } from "../../src/events-conformance/rule-checks.js";
-import { rubricStatus, runRulesOnFixture } from "../support/events-rule-run.js";
+import {
+  FIXTURE_EMIT_TOOL,
+  FIXTURE_EVENT_NAME,
+} from "../support/dual-era-events.js";
+import {
+  rubricStatus,
+  runRulesOnFixture,
+  type RuleRunOptions,
+} from "../support/events-rule-run.js";
 
 type Row = [
   id: EventsRuleCheckId,
@@ -15,7 +23,18 @@ type Row = [
   query: string,
   expected: "Pass" | "Fail" | "Skip" | "Warning",
   message: RegExp,
+  /** What the user fills in for the check. */
+  config?: RuleRunOptions["config"],
 ];
+
+/** The fixture's `capped` switches replay two events at most. */
+const EVENTS_5 = {
+  eventName: FIXTURE_EVENT_NAME,
+  replayLimit: 2,
+  waitForEventMs: 1_500,
+  trigger: { kind: "tool", toolName: FIXTURE_EMIT_TOOL },
+} as const;
+const WITH_LIMIT = { checkInputs: { "events-5": EVENTS_5 } };
 
 const ROWS: Row[] = [
   ["events-1", "P1", "?eventsSchema=add-field", "Pass", /next event/],
@@ -50,18 +69,44 @@ const ROWS: Row[] = [
   [
     "events-5",
     "P1",
-    "?eventsReplay=capped",
+    "?eventsCaller=trusted&eventsReplay=capped",
     "Pass",
-    /events\/poll left out .*events\/stream left out/,
+    /events\/poll left out .*events\/subscribe left out/,
+    WITH_LIMIT,
   ],
   [
     "events-5",
     "F1",
-    "?eventsReplay=capped-silent",
+    "?eventsCaller=trusted&eventsReplay=capped-silent",
     "Fail",
-    /events\/poll .*said truncated: false; events\/stream .*sent no truncated/,
+    /events\/poll .*said truncated: false; events\/subscribe .*said truncated: false/,
+    WITH_LIMIT,
   ],
-  ["events-5", "S2", "", "Skip", /every event/],
+  [
+    "events-5",
+    "S2",
+    "?eventsCaller=trusted",
+    "Skip",
+    /events\/poll returned every event .*events\/subscribe returned every event/,
+    WITH_LIMIT,
+  ],
+  ["events-5", "S3", "?eventsReplay=capped", "Skip", /no replay limit/],
+  [
+    "events-5",
+    "S4",
+    "?eventsReplay=capped",
+    "Skip",
+    /no trigger was picked/,
+    { replayLimit: 2 },
+  ],
+  [
+    "events-5",
+    "S5",
+    "?eventsCaller=trusted&eventsReplay=none",
+    "Skip",
+    /no replay/,
+    WITH_LIMIT,
+  ],
   ...([1, 2, 3, 4, 5] as const).flatMap((n): Row[] => [
     [`events-${n}`, "S1", "?off=events", "Skip", /does not declare/],
     [`events-${n}`, "W1", "?error=events/list", "Warning", /-32603/],
@@ -71,10 +116,10 @@ const ROWS: Row[] = [
 describe.concurrent("batch 1 of the Events rule checks", () => {
   it.each(ROWS)(
     "%s %s: %s is a %s",
-    async (id, _row, query, expected, message) => {
+    async (id, _row, query, expected, message, config) => {
       const result = await runRulesOnFixture({
         query,
-        config: { checkIds: [id] },
+        config: { checkIds: [id], ...config },
       });
       expect(result.checks).toHaveLength(1);
       const [check] = result.checks;
@@ -84,6 +129,60 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     },
     30_000
   );
+
+  it("events-5 W2: a trigger that publishes nothing is a Warning", async () => {
+    const result = await runRulesOnFixture({
+      query: "?eventsCaller=trusted&eventsReplay=capped",
+      events: { autoEmitMs: 0 },
+      config: {
+        checkIds: ["events-5"],
+        replayLimit: 2,
+        waitForEventMs: 300,
+        triggerEvent: async () => {},
+      },
+    });
+    const [check] = result.checks;
+    expect(rubricStatus(check!)).toBe("Warning");
+    expect(check!.message).toMatch(/no event arrived/);
+    // One round of triggers, then it gives up.
+    expect(result.triggers).toHaveLength(2);
+  });
+
+  it("events-5 judges a server whose limit is lower than the one given", async () => {
+    const result = await runRulesOnFixture({
+      query: "?eventsCaller=trusted&eventsReplay=capped",
+      // The check takes longer than one webhook subscription lives.
+      events: { autoEmitMs: 0, ttlMs: 1_000 },
+      config: {
+        checkIds: ["events-5"],
+        checkInputs: {
+          "events-5": { ...EVENTS_5, replayLimit: 10, waitForEventMs: 500 },
+        },
+      },
+    });
+    const [check] = result.checks;
+    expect(rubricStatus(check!)).toBe("Pass");
+    // The server sends the two newest, so only those are not left out.
+    const counts = [
+      ...check!.message!.matchAll(/left out the (\d+) oldest of (\d+)/g),
+    ].map(([, missing, all]) => Number(all) - Number(missing));
+    expect(counts).toEqual([2, 2]);
+  }, 20_000);
+
+  it("events-5 goes past a limit of 100 without waiting for each event", async () => {
+    const started = Date.now();
+    const result = await runRulesOnFixture({
+      query: "?eventsCaller=trusted",
+      config: {
+        checkIds: ["events-5"],
+        checkInputs: { "events-5": { ...EVENTS_5, replayLimit: 100 } },
+      },
+    });
+    const [check] = result.checks;
+    expect(check!.message).toMatch(/every event .*\(10\d\)/);
+    expect(rubricStatus(check!)).toBe("Skip");
+    expect(Date.now() - started).toBeLessThan(25_000);
+  }, 30_000);
 
   it("skips every check on an older MCP version", async () => {
     const result = await runRulesOnFixture({ protocolVersion: "2025-11-25" });

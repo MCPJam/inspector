@@ -83,7 +83,8 @@ export function reportUserReadiness(
  * record is ready, so a Retry in progress keeps the recovery card on screen.
  */
 export function StartupStatusTracker(): null {
-  const { isAuthenticated } = useConvexAuth();
+  const { isAuthenticated, isLoading: convexLoading } = useConvexAuth();
+  const { user, isLoading: workOsLoading } = useInspectorAuth();
   const userReady = useStartupStore((s) => s.userReady);
   const deadlinePassed = useStartupStore((s) => s.deadlinePassed);
   const failed = useSessionRefreshStore((s) => s.status !== "idle");
@@ -94,12 +95,22 @@ export function StartupStatusTracker(): null {
   // there never gets a user record. That is not a stalled startup.
   const publicPage = !isAuthenticated && shouldSkipGuestSession();
   useAppLoadStallReport(userReady || publicPage, status.stage);
-  useStartupTracking(status, userReady);
+  // Convex also reports loading while its upstream provider initializes.
+  // Neither flag proves that a particular network request is stalled.
+  useStartupTracking(
+    status,
+    userReady,
+    workOsLoading
+      ? "provider_loading"
+      : convexLoading
+        ? "convex_loading"
+        : "unresolved",
+    publicPage,
+  );
 
   // The desktop Help menu reads this from the main process, which still works
   // when this window is stuck. It is the only renderer heartbeat, and it runs
   // while startup is blocked and App has not mounted.
-  const { user, isLoading: workOsLoading } = useInspectorAuth();
   const signedIn = Boolean(user);
   useEffect(() => {
     if (!window.electronAPI?.diagnostics) return;

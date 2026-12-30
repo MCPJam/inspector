@@ -5,14 +5,40 @@ Test and evaluate MCP servers from Python. `mcpjam` is the Python form of
 functions and results, run by the same engine. A Python test exercises exactly
 the code a TypeScript test does.
 
+## Install from source
+
+PyPI's `mcpjam` 0.0.1 is a placeholder. Use a fresh checkout of
+[MCPJam/inspector](https://github.com/MCPJam/inspector) with Python 3.11+
+and Node.js 24+. From the repository root, create and activate a virtual
+environment using the commands for your platform.
+
+**macOS or Linux (Bash)**
+
 ```bash
-pip install mcpjam
+python3 -m venv .venv
+source .venv/bin/activate
 ```
 
-Each platform wheel carries its own Node and the SDK's engine, so you don't
-need Node installed. Wheels exist for Linux (x86_64 and aarch64, glibc 2.28+),
-macOS 13.5+ (Intel and Apple silicon) and Windows (x64 and Arm64). Anywhere
-else, pip falls back to the source package; see [Without a wheel](#without-a-wheel).
+**Windows (Git Bash)**
+
+```bash
+py -3 -m venv .venv
+source .venv/Scripts/activate
+```
+
+On all platforms, install the SDK and build the driver in the same shell.
+
+```bash
+python -m pip install -e ./python
+npm ci --legacy-peer-deps -w @mcpjam/sdk -w @mcpjam/evaluators
+npm run build:driver -w @mcpjam/sdk
+export MCPJAM_NODE_PATH="$(node -p 'process.execPath')"
+export MCPJAM_DRIVER_PATH="$(node -p 'require.resolve("./sdk/driver-dist/driver.mjs")')"
+```
+
+In a new shell, activate the virtual environment and repeat both `export`
+commands from the repository root. The source install uses these paths to
+find Node.js and the SDK's engine.
 
 ## Quickstart
 
@@ -36,11 +62,15 @@ assert result.has_tool_call("forecast")
 manager.disconnect_all_servers()
 ```
 
-`examples/` has this script and three more:
-- `in_process_tools.py` serves a server inside the test process. It needs no model
-  key, only the official MCP SDK 2.x: `pip install mcpjam "mcp>=2"`.
+`examples/` has this script and three more.
+
+- [`in_process_tools.py`](examples/in_process_tools.py) runs a local weather
+  server without a model key. Install the official MCP SDK with
+  `python -m pip install "mcp>=2"`, then run `python python/examples/in_process_tools.py`
+  from the repository root. You should see `sunny in Lima`.
 - `test_evals_with_pytest.py` shows eval cases as pytest items.
-- `run_suite_file.py` runs a suite file and writes JUnit XML.
+- `run_suite_file.py` runs a suite file and writes JUnit XML. Use
+  `--server-name NAME` if the file's target is not named `server`.
 
 ## Two APIs
 
@@ -163,15 +193,11 @@ The rest of `@mcpjam/sdk` is here too, under the same names in snake_case:
 - `gather_muse_readiness_evidence` dials the server only when you pass
   `"dial": True`, where TypeScript takes `fetchFn: fetch`.
 
-## Without a wheel
+## Platform wheels
 
-The source package carries no Node. Install Node 24 or newer, build the
-driver from this repository (`npm run build:driver -w @mcpjam/sdk`), and set:
-
-- `MCPJAM_NODE_PATH` to the `node` executable;
-- `MCPJAM_DRIVER_PATH` to the built `sdk/driver-dist/driver.mjs`.
-
-`mcpjam` refuses a Node older than the major it was built for.
+Platform wheels bundle Node.js and the SDK's engine. The wheel build targets
+Linux (x86_64 and aarch64, glibc 2.28+), macOS 13.5+ (Intel and Apple silicon)
+and Windows (x64 and Arm64).
 
 ## Development
 

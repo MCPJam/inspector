@@ -24,6 +24,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { isClientTest, testAdvice } from "./test-advice.mjs";
 import { RULES, countFile, isMeasuredFile } from "./rules.mjs";
 
 function git(args) {
@@ -89,8 +90,9 @@ export function resolveScope(argv) {
 export function changedPaths(
   base,
   head,
-  { trackedOnly = false, ignoreUntracked } = {},
+  { trackedOnly = false, ignoreUntracked, includeTests = false } = {},
 ) {
+  const reviewed = (path) => isMeasuredFile(path) || (includeTests && isClientTest(path));
   if (head === WORKTREE) {
     const tracked = git(["diff", "--name-only", "--no-renames", "-z", base])
       .split("\0")
@@ -100,12 +102,12 @@ export function changedPaths(
       : git(["ls-files", "--others", "--exclude-standard", "-z"])
           .split("\0")
           .filter((path) => path && !ignoreUntracked?.has(path));
-    return [...new Set([...tracked, ...untracked])].filter(isMeasuredFile);
+    return [...new Set([...tracked, ...untracked])].filter(reviewed);
   }
   const range = head === INDEX ? ["--cached", base] : [base, head];
   return git(["diff", "--name-only", "--no-renames", "-z", ...range])
     .split("\0")
-    .filter((path) => path && isMeasuredFile(path));
+    .filter((path) => path && reviewed(path));
 }
 
 /** `path` at `ref`; an empty ref reads the index. Missing reads as empty. */
@@ -128,7 +130,12 @@ function readChanged(head, path) {
 export function compare(base, head = WORKTREE, options = {}) {
   const deltas = Object.fromEntries(RULES.map((rule) => [rule.id, 0]));
   const increases = [];
-  for (const path of changedPaths(base, head, options)) {
+  const advice = [];
+  for (const path of changedPaths(base, head, { ...options, includeTests: true })) {
+    if (isClientTest(path)) {
+      advice.push(...testAdvice(path, readAt(base, path), readChanged(head, path)));
+      continue;
+    }
     const before = countFile(path, readAt(base, path));
     const after = countFile(path, readChanged(head, path));
     for (const rule of RULES) {
@@ -137,10 +144,10 @@ export function compare(base, head = WORKTREE, options = {}) {
       if (delta > 0) increases.push({ path, rule: rule.id, delta });
     }
   }
-  return { deltas, increases };
+  return { deltas, increases, advice };
 }
 
-function report({ deltas, increases }, waived) {
+function report({ deltas, increases, advice }, waived) {
   const failing = RULES.filter((rule) => deltas[rule.id] > 0);
   const lines = ["## Slop ratchet", ""];
   lines.push("| Rule | Net change |", "|---|---|");
@@ -166,6 +173,7 @@ function report({ deltas, increases }, waived) {
   } else {
     lines.push("", "No rule went up.");
   }
+  if (advice.length) lines.push("", "### Test advice (non-blocking)", "", ...advice);
   const text = lines.join("\n");
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) {

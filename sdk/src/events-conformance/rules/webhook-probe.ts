@@ -55,9 +55,12 @@ export interface Callback {
   slotId: string;
   url: string;
   secret: string;
-  /** Subscriptions already set to be cancelled after the check. */
+  /** Subscriptions still set to be cancelled after the check. */
   open: Set<string>;
 }
+
+const openKey = (target: RuleTarget, url: string) =>
+  JSON.stringify([target, url]);
 
 export async function openCallback(ctx: RuleContext): Promise<Callback> {
   const { receiver } = ctx;
@@ -95,24 +98,35 @@ export async function subscribe(
     rest = { cursor: null },
   }: SubscribeChanges = {}
 ): Promise<RuleReply> {
-  const delivery = { mode: "webhook", url };
   const reply = await ctx.request("events/subscribe", {
     ...target,
-    delivery: { ...delivery, secret },
+    delivery: { mode: "webhook", url, secret },
     ...rest,
   });
   if (!reply.ok) return reply;
-  const key = JSON.stringify([target, url]);
+  const key = openKey(target, url);
   if (!callback.open.has(key)) {
     callback.open.add(key);
-    ctx.addCleanup(async () => {
-      await ctx.request("events/unsubscribe", { ...target, delivery });
-    });
+    ctx.addCleanup(() => unsubscribe(ctx, callback, { target, url }));
   }
   if (typeof reply.result.id === "string") {
     await ctx.receiver?.reconcile(callback.slotId, reply.result.id);
   }
   return reply;
+}
+
+/** Cancel a subscription that is still open: now, instead of after the check. */
+export async function unsubscribe(
+  ctx: RuleContext,
+  callback: Callback,
+  {
+    target = ctx.target,
+    url = callback.url,
+  }: Pick<SubscribeChanges, "target" | "url"> = {}
+): Promise<void> {
+  if (!callback.open.delete(openKey(target, url))) return;
+  const delivery = { mode: "webhook", url };
+  await ctx.request("events/unsubscribe", { ...target, delivery });
 }
 
 /** Did the server ask this endpoint to confirm its URL? */

@@ -617,7 +617,7 @@ export interface HostedMrtrCollectorDeps {
    */
   bindingFingerprint: string | (() => string);
   /** Emit a transient `data-mrtr-input-required` part on the turn's stream. */
-  emit: (event: MrtrContinuationEvent) => void;
+  emit: (event: MrtrInputRequiredEvent) => void;
   ttlMs?: number;
   /** Owned private adapters may admit larger schemas, preserving message/URL caps. */
   schemaDisplayMaxBytes?: number;

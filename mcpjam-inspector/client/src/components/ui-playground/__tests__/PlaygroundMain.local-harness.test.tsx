@@ -4,12 +4,20 @@ vi.mock("@/lib/local-harness-consent", async () => ({ ...(await vi.importActual(
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
 import { persistLocalHarnessConsent } from "@/lib/local-harness-consent";
 import { track } from "@/lib/analytics";
 import { toast } from "sonner";
+
+/** The Playground's handle, as PlaygroundCenter passes it. */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 /**
  * The composer's side of local Claude Code.
@@ -825,6 +833,7 @@ describe("PlaygroundMain — local Claude Code", () => {
     serverName: "test-server",
     pendingExecution: null,
     onExecutionInjected: vi.fn(),
+    devtools: PLAYGROUND_DEVTOOLS,
   };
 
   function previewHost(runtime: string | null) {

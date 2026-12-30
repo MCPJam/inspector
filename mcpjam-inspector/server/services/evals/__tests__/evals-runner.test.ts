@@ -1518,6 +1518,16 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     expect(streamTextMock).not.toHaveBeenCalled();
   });
 
+  it("defers a deny of MCPJam's own resource tool, which no server lists", async () => {
+    const { payload } = await runPolicyTool({
+      mode: "default",
+      deny: ["read_mcp_resource"],
+    });
+    expect(payload.metadata?.policyWarnings).toEqual([
+      "Tool policy deny name(s) could not be resolved at run start: read_mcp_resource",
+    ]);
+  });
+
   it("defers an explicitly qualified view deny and reports it", async () => {
     const { payload } = await runPolicyTool({
       mode: "default",
@@ -3306,6 +3316,42 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         selectedServers: ["mock", "second"],
         serverNames: { mock: "Stateless (renamed mock)", second: "Second server" },
       }));
+    },
+  );
+
+  it.each(["hosted", "local"] as const)(
+    "offers MCP resource tools under the settings of the client that runs the case on the %s path",
+    async (venue) => {
+      const config = buildQuickRunConfig();
+      if (venue === "hosted") {
+        config.config.tests[0].provider = "anthropic";
+        config.config.tests[0].model = "claude-haiku-4.5";
+        fetchMock.mockImplementation(async () => createBackendStreamResponse());
+      }
+      const { prepareChatV2 } = await import("../../../utils/chat-v2-orchestration");
+      const offered = async (
+        suiteHostConfig?: Record<string, unknown>,
+        hostConfigOverride?: Record<string, unknown>,
+      ) => {
+        Object.assign(config.config.tests[0], { hostConfigOverride });
+        await runEvalSuiteWithAiSdk({
+          ...config,
+          modelApiKeys: venue === "hosted" ? {} : config.modelApiKeys,
+          suiteHostConfig,
+        } as any);
+        const options = vi.mocked(prepareChatV2).mock.lastCall?.[0];
+        expect(options?.mcpResourceTools).toBe(true);
+        return options?.modelResources;
+      };
+      const readsOff = {
+        mcpProfile: { modelResources: { list: true, templates: true, read: false } },
+      };
+      const allOn = { list: true, templates: true, read: true, omitUiFromLists: true };
+
+      expect(await offered()).toEqual(allOn);
+      expect(await offered(readsOff)).toEqual({ ...allOn, read: false });
+      // A case that carries its own client setup runs under that one.
+      expect(await offered({ mcpProfile: {} }, readsOff)).toEqual({ ...allOn, read: false });
     },
   );
 
@@ -5871,6 +5917,80 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
           },
         ],
       });
+    });
+
+    it("a snapshot lists every call so far, pinned ones included", async () => {
+      const searched = (toolCallId: string) => [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool-call", toolCallId, toolName: "search", input: {} },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId,
+              toolName: "search",
+              output: { type: "text", value: "ok" },
+            },
+          ],
+        },
+        { role: "assistant", content: "Done" },
+      ];
+      streamTextMock.mockReset();
+      for (const id of ["first", "last"]) {
+        streamTextMock.mockImplementationOnce(() => ({
+          fullStream: (async function* () {})(),
+          steps: Promise.resolve([]),
+          response: Promise.resolve({
+            modelId: "gpt-4-turbo",
+            messages: searched(id),
+          }),
+          responseMessages: Promise.resolve(searched(id)),
+          totalUsage: Promise.resolve({}),
+          finishReason: Promise.resolve("stop"),
+        }));
+      }
+      const emitted: Array<Record<string, any>> = [];
+      await streamTestCase({
+        budgets: defaultEvalExecutionBudgets(),
+        ...streamBase,
+        selectedServers: ["amazon"],
+        modelApiKeys: { openai: "sk-test" },
+        test: {
+          title: "Pinned between prompts",
+          query: "",
+          runs: 1,
+          ...LOCAL_EVAL_MODEL,
+          expectedToolCalls: [],
+          steps: [
+            { id: "p1", kind: "prompt", prompt: "hi" },
+            {
+              id: "t1",
+              kind: "toolCall",
+              serverName: "amazon",
+              toolName: "pinned",
+              arguments: {},
+            },
+            { id: "p2", kind: "prompt", prompt: "again" },
+          ],
+          testCaseId: "case-calls-so-far",
+        },
+        testCaseId: "case-calls-so-far",
+        emit: (event: unknown) => emitted.push(event as Record<string, any>),
+      } as any);
+      expect(
+        emitted
+          .filter((e) => e.snapshotKind === "turn_finish")
+          .map((e) => e.actualToolCalls.map((c: any) => c.toolName)),
+      ).toEqual([
+        ["search"],
+        ["search", "pinned"],
+        ["search", "pinned", "search"],
+      ]);
     });
 
     it("PR5: streams a model-free pinned-only case", async () => {

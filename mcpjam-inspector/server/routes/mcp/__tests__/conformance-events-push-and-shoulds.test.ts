@@ -67,7 +67,7 @@ it("leaves them out of a run that names no check", async () => {
 
   // Push as a mode still means the checks that have another mode too.
   expect((await post({ modes: ["push"] })).status).toBe(200);
-  expect(ran()?.checkIds).toEqual(["events-3", "events-4", "events-5"]);
+  expect(ran()?.checkIds).toEqual(["events-3", "events-4"]);
 });
 
 it("runs the other checks without the flag", async () => {
@@ -94,7 +94,6 @@ it("runs them once the flag is on", async () => {
     "events-2",
     "events-3",
     "events-4",
-    "events-5",
   ]);
 });
 

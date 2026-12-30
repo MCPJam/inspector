@@ -8,7 +8,7 @@
  * window before returning, including after cancellation or timeout.
  */
 
-import { eventsCheckInputsSchema, eventsModeTargetSchema } from "./check-inputs.js";
+import { eventsCheckInputsSchema, eventsModeTargetSchema, replayLimitSchema } from "./check-inputs.js";
 import { needsSetupDetails } from "../conformance-input.js";
 import { EVENTS_CHECK_TITLES as TITLES, planEventsChecks } from "./catalog.js";
 import { CONFORMANCE_EVENTS_ENV, conformanceEventsEnabled } from "./flag.js";
@@ -83,6 +83,11 @@ export interface EventsConformanceConfig {
   triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
   /** How long to wait for deliveries after triggering. Default 5 s. */
   waitForEventMs?: number;
+  /**
+   * How many missed events the server replays at most, from 1 to 1000.
+   * `events-5` makes one event more than that, and is skipped without it.
+   */
+  replayLimit?: number;
   /** Selected checks; default = all except `events-push-heartbeat`. */
   checkIds?: (EventsCheckId | EventsRuleCheckId)[];
   /**
@@ -165,6 +170,9 @@ export async function runEventsConformance(
 ): Promise<EventsConformanceResult> {
   if (!config.__suppressTelemetry) {
     void captureConformanceRun("sdk", { suite: "events", mode: "single" });
+  }
+  for (const given of [config, ...Object.values(config.checkInputs ?? {})]) {
+    replayLimitSchema.optional().parse(given?.replayLimit);
   }
   for (const target of Object.values(config.targets ?? {})) {
     if (!target) continue;

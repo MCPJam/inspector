@@ -7,7 +7,7 @@ import {
   sentryEnvelopeHeaders,
   sentryEventId,
   rebuildSentryClientReport,
-  sentryDropCategory,
+  recordSentryDrops,
   type SentryDropCounter,
   type SentryBoundaryOptions,
 } from "../../../shared/strict-sentry";
@@ -135,16 +135,16 @@ export function withStrictSentryTransport<T extends Transport>(
         }
         const options = { ...browserSentryOptions(), actorId: policy.actorId };
         if (type === "event") { items.push([{ type }, rebuildSentryEvent(payload, options)]); hasEvent = true; }
-        if (type === "span" && "span_id" in payload) items.push([{ type }, rebuildSentrySpan(payload, options)]);
-        if (type === "transaction") { items.push([{ type }, rebuildSentryTransaction(payload, options)]); hasEvent = true; }
+        if (type === "span" || type === "transaction") {
+          const clean = type === "span"
+            ? rebuildSentrySpan(payload, options)
+            : rebuildSentryTransaction(payload, options);
+          if (!clean) continue;
+          items.push([{ type }, clean]);
+          hasEvent ||= eventFamily;
+        }
       }
-      const kept = items.map(([header]) => String(header.type));
-      for (const [header] of envelope[1]) {
-        const type = String(header.type);
-        const index = kept.indexOf(type);
-        if (index >= 0) kept.splice(index, 1);
-        else if (type !== "client_report") onDrop?.("before_send", sentryDropCategory(type), 1);
-      }
+      if (onDrop) recordSentryDrops(envelope[1], items, onDrop);
       if (!items.length) return {};
       const event = items.find(([header]) => ["event", "transaction", "replay_event"].includes(String(header.type)))?.[1];
       const eventId = event && typeof event === "object" && "event_id" in event ? event.event_id : undefined;
