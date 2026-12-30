@@ -188,6 +188,37 @@ afterEach(async () => {
   fs.rmSync(h.userData, { recursive: true, force: true });
 });
 
+it.each([false, true])(
+  "counts a primary attempt before Electron is ready (lock %s)",
+  async (lock) => {
+    h.gotLock = lock;
+    h.version = "3.37.1";
+    vi.stubGlobal("__MCPJAM_RELEASE_DESKTOP__", true);
+    process.env.DO_NOT_TRACK = "0";
+    process.env.MCPJAM_TELEMETRY_DISABLED = "0";
+    const post = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response(null, { status: 202 }),
+    );
+    vi.stubGlobal("fetch", post);
+    await import("./main");
+    const rows = post.mock.calls.flatMap(([, init]) =>
+      JSON.parse(String(init.body)),
+    );
+    expect(rows).toEqual(
+      lock
+        ? [
+            expect.objectContaining({
+              operation: "desktop.start.begin",
+              outcome: "started",
+              durationMs: 0,
+            }),
+          ]
+        : [],
+    );
+  },
+);
+
 it.each([false, true])("exports startup only from a release build (%s)", async official => {
   h.version = "3.37.1";
   const post = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, {status: 202}));
@@ -204,7 +235,16 @@ it.each([false, true])("exports startup only from a release build (%s)", async o
   window.webContents.emit("did-finish-load");
   await new Promise(resolve => setTimeout(resolve, 350));
   const rows = post.mock.calls.flatMap(([,init]) => JSON.parse(String(init.body)));
-  expect(rows.map(row => row.operation)).toEqual(official ? ["embedded.start","desktop.start","renderer.load"] : []);
+  expect(rows.map((row) => row.operation)).toEqual(
+    official
+      ? [
+          "desktop.start.begin",
+          "embedded.start",
+          "desktop.start",
+          "renderer.load",
+        ]
+      : [],
+  );
   expect(JSON.stringify(rows)).not.toContain("session-token");
 });
 
