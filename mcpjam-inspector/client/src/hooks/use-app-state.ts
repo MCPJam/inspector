@@ -190,6 +190,11 @@ function isHistoryRestore(event: PageTransitionEvent): boolean {
   return navigationEntry?.type === "back_forward";
 }
 
+/** A connect that is still running would finish in the next project. */
+const isConnectedOrConnecting = (server: ServerWithName | undefined) =>
+  server?.connectionStatus === "connected" ||
+  server?.connectionStatus === "connecting";
+
 export function buildDisconnectedRuntimeServers(
   servers: Record<string, ServerWithName> | undefined,
 ): Record<string, ServerWithName> {
@@ -686,7 +691,9 @@ export function useAppState({
 
       void Promise.allSettled([
         Promise.allSettled(
-          serverNames.map((serverName) => handleDisconnect(serverName)),
+          serverNames.map((serverName) =>
+            handleDisconnect(serverName, { projectClosed: true }),
+          ),
         ),
         disconnectAllRuntimeServers(),
       ]);
@@ -754,7 +761,12 @@ export function useAppState({
       appState.servers,
       "authenticated-scope-changed",
     );
-    dispatch({ type: "CLEAR_RUNTIME_STATE" });
+    dispatch({
+      type: "CLEAR_RUNTIME_STATE",
+      projectClosed:
+        previousScope.projectId !== nextScope.projectId &&
+        previousScope.projectId !== "none",
+    });
   }, [
     activeOrganizationId,
     appState.servers,
@@ -793,7 +805,7 @@ export function useAppState({
       const currentServers = Object.keys(appState.servers);
       for (const serverName of currentServers) {
         const server = appState.servers[serverName];
-        if (server.connectionStatus === "connected") {
+        if (isConnectedOrConnecting(server)) {
           logger.info("Disconnecting server before project switch", {
             serverName,
           });
@@ -845,7 +857,7 @@ export function useAppState({
       const projectServers = Object.keys(project.servers || {});
       for (const serverName of projectServers) {
         const runtimeServer = appState.servers[serverName];
-        if (runtimeServer?.connectionStatus === "connected") {
+        if (isConnectedOrConnecting(runtimeServer)) {
           await handleDisconnect(serverName);
         }
       }

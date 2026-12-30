@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { projectsHttpIntegration } from "./utils/projects-transaction.js";
 import { buildServerSentryConfig } from "../shared/sentry-config.js";
 import {
   withSentryBoundary,
@@ -32,24 +33,21 @@ export function initServerSentry(): void {
   // sets it has said no to telemetry, and crash reports are telemetry.
   const dnt = process.env.DO_NOT_TRACK;
   const enabled = !(dnt === "1" || dnt === "true");
+  const hosted = process.env.VITE_MCPJAM_HOSTED_MODE === "true";
 
   Sentry.init({
     ...buildServerSentryConfig({
       environment: resolveEnvironment(),
       release: resolveAppVersion() ?? undefined,
       dist: serverBuildSurface(),
-      deployment:
-        process.env.VITE_MCPJAM_HOSTED_MODE === "true"
-          ? "hosted"
-          : "self_hosted",
+      deployment: hosted ? "hosted" : "self_hosted",
       enabled,
       // Performance tracing off: this turns on for the first time across
       // every self-hosted install, and spans would multiply the quota
       // exposure of a change whose whole point is to see ERRORS.
       tracesSampleRate: 0,
     }),
-    // Quota kill-knob. If a self-hosted noise pattern floods the project,
-    // this can be dialed down by env var without a deploy.
+    // Keep the existing server opt-out without discarding a fraction of errors.
     sampleRate: resolveErrorSampleRate(),
     beforeSend: undefined,
     beforeSendTransaction: undefined,
@@ -64,10 +62,16 @@ export function initServerSentry(): void {
       // deliberately swallows the MCP SDK's "Connection closed" rejections
       // (the SDK rejects every pending promise when a connection drops —
       // routine, not a bug). The default integration would capture them all.
-      ...defaults.filter(
-        (i) =>
-          i.name !== "OnUnhandledRejection" && i.name !== "OnUncaughtException",
-      ),
+      ...defaults
+        .filter(
+          (i) =>
+            i.name !== "OnUnhandledRejection" && i.name !== "OnUncaughtException",
+        )
+        .map((integration) =>
+          hosted && integration.name === "Http"
+            ? projectsHttpIntegration()
+            : integration,
+        ),
       // Re-added EXPLICITLY with the exit forced on.
       //
       // @sentry/node 8's OnUncaughtException computes
@@ -93,33 +97,8 @@ export function initServerSentry(): void {
   }
 }
 
-/**
- * Read an env var, treating an empty string as unset.
- *
- * Container platforms (Railway, Docker Compose, GitHub Actions) routinely
- * materialize a declared-but-unset variable as `""`, which `??` does not
- * catch. That distinction is load-bearing below: `Number("")` is `0`, so
- * without this an empty `SENTRY_ERROR_SAMPLE_RATE` would silently drop 100%
- * of error events.
- */
-function blankToUndefined(value: string | undefined): string | undefined {
-  // `trim()` matters as much as the empty check: `Number(" ")` is 0, so a
-  // whitespace-only value would otherwise sample 0% of errors.
-  return value === undefined || value.trim() === "" ? undefined : value;
-}
-
-function readEnv(name: string): string | undefined {
-  return blankToUndefined(process.env[name]);
-}
-
-/**
- * `SENTRY_ERROR_SAMPLE_RATE` in [0,1]. Anything unparseable or out of range
- * falls back to 1 — a typo must not silently turn reporting off.
- */
 function resolveErrorSampleRate(): number {
-  const raw = readEnv("SENTRY_ERROR_SAMPLE_RATE");
-  if (raw === undefined) return 1;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return 1;
-  return parsed;
+  // Container platforms can supply blank values. Only explicit zero opts out.
+  const raw = process.env.SENTRY_ERROR_SAMPLE_RATE?.trim();
+  return raw && Number(raw) === 0 ? 0 : 1;
 }

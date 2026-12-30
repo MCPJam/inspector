@@ -31,6 +31,12 @@ const mockCenterStore = vi.hoisted(() => ({
 const mockLoadingState = vi.hoisted(() => ({
   current: { kind: "skeleton" } as { kind: string },
 }));
+/** The devtools handle each part of the tab read on its last render. */
+const mockDevtools = vi.hoisted(() => ({
+  center: undefined as unknown,
+  left: undefined as unknown,
+  right: undefined as unknown,
+}));
 
 vi.mock("@/components/LoadingScreen", () => ({
   default: (props: { message?: string }) => {
@@ -153,9 +159,13 @@ vi.mock("@/components/playground/PlaygroundRightRail", async () => {
   const { useExtensionRail } = await import(
     "@/components/host-workspace/use-extension-rail"
   );
+  const { useClientPageDevtools } = await import(
+    "@/components/client-workspace/client-page-devtools"
+  );
   return {
     PlaygroundRightRail: ({ onClose }: { onClose: () => void }) => {
       const rail = useExtensionRail();
+      mockDevtools.right = useClientPageDevtools();
       return (
         <div>
           {rail.tabs.map((tab) => (
@@ -186,9 +196,13 @@ vi.mock("../PlaygroundCenter", async () => {
   const extensions = await import(
     "@/components/host-workspace/ExtensionWorkspaceProvider"
   );
+  const { useClientPageDevtools } = await import(
+    "@/components/client-workspace/client-page-devtools"
+  );
   return {
     PlaygroundCenter: (props: unknown) => {
       mockPlaygroundCenter(props);
+      mockDevtools.center = useClientPageDevtools();
       mockCenterStore.current = extensions.useExtensionStore();
       return (
         <>
@@ -211,17 +225,30 @@ vi.mock("../PlaygroundCenter", async () => {
 vi.mock("../PlaygroundPreviewedClientSync", () => ({
   PlaygroundPreviewedClientSync: () => null,
 }));
-vi.mock("../PlaygroundLeftRail", () => ({
-  PlaygroundLeftRail: ({ onClose }: { onClose?: () => void }) => (
-    <div data-testid="playground-left-rail">
-      {onClose ? (
-        <button type="button" aria-label="Collapse panel" onClick={onClose} />
-      ) : null}
-    </div>
-  ),
-}));
+vi.mock("../PlaygroundLeftRail", async () => {
+  const { useClientPageDevtools } = await import(
+    "@/components/client-workspace/client-page-devtools"
+  );
+  return {
+    PlaygroundLeftRail: ({ onClose }: { onClose?: () => void }) => {
+      mockDevtools.left = useClientPageDevtools();
+      return (
+        <div data-testid="playground-left-rail">
+          {onClose ? (
+            <button
+              type="button"
+              aria-label="Collapse panel"
+              onClick={onClose}
+            />
+          ) : null}
+        </div>
+      );
+    },
+  };
+});
 
 import { PlaygroundTab } from "../PlaygroundTab";
+import { PLAYGROUND_TOOLS } from "@/shared/client-surfaces";
 
 // isWorkOsAuthLoading:true short-circuits the one-time view-tracking effect.
 const baseProps: ComponentProps<typeof PlaygroundTab> = {
@@ -330,6 +357,19 @@ describe("PlaygroundTab loading branch", () => {
 
     expect(mockLoadingScreen).not.toHaveBeenCalled();
     expect(screen.getByTestId("playground-center")).toBeInTheDocument();
+  });
+
+  it("gives its center and both rails one handle with every Playground tool", () => {
+    mockLoadingState.current = { kind: "ready" };
+
+    render(<PlaygroundTab {...baseProps} />);
+
+    expect(mockDevtools.center).toMatchObject({
+      surface: "playground",
+      tools: PLAYGROUND_TOOLS,
+    });
+    expect(mockDevtools.left).toBe(mockDevtools.center);
+    expect(mockDevtools.right).toBe(mockDevtools.center);
   });
 
   it("reports readiness again when an already-ready Playground starts its first-run handoff", () => {

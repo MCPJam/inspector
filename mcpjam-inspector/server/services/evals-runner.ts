@@ -31,6 +31,10 @@ import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
 import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
 import { shouldDeliverModelContext } from "@/shared/context-delivery";
+import {
+  MCP_RESOURCE_TOOL_NAMES,
+  modelResourcesPolicyFromMcpProfile,
+} from "@/shared/mcp-resource-tools";
 import { buildHostConnectionPins } from "./host-connection-pins";
 import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
@@ -183,6 +187,10 @@ import {
 } from "../utils/chat-helpers";
 import { resolveExecutionContext } from "../utils/host-execution-context";
 import { resolveHostTools } from "../utils/built-in-tools/registry.js";
+import {
+  builtInMcpResourceToolNames,
+  mcpResourceToolsEnabledFor,
+} from "../utils/built-in-tools/mcp-resource-tools.js";
 import { resolveWebAuthorizedHarnessStrategy } from "../utils/harness/harness-proxy-strategy.js";
 import {
   buildEvalBashTool,
@@ -207,6 +215,7 @@ import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-see
 import { logger } from "../utils/logger";
 import { isUserServerHopFault } from "../utils/route-error-report.js";
 import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
+import { headlessLocalHarness } from "../utils/harness/local/headless.js";
 import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
   describeError,
@@ -367,6 +376,7 @@ import type { BenchmarkWriteGuard } from "./evals/artifact-ledger.js";
 import { deferredViewToolPolicyNames } from "./evals/view-tool-policy-name.js";
 import { buildStageAuthoredCase } from "./evals/stage-inputs.js";
 import { resolveEvalCaseModelDefinition } from "./evals/harness-admission.js";
+import { evalPluginForms } from "./evals/eval-plugin-forms.js";
 import { resolveBrowserSecrets } from "../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../utils/harness/runtime-secrets.js";
 import type { ServerToolSnapshot } from "../utils/export-helpers.js";
@@ -1302,6 +1312,19 @@ function getServerLabelForEvalError(
 function readinessLabel(manager: MCPClientManager, id: string, environment: RunEvalSuiteOptions["config"]["environment"] | undefined) {
   const label = getServerLabelForEvalError(id, environment);
   return label === id ? managerServerLabel(manager, id) || id : label;
+}
+
+/** MCPJam's MCP resource tools, under the client that this case runs as. */
+function evalMcpResourceTools(
+  test: Pick<EvalTestCase, "hostConfigOverride">,
+  suiteHostConfig: RunEvalSuiteOptions["suiteHostConfig"],
+) {
+  return {
+    mcpResourceTools: mcpResourceToolsEnabledFor("eval"),
+    modelResources: modelResourcesPolicyFromMcpProfile(
+      test.hostConfigOverride?.mcpProfile ?? suiteHostConfig?.mcpProfile,
+    ),
+  };
 }
 
 /** Each selected server's name for the model's server instructions. */
@@ -4099,7 +4122,10 @@ const executeTestCase = async (params: {
         : undefined;
     // An external-account case runs the hosted iteration too, where its
     // harness turn takes the box; it carries no billing target or selection.
-    if (isJamModel || externalAccount) {
+    // So does a headless run's real client on this machine (`headless.ts`).
+    const headlessHarness = headlessLocalHarness() !== undefined &&
+      harnessRuntimeVenue === "local" && Boolean(harnessOfHostConfig(suiteHostConfig));
+    if (isJamModel || externalAccount || headlessHarness) {
       const backendParams = {
         test,
         runIndex,
@@ -4653,7 +4679,7 @@ export const runEvalSuiteWithAiSdk = async ({
             policy: toolPolicy,
             availableToolNames,
             // Bare names must still match at launch; only view: names are deferred.
-            deferredToolNames: [...SKILL_TOOL_NAMES, ...META_TOOL_NAMES, ...deferredViewToolPolicyNames(toolPolicy)],
+            deferredToolNames: [...SKILL_TOOL_NAMES, ...MCP_RESOURCE_TOOL_NAMES, ...META_TOOL_NAMES, ...deferredViewToolPolicyNames(toolPolicy)],
           });
         } catch (error) {
           if (error instanceof UnmatchedToolPolicyNameError) {
@@ -4982,7 +5008,9 @@ export const runEvalSuiteWithAiSdk = async ({
         try {
           let replySetup: Awaited<ReturnType<typeof prepareManager>>;
           try {
-            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds);
+            // OpenAI forms too, where this run's client answers them itself.
+            const pluginForms = await evalPluginForms(bearerNow(convexAuthToken), workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride));
+            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds, pluginForms);
             abortController.signal.throwIfAborted();
             replySetup = await setupFor(manager);
           } catch (cause) {
@@ -5198,6 +5226,9 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
+        // A headless run owns a single case. Its setup failure must settle
+        // every unstarted row through the run-level failure handler.
+        if (headlessLocalHarness()) throw result.reason;
         // Test failed entirely - log error but continue. A refusal the user
         // or organization fixes in its own settings is recorded, never paged.
         if (
@@ -5913,6 +5944,7 @@ const runLocalIteration = async ({
             }
           : {}),
         skills: turnSkills.skills,
+        ...evalMcpResourceTools(test, suiteHostConfig),
         // Host progressive-discovery toggle, same conversion as the chat-v2
         // routes and the session-sim runner. Only an explicit host value is
         // forwarded — absent stays undefined so prepareChatV2 keeps its
@@ -6106,6 +6138,20 @@ const runLocalIteration = async ({
       };
     };
 
+    // A snapshot replaces the viewer's call list. This engine's transcript keeps
+    // a pinned call only as text, so earlier turns come from the run's own list.
+    const callsSoFar = (
+      turnIndex: number,
+      messages: ModelMessage[],
+    ): ToolCall[] =>
+      mergeToolCalls(
+        acc.toolsCalledByPrompt.slice(0, turnIndex + 1).flat(),
+        routeToolCalls(
+          extractToolCallsFromConversation({ messages }),
+          accountRouting,
+        ),
+      );
+
     // Streaming play-by-play, built once and consumed by the executeSteps handlers
     // (per turn). `undefined` in batch mode (no `emit`) → headless. The per-turn
     // `step_status` it emits coexists with executeSteps' per-step status (different
@@ -6133,10 +6179,7 @@ const runLocalIteration = async ({
                   snapshotKind: "step_finish",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6155,10 +6198,7 @@ const runLocalIteration = async ({
                   snapshotKind: "failure",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6178,10 +6218,7 @@ const runLocalIteration = async ({
                   snapshotKind: "turn_finish",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6195,7 +6232,13 @@ const runLocalIteration = async ({
             },
             onPinnedTurn: (ctx) =>
               emitPinnedTurnSse(
-                { emit, withSystemPrefix, buildTraceSnapshotEvent },
+                {
+                  emit,
+                  withSystemPrefix,
+                  extractToolCalls: (messages) =>
+                    callsSoFar(turnIndex, messages),
+                  buildTraceSnapshotEvent,
+                },
                 { turnIndex, ...ctx },
               ),
           })
@@ -6494,6 +6537,7 @@ const runLocalIteration = async ({
       // Skill-tool calls are exempt from tool-call expectations (a skill load is
       // agent housekeeping); active only when skill tools were advertised.
       skillToolsActive: hasSkillTools(Object.keys(prepared?.allTools ?? {})),
+      mcpResourceToolNames: builtInMcpResourceToolNames(prepared?.allTools ?? {}),
       // The registry the model actually saw this iteration. Checks that
       // compare a call against what the server DECLARED (its input schema,
       // its `destructiveHint`) read it here and report `status: "error"` when
@@ -7634,7 +7678,10 @@ const runHostedIterationWithBrowser = async (
     // First, so the failed read records as this iteration's setup failure
     // before anything is provisioned and before any turn reaches the vendor.
     if (startRefusal) throw startRefusal;
-    if (iterationParams.requireRuntimeStartAck) {
+    // A headless run has no backend row to admit; its recorder names the ids.
+    if (iterationParams.requireRuntimeStartAck && headlessLocalHarness()) {
+      nativeHostConfigId = iterationId ? recorder?.hostConfigIdFor?.(iterationId) : undefined;
+    } else if (iterationParams.requireRuntimeStartAck) {
       nativeHostConfigId = await admitNativeEvalIteration({
         convexClient,
         iterationId,
@@ -7675,7 +7722,7 @@ const runHostedIterationWithBrowser = async (
     if (harnessExecutionTarget) {
       assertLocalHarnessCapabilities({ builtInToolIds: resolvedExecution.builtInToolIds, computerEnvironmentId: pinnedEnvironmentId, browserToolPolicy: resolvedExecution.browserToolPolicy, harnessId: resolvedExecution.harness });
       assertLocalHarnessCapabilities({ codeGradingFeatures: localRunUnsupportedCodeGrading(recorder?.codeGrading), harnessId: resolvedExecution.harness });
-      if (runId) {
+      if (runId && !headlessLocalHarness()) {
         const attachments = await resolveEvalRunAttachments({ bearer: bearerNow(convexAuthToken), runId: String(runId), signal: abortSignal });
         if (!attachments.ok) throw new Error("Could not verify this run's attachment requirements");
         assertLocalHarnessCapabilities({ hasAttachments: attachments.value.cases.some(entry => entry.attachments.length > 0), harnessId: resolvedExecution.harness });
@@ -7904,6 +7951,7 @@ const runHostedIterationWithBrowser = async (
           }
         : {}),
       skills: turnSkills.skills,
+      ...evalMcpResourceTools(test, suiteHostConfig),
       priorMessages: messageHistory,
       ...(builtInTools ? { builtInTools } : {}),
     });
@@ -8226,6 +8274,14 @@ const runHostedIterationWithBrowser = async (
   const evidenceHadHole = { value: false };
   // PR 4d review fix (Codex P2 / Cursor Medium): see hoist above the
   // `prepareChatV2` try.
+  const extractHostedToolCalls = (messages: ModelMessage[]): ToolCall[] =>
+    routeToolCalls(
+      extractToolCallsExcludingPolicyBlocks(
+        { messages },
+        toolPolicyGate?.blockedToolCallIds() ?? new Set(),
+      ),
+      accountRouting,
+    );
   // Per-turn streaming play-by-play for the executeSteps handlers (headless in batch).
   const hostedBuildSinks = emit
     ? buildHostedEvalSinks({
@@ -8234,14 +8290,7 @@ const runHostedIterationWithBrowser = async (
         capturedSpans,
         accumulatedUsage,
         withSystemPrefix,
-        extractToolCalls: (messages) =>
-          routeToolCalls(
-            extractToolCallsExcludingPolicyBlocks(
-              { messages },
-              toolPolicyGate?.blockedToolCallIds() ?? new Set(),
-            ),
-            accountRouting,
-          ),
+        extractToolCalls: extractHostedToolCalls,
         buildTraceSnapshotEvent,
       })
     : undefined;
@@ -8458,14 +8507,7 @@ const runHostedIterationWithBrowser = async (
       ? { environmentUnresolvedReason: projectEnvironmentUnresolvedReason }
       : {}),
     logSuffix: emit ? " (stream)" : "",
-    extractToolCalls: (messages) =>
-      routeToolCalls(
-        extractToolCallsExcludingPolicyBlocks(
-          { messages },
-          toolPolicyGate?.blockedToolCallIds() ?? new Set(),
-        ),
-        accountRouting,
-      ),
+    extractToolCalls: extractHostedToolCalls,
     // The evidence reconciler's exclusion set, read fresh per turn — a
     // policy-refused call never reached a server, so its absence from the
     // wire record must not degrade the turn to narration grading.
@@ -8493,7 +8535,12 @@ const runHostedIterationWithBrowser = async (
       ? {
           emitPinnedTurn: (payload: PinnedTurnSsePayload) =>
             emitPinnedTurnSse(
-              { emit, withSystemPrefix, buildTraceSnapshotEvent },
+              {
+                emit,
+                withSystemPrefix,
+                extractToolCalls: extractHostedToolCalls,
+                buildTraceSnapshotEvent,
+              },
               payload,
             ),
         }
@@ -8705,6 +8752,7 @@ const runHostedIterationWithBrowser = async (
     matchOptions: test.matchOptions,
     // Skill-tool calls are exempt from tool-call expectations (see local path).
     skillToolsActive: hasSkillTools(Object.keys(prepared.allTools)),
+    mcpResourceToolNames: builtInMcpResourceToolNames(prepared.allTools),
     // See the local path: the declaration a schema/annotation check reads,
     // narrowed to what progressive discovery advertised. `prepared` is always
     // assigned on this runner, so the plan and state are read directly rather

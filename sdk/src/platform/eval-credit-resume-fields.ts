@@ -15,6 +15,7 @@ import {
 } from "../eval-credit-resume.js";
 import type { PlatformApiClient } from "./client.js";
 import { isPlatformApiError } from "./errors.js";
+import type { PlatformEvalRun } from "./types.js";
 
 /** The launch a credit refusal's resume replays. */
 interface RefusedLaunch {
@@ -187,7 +188,8 @@ export async function creditStopResumeFields(
   client: Pick<PlatformApiClient, "listEvalRunIterations">,
   signal: AbortSignal | undefined,
   projectId: string,
-  run: { id: string; suiteId: string } & Parameters<typeof resumeWithheldOf>[0],
+  run: Pick<PlatformEvalRun, "id" | "suiteId" | "accounts"> &
+    Parameters<typeof resumeWithheldOf>[0],
   recovery: CreditRecovery | undefined
 ): Promise<{
   resume?: EvalResumeInstruction;

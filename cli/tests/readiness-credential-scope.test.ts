@@ -77,7 +77,11 @@ function runCli(
     execFile(
       process.execPath,
       [CLI_ENTRY, ...args],
-      { encoding: "utf8", timeout: 60_000 },
+      {
+        encoding: "utf8",
+        timeout: 60_000,
+        env: { ...process.env, MCPJAM_TELEMETRY_DISABLED: "1" },
+      },
       (error, stdout) => {
         const code = (error as { code?: unknown } | null)?.code;
         resolve({

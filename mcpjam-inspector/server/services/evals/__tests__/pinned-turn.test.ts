@@ -350,3 +350,60 @@ describe("evaluateMultiTurnResults — skill-tool exemption (PR-E1)", () => {
     expect(result.toolsCalled).toEqual([load]);
   });
 });
+
+describe("evaluateMultiTurnResults — MCPJam's own MCP resource tools", () => {
+  const list = { toolName: "list_mcp_resources", arguments: {} };
+  const read = {
+    toolName: "read_mcp_resource",
+    arguments: { server: "Docs", uri: "docs://refunds" },
+  };
+  const save = { toolName: "save", arguments: {} };
+  const ours = { mcpResourceToolNames: ["list_mcp_resources", "read_mcp_resource"] };
+  const grade = (
+    expected: (typeof list)[],
+    called: (typeof list)[],
+    context: Parameters<typeof evaluateMultiTurnResults>[4] = ours,
+    isNegativeTest = false,
+  ) =>
+    evaluateMultiTurnResults(
+      [{ id: "t1", prompt: "How long is the refund window?", expectedToolCalls: expected }],
+      [called],
+      isNegativeTest,
+      { maxExtraToolCalls: 0 },
+      context,
+    );
+
+  it("does not count their calls as extra, and still reports them", () => {
+    const result = grade([save], [list, read, save]);
+    expect(result.passed).toBe(true);
+    expect(result.unexpected).toEqual([]);
+    expect(result.toolsCalled).toEqual([list, read, save]);
+  });
+
+  it("still counts another extra call", () => {
+    const result = grade([], [read, save]);
+    expect(result.passed).toBe(false);
+    expect(result.unexpected).toEqual([save]);
+  });
+
+  it("checks a resource call the test names", () => {
+    expect(grade([read], [list, read]).passed).toBe(true);
+    const missing = grade([read], [list]);
+    expect(missing.passed).toBe(false);
+    expect(missing.missing).toEqual([read]);
+  });
+
+  it("does not trip a negative test", () => {
+    expect(grade([], [list, read], ours, true).passed).toBe(true);
+    expect(grade([], [read, save], ours, true).passed).toBe(false);
+  });
+
+  it("counts a server's own tool of the same name", () => {
+    const result = grade([], [list, read], {
+      mcpResourceToolNames: ["read_mcp_resource"],
+    });
+    expect(result.passed).toBe(false);
+    expect(result.unexpected).toEqual([list]);
+    expect(grade([], [read], {}).passed).toBe(false);
+  });
+});

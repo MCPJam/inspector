@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ClientContextHeader } from "@/components/shared/ClientContextHeader";
-import {
-  TraceViewModeTabs,
-  type TraceViewMode,
-} from "@/components/evals/trace-view-mode-tabs";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
+import type { TraceViewMode } from "@/components/evals/trace-view-mode-tabs";
 import type { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import type { ProjectHostContextDraft } from "@/lib/client-config";
 
@@ -55,6 +53,9 @@ export function PlaygroundCenterHeaderBar({
   leadHostInMultiHost,
   hideClientSettings = false,
 }: Props) {
+  // Trace / Chat / Raw come only from the Playground's devtools handle.
+  const TraceViewModeTabs =
+    useClientPageDevtools()?.view("trace-views")?.TraceViewModeTabs;
   const chromeRowClass = cn(
     "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
     showTraceTabs ? "border-b border-border/60 px-3 py-1.5" : "h-11 px-3",
@@ -87,7 +88,7 @@ export function PlaygroundCenterHeaderBar({
         ) : null}
       </div>
 
-      {showTraceTabs ? (
+      {showTraceTabs && TraceViewModeTabs ? (
         <div className="px-3 py-1.5" data-testid="playground-trace-view-tabs">
           <TraceViewModeTabs
             layout="fullWidth"

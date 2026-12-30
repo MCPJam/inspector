@@ -101,6 +101,10 @@ export interface MrtrInputRequiredEvent {
    */
   serverId: string;
   serverName?: string;
+  /** The account that asked, for a signed-in server. No other may get the answer. */
+  connectionId?: string;
+  /** The chat's tool call that paused, which the answer completes. */
+  toolCallId?: string;
   method: MrtrOperationMethod;
   /** Safe operation label, e.g. a tool name. Capped; display only. */
   operationLabel?: string;
@@ -340,6 +344,8 @@ export function isMrtrContinuationEvent(
     return (
       typeof value.serverId === "string" &&
       isOptionalString(value.serverName) &&
+      isOptionalString(value.connectionId) &&
+      isOptionalString(value.toolCallId) &&
       isMethod(value.method) &&
       isOptionalString(value.operationLabel) &&
       typeof value.round === "number" &&
@@ -426,6 +432,7 @@ export function isMrtrResumeSubmission(
 export function parseMrtrChatResumeRequest(value: unknown): {
   toolCallId: string;
   serverId: string;
+  connectionId?: string;
   continuationId: string;
   round: number;
   responses?: Record<string, MrtrElicitationResponse>;
@@ -464,6 +471,14 @@ export function parseMrtrChatResumeRequest(value: unknown): {
     };
   }
   if (v.responsesBlobId !== undefined) return null;
+  const { connectionId } = v;
+  if (
+    connectionId !== undefined &&
+    (typeof connectionId !== "string" ||
+      !connectionId ||
+      connectionId.length > 512)
+  )
+    return null;
   const submissionCandidate = {
     continuationId: v.continuationId,
     round: v.round,
@@ -473,6 +488,7 @@ export function parseMrtrChatResumeRequest(value: unknown): {
   return {
     toolCallId: v.toolCallId,
     serverId: v.serverId,
+    ...(connectionId ? { connectionId } : {}),
     continuationId: submissionCandidate.continuationId as string,
     round: submissionCandidate.round as number,
     responses: submissionCandidate.responses as Record<

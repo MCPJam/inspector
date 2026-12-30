@@ -984,6 +984,24 @@ describe("local events routes", () => {
 
   // LAST: it wipes the connection's capability capture.
   it("answers list for an undeclared server with 200 and refuses poll", async () => {
+    // Earlier tests leave poll subscriptions running. Clearing the capture stops
+    // their next poll, but one already on its way would still land after `before`.
+    // Remove them all; "removed" means the subscription's last poll is answered.
+    const livePolls = async (): Promise<EventsSubscriptionView[]> => {
+      const lists = await Promise.all(
+        ["", "&projectId=proj_a", "&projectId=proj_b"].map((scope) =>
+          call("GET", `/subscriptions?serverId=${SERVER_ID}${scope}`),
+        ),
+      );
+      return lists
+        .flatMap((list): EventsSubscriptionView[] => list.body.subscriptions)
+        .filter((row) => row.mode === "poll" && row.observedState !== "removed");
+    };
+    for (const { id } of await livePolls()) {
+      await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
+    }
+    await vi.waitFor(async () => expect(await livePolls()).toEqual([]), { timeout: 5_000 });
+
     (manager as unknown as { eventsCapabilityCapture: { clear(id: string): void } })
       .eventsCapabilityCapture.clear(SERVER_ID);
     const before = fixture.received.length;

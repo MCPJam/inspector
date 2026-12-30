@@ -3,7 +3,11 @@ import {
   type CreditRecovery,
 } from "./contract/credit-recovery.js";
 import type { PlatformApiClient } from "./platform/client.js";
-import type { PlatformEvalIteration } from "./platform/types.js";
+import { accountsChosenForRun } from "./platform/eval-run-accounts.js";
+import type {
+  PlatformEvalIteration,
+  PlatformEvalRun,
+} from "./platform/types.js";
 
 /**
  * What an agent needs after MCPJam credits block an eval: the exact call that
@@ -33,7 +37,9 @@ export interface EvalResumeInstruction {
  * Resume a run credits stopped partway: the same suite with
  * `resumeFromRunId`, which reruns only the source run's unfinished cases on
  * the source run's own target. Cases and targets are left out because the
- * backend refuses cases beside a resume and inherits the target itself.
+ * backend refuses cases beside a resume and inherits the target itself. The
+ * accounts chosen for that run are not inherited, so they are named again;
+ * one without an id is what the resume uses by default.
  *
  * The key is derived from the run so the call is safe to repeat: the backend
  * does not refuse a second resume of the same source run, so an agent that
@@ -42,8 +48,11 @@ export interface EvalResumeInstruction {
  */
 export function stoppedRunResumeInstruction(
   projectId: string,
-  run: { id: string; suiteId: string }
+  run: Pick<PlatformEvalRun, "id" | "suiteId" | "accounts">
 ): EvalResumeInstruction {
+  const accounts = accountsChosenForRun(run).flatMap(
+    ({ serverId, accountId }) => (accountId ? [{ serverId, accountId }] : [])
+  );
   return {
     tool: "run_eval_suite",
     arguments: {
@@ -51,6 +60,7 @@ export function stoppedRunResumeInstruction(
       suite: run.suiteId,
       resumeFromRunId: run.id,
       idempotencyKey: `resume:${run.id}`,
+      ...(accounts.length > 0 ? { accounts } : {}),
     },
   };
 }

@@ -1,5 +1,55 @@
 # `@mcpjam/sdk` changelog
 
+## 12.12.3
+
+### Patch Changes
+
+- [#9854](https://github.com/MCPJam/inspector/pull/9854) [`d939f0e`](https://github.com/MCPJam/inspector/commit/d939f0e7e7649c8f8f047901c4c90baefbb3f821) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Show MCP Events delivery methods in client comparisons and filter support by Poll, Push, or Webhooks. The bundled catalog now includes Claude Code and OpenCode delivery methods.
+
+## 12.12.2
+
+### Patch Changes
+
+- [#9822](https://github.com/MCPJam/inspector/pull/9822) [`09dcfe0`](https://github.com/MCPJam/inspector/commit/09dcfe031f71af32c5bc6135640c64f389b55ebf) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Skip invalid Sentry trace and span IDs in strict telemetry and retain valid spans from the same batch.
+
+- [#9828](https://github.com/MCPJam/inspector/pull/9828) [`a28fd20`](https://github.com/MCPJam/inspector/commit/a28fd202c70239af9a70c1eb114a658f92cbaacb) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Restrict desktop default session permissions, gate OAuth popups to the main frame, and remove allow-popups-to-escape-sandbox from default widget iframe sandboxes.
+
+- [#9806](https://github.com/MCPJam/inspector/pull/9806) [`d3270d5`](https://github.com/MCPJam/inspector/commit/d3270d5fa00a022ff77edbea7b7f04798495d599) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Choose what each client's model can do with MCP resources in the Playground. The MCP Protocol section of a client has four new switches: Lists resources, Lists UI resources, Lists resource templates and Reads resources. The SDK keeps the setting (`mcpProfile.modelResources`) when it saves or exports a client.
+
+- [#9826](https://github.com/MCPJam/inspector/pull/9826) [`145cd68`](https://github.com/MCPJam/inspector/commit/145cd68f661a6fb54bc66b598cde6b3040ce722a) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Update Claude Web, Claude Desktop, Claude Code Desktop and ChatGPT Web templates with measured resource access and widget behavior. The three Claude clients allow widget calls to model-only tools. Claude Desktop keeps widgets inline when they request fullscreen, advertises file downloads and denies microphone and clipboard access. Unconfirmed app tools and WebMCP start off in these four templates. The public comparison still shows those results as untested.
+
+- [#9816](https://github.com/MCPJam/inspector/pull/9816) [`4301f7b`](https://github.com/MCPJam/inspector/commit/4301f7b653eb88710ca69f24dac8c18bca14c62a) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Keep approved trace names, parent links, HTTP status and all supplied child spans in strict Sentry telemetry. Inspector server transactions omit actor identity.
+
+## 12.12.1
+
+### Patch Changes
+
+- [#9805](https://github.com/MCPJam/inspector/pull/9805) [`c2fddd9`](https://github.com/MCPJam/inspector/commit/c2fddd9772b4fb1841d205c9d1c70cc3853649fe) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Let Inspector's Node server label generic fatal errors with an approved event name when no application frames survive filtering. The default SDK reporting policy stays unchanged.
+
+## 12.12.0
+
+### Minor Changes
+
+- [#9560](https://github.com/MCPJam/inspector/pull/9560) [`7e9e694`](https://github.com/MCPJam/inspector/commit/7e9e69433a0261fd994a87b9cdc9ff9ca232504b) Thanks [@chelojimenez](https://github.com/chelojimenez)! - The app's eval engine (`@mcpjam/inspector/eval-engine`) can run a client's real agent (Claude Code, OpenCode, and Codex on Macs with Apple silicon) on the machine that runs it, with no Inspector server and nothing written to MCPJam's backend. The caller names the member the Playground setup authorized and sends the agent's model calls on its own project lease; session state stays in the process. `checkLocalHarness` says, before a run starts, whether the agent can run here and why not. The engine contract gains `localHarness` and its types.
+
+### Patch Changes
+
+- [#9791](https://github.com/MCPJam/inspector/pull/9791) [`ea6e6d6`](https://github.com/MCPJam/inspector/commit/ea6e6d6caf56f6cb53b90a4626ee64496fa7f3ac) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` and `--host` now connect with the client's saved cancellation and tool-list-change settings. A client that never opens the notification channel, ignores `tools/list_changed`, or doesn't cancel tool calls in one protocol era now behaves that way on the run, as it does in the app.
+
+- [#9794](https://github.com/MCPJam/inspector/pull/9794) [`8ff23ff`](https://github.com/MCPJam/inspector/commit/8ff23ff5526d0167d77e1246e0ff467292001f5c) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Fit large text results from successful widget tool calls into the judge's context window and report each shortened result.
+
+- [#9789](https://github.com/MCPJam/inspector/pull/9789) [`78fa7b9`](https://github.com/MCPJam/inspector/commit/78fa7b9753f2d6c6f58c334ca831051ee6c9af2e) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Keep approved query names and error categories in diagnostic reports. Record connection, chat and manual tool outcomes on installed copies without sending prompts, tool inputs or server addresses in these events. Feedback submitted from the app now includes its platform and version.
+
+## 12.11.0
+
+### Minor Changes
+
+- [#7942](https://github.com/MCPJam/inspector/pull/7942) [`7445451`](https://github.com/MCPJam/inspector/commit/7445451977be0cf5e55a50e35f4f5adeb6d214df) Thanks [@olartgabo](https://github.com/olartgabo)! - Credit refusals now tell agents how to recover, with one action and an exact resume command. When MCPJam credits refuse an `mcpjam cloud eval run` launch, or stop a run partway, and the step is one a person must take (anything but `wait`), the CLI exits `6` (blocked) and `eval status` on the run exits `6` too. Human output prints the one-action `Recovery:` line and a `Resume:` command; JSON carries `resumeCommand` and the same command as `resumeArgv`. The resume command is the same launch with `--resume` (a refused launch, reusing the idempotency key) or `--resume --resume-from <runId>` (a stopped run, which reruns only that run's unfinished cases with the launch's grading flags and the key `resume:<runId>`). A refused launch that ran with nothing attached resumes with the new `--require-no-attachments` flag, which refuses the run if an environment or client has been attached since. Running a resume that is refused again prints `Still blocked:` and exits `6`, never retrying on its own; a run the resume started that later stops gets its own resume command. `eval status` JSON adds `resumeNeedsInput` when the command has placeholders a person must replace, and its resume keeps the accounts chosen for the run. The SDK exports `accountsChosenForRun`, which lists them, and the `resume` call on `get_eval_run` names them too.
+
+- [#9559](https://github.com/MCPJam/inspector/pull/9559) [`ca6d581`](https://github.com/MCPJam/inspector/commit/ca6d5811e0064cd54380d7cfede9990845d21f05) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` runs a suite file on the project's client, as a hosted run of the file does: the client the file names in `target.hosts`, else the project's default client as saved in the app, edits included. The report and the summary line name the client. A client the file names that the project doesn't have, or one with a custom agent loop, stops the run before it starts. What a local run can't give a client (its computer, browser or saved skills) is left out with a warning, and when the server can't say which client is the default the run uses the default client's starting settings and says so.
+  
+  The API's client list marks the project's default client (`isDefault`).
+
 ## 12.10.0
 
 ### Minor Changes

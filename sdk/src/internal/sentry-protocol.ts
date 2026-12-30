@@ -11,6 +11,7 @@ const DEBUG_ID =
 const BUILD_SURFACES = [
   "web",
   "npm",
+  "docker",
   "desktop-mac",
   "desktop-win",
   "electron-mac",

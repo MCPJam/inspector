@@ -319,6 +319,43 @@ describe("harness span metadata", () => {
     });
   });
 
+  describe("what the case's own steps did", () => {
+    const action = (id: string, name: string, status: "ok" | "error" = "ok"): EvalTraceSpan => ({
+      id, name, category: "step", authoredStepId: "agent-1", promptIndex: 0, startMs: 500, endMs: 900, status,
+    });
+    const spans: EvalTraceSpan[] = [
+      { id: "step-0", name: "Step 1", category: "step", promptIndex: 0, stepIndex: 0, startMs: 0, endMs: 400 },
+      { id: "step-0-llm", parentId: "step-0", name: "LLM", category: "llm", promptIndex: 0, stepIndex: 0, startMs: 0, endMs: 400 },
+      action("a1", 'Agent step clicked button "Hold seat"'),
+      action("a2", "Agent step gave up: the seat map is empty", "error"),
+      action("a3", "Saved client approval denied"),
+    ];
+    const rowTexts = () => screen.getAllByTestId("trace-row").map((row) => row.textContent ?? "");
+    const transcript = [{ role: "user" as const, content: "Hold seat 12A" }];
+
+    it("shows each as its own row, and still no row for the model's step", () => {
+      render(<TraceTimeline recordedSpans={spans} transcriptMessages={transcript} />);
+      for (const { name } of spans.slice(2)) {
+        expect(rowTexts().filter((text) => text.includes(name))).toHaveLength(1);
+      }
+      expect(rowTexts().some((text) => text.includes("Step 1"))).toBe(false);
+    });
+
+    it("keeps a failed one under the error filter", () => {
+      render(<TraceTimeline recordedSpans={spans} transcriptMessages={transcript} timelineFilter="error" />);
+      expect(rowTexts().some((text) => text.includes("Agent step gave up"))).toBe(true);
+      expect(rowTexts().some((text) => text.includes("Agent step clicked"))).toBe(false);
+    });
+
+    it("details the action, not a model call", () => {
+      render(<TraceTimeline recordedSpans={spans} transcriptMessages={transcript} />);
+      fireEvent.click(getTraceRowLabelButtonContaining("Agent step clicked"));
+      const detail = screen.getByTestId("trace-detail-pane");
+      expect(detail.textContent).toContain('Agent step clicked button "Hold seat"');
+      expect(detail.textContent).not.toContain("Hold seat 12A");
+    });
+  });
+
   it("omits the error-code line when no mcpErrorCode is present", () => {
     const spans: EvalTraceSpan[] = [
       { id: "step-0", name: "Step 1", category: "step", startMs: 0, endMs: 500, stepIndex: 0 },
