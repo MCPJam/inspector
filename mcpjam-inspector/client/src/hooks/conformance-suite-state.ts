@@ -7,6 +7,7 @@
 // Types only, so nothing from the top-level entry reaches the bundle; the
 // browser entry does not export the result types.
 import type {
+  EventsConformanceResult,
   MCPConformanceResult,
   MCPAppsConformanceResult,
   MCPTasksConformanceResult,
@@ -63,6 +64,10 @@ export interface AppsSuiteState extends SuiteState {
 
 export interface TasksSuiteState extends SuiteState {
   result?: MCPTasksConformanceResult;
+}
+
+export interface EventsSuiteState extends SuiteState {
+  result?: EventsConformanceResult;
 }
 
 export interface OAuthSuiteState extends SuiteState {

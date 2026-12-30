@@ -11,7 +11,8 @@ import {
   useConformanceInputs,
 } from "@/hooks/use-conformance-inputs";
 import { Button } from "@mcpjam/design-system/button";
-import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
+import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type {
@@ -55,7 +56,12 @@ import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
 import { useDropSetupParam } from "./use-drop-setup-param";
-import { useTasksUpdateCheckEnabled } from "./conformance-catalogs";
+import {
+  useEventsConformanceEnabled,
+  useEventsPushAndShouldsEnabled,
+  useTasksUpdateCheckEnabled,
+} from "./conformance-catalogs";
+import { savedEventsRequest, useHostedEventsLaunch } from "./events-request";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
@@ -171,6 +177,9 @@ export function ConformanceTab({
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
   const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
+  const eventsEnabled = useEventsConformanceEnabled();
+  const pushAndShoulds = useEventsPushAndShouldsEnabled();
+  const launchEvents = useHostedEventsLaunch();
   useDropSetupParam(location, navigate);
   const [start, setStart] = useState<{
     id: number;
@@ -179,7 +188,7 @@ export function ConformanceTab({
     resolvedProtocolVersion?: McpProtocolVersion;
     selection: ConformanceSelection;
     inputs?: ConformanceProbes;
-    eventsResult?: EventsLaunch;
+    events?: EventsStart;
   } | null>(null);
   // Which start already ran: switching servers and back must not run again.
   const startedIdRef = useRef(0);
@@ -311,24 +320,65 @@ export function ConformanceTab({
     useConformanceServerSelection(server, servers, onSelectServer);
   useTaskServerRecovery(start || setupTarget ? undefined : findPendingTask, onSelectServer, server?.name);
 
+  /** The suites besides Events that have a check to run on this version. */
+  const otherSuitesFor = (
+    serverName: string,
+    selection: ConformanceSelection,
+    version: ProtocolVersionPin,
+  ): BrowserSuite[] => {
+    const target = servers?.find((offered) => offered.name === serverName);
+    const hasHttpSuites = !target || isHttpServer(target);
+    const checks = runnableSelection(
+      tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection),
+      version,
+    );
+    return [
+      ...(hasHttpSuites && isSelected(checks?.protocol)
+        ? (["protocol"] as const)
+        : []),
+      ...(isSelected(checks?.apps) ? (["apps"] as const) : []),
+      ...(isSelected(checks?.tasks) ? (["tasks"] as const) : []),
+      ...(hasHttpSuites && checks?.oauth !== false
+        ? (["oauth"] as const)
+        : []),
+    ];
+  };
+  /** False when the run opened on its own page instead of this one. */
   const beginRun = (
     serverName: string,
     versionPin: ProtocolVersionPin,
     selection: ConformanceSelection,
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
-    eventsResult?: EventsLaunch,
-  ) => {
+    events?: EventsStart,
+  ): boolean => {
+    // Hosted runs Events in the background. With no other suite to run here,
+    // or when a retry found the run already started, its saved page shows it.
+    if (
+      events &&
+      "runId" in events &&
+      (events.reused ||
+        otherSuitesFor(
+          serverName,
+          selection,
+          resolvedProtocolVersion ?? versionPin,
+        ).length === 0)
+    ) {
+      if (onViewRun) onViewRun(events.runId);
+      else changeView("history");
+      return false;
+    }
     onSelectServer?.(serverName);
     setStart((prev) => ({
       id: (prev?.id ?? 0) + 1,
       serverName,
       versionPin,
       resolvedProtocolVersion,
-      eventsResult,
+      events,
       selection,
       inputs,
     }));
+    return true;
   };
   const startRun = (
     serverName: string,
@@ -336,30 +386,33 @@ export function ConformanceTab({
     selection: ConformanceSelection,
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
-    eventsResult?: EventsLaunch,
+    events?: EventsStart,
   ) => {
-    if (versionPin !== "auto") {
-      const target = servers?.find((offered) => offered.name === serverName);
-      const hasHttpSuites = !target || isHttpServer(target);
-      const checks = runnableSelection(
-        tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection),
+    if (
+      versionPin !== "auto" &&
+      !events &&
+      otherSuitesFor(
+        serverName,
+        selection,
         resolvedProtocolVersion ?? versionPin,
+      ).length === 0
+    ) {
+      toast.error(
+        "No selected checks can run on this protocol version. Open Run conformance checks to choose checks.",
       );
-      if (
-        checks &&
-        !isSelected(checks.apps) &&
-        !isSelected(checks.tasks) &&
-        (!hasHttpSuites ||
-          (checks.oauth === false && !isSelected(checks.protocol)))
-      ) {
-        toast.error(
-          "No selected checks can run on this protocol version. Open Run conformance checks to choose checks.",
-        );
-        return;
-      }
+      return;
     }
-    beginRun(serverName, versionPin, selection, inputs, resolvedProtocolVersion, eventsResult);
-    changeView("overview");
+    if (
+      beginRun(
+        serverName,
+        versionPin,
+        selection,
+        inputs,
+        resolvedProtocolVersion,
+        events,
+      )
+    )
+      changeView("overview");
   };
   const [loadingDefaults, setLoadingDefaults] = useState(false);
   /** The server whose run is waiting on its defaults, for its card. */
@@ -370,6 +423,8 @@ export function ConformanceTab({
     name: string;
     pin?: ProtocolVersionPin;
     options?: RunOptions;
+    /** Why the Events checks did not start, when that is what failed. */
+    message?: string;
   } | null>(null);
   const readDefaults = (name: string): Promise<ConformanceDefaults> =>
     onLoadServerDefaults &&
@@ -384,6 +439,34 @@ export function ConformanceTab({
             (start?.serverName === name ? start.selection : {}),
           inputs: probesFor(name),
         });
+  /** The Events part of a run that starts from the saved picks. */
+  const savedEventsStart = async (
+    name: string,
+    pin: ProtocolVersionPin,
+    defaults: ConformanceDefaults,
+  ): Promise<EventsStart | undefined> => {
+    if (!eventsEnabled) return undefined;
+    // The last run here may hold what is not saved, such as a POST trigger.
+    if (
+      start?.serverName === name &&
+      start.events &&
+      "checkIds" in start.events
+    )
+      return start.events;
+    const request = savedEventsRequest({
+      projectId: persist?.projectId,
+      serverName: name,
+      input: defaults.inputs.eventsInput,
+      posts: defaults.eventPosts,
+      pushAndShoulds,
+    });
+    if (!request || !isHostedMode()) return request;
+    return launchEvents(name, request, {
+      ...(pin === "auto" ? {} : { protocolVersion: pin }),
+      otherSuites: otherSuitesFor(name, defaults.selection, pin),
+      runTimeoutSeconds: timeoutFor(name),
+    });
+  };
   const mounted = useRef(true);
   const requestId = useRef(0);
   useEffect(() => {
@@ -401,6 +484,7 @@ export function ConformanceTab({
     setLoadingDefaults(true);
     setStartingServer(pin ? name : null);
     setFailedRequest(null);
+    let message: string | undefined;
     try {
       const defaults = await readDefaults(name);
       if (!mounted.current || id !== requestId.current) return;
@@ -418,18 +502,28 @@ export function ConformanceTab({
         )
       )
         setSetupTarget({ serverName: name, version: resolvedVersion, defaults });
-      else if (pin)
+      else if (pin) {
+        const events = await savedEventsStart(
+          name,
+          resolvedVersion ?? pin,
+          defaults,
+        ).catch((error: unknown) => {
+          message = error instanceof Error ? error.message : String(error);
+          throw error;
+        });
+        if (!mounted.current || id !== requestId.current) return;
         (options?.arriving ? beginRun : startRun)(
           name,
           pin,
           defaults.selection,
           defaults.inputs,
           resolvedVersion,
+          events,
         );
-      else setSettingsFor(name);
+      } else setSettingsFor(name);
     } catch {
       if (mounted.current && id === requestId.current)
-        setFailedRequest({ name, pin, options });
+        setFailedRequest({ name, pin, options, message });
     } finally {
       if (mounted.current && id === requestId.current) {
         setLoadingDefaults(false);
@@ -542,23 +636,12 @@ export function ConformanceTab({
         onEditServer={onEditServer}
         probesFor={probesFor}
         timeoutFor={timeoutFor}
-        onViewRun={(id) => {
-          setSetupTarget(null);
-          if (onViewRun) onViewRun(id);
-          else changeView("history");
-        }}
         persistFor={(name) =>
           persist && {
             projectId: persist.projectId,
             serverId: serverIdFor?.(name) ?? (name === server?.name ? persist.serverId : null),
           }
         }
-        onSaveEventsDefaults={(name, savedSelection, inputs) => {
-          if (!saveDefaults) return setProbes(name, inputs);
-          saveDefaults(name, savedSelection, inputs).catch(() => {
-            toast.error("Could not save your Events inputs. Try again.");
-          });
-        }}
         onCancel={() => setSetupTarget(null)}
         onRun={(
           serverName,
@@ -566,7 +649,7 @@ export function ConformanceTab({
           selection,
           probes,
           resolvedProtocolVersion,
-          eventsResult,
+          events,
         ) => {
           const effectiveVersion = resolvedProtocolVersion ?? versionPin;
           setSetupTarget(null);
@@ -578,7 +661,7 @@ export function ConformanceTab({
             effectiveVersion,
           );
           setProbes(serverName, savedInputs);
-          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, eventsResult);
+          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, events);
           saveDefaults?.(serverName, selection, savedInputs).catch(() => {
             toast.error(
               "Could not save these checks as the server's defaults. Change them in Settings to try again.",
@@ -650,7 +733,7 @@ export function ConformanceTab({
     <ConformanceContent
       key={`${server.name}#${start?.id ?? 0}#${homeVersion}`}
       server={server}
-      eventsResult={startsHere ? start?.eventsResult : undefined}
+      eventsStart={startsHere ? start?.events : undefined}
       persist={persist}
       view={activeView}
       onViewChange={changeView}
@@ -715,14 +798,6 @@ export function ConformanceTab({
           ? (start?.inputs ?? probesFor(server.name))
           : probesFor(server.name)
       }
-      onSaveEventsInput={(eventsInput) => {
-        const nextInputs = { ...probesFor(server.name), eventsInput };
-        setProbes(server.name, nextInputs);
-        const selection = defaultsFor(server.name) ?? {};
-        saveDefaults?.(server.name, selection, nextInputs).catch(() => {
-          toast.error("Could not save your Events inputs. Try again.");
-        });
-      }}
       runTimeoutSeconds={timeoutFor(server.name)}
     />
   );
@@ -738,6 +813,7 @@ export function ConformanceTab({
     <>
       {failedRequest ? (
         <ConformanceDefaultsError
+          message={failedRequest.message}
           onRetry={() =>
             void requestDefaults(
               failedRequest.name,

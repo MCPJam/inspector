@@ -152,15 +152,13 @@ export function SavedRunActions({
       <Button
         size="sm"
         disabled={serversLoading}
-        onClick={() => {
-          const isEventsOnlyRun =
-            suiteKinds.length === 1 && suiteKinds[0] === "events";
+        onClick={() =>
           navigate(
-            serverName && !isEventsOnlyRun
+            serverName
               ? buildConformanceRunServerPath(serverName)
               : "/conformance",
-          );
-        }}
+          )
+        }
       >
         Run again
       </Button>

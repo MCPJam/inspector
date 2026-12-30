@@ -65,6 +65,23 @@ export function isInapplicableCheck(check: OutcomeCheckLike): boolean {
 }
 
 /**
+ * No check got a result, and nothing but the caller's setup is why: every one
+ * needs input or does not apply here, and at least one needs input.
+ */
+export function onlyNeedsInput(
+  checks: readonly Parameters<typeof isMissingInputCheck>[0][]
+): boolean {
+  return (
+    checks.some(isMissingInputCheck) &&
+    checks.every(
+      (check) =>
+        isMissingInputCheck(check) ||
+        (check.status === "skipped" && check.skipReason !== "could-not-run")
+    )
+  );
+}
+
+/**
  * The run's verdict, plus the reason when it is `incomplete`.
  *
  * `passed` requires that every SELECTED check either produced a verdict (it

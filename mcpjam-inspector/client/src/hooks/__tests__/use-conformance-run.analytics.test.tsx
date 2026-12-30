@@ -7,12 +7,13 @@ import {
 } from "@/test/factories";
 import { useConformanceRun } from "../use-conformance-run";
 
-const { track, check, protocol, apps, tasks, oauth } = vi.hoisted(() => ({
+const { track, check, protocol, apps, tasks, events, oauth } = vi.hoisted(() => ({
   track: vi.fn(),
   check: vi.fn(),
   protocol: vi.fn(),
   apps: vi.fn(),
   tasks: vi.fn(),
+  events: vi.fn(),
   oauth: vi.fn(),
 }));
 vi.mock("@/lib/analytics", () => ({ track }));
@@ -23,6 +24,7 @@ vi.mock("@/lib/apis/mcp-conformance-api", () => ({
   runProtocolConformance: protocol,
   runAppsConformance: apps,
   runTasksConformance: tasks,
+  runEventsConformanceApi: events,
   startOAuthConformance: oauth,
   completeOAuthConformance: vi.fn(),
   cancelOAuthConformance: vi.fn(async () => ({ success: true })),
@@ -50,7 +52,7 @@ const conformanceEvents = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   check.mockResolvedValue({ status: "ready", protocolVersion: "2025-06-18" });
-  for (const suite of [protocol, apps, tasks])
+  for (const suite of [protocol, apps, tasks, events])
     suite.mockRejectedValue(new Error("Stopped after capturing request"));
   oauth.mockResolvedValue({
     phase: "authorization_needed",
@@ -101,6 +103,21 @@ describe("conformance_run_triggered from the app", () => {
       useConformanceRun({ server: stdio }),
     );
     await act(async () => defaults.current.runAll());
+    expect(conformanceEvents()).toHaveLength(1);
+  });
+
+  it("counts a run of only Events", async () => {
+    const { result } = renderHook(() =>
+      useConformanceRun({
+        server,
+        selection: { protocol: [], apps: [], tasks: [], oauth: false },
+        events: { profile: "draft", checkIds: ["events-3"] },
+      }),
+    );
+    await act(async () => result.current.runAll());
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(protocol).not.toHaveBeenCalled();
+    expect(result.current.protocol).toMatchObject({ notSelected: true });
     expect(conformanceEvents()).toHaveLength(1);
   });
 

@@ -1,7 +1,7 @@
 import { TaskRecovery } from "./task-conformance-recovery";
 import { useTaskConformance } from "./use-task-conformance";
 import { useShownSelectionRef } from "./use-shown-selection-ref";
-/** Run state, scores, and OAuth authorization for the four conformance suites. */
+/** Run state, scores, and OAuth authorization for the five conformance suites. */
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
 import { useConformanceDeadline } from "./use-conformance-deadline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import {
   type MCPOAuthReadinessId,
   pooledConformanceScore,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scorableOAuthIds,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
@@ -25,9 +26,11 @@ import {
 import {
   completeOAuthConformance,
   runAppsConformance,
+  runEventsConformanceApi,
   runProtocolConformance,
   startOAuthConformance,
   submitOAuthConformanceCode,
+  type EventsRunRequest,
 } from "@/lib/apis/mcp-conformance-api";
 import { deriveOAuthProfileFromServer } from "@/components/oauth/utils";
 import { appsRunOptions } from "@/shared/conformance-apps-probe";
@@ -56,6 +59,7 @@ import {
   verdictOf,
   type AppsSuiteState,
   type ConformanceSelection,
+  type EventsSuiteState,
   type OAuthSuiteState,
   type ProtocolSuiteState,
   type ProtocolVersionPin,
@@ -80,6 +84,7 @@ export {
 export type {
   AppsSuiteState,
   ConformanceSelection,
+  EventsSuiteState,
   OAuthSuiteState,
   ProtocolSuiteState,
   ProtocolVersionPin,
@@ -103,6 +108,8 @@ export interface UseConformanceRunOptions {
   selection?: ConformanceSelection;
   /** Tools explicitly approved for checks that execute calls. */
   probes?: ConformanceProbes;
+  /** The Events checks to run. Absent ⇒ Events is not selected. */
+  events?: EventsRunRequest;
 }
 
 export interface UseConformanceRunResult {
@@ -111,6 +118,7 @@ export interface UseConformanceRunResult {
   protocol: ProtocolSuiteState;
   apps: AppsSuiteState;
   tasks: TasksSuiteState;
+  events: EventsSuiteState;
   oauth: OAuthSuiteState;
   versionPin: ProtocolVersionPin;
   resolvedProtocolVersion?: McpProtocolVersion;
@@ -130,6 +138,7 @@ export interface UseConformanceRunResult {
   protocolScore?: ConformanceScore;
   appsScore?: ConformanceScore;
   tasksScore?: ConformanceScore;
+  eventsScore?: ConformanceScore;
   oauthScore?: ConformanceScore;
   pooledScore?: ConformanceScore;
   /**
@@ -149,6 +158,7 @@ export function useConformanceRun({
   initialResolvedProtocolVersion,
   selection,
   probes,
+  events: eventsRequest,
   runTimeoutSeconds,
 }: UseConformanceRunOptions): UseConformanceRunResult {
   const httpServer = isHttpServer(server);
@@ -165,6 +175,7 @@ export function useConformanceRun({
   const [tasks, setTasks] = useState<TasksSuiteState>(() =>
     createTasksState(server),
   );
+  const [events, setEvents] = useState<EventsSuiteState>({ status: "idle" });
   const [oauth, setOAuth] = useState<OAuthSuiteState>(() =>
     createOAuthState(server),
   );
@@ -182,6 +193,8 @@ export function useConformanceRun({
   // Read when the protocol suite starts, like the selection.
   const probesRef = useRef(probes);
   probesRef.current = probes;
+  const eventsRequestRef = useRef(eventsRequest);
+  eventsRequestRef.current = eventsRequest;
   const [oauthUnscored, setOAuthUnscored] = useState<readonly string[]>([]);
   const [runVersion, setRunVersion] = useState(0);
 
@@ -213,7 +226,7 @@ export function useConformanceRun({
       state.status === "running" || state.status === "needs-authorization"
         ? { ...state, status: "error", error: message, verdict: "incomplete", waitingForAuth: false }
         : state;
-    setProtocol(expire); setApps(expire); setTasks(state=>{
+    setProtocol(expire); setApps(expire); setEvents(expire); setTasks(state=>{
       const result=taskRecovery.preview;
       return state.status==="running" && result ? {status:"done",result,verdict:verdictOf(result)} : expire(state);
     });
@@ -264,6 +277,7 @@ export function useConformanceRun({
       setProtocol(createProtocolState(currentServer));
       setApps(createAppsState(currentServer));
       setTasks(createTasksState(currentServer));
+      setEvents({ status: "idle" });
       setOAuth(createOAuthState(currentServer));
       activeServerNameRef.current = effectiveServerName;
       return latestRunTokenRef.current;
@@ -276,6 +290,7 @@ export function useConformanceRun({
     setRunVersion(value => value + 1);
     setProtocol(NOT_SELECTED);
     setApps(NOT_SELECTED);
+    setEvents(NOT_SELECTED);
     setOAuth(NOT_SELECTED);
     setResolvedProtocolVersion(version);
     return token;
@@ -328,6 +343,30 @@ export function useConformanceRun({
       } catch (err) {
         if (!isRunActive(runToken, serverName)) return;
         setApps({ status: "error", error: suiteErrorMessage(err) });
+      }
+    },
+    [isRunActive, runBudget],
+  );
+
+  const runEvents = useCallback(
+    async (
+      runToken: number,
+      serverName: string,
+      options: Parameters<typeof runEventsConformanceApi>[1],
+    ) => {
+      if (!isRunActive(runToken, serverName)) return;
+      setEvents({ status: "running" });
+      try {
+        const response = await runEventsConformanceApi(serverName, { ...options, ...runBudget() });
+        if (!isRunActive(runToken, serverName)) return;
+        // Hosted answers with a run of its own, which its page follows.
+        if (!("result" in response))
+          throw new Error("The Events checks returned no results.");
+        const { result } = response;
+        setEvents({ status: "done", result, verdict: verdictOf(result) });
+      } catch (err) {
+        if (!isRunActive(runToken, serverName)) return;
+        setEvents({ status: "error", error: suiteErrorMessage(err) });
       }
     },
     [isRunActive, runBudget],
@@ -598,11 +637,13 @@ export function useConformanceRun({
 
     const selection = selectionRef.current;
     const probes = probesRef.current ?? {};
+    const eventsRequest = eventsRequestRef.current;
     const selected = runnableSelection(selection, versionPin);
     // Count only a run that starts a suite: protocol and OAuth need HTTP.
     if (
       isSelected(selected?.apps) ||
       isSelected(selected?.tasks) ||
+      eventsRequest ||
       (httpServerNow &&
         (isSelected(selected?.protocol) || selected?.oauth !== false))
     ) {
@@ -622,6 +663,7 @@ export function useConformanceRun({
     setTasks(
       isSelected(selected?.tasks) ? { status: "running" } : NOT_SELECTED,
     );
+    setEvents(eventsRequest ? { status: "running" } : NOT_SELECTED);
     setOAuth(
       httpServerNow
         ? selected?.oauth !== false
@@ -642,6 +684,7 @@ export function useConformanceRun({
         if (httpServerNow && isSelected(selected?.protocol)) setProtocol(state);
         if (isSelected(selected?.apps)) setApps(state);
         if (isSelected(selected?.tasks)) setTasks(state);
+        if (eventsRequest) setEvents(state);
         return;
       }
     }
@@ -683,6 +726,14 @@ export function useConformanceRun({
     } else {
       setTasks(NOT_SELECTED);
     }
+    if (eventsRequest) {
+      promises.push(
+        runEvents(runToken, currentServer.name, {
+          ...eventsRequest,
+          ...(pin === "auto" ? {} : { protocolVersion: pin }),
+        }),
+      );
+    }
     if (httpServerNow) {
       if (picked?.oauth !== false && resolved) {
         promises.push(
@@ -709,6 +760,7 @@ export function useConformanceRun({
     isRunActive,
     resolveVersion, runBudget,
     runApps,
+    runEvents,
     runOAuth,
     runProtocol,
     runTasks,
@@ -730,6 +782,10 @@ export function useConformanceRun({
     () => (tasks.result ? scoreFromTasksResult(tasks.result) : undefined),
     [tasks.result],
   );
+  const eventsScore = useMemo(
+    () => (events.result ? scoreFromEventsResult(events.result) : undefined),
+    [events.result],
+  );
   const oauthScore = useMemo(
     () =>
       oauth.result
@@ -750,19 +806,20 @@ export function useConformanceRun({
     [oauth, oauthUnscored, oauthScore],
   );
   const pooledScore = useMemo(() => {
-    const parts = [protocolScore, appsScore, tasksScore, oauthScore].filter(
+    const parts = [protocolScore, appsScore, tasksScore, eventsScore, oauthScore].filter(
       (part): part is ConformanceScore => part !== undefined,
     );
-    const incomplete = [protocol, apps, tasks, oauth].some((suite) => suite.verdict === "incomplete" && !suite.result);
+    const incomplete = [protocol, apps, tasks, events, oauth].some((suite) => suite.verdict === "incomplete" && !suite.result);
     if (!parts.length && !incomplete) return undefined;
     const pooled = pooledConformanceScore(parts);
     return incomplete && pooled.outcome !== "failed" ? { ...pooled, outcome: "incomplete" as const } : pooled;
-  }, [protocolScore, appsScore, tasksScore, oauthScore, protocol, apps, tasks, oauth]);
+  }, [protocolScore, appsScore, tasksScore, eventsScore, oauthScore, protocol, apps, tasks, events, oauth]);
 
   const isRunning =
     protocol.status === "running" ||
     apps.status === "running" ||
     tasks.status === "running" ||
+    events.status === "running" ||
     oauth.status === "running";
 
   useEffect(() => {
@@ -775,6 +832,7 @@ export function useConformanceRun({
     protocol,
     apps,
     tasks,
+    events,
     oauth: oauthShown,
     versionPin,
     resolvedProtocolVersion,
@@ -787,6 +845,7 @@ export function useConformanceRun({
     protocolScore,
     appsScore,
     tasksScore,
+    eventsScore,
     oauthScore,
     pooledScore,
     oauthUnscored,

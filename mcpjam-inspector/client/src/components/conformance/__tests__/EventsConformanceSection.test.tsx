@@ -1,11 +1,21 @@
+import { createRef, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { EventsConformanceResult } from "@mcpjam/sdk";
-import { scoreWithEvents } from "../score-with-events";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import type { BrowserSuite } from "@/lib/apis/mcp-conformance-api";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import type { EventsConformanceInput } from "@/shared/conformance-events-input";
-import { EventsConformanceSection } from "../EventsConformanceSection";
+import {
+  EventsConformanceSection,
+  type EventsFormHandle,
+  type EventsFormResult,
+} from "../EventsConformanceSection";
 
 const { run, hosted, flags } = vi.hoisted(() => ({
   run: vi.fn(),
@@ -35,29 +45,43 @@ const catalog = {
   events: [{ name: "order", delivery: ["webhook", "poll"] }],
   support: { declared: true, handshakeObserved: true, listChanged: false },
 };
-vi.mock("../PersistEventsConformanceRun", () => ({
-  PersistEventsConformanceRun: () => null,
-}));
 
 const webhook = "Run Waits for a webhook";
 const poll = "Run Polls for an event";
 const key = (project: string, server: string) =>
   `mcpjam-events-callback:${JSON.stringify([project, server])}`;
+const formRef = createRef<EventsFormHandle>();
+/** The form, as the setup page holds it. */
+const Form = (
+  props: Omit<
+    ComponentProps<typeof EventsConformanceSection>,
+    "server" | "formRef"
+  > & { name?: string },
+) => {
+  const { name = "Shop", ...rest } = props;
+  return (
+    <EventsConformanceSection
+      {...rest}
+      server={{ name } as ServerWithName}
+      formRef={formRef}
+    />
+  );
+};
 const setup = (projectId = "project", name = "Shop") => (
-  <EventsConformanceSection
-    server={{ name } as ServerWithName}
+  <Form
+    name={name}
     persist={{ projectId }}
     savedInput={{
       publicOrigin: "http://legacy.invalid",
       listenPort: 4321,
       checkInputs: {
         "events-4": {
-          enabled: true,
+          enabled: false,
           eventName: "order",
           trigger: { kind: "tool", toolName: "create" },
         },
         "events-3": {
-          enabled: true,
+          enabled: false,
           eventName: "order",
           trigger: { kind: "tool", toolName: "create" },
         },
@@ -71,35 +95,31 @@ function open(label = webhook) {
   fireEvent.click(screen.getByLabelText(label));
   return view;
 }
-async function submit() {
-  const count = run.mock.calls.length;
-  fireEvent.click(
-    screen.getByRole("button", { name: "Run Events conformance" }),
-  );
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(count + 1));
-  return run.mock.calls[count][1];
+/** What Run takes from the form. */
+async function collect(otherSuites: BrowserSuite[] = []) {
+  let collected: EventsFormResult | undefined;
+  await act(async () => {
+    collected = await formRef.current!.collect(otherSuites);
+  });
+  return collected;
+}
+/** The Events run it asks for: started here on hosted, returned otherwise. */
+async function submit(otherSuites?: BrowserSuite[]) {
+  const collected = await collect(otherSuites);
+  if (hosted()) return run.mock.lastCall![1];
+  expect(run).not.toHaveBeenCalled();
+  const events = collected?.events;
+  if (!events || !("checkIds" in events)) throw new Error("No Events run");
+  return events;
 }
 beforeEach(() => {
   localStorage.clear();
   flags.clear();
-  vi.mocked(loadEventsCatalog).mockResolvedValue(catalog);
+  vi.mocked(loadEventsCatalog).mockReset().mockResolvedValue(catalog);
   hosted.mockReturnValue(false);
-  run.mockReset().mockResolvedValue({
-    result: {
-      outcome: "incomplete",
-      profile: "draft",
-      summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
-      checks: [
-        {
-          id: "events-4",
-          title: "Waits for a webhook",
-          status: "skipped",
-          skipReason: "could-not-run",
-          message: "no event arrived",
-        },
-      ],
-    },
-  });
+  run
+    .mockReset()
+    .mockResolvedValue({ success: true, runId: "run_1", reused: false });
 });
 
 describe("Push-only and SHOULD Events checks", () => {
@@ -135,83 +155,70 @@ describe("Push-only and SHOULD Events checks", () => {
   });
 });
 
-describe("Events run evidence", () => {
-  const result: EventsConformanceResult = {
-    profile: "draft@28ec35e",
-    target: "Shop",
-    outcome: "incomplete",
-    passed: false,
-    overrides: [],
-    durationMs: 0,
-    summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
-    checks: [{
-      id: "events-3",
-      title: "Delivery",
-      status: "skipped",
-      strength: "MUST",
-      skipReason: "could-not-run",
-      message: "Choose an event.",
-      details: { missingInput: "eventsEvent" },
-      durationMs: 0,
-    }],
-  };
-
-  it("keeps a mixed run intact and refreshes discovery when its pin changes", async () => {
-    const server = { name: "Shop" } as ServerWithName;
-    const props = { server, initialResult: result };
-    const view = render(<EventsConformanceSection {...props} protocolVersion="2025-11-25" />);
-    await screen.findByTestId("conformance-events-results");
-    expect(loadEventsCatalog).toHaveBeenCalledWith("Shop", undefined, "2025-11-25");
-    expect(screen.queryByRole("button", { name: "Run Events conformance" })).toBeNull();
-    view.rerender(<EventsConformanceSection {...props} protocolVersion="2026-07-28" />);
-    await waitFor(() => expect(loadEventsCatalog).toHaveBeenLastCalledWith("Shop", undefined, "2026-07-28"));
+describe("What Run takes from the Events form", () => {
+  const picked = (...ids: string[]): EventsConformanceInput => ({
+    checkInputs: Object.fromEntries(ids.map((id) => [id, { enabled: true }])),
   });
 
-  it("names a result by its title and leaves the check id out", async () => {
-    render(<EventsConformanceSection server={{ name: "Shop" } as ServerWithName} initialResult={result} />);
-    const results = await screen.findByTestId("conformance-events-results");
-    expect(results).toHaveTextContent("Delivery");
-    expect(results).not.toHaveTextContent("events-3");
-  });
-
-  it("excludes optional setup only when other checks establish a verdict", () => {
-    const other = scoreWithEvents(undefined, {
-      ...result,
-      outcome: "passed",
-      passed: true,
-      checks: [{ ...result.checks[0]!, status: "passed", skipReason: undefined, details: undefined }],
-    });
-    expect(scoreWithEvents(undefined, result).outcome).toBe("incomplete");
-    expect(scoreWithEvents(other, result)).toMatchObject({
-      outcome: "passed", applicable: 1, score: 100, couldNotRun: 1,
-    });
-    expect(scoreWithEvents(other, {
-      ...result, checks: [{ ...result.checks[0]!, details: undefined }],
-    }).outcome).toBe("incomplete");
-  });
-
-  it.each([
-    ["login", "This server needs a login. Log in, then run again."],
-    ["eventsWebhookReceiver", "Set up an HTTPS receiver to test delivery."],
-  ])("counts a check that lacks %s as skipped, not as warned", (missingInput, fix) => {
-    const { container } = render(
-      <EventsConformanceSection
-        server={{ name: "Shop" } as ServerWithName}
-        initialResult={{ ...result, checks: [{ ...result.checks[0]!, details: { missingInput } }] }}
+  it("starts with the saved picks ticked, and saves them back", async () => {
+    const onSelectionChange = vi.fn();
+    render(
+      <Form
+        savedInput={picked("events-3")}
+        onSelectionChange={onSelectionChange}
       />,
     );
-    expect(screen.getByText("0 passed, 0 failed, 0 warned, 1 skipped")).toBeVisible();
-    expect(screen.getByText("Needs setup")).toBeVisible();
-    expect(screen.getByText(fix)).toBeVisible();
-    expect(container.querySelector(".text-warning")).toBeNull();
+    // The list stays closed, so what the server offers is read at once.
+    await waitFor(() => expect(loadEventsCatalog).toHaveBeenCalledOnce());
+    expect(onSelectionChange).toHaveBeenLastCalledWith(true);
+    const collected = await collect();
+    expect(collected?.events).toMatchObject({ checkIds: ["events-3"] });
+    expect(collected?.input?.checkInputs?.["events-3"]?.enabled).toBe(true);
+
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText(poll));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(false);
+    const cleared = await collect();
+    expect(cleared?.events).toBeUndefined();
+    expect(cleared?.input?.checkInputs?.["events-3"]?.enabled).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("asks for no Events run and saves nothing when none was ever picked", async () => {
+    render(<Form />);
+    expect(await collect()).toEqual({ input: undefined });
+    expect(loadEventsCatalog).not.toHaveBeenCalled();
+  });
+
+  it("reads the server's events again when its version changes", async () => {
+    const savedInput = picked("events-3");
+    const view = render(
+      <Form savedInput={savedInput} protocolVersion="2025-11-25" />,
+    );
+    await waitFor(() =>
+      expect(loadEventsCatalog).toHaveBeenLastCalledWith(
+        "Shop",
+        undefined,
+        "2025-11-25",
+      ),
+    );
+    view.rerender(
+      <Form savedInput={savedInput} protocolVersion="2026-07-28" />,
+    );
+    await waitFor(() =>
+      expect(loadEventsCatalog).toHaveBeenLastCalledWith(
+        "Shop",
+        undefined,
+        "2026-07-28",
+      ),
+    );
   });
 });
 
 describe("Events receiver setup", () => {
   it("leaves the event to the check until one is chosen and ignores old shared triggers", async () => {
     render(
-      <EventsConformanceSection
-        server={{ name: "Shop" } as ServerWithName}
+      <Form
         savedInput={{
           modes: {
             webhook: {
@@ -244,7 +251,7 @@ describe("Events receiver setup", () => {
       ],
     });
     render(
-      <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
+      <Form />,
     );
     fireEvent.click(screen.getByText("Events"));
     fireEvent.click(
@@ -266,7 +273,7 @@ describe("Events receiver setup", () => {
 
   it("asks for the event a caller may not use, and never picks one itself", async () => {
     render(
-      <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
+      <Form />,
     );
     fireEvent.click(screen.getByText("Events"));
     fireEvent.click(screen.getByLabelText("Run Asks for what is off limits"));
@@ -293,7 +300,7 @@ describe("Events receiver setup", () => {
       events: [],
     });
     render(
-      <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
+      <Form />,
     );
     fireEvent.click(screen.getByText("Events"));
     fireEvent.click(
@@ -307,7 +314,7 @@ describe("Events receiver setup", () => {
   it("retries discovery after reopening the suite", async () => {
     vi.mocked(loadEventsCatalog).mockRejectedValueOnce(new Error("Offline"));
     render(
-      <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
+      <Form />,
     );
     fireEvent.click(screen.getByText("Events"));
     const title = "Waits for a webhook";
@@ -324,8 +331,7 @@ describe("Events receiver setup", () => {
   it("restores a legacy local POST without a saved URL as a wait", async () => {
     const id = "events-3";
     render(
-      <EventsConformanceSection
-        server={{ name: "Shop" } as ServerWithName}
+      <Form
         savedInput={{
           checkInputs: {
             [id]: {
@@ -337,9 +343,9 @@ describe("Events receiver setup", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByLabelText(poll));
-    expect((await submit()).checkInputs[id].trigger).toEqual({ kind: "wait" });
+    expect((await submit()).checkInputs?.[id]?.trigger).toEqual({
+      kind: "wait",
+    });
   });
 
   it("previews identical check actions separately and removes deselected actions", async () => {
@@ -350,8 +356,7 @@ describe("Events receiver setup", () => {
       trigger: { kind: "tool" as const, toolName: "create" },
     };
     render(
-      <EventsConformanceSection
-        server={{ name: "Shop" } as ServerWithName}
+      <Form
         savedInput={{
           checkInputs: {
             "events-4": target,
@@ -361,9 +366,7 @@ describe("Events receiver setup", () => {
       />,
     );
     fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByLabelText(webhook));
     const content = screen.getByLabelText(poll);
-    fireEvent.click(content);
     const preview = screen.getByTestId("conformance-events-trigger-preview");
     expect(preview).toHaveTextContent("2 will fire their trigger");
     const list = screen.getByTestId("conformance-events-action-list");
@@ -406,7 +409,7 @@ describe("Events receiver setup", () => {
     expect(options).not.toHaveProperty("publicOrigin");
   });
 
-  it("runs on a saved HTTP URL and warns about a check that could not run", async () => {
+  it("runs on a saved HTTP URL, then on the HTTPS one that replaces it", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();
     expect(
@@ -419,9 +422,6 @@ describe("Events receiver setup", () => {
       insecureLocalReceiver: true,
       publicOrigin: "http://local.example/prefix",
     });
-    expect(
-      screen.getByText("0 passed, 0 failed, 1 warned, 0 skipped"),
-    ).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: "Custom URL" }));
     const field = screen.getByLabelText("Webhook URL");
     fireEvent.change(field, {
@@ -449,24 +449,16 @@ describe("Events receiver setup", () => {
     const options = await submit();
     expect(options).not.toHaveProperty("insecureLocalReceiver");
     expect(options).not.toHaveProperty("publicOrigin");
-    expect(options.checkInputs["events-4"]).not.toHaveProperty(
-      "trigger",
-    );
-    expect(options.checkInputs["events-3"].trigger).toMatchObject({
+    expect(options.checkInputs?.["events-4"]).not.toHaveProperty("trigger");
+    expect(options.checkInputs?.["events-3"]?.trigger).toMatchObject({
       kind: "tool",
       toolName: "create",
     });
   });
 
   it("sends and saves the replay limit, and stops a run on a bad one", async () => {
-    const onSaveInput = vi.fn();
     const at = (checkInputs?: EventsConformanceInput["checkInputs"]) => (
-      <EventsConformanceSection
-        key={String(checkInputs)}
-        server={{ name: "Shop" } as ServerWithName}
-        savedInput={{ checkInputs }}
-        onSaveInput={onSaveInput}
-      />
+      <Form key={String(checkInputs)} savedInput={{ checkInputs }} />
     );
     const view = render(at());
     fireEvent.click(screen.getByText("Events"));
@@ -479,21 +471,20 @@ describe("Events receiver setup", () => {
       });
 
     type("1001");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Run Events conformance" }),
+    expect(await collect()).toBeUndefined();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /whole number from 1 to 1000/,
     );
-    expect(
-      await screen.findByText(/whole number from 1 to 1000/),
-    ).toBeVisible();
-    expect(run).not.toHaveBeenCalled();
 
     // The limit goes along even when the check picks its own event.
     type("100");
-    expect((await submit()).checkInputs).toEqual({
-      "events-3": { eventName: "", replayLimit: 100 },
+    const collected = await collect();
+    expect(collected?.events).toMatchObject({
+      checkInputs: { "events-3": { eventName: "", replayLimit: 100 } },
     });
-    const { checkInputs } = onSaveInput.mock.calls[0]![0];
-    expect(checkInputs["events-3"].replayLimit).toBe(100);
+    const checkInputs = collected?.input?.checkInputs;
+    expect(checkInputs?.["events-3"]?.replayLimit).toBe(100);
+    expect(screen.queryByRole("alert")).toBeNull();
 
     view.rerender(at(checkInputs));
     fireEvent.click(screen.getByText("Events"));
@@ -512,16 +503,22 @@ describe("Events receiver setup", () => {
     ]);
   });
 
-  it("keeps one launch ID after losing the receipt and forwards the browser suites", async () => {
+  it("starts the hosted run, and keeps its launch ID after losing the receipt", async () => {
     hosted.mockReturnValue(true);
     run.mockRejectedValueOnce(new Error("Lost response"));
     open();
-    const first = await submit();
-    expect(await screen.findByText("Lost response")).toBeVisible();
-    const retry = await submit();
+    expect(await collect(["protocol"])).toBeUndefined();
+    expect(screen.getByRole("alert")).toHaveTextContent("Lost response");
+    const collected = await collect(["protocol"]);
+    expect(collected?.events).toEqual({
+      success: true,
+      runId: "run_1",
+      reused: false,
+    });
+    const [first, retry] = run.mock.calls.map(([, options]) => options);
     expect(first.launchId).toBeTruthy();
     expect(retry.launchId).toBe(first.launchId);
-    expect(retry.otherSuites).toEqual([]);
+    expect(retry.otherSuites).toEqual(["protocol"]);
   });
 
   it("leaves hosted runs on the Worker even when a local URL exists", async () => {
