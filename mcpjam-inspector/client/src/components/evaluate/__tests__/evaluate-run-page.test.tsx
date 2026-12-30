@@ -625,9 +625,8 @@ describe("run heading and scope", () => {
       </EvaluateRunPage>,
     );
 
-    const header = within(screen.getByTestId("evaluate-run-header"));
-    if (line) expect(header.getByText(line)).toBeVisible();
-    else expect(header.queryByText(/blocked by policy/)).toBeNull();
+    if (line) expect(screen.getByText(line)).toBeVisible();
+    else expect(screen.queryByText(/blocked by policy/)).toBeNull();
   });
 
   it("says nothing about scope before any iteration has arrived", () => {
