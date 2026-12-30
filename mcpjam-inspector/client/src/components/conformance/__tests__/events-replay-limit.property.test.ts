@@ -8,9 +8,16 @@ it("takes a whole number from 1 to the limit, and nothing else but an empty fiel
     (draw) => {
       const around = draw.pick(["", " ", "\t"]);
       const kind = draw.pick(["empty", "allowed", "refused"] as const);
+      const limit = 1 + draw.choice(MAX_REPLAY_LIMIT - 1);
       const typed = {
         empty: () => "",
-        allowed: () => String(1 + draw.choice(MAX_REPLAY_LIMIT - 1)),
+        // Also written as 1e3 or 0x10: the number counts, not how it is typed.
+        allowed: () =>
+          draw.pick([
+            String(limit),
+            limit.toExponential(),
+            `0x${limit.toString(16)}`,
+          ]),
         refused: () =>
           draw.pick([
             "0",
@@ -31,7 +38,7 @@ it("takes a whole number from 1 to the limit, and nothing else but an empty fiel
           : "the error does not say what is allowed";
       }
       if (!parsed.ok) return `"${typed}" was refused`;
-      const wanted = kind === "empty" ? undefined : Number(typed);
+      const wanted = kind === "empty" ? undefined : limit;
       if (parsed.value !== wanted) return `"${typed}" became ${parsed.value}`;
     },
     { runs: 500, seed: 1, maxMs: 1_000 },
