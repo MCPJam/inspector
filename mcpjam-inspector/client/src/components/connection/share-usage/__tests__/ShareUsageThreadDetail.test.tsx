@@ -16,6 +16,14 @@ import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/t
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { SAVED_CONVERSATION_LOAD_ERROR } from "@/components/evals/turn-trace-spans";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
+
+// The trace viewer gives a saved chat's tool cards a replay's review tools.
+const ReplayTools = withDevtools(
+  createPlaygroundTools("replays", REPLAY_TOOL_VIEWS),
+);
 
 vi.mock("@/lib/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/config")>()),
@@ -692,6 +700,7 @@ describe("ShareUsageThreadDetail", () => {
           <ToolPart part={echo} />
         </TooltipProvider>
       </PreferencesStoreProvider>,
+      { wrapper: ReplayTools },
     );
     await userEvent.click(screen.getByRole("button", { name: /echo/i }));
     expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)

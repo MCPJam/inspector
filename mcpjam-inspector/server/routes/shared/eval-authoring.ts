@@ -5,6 +5,8 @@ import {
   requireConvexHttpUrl,
   captureToolSnapshotForEvalAuthoring,
 } from "../../services/evals/route-helpers.js";
+import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources.js";
 import { createAuthorizedManager, callerContextFromHono } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
@@ -35,7 +37,10 @@ import {
   formatGenerationServerDiscoveryError,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "../../../shared/eval-generation-errors.js";
-import { readOnlyGenerationSnapshot } from "../../services/eval-generation-coverage.js";
+import {
+  hasToolSnapshotCaptureError,
+  readOnlyGenerationSnapshot,
+} from "../../services/eval-generation-coverage.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
 
 const startSchema = z
@@ -210,6 +215,13 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
           manager,
           selection.serverIds,
         ));
+        toolSnapshot = await addResourcesForGeneration(
+          toolSnapshot,
+          manager,
+          () =>
+            loadSuiteHostConfig(convex, input.suiteId, environment?.hostId),
+          input.source === "markdown" ? "import" : "generate",
+        );
       } finally {
         await manager.disconnectAllServers();
       }
@@ -271,7 +283,11 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
           );
         }
       }
-      if (input.options?.toolCoverage === "read-only" && toolSnapshot) {
+      if (
+        input.options?.toolCoverage === "read-only" &&
+        toolSnapshot &&
+        !hasToolSnapshotCaptureError(toolSnapshot)
+      ) {
         try {
           toolSnapshot = readOnlyGenerationSnapshot(toolSnapshot);
         } catch (error) {

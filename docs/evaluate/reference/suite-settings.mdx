@@ -4,7 +4,7 @@ description: "Every row on a suite's settings page, the API field that sets it, 
 icon: "settings-2"
 ---
 
-Open **Suite settings** on a suite page. Edits are drafts until you click **Save settings**, and a saved change applies to future runs only. Every field marked with an API path can also be set with `PATCH /v1/projects/{projectId}/eval-suites/{suiteId}`; a field you leave out keeps its stored value.
+Open **Suite settings** on a suite page. Settings are organized into two tabs: **Settings** (servers, accounts, setup/cleanup scripts, pass criteria, evidence requirements, iterations, quality gate, and time and retry limits) and **Default evaluators** (suite default assertions, code evaluators, tool-call matching, and judges). Edits are drafts until you click **Save settings**, and switching tabs while you have unsaved edits opens a **Discard unsaved changes?** prompt so you can discard them or keep editing and save first. A saved change applies to future runs only. Every field marked with an API path can also be set with `PATCH /v1/projects/{projectId}/eval-suites/{suiteId}`; a field you leave out keeps its stored value.
 
 <Note>
   API fields use the default eval vocabulary. With the `x-mcpjam-eval-vocabulary: 2` header, `settings.repetitions` is spelled `settings.iterations` and `settings.checks` is spelled `settings.defaultAssertions`. See [Public API](/reference/public-api).
@@ -64,17 +64,17 @@ A condition set outside the page is listed read-only under "Also enforced, set o
 
 ## Evaluators
 
-A table of what grades each iteration, ordered by the stage of the user value chain it measures. **Edit evaluators** opens every row; **Add assertion** adds a suite default assertion.
+On the **Default evaluators** tab, a table lists what grades each iteration, ordered by the stage of the user value chain it measures. **Edit evaluators** opens every row; **Add assertion** adds a suite default assertion.
 
 | On screen | API field | Default | Notes |
 | --- | --- | --- | --- |
 | Assertion rows | `settings.checks` | None | The suite's default assertions, applied to every case. See [Assertions](/evaluate/reference/assertions). |
 | **Edit tool-call matching** | `settings.matchOptions` | Tool call order: Any order. Extra tool calls: Unlimited. Arguments: Partial. | How expected tool calls are matched. Under Selection. |
-| Goal completion judge | `settings.judge` | On, automatic, threshold 0.7, Advisory | Scores each iteration 0–1. Set it to Required to let it fail a run. |
+| Goal completion judge | `settings.judge` | On, automatic, threshold 0.7, Report only (`advisory`) | Scores each iteration 0–1. Set it to **Must pass** (`required`) to let it fail a run. |
 | Judge model | `settings.judge.model` | `openai/gpt-5.4-mini` | The model that grades. |
 | Grading instructions | `settings.judge.rubric` | None | API and CLI only; not shown on the page. A stored value still applies to runs. |
-| Groundedness judge | — | Advisory | Shows run evidence. Not editable; the API refuses `settings.judge.groundedness`. |
-| Rubric checks | — | Advisory | Edited in the app only; the API refuses `settings.judge.rubricChecks`. It asks the criteria in `settings.judge.rubric`. Never fails an iteration. |
+| Groundedness judge | — | Report only (`advisory`) | Shows run evidence. Not editable; the API refuses `settings.judge.groundedness`. |
+| Rubric checks | — | Report only (`advisory`) | Edited in the app only; the API refuses `settings.judge.rubricChecks`. It asks the criteria in `settings.judge.rubric`. Never fails an iteration. |
 
 ## Time and retry limits
 

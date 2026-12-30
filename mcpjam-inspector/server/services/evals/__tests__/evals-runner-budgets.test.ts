@@ -1,3 +1,4 @@
+import * as browserSession from "../../browser-session-context.js";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1154,6 +1155,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   async function runPaired(
     answer: "paired" | "terminal-only" = "paired",
     harness?: string,
+    mcpProfile?: { webmcp?: boolean; apps?: { appTools: { webmcp: boolean } } },
   ) {
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
     vi.stubEnv("MCPJAM_EVAL_ISOLATED_ITERATION_TIMEOUT", "1");
@@ -1241,6 +1243,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
         builtInToolIds: ["browser"],
         browserToolPolicy: { mode: "allow_all" },
         ...(harness ? { harness } : {}),
+        ...(mcpProfile ? { mcpProfile } : {}),
       },
       orgModelConfigTarget: { projectId: "project-1" },
       modelApiKeys: { openai: "sk-test" },
@@ -1272,6 +1275,21 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
     } as any);
     return { row, release, bodies };
   }
+
+  it.each([
+    { profile: { webmcp: false }, page: false, widget: true },
+    { profile: { apps: { appTools: { webmcp: false } } }, page: true, widget: false },
+  ])("applies independent WebMCP switches in hosted evals: %j", async ({ profile, page, widget }) => {
+    const create = vi.spyOn(browserSession, "createBrowserSessionContext");
+    try {
+      const { row } = await runPaired("paired", undefined, profile);
+      expect(row.status).toBe("completed");
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ enableViewTools: widget }));
+      expect(boxSpies.resolveHostTools.mock.calls[0]?.[1]).toMatchObject({ browserWebmcp: page });
+    } finally {
+      create.mockRestore();
+    }
+  });
 
   it("keeps the shell on the pinned box and Browser on the desktop, and releases both", async () => {
     const { row, release, bodies } = await runPaired();

@@ -301,7 +301,7 @@ describe("NewSwarmRunningStep — XAA failure banner", () => {
     expect(banner.className).toContain("destructive");
     expect(
       screen.getByTestId("new-swarm-running-account-limit"),
-    ).toHaveTextContent("10 stopped at an organization usage limit");
+    ).toHaveTextContent("The other 10 stopped because your organization ran out of today's free MCPJam credits");
   });
 
   it("prints one line for two codes that read the same sentence", async () => {

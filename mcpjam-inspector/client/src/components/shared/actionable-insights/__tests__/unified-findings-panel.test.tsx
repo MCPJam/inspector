@@ -915,11 +915,20 @@ describe("analysis the organization's AI key policy stopped", () => {
 
   it("words another skip neutrally", () => {
     renderPanel({
-      analysisFailure: { errorCode: "auto_limit_reached", skipped: true },
+      analysisFailure: { errorCode: "analysis_disabled", skipped: true },
     });
     expect(
       screen.getByTestId("unified-findings-analysis-failed").textContent,
     ).toBe("AI analysis was not run for this run.");
+  });
+
+  it("renders the daily-limit LimitNotice when analysis was skipped for auto_limit_reached", () => {
+    renderPanel({
+      analysisFailure: { errorCode: "auto_limit_reached", skipped: true },
+    });
+    expect(
+      screen.getByTestId("unified-findings-analysis-failed"),
+    ).toHaveTextContent(/Daily AI analysis limit reached/i);
   });
 });
 

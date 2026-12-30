@@ -102,6 +102,8 @@ import {
   type HostComputerResource,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { mcpResourceToolsEnabledFor } from "../../utils/built-in-tools/mcp-resource-tools.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 import { buildSwarmNativeBuiltInTools } from "./swarm-native-tool-catalog.js";
 import type { TrustedHarnessSandboxBinding } from "../../utils/harness/resolve-sandbox.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
@@ -356,6 +358,8 @@ interface SessionResult {
 
 /** Pinned host runtime a synthetic session executes against. */
 export interface SyntheticHostRuntime {
+  browserWebmcp?: boolean;
+  enableViewTools?: boolean;
   clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
@@ -406,6 +410,8 @@ export interface SyntheticHostRuntime {
   /** Explicit profile pin for this unattended synthetic session. */
   browserProfileId?: string;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
+  /** Which MCP resource tools the target's client gives its model. */
+  modelResources?: ModelResourcesPolicy;
   mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
   computer?: HostComputerResource;
   /**
@@ -637,6 +643,7 @@ export async function runSyntheticHostSession(
     browserToolPolicy,
     browserProfileId,
     modelVisibleMcpToolResults,
+    modelResources,
     mcpToolResultImageRendering,
     computer,
     harness: configuredHarness,
@@ -1080,7 +1087,8 @@ export async function runSyntheticHostSession(
     let advertisedPageTools: MintedDeclaredTool[] = [];
     const browserBox = browserSandboxBinding ?? sandboxBinding;
     const pageToolsSnapshot = pageToolsSnapshotFrom(
-      browserBox?.runtimeKind === "desktop-browser" &&
+      runtime.browserWebmcp !== false &&
+        browserBox?.runtimeKind === "desktop-browser" &&
         browserApprovalDelivery
         ? await peekPageToolsForChatTurn({
             builtInToolIds,
@@ -1151,6 +1159,7 @@ export async function runSyntheticHostSession(
         // snapshot this runtime was built from.
         ...(sandboxBinding ? { sandboxBinding } : {}),
         ...(browserSandboxBinding ? { browserSandboxBinding } : {}),
+        ...(runtime.browserWebmcp === false ? { browserWebmcp: false } : {}),
         ...(pageToolsSnapshot ? { browserPageTools: pageToolsSnapshot } : {}),
         onBrowserPageTools: ({ minted }) => {
           advertisedPageTools = minted;
@@ -1265,7 +1274,7 @@ export async function runSyntheticHostSession(
       selectedServerIds.map(id => readinessNames?.[id] ?? id), () => prepareChatV2({
       mcpClientManager: built.manager,
       selectedServers: selectedServerIds,
-      ...(serverNames ? { serverNames } : {}),
+      ...(readinessNames ? { serverNames: readinessNames } : {}),
       modelDefinition,
       systemPrompt,
       temperature,
@@ -1283,6 +1292,8 @@ export async function runSyntheticHostSession(
           }
         : {}),
       ...(builtInTools ? { builtInTools } : {}),
+      mcpResourceTools: mcpResourceToolsEnabledFor(persist.origin),
+      ...(modelResources ? { modelResources } : {}),
       skills: sessionSkills.skills,
     }));
 
@@ -1321,7 +1332,7 @@ export async function runSyntheticHostSession(
       // agentic personas drive rendered widgets by screenshots. Evals stay
       // deterministic and never enable it.
       enableComputerUse: true,
-      enableViewTools: true,
+      enableViewTools: runtime.enableViewTools !== false,
       yieldNativeTurnOnAppMessage:
         nativeSwarmAppActions && (harness === "codex" || harness === "copilot-cli"),
       mcpClientManager: manager,

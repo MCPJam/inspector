@@ -194,6 +194,7 @@ describe("untested default", () => {
     const subjects = Object.values(presets.subjects);
     expect(subjects.length).toBeGreaterThan(0);
     for (const field of CANIUSE_EXTENSION_FIELDS) {
+      if (field === EVENTS) continue;
       for (const subject of subjects) {
         expect(
           getCaniuseSupportLevel(field, subject.config),
@@ -317,15 +318,28 @@ describe("ExtensionProbeCell", () => {
     expect(screen.getByText("Not supported")).toBeVisible();
   });
 
+  it("shows each delivery method even after an inconclusive run", () => {
+    const subject = withResults(presets.subjects["preset:claude-code-desktop"], [
+      result({ extension: "events", level: "untested" }),
+    ]);
+    render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
+    expect(screen.getByText("Poll - Push")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
+    for (const mode of ["poll", "push", "webhook"]) {
+      expect(capabilityCoverage(EVENTS, [subject], mode).rows[0].status)
+        .toBe(mode === "webhook" ? "unsupported" : "supported");
+    }
+  });
+
   it("shows configured delivery even before an Events run", () => {
     const subject = presets.subjects["preset:chatgpt"];
     render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
-    expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
-    expect(screen.getByText("Not yet tested")).toBeVisible();
+    expect(screen.getByText("Webhooks")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("shows version and test date linked to the probe run", () => {
+  it("keeps a probe link without repeating version and date", () => {
     const subject = withResults(claude, [
       result({ level: "partial", deviations: ["No tasks/cancel."] }),
     ]);
@@ -335,18 +349,18 @@ describe("ExtensionProbeCell", () => {
       "href",
       "https://prober.ignaciojimenezrocabado.workers.dev/runs/abc",
     );
-    expect(screen.getByRole("link")).toHaveTextContent("v0.1.0 · 2026-12-08");
+    expect(screen.queryByText(/2026-12-08/)).toBeNull();
     expect(
       screen.getByRole("button", { name: /differs from the spec/ }),
     ).toBeVisible();
   });
 
-  it("shows the date as text when no run is filed", () => {
+  it("omits metadata when no run is filed", () => {
     const subject = withResults(claude, [
       result({ level: "beta", betaFlag: "Labs", runUrl: null, client: null }),
     ]);
     render(<ExtensionProbeCell field={TASKS} subject={subject} />);
-    expect(screen.getByText("Version unknown · 2026-12-08")).toBeVisible();
+    expect(screen.queryByText(/Version unknown/)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
@@ -446,14 +460,14 @@ describe("ExtensionProbeCell", () => {
       result({ runUrl: "https://evil.example/runs/abc" }),
     ]);
     render(<ExtensionProbeCell field={TASKS} subject={subject} />);
-    expect(screen.getByText("v0.1.0 · 2026-12-08")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("shows an expired run's date as text", () => {
+  it("hides expired run links and dates", () => {
     vi.setSystemTime(new Date("2026-12-20T00:00:00.000Z"));
     render(<ExtensionProbeCell field={TASKS} subject={withResults(claude, [result({})])} />);
-    expect(screen.getByText("v0.1.0 · 2026-12-08")).toBeVisible();
+    expect(screen.queryByText(/2026-12-08/)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

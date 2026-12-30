@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useId, useRef } from "react";
-import { useSignOutStore } from "@/stores/sign-out-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { useComposerFormStore } from "./composer-form-store";
 
 type ReturnPoint = {
@@ -79,6 +79,7 @@ export function useFormDialogFocus(
   returnTo?: HTMLElement,
 ) {
   const token = useId();
+  const { isSigningOut } = useClientPageServices();
   const key = workspaceId ?? token;
   const activeScope = useRef(workspaceId);
   const holder = useMemo<{ current: ReturnPoint }>(
@@ -134,11 +135,7 @@ export function useFormDialogFocus(
       current.canRestore?.() === false
     )
       return;
-    if (
-      location.href !== current.href ||
-      useSignOutStore.getState().isSigningOut
-    )
-      return;
+    if (location.href !== current.href || isSigningOut()) return;
     // A newly shown dialog or a form moving between slots owns focus now.
     if ([...points.values()].some((row) => row.owners.size > 0)) return;
     if (current.parentDialogs.some((dialog) => !visible(dialog))) return;

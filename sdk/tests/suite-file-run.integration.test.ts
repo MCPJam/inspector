@@ -574,7 +574,10 @@ describe("runSuiteFile — reports", () => {
     const html = renderStructuredRunHtml(result.report);
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-    expect(html).toContain("upload off");
+    expect(html).toContain("local only");
+    expect(html).not.toContain("eval-local-run");
+    expect(html).not.toContain("local-policy-v2");
+    expect(html).not.toContain("eval-case");
     const junit = renderStructuredRunJUnitXml(result.report);
     expect(junit).not.toContain("<script>");
     expect(junit).toContain('<property name="mcpjam.verdict" value="failed"/>');

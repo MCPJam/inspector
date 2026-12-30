@@ -44,6 +44,7 @@
  */
 import { tool, type ToolSet } from "ai";
 import { needsApprovalFor, type ApprovalFloor } from "@/shared/tool-approval";
+import { MODEL_OUTPUT_CAP } from "@/shared/mcp-resource-tools";
 import {
   isToolApprovalSigningAvailable,
   markServerVerifiedApproval,
@@ -441,6 +442,9 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   get_benchmark_approval:
     "Member decisions are resumed by request ID through hosted Preview.",
   get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Goal discovery is available through hosted Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Goal discovery is available through hosted Preview.",
   plan_eval_benchmark:
     "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
   run_eval_benchmark:
@@ -529,6 +533,10 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Same as create_secret: a rotation carries the new plaintext as an argument, with the same exposure before any approval.",
   delete_secret:
     "Revokes a credential permanently; the Secrets section names the environments that stop delivering it before you do.",
+  settle_held_send:
+    "Settlement is an audited project admin decision after verifying the chat, not a workspace chat action.",
+  list_held_connectors:
+    "Admin recovery requires checking the external chat. Use the paired list and settle commands in the CLI, SDK or REST.",
   // SERVER ACCOUNTS. The server's Authorization tab already lists them with
   // their controls; the upload carries a token as an argument, like
   // `create_secret` above.
@@ -1053,11 +1061,6 @@ export interface McpjamToolOptions {
    */
   requireToolApproval?: boolean;
 }
-
-// Cap on serialized result size before it reaches model context. Doctor
-// reports and resource contents are unbounded upstream; a tool list with
-// large schemas can be too.
-const MODEL_OUTPUT_CAP = 24_000;
 
 /**
  * Pass small results through untouched; large ones degrade to a truncated

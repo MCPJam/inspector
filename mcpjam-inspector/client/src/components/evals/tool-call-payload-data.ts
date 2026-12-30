@@ -5,6 +5,7 @@ import {
   type EvalMatchOptions,
 } from "@mcpjam/sdk/matchers";
 import { isSkillToolName } from "@/shared/eval-matching";
+import { isMcpResourceToolName } from "@/shared/mcp-resource-tools";
 import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
@@ -130,7 +131,10 @@ function matchableCallIndices(
   const toolSpans = traceSpans.filter(({ category }) => category === "tool");
   const indices: number[] = [];
   for (const [index, { toolName, toolCallId }] of actual.entries()) {
-    if (isSkillToolName(toolName) && !expectedNames.has(toolName)) {
+    if (
+      (isSkillToolName(toolName) || isMcpResourceToolName(toolName)) &&
+      !expectedNames.has(toolName)
+    ) {
       // The span can use a model-facing alias for the same call.
       const byId = toolCallId
         ? toolSpans.filter((span) => span.toolCallId === toolCallId)

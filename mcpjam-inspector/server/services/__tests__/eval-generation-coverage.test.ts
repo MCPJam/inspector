@@ -43,6 +43,62 @@ it("rejects a scope with no declared read tools", () => {
     }),
   ).toThrow(/No tools are marked read-only/);
 });
+it("counts MCPJam's own resource tools as read-only", () => {
+  const resourcesOnly = readOnlyGenerationSnapshot({
+    ...snapshot,
+    servers: [{ serverId: "docs", tools: [] }],
+    builtInTools: [{ name: "read_mcp_resource" }],
+  });
+  const read = {
+    ...testCase,
+    expectedToolCalls: [{ toolName: "read_mcp_resource", arguments: {} }],
+  };
+  expect(filterReadOnlyGeneratedCases([read, testCase], resourcesOnly)).toEqual(
+    [read],
+  );
+});
+it("surfaces captureError instead of no read-only tools when tool listing failed", () => {
+  expect(() =>
+    readOnlyGenerationSnapshot({
+      ...snapshot,
+      servers: [
+        {
+          serverId: "srv_broken",
+          tools: [],
+          captureError: "HTTP 502 Bad Gateway",
+        },
+      ],
+    }),
+  ).toThrow("Couldn't list tools from srv_broken: HTTP 502 Bad Gateway");
+});
+it("surfaces captureError even when another server has tools in a partial capture", () => {
+  let thrown: unknown;
+  try {
+    readOnlyGenerationSnapshot({
+      ...snapshot,
+      servers: [
+        {
+          serverId: "srv_ok",
+          tools: [{ name: "list", annotations: { readOnlyHint: true } }],
+        },
+        {
+          serverId: "srv_down",
+          tools: [],
+          captureError: "Connection refused",
+        },
+      ],
+    });
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "SERVER_UNREACHABLE",
+    message: expect.stringContaining(
+      "Couldn't list tools from srv_down: Connection refused",
+    ),
+  });
+});
 it("filters write prerequisites in later turns before assertions are reduced", () => {
   const write = {
     ...testCase,

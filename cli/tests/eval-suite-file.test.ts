@@ -20,6 +20,11 @@
  */
 
 import assert from "node:assert/strict";
+import {
+  cleanTelemetryEnv,
+  createRecordingClient,
+  createStatePath,
+} from "./support/telemetry-harness.js";
 import { createServer, type Server } from "node:http";
 import test, { describe } from "node:test";
 import {
@@ -382,6 +387,7 @@ async function startSuiteFixture(state: {
           host: { id: "h1", name: "Claude Desktop" },
           servers: [],
           selectedServerIds: [],
+          effectiveServerIds: [],
           plugins: [],
           model: null,
         })
@@ -1809,6 +1815,8 @@ async function startFileRunFixture(options?: {
   failCreateIndexes?: readonly number[];
   failUpdates?: boolean | FixtureRefusal;
   failRun?: boolean | FixtureRefusal;
+  /** The launch is refused for credits with this recovery. */
+  runCreditRefusal?: Record<string, unknown>;
 }): Promise<{
   baseUrl: string;
   authHeaders: string[];
@@ -1924,6 +1932,75 @@ async function startFileRunFixture(options?: {
               updatedAt: 200,
             },
           ],
+        })
+      );
+      return;
+    }
+
+    // The pre-launch check resolves the file's target servers even when no
+    // case makes a deterministic call.
+    if (url.pathname === "/api/v1/projects/proj-alpha/servers") {
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: "srv_billing",
+              projectId: "proj-alpha",
+              name: "billing",
+              enabled: true,
+              transportType: "http",
+              url: "https://example.test/billing",
+              useOAuth: false,
+              hasClientSecret: false,
+              createdAt: 1,
+              updatedAt: 2,
+            },
+          ],
+        })
+      );
+      return;
+    }
+
+    // Every host and environment this fixture knows runs the one server.
+    if (url.pathname === "/api/v1/projects/proj-alpha/hosts") {
+      const hostIds = new Set([
+        ...hosts.map((host) => host.id),
+        ...(options?.existingEnvironments ?? []).map((env) => env.hostId),
+      ]);
+      res.end(
+        JSON.stringify({
+          items: [...hostIds].map((id) => ({ id, name: id })),
+        })
+      );
+      return;
+    }
+    const hostMatch = url.pathname.match(
+      /^\/api\/v1\/projects\/proj-alpha\/hosts\/([^/]+)$/
+    );
+    if (hostMatch) {
+      res.end(
+        JSON.stringify({
+          id: decodeURIComponent(hostMatch[1]),
+          config: { serverIds: ["srv_billing"] },
+        })
+      );
+      return;
+    }
+    if (
+      /^\/api\/v1\/projects\/proj-alpha\/environments\/[^/]+\/resolve$/.test(
+        url.pathname
+      )
+    ) {
+      res.end(
+        JSON.stringify({
+          environment: {
+            id: "env-prod",
+            name: options?.environmentName ?? "prod",
+            revision: 1,
+          },
+          selectedServerIds: [],
+          effectiveServerIds: ["srv_billing"],
+          servers: [{ serverId: "srv_billing", name: "billing" }],
         })
       );
       return;
@@ -2229,6 +2306,17 @@ async function startFileRunFixture(options?: {
         );
         return;
       }
+      if (options?.runCreditRefusal) {
+        res.statusCode = 403;
+        res.end(
+          JSON.stringify({
+            code: "FORBIDDEN",
+            message: "Out of credits.",
+            details: { recovery: options.runCreditRefusal },
+          })
+        );
+        return;
+      }
       const key =
         typeof body.idempotencyKey === "string" ? body.idempotencyKey : "";
       let runId = runsByKey.get(key);
@@ -2247,6 +2335,26 @@ async function startFileRunFixture(options?: {
           ...(deduped ? { deduped: true } : {}),
           caseUpsert: { committed: [], failed: [] },
           servers: [{ id: "srv-billing", name: "billing" }],
+          environment: null,
+        })
+      );
+      return;
+    }
+
+    // The stopped run a `--resume-from` launch reads before it writes.
+    const stoppedRun =
+      /^\/api\/v1\/projects\/proj-alpha\/eval-runs\/(run-[a-z]+)$/.exec(
+        url.pathname
+      );
+    if (stoppedRun && method === "GET") {
+      res.end(
+        JSON.stringify({
+          id: stoppedRun[1],
+          suiteId: "suite-file-1",
+          status: "failed",
+          result: null,
+          summary: null,
+          source: "api",
           environment: null,
         })
       );
@@ -2526,6 +2634,14 @@ describe("the upload contract guard", () => {
   });
 });
 
+const BUY_CREDITS_RECOVERY = {
+  version: 1,
+  reason: "allowance_exhausted",
+  action: "buy_credits",
+  actor: "caller",
+  url: "https://app.mcpjam.com/billing",
+};
+
 describe("eval run --file", () => {
   test("invalid file exits 2 after auth and creates no run", async () => {
     const fixture = await startFileRunFixture();
@@ -2537,11 +2653,22 @@ describe("eval run --file", () => {
           VALID_SUITE_FILE.replace("id: c_refund", 'id: "not a valid id"'),
           "utf8"
         );
+        const recorder = createRecordingClient();
+        const statePath = await createStatePath();
         const run = await captureProcessOutput(() =>
           main(runFileArgv(fixture.baseUrl, "--file", file), {
-            telemetry: telemetryDisabled,
+            telemetry: {
+              statePath,
+              env: cleanTelemetryEnv(),
+              createId: () => "11111111-1111-4111-8111-111111111111",
+              createClient: recorder.createClient,
+            },
           })
         );
+        const commands = recorder.events.filter((e) => e.event === "cli_command");
+        assert.equal(commands.length, 1);
+        assert.equal(commands[0].properties.error_code, "SUITE_FILE_INVALID");
+        assert.ok(!JSON.stringify(commands).includes(file));
         assert.equal(run.result.exitCode, 2, run.stderr);
         assert.ok(
           fixture.authHeaders.length > 0,
@@ -2974,6 +3101,213 @@ describe("eval run --file", () => {
         assert.equal(payload.error.details.idempotencyKey, key);
         assert.match(payload.error.message, new RegExp(key));
         assert.match(run.stderr, new RegExp(`Eval idempotency key: ${key}`));
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a launch refused for credits exits 6 with its recovery and resume", async () => {
+    const fixture = await startFileRunFixture({
+      runCreditRefusal: BUY_CREDITS_RECOVERY,
+    });
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(fixture.baseUrl, "--file", file, "--project", "Alpha"),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 6, run.stderr);
+        const payload = JSON.parse(run.stdout);
+        assert.deepEqual(payload.creditRecovery, BUY_CREDITS_RECOVERY);
+        const key = (fixture.runBodies[0] as { idempotencyKey: string })
+          .idempotencyKey;
+        assert.match(
+          payload.resumeCommand,
+          new RegExp(`--idempotency-key ${key} --resume$`)
+        );
+      });
+    } finally {
+      process.exitCode = 0;
+      await fixture.close();
+    }
+  });
+
+  test("a refused --file - launch resumes on its suite with only the cases it ran", async () => {
+    const fixture = await startFileRunFixture({
+      existingCases: [
+        { id: "row_c_refund", declaredId: "c_refund", title: "Refunds" },
+        { id: "row_c_parked", declaredId: "c_parked", title: "Parked" },
+      ],
+      runCreditRefusal: BUY_CREDITS_RECOVERY,
+    });
+    try {
+      const run = await runCli(
+        [
+          "cloud",
+          "eval",
+          "run",
+          "--file",
+          "-",
+          "--project",
+          "Alpha",
+          "--api-key",
+          "sk_test",
+          "--api-url",
+          fixture.baseUrl,
+          "--format",
+          "json",
+        ],
+        `${VALID_SUITE_FILE}  - id: c_parked\n    title: Parked\n    disabled: true\n    steps:\n      - id: step-1\n        kind: prompt\n        prompt: Parked for now.\n`
+      );
+      assert.equal(run.exitCode, 6, run.stderr);
+      const key = (fixture.runBodies[0] as { idempotencyKey: string })
+        .idempotencyKey;
+      assert.equal(
+        JSON.parse(run.stdout).resumeCommand,
+        `mcpjam cloud eval run --suite suite-file-1 --project proj-alpha --require-no-attachments --case row_c_refund --idempotency-key ${key} --resume`
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a refused --file - resume is still blocked and sends no file cases", async () => {
+    const fixture = await startFileRunFixture({
+      runCreditRefusal: BUY_CREDITS_RECOVERY,
+    });
+    try {
+      const run = await runCli(
+        [
+          "cloud",
+          "eval",
+          "run",
+          "--file",
+          "-",
+          "--project",
+          "Alpha",
+          "--resume-from",
+          "run-original",
+          "--api-key",
+          "sk_test",
+          "--api-url",
+          fixture.baseUrl,
+          "--format",
+          "json",
+        ],
+        VALID_SUITE_FILE
+      );
+      assert.equal(run.exitCode, 6, run.stderr);
+      const launched = fixture.runBodies[0] as Record<string, unknown>;
+      assert.equal(launched.resumeFromRunId, "run-original");
+      assert.equal(launched.caseIds, undefined);
+      const payload = JSON.parse(run.stdout);
+      assert.equal(payload.stillBlocked, true);
+      assert.equal(payload.resumeCommand, undefined);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume from a file leaves the case choice to the stopped run", async () => {
+    const fixture = await startFileRunFixture();
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        const launched = fixture.runBodies[0] as Record<string, unknown>;
+        assert.equal(launched.resumeFromRunId, "run-stopped");
+        assert.equal(launched.caseIds, undefined);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume from a file runs on the source target, not the file's host", async () => {
+    const fixture = await startFileRunFixture({
+      existingHosts: [{ id: "h-file", name: "File Host" }],
+    });
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(
+          file,
+          VALID_SUITE_FILE.replace(
+            "target:\n  servers:\n    - name: billing\n",
+            "target:\n  servers:\n    - name: billing\n  hosts:\n    - id: h-file\n      name: File Host\n"
+          ),
+          "utf8"
+        );
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.deepEqual(fixture.suitePatches, []);
+        const launched = fixture.runBodies[0] as Record<string, unknown>;
+        assert.equal(launched.resumeFromRunId, "run-stopped");
+        assert.equal(launched.namedHostId, undefined);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("--case with --resume-from is refused before the suite is written", async () => {
+    const fixture = await startFileRunFixture();
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--case",
+              "c_refund",
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 2, run.stderr);
+        assert.deepEqual(fixture.fromFileBodies, []);
+        assert.deepEqual(fixture.runBodies, []);
       });
     } finally {
       await fixture.close();

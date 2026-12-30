@@ -218,6 +218,7 @@ describe("xaaMintCapturePolicy", () => {
     expect(policy).toEqual({
       always: true,
       level: "warning",
+      fingerprint: ["xaa.connect.mint", "authorization_rejected"],
       tags: {
         page_class: "routine",
         xaa_failure: "authorization_rejected",
@@ -257,6 +258,7 @@ describe("xaaMintCapturePolicy", () => {
     expect(policy).toEqual({
       always: true,
       level: "warning",
+      fingerprint: ["xaa.connect.mint", "authorization_server_unknown"],
       tags: {
         page_class: "routine",
         xaa_failure: "authorization_server_unknown",

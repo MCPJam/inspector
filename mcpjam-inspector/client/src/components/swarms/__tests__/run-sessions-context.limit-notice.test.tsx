@@ -74,6 +74,7 @@ beforeEach(() => {
     surface: null,
     period: null,
     shortfall: null,
+    recovery: null,
     pendingInput: null,
   });
 });
@@ -106,6 +107,37 @@ describe("RunSessionsProvider limit notices", () => {
       organizationId: "org-a",
       outOfCreditsOrganizationId: "org-a",
       waveOrganizations: { "wave:wave-1": "org-a" },
+    });
+  });
+
+  it("hands a persisted attempt's stored recovery to the limit dialog", () => {
+    const recovery = {
+      version: 1 as const,
+      reason: "invoiced_org",
+      action: "contact_support" as const,
+      actor: "support" as const,
+    };
+    mount(
+      runWith({
+        attempts: [
+          {
+            chatSessionId: null,
+            hostId: "host-1",
+            targetId: null,
+            sessionIdx: 0,
+            status: "rate_limited",
+            errorCode: "user_rate_limit",
+            errorMessage: EXHAUSTED,
+            recovery,
+          },
+        ],
+      }),
+      "org-a",
+    );
+
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      recovery,
     });
   });
 

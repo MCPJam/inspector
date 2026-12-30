@@ -61,6 +61,10 @@ type HostCatalogMetadata = {
   rendersMcpApps: boolean;
   /** Observed intermediate frame. Absent when unknown. Never emulated. */
   doubleIframed?: boolean;
+  /** Tool switches defaulted off without a measured denial. */
+  unconfirmedTools?: Array<
+    "webmcp" | "apps.appTools.mcpApps" | "apps.appTools.webmcp"
+  >;
   /**
    * MCP base-protocol versions this host advertises. Omitted when the template
    * doesn't pin a version.
@@ -226,6 +230,7 @@ function hostConfigFromCatalogHost(
     provenance: _provenance,
     rendersMcpApps: _rendersMcpApps,
     doubleIframed: _doubleIframed,
+    unconfirmedTools: _unconfirmedTools,
     supportedProtocolVersions: _supportedProtocolVersions,
     verifiedAt: _verifiedAt,
     imageSupport: _imageSupport,

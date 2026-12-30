@@ -9,11 +9,9 @@ vi.mock("@/lib/guest-session", () => ({
 }));
 
 import { getGuestBearerToken } from "@/lib/guest-session";
-import {
-  getApiAuthorizationHeader,
-  setApiContext,
-  buildServerRequest,
-} from "../context";
+import { setApiContext, buildServerRequest } from "../context";
+// The app's header: the API context's, with this tab's guest bearer bound.
+import { getApiAuthorizationHeader } from "../api-authorization";
 
 describe("getApiAuthorizationHeader guest fallback", () => {
   beforeEach(() => {

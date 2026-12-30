@@ -237,9 +237,12 @@ export function useJsonEditor({
     }
   }
 
-  // Sync initial value/content when it changes externally (state updates)
+  // A parent can recreate the same value or callback while a draft is invalid.
+  const syncedSource = useRef(initRef.current.content);
   useEffect(() => {
     const newContent = sourceContentRef.current;
+    if (newContent === syncedSource.current) return;
+    syncedSource.current = newContent;
     if (newContent === contentRef.current) {
       return;
     }

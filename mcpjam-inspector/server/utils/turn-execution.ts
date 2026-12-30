@@ -18,8 +18,12 @@
  * those stay at the route / eval layers that call this.
  */
 
-import type { ModelMessage, AssistantModelMessage, ToolModelMessage } from "ai";
-import type { createLlmModel } from "./chat-helpers";
+import type {
+  AssistantModelMessage,
+  LanguageModel,
+  ModelMessage,
+  ToolModelMessage,
+} from "ai";
 import {
   runAssistantTurn,
   type RunAssistantTurnOptions,
@@ -58,7 +62,7 @@ export type HostedRuntime = {
 /** Direct engine: the resolved local model handle. */
 export type DirectRuntime = {
   kind: "direct";
-  llmModel: ReturnType<typeof createLlmModel>;
+  llmModel: LanguageModel;
   modelId: string;
   provider?: string;
   toolNameProvider?: string;

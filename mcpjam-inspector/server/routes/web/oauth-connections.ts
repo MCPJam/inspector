@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import {
   captureOpenAIProfile,
   withEphemeralClient,
+  type HttpServerConfig,
   type OpenAIProfileCapture,
 } from "@mcpjam/sdk";
 import { bearerAuthMiddleware } from "../../middleware/bearer-auth.js";
@@ -19,6 +20,10 @@ import {
   withManager,
 } from "./auth.js";
 import { webErrorFromRoute, mapRuntimeError } from "./errors.js";
+import {
+  isHostedProxied,
+  pointAtSharedProxy,
+} from "../../utils/shared-sign-in-proxy.js";
 const connections = new Hono();
 connections.use("*", bearerAuthMiddleware);
 connections.use("*", guestRateLimitMiddleware);
@@ -85,9 +90,10 @@ for (const op of ["", "/status", "/label", "/default", "/delete", "/profile"]) {
               const auth = batch.results[body.serverId];
               // Only an http server holds an OAuth profile; a stdio row would
               // spawn here outside the command approval gate.
+              const proxied = !!auth?.ok && isHostedProxied(auth.oauthDelivery);
               if (
                 !auth?.ok ||
-                !auth.oauthAccessToken ||
+                !(auth.oauthAccessToken || proxied) ||
                 auth.serverConfig.transportType !== "http" ||
                 Date.now() >= deadline
               )
@@ -95,11 +101,24 @@ for (const op of ["", "/status", "/label", "/default", "/delete", "/profile"]) {
                   profile: undefined,
                   reason: "Connection unavailable",
                 } as OpenAIProfileCapture;
+              const config = toMCPServerConfig(auth, {
+                oauthAccessToken: auth.oauthAccessToken ?? undefined,
+                timeoutMs: deadline - Date.now(),
+              });
               return withEphemeralClient(
-                toMCPServerConfig(auth, {
-                  oauthAccessToken: auth.oauthAccessToken,
-                  timeoutMs: deadline - Date.now(),
-                }),
+                proxied
+                  ? pointAtSharedProxy(
+                      config as HttpServerConfig,
+                      {
+                        projectId: body.projectId,
+                        serverId: body.serverId,
+                        // This answer has no name for the server.
+                        serverName: body.serverId,
+                        connectionId: body.connectionId,
+                      },
+                      bearer,
+                    )
+                  : config,
                 probe,
               );
             })();

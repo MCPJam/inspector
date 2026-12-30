@@ -49,6 +49,15 @@ const ALL_IDS: HostTemplateId[] = [
 ];
 
 describe("seedHostTemplate", () => {
+  it.each(["claude-ios", "claude-android"] as const)(
+    "keeps the %s template emulated",
+    (id) => {
+      const template = seedHostTemplate(id);
+      expect(template.hostStyle).toBe(id);
+      expect(template.harness).toBeUndefined();
+    }
+  );
+
   it.each([
     ["chatgpt-work", "chatgpt"],
     ["chatgpt-work-desktop", "chatgpt-desktop"],
@@ -505,6 +514,43 @@ describe("seedHostTemplate", () => {
     }
   );
 
+  it.each([
+    "claude",
+    "claude-desktop",
+    "claude-code-desktop",
+    "chatgpt",
+  ] as const)(
+    "keeps the %s resource and widget probes in sync with the catalog",
+    (id) => {
+      const seed = seedHostTemplate(id, { theme: "dark" });
+      const catalog = BUNDLED_HOST_COMPAT_CATALOG.hostsById[id];
+      expect(seed.hostContext.styles).toEqual(catalog.hostContext.styles);
+      const profile = canonicalizeHostConfigV2(seed).mcpProfile;
+      expect(profile?.modelResources).toEqual(
+        catalog.mcpProfile.modelResources
+      );
+      expect(profile?.webmcp).toBe(false);
+      expect(profile?.apps?.appTools).toEqual(catalog.mcpProfile.apps.appTools);
+      expect(profile?.apps?.blockModelOnlyCalls).toBe(
+        catalog.mcpProfile.apps.blockModelOnlyCalls
+      );
+      for (const key of [
+        "serverResourcesList",
+        "contextDelivery",
+        "downloadFile",
+        "sandboxPermissions",
+        "widgetDisplayModeRequests",
+      ] as const) {
+        expect(profile?.apps?.mcpAppsOverrides?.[key]).toBe(
+          catalog.mcpProfile.apps.mcpAppsOverrides[key]
+        );
+      }
+      expect(seed.hostContext.safeAreaInsets).toEqual(
+        catalog.hostContext.safeAreaInsets
+      );
+    }
+  );
+
   it("keeps ChatGPT raw host capabilities faithful to the probe", () => {
     const config = seedHostTemplate("chatgpt", { theme: "dark" });
 
@@ -512,7 +558,7 @@ describe("seedHostTemplate", () => {
       serverResources: {},
       logging: {},
     });
-    expect(config.hostCapabilitiesOverride).not.toHaveProperty("downloadFile");
+    expect(config.hostCapabilitiesOverride).toHaveProperty("downloadFile");
     expect(config.mcpProfile?.mcpProtocolVersion).toBe("auto");
     expect(config.mcpProfile?.initialize?.supportedProtocolVersions).toEqual([
       "2025-03-26",

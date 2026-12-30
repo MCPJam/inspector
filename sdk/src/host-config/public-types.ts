@@ -19,7 +19,7 @@ import type {
   HostConfigConnectionDefaults,
   HostConfigMcpProfileV1,
   HostConfigSkillSelection,
-  Harness,
+  RunnableHarness as Harness,
   HostStyleId,
   McpAppsCapabilities,
   McpProtocolVersion,

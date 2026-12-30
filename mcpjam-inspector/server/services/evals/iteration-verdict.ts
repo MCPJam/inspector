@@ -19,6 +19,7 @@
 // the caller passes; both paths now thread pinned tool errors
 // (`pinnedToolErrors` / `toolErrors`) since hosted runs pinned turns too.
 
+import { requiresToolReceipt, webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import {
   evaluateMultiTurnResults,
   type MultiTurnEvaluationResult,
@@ -63,6 +64,8 @@ export interface EvalIterationVerdictInput {
    * byte-identical matching (no exemption), so skill-free suites are unaffected.
    */
   skillToolsActive?: boolean;
+  /** MCPJam's own MCP resource tools on offer; their calls are exempt too. */
+  mcpResourceToolNames?: readonly string[];
 
   // ── per-turn check results (computed by the caller / step facts) ──
   /** Scope-tagged per-turn results, OR `[]` (hosted skips per-turn checks). */
@@ -138,7 +141,7 @@ export interface EvalIterationVerdict {
    * verdict is reflected back. The caller assigns `evaluation.passed = passed`
    * after building its summaries.
    */
-  evaluation: MultiTurnEvaluationResult;
+  evaluation: MultiTurnEvaluationResult & { receiptError?: string };
   /** The fully-gated pass/fail. */
   passed: boolean;
   /** `[…case-level, …per-turn]` — the persisted `metadata.predicates` ordering. */
@@ -160,6 +163,7 @@ export function buildEvalIterationVerdict(
     input.matchOptions,
     {
       skillToolsActive: input.skillToolsActive === true,
+      mcpResourceToolNames: input.mcpResourceToolNames,
       // The failures the `failOnToolError` gate reads: a failed call followed
       // by an identical one is then graded as a retry, not as an extra.
       toolErrors: extractToolErrors(input.trace),
@@ -226,13 +230,26 @@ export function buildEvalIterationVerdict(
 
   // Case-level + per-turn (scope-tagged) results gate AND persist together, in
   // `[case, …per-turn]` order (NOT execution order).
-  const predicateResults = [...casePredicateResults, ...input.turnCheckResults];
+  const messages = Array.isArray(input.trace)
+    ? input.trace
+    : typeof input.trace === "object" ? input.trace?.messages : undefined;
+  const receiptError = webLedgerIncomplete(messages ?? [])
+    ? "The turn's tool call record is incomplete."
+    : undefined;
+  const predicateResults = casePredicateResults.map(
+    (result) => receiptError && requiresToolReceipt(result.predicate.type)
+      ? { ...result, passed: false, status: "error" as const, reason: receiptError }
+      : result,
+  );
+
+  // Step checks already used the evidence available in their own scope.
+  predicateResults.push(...input.turnCheckResults);
 
   // Advisory predicate results still persist on `predicateResults` (and
   // project as advisory score rows). `finalizePassedForEval` ignores them,
   // so a Warn/Report failure never fails the hosted trial.
   let passed = finalizePassedForEval({
-    matchPassed: evaluation.passed,
+    matchPassed: !receiptError && evaluation.passed,
     trace: input.trace,
     iterationError: input.iterationError,
     failOnToolError: input.failOnToolError,
@@ -268,7 +285,7 @@ export function buildEvalIterationVerdict(
   }
 
   return {
-    evaluation,
+    evaluation: receiptError ? { ...evaluation, passed: false, receiptError } : evaluation,
     passed,
     predicateResults,
     platformGates: {

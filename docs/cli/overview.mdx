@@ -53,11 +53,11 @@ npx -y @mcpjam/cli@latest --help
 
 ### Local MCP testing
 
-These stay at the program root. They reject `--api-key` / `--api-url` / `--project`, except `test`, which accepts them only to reach MCPJam-hosted inference.
+These stay at the program root. They reject `--api-key` / `--api-url` / `--project`, except `test`, which accepts them (with `--api-header`) for MCPJam identity, hosted inference, and opt-in `--upload`.
 
 | Group | Purpose | Key commands |
 |-------|---------|-------------|
-| [`test`](/cli/local-evals) | Run an eval suite file locally (BYOK or MCPJam-hosted inference); never uploads | `test <file>` |
+| [`test`](/cli/local-evals) | Run an eval suite file locally (BYOK or MCPJam-hosted inference); opt-in `--upload` | `test <file>` |
 | [`server`](/cli/server-inspection) | Triage connectivity and capabilities | `probe`, `doctor`, `info`, `validate`, `ping`, `capabilities`, `export` |
 | [`tools`](/cli/tools-resources-prompts) | Exercise the tool surface | `list`, `call` |
 | [`resources`](/cli/tools-resources-prompts) | Read resources and templates | `list`, `read`, `templates` |

@@ -238,3 +238,19 @@ async def test_binding_keys_and_patches(api: Api) -> None:
     assert patched["lastCursor"] is None
     assert patched["observedState"] == "active"
     assert patched["nextActionAt"] == 5
+
+
+def test_events_check_inputs_round_trip() -> None:
+    from mcpjam._generated.protocol import EventsConformanceConfig
+
+    inputs = {
+        "events-poll-delivery": {
+            "eventName": "build.failed",
+            "waitForEventMs": 150000,
+            "trigger": {"kind": "tool", "toolName": "publish", "delayMs": 50},
+        }
+    }
+    config = EventsConformanceConfig.model_validate(
+        {"manager": {}, "serverId": SERVER, "profile": "beta@c77b843", "checkInputs": inputs}
+    )
+    assert config.model_dump(by_alias=True, exclude_none=True)["checkInputs"] == inputs
