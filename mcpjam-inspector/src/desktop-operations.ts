@@ -2,6 +2,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import {
   desktopOperation,
+  startupHeartbeat,
+  type DesktopMilestone,
   type DesktopOperation,
 } from "../shared/desktop-operation.js";
 import { observeDesktopResponses } from "../shared/desktop-response.js";
@@ -103,6 +105,8 @@ export function createDesktopOperations(
     timer.unref();
   }
 
+  let attemptTrace: string | undefined;
+
   function begin(operation: DesktopOperation["operation"], parent?: Link) {
     const start = Date.now();
     const enabled = eligible();
@@ -111,12 +115,12 @@ export function createDesktopOperations(
       trace_id: parent?.trace_id ?? randomUUID().replaceAll("-", ""),
       span_id: randomUUID().replaceAll("-", "").slice(-16),
     };
-    function end(
+    function publish(
+      name: DesktopOperation["operation"],
       outcome: DesktopOperation["outcome"],
-      duration = Date.now() - start,
+      duration: number,
+      milestone?: DesktopMilestone,
     ) {
-      if (ended) return;
-      ended = true;
       if (!eligible()) {
         discard();
         return;
@@ -126,10 +130,16 @@ export function createDesktopOperations(
         ...link,
         ...(parent ? { parent_span_id: parent.span_id } : {}),
         trace_schema_version: 1,
-        operation,
+        operation: name,
         desktop_release: release,
         os,
         outcome,
+        ...(milestone && milestone.outcome !== "ready"
+          ? {
+              startup_stage: milestone.startup_stage,
+              startup_trigger: milestone.startup_trigger,
+            }
+          : {}),
         durationMs: Math.min(86400000, Math.max(0, duration)),
       });
       if (!parsed.success || pending.length >= 128) {
@@ -138,9 +148,68 @@ export function createDesktopOperations(
       }
       pending.push(parsed.data);
       schedule();
-      if (operation === "desktop.start") onStartup?.(parsed.data);
+      if (name === "desktop.start") onStartup?.(parsed.data);
     }
-    return { ...link, end };
+    function end(
+      outcome: DesktopOperation["outcome"],
+      duration = Date.now() - start,
+      milestone?: DesktopMilestone,
+    ) {
+      if (ended) return;
+      ended = true;
+      publish(operation, outcome, duration, milestone);
+    }
+    function attempt() {
+      if (
+        operation !== "desktop.start" ||
+        parent ||
+        ended ||
+        attemptTrace ||
+        !enabled ||
+        !eligible()
+      )
+        return;
+      attemptTrace = link.trace_id;
+      // Begin and terminal use the same trace and span. Distinguish the
+      // marker by operation, including when deduplicating delivery retries.
+      publish("desktop.start.begin", "started", 0);
+      void flush();
+    }
+    return { ...link, end, attempt };
+  }
+
+  let rendererClaimed = false;
+  function firstRenderer(load: Link) {
+    const start = Date.now();
+    // A window opened from the dock is never the primary attempt, even if
+    // the original window was closed before the main process became ready.
+    let settled = rendererClaimed || attemptTrace !== load.trace_id;
+    if (!settled) rendererClaimed = true;
+    let blocked: Exclude<DesktopMilestone, { outcome: "ready" }> | undefined;
+    return (value: unknown) => {
+      if (settled) return;
+      if (!eligible()) {
+        settled = true;
+        return;
+      }
+      const parsed = startupHeartbeat.safeParse(value);
+      if (!parsed.success || parsed.data.version !== release) return;
+      const progress = parsed.data.milestone;
+      if (
+        blocked &&
+        (progress.outcome !== "recovered" ||
+          progress.startup_stage !== blocked.startup_stage ||
+          progress.startup_trigger !== blocked.startup_trigger)
+      )
+        return;
+      if (progress.outcome === "blocked") blocked = progress;
+      else settled = true;
+      begin("renderer.startup", load).end(
+        progress.outcome,
+        Date.now() - start,
+        progress,
+      );
+    };
   }
 
   function observe() {
@@ -148,5 +217,5 @@ export function createDesktopOperations(
       begin(operation).end(outcome, ms),
     );
   }
-  return { begin, flush, observe };
+  return { begin, flush, observe, firstRenderer };
 }

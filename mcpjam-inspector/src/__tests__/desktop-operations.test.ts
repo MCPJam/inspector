@@ -142,3 +142,103 @@ it("holds a throttled batch, then rechecks consent before retry", async () => {
     vi.useRealTimers();
   }
 });
+
+it("counts one initial attempt, block and terminal per renderer across repeated heartbeats", async () => {
+  const report = await checkProperty(
+    async (draw) => {
+      const os = draw.pick(["win32", "darwin"]);
+      const blocked = draw.pick([false, true]);
+      const ready = draw.pick([false, true]);
+      const disabled = draw.pick([false, true]);
+      const noise = draw.pick(["private", "wrong_stage", "extra"]);
+      vi.stubEnv("DO_NOT_TRACK", disabled ? "1" : "0");
+      vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "0");
+      const sent = vi.fn(
+        async (_url: string, _options: RequestInit) =>
+          new Response(null, { status: 202 }),
+      );
+      vi.stubGlobal("fetch", sent);
+      const capture = vi.fn();
+      const ops = createDesktopOperations(true, "3.37.1", os, capture);
+      const root = ops.begin("desktop.start");
+      root.attempt();
+      root.attempt();
+      const load = ops.begin("renderer.load", root);
+      const receive = ops.firstRenderer(load);
+      const reopened = ops.firstRenderer(ops.begin("renderer.load", root));
+      const stage = "app_load/actor_pending";
+      const message = {
+        kind: "startup",
+        phase: "state",
+        stage,
+        auth: "guest",
+        version: "3.37.1",
+      };
+      const block = { startup_stage: stage, startup_trigger: "deadline" };
+      reopened({ ...message, stage: "ready", milestone: { outcome: "ready" } });
+      receive(message);
+      receive({
+        ...message,
+        milestone:
+          noise === "extra"
+            ? { outcome: "blocked", ...block, extra: "private" }
+            : noise === "wrong_stage"
+              ? { outcome: "ready" }
+              : { outcome: "blocked", ...block, startup_stage: "private" },
+      });
+      for (let i = 0; i < 2; i++)
+        if (blocked)
+          receive({ ...message, milestone: { outcome: "blocked", ...block } });
+      const terminal = blocked
+        ? { outcome: "recovered", ...block }
+        : { outcome: "ready" };
+      if (ready) {
+        for (let i = 0; i < 2; i++)
+          receive({ ...message, stage: "ready", milestone: terminal });
+        receive({ ...message, milestone: { outcome: "blocked", ...block } });
+      }
+      await ops.flush();
+      expect(capture).not.toHaveBeenCalled();
+      const rows = sent.mock.calls.flatMap(([, init]) =>
+        desktopBatch.parse(JSON.parse(String(init.body))),
+      );
+      if (disabled) {
+        draw.saw("silent");
+        expect(rows).toEqual([]);
+        return;
+      }
+      draw.saw(ready ? terminal.outcome : blocked ? "stuck" : "pending");
+      expect(rows[0]).toMatchObject({
+        trace_id: root.trace_id,
+        span_id: root.span_id,
+        operation: "desktop.start.begin",
+        outcome: "started",
+      });
+      expect(rows.slice(1).map((r) => r.outcome)).toEqual([
+        ...(blocked ? ["blocked"] : []),
+        ...(ready ? [terminal.outcome] : []),
+      ]);
+      for (const row of rows.slice(1)) {
+        expect(row).toMatchObject({
+          trace_id: root.trace_id,
+          parent_span_id: load.span_id,
+          operation: "renderer.startup",
+          ...(blocked ? block : {}),
+        });
+        expect(JSON.stringify(row)).not.toMatch(
+          /private|guest|auth"|"version"/,
+        );
+      }
+    },
+    { everyCase: true, maxCases: 48 },
+  );
+  expect(report.cases).toBe(48);
+  expect(report.skipped).toBe(0);
+  expect(report.saw).toEqual({
+    silent: 24,
+    pending: 6,
+    stuck: 6,
+    ready: 6,
+    recovered: 6,
+  });
+});

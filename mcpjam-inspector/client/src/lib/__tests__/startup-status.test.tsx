@@ -282,6 +282,34 @@ describe("StartupStatusTracker", () => {
     }
   });
 
+  it("distinguishes a real block from a pending heartbeat and preserves it on recovery", () => {
+    desktop.record.mockClear();
+    Object.defineProperty(window, "electronAPI", {
+      value: { diagnostics: { record: vi.fn() } },
+      configurable: true,
+    });
+    try {
+      render(<StartupStatusTracker />);
+      expect(desktop.record.mock.lastCall?.[0].milestone).toBeUndefined();
+      act(() => vi.advanceTimersByTime(STARTUP_RECOVERY_DEADLINE_MS));
+      const block = {
+        startup_stage: "app_load/auth_pending",
+        startup_trigger: "deadline",
+      };
+      expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
+        outcome: "blocked",
+        ...block,
+      });
+      act(() => reportUserReadiness(true, true));
+      expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
+        outcome: "recovered",
+        ...block,
+      });
+    } finally {
+      Reflect.deleteProperty(window, "electronAPI");
+    }
+  });
+
   it("does not report anything outside the desktop app", () => {
     desktop.record.mockClear();
     render(<StartupStatusTracker />);

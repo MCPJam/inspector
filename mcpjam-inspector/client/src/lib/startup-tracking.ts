@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { STARTUP_RECOVERY_DEADLINE_MS } from "@/shared/app-load-stall";
 import { STRICT_COUNT_MAX } from "@/shared/posthog-project";
 import { track } from "./analytics";
+import type { DesktopMilestone } from "@/shared/desktop-operation";
 import type { StartupStatus } from "./startup-status";
 
 // Once per page load each. StrictMode remounts and reconnects re-run the
@@ -105,6 +106,17 @@ export function useStartupTracking(
     };
     afterStart(() => track("app_startup_blocked", blocked));
   }, [userReady, escalated, stage, failureKind, authWait, publicPage]);
+}
+
+// The desktop heartbeat runs after these effects. It can repeat the same
+// evidence after an IPC drop without inferring escalation from a slow stage.
+export function desktopStartupMilestone(): DesktopMilestone | undefined {
+  if (!firstBlock) return readySeen ? { outcome: "ready" } : undefined;
+  return {
+    outcome: readySeen ? "recovered" : "blocked",
+    startup_stage: firstBlock.stage,
+    startup_trigger: firstBlock.trigger,
+  };
 }
 
 /** Test seam: each test is its own page load. */

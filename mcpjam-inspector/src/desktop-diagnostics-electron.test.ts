@@ -59,7 +59,7 @@ afterEach(() => {
   ipcMain.removeAllListeners();
   vi.useRealTimers();
 });
-function setup() {
+function setup(onStartup?: (value: unknown) => void) {
   const integration = installDesktopDiagnostics();
   const frame = { url: "http://localhost:6274/" };
   const contents = Object.assign(new EventEmitter(), { mainFrame: frame });
@@ -67,7 +67,7 @@ function setup() {
     webContents: contents,
     isDestroyed: () => false,
   });
-  integration.bind(window as any, frame.url);
+  integration.bind(window as any, frame.url, onStartup);
   const send = (event: any, data: any) =>
     ipcMain.emit("desktop:diagnostic", event, data);
   const sender = { sender: contents, senderFrame: frame };
@@ -138,4 +138,27 @@ it("keeps only the opaque ID in the privacy-filtered observation", () => {
   app.emit("will-quit");
   expect(sdk.capture.mock.calls[0][0].user).toEqual({ id: "user_A" });
   expect(JSON.stringify(sdk.capture.mock.calls[0][0])).not.toContain("secret");
+});
+
+it("accepts startup evidence only from the original trusted document", () => {
+  const seen = vi.fn();
+  const { sender, send, frame, contents } = setup(seen);
+  const state = {
+    kind: "startup",
+    phase: "state",
+    stage: "ready",
+    milestone: { outcome: "ready" },
+  };
+  send(sender, state);
+  contents.emit("did-navigate");
+  send({ ...sender, sender: {} }, state);
+  send({ ...sender, senderFrame: { url: frame.url } }, state);
+  frame.url = "https://other.invalid/";
+  send(sender, state);
+  frame.url = "http://localhost:6274/";
+  send(sender, state);
+  contents.emit("did-navigate");
+  send(sender, state);
+  expect(seen).toHaveBeenCalledExactlyOnceWith(state);
+  expect(JSON.stringify(sdk.context)).not.toContain("milestone");
 });
