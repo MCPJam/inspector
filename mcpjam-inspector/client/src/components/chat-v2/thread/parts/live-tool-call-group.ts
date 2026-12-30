@@ -30,6 +30,8 @@ export interface SegmentContext {
   toolsMetadata: Record<string, Record<string, unknown>>;
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   imageRendering?: McpToolResultImageRenderingPolicy;
+  /** Show that a tool ran, but not its input, output or error text. */
+  hidesDetails?: boolean;
 }
 
 export type TranscriptSegment =
@@ -132,17 +134,26 @@ export function toolCallSummary(toolName: string, input: unknown): string {
         .join(" · ");
 }
 
-export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
+export function toToolCallGroupItem(
+  part: ToolPartLike,
+  hidesDetails = false,
+): ToolCallGroupItem {
   const info = getToolInfo(part);
   return {
     id: info.toolCallId ?? info.toolName,
     toolName: info.toolName,
-    summary: toolCallSummary(info.toolName, info.input),
+    // The summary quotes the input, so it leaves with the details.
+    summary: toolCallSummary(
+      info.toolName,
+      hidesDetails ? undefined : info.input,
+    ),
     status: toolStatus(info.toolState, info.errorText),
     icon: toolIcon(info.toolName),
-    input: info.input,
-    output: info.output,
-    errorText: info.errorText,
+    ...(!hidesDetails && {
+      input: info.input,
+      output: info.output,
+      errorText: info.errorText,
+    }),
   };
 }
 
@@ -158,11 +169,11 @@ export function segmentStepParts(
     if (!tool) {
       segments.push({ kind: "part", part, index });
     } else if (last?.kind === "tools") {
-      last.calls.push(toToolCallGroupItem(tool));
+      last.calls.push(toToolCallGroupItem(tool, context.hidesDetails));
     } else {
       segments.push({
         kind: "tools",
-        calls: [toToolCallGroupItem(tool)],
+        calls: [toToolCallGroupItem(tool, context.hidesDetails)],
         index,
       });
     }

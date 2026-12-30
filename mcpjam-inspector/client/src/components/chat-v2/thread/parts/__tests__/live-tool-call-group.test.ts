@@ -152,6 +152,17 @@ describe("toToolCallGroupItem", () => {
     );
     expect(item.summary).toBe("Search mcp docs · swarms");
   });
+
+  it("leaves out everything the call sent or got back when details are hidden", () => {
+    const failed = tool("a", "output-error", { errorText: "Boom" });
+    expect(toToolCallGroupItem(failed as never, true)).toEqual({
+      id: "a",
+      toolName: "search_mcp_docs",
+      summary: "Search mcp docs",
+      status: "error",
+      icon: Search,
+    });
+  });
 });
 
 describe("lastPartShowsProgress", () => {
