@@ -32,7 +32,9 @@ export function useEventsConformance({
         if (!isRunActive(runToken, serverName)) return;
         // Hosted answers with a run of its own, which its page follows.
         if (!("result" in response))
-          throw new Error("The Events checks returned no results.");
+          throw new Error(
+            "The Events checks returned no results. Run them again.",
+          );
         const { result } = response;
         setEvents({ status: "done", result, verdict: verdictOf(result) });
       } catch (err) {
