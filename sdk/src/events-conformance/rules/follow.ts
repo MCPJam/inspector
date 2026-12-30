@@ -32,8 +32,8 @@ export interface Follower {
   truncated(): boolean | null;
   /** The server says there is nothing more for now. Only a poll can tell. */
   drained(): boolean;
-  /** The server is done with the events right after the cursor it started from. */
-  settled(): Promise<boolean>;
+  /** Webhook only: the server is done with the events right after its start. */
+  settled?(): Promise<boolean>;
   /** How long to wait before the next `look`, in ms. */
   waitMs(): number;
   look(): Promise<void>;
@@ -72,7 +72,6 @@ async function followByPoll(
     // A later `true` still tells the client about the gap.
     truncated: () => truncated.includes(true) || flagOf(truncated[0]),
     drained,
-    settled: async () => drained(),
     waitMs() {
       const asked = page?.nextPollMs;
       const ms = typeof asked === "number" ? asked : DEFAULT_POLL_MS;
@@ -97,7 +96,6 @@ async function followByPush(
     events: () => streamedEvents(stream),
     truncated: () => flagOf(active.params.truncated),
     drained: () => false,
-    settled: async () => false,
     waitMs: () => LOOK_AGAIN_MS,
     async look() {},
     stop: () => stream.close(),
@@ -126,7 +124,8 @@ async function followByWebhook(
       // What the server is done with by now has arrived, if it ever will.
       await look();
       const reached = reply.ok ? cursorOf(reply.result.cursor) : null;
-      return reached !== null && reached !== from;
+      const moved = reached !== null && reached !== from;
+      return events.length > 0 && (truncated === true || moved);
     },
     waitMs: () => receiverPollMs(ctx),
     look,
