@@ -8,12 +8,18 @@ import {
   LOGIN_NEEDED_MESSAGE,
   LOGIN_REJECTED_MESSAGE,
 } from "../../src/conformance-login.js";
+import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
 import { requestRule } from "../../src/events-conformance/rules/context.js";
 import {
   RuleCouldNotRun,
   type EventsRuleCheck,
   type RuleContext,
 } from "../../src/events-conformance/rules/types.js";
+import {
+  openCallback,
+  subscribe,
+  type SubscribeChanges,
+} from "../../src/events-conformance/rules/webhook-probe.js";
 import type { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
   FIXTURE_EMIT_TOOL,
@@ -315,6 +321,70 @@ describe("a run that lacks setup", () => {
         id: "events-2",
       })
     ).toBe("passed");
+  });
+
+  /** Subscribes with the run's own webhook URL, and judges nothing. */
+  const subscribing = (
+    modes: EventsRuleCheck["modes"],
+    changes?: SubscribeChanges
+  ) =>
+    check(
+      async (ctx) => {
+        const reply = await subscribe(ctx, await openCallback(ctx), changes);
+        throw new RuleCouldNotRun(
+          reply.ok ? "accepted" : `refused with ${reply.code}`
+        );
+      },
+      { modes }
+    );
+
+  it.each([
+    ["Skip", "refused, as the spec says", "", ["webhook"], /-32602/],
+    [
+      "Warning",
+      "refused with another code",
+      "&eventsSubscribe=http-url-32027",
+      ["webhook"],
+      /-32027/,
+    ],
+    [
+      "Warning",
+      "accepted",
+      "&eventsSubscribe=http-url",
+      ["webhook"],
+      /accepted/,
+    ],
+    [
+      "Warning",
+      "refused, but the check can poll too",
+      "",
+      ["poll", "webhook"],
+      /-32602/,
+    ],
+  ] as const)(
+    "is a %s when the run's http:// webhook URL is %s",
+    async (expected, _what, broken, modes, message) => {
+      const receiver = await startEventsConformanceReceiver({});
+      try {
+        const { status, only } = await statusOf(subscribing(modes), {
+          query: `?eventsCaller=trusted${broken}`,
+          config: { receiver },
+        });
+        expect(only.message).toMatch(message);
+        expect(status).toBe(expected);
+      } finally {
+        await receiver.close();
+      }
+    }
+  );
+
+  it("still warns about -32602 to a run with an https:// webhook URL", async () => {
+    const { status, only } = await statusOf(
+      subscribing(["webhook"], { secret: "too short" }),
+      { query: "?eventsCaller=trusted" }
+    );
+    expect(only.message).toBe("refused with -32602");
+    expect(status).toBe("Warning");
   });
 
   /** Only a caller with a login may send this. The fixture says -32024 to others. */

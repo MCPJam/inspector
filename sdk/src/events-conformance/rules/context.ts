@@ -7,6 +7,7 @@ import {
   SdkHttpError,
 } from "@modelcontextprotocol/client";
 import { isAuthorizationRefusal } from "../../conformance-authorization.js";
+import { needsSetupDetails } from "../../conformance-input.js";
 import {
   credentialsFromServerConfig,
   loginRequiredDetails,
@@ -39,7 +40,7 @@ import {
   type RuleStreamEnd,
   type RuleStreamMessage,
 } from "./types.js";
-import { FORBIDDEN } from "./webhook-probe.js";
+import { FORBIDDEN, INVALID_PARAMS } from "./webhook-probe.js";
 
 const STREAM_METHODS = [
   EventsActiveNotificationMethod,
@@ -119,6 +120,27 @@ export function loginGap(
     ({ code, unauthorized }) => unauthorized || (noLogin && code === FORBIDDEN)
   )
     ? loginRequiredDetails(undefined, source)
+    : undefined;
+}
+
+/**
+ * The `details` of a check that got no subscription because the run's own
+ * webhook URL is `http://`: "Servers MUST reject `events/subscribe` with a
+ * non-`https` `delivery.url` (`InvalidParams`)" (events.mdx:622). A refusal
+ * with another code is not that one. When the check could read a second
+ * delivery mode, that one decides, as in a run with no receiver.
+ */
+export function receiverGap(
+  { receiver, modes }: Pick<RuleContext, "receiver" | "modes">,
+  subscribes: readonly RuleReply[]
+): Record<string, unknown> | undefined {
+  const refused =
+    subscribes.some((reply) => !reply.ok && reply.code === INVALID_PARAMS) &&
+    !subscribes.some((reply) => reply.ok);
+  return refused &&
+    receiver?.insecure &&
+    modes.every((mode) => mode === "webhook")
+    ? needsSetupDetails("eventsWebhookReceiver")
     : undefined;
 }
 
