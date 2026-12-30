@@ -1,4 +1,6 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { describe, expect, it } from "vitest";
+import { rebuildSentryEvent } from "@mcpjam/sdk/internal/telemetry";
 import { stepFailureFindingKey } from "@mcpjam/sdk/browser";
 import {
   BROWSER_IGNORE_ERRORS,
@@ -157,13 +159,16 @@ describe("buildSentryConfig", () => {
     expect(customPattern.test("https://u:p@rt.mcpjam.com/")).toBe(false);
   });
 
-  it("defaults tracesSampleRate to 0.1 and honors an override", () => {
+  it("captures all enabled traces and respects explicit zero", () => {
     const base = {
       dsn: "dsn",
       environment: "prod",
       deployment: "hosted" as const,
     };
-    expect(buildSentryConfig(base).tracesSampleRate).toBe(0.1);
+    expect(buildSentryConfig(base).tracesSampleRate).toBe(1);
+    expect(
+      buildSentryConfig({ ...base, tracesSampleRate: 0.1 }).tracesSampleRate,
+    ).toBe(1);
     expect(
       buildSentryConfig({ ...base, tracesSampleRate: 0 }).tracesSampleRate,
     ).toBe(0);
@@ -178,13 +183,13 @@ describe("surface builders", () => {
     expect(buildServerSentryConfig(ctx).dsn).toBe(SENTRY_DSN.server);
   });
 
-  it("carries replay sample rates on the client only", () => {
+  it("samples every eligible client replay and omits replay on the server", () => {
     const client = buildClientSentryConfig({
       environment: "prod",
       deployment: "hosted",
       replayEnabled: true,
     });
-    expect(client.replaysSessionSampleRate).toBe(0.1);
+    expect(client.replaysSessionSampleRate).toBe(1);
     expect(client.replaysOnErrorSampleRate).toBe(1.0);
     expect(
       buildServerSentryConfig({ environment: "prod", deployment: "hosted" }),
@@ -200,6 +205,27 @@ describe("surface builders", () => {
     });
     expect(selfHosted.replaysSessionSampleRate).toBe(0);
     expect(selfHosted.replaysOnErrorSampleRate).toBe(0);
+  });
+
+  it("requires a hosted deployment and explicit replay eligibility for both rates", async () => {
+    const report = await checkProperty(
+      (draw) => {
+        const deployment = draw.pick(["hosted", "self_hosted"] as const);
+        const replayEnabled = draw.pick([true, false, undefined]);
+        const config = buildClientSentryConfig({
+          environment: "prod",
+          deployment,
+          replayEnabled,
+        });
+        const eligible = deployment === "hosted" && replayEnabled === true;
+        draw.saw(eligible ? "enabled" : "disabled");
+        expect(config.replaysSessionSampleRate).toBe(eligible ? 1 : 0);
+        expect(config.replaysOnErrorSampleRate).toBe(eligible ? 1 : 0);
+      },
+      { runs: 64, seed: 161, maxMs: 500 },
+    );
+    expect(report.saw.enabled).toBeGreaterThan(0);
+    expect(report.saw.disabled).toBeGreaterThan(0);
   });
 
   it("defaults replay to OFF when eligibility is not stated", () => {
@@ -629,6 +655,14 @@ describe("build surfaces", () => {
     expect(isSentryBuildSurface("npm")).toBe(true);
     expect(isSentryBuildSurface("desktop")).toBe(false);
     expect(isSentryBuildSurface("")).toBe(false);
+  });
+
+  it("distinguishes the Docker Hub build from a local checkout", () => {
+    expect(resolveClientBuildSurface("docker")).toBe("docker");
+    expect(isSentryBuildSurface("docker")).toBe(true);
+    for (const dist of SENTRY_BUILD_SURFACES) {
+      expect(rebuildSentryEvent({ dist: "untrusted" }, { dist }).dist).toBe(dist);
+    }
   });
 
   it("accepts every surface that builds dist/client", () => {

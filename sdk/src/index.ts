@@ -612,6 +612,8 @@ export type {
   SuiteFileCaseEngineInput,
   SuiteFileCaseEngineIteration,
   SuiteFileCaseEngineResult,
+  SuiteFileLocalHarness,
+  SuiteFileLocalHarnessCheck,
   SuiteFileCaseRun,
   SuiteFileImportApproval,
   SuiteFileInferenceMode,

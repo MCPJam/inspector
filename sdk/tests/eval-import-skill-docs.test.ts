@@ -16,6 +16,20 @@ const markdownPaths = [
 ];
 
 describe("MCP eval import skill documentation", () => {
+  it.each(["SKILL.md", "examples/promptfoo/suite.yaml"])(
+    "uses the official CLI for npx validation in %s",
+    async (file) => {
+      const text = await readFile(path.join(skillDir, file), "utf8");
+      const commands = [
+        ...text.matchAll(/\bnpx\s+(?:-\S+\s+)*(\S+)\s+cloud eval validate\b/g),
+      ];
+      expect(commands.length).toBeGreaterThan(0);
+      for (const [, cli] of commands) {
+        expect(cli).toBe("@mcpjam/cli");
+      }
+    }
+  );
+
   it("keeps every fenced YAML example syntactically valid", async () => {
     for (const markdownPath of markdownPaths) {
       const relativePath = path.relative(skillDir, markdownPath);

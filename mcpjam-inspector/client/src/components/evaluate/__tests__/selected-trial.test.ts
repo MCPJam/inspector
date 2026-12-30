@@ -340,6 +340,31 @@ describe("caseSnapshotSignature", () => {
     expect(a).not.toBe(c);
   });
 
+  it("reads the same case however its fields are ordered or filled in", () => {
+    const signature = caseSnapshotSignature({
+      steps: [promptStep],
+      predicates: [{ type: "toolCalledAtLeastOnce", toolName: "search" }],
+    });
+    const stored = {
+      predicates: [
+        { toolName: "search", type: "toolCalledAtLeastOnce" as const },
+      ],
+      steps: [promptStep],
+    };
+    const matchOptions = {
+      argumentMatching: "partial" as const,
+      maxExtraToolCalls: null,
+      toolCallOrder: "ignore" as const,
+    };
+    expect(caseSnapshotSignature({ ...stored, matchOptions })).toBe(signature);
+    expect(
+      caseSnapshotSignature({
+        ...stored,
+        matchOptions: { ...matchOptions, maxExtraToolCalls: 0 },
+      }),
+    ).not.toBe(signature);
+  });
+
   it("matches a launch snapshot to the same case", () => {
     const fields = {
       steps: [promptStep],

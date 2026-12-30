@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const { send, expose } = vi.hoisted(() => ({ send: vi.fn(), expose: vi.fn() }));
+const { send, sendSync, expose } = vi.hoisted(() => ({
+  send: vi.fn(),
+  sendSync: vi.fn(() => true),
+  expose: vi.fn(),
+}));
 vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: expose },
-  ipcRenderer: { send, on: vi.fn(), removeAllListeners: vi.fn() },
+  ipcRenderer: { send, sendSync, on: vi.fn(), removeAllListeners: vi.fn() },
 }));
 beforeEach(async () => {
   vi.resetModules();
@@ -25,6 +29,16 @@ describe("OAuth listener readiness", () => {
   it("clears readiness when the document actually leaves", () => {
     window.dispatchEvent(new Event("pagehide"));
     expect(send).toHaveBeenCalledWith("oauth:listener-ready", false);
+  });
+  it("authorizes OAuth popups synchronously via IPC", () => {
+    const oauth = expose.mock.calls.find(([name]) => name === "electronAPI")![1]
+      .oauth;
+    const req = {
+      url: "https://auth.example.com/authorize?state=1",
+      frameName: "oauth_authorization_1234",
+    };
+    expect(oauth.authorizePopup(req)).toBe(true);
+    expect(sendSync).toHaveBeenCalledWith("oauth:authorize-popup", req);
   });
 });
 

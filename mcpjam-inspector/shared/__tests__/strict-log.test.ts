@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { describe, expect, it } from "vitest";
 import {
   buildLegacyLogRow,
@@ -8,6 +9,45 @@ import catalog from "../telemetry-catalog.generated.json";
 import { expectTelemetryFields } from "./explain-telemetry";
 
 describe("strict log boundary", () => {
+  it("groups list-tools failures by the logger template without a server identifier", () => {
+    const row = buildLegacyLogRow("Failed to list tools for server PRIVATE", {
+      serverId: "PRIVATE",
+      statusCode: 503,
+    });
+    expect(row).toMatchObject({
+      message: "Failed to list tools for server {}",
+      event: expect.stringMatching(/^log\.[0-9a-f]{16}$/),
+      statusCode: 503,
+    });
+    expect(JSON.stringify(row)).not.toContain("PRIVATE");
+  });
+
+  it("retains only complete static fragments and never the interpolations", async () => {
+    const result = await checkProperty(
+      (draw) => {
+        const value = "PRIVATE" + draw.many(30, () => draw.pick(["a", "\n", "}", " ", "ms"])).join("");
+        const complete = draw.pick([true, false]);
+        const level = draw.pick(["debug", "warn", "error", "info"]);
+        const allowed = complete && level !== "debug";
+        draw.saw(allowed ? "known" : "unknown");
+        if (complete && level === "debug") draw.saw("debugOverlap");
+        const message = `[harness][snapshot] save ${value} in ${value}${complete ? "ms" : "s!"}`;
+        const row = buildLegacyLogRow(message, { level });
+        if (allowed) {
+          expect(row.message).toBe("[harness][snapshot] save {} in {}ms");
+        } else {
+          expect(row.event).toBe("log.unknown");
+          expect(row).not.toHaveProperty("message");
+        }
+        expect(JSON.stringify(row)).not.toContain("PRIVATE");
+      },
+      { runs: 100, seed: 2644, maxMs: 100 },
+    );
+    expect(result.saw.debugOverlap).toBeGreaterThan(0);
+    expect(result.saw.known).toBeGreaterThan(0);
+    expect(result.saw.unknown).toBeGreaterThan(0);
+  });
+
   it("keeps only bounded admission diagnostics", () => {
     const fields = { admissionReason: "admission_inactive", admissionPhase: "renew", leaseState: "expired" };
     expect(buildStrictLogRow("http.request.completed", fields)).toMatchObject(fields);

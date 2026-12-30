@@ -24,7 +24,11 @@ function renderCards(
   const catalog = {
     hostsById: {
       mcpjam: { ...mcpjam, mcpProfile: allOn },
-      claude: { ...claude, mcpProfile: otherProfile },
+      claude: {
+        ...claude,
+        unconfirmedTools: undefined,
+        mcpProfile: otherProfile,
+      },
     },
   };
   const draftRef: { current: HostConfigInputV2 } = {
@@ -91,6 +95,24 @@ describe("App tools and WebMCP toggles", () => {
       expect(screen.getByRole("switch", { name })).toBeChecked();
     },
   );
+
+  it("lets a client opt into unconfirmed tools and turn them off again", async () => {
+    const user = userEvent.setup();
+    const profile =
+      bundledHostCompatCatalog().hostsById["claude-code-desktop"]!.mcpProfile;
+    const { draftRef } = renderCards({
+      mcpProfile: { profileVersion: 1, ...profile },
+    });
+    for (const name of labels) {
+      const toggle = screen.getByRole("switch", { name });
+      expect(toggle).not.toBeChecked();
+      await user.click(toggle);
+      expect(toggle).toBeChecked();
+      await user.click(toggle);
+      expect(toggle).not.toBeChecked();
+    }
+    expect(draftRef.current.mcpProfile).toEqual(profile);
+  });
 
   it("keeps a saved override visible without exposing its siblings", () => {
     renderCards({

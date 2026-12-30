@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
 import { Hono } from "hono";
+import { HOSTED_MODE } from "../../../config.js";
+import { HOSTED_TRANSPORT_FAILURE_DETAIL } from "../../../utils/hosted-doctor-redaction.js";
 
 /**
  * BB-48. A hosted connect to a well-formed but unreachable URL must come back
@@ -15,6 +18,14 @@ const { mcpClientManagerMock, getToolsForAiSdkMock, disconnectAllServersMock } =
     getToolsForAiSdkMock: vi.fn(),
     disconnectAllServersMock: vi.fn(),
   }));
+
+// Exercise both projections in a single run, regardless of the build default.
+vi.mock("../../../config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../config.js")>()),
+  get HOSTED_MODE() {
+    return process.env.VITE_MCPJAM_HOSTED_MODE === "true";
+  },
+}));
 
 // The inspection snapshot and its fire-and-forget Convex write are not what
 // this file is about: stubbed so the success case exercises the route's own
@@ -107,6 +118,7 @@ describe("hosted /api/web/servers/validate — unreachable target", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     global.fetch = originalFetch;
     if (originalConvexHttpUrl === undefined) {
       delete process.env.CONVEX_HTTP_URL;
@@ -127,9 +139,128 @@ describe("hosted /api/web/servers/validate — unreachable target", () => {
       code?: string;
     };
     const reason = body.message ?? body.error ?? "";
-    expect(reason).toContain("Couldn't reach the MCP server");
-    expect(reason).toContain("ENOTFOUND");
+    if (HOSTED_MODE) {
+      expect(reason).toBe(HOSTED_TRANSPORT_FAILURE_DETAIL);
+      expect(JSON.stringify(body)).not.toContain("no-such-mcp-server.example");
+    } else {
+      expect(reason).toContain("Couldn't reach the MCP server");
+      expect(reason).toContain("ENOTFOUND");
+    }
     expect(body.code).toBe("SERVER_UNREACHABLE");
+    expect(body).toMatchObject({
+      normalized: {
+        slug: "transport/enotfound",
+        connectFailure: { step: "reach" },
+      },
+    });
+  });
+
+  it("preserves only definitive network evidence through hosted projection", async () => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const code = draw.pick(["ENETUNREACH", "ENOTFOUND", "ECONNREFUSED"]);
+        const cause = Object.assign(new Error("private.invalid"), { code });
+        getToolsForAiSdkMock.mockRejectedValueOnce(
+          new Error('Failed to connect to MCP server "srv_1": fetch failed', { cause }),
+        );
+        const res = await postValidate();
+        const body = await res.json();
+        const expected = code === "ENETUNREACH" ? "network" : undefined;
+        draw.saw(expected ?? "unknown");
+        expect(res.status).toBe(424);
+        expect(body.normalized.connectFailure.origin).toBe(expected);
+        expect(JSON.stringify(body)).not.toContain("private.invalid");
+      },
+      { everyCase: true, maxCases: 3, maxMs: 100 },
+    );
+    expect(saw).toEqual({ network: 1, unknown: 2 });
+  });
+
+  it("reports malformed authorization results as MCPJam before contacting the target", async () => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      Response.json({ unexpected: "private.invalid" }),
+    );
+    const res = await postValidate();
+    const body = await res.json();
+    expect(mcpClientManagerMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(500);
+    expect(res.headers.get("x-mcpjam-error-origin")).toBe("mcpjam");
+    expect(body.origin).toBe("mcpjam");
+    expect(body.normalized).not.toHaveProperty("connectFailure");
+    expect(JSON.stringify(body)).not.toContain("private.invalid");
+    expect(JSON.stringify(body)).not.toContain("missing batch results");
+  });
+
+  it("preserves the typed transport origin through hosted projection", async () => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    const cause = Object.assign(new Error("private.invalid"), {
+      name: "SdkHttpError",
+      status: 503,
+    });
+    getToolsForAiSdkMock.mockRejectedValueOnce(
+      new Error("Failed to connect to MCP server", { cause }),
+    );
+    const res = await postValidate();
+    const body = await res.json();
+    expect(res.status).toBe(424);
+    expect(body).toHaveProperty("normalized.connectFailure.origin", "user_server");
+    expect(JSON.stringify(body)).not.toContain("private.invalid");
+  });
+
+  it("attributes an authorize-batch refusal to setup before contacting the target", async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      Response.json({ code: "FORBIDDEN", message: "Forbidden" }, { status: 403 }),
+    );
+    const res = await postValidate();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("x-mcpjam-error-origin")).not.toBe("mcpjam");
+    expect(mcpClientManagerMock).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({
+      normalized: { rawCode: 403, connectFailure: { step: "setup" } },
+    });
+  });
+
+  it("keeps transport diagnostics but redacts hosted internal failures", async () => {
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const hosted = draw.pick([false, true]);
+        const transport = draw.pick([false, true]);
+        const statusCode = draw.pick([415, 503]);
+        vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", String(hosted));
+        const error = transport
+          ? new Error(
+              'Failed to connect to MCP server "srv_1": fetch failed at secret.invalid',
+            )
+          : new SyntaxError("secret.invalid");
+        getToolsForAiSdkMock.mockRejectedValueOnce(
+          Object.assign(error, { statusCode }),
+        );
+        const res = await postValidate();
+        const body = await res.json();
+        expect(res.status).toBe(transport ? 424 : 500);
+        if (!transport) expect(body).toMatchObject({ code: "INTERNAL_ERROR" });
+        if (hosted) {
+          expect(JSON.stringify(body)).not.toContain("secret.invalid");
+        }
+        if (hosted && !transport) {
+          draw.saw("redacted");
+          expect(body).toHaveProperty("normalized.requestId", expect.any(String));
+          expect(body).not.toHaveProperty("normalized.connectFailure");
+          expect(body).not.toHaveProperty("normalized.rawCode");
+        } else {
+          draw.saw(hosted ? "hostedTransport" : "local");
+          expect(body).toHaveProperty("normalized.connectFailure", {
+            step: "list_tools",
+            errorType: transport ? "error" : "syntax_error",
+            upstreamStatus: statusCode,
+          });
+        }
+      },
+      { everyCase: true, maxCases: 8, maxMs: 100 },
+    );
+    expect(saw).toMatchObject({ redacted: 2, hostedTransport: 2, local: 4 });
   });
 
   it("leaves an MCPJam-side failure on its 5xx so it still pages us", async () => {
@@ -234,7 +365,11 @@ describe("hosted /api/web/servers/validate — connect deadline", () => {
     expect(res.status).toBe(424);
     const body = (await res.json()) as { message?: string; code?: string };
     expect(body.code).toBe("TIMEOUT");
-    expect(body.message).toMatch(/MCP server "srv_1" timed out/);
+    if (HOSTED_MODE) {
+      expect(body.message).toBe("The MCP server did not respond in time.");
+    } else {
+      expect(body.message).toMatch(/MCP server "srv_1" timed out/);
+    }
     expect(disconnectAllServersMock).toHaveBeenCalled();
   });
 
