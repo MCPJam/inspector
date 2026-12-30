@@ -2,6 +2,7 @@
  * API client for MCP server tunnel management
  */
 
+import type { TunnelAttempt } from "@mcpjam/sdk/internal/telemetry";
 import { authFetch } from "@/lib/session-token";
 
 export interface ServerTunnelResponse {
@@ -32,7 +33,8 @@ export interface TunnelError {
  */
 export async function createServerTunnel(
   serverId: string,
-  accessToken?: string
+  accessToken?: string,
+  attempt?: TunnelAttempt,
 ): Promise<ServerTunnelResponse> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -52,7 +54,16 @@ export async function createServerTunnel(
 
   if (!response.ok) {
     const error = await response.json();
-    throw new Error(error.error || "Failed to create server tunnel");
+    // Only the local route can tell whether the grant succeeded. Older
+    // servers and malformed responses must never trigger relay alerts.
+    const stage: unknown = error?.stage;
+    if (stage === "grant" || stage === "authorization" || stage === "relay") {
+      attempt?.fail(
+        stage,
+        stage === "relay" && error.code === "timeout" ? "timeout" : "failed",
+      );
+    }
+    throw new Error(error?.error || "Failed to create server tunnel");
   }
 
   return response.json();
