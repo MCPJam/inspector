@@ -36,9 +36,8 @@ export function setModelVisibleStructuredContent(
   policy: ModelVisibleMcpToolResults | undefined,
   rule: ModelVisibleStructuredContent | undefined,
 ): ModelVisibleMcpToolResults | undefined {
-  if (rule !== undefined) return { ...policy, structuredContent: rule };
-  if (!policy) return undefined;
-  const { structuredContent: _removed, ...rest } = policy;
+  const { structuredContent: _removed, ...rest } = policy ?? {};
+  if (rule !== undefined) return { ...rest, structuredContent: rule };
   return Object.keys(rest).length > 0 ? rest : undefined;
 }
 

@@ -58,11 +58,12 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
       chatgpt: "preferred",
       claude: "fallback",
       "claude-desktop": "fallback",
-      "claude-code": "preferred",
+      "claude-code": "claude-code",
+      codex: "preferred",
       "codex-cli": "preferred",
       "github-copilot": "both",
       grokbot: "both",
-      opencode: "fallback",
+      opencode: "opencode",
     });
     const local = withCatalogStructuredContentRule(
       "claude-desktop",
@@ -71,6 +72,8 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
     expect(local.modelVisibleMcpToolResults?.structuredContent).toBe(
       "fallback"
     );
+    expect(withCatalogStructuredContentRule("opencode", seedHostTemplate("opencode")))
+      .toMatchObject({ modelVisibleMcpToolResults: { directCall: "opencode" } });
   });
 });
 

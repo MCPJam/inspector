@@ -48,6 +48,7 @@ export type ResolvedModelVisibleMcpToolResults = {
    * so an undefined-valued key would change admission for every host.
    */
   structuredContent?: ModelVisibleStructuredContent;
+  directCall?: ModelVisibleMcpToolResults["directCall"];
   directContent: {
     text: boolean;
     image: boolean;
@@ -164,6 +165,7 @@ export function resolveModelVisibleMcpToolResults(
     ...(policy?.structuredContent !== undefined
       ? { structuredContent: policy.structuredContent }
       : {}),
+    ...(policy?.directCall !== undefined ? { directCall: policy.directCall } : {}),
     directContent: {
       text:
         policy?.directContent?.text ??

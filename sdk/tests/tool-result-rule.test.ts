@@ -36,6 +36,54 @@ const textOnly = {
 
 const appToolMeta = { ui: { resourceUri: "ui://probe/view" } };
 
+describe("measured direct calls, Prober A–I", () => {
+  const withContent = (content: CallToolResult["content"]): CallToolResult =>
+    ({ ...distinct, content });
+  const cases = [
+    ["A", withContent(distinct.content), undefined],
+    ["B", structuredOnly, undefined],
+    ["C", withContent(distinct.content), appToolMeta],
+    ["D", structuredOnly, appToolMeta],
+    ["E", withContent([{ type: "image", data: PNG_1X1, mimeType: "image/png" }]), undefined],
+    ["F", withContent([{ type: "resource_link", uri: "file://receipt", name: "VIS-CONTENT" }]), undefined],
+    ["G", withContent([{ type: "resource", resource: { uri: "file://receipt", mimeType: "image/png", text: "VIS-CONTENT" } }]), undefined],
+    ["H", { ...distinct, isError: true }, undefined],
+    ["I", withContent([{ type: "text", text: "VIS-CONTENT" }]), undefined],
+  ] as const;
+  const projections = [
+    ["OpenCode", { directCall: "opencode" }, ["C", "S", "C", "S", "I", "", "C", "C", "C"]],
+    ["Pi", { directCall: "pi" }, ["C", "S", "C", "S", "I", "C", "C", "C", "C"]],
+    ["Claude Code", { directCall: "claude-code" }, ["S", "S", "S", "S", "IS", "CS", "CS", "C", "C"]],
+    ["Codex Desktop and CLI", { structuredContent: "preferred" }, ["S", "S", "S", "S", "S", "S", "S", "S", "C"]],
+  ] as const;
+
+  for (const [client, policy, expected] of projections) {
+    it.each(cases)(`${client} %s`, async (id, result, meta) => {
+      const output = JSON.stringify(await projectMcpToolResultForModel(
+        id === "I" ? { ...result, structuredContent: undefined } : result,
+        meta,
+        { modelVisibleMcpToolResults: { ...policy, directContent: { image: true } } },
+      ));
+      const observed = [
+        output.includes("VIS-CONTENT") ? "C" : "",
+        output.includes(PNG_1X1) ? "I" : "",
+        output.includes("VIS-STRUCTURED") ? "S" : "",
+      ].join("");
+      expect(observed).toBe(expected[cases.findIndex(([letter]) => letter === id)]);
+      expect(output).not.toContain("VIS-META");
+    });
+  }
+
+  it("prefers an explicit rule when a measured direct-call policy is also stored", async () => {
+    const policy = { structuredContent: "both", directCall: "opencode" } as const;
+    expect(structuredContentRuleOf(policy)).toBe("both");
+    expect(await projectMcpToolResultForModel(distinct, appToolMeta, {
+      modelVisibleMcpToolResults: policy,
+    })).toEqual({ type: "text", value: 'Visibility probe. Token: VIS-CONTENT\n{"token":"VIS-STRUCTURED"}' });
+    expect(withoutStructuredContentRule(policy)).toBeUndefined();
+  });
+});
+
 describe("projectToolResultByRule — what each measured client shows", () => {
   it("'fallback' (Claude Desktop) shows the text only, as plain text", async () => {
     expect(await projectToolResultByRule(distinct, "fallback")).toEqual({

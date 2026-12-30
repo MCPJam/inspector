@@ -1,3 +1,4 @@
+import { modelVisibilityEvidenceSchema } from "./model-visibility.js";
 import { z } from "zod";
 import { HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "../host-config/types.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
@@ -213,6 +214,7 @@ const hostCatalogMetadataSchema = z.object({
   // MCP extension probe results (Kestral KES-1314), at most one per extension.
   // Declared for the same reason as above: an undeclared key is stripped.
   extensionProbeResults: z.array(extensionProbeResultSchema).optional(),
+  modelVisibility: z.array(modelVisibilityEvidenceSchema).optional(),
 });
 
 const hostConfigMcpProfileSchema = z
@@ -296,6 +298,7 @@ export const hostCompatCatalogSchema = z.object({
       Object.entries(hosts).filter(([, host]) => !requiresUnknownHarness(host))
     );
   }, z.record(z.string(), hostCatalogHostSchema)),
+  piModelVisibility: z.array(modelVisibilityEvidenceSchema).optional(),
 });
 
 /** The wire envelope around a catalog document. `source` is annotated by the

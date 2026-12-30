@@ -129,6 +129,7 @@ export function isPublicCaniuseCapabilityField(
   field: HostConfigFieldDef,
 ): boolean {
   if (PUBLIC_CAN_I_USE_EXCLUDED_FIELD_IDS.has(field.id)) return false;
+  if (field.kind.kind === "model-visibility") return true;
   if (isSupportField(field)) return true;
   if (PUBLIC_CAN_I_USE_PLAIN_FIELD_IDS.has(field.id)) return true;
   return PUBLIC_CAN_I_USE_PLAIN_FIELD_PREFIXES.some((prefix) =>
@@ -148,7 +149,7 @@ export const CLIENT_COMPARE_FIELDS: ReadonlyArray<HostConfigFieldDef> =
   HOST_CONFIG_FIELDS.filter(
     (field) =>
       field.id === "mcpProtocolVersion" ||
-      isPublicCaniuseCapabilityField(field),
+      (field.kind.kind !== "model-visibility" && isPublicCaniuseCapabilityField(field)),
   );
 
 // MCPJam enables these by default. Wait for a measurement from another

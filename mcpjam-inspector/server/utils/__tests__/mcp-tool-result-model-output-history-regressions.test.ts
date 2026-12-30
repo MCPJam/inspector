@@ -350,9 +350,10 @@ describe("saved MCP tool-result model output regressions", () => {
       },
     ];
     const mapped = await mapMcpImageToolOutputsForTest(history, {
-      modelVisibleMcpToolResults: { structuredContent: "fallback" },
+      modelVisibleMcpToolResults: { directCall: "opencode" },
     });
     expect(JSON.stringify(mapped[0])).toContain("VIS-CONTENT");
+    expect(JSON.stringify(mapped[0])).not.toContain("VIS-STRUCTURED");
     expect(JSON.stringify(mapped[0])).not.toContain("VIS-META");
   });
 

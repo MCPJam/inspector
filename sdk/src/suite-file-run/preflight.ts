@@ -319,25 +319,25 @@ function unsupportedInCase(
   return problems;
 }
 
-/**
- * Compiled templates carry no model-visibility policy, so a local run takes
- * the catalog row's tool-result rule (KES-1007) and nothing else from it:
- * every other local input stays as it was.
- */
+/** Fill only the tool-result rule from the catalog template. */
 export function withCatalogStructuredContentRule(
   id: HostTemplateId,
   seeded: ReturnType<typeof seedHostTemplate>,
   catalog = bundledHostCompatCatalog()
 ): ReturnType<typeof seedHostTemplate> {
-  const rule = getCatalogHost(catalog, id)?.modelVisibleMcpToolResults
-    ?.structuredContent;
-  if (!rule) return seeded;
+  const measured = getCatalogHost(catalog, id)?.modelVisibleMcpToolResults;
+  const { structuredContent, directCall } = measured ?? {};
   const policy = (
     seeded as { modelVisibleMcpToolResults?: ModelVisibleMcpToolResults }
   ).modelVisibleMcpToolResults;
+  if ((!structuredContent && !directCall) || policy?.structuredContent || policy?.directCall) return seeded;
   return {
     ...seeded,
-    modelVisibleMcpToolResults: { ...policy, structuredContent: rule },
+    modelVisibleMcpToolResults: {
+      ...policy,
+      ...(structuredContent ? { structuredContent } : {}),
+      ...(directCall ? { directCall } : {}),
+    },
   };
 }
 
