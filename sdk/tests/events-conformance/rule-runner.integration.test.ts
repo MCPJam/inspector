@@ -145,6 +145,48 @@ describe("the Events rule check runner", () => {
     });
   });
 
+  it("holds a push-only and a SHOULD check back until their switch is on", async () => {
+    let mixedModes: readonly string[] = [];
+    const pushOnly = check(async () => "ok", { modes: ["push"] });
+    const mixed = check(
+      async (ctx) => {
+        mixedModes = ctx.modes;
+        return "ok";
+      },
+      { id: "events-2", modes: ["poll", "push"] }
+    );
+    const should = check(async () => "ok", {
+      id: "events-3",
+      strength: "SHOULD",
+    });
+    const checks = [pushOnly, mixed, should];
+    const off = await runRulesOnFixture({
+      checks,
+      config: { pushAndShoulds: false },
+    });
+    expect(off.checks.map(({ id }) => id)).toEqual(["events-2"]);
+    expect(mixedModes).toEqual(["poll", "push"]);
+
+    const on = await runRulesOnFixture({
+      checks,
+      config: { pushAndShoulds: true },
+    });
+    expect(on.checks.map(({ id }) => id)).toEqual([
+      "events-1",
+      "events-2",
+      "events-3",
+    ]);
+
+    await expect(
+      runRulesOnFixture({
+        checks,
+        config: { pushAndShoulds: false, checkIds: ["events-2", "events-3"] },
+      })
+    ).rejects.toThrow(
+      "events-3 is off by default. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1 to run the push-only and SHOULD checks."
+    );
+  });
+
   it("warns when the run names an event the server does not list", async () => {
     const { status, only } = await statusOf(
       check(async () => "ok"),

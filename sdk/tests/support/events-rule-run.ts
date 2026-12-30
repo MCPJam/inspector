@@ -107,6 +107,9 @@ export function runRulesOnFixture({
         manager,
         serverId,
         profile: BETA_PROFILE_ID,
+        // These tests are about the checks, so none is held back. The tests of
+        // the switch turn it off themselves.
+        pushAndShoulds: true,
         ...(receiver ? { receiver } : {}),
         ...config,
       },

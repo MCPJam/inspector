@@ -15,8 +15,12 @@ import { decideConformanceOutcome } from "../conformance-outcome.js";
 import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
-import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
-import { EVENTS_RULE_CHECKS } from "./rule-checks.js";
+import {
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
+  conformanceEventsPushAndShouldsEnabled,
+} from "./flag.js";
+import { EVENTS_RULE_CHECKS, eventsRuleChecks } from "./rule-checks.js";
 import {
   loginGap,
   openRuleStream,
@@ -67,7 +71,20 @@ function selectChecks(
         `Known: ${known.join(", ")}.`
     );
   }
-  return registered.filter((check) => asked?.includes(check.id) ?? true);
+  const usable = eventsRuleChecks(
+    config.pushAndShoulds ?? conformanceEventsPushAndShouldsEnabled(),
+    registered
+  );
+  const held = registered
+    .filter((check) => asked?.includes(check.id) && !usable.includes(check))
+    .map((check) => check.id);
+  if (held.length > 0) {
+    throw new Error(
+      `${held.join(", ")} ${held.length === 1 ? "is" : "are"} off by default. ` +
+        `Set ${CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV}=1 to run the push-only and SHOULD checks.`
+    );
+  }
+  return usable.filter((check) => asked?.includes(check.id) ?? true);
 }
 
 /** `details` that name what the run's setup lacks. */

@@ -1,12 +1,17 @@
 /**
  * `--checks` on `mcpjam events conformance` takes the ids of the check set the
  * run will use: the original checks, or only the rule checks when
- * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on.
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on. The push-only and the SHOULD rule
+ * checks also wait for `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONFORMANCE_EVENTS_ENV, EVENTS_RULE_CHECK_IDS } from "@mcpjam/sdk";
+import {
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
+  EVENTS_RULE_CHECK_IDS,
+} from "@mcpjam/sdk";
 import { startEventsFixture } from "../../sdk/tests/support/events-fixture.js";
 import {
   missesReceiver,
@@ -15,17 +20,35 @@ import {
 } from "../src/lib/events-conformance.js";
 import { httpTarget, jsonOf, runCli } from "./support/task-cli-harness.js";
 
-function withFlag<T>(value: string | undefined, run: () => T): T {
-  const before = process.env[CONFORMANCE_EVENTS_ENV];
-  if (value === undefined) delete process.env[CONFORMANCE_EVENTS_ENV];
-  else process.env[CONFORMANCE_EVENTS_ENV] = value;
+/** Run with the two switches set as given. `undefined` unsets one. */
+function withFlag<T>(
+  value: string | undefined,
+  run: () => T,
+  pushAndShoulds?: string,
+): T {
+  const wanted = {
+    [CONFORMANCE_EVENTS_ENV]: value,
+    [CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV]: pushAndShoulds,
+  };
+  const before = Object.keys(wanted).map(
+    (name) => [name, process.env[name]] as const,
+  );
+  const set = (name: string, to: string | undefined) => {
+    if (to === undefined) delete process.env[name];
+    else process.env[name] = to;
+  };
+  for (const [name, to] of Object.entries(wanted)) set(name, to);
   try {
     return run();
   } finally {
-    if (before === undefined) delete process.env[CONFORMANCE_EVENTS_ENV];
-    else process.env[CONFORMANCE_EVENTS_ENV] = before;
+    for (const [name, to] of before) set(name, to);
   }
 }
+
+/** The rule checks a run uses while the second switch is off. */
+const ALWAYS_ON = EVENTS_RULE_CHECK_IDS.filter(
+  (id) => !["events-1", "events-2", "events-22", "events-23"].includes(id),
+);
 
 test("--checks takes the original ids while the flag is off", () => {
   withFlag(undefined, () => {
@@ -45,11 +68,56 @@ test("--checks refuses the original ids while the flag is on", () => {
   withFlag("1", () => {
     assert.throws(
       () => parseConformanceCheckIds(["events-list-shape"]),
-      /Unknown check id: events-list-shape\. Known: events-1, /,
+      /Unknown check id: events-list-shape\. Known: events-3, /,
     );
-    assert.deepEqual(parseConformanceCheckIds(["events-1"]), ["events-1"]);
+    assert.deepEqual(parseConformanceCheckIds(["events-3"]), ["events-3"]);
     assert.equal(parseConformanceCheckIds([]), undefined);
   });
+});
+
+test("--checks takes a push-only or a SHOULD id only while their switch is on", () => {
+  withFlag("1", () => {
+    for (const id of ["events-2", "events-22"]) {
+      assert.throws(() => parseConformanceCheckIds([id]), {
+        message: `${id} is off by default. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1 to run the push-only and SHOULD checks.`,
+      });
+    }
+    assert.throws(
+      () =>
+        parseConformanceCheckIds(["events-3,events-23", "events-1,events-23"]),
+      /events-23, events-1 are off by default\./,
+    );
+    // The other checks need no second switch.
+    assert.deepEqual(parseConformanceCheckIds(["events-3,events-5"]), [
+      "events-3",
+      "events-5",
+    ]);
+  });
+  withFlag(
+    "1",
+    () => {
+      assert.deepEqual(parseConformanceCheckIds(["events-22,events-1"]), [
+        "events-22",
+        "events-1",
+      ]);
+      assert.throws(
+        () => parseConformanceCheckIds(["events-list-shape"]),
+        /Unknown check id: events-list-shape\. Known: events-1, /,
+      );
+    },
+    "1",
+  );
+  // The second switch alone does nothing: the original checks still run.
+  withFlag(
+    undefined,
+    () => {
+      assert.throws(
+        () => parseConformanceCheckIds(["events-1"]),
+        /Unknown check id: events-1\. Known: events-capability-declared, /,
+      );
+    },
+    "1",
+  );
 });
 
 test("--checks names the ids of the set it was given", () => {
@@ -142,7 +210,7 @@ test("the flag makes the command run only the rule checks", async () => {
     const result = jsonOf(run) as { checks: Array<{ id: string }> };
     assert.deepEqual(
       result.checks.map((check) => check.id),
-      [...EVENTS_RULE_CHECK_IDS],
+      ALWAYS_ON,
     );
 
     const refused = await runCli(
@@ -159,7 +227,42 @@ test("the flag makes the command run only the rule checks", async () => {
     assert.notEqual(refused.exitCode, 0);
     assert.match(
       `${refused.stdout}${refused.stderr}`,
-      /Unknown check id: events-list-shape\. Known: events-1, /,
+      /Unknown check id: events-list-shape\. Known: events-3, /,
+    );
+
+    const held = await runCli(
+      [
+        "events",
+        "conformance",
+        "--checks",
+        "events-22",
+        ...httpTarget(fixture.url),
+      ],
+      undefined,
+      { env },
+    );
+    assert.notEqual(held.exitCode, 0);
+    assert.match(
+      `${held.stdout}${held.stderr}`,
+      /events-22 is off by default\. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1/,
+    );
+
+    const allowed = await runCli(
+      [
+        "events",
+        "conformance",
+        "--checks",
+        "events-2,events-22",
+        ...httpTarget(fixture.url),
+      ],
+      undefined,
+      { env: { ...env, [CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV]: "1" } },
+    );
+    assert.deepEqual(
+      (jsonOf(allowed) as { checks: Array<{ id: string }> }).checks.map(
+        (check) => check.id,
+      ),
+      ["events-2", "events-22"],
     );
   } finally {
     await fixture.close();

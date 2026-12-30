@@ -18,11 +18,12 @@ const all = new Set<EventsRuleCheckId>([
   "events-4",
   "events-5",
   "events-6",
+  "events-7",
 ]);
 
 describe("Events picker", () => {
   it("lists only the rule checks, and keeps push-only ones local", () => {
-    const hosted = eventsCheckSelection(true, ["webhook", "poll"], all);
+    const hosted = eventsCheckSelection(true, ["webhook", "poll"], all, true);
     expect(hosted.catalog.map(({ id }) => id)).toEqual([...all]);
     expect(hosted.disabled).toEqual(new Map([["events-1", "Local only"]]));
     expect(hosted.checkIds).toEqual([
@@ -31,11 +32,32 @@ describe("Events picker", () => {
       "events-4",
       "events-5",
       "events-6",
+      "events-7",
     ]);
   });
 
+  it("leaves the push-only and SHOULD checks out until their flag is on", () => {
+    const modes = ["webhook", "poll", "push"] as const;
+    for (const hosted of [true, false]) {
+      const off = eventsCheckSelection(hosted, modes, all, false);
+      const ids = ["events-2", "events-3", "events-4", "events-5", "events-6"];
+      expect(off.catalog.map(({ id }) => id)).toEqual(ids);
+      // A picked one does not run either.
+      expect(off.checkIds).toEqual(ids);
+      expect(off.disabled.size).toBe(0);
+    }
+    // A check with another mode keeps push among its modes.
+    expect(
+      eventsCheckSelection(false, modes, all, false).catalog[0],
+    ).toMatchObject({ id: "events-2", note: "Polling, Push, Webhook" });
+
+    const on = eventsCheckSelection(false, modes, all, true);
+    expect(on.catalog[0]).toMatchObject({ id: "events-1", note: "Push" });
+    expect(on.checkIds).toEqual([...all]);
+  });
+
   it("passes on the description of a check that has one", () => {
-    const { catalog } = eventsCheckSelection(false, ["poll"], all);
+    const { catalog } = eventsCheckSelection(false, ["poll"], all, true);
     const descriptionOf = (id: string) =>
       catalog.find((entry) => entry.id === id)?.description;
     expect(descriptionOf("events-3")).toBe(
@@ -45,7 +67,12 @@ describe("Events picker", () => {
   });
 
   it("offers a check when the server has any of its delivery modes", () => {
-    const { disabled, checkIds } = eventsCheckSelection(false, ["poll"], all);
+    const { disabled, checkIds } = eventsCheckSelection(
+      false,
+      ["poll"],
+      all,
+      true,
+    );
     expect(checkIds).toEqual(["events-2", "events-3"]);
     expect(disabled.get("events-1")).toBe("Push unavailable");
     expect(disabled.get("events-4")).toBe("Webhook unavailable");

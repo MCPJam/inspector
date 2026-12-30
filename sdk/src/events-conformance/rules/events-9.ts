@@ -24,7 +24,7 @@ export interface Events9Observation {
 
 export const events9: EventsRuleCheck<Events9Observation> = {
   id: "events-9",
-  title: "An http:// callback URL is refused",
+  title: "A plain HTTP callback URL is refused",
   specLines: "622",
   modes: ["webhook"],
   needsReceiver: true,
@@ -44,5 +44,5 @@ export const events9: EventsRuleCheck<Events9Observation> = {
 
   grade: ({ control, probe }) =>
     controlProblem(control) ??
-    gradeRefusal("an http:// callback URL", INVALID_PARAMS, probe),
+    gradeRefusal("a plain HTTP callback URL", INVALID_PARAMS, probe),
 };

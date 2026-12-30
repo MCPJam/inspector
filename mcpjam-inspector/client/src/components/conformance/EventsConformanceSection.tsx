@@ -66,6 +66,7 @@ import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts
 import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
+import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
   eventsTriggerActions,
@@ -249,9 +250,10 @@ function EventsSection({
     [hosted, profile, serverModes],
   );
 
+  const pushAndShoulds = useEventsPushAndShouldsEnabled();
   const { catalog, disabled, checkIds } = useMemo(
-    () => eventsCheckSelection(hosted, compatibleModes, picked),
-    [hosted, compatibleModes, picked],
+    () => eventsCheckSelection(hosted, compatibleModes, picked, pushAndShoulds),
+    [hosted, compatibleModes, picked, pushAndShoulds],
   );
   const usesReceiver =
     compatibleModes.includes("webhook") && needsEventsReceiver(checkIds);
@@ -608,7 +610,7 @@ function EventsSection({
                       key={action.groupId}
                       className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
                     >
-                      {action.groupId}:{" "}
+                      {action.title}:{" "}
                       <span className="font-mono text-foreground">
                         {action.eventName}
                       </span>
@@ -697,14 +699,9 @@ function EventsSection({
                         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-foreground">
-                            {check.title}
-                          </span>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {check.id}
-                          </span>
-                        </div>
+                        <p className="font-medium text-foreground">
+                          {check.title}
+                        </p>
                         {isMissingInputCheck(check) ? (
                           <p className="text-muted-foreground">
                             <span className="font-medium text-foreground">

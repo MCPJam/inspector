@@ -426,11 +426,14 @@ describe("ConformanceTab", () => {
       await waitFor(() =>
         expect(section.getByLabelText("Run Waits for a webhook")).toBeDisabled(),
       );
-      // The suite's own box, and one for each rule check.
+      // The suite's own box, and one for each rule check. The push-only and
+      // SHOULD ones wait for `conformance-events-push-and-shoulds`.
       const { eventsRuleCatalog } = await import("@/test/mocks/events-rule-checks");
       expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
-        1 + eventsRuleCatalog.length,
+        1 + eventsRuleCatalog.filter((check) => !check.pushOrShould).length,
       );
+      expect(section.queryByLabelText("Run Reads a stream")).toBeNull();
+      expect(section.queryByLabelText("Run Reads a SHOULD rule")).toBeNull();
       fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() =>
@@ -448,6 +451,32 @@ describe("ConformanceTab", () => {
       expect(mockRunProtocol).not.toHaveBeenCalled();
     },
   );
+
+  it("lists every Events check with conformance-events-push-and-shoulds", async () => {
+    enabledFlags.add("conformance-events-enabled");
+    enabledFlags.add("conformance-events-push-and-shoulds");
+    const server = createHttpServer();
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server]}
+        onSelectServer={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await continueSetup();
+    fireEvent.click(screen.getByText("Events"));
+    const section = within(screen.getByTestId("conformance-events-section"));
+    const { eventsRuleCatalog } =
+      await import("@/test/mocks/events-rule-checks");
+    expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+      1 + eventsRuleCatalog.length,
+    );
+    expect(section.getByLabelText("Run Reads a stream")).toBeInTheDocument();
+    expect(
+      section.getByLabelText("Run Reads a SHOULD rule"),
+    ).toBeInTheDocument();
+  });
 
   it.each([true, false])("uses the Events receipt immediately (alone=%s)", async alone => {
     enabledFlags.add("conformance-events-enabled");

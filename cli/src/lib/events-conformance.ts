@@ -16,7 +16,9 @@
 
 import { readFileSync } from "node:fs";
 import {
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
   conformanceEventsEnabled,
+  conformanceEventsPushAndShouldsEnabled,
   EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
   isMissingInputCheck,
@@ -112,14 +114,25 @@ export function parseConformanceTargets(
   return targets;
 }
 
+/** The rule checks a run leaves out until their own switch is on. */
+function heldChecks(): string[] {
+  if (!conformanceEventsEnabled() || conformanceEventsPushAndShouldsEnabled())
+    return [];
+  return EVENTS_RULE_CHECK_CATALOG.filter(
+    ({ pushOrShould }) => pushOrShould,
+  ).map(({ id }) => id);
+}
+
 /**
  * `--checks id,id` (comma-separated, repeatable), validated against the ids
  * the runner will accept: the original checks, or only the rule checks when
- * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on.
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on. A push-only or a SHOULD rule check
+ * also needs `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`, and the error says so.
  */
 export function parseConformanceCheckIds(
   values: string[] | undefined,
   known: readonly string[] = eventsConformanceCheckIds(),
+  held: readonly string[] = heldChecks(),
 ): EventsCheckId[] | undefined {
   const ids = (values ?? [])
     .flatMap((value) => value.split(","))
@@ -127,6 +140,13 @@ export function parseConformanceCheckIds(
     .filter(Boolean);
   if (ids.length === 0) return undefined;
   const unknown = ids.filter((id) => !known.includes(id));
+  const waiting = [...new Set(unknown.filter((id) => held.includes(id)))];
+  if (waiting.length > 0) {
+    throw usageError(
+      `${waiting.join(", ")} ${waiting.length === 1 ? "is" : "are"} off by default. ` +
+        `Set ${CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV}=1 to run the push-only and SHOULD checks.`,
+    );
+  }
   if (unknown.length > 0) {
     throw usageError(
       `Unknown check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. ` +

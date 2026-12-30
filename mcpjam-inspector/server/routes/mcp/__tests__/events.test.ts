@@ -1037,17 +1037,14 @@ describe("local events routes", () => {
     const poll = await call("POST", "/poll", {
       serverId: SERVER_ID,
       name: "build.failed",
-      arguments: {},
+      arguments: { branch: "undeclared" },
       cursor: null,
     });
     expect(poll.status).toBe(400);
     expect(poll.body.code).toBe("EVENTS_UNDECLARED");
-    // Neither reached the wire. Subscriptions of the tests above still send
-    // requests in the background. Those name arguments; these two don't.
-    const own = fixture.received.slice(before).filter(({ method, params }) => {
-      const args = (params as { arguments?: object } | undefined)?.arguments ?? {};
-      return method.startsWith("events/") && Object.keys(args).length === 0;
-    });
-    expect(own).toEqual([]);
+    // Neither reached the wire. A poll an earlier test left on its way still can.
+    expect(fixture.received.slice(before).filter((row) =>
+      row.method === "events/list" || JSON.stringify(row).includes("undeclared"),
+    )).toEqual([]);
   });
 });
