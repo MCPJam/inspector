@@ -44,7 +44,7 @@ import { localRuntimeOf } from "../runtimes/index.js";
 import { createSupervisedLocalHarnessProvider, sessionStateDirFor } from "../supervised-provider.js";
 import { LocalHarnessSupervisor } from "../supervisor.js";
 import { localPackTarget, LOCAL_HARNESS_POLICY_VERSION, type LocalPlatform } from "../targets.js";
-import { descendants, freePort, isLoopbackListener, running, treeListeners } from "./process-checks.js";
+import { descendants, describeStopGroup, freePort, isLoopbackListener, running, treeListeners } from "./process-checks.js";
 import { failedRunExitCode, HarnessStartFailure, rethrowAsStartFailure } from "./start-failure.js";
 
 const HARNESS_ID = process.argv[2] ?? "";
@@ -240,8 +240,8 @@ async function main() {
   if (!/login check result: false/.test(cliLog)) failures.push("the CLI never checked the login it was started with");
   if (/Browser opened for login|Waiting for login result/.test(cliLog)) failures.push("the CLI opened a browser to sign in");
 
+  const tree = bridgePid > 0 ? [bridgePid, ...(await descendants(bridgePid))] : [];
   if (bridgePid > 0) {
-    const tree = [bridgePid, ...(await descendants(bridgePid))];
     const listening = await treeListeners(tree);
     if (listening === null) failures.push("a supervised process's listeners could not be read, so the loopback check proved nothing");
     const offLoopback = (listening ?? []).filter((listener) => !isLoopbackListener(listener));
@@ -256,8 +256,15 @@ async function main() {
     await supervisor.stopSession(sessionId);
   }
   owned = null;
-  const records = (await listProcessRecords()).length;
-  if (records !== 0) failures.push(`${records} process registry record(s) survived Stop`);
+  const records = await listProcessRecords();
+  if (records.length !== 0) {
+    failures.push(`${records.length} process registry record(s) survived Stop`);
+    if (PLATFORM === "darwin" && bridgePid > 0 &&
+        records.some((record) => record.sessionId === sessionId && record.rootPid === bridgePid)) {
+      const counts = await describeStopGroup(bridgePid, tree);
+      say(`post-Stop group vs pre-Stop tree: ${counts ? JSON.stringify(counts) : "unavailable"}`);
+    }
+  }
   for (const file of [...(await filesUnder(sessionStateDir)), ...(await filesUnder(WORKSPACE))]) {
     const text = await readFile(file, "utf8").catch((error: unknown) => {
       if (!isMissing(error)) failures.push(`could not inspect ${file} for the login: ${describe(error)}`);

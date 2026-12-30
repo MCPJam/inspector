@@ -10,13 +10,49 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
 import {
+  describeStopGroup,
   descendantsInTable,
   isLoopbackListener,
   listeners,
   parseProcessTable,
   treeListeners,
 } from "../conformance/process-checks.js";
+
+it("counts only matching live PIDs against the pre-Stop tree without exposing ps output", async () => {
+  const report = await checkProperty(async (draw) => {
+    const counts = { inTree: 0, outsideTree: 0, dead: 0, otherGroup: 0 };
+    const rows: string[] = [];
+    for (let i = draw.choice(12); i > 0; i--) {
+      const kind = draw.pick(["inTree", "outsideTree", "dead", "otherGroup"] as const);
+      draw.saw(kind);
+      counts[kind]++;
+      const pid = kind === "inTree" ? 123 : 400 + i;
+      const group = kind === "otherGroup" ? 987 : 120;
+      const state = kind === "dead" ? draw.pick(["Z+", "X", "x"]) : draw.pick(["R", "S+", "I"]);
+      rows.push(`  ${pid}  ${group} ${state}\n`);
+    }
+    const actual = await describeStopGroup(120, [120, 123], async () => rows.join(""));
+    expect(actual).toEqual(counts);
+  }, { runs: 200, seed: 1643, maxMs: 5000 });
+  expect(report.saw.outsideTree).toBeGreaterThan(50);
+  expect(report.saw.otherGroup).toBeGreaterThan(50);
+});
+
+it("does not expose malformed rows or probe errors in diagnostics", async () => {
+  await expect(describeStopGroup(120, [], async () => "123 120 S secret")).resolves.toBeNull();
+  await expect(describeStopGroup(120, [], async () => { throw new Error("secret"); })).resolves.toBeNull();
+});
+
+it("distinguishes a group with no remaining matches from a failed ps", async () => {
+  const noMatch = Object.assign(new Error("ps"), { code: 1, stdout: "", stderr: "" });
+  await expect(describeStopGroup(120, [], async () => { throw noMatch; })).resolves.toEqual({
+    inTree: 0, outsideTree: 0, dead: 0, otherGroup: 0,
+  });
+  noMatch.stderr = "private diagnostic";
+  await expect(describeStopGroup(120, [], async () => { throw noMatch; })).resolves.toBeNull();
+});
 
 // The windows-latest leg that failed: the bridge landed on pid 704, which a
 // boot-time process had held, and that process's orphans (wininit, services,

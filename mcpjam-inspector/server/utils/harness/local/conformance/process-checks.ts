@@ -18,6 +18,38 @@ const execFileP = promisify(execFile);
 const WIN = process.platform === "win32";
 const SCRIPT_DIR = fileURLToPath(new URL(".", import.meta.url));
 
+async function readDarwinGroup(pgid: number): Promise<string> {
+  const { stdout } = await execFileP("/bin/ps", ["-o", "pid=,pgid=,state=", "-g", String(pgid)], {
+    timeout: 1000, maxBuffer: 64 * 1024, env: {},
+  });
+  return stdout;
+}
+
+// A later observation, not evidence of ownership or a reason to change Stop's verdict.
+export async function describeStopGroup(pgid: number, tree: readonly number[], read = readDarwinGroup) {
+  const counts = { inTree: 0, outsideTree: 0, dead: 0, otherGroup: 0 };
+  let output: string;
+  try {
+    output = await read(pgid);
+  } catch (error) {
+    // Darwin ps exits 1 with no output when the last member has gone.
+    if (error instanceof Error && "code" in error && error.code === 1 &&
+        "stdout" in error && error.stdout === "" && "stderr" in error && error.stderr === "") return counts;
+    return null;
+  }
+  if (!output.trim()) return counts;
+  const known = new Set(tree);
+  for (const row of output.trim().split("\n")) {
+    const fields = row.trim().split(/\s+/);
+    if (fields.length !== 3 || !/^\d+$/.test(fields[0]!) || !/^\d+$/.test(fields[1]!)) return null;
+    if (Number(fields[1]) !== pgid) counts.otherGroup++;
+    else if (/^[ZXx]/.test(fields[2]!)) counts.dead++;
+    else if (known.has(Number(fields[0]))) counts.inTree++;
+    else counts.outsideTree++;
+  }
+  return counts;
+}
+
 const powershell = (script: string) =>
   execFileP("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], {
     windowsHide: true,
