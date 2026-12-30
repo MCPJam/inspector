@@ -52,6 +52,8 @@ export interface ReceiverRejection {
   slotId?: string | null;
   reason: string;
   at: number;
+  /** The names of the headers the request had, in lower case. */
+  headerNames?: string[];
 }
 
 /**

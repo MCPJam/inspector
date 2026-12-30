@@ -17,6 +17,9 @@ import { events15 } from "./rules/events-15.js";
 import { events16 } from "./rules/events-16.js";
 import { events17 } from "./rules/events-17.js";
 import { events18 } from "./rules/events-18.js";
+import { events19 } from "./rules/events-19.js";
+import { events20 } from "./rules/events-20.js";
+import { events21 } from "./rules/events-21.js";
 import { events2 } from "./rules/events-2.js";
 import { events3 } from "./rules/events-3.js";
 import { events4 } from "./rules/events-4.js";
@@ -49,6 +52,9 @@ export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [
   events16,
   events17,
   events18,
+  events19,
+  events20,
+  events21,
 ];
 
 export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =

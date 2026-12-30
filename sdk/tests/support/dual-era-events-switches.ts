@@ -57,6 +57,13 @@
  *   ?webhook=follow-challenge-redirect  the challenge follows a redirect
  *   ?webhook=ignore-challenge     a wrong answer to the challenge is taken
  *   ?webhook=no-challenge         sends no challenge
+ *   ?webhook=no-signature         no POST has a `webhook-signature`
+ *   ?webhook=id-from-event        the `webhook-id` is the `eventId`
+ *   ?webhook=id-event-hash        the `webhook-id` is a hash of the `eventId`
+ *   ?webhook=id-event-changed     the `webhook-id` is the `eventId` without its
+ *                                 dashes, and the subscription's id
+ *   ?webhook=no-subscription-id   no POST has an `X-MCP-Subscription-Id`
+ *   ?webhook=wrong-subscription-id  that header names another subscription
  *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
@@ -99,6 +106,12 @@ export const FIXTURE_SWITCHES = {
     "follow-challenge-redirect",
     "ignore-challenge",
     "no-challenge",
+    "no-signature",
+    "id-from-event",
+    "id-event-hash",
+    "id-event-changed",
+    "no-subscription-id",
+    "wrong-subscription-id",
   ],
 } as const;
 
