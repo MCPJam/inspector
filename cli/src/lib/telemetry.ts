@@ -8,6 +8,7 @@ import {
 import { dirname, join } from "node:path";
 import type { Command } from "commander";
 import { deploymentPolicy } from "@mcpjam/sdk/internal/deployment";
+import { isV1ErrorCode } from "@mcpjam/sdk/public-api";
 import { PostHog } from "posthog-node";
 import {
   argvOptsOutOfTelemetry,
@@ -16,6 +17,7 @@ import {
   UNKNOWN_COMMAND,
   type CommandOutcome,
 } from "./command-outcome.js";
+import { isEvalRunErrorCode } from "./eval-run-telemetry.js";
 import type { McpJamToolCall } from "./mcp-tool-runner.js";
 import {
   getUpdateCacheDir,
@@ -38,6 +40,8 @@ const INTERRUPTED_EXIT_CODE = 130;
 
 const SAFE_ERROR_CODES = new Set([
   "USAGE_ERROR",
+  "OPERATIONAL_ERROR",
+  "UNSUPPORTED",
   "TIMEOUT",
   "AUTH_FAILED",
   "TRANSPORT_ERROR",
@@ -135,6 +139,21 @@ interface ActiveTelemetryRun {
 }
 
 let activeRun: ActiveTelemetryRun | null = null;
+
+function runDecision({ options, commandOptOut }: ActiveTelemetryRun) {
+  return resolveTelemetryDecision({ ...options, commandOptOut });
+}
+
+export function canSendTelemetry(): boolean {
+  if (!activeRun?.shouldCapture) return false;
+  try {
+    const { enabled, debugMode } = runDecision(activeRun);
+    return enabled && !debugMode;
+  } catch {
+    // A settings error must not interrupt the command or opt anyone in.
+    return false;
+  }
+}
 
 export function getTelemetryStatePath(options: TelemetryOptions = {}): string {
   return options.statePath ?? join(getUpdateCacheDir(options), TELEMETRY_STATE_FILE);
@@ -295,11 +314,7 @@ export function captureCommandEvent(
   run.captured = true;
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
@@ -330,7 +345,7 @@ export function captureCommandEvent(
 
     const safeErrorCode =
       outcome === "error" || outcome === "usage_error"
-        ? normalizeTelemetryErrorCode(errorCode)
+        ? normalizeTelemetryErrorCode(errorCode, run.command)
         : undefined;
     if (safeErrorCode) {
       properties.error_code = safeErrorCode;
@@ -408,11 +423,7 @@ export function captureConformanceRunEvent(
   run.conformanceCaptured = true;
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
@@ -441,11 +452,7 @@ export function captureMcpToolEvent(call: McpJamToolCall): void {
   }
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
@@ -635,8 +642,11 @@ function detectTransport(actionCommand: Command): TelemetryTransport | undefined
   return undefined;
 }
 
-function normalizeTelemetryErrorCode(value: string | undefined): string {
-  if (value && SAFE_ERROR_CODES.has(value)) {
+function normalizeTelemetryErrorCode(
+  value: string | undefined,
+  command = "",
+): string {
+  if (value && (SAFE_ERROR_CODES.has(value) || isEvalRunErrorCode(command, value))) {
     return value;
   }
 
@@ -664,7 +674,8 @@ function normalizeTelemetryErrorCode(value: string | undefined): string {
     return "SERVER_ERROR";
   }
 
-  return "UNKNOWN_ERROR";
+  // Keep the historical auth and connection buckets above for wire errors.
+  return isV1ErrorCode(value) ? value : "UNKNOWN_ERROR";
 }
 
 function isCi(env: NodeJS.ProcessEnv = process.env): boolean {

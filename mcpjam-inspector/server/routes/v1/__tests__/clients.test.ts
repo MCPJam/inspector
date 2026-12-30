@@ -1165,6 +1165,24 @@ describe("v1 client routes", () => {
       expect(body).not.toHaveProperty("hostConfigId");
     });
 
+    it("says which client is the project's default", async () => {
+      mockQuery({
+        "hosts:listHosts": [
+          { ...LIST_ROW, isDefault: true },
+          { ...LIST_ROW, hostId: "h2", name: "Beta" },
+        ],
+      });
+      const res = await request("GET", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients");
+      const body = (await res.json()) as {
+        items: Array<{ id: string; isDefault: boolean }>;
+      };
+      // A row the backend didn't mark (or an older backend) is not the default.
+      expect(body.items.map(({ id, isDefault }) => ({ id, isDefault }))).toEqual([
+        { id: "h1", isDefault: true },
+        { id: "h2", isDefault: false },
+      ]);
+    });
+
     it("hides User Testing backing clients from the list by default", async () => {
       mockQuery({ "hosts:listHosts": [LIST_ROW, PRIVATE_BACKING_ROW] });
       const res = await request("GET", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients");

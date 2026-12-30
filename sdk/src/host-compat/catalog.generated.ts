@@ -357,6 +357,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        modelResources: {
+          list: true,
+          templates: true,
+          read: true,
+          omitUiFromLists: true,
+        },
         extensions: {
           "com.mcpjam/events": {
             poll: true,
@@ -434,7 +440,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797465600000,
+      unconfirmedTools: ["webmcp", "apps.appTools.webmcp"],
+      verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -499,7 +506,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
         platform: "web",
         deviceCapabilities: {
           touch: false,
@@ -640,6 +647,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
+        modelResources: {
+          list: true,
+          templates: false,
+          read: true,
+          omitUiFromLists: true,
+        },
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
         unauthorizedChallengeTrigger: "bearer-header",
@@ -692,7 +706,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
-          blockModelOnlyCalls: true,
+          appTools: {
+            mcpApps: true,
+            webmcp: false,
+          },
+          blockModelOnlyCalls: false,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -761,7 +779,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1795996800000,
+      unconfirmedTools: ["webmcp"],
+      verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -826,7 +845,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/5.1231.2 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36",
         platform: "desktop",
         deviceCapabilities: {
           touch: false,
@@ -841,15 +860,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         styles: {
           variables: {
             "--color-background-primary":
-              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
             "--color-background-secondary":
-              "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+              "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
             "--color-background-tertiary":
-              "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
             "--color-background-inverse":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-background-ghost":
-              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+              "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
             "--color-background-info":
               "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
             "--color-background-danger":
@@ -859,17 +878,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-background-warning":
               "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
             "--color-background-disabled":
-              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
+              "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
             "--color-text-primary":
-              "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
+              "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
             "--color-text-secondary":
-              "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+              "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
             "--color-text-tertiary":
-              "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+              "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
             "--color-text-inverse":
-              "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
+              "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
             "--color-text-ghost":
-              "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+              "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
             "--color-text-info":
               "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
             "--color-text-danger":
@@ -879,17 +898,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-text-warning":
               "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
             "--color-text-disabled":
-              "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
+              "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
             "--color-border-primary":
-              "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+              "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
             "--color-border-secondary":
-              "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+              "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
             "--color-border-tertiary":
-              "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+              "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
             "--color-border-inverse":
-              "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
+              "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
             "--color-border-ghost":
-              "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+              "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
             "--color-border-info":
               "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
             "--color-border-danger":
@@ -899,13 +918,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-warning":
               "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
             "--color-border-disabled":
-              "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
+              "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
             "--color-ring-primary":
-              "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
+              "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
             "--color-ring-secondary":
-              "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+              "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
             "--color-ring-inverse":
-              "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
+              "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
             "--color-ring-info":
               "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
             "--color-ring-danger":
@@ -967,6 +986,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
+        modelResources: {
+          list: true,
+          templates: false,
+          read: true,
+          omitUiFromLists: true,
+        },
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
         unauthorizedChallengeTrigger: "bearer-header",
@@ -1018,6 +1044,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
+          appTools: {
+            mcpApps: true,
+            webmcp: false,
+          },
+          blockModelOnlyCalls: false,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -1028,8 +1059,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
             messageContent: {
               text: true,
@@ -1038,7 +1071,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               resource: false,
               resourceLink: false,
             },
-            sandboxPermissions: true,
+            sandboxPermissions: false,
             cspFrameDomains: true,
             cspBaseUriDomains: false,
             cspConnectDomains: {
@@ -1064,9 +1097,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             resourcePrefersBorder: true,
-            downloadFile: false,
+            downloadFile: true,
             requestTeardown: false,
-            widgetDisplayModeRequests: "accept",
+            widgetDisplayModeRequests: "decline",
           },
         },
       },
@@ -1701,6 +1734,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostContext: {},
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {
+            poll: true,
+            push: true,
+          },
+        },
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
@@ -1756,7 +1795,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797465600000,
+      unconfirmedTools: [
+        "webmcp",
+        "apps.appTools.mcpApps",
+        "apps.appTools.webmcp",
+      ],
+      verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "claude-code-desktop",
@@ -1796,17 +1840,17 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/3.6556.2 Chrome/152.0.7977.167 Electron/44.9.3 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36",
         platform: "desktop",
         deviceCapabilities: {
           touch: false,
           hover: true,
         },
         safeAreaInsets: {
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
+          top: 12,
+          right: 12,
+          bottom: 12,
+          left: 12,
         },
         styles: {
           variables: {
@@ -1937,7 +1981,21 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {
+            poll: true,
+            push: true,
+          },
+        },
+        webmcp: false,
+        modelResources: {
+          list: false,
+          templates: false,
+          read: true,
+          omitUiFromLists: true,
+        },
         mcpProtocolVersion: "auto",
+        paginationTraversal: "full",
         unauthorizedChallengeTrigger: "bearer-header",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
@@ -1988,7 +2046,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               indexedDB: true,
             },
           },
-          blockModelOnlyCalls: true,
+          appTools: {
+            mcpApps: false,
+            webmcp: false,
+          },
+          blockModelOnlyCalls: false,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -2034,6 +2096,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
                 resourceLink: true,
               },
             },
+            resourcePrefersBorder: true,
             downloadFile: true,
             widgetDisplayModeRequests: "decline",
           },
@@ -2424,7 +2487,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-background-danger":
             "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
           "--color-background-success":
-            "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(33, 33, 33))",
+            "color-mix(in srgb, rgb(0, 207, 153) 12%, rgb(33, 33, 33))",
           "--color-background-warning":
             "color-mix(in srgb, rgb(226, 85, 7) 12%, rgb(33, 33, 33))",
           "--color-background-disabled": "rgb(48, 48, 48)",
@@ -2435,7 +2498,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-text-ghost": "rgb(175, 175, 175)",
           "--color-text-info": "rgb(51, 156, 255)",
           "--color-text-danger": "rgb(255, 103, 100)",
-          "--color-text-success": "rgb(64, 201, 119)",
+          "--color-text-success": "rgb(0, 207, 153)",
           "--color-text-warning": "rgb(226, 85, 7)",
           "--color-text-disabled": "rgb(175, 175, 175)",
           "--color-border-primary": "rgba(255, 255, 255, 0.2)",
@@ -2445,7 +2508,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-border-ghost": "transparent",
           "--color-border-info": "rgb(2, 133, 255)",
           "--color-border-danger": "rgb(255, 103, 100)",
-          "--color-border-success": "rgb(64, 201, 119)",
+          "--color-border-success": "rgb(0, 207, 153)",
           "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
           "--color-ring-primary": "rgb(2, 133, 255)",
@@ -2453,7 +2516,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-ring-inverse": "rgb(2, 133, 255)",
           "--color-ring-info": "rgb(2, 133, 255)",
           "--color-ring-danger": "rgb(255, 103, 100)",
-          "--color-ring-success": "rgb(64, 201, 119)",
+          "--color-ring-success": "rgb(0, 207, 153)",
           "--color-ring-warning": "rgb(226, 85, 7)",
           "--font-sans":
             '-apple-system-body, ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol"',
@@ -2504,7 +2567,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1797465600000,
+      unconfirmedTools: ["webmcp", "apps.appTools.mcpApps"],
+      verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -2590,7 +2654,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-background-danger":
               "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
             "--color-background-success":
-              "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(33, 33, 33))",
+              "color-mix(in srgb, rgb(0, 207, 153) 12%, rgb(33, 33, 33))",
             "--color-background-warning":
               "color-mix(in srgb, rgb(226, 85, 7) 12%, rgb(33, 33, 33))",
             "--color-background-disabled": "rgb(48, 48, 48)",
@@ -2601,7 +2665,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-text-ghost": "rgb(175, 175, 175)",
             "--color-text-info": "rgb(51, 156, 255)",
             "--color-text-danger": "rgb(255, 103, 100)",
-            "--color-text-success": "rgb(64, 201, 119)",
+            "--color-text-success": "rgb(0, 207, 153)",
             "--color-text-warning": "rgb(226, 85, 7)",
             "--color-text-disabled": "rgb(175, 175, 175)",
             "--color-border-primary": "rgba(255, 255, 255, 0.2)",
@@ -2611,7 +2675,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-ghost": "transparent",
             "--color-border-info": "rgb(2, 133, 255)",
             "--color-border-danger": "rgb(255, 103, 100)",
-            "--color-border-success": "rgb(64, 201, 119)",
+            "--color-border-success": "rgb(0, 207, 153)",
             "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
             "--color-ring-primary": "rgb(2, 133, 255)",
@@ -2619,7 +2683,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-ring-inverse": "rgb(2, 133, 255)",
             "--color-ring-info": "rgb(2, 133, 255)",
             "--color-ring-danger": "rgb(255, 103, 100)",
-            "--color-ring-success": "rgb(64, 201, 119)",
+            "--color-ring-success": "rgb(0, 207, 153)",
             "--color-ring-warning": "rgb(226, 85, 7)",
             "--font-sans":
               '-apple-system-body, ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol"',
@@ -2681,6 +2745,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
+        modelResources: {
+          list: false,
+          templates: false,
+          read: false,
+          omitUiFromLists: true,
+        },
         extensions: {
           "com.mcpjam/events": {
             webhook: true,
@@ -2754,6 +2825,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             sameOriginAppIframe: true,
           },
           blockModelOnlyCalls: true,
+          appTools: {
+            mcpApps: false,
+            webmcp: false,
+          },
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -6962,6 +7037,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostCapabilitiesOverride: {},
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {
+            push: true,
+          },
+        },
         paginationTraversal: "full",
         initialize: {
           clientInfo: {

@@ -54,7 +54,13 @@ export type UiProtocol = "mcp-apps" | "openai-apps";
  * journal entry, which never holds a webhook secret or a viewer token
  * (contract C8).
  */
-export type McpServerLogKind = "rpc" | "oauth" | "http" | "webmcp" | "webhook";
+export type McpServerLogKind =
+  | "rpc"
+  | "oauth"
+  | "http"
+  | "webmcp"
+  | "webhook"
+  | "mcp-resource-tool";
 
 export interface UiLogEvent {
   id: string;

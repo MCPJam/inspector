@@ -161,4 +161,6 @@ export const claudeCodeLocalRuntime: LocalRuntime<"claude-code"> = {
   gitBashOnWindows: true,
   // The CLI exits at the end of every local turn.
   keptBetweenTurns: null,
+  // `--dangerously-skip-permissions` is refused as root.
+  unattendedAsRoot: false,
 };

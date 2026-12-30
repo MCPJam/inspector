@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
+import { itWithClock } from "@/test/clock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -428,7 +429,7 @@ describe("phases", () => {
     await waitFor(() => expect(result.current.phase).toBe("unavailable"));
   });
 
-  it("checks ownership again after install and refuses a ready pack without proof", async () => {
+  itWithClock("checks ownership again after install and refuses a ready pack without proof", async ({ advance }) => {
     const ready = {
       state: "ready",
       packVersion: "3.4.0",
@@ -453,10 +454,10 @@ describe("phases", () => {
     fetchRuntimeStatusMock.mockResolvedValue({ ok: true, status: ready });
 
     const { result } = render();
-    await waitFor(() => expect(result.current.phase).toBe("installing"));
-    await waitFor(() => expect(result.current.phase).toBe("unavailable"), {
-      timeout: 4_000,
-    });
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("installing");
+    await act(() => advance(1_000));
+    expect(result.current.phase).toBe("unavailable");
     expect(fetchAvailabilityMock).toHaveBeenCalledTimes(2);
     expect(result.current.requestedTarget).toBe("local-native");
     expect(result.current.runtimeStatus).toEqual(ready);
@@ -469,7 +470,8 @@ describe("phases", () => {
       availability: { ...AVAILABILITY, platform: "win32", runtimeStatus: ready },
     });
     act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("ready");
     const resolveFromReady = result.current.resolveSendTarget;
     expect(resolveFromReady()).toMatchObject({ target: cachedGrant.target });
 
@@ -478,12 +480,14 @@ describe("phases", () => {
       availability: { ...windowsWithoutOwnershipProof, preferredVenue: "local", runtimeStatus: ready },
     });
     act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.phase).toBe("unavailable"));
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("unavailable");
     expect(resolveFromReady()).toBeNull();
 
     fetchAvailabilityMock.mockResolvedValue({ ok: false, kind: "network", status: null, message: "Offline" });
     act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.availabilityError?.kind).toBe("network"));
+    await act(() => advance(0));
+    expect(result.current.availabilityError?.kind).toBe("network");
     expect(result.current.availability?.status).toBe("ownership-unprovable");
     expect(result.current.resolveSendTarget()).toBeNull();
     expect(resolveFromReady()).toBeNull();
@@ -493,7 +497,8 @@ describe("phases", () => {
       availability: { ...AVAILABILITY, platform: "win32", runtimeStatus: ready },
     });
     act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("ready");
     expect(resolveFromReady()).toMatchObject({ target: cachedGrant.target });
   });
 
@@ -701,7 +706,7 @@ describe("phases", () => {
 });
 
 describe("polling", () => {
-  it("watches a running install and stops at a terminal result", async () => {
+  itWithClock("watches a running install and stops at a terminal result", async ({ advance }) => {
     fetchAvailabilityMock.mockResolvedValue({
       ok: true,
       availability: {
@@ -724,18 +729,17 @@ describe("polling", () => {
       },
     });
     const { result } = render();
-    await waitFor(() => expect(result.current.phase).toBe("installing"));
-    await waitFor(
-      () => expect(result.current.runtimeStatus?.state).toBe("ready"),
-      { timeout: 4_000 },
-    );
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("installing");
+    await act(() => advance(1_000));
+    expect(result.current.runtimeStatus?.state).toBe("ready");
     const callsAtRest = fetchRuntimeStatusMock.mock.calls.length;
-    await new Promise((r) => setTimeout(r, 1_500));
+    await act(() => advance(1_500));
     // Terminal means terminal: no further reads.
     expect(fetchRuntimeStatusMock.mock.calls.length).toBe(callsAtRest);
   });
 
-  it("never starts work from a poll", async () => {
+  itWithClock("never starts work from a poll", async ({ advance }) => {
     fetchAvailabilityMock.mockResolvedValue({
       ok: true,
       availability: {
@@ -748,13 +752,15 @@ describe("polling", () => {
       },
     });
     const { result } = render();
-    await waitFor(() => expect(result.current.phase).toBe("installing"));
-    await new Promise((r) => setTimeout(r, 1_500));
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("installing");
+    await act(() => advance(1_500));
+    expect(fetchRuntimeStatusMock).toHaveBeenCalled();
     expect(startInstallMock).not.toHaveBeenCalled();
     expect(mintConsentMock).not.toHaveBeenCalled();
   });
 
-  it("tells a failed status READ apart from a failed install", async () => {
+  itWithClock("tells a failed status READ apart from a failed install", async ({ advance }) => {
     // Saying "your download failed" because a loopback read hiccupped sends a
     // user to retry something that is still running.
     fetchAvailabilityMock.mockResolvedValue({
@@ -775,13 +781,13 @@ describe("polling", () => {
       message: "offline",
     });
     const { result } = render();
-    await waitFor(() => expect(result.current.statusFetchFailed).toBe(true), {
-      timeout: 4_000,
-    });
+    await act(() => advance(0));
+    await act(() => advance(1_000));
+    expect(result.current.statusFetchFailed).toBe(true);
     expect(result.current.phase).toBe("installing");
   });
 
-  it("drops a late response from a superseded attempt", async () => {
+  itWithClock("drops a late response from a superseded attempt", async ({ advance }) => {
     fetchAvailabilityMock.mockResolvedValue({
       ok: true,
       availability: {
@@ -818,7 +824,8 @@ describe("polling", () => {
       },
     });
     const { result } = render();
-    await waitFor(() => expect(result.current.phase).toBe("installing"));
+    await act(() => advance(0));
+    expect(result.current.phase).toBe("installing");
     // Through the real gesture: an install with no approval behind it is
     // refused, so the attempt to observe would never be selected either.
     await act(async () => {
@@ -829,7 +836,8 @@ describe("polling", () => {
       });
       await result.current.startInstall();
     });
-    await new Promise((r) => setTimeout(r, 1_500));
+    await act(() => advance(1_500));
+    expect(fetchRuntimeStatusMock).toHaveBeenCalled();
     // 90% from the loser must not overwrite the winner's 0%.
     expect(result.current.runtimeStatus?.percent).toBe(0);
   });
@@ -1225,8 +1233,7 @@ describe("the send snapshot", () => {
 });
 
 describe("expiry", () => {
-  it("stops being ready when the grant's clock runs out", async () => {
-    vi.useFakeTimers();
+  itWithClock("stops being ready when the grant's clock runs out", async ({ advance }) => {
     localStorage.setItem(
       localHarnessConsentStorageKey(PROJECT),
       JSON.stringify(
@@ -1248,16 +1255,12 @@ describe("expiry", () => {
       },
     });
     const { result } = render();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await act(() => advance(0));
     expect(result.current.consent).not.toBeNull();
 
     // A timer that only re-read the same storage string could not notice this:
     // the string is unchanged and the expiry comparison lives in the parse.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(6_000);
-    });
+    await act(() => advance(6_000));
     expect(result.current.consent).toBeNull();
     expect(result.current.effectiveTarget).toBe("hosted");
   });
@@ -1368,7 +1371,7 @@ describe("a Codex controller is its own harness", () => {
     expect(begin().aborted).toBe(true);
   });
 
-  it("watches Codex's own install attempt after switching from Claude Code's", async () => {
+  itWithClock("watches Codex's own install attempt after switching from Claude Code's", async ({ advance }) => {
     fetchAvailabilityMock.mockImplementation(async (_project: string, harness?: string) => ({
       ok: true,
       availability: {
@@ -1393,7 +1396,8 @@ describe("a Codex controller is its own harness", () => {
         : { state: "downloading", packVersion: "3.4.0", percent: 1, attemptId: "att_cc" },
     }));
     const rendered = render();
-    await waitFor(() => expect(rendered.result.current.loading).toBe(false));
+    await act(() => advance(0));
+    expect(rendered.result.current.loading).toBe(false);
     await act(async () => {
       await rendered.result.current.chooseWorkspace({ useSuggested: true });
       rendered.result.current.captureApproval({ expectations: EXPECTATIONS, scopeKey: "host-1:claude-code" });
@@ -1402,7 +1406,9 @@ describe("a Codex controller is its own harness", () => {
     // Claude Code's attempt is now the one being watched; switch to Codex,
     // whose own install is already running under a different attempt id.
     rendered.rerender({ harnessId: "codex", scopeKey: "host-1:codex" } as never);
-    await waitFor(() => expect(rendered.result.current.runtimeStatus?.percent).toBe(40), { timeout: 4_000 });
+    await act(() => advance(0));
+    await act(() => advance(1_000));
+    expect(rendered.result.current.runtimeStatus?.percent).toBe(40);
   });
 
   it("drops an install acknowledgement that arrives after the harness changed", async () => {

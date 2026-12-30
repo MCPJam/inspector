@@ -277,8 +277,10 @@ function deleteLegacyToken(): void {
   legacyMigrationConsumed = true;
 }
 
-// This fetch has no timeout, so reading a stalled error body without a bound
-// would hang the retry ladder behind a report that only wants a reason.
+// Allow the relay its 10s upstream timeout plus transit time. A stalled
+// request or body otherwise holds every retry on the same in-flight promise.
+const GUEST_SESSION_REQUEST_TIMEOUT_MS = 12_000;
+// Give optional error details a shorter budget.
 const UPSTREAM_FAILURE_READ_TIMEOUT_MS = 1000;
 
 type ErrorBody = {
@@ -340,9 +342,11 @@ async function requestGuestSession(
   const body: Record<string, unknown> = { mode };
   if (legacyToken) body.legacyToken = legacyToken;
 
+  const signal = AbortSignal.timeout(GUEST_SESSION_REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch("/api/web/guest-session", {
+      signal,
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
@@ -414,6 +418,15 @@ async function requestGuestSession(
   try {
     session = (await response.json()) as GuestSession;
   } catch (error) {
+    // A partial 200 is a transport timeout, not a malformed session.
+    if (signal.aborted) {
+      throw new GuestSessionRequestError(
+        "Couldn't start your guest session because the request timed out. Try again.",
+        undefined,
+        undefined,
+        signal.reason,
+      );
+    }
     throw new GuestSessionRequestError(
       `guest-session response was not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
       response.status,

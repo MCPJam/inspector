@@ -7,7 +7,7 @@ import {
   type RenderOptions,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { withDevtools } from "@/test/devtools";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
@@ -25,7 +25,9 @@ import {
 } from "@/lib/chat-auth-recovery";
 vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 // The Playground's tool cards, whose expanded body is a debug tool.
-const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+const PlaygroundTools = withDevtools(
+  createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+);
 const render = (ui: ReactElement, options?: RenderOptions) =>
   renderBare(ui, { wrapper: PlaygroundTools, ...options });
 import { useForwardedWidgetCalls } from "../../use-forwarded-widget-calls";

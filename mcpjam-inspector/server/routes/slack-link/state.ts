@@ -20,7 +20,8 @@
  *     let a state observed on the first leg be replayed into the second,
  *     collapsing two independent CSRF defences into one.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readSignedState, signState } from "../../utils/signed-state.js";
 
 /**
  * Ten minutes. The URL is posted into a Slack conversation where it persists
@@ -35,18 +36,11 @@ export interface SlackLinkStatePayload {
   exp: number;
 }
 
-function hmac(body: string, secret: string): Buffer {
-  return createHmac("sha256", secret).update(body).digest();
-}
-
 export function signSlackLinkState(
   payload: SlackLinkStatePayload,
   secret: string
 ): string {
-  const body = Buffer.from(JSON.stringify(payload), "utf8").toString(
-    "base64url"
-  );
-  return `${body}.${hmac(body, secret).toString("base64url")}`;
+  return signState(payload, secret);
 }
 
 export function verifySlackLinkState(
@@ -54,36 +48,9 @@ export function verifySlackLinkState(
   secret: string,
   now: number = Date.now()
 ): SlackLinkStatePayload | null {
-  const separator = token.lastIndexOf(".");
-  if (separator <= 0) return null;
-  const body = token.slice(0, separator);
-  const signature = token.slice(separator + 1);
-
-  let provided: Buffer;
-  try {
-    provided = Buffer.from(signature, "base64url");
-  } catch {
-    return null;
-  }
-  const expected = hmac(body, secret);
+  const record = readSignedState(token, secret);
   if (
-    provided.length !== expected.length ||
-    !timingSafeEqual(provided, expected)
-  ) {
-    return null;
-  }
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return null;
-  }
-  const record = payload as Record<string, unknown>;
-  if (
+    !record ||
     typeof record.linkSessionId !== "string" ||
     record.linkSessionId.length === 0 ||
     typeof record.exp !== "number"

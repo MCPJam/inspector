@@ -4,6 +4,7 @@ import type { EventsConformanceResult } from "@mcpjam/sdk";
 import { scoreWithEvents } from "../score-with-events";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
+import type { EventsConformanceInput } from "@/shared/conformance-events-input";
 import { EventsConformanceSection } from "../EventsConformanceSection";
 
 const { run, hosted } = vi.hoisted(() => ({ run: vi.fn(), hosted: vi.fn() }));
@@ -396,6 +397,49 @@ describe("Events receiver setup", () => {
       kind: "tool",
       toolName: "create",
     });
+  });
+
+  it("sends and saves the replay limit, and stops a run on a bad one", async () => {
+    const onSaveInput = vi.fn();
+    const at = (checkInputs?: EventsConformanceInput["checkInputs"]) => (
+      <EventsConformanceSection
+        key={String(checkInputs)}
+        server={{ name: "Shop" } as ServerWithName}
+        savedInput={{ checkInputs }}
+        onSaveInput={onSaveInput}
+      />
+    );
+    const view = render(at());
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByText("Waits for a webhook"));
+    expect(screen.queryByLabelText("Replay limit")).toBeNull();
+    fireEvent.click(screen.getByText("Polls for an event"));
+    const type = (value: string) =>
+      fireEvent.change(screen.getByLabelText("Replay limit"), {
+        target: { value },
+      });
+
+    type("1001");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Run Events conformance" }),
+    );
+    expect(
+      await screen.findByText(/whole number from 1 to 1000/),
+    ).toBeVisible();
+    expect(run).not.toHaveBeenCalled();
+
+    // The limit goes along even when the check picks its own event.
+    type("100");
+    expect((await submit()).checkInputs).toEqual({
+      "events-3": { eventName: "", replayLimit: 100 },
+    });
+    const { checkInputs } = onSaveInput.mock.calls[0]![0];
+    expect(checkInputs["events-3"].replayLimit).toBe(100);
+
+    view.rerender(at(checkInputs));
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByText("Polls for an event"));
+    expect(screen.getByLabelText("Replay limit")).toHaveValue(100);
   });
 
   it("checks HTTPS rejection without a receiver", async () => {
