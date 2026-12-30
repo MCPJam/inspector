@@ -97,10 +97,9 @@ web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // simulate and slot-state re-check project Events access with the caller's
 // bearer before touching the inbox with the admin token.
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
-// The local app's way to an MCPJam webhook URL. Outside `/events/*` because
-// the per-server budget there meters calls to the caller's MCP server, and
-// these never reach one; the router limits what it does spend. A run polls, so
-// a guest gets the polling budget instead of the shared 60 a minute.
+// The local app's way to an MCPJam webhook URL. Outside `/events/*`, whose
+// per-server budget meters calls to the caller's MCP server. A conformance run
+// polls, so a guest gets the polling budget, not the shared 60 a minute.
 web.use("/events-relay/*", bearerAuthMiddleware, serverConnectionPollRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/scenarios/*", bearerAuthMiddleware, guestRateLimitMiddleware);
