@@ -96,12 +96,22 @@ async function listForGeneration(
  * resource list, never the contents, and MCPJam's own tools that read them.
  * Both follow the client the cases will run with, so no case expects a read
  * that client's model cannot make.
+ *
+ * "Generate" covers resources only when no server has a tool. A written plan
+ * says itself what to test, so an import gets them either way.
  */
 export async function addResourcesForGeneration(
   snapshot: ServerToolSnapshot,
   manager: MCPClientManager,
   loadClientConfig: () => Promise<Record<string, unknown>>,
+  source: "generate" | "import" = "generate",
 ): Promise<ServerToolSnapshot> {
+  if (
+    source === "generate" &&
+    snapshot.servers.some((server) => server.tools.length > 0)
+  ) {
+    return snapshot;
+  }
   const offering = snapshot.servers.filter(
     (server) => server.initialize?.capabilities?.resources,
   );

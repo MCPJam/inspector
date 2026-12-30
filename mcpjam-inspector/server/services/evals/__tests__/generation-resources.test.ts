@@ -55,11 +55,12 @@ function setUp(
     manager,
     snapshot,
     loadClientConfig,
-    add: () =>
+    add: (source?: "generate" | "import") =>
       addResourcesForGeneration(
         snapshot,
         manager as unknown as MCPClientManager,
         loadClientConfig,
+        source,
       ),
   };
 }
@@ -98,11 +99,19 @@ describe("addResourcesForGeneration", () => {
     expect(manager.listResourceTemplates).not.toHaveBeenCalled();
   });
 
-  it("leaves a server's own tool of the same name to that server", async () => {
+  it("changes nothing for Generate when any server has a tool", async () => {
+    const { add, snapshot, manager } = setUp({
+      servers: [{}, { tools: [{ name: "echo" }] }],
+    });
+    expect(await add("generate")).toBe(snapshot);
+    expect(manager.listResources).not.toHaveBeenCalled();
+  });
+
+  it("covers an import next to tools, but a server's own tool of the same name wins", async () => {
     const { add } = setUp({
       servers: [{}, { tools: [{ name: "list_mcp_resources" }] }],
     });
-    expect(toolNames(await add())).toEqual([
+    expect(toolNames(await add("import"))).toEqual([
       "list_mcp_resource_templates",
       "read_mcp_resource",
     ]);

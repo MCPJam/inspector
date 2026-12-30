@@ -220,6 +220,7 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
           manager,
           () =>
             loadSuiteHostConfig(convex, input.suiteId, environment?.hostId),
+          input.source === "markdown" ? "import" : "generate",
         );
       } finally {
         await manager.disconnectAllServers();
