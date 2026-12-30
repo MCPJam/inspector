@@ -107,12 +107,7 @@ export function ClientEventsTab({
   });
 
   const setting = readEventsHostSetting(draft);
-  const nativeModes =
-    view.harness && view.harness.id === draft.hostStyle &&
-    (view.harness.id === "claude-code" || view.harness.id === "opencode") &&
-    setting.kind === "valid" && setting.modes.length
-      ? setting.modes
-      : null;
+  const savedModes = setting.kind === "valid" ? setting.modes : [];
 
   const toggle = (mode: EventDeliveryMode, on: boolean) => {
     onDraftChange((prev) => {
@@ -130,17 +125,15 @@ export function ClientEventsTab({
     <div className="flex flex-col gap-3" data-testid="client-events-tab">
       <FocusBlock
         title="Event delivery"
-        subtitle={nativeModes
-          ? "Delivery methods supported by the native client."
-          : "The MCP Events delivery modes this client receives. Subscriptions made as this client can use only these modes."}
+        subtitle="The MCP Events delivery methods configured for this client."
       >
         <div
           className="flex flex-col gap-1.5 rounded-md border border-border/50 px-3 py-2"
           data-testid="client-events-status"
         >
-          <StatusLine ok={Boolean(nativeModes) || view.modes.length > 0}>
-            {nativeModes
-              ? `${view.harness?.name} supports ${listModes(nativeModes, "and")}.`
+          <StatusLine ok={savedModes.length > 0}>
+            {view.harness && savedModes.length > 0
+              ? `Configured for ${listModes(savedModes, "and")}.`
               : receivesLine(view)}
           </StatusLine>
           <StatusLine ok={view.agentTools.available}>
@@ -170,7 +163,7 @@ export function ClientEventsTab({
                     </code>
                   </span>
                   <Switch
-                    checked={(nativeModes ?? view.modes).includes(mode)}
+                    checked={savedModes.includes(mode)}
                     onCheckedChange={(checked) => toggle(mode, checked)}
                     disabled={!view.editable}
                     aria-label={`${label} (${method})`}

@@ -2961,6 +2961,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "claude-ai",
@@ -3368,6 +3374,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "name": "Claude",
             "version": "1.0.0",
           },
+        },
+      },
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
         },
       },
       "initialize": {
@@ -4104,6 +4116,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "claude-code",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "description": "Anthropic's agentic coding tool",
@@ -4162,6 +4180,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "claude-code",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "description": "Anthropic's agentic coding tool",
@@ -10505,6 +10529,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "opencode",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "opencode",
@@ -10542,6 +10571,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "opencode",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "opencode",
