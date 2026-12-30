@@ -16,7 +16,7 @@ export function connectionOrigin(
 export function stampConnectionOrigin(
   path: string,
   response: Response,
-  error: ConnectFailureError,
+  error: ConnectFailureError | Error,
 ): void {
   if (response.ok || response.redirected) return;
   const hosted = path === "/api/web/servers/validate";
@@ -33,8 +33,20 @@ export function stampConnectionOrigin(
     Object.assign(error, { [verifiedOrigin]: "mcpjam" });
     return;
   }
+  if (error instanceof Error) return;
   const origin = error.connectFailure?.origin;
   if (origin === "network" || origin === "user_server") {
     Object.assign(error, { [verifiedOrigin]: origin });
   }
+}
+
+// A failed hosted response can carry the trusted origin header even when
+// there was no normalized JSON block to stamp in the response reader.
+export function inheritConnectionOrigin(
+  source: Error & { [verifiedOrigin]?: ConnectFailureOrigin },
+  target: ConnectFailureError,
+): ConnectFailureError {
+  if (source[verifiedOrigin])
+    Object.assign(target, { [verifiedOrigin]: source[verifiedOrigin] });
+  return target;
 }

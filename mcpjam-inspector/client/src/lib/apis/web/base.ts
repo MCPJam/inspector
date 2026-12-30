@@ -219,7 +219,6 @@ async function webPostAttempt<TRequest, TResponse>(
     }
     reportServerOAuthRequired({ details, message, startedAt });
     const requestId = requestIdOfResponse(response);
-    if (normalized) stampConnectionOrigin(path, response, normalized);
     const error = new WebApiError(
       response.status,
       code,
@@ -228,6 +227,7 @@ async function webPostAttempt<TRequest, TResponse>(
       details,
       requestId,
     );
+    stampConnectionOrigin(path, response, normalized ?? error);
     const retryAfter = response.headers?.get?.("Retry-After");
     if (retryAfter) {
       const seconds = Number(retryAfter);

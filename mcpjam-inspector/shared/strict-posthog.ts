@@ -124,7 +124,11 @@ const CATALOG: Readonly<
     hosted: "boolean",
     transport: ["stdio", "http"],
     duration_ms: "count",
-    error_slug: CONNECT_ERROR_SLUGS,
+    error_slug: [
+      ...CONNECT_ERROR_SLUGS,
+      "setup/server_mapping_missing",
+      "inspector/http_error",
+    ],
     failure_step: CONNECT_FAILURE_STEPS,
     failure_origin: CONNECT_FAILURE_ORIGINS,
     error_type: CONNECT_ERROR_TYPES,

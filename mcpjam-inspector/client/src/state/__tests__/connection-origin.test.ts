@@ -50,11 +50,11 @@ it("reads the hosted route decision even when the internal error is redacted", a
         normalized: result.normalized,
       });
       const expected =
-        header === "mcpjam" && !redirected && normalized ? "mcpjam" : "unknown";
+        header === "mcpjam" && !redirected ? "mcpjam" : "unknown";
       draw.saw(expected);
       expect(track.mock.calls.at(-1)?.[1].failure_origin).toBe(expected);
     },
     { everyCase: true, maxCases: 16, maxMs: 100 },
   );
-  expect(saw).toEqual({ mcpjam: 1, unknown: 15 });
+  expect(saw).toEqual({ mcpjam: 2, unknown: 14 });
 });
