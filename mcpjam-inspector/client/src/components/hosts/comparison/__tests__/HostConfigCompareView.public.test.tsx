@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,10 +77,10 @@ function mockMobileViewport() {
 function LocationProbe() {
   const location = useLocation();
   return (
-    <span data-testid="location">
+    <output aria-label="Current URL">
       {location.pathname}
       {location.search}
-    </span>
+    </output>
   );
 }
 
@@ -270,7 +270,7 @@ describe("HostConfigCompareView public mode", () => {
         screen.queryByText(/Select at least one client/i),
       ).not.toBeInTheDocument();
     });
-    expect(screen.getByTestId("location")).toHaveTextContent("capability=elicitation");
+    expect(screen.getByLabelText("Current URL")).toHaveTextContent("capability=elicitation");
   });
 
   it("writes a typed capability name into the URL as a text search", async () => {
@@ -297,7 +297,7 @@ describe("HostConfigCompareView public mode", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("location")).toHaveTextContent(
+      expect(screen.getByLabelText("Current URL")).toHaveTextContent(
         "/embed/host-compare?hosts=preset%3Aclaude%2Cpreset%3Avscode&q=Elicitation",
       );
     });
@@ -315,10 +315,8 @@ describe("HostConfigCompareView public mode", () => {
     );
     const search = screen.getByLabelText("Search client config fields");
     await user.type(search, "elicitation");
-    await waitFor(() => {
-      expect(screen.getByTestId("location")).toHaveTextContent("q=elicitation");
-    });
-    expect(screen.getByTestId("location")).not.toHaveTextContent("capability=");
+    const url = await screen.findByText(/q=elicitation/);
+    expect(url).not.toHaveTextContent("capability=");
     expect(search).toHaveValue("elicitation");
   });
 
@@ -333,10 +331,10 @@ describe("HostConfigCompareView public mode", () => {
       </MemoryRouter>,
     );
     await user.click(screen.getByRole("link", { name: "Open link" }));
-    // The mirror would rewrite an unrestored row back to ?q=Elicitation.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByTestId("location")).toHaveTextContent("capability=elicitation");
-    expect(screen.getByTestId("location")).not.toHaveTextContent("q=");
+    // Let the URL mirror run; it would rewrite an unrestored row to ?q=.
+    await act(async () => {});
+    expect(screen.getByLabelText("Current URL")).toHaveTextContent("capability=elicitation");
+    expect(screen.getByLabelText("Current URL")).not.toHaveTextContent("q=");
   });
 
   it("disables the support filter until a search is entered", async () => {
