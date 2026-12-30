@@ -569,7 +569,6 @@ describe("EventsTab (local)", () => {
     fireEvent.change(await screen.findByPlaceholderText("Enter repo"), {
       target: { value: "octo/hello" },
     });
-    expect(screen.getByText("Some servers require HTTPS.")).toBeVisible();
     expect(subscribeButton()).toBeEnabled();
     fireEvent.click(subscribeButton());
 
@@ -608,10 +607,8 @@ describe("EventsTab (local)", () => {
 
     fireEvent.change(input, { target: { value: "http://proxy.example/hooks" } });
     expect(subscribeButton()).toBeEnabled();
-    expect(screen.getByText("Some servers require HTTPS.")).toBeVisible();
 
     fireEvent.change(input, { target: { value: "https://proxy.example/hooks" } });
-    expect(screen.queryByText("Some servers require HTTPS.")).toBeNull();
     expect(screen.getByText("https://proxy.example/hooks/* → http://127.0.0.1:6274/api/mcp/events/hooks/*")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Advanced settings" }));
     expect(screen.getByPlaceholderText("10 minutes")).toBeVisible();

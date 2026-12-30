@@ -9,8 +9,8 @@ import { copyToClipboard } from "@/lib/clipboard";
 import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
-  { kind: "local", label: "This machine", detail: "For servers that can reach this machine over HTTP." },
-  { kind: "custom", label: "Custom URL", detail: "Use your own reverse proxy or tunnel." },
+  { kind: "local", label: "This machine", detail: "For local testing only. It uses HTTP (the spec requires HTTPS)." },
+  { kind: "custom", label: "Custom URL", detail: "Your own HTTPS tunnel or proxy that forwards to MCPJam." },
 ] as const;
 
 export function CallbackField({
@@ -85,9 +85,6 @@ export function CallbackField({
             {form.callbackUrlError}
           </FieldError>
         </div>
-      ) : null}
-      {form.plainHttp ? (
-        <p className="text-[11px] text-muted-foreground">Some servers require HTTPS.</p>
       ) : null}
       {rule ? (
         <div className="space-y-1 rounded-md border border-border p-2 text-[11px]">

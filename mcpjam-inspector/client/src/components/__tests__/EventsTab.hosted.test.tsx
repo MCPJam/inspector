@@ -394,7 +394,7 @@ describe("EventsTab (hosted)", () => {
     );
     // Hosted webhooks use the public HTTPS inbox.
     fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
-    expect(screen.queryByText("Some servers require HTTPS.")).toBeNull();
+    expect(screen.queryByRole("radio", { name: "This machine" })).toBeNull();
     fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;

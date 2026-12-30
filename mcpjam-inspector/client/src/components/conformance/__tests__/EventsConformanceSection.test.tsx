@@ -41,7 +41,6 @@ vi.mock("../PersistEventsConformanceRun", () => ({
 
 const webhook = "Run Waits for a webhook";
 const poll = "Run Polls for an event";
-const httpNote = "Some servers require HTTPS.";
 const key = (project: string, server: string) =>
   `mcpjam-events-callback:${JSON.stringify([project, server])}`;
 const setup = (projectId = "project", name = "Shop") => (
@@ -385,7 +384,7 @@ describe("Events receiver setup", () => {
     );
     const view = open();
     expect(await screen.findByText(/Using Playground/)).toBeVisible();
-    expect(screen.queryByText(httpNote)).toBeNull();
+    expect(screen.queryByRole("radio", { name: "This machine" })).toBeNull();
     expect(screen.queryByPlaceholderText("Port")).toBeNull();
     const options = await submit();
     expect(options.publicOrigin).toBe("https://tunnel.example/prefix");
@@ -401,7 +400,7 @@ describe("Events receiver setup", () => {
 
   it("uses this machine over plain HTTP by default", async () => {
     open();
-    expect(screen.getByText(httpNote)).toBeVisible();
+    expect(screen.getByRole("radio", { name: "This machine" })).toBeChecked();
     const options = await submit();
     expect(options).toMatchObject({ insecureLocalReceiver: true });
     expect(options).not.toHaveProperty("publicOrigin");
@@ -410,7 +409,9 @@ describe("Events receiver setup", () => {
   it("runs on a saved HTTP URL and warns about a check that could not run", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();
-    expect(await screen.findByText(httpNote)).toBeVisible();
+    expect(
+      await screen.findByRole("radio", { name: "Custom URL" }),
+    ).toBeChecked();
     expect(
       screen.getByTestId("conformance-events-trigger-preview"),
     ).toHaveTextContent("1 will fire its trigger");
