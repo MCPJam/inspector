@@ -10,7 +10,7 @@ import {
   streamedEvents,
   type SeenEvent,
 } from "./reading.js";
-import type { RuleContext } from "./types.js";
+import type { RuleContext, RuleReply } from "./types.js";
 
 /** The bounds put on a server's `nextPollMs`, so one page cannot eat the wait. */
 const MIN_POLL_MS = 50;
@@ -32,7 +32,7 @@ export interface Follower {
   truncated(): boolean | null;
   /** The server says there is nothing more for now. Only a poll can tell. */
   drained(): boolean;
-  /** Webhook only: the server is done with the events right after its start. */
+  /** Webhook only: the server is done with every event up to now. */
   settled?(): Promise<boolean>;
   /** How long to wait before the next `look`, in ms. */
   waitMs(): number;
@@ -42,6 +42,8 @@ export interface Follower {
 
 const cursorOf = (value: unknown) => (typeof value === "string" ? value : null);
 const flagOf = (value: unknown) => (typeof value === "boolean" ? value : null);
+const cursorIn = (reply?: RuleReply) =>
+  reply?.ok ? cursorOf(reply.result.cursor) : null;
 
 async function followByPoll(
   ctx: RuleContext,
@@ -120,12 +122,14 @@ async function followByWebhook(
     truncated: () => flagOf(truncated),
     drained: () => false,
     async settled() {
-      const reply = await subscription.refresh();
-      // What the server is done with by now has arrived, if it ever will.
+      if (truncated === true) return events.length > 0;
+      // A lost POST may come again after minutes. A URL from now is past every
+      // old event: once this one has the same cursor, none is on its way.
+      const now = await subscribe(ctx, { cursor: null });
+      const here = cursorIn(await subscription.refresh());
+      const there = cursorIn(await now?.refresh());
       await look();
-      const reached = reply.ok ? cursorOf(reply.result.cursor) : null;
-      const moved = reached !== null && reached !== from;
-      return events.length > 0 && (truncated === true || moved);
+      return events.length > 0 && here !== null && here === there;
     },
     waitMs: () => receiverPollMs(ctx),
     look,
