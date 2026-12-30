@@ -3273,6 +3273,7 @@ internal/report-plugin:createReportsServer	app-internal
 internal/report-plugin:readOnly	app-internal
 internal/report-plugin:reportResult	app-internal
 internal/telemetry:MCP_CLIENT_FAMILIES	app-internal
+internal/telemetry:TunnelAttempt	app-internal
 internal/telemetry:mcpClientFamily	app-internal
 internal/telemetry:rebuildSentryBreadcrumb	app-internal
 internal/telemetry:rebuildSentryClientReport	app-internal
@@ -3281,6 +3282,7 @@ internal/telemetry:rebuildSentryFrameLocations	app-internal
 internal/telemetry:rebuildSentrySpan	app-internal
 internal/telemetry:rebuildSentryTransaction	app-internal
 internal/telemetry:recordSentryDrops	app-internal
+internal/telemetry:relayFailureCode	app-internal
 internal/telemetry:reportToolNameRejection	app-internal
 internal/telemetry:restrictSentryEnvelope	app-internal
 internal/telemetry:sentryDropCategory	app-internal
