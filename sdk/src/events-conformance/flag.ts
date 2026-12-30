@@ -5,16 +5,18 @@
  * `mcpjam events conformance` run the original Events checks. On: they run
  * only the rule checks (`events-1` …, see `rule-checks.ts`).
  *
- * `conformance-events-push`. MCPJam's Events have no push delivery, so the
- * rule checks that can only read a push stream stay out of a run until this
- * is on. A check with another mode is never held back.
+ * `conformance-events-push-and-shoulds`. Off (the default): two kinds of rule
+ * check stay out of a run. The ones that can only read a push stream, because
+ * MCPJam's Events have no push delivery, and the ones for a SHOULD rule. The
+ * other rule checks are never held back.
  *
  * The Inspector decides from its own flags and passes `ruleChecks` and
- * `pushChecks` to the runner, so these variables only answer for a caller
+ * `pushAndShoulds` to the runner, so these variables only answer for a caller
  * that does not say.
  */
 export const CONFORMANCE_EVENTS_ENV = "MCPJAM_CONFORMANCE_EVENTS_ENABLED";
-export const CONFORMANCE_EVENTS_PUSH_ENV = "MCPJAM_CONFORMANCE_EVENTS_PUSH";
+export const CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV =
+  "MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -32,6 +34,8 @@ export function conformanceEventsEnabled(env: Env = processEnv()): boolean {
   return switchedOn(CONFORMANCE_EVENTS_ENV, env);
 }
 
-export function conformanceEventsPushEnabled(env: Env = processEnv()): boolean {
-  return switchedOn(CONFORMANCE_EVENTS_PUSH_ENV, env);
+export function conformanceEventsPushAndShouldsEnabled(
+  env: Env = processEnv()
+): boolean {
+  return switchedOn(CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV, env);
 }

@@ -6,12 +6,12 @@
  * in `types.ts`; nothing runs both sets at once.
  *
  * Each batch adds its checks to `EVENTS_RULE_CHECKS`, in id order. The list is
- * always complete. A run takes the push-only checks out of it unless
- * `conformance-events-push` is on (`eventsRuleChecks`).
+ * always complete. A run takes the push-only and the SHOULD checks out of it
+ * unless `conformance-events-push-and-shoulds` is on (`eventsRuleChecks`).
  */
 import {
   conformanceEventsEnabled,
-  conformanceEventsPushEnabled,
+  conformanceEventsPushAndShouldsEnabled,
 } from "./flag.js";
 import { events1 } from "./rules/events-1.js";
 import { events10 } from "./rules/events-10.js";
@@ -72,14 +72,19 @@ function isPushOnly({ modes }: Pick<EventsRuleCheck, "modes">): boolean {
   return modes.every((mode) => mode === "push");
 }
 
-/** The checks a run may use: the push-only ones only when `pushChecks` is on. */
+/** The two kinds of check that wait for `conformance-events-push-and-shoulds`. */
+function isPushOrShould(check: EventsRuleCheck): boolean {
+  return isPushOnly(check) || check.strength === "SHOULD";
+}
+
+/** The checks a run may use: all of them only when `pushAndShoulds` is on. */
 export function eventsRuleChecks(
-  pushChecks: boolean = conformanceEventsPushEnabled(),
+  pushAndShoulds: boolean = conformanceEventsPushAndShouldsEnabled(),
   registered: readonly EventsRuleCheck[] = EVENTS_RULE_CHECKS
 ): readonly EventsRuleCheck[] {
-  return pushChecks
+  return pushAndShoulds
     ? registered
-    : registered.filter((check) => !isPushOnly(check));
+    : registered.filter((check) => !isPushOrShould(check));
 }
 
 export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =
@@ -98,6 +103,7 @@ export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   ...(check.description ? { description: check.description } : {}),
   modes: check.modes,
   pushOnly: isPushOnly(check),
+  pushOrShould: isPushOrShould(check),
   needsReceiver: check.needsReceiver === true,
   usesReceiver: check.needsReceiver === true || check.usesReceiver === true,
   usesTrigger: check.usesTrigger === true,
@@ -106,14 +112,15 @@ export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
 
 /**
  * Every id a run may name: the original checks, or the rule checks when the
- * flag is on. The push-only rule checks are among them only with `pushChecks`.
+ * flag is on. The push-only and the SHOULD rule checks are among them only with
+ * `pushAndShoulds`.
  */
 export function eventsConformanceCheckIds(
   ruleChecks: boolean = conformanceEventsEnabled(),
-  pushChecks: boolean = conformanceEventsPushEnabled()
+  pushAndShoulds: boolean = conformanceEventsPushAndShouldsEnabled()
 ): readonly (EventsCheckId | EventsRuleCheckId)[] {
   if (!ruleChecks) return EVENTS_CHECK_IDS;
-  return pushChecks
+  return pushAndShoulds
     ? EVENTS_RULE_CHECK_IDS
     : eventsRuleChecks(false).map((check) => check.id);
 }

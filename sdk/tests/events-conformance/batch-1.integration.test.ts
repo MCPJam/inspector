@@ -130,11 +130,11 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     });
   }, 40_000);
 
-  it("leaves the push-only checks out when the push switch is off", async () => {
+  it("leaves the push-only checks out when their switch is off", async () => {
     const result = await runRulesOnFixture({
       query: "?eventsCaller=trusted",
       checks: EVENTS_RULE_CHECKS.slice(0, 5),
-      config: { pushChecks: false },
+      config: { pushAndShoulds: false },
     });
     expect(result.checks.map((c) => [c.id, rubricStatus(c)])).toEqual([
       ["events-3", "Pass"],
