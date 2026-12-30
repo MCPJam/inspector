@@ -295,7 +295,7 @@ function boundedOutput(reader) {
     const [input, label] = draw.pick([
       ["MCPJam Electron app ready", "main_ready"],
       ["Failed to initialize app:", "main_init_error"],
-      ["Failed to show startup failure dialog:", "dialog_error"],
+      ["Failed to show startup failure dialog; quitting silently:", "dialog_error"],
       ["Unable to load preload script:", "preload_error"],
       ["ENAMETOOLONG", "path_too_long"],
       ["SENSITIVE", ""],

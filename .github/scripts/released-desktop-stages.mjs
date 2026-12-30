@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 const markers = [
   ["MCPJam Electron app ready", "main_ready"],
   ["Failed to initialize app:", "main_init_error"],
-  ["Failed to show startup failure dialog:", "dialog_error"],
+  ["Failed to show startup failure dialog", "dialog_error"],
   ["[main] uncaught exception", "main_exception"],
   ["[main] unhandled rejection", "main_rejection"],
   ["Failed to load URL:", "navigation_error"],
