@@ -32,6 +32,8 @@ import Conformance.Events18
 import Conformance.Events19
 import Conformance.Events20
 import Conformance.Events21
+import Conformance.Events22
+import Conformance.Events23
 
 namespace Conformance
 
@@ -62,6 +64,8 @@ def allTables : List RuleTable :=
     Events18.table,
     Events19.table,
     Events20.table,
-    Events21.table]
+    Events21.table,
+    Events22.table,
+    Events23.table]
 
 end Conformance

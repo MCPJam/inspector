@@ -9,7 +9,10 @@ import type { ConformanceInputKey } from "../../conformance-input.js";
 import type { DeliveryMode } from "../../events/profiles.js";
 import type { EventsRequestMethod } from "../../mcp-client-manager/events-ext.js";
 import type { EventsConformanceReceiverPort } from "../receiver.js";
-import type { EventsConformanceModeTarget } from "../types.js";
+import type {
+  EventsCheckStrength,
+  EventsConformanceModeTarget,
+} from "../types.js";
 
 export type EventsRuleCheckId = `events-${number}`;
 
@@ -152,6 +155,11 @@ export interface EventsRuleCheck<Observation = unknown> {
   description?: string;
   /** Lines of `specification/beta/events/events.mdx` that state the rule. */
   specLines: string;
+  /**
+   * The spec's word for the rule, MUST when left out. `grade` says `failed`
+   * when a rule is broken, and the run reports a broken SHOULD as a warning.
+   */
+  strength?: EventsCheckStrength;
   /** The delivery modes the check can use. It runs when an event type offers one. */
   modes: readonly DeliveryMode[];
   /** The check cannot judge anything without a webhook receiver. */

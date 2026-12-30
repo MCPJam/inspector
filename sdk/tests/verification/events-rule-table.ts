@@ -99,6 +99,8 @@ export function replayRuleTable<Observation>(
     `${check.id}.json`,
     z.object({
       ...tableHeader,
+      /** Only a table for a SHOULD has it. */
+      strength: z.literal("SHOULD").optional(),
       fixtures: z
         .array(
           z.strictObject({ id: z.string(), observation, expected: Verdict })
@@ -110,6 +112,7 @@ export function replayRuleTable<Observation>(
     it("is the check a run uses, for the line the model quotes", () => {
       expect(EVENTS_RULE_CHECKS).toContain(check);
       expect(table.check).toBe(check.id);
+      expect(check.strength).toBe(table.strength);
       expect(
         table.rules.some(({ lines }) => lines.split("-")[0] === check.specLines)
       ).toBe(true);

@@ -195,6 +195,34 @@
       ]
     },
     {
+      "checkId": "events-22",
+      "advice": false,
+      "model": "sdk/verification/Conformance/Events22.lean",
+      "table": "sdk/verification/fixtures/events-22.json",
+      "tableSha256": "a80e2b1c75493b3d829e6a60d0f32238d2c64341d7502b8a7fe6cb1cd9e0ba4f",
+      "fixtures": 9,
+      "contested": 0,
+      "rules": [
+        "events-beta/specification/beta/events/events:34781e6a",
+        "events-beta/specification/beta/events/events:5a118c19",
+        "events-beta/specification/beta/events/events:69a471bb"
+      ]
+    },
+    {
+      "checkId": "events-23",
+      "advice": false,
+      "model": "sdk/verification/Conformance/Events23.lean",
+      "table": "sdk/verification/fixtures/events-23.json",
+      "tableSha256": "cf903dc4f8e66fa01c17668a9c88981551af4861e28e77abbf099772925169dd",
+      "fixtures": 8,
+      "contested": 0,
+      "rules": [
+        "events-beta/specification/beta/events/events:0e7d1855",
+        "events-beta/specification/beta/events/events:3df5d412",
+        "events-beta/specification/beta/events/events:52ad07d7"
+      ]
+    },
+    {
       "checkId": "events-3",
       "advice": false,
       "model": "sdk/verification/Conformance/Events3.lean",

@@ -1,6 +1,7 @@
 /**
  * The rule checks: one Events check per MUST in the ext-events spec that can
- * be judged from outside the server, with ids `events-1` to `events-21`.
+ * be judged from outside the server, with ids `events-1` to `events-21`, and
+ * after them the SHOULD rules that the original checks grade.
  * Wherever `conformance-events-enabled` is on they replace the original checks
  * in `types.ts`; nothing runs both sets at once.
  *
@@ -20,6 +21,8 @@ import { events18 } from "./rules/events-18.js";
 import { events19 } from "./rules/events-19.js";
 import { events20 } from "./rules/events-20.js";
 import { events21 } from "./rules/events-21.js";
+import { events22 } from "./rules/events-22.js";
+import { events23 } from "./rules/events-23.js";
 import { events2 } from "./rules/events-2.js";
 import { events3 } from "./rules/events-3.js";
 import { events4 } from "./rules/events-4.js";
@@ -55,6 +58,8 @@ export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [
   events19,
   events20,
   events21,
+  events22,
+  events23,
 ];
 
 export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =
