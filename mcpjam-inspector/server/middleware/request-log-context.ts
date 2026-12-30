@@ -9,6 +9,7 @@ import {
 } from "../utils/log-events.js";
 import { HOSTED_MODE } from "../config.js";
 import { captureProjectsTransaction } from "../utils/projects-transaction.js";
+import { recordDesktopResponse } from "../../shared/desktop-response.js";
 import { createRequestTrace } from "../utils/request-trace.js";
 import { getRequestLogger } from "../utils/request-logger.js";
 import { logger } from "../utils/logger.js";
@@ -240,6 +241,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
         if (closedEmitted) return;
         closedEmitted = true;
         const durationMs = Date.now() - startedAt;
+        recordDesktopResponse(targetRoute ?? route, status, durationMs, outcome);
         // Guarded extraction: a rejection reason can be a value whose
         // message getter or string coercion throws (Proxy trap, null-proto
         // object). Letting that escape here would swallow the closed row AND
@@ -305,6 +307,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
       : 500
     : status;
 
+  recordDesktopResponse(targetRoute ?? route, effectiveStatus, durationMs);
   captureProjectsTransaction(enriched, startedAt, durationMs, effectiveStatus);
   recordV1Usage(c, {
     route: targetRoute ?? route,

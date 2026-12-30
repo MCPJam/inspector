@@ -15,6 +15,19 @@ export const CONNECT_FAILURE_ORIGINS = [
 ] as const;
 export type ConnectFailureOrigin = (typeof CONNECT_FAILURE_ORIGINS)[number];
 
+// Observed at the dispatch site. Never infer an OAuth phase or blame from
+// a callback description, which can contain arbitrary provider text.
+export const SIGN_IN_REASONS = [
+  "configuration",
+  "start",
+  "authorize",
+  "consent_required",
+  "callback",
+  "access_denied",
+  "expired",
+] as const;
+export type SignInReason = (typeof SIGN_IN_REASONS)[number];
+
 export const CONNECT_FAILURE_STEPS = [
   "reach",
   "sign_in",
