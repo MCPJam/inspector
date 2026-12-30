@@ -34,6 +34,9 @@ import {
 /** A closed catalog, not a sanitizer: unlisted events and properties do not leave. */
 type Rule = readonly string[] | "count" | "boolean" | "http_status";
 const PLATFORMS = ["web", "npm", "docker", "mac", "win", "electron"] as const;
+const TOOL_REQUEST_LOCATIONS = ["tools_tab", "ui_playground"] as const;
+const PLAYGROUND_INVOCATIONS = ["manual", "command", "auth_replay"] as const;
+export type PlaygroundInvocation = (typeof PLAYGROUND_INVOCATIONS)[number];
 const CHAT_REQUEST_LOCATIONS = ["chat_tab", "ui_playground"] as const;
 export type ChatRequestLocation = (typeof CHAT_REQUEST_LOCATIONS)[number];
 const GITHUB_STAR_PROMPT = {
@@ -132,7 +135,7 @@ const CATALOG: Readonly<
     inspector_http_status: "http_status",
   },
   chat_request_started: { location: CHAT_REQUEST_LOCATIONS, platform: PLATFORMS },
-  tool_request_started: { location: ["tools_tab"], platform: PLATFORMS },
+  tool_request_started: { location: TOOL_REQUEST_LOCATIONS, platform: PLATFORMS },
   chat_request_outcome: {
     location: CHAT_REQUEST_LOCATIONS,
     platform: PLATFORMS,
@@ -143,7 +146,7 @@ const CATALOG: Readonly<
   },
   tool_request_outcome: {
     http_status: "http_status",
-    location: ["tools_tab"],
+    location: TOOL_REQUEST_LOCATIONS,
     platform: PLATFORMS,
     outcome: ["finished", "pending", "failed", "stopped"],
     reason: ["none", "cancelled", "exception", "task", "elicitation", "sign_in", "tool_error", "request_error"],
@@ -311,6 +314,16 @@ export function rebuildStrictPostHogEvent(
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
     }
+  }
+  // Older and current Tools-tab requests carry only their original location.
+  // Playground traffic must identify who dispatched it, on both paired events.
+  if (
+    (event.event === "tool_request_started" || event.event === "tool_request_outcome") &&
+    properties.location === "ui_playground"
+  ) {
+    const invocation = PLAYGROUND_INVOCATIONS.find((value) => value === source.invocation);
+    if (!invocation) return null;
+    properties.invocation = invocation;
   }
   if (
     event.event === "app_startup_blocked" &&
