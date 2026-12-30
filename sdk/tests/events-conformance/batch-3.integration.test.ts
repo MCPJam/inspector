@@ -166,6 +166,34 @@ describe.concurrent("batch 3 of the Events rule checks", () => {
     );
   }, 30_000);
 
+  it("events-12 shows no part of a webhook secret that lastError quotes", async () => {
+    let key = "";
+    const result = await runRulesOnFixture({
+      query: broken("error-other-word"),
+      config: { checkIds: ["events-12"] },
+      connection: {
+        baseFetch: async (input, init) => {
+          const response = await fetch(input, init);
+          const { method, params } = JSON.parse(String(init?.body ?? "{}"));
+          if (method !== "events/subscribe") return response;
+          // Without its prefix, and so late that the message would cut it.
+          key = params.delivery.secret.replace(/^whsec_/, "");
+          const said = `could not sign the event for this subscription with the key ${key}`;
+          const answer = await response.text();
+          return new Response(
+            answer.replace('"server_error"', JSON.stringify(said)),
+            response
+          );
+        },
+      },
+    });
+    expect(result.checks).toMatchObject([{ status: "failed" }]);
+    const message = result.checks[0]?.message;
+    expect(message).toContain("with the key whsec_<redacted>");
+    expect(key.length).toBeGreaterThan(8);
+    expect(message).not.toContain(key.slice(0, 8));
+  }, 30_000);
+
   it("is a Warning when no event is delivered", async () => {
     const result = await runRulesOnFixture({
       query: TRUSTED,
