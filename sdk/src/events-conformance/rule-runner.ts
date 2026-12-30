@@ -14,6 +14,7 @@ import { needsSetupDetails } from "../conformance-input.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
 import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
+import { redactWebhookSecretsInText } from "../mcp-client-manager/rpc-log-redaction.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
 import {
   CONFORMANCE_EVENTS_ENV,
@@ -236,7 +237,8 @@ function toResult(
     ...(grade.verdict === "not-applicable" || grade.verdict === "could-not-run"
       ? { status: "skipped", skipReason: grade.verdict }
       : { status: grade.verdict === "failed" ? broken : "passed" }),
-    message: grade.message,
+    // Some quote the server, which knows the secret of its subscriptions.
+    message: redactWebhookSecretsInText(grade.message),
     details: {
       specLines: check.specLines,
       ...(grade.verdict === "could-not-run" ? setupGap : {}),

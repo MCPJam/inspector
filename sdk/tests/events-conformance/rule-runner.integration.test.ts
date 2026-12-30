@@ -127,6 +127,19 @@ describe("the Events rule check runner", () => {
     expect(crashed.only.message).toBe("the check stopped early: boom");
   });
 
+  it("hides a webhook secret that the server quotes, in every message", async () => {
+    const quoted = `refused whsec_${"a1B2".repeat(8)} here`;
+    const hidden = "refused whsec_<redacted> here";
+    const judged = await statusOf(check(async () => quoted));
+    expect(judged.only.message).toBe(hidden);
+    const stopped = await statusOf(
+      check(async () => {
+        throw new RuleCouldNotRun(quoted);
+      })
+    );
+    expect(stopped.only.message).toBe(hidden);
+  });
+
   it("stays inside the delivery modes the run can use", async () => {
     const modes = async (
       wanted: EventsRuleCheck["modes"],
