@@ -42,6 +42,13 @@ const ROWS: Row[] = [
     /same webhook-id, which holds the eventId$/,
   ],
   ["events-20", "F2", broken("id-event-hash"), "Fail", /same webhook-id$/],
+  [
+    "events-20",
+    "F3",
+    broken("id-event-changed"),
+    "Fail",
+    /^the webhook-id holds the eventId$/,
+  ],
   ["events-21", "P1", TRUSTED, "Pass", /^every request to the callback has/],
   [
     "events-21",
@@ -85,6 +92,7 @@ describe.concurrent("batch 5 of the Events rule checks", () => {
     ["no-signature", "events-19"],
     ["id-from-event", "events-20"],
     ["id-event-hash", "events-20"],
+    ["id-event-changed", "events-20"],
     ["no-subscription-id", "events-21"],
     ["wrong-subscription-id", "events-21"],
   ])(

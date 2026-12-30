@@ -213,6 +213,7 @@
 .:MAX_EXECUTION_ATTEMPTS	not-applicable undocumented
 .:MAX_PROBE_LIST_ENTRIES	not-applicable undocumented
 .:MAX_PROBE_STRING_LENGTH	not-applicable undocumented
+.:MAX_REPLAY_LIMIT	not-applicable undocumented
 .:MAX_SERVER_CARD_DOCUMENT_BYTES	not-applicable undocumented
 .:MAX_SERVER_SKILL_READ_BYTES	app-internal
 .:MAX_SKILL_RESOURCE_ENTRIES	app-internal
@@ -1487,6 +1488,7 @@ browser:LAZY_AUTH_PROBE_LIMITS	not-applicable JavaScript runtime entry point
 browser:MAX_EXECUTION_ATTEMPTS	not-applicable JavaScript runtime entry point
 browser:MAX_PROBE_LIST_ENTRIES	not-applicable JavaScript runtime entry point
 browser:MAX_PROBE_STRING_LENGTH	not-applicable JavaScript runtime entry point
+browser:MAX_REPLAY_LIMIT	not-applicable JavaScript runtime entry point
 browser:MCPJAM_CLIENT_URI	not-applicable JavaScript runtime entry point
 browser:MCPJAM_EVENTS_EXTENSION_ID	not-applicable JavaScript runtime entry point
 browser:MCPJAM_LOGO_URI	not-applicable JavaScript runtime entry point
@@ -3278,6 +3280,7 @@ internal/telemetry:rebuildSentryEvent	app-internal
 internal/telemetry:rebuildSentryFrameLocations	app-internal
 internal/telemetry:rebuildSentrySpan	app-internal
 internal/telemetry:rebuildSentryTransaction	app-internal
+internal/telemetry:recordSentryDrops	app-internal
 internal/telemetry:reportToolNameRejection	app-internal
 internal/telemetry:restrictSentryEnvelope	app-internal
 internal/telemetry:sentryDropCategory	app-internal
@@ -3514,6 +3517,7 @@ platform:RUN_LAUNCH_HEADERS	app-internal
 platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
+platform:accountsChosenForRun	app-internal
 platform:addSessionNoteOperation	app-internal
 platform:adoptEvalJourneyOperation	app-internal
 platform:adoptEvalJourneySchema	app-internal

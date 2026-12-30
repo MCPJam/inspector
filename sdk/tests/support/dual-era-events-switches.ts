@@ -62,6 +62,8 @@
  *   ?webhook=no-signature         no POST has a `webhook-signature`
  *   ?webhook=id-from-event        the `webhook-id` is the `eventId`
  *   ?webhook=id-event-hash        the `webhook-id` is a hash of the `eventId`
+ *   ?webhook=id-event-changed     the `webhook-id` is the `eventId` without its
+ *                                 dashes, and the subscription's id
  *   ?webhook=no-subscription-id   no POST has an `X-MCP-Subscription-Id`
  *   ?webhook=wrong-subscription-id  that header names another subscription
  *   ?webhook=large-body           an event's body is larger than 256 KiB
@@ -112,6 +114,7 @@ export const FIXTURE_SWITCHES = {
     "no-signature",
     "id-from-event",
     "id-event-hash",
+    "id-event-changed",
     "no-subscription-id",
     "wrong-subscription-id",
     "large-body",

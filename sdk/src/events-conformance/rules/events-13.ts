@@ -24,7 +24,9 @@ export type Events13Observation =
 
 export const events13: EventsRuleCheck<Events13Observation> = {
   id: "events-13",
-  title: "lastError does not repeat the endpoint's answer",
+  title: "lastError does not repeat the webhook URL's answer",
+  description:
+    "After a webhook delivery fails, lastError must not include the body, headers or status line that the webhook URL answered with.",
   specLines: "597",
   modes: ["webhook"],
   needsReceiver: true,

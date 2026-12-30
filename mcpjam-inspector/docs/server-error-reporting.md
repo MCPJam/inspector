@@ -120,7 +120,7 @@ global carrier there and the embedded server inherits that client.
 | Variable                   | Effect                                                    |
 | -------------------------- | --------------------------------------------------------- |
 | `DO_NOT_TRACK=1` / `=true` | Disables Sentry **and** Axiom log shipping                 |
-| `SENTRY_ERROR_SAMPLE_RATE` | `[0,1]`; defaults to 1. Quota brake, no deploy required.   |
+| `SENTRY_ERROR_SAMPLE_RATE` | `0` disables error reporting. Otherwise capture every eligible error. |
 | `ENVIRONMENT`              | Sentry `environment` tag, via `resolveEnvironment()`       |
 | `VITE_MCPJAM_HOSTED_MODE`  | `deployment` tag: `hosted` vs `self_hosted`                |
 
@@ -145,8 +145,9 @@ This is the first time the OSS server actually reports — the previous
 Volume is genuinely unknown.
 
 1. **Watch the `inspector-hono` project for 48h** after deploy.
-2. If volume is uncomfortable, dial `SENTRY_ERROR_SAMPLE_RATE` down, or set a
-   per-project rate limit in Sentry. Both are config, not deploys.
+2. Check project quotas and rejected events. A positive fraction such as
+   `0.1` now captures every eligible error. To stop server error capture,
+   set `SENTRY_ERROR_SAMPLE_RATE=0` and restart the process.
 3. If self-hosted MCP-connection noise dominates, add a `beforeSend` that drops
    `/Connection closed|McpError|ECONNREFUSED/` **only** when
    `deployment: self_hosted` — hosted must keep reporting those.

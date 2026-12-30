@@ -1,3 +1,4 @@
+import { runAsHeadlessLocalHarness } from "../headless.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   claimLocalTurnPark,
@@ -17,6 +18,7 @@ import {
   releaseParkedLocalSession,
   resetApprovalParkForTests,
   shutdownLocalTurnParks,
+  shutdownHeadlessTurnParks,
   takeKeptRuntimeEnd,
   TURN_PARK_LIFETIME_MS,
 } from "../approval-park.js";
@@ -272,6 +274,22 @@ describe("ending kept runtimes together", () => {
     await invalidateLocalTurnParks("runtime-update", { which: (kept) => kept.runtimeDigest === "sha256:old" });
     expect(onOld.end).toHaveBeenCalledWith("runtime-update");
     expect(onNew.end).not.toHaveBeenCalled();
+  });
+
+  it("leaves other idle and continuing runtimes alone when a headless case ends", async () => {
+    const idle = keep({ sessionId: "idle" });
+    const busy = keep({ sessionId: "busy" });
+    expect(claim({ sessionId: "busy" }).ok).toBe(true);
+    await runAsHeadlessLocalHarness(
+      { projectId: "p1", subject: "member", modelFetch: vi.fn() },
+      async () => {
+        const own = keep({ sessionId: "own" });
+        await shutdownHeadlessTurnParks();
+        expect(own.end).toHaveBeenCalledWith("shutdown");
+      },
+    );
+    expect(idle.end).not.toHaveBeenCalled();
+    expect(busy.end).not.toHaveBeenCalled();
   });
 
   it("stops every kept runtime at Inspector shutdown, a turn in progress included", async () => {

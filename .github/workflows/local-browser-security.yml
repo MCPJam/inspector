@@ -39,8 +39,8 @@ jobs:
           node-version-file: mcpjam-inspector/.nvmrc
           cache: npm
       - run: npm ci --legacy-peer-deps
-      # The smoke only runs code against `dist`. On macOS the declaration files
-      # take 5 to 13 minutes to build, the JavaScript takes seconds.
+      # The browser smoke uses esbuild and runs the emitted JavaScript.
+      # Type declarations belong to the full SDK builds in test.yml.
       - run: npm run build:js -w @mcpjam/sdk
       - name: Add a regional Ubuntu mirror for browser packages
         if: runner.os == 'Linux'

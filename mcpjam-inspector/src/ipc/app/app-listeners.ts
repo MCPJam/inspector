@@ -18,7 +18,13 @@ export function registerAppListeners(
   ipcMain.handle("app:open-external", async (event, url: string) => {
     const mainWindow = getMainWindow();
 
-    if (!mainWindow || event.sender.id !== mainWindow.webContents.id) {
+    if (
+      !mainWindow ||
+      event.sender.id !== mainWindow.webContents.id ||
+      !event.senderFrame ||
+      event.senderFrame.parent !== null ||
+      event.senderFrame.routingId !== mainWindow.webContents.mainFrame.routingId
+    ) {
       log.warn(
         `Ignoring open-external from untrusted sender (id: ${event.sender.id})`,
       );

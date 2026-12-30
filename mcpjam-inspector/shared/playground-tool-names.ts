@@ -10,6 +10,7 @@ export interface RenderedName {
   /** The control's ARIA role; absent for a text label. */
   role?:
     | "button"
+    | "combobox"
     | "dialog"
     | "group"
     | "heading"
@@ -36,9 +37,15 @@ export const PLAYGROUND_TOOL_NAMES: Readonly<
     { role: "tablist", name: "Raw payload views" },
     { role: "tab", name: "Key inspector" },
     { role: "tab", name: "Full payload" },
+    { role: "textbox", name: "Search full payload" },
   ],
-  // The right rail's tab and its "+" menu entry.
-  logs: [button("Logs"), { role: "menuitem", name: "Logs" }],
+  // The right rail's tab and its "+" menu entry, then the log's own controls.
+  logs: [
+    button("Logs"),
+    { role: "menuitem", name: "Logs" },
+    button("Export logs as JSON file"),
+    button("Clear all messages"),
+  ],
   "system-prompt": [
     button("System Prompt & Temperature"),
     { role: "dialog", name: "System Prompt & Temperature" },
@@ -50,6 +57,8 @@ export const PLAYGROUND_TOOL_NAMES: Readonly<
   compare: [
     { role: "switch", name: "Use multiple models" },
     { role: "tablist", name: "Clients" },
+    // Which lane's tools the Tools tab lists.
+    { role: "combobox", name: "Pane" },
   ],
   "tool-debug-tabs": [
     button("Data"),
@@ -69,7 +78,13 @@ export const PLAYGROUND_TOOL_NAMES: Readonly<
   ],
   // The icon inside the trigger, whose name also carries the percentage used.
   "token-popover": [{ role: "img", name: "Model context usage" }],
-  "tool-runs": [button("Tools")],
+  "tool-runs": [
+    button("Tools"),
+    button("Refresh tools"),
+    button("Refresh environment tools"),
+    button("Save request"),
+    { role: "heading", name: "Plugin tools in this chat" },
+  ],
   "results-panel": [{ role: "heading", name: "Response" }],
   "save-as-test-case": [
     button("Save this prompt as a test case"),
@@ -83,13 +98,27 @@ export const PLAYGROUND_TOOL_NAMES: Readonly<
   "event-test-triggers": [
     button("Trigger event"),
     { role: "dialog", name: "Trigger event" },
+    { role: "textbox", name: "Test event data" },
   ],
   "event-test-connections": [
     button("Connect event"),
     { role: "dialog", name: "Connect event" },
+    { role: "textbox", name: "Search event types" },
   ],
-  sessions: [button("Sessions")],
-  shell: [button("Shell"), { role: "menuitem", name: "Shell" }],
+  // The tab, then the rail's Sessions and Shared Sessions sections.
+  sessions: [
+    button("Sessions"),
+    button(/^(?:Shared s|S)essions section$/),
+    button(/^New chat in (?:Shared )?Sessions$/),
+    button(/^Archive all sessions in (?:Shared )?Sessions$/),
+  ],
+  shell: [
+    button("Shell"),
+    { role: "menuitem", name: "Shell" },
+    button("Open terminal"),
+    button("Clear terminal"),
+    { role: "textbox", name: "Terminal input" },
+  ],
 };
 
 /**

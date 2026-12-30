@@ -70,7 +70,10 @@ import {
 import { describeSwarmIdentity, SwarmRunMetadata } from "./swarm-run-header";
 import { SwarmLaunchNotice } from "./swarm-launch-notice";
 import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
-import { useResumeSwarmLaunch } from "./use-resume-swarm-launch";
+import {
+  type useResumeRequests,
+  useResumeSwarmLaunch,
+} from "./use-resume-swarm-launch";
 import { SwarmRunWindowNotice } from "./swarm-run-window-notice";
 import { useSwarmRunDetail } from "./use-swarm-run-detail";
 
@@ -82,6 +85,7 @@ export interface SwarmRerunRequest {
 }
 
 export interface SwarmRunDetailProps {
+  resumeRequests?: ReturnType<typeof useResumeRequests>;
   organizationId?: string;
   swarmId: string;
   projectId: string | null;
@@ -116,6 +120,7 @@ export interface SwarmRunDetailProps {
 }
 
 export function SwarmRunDetail({
+  resumeRequests,
   organizationId,
   swarmId,
   projectId,
@@ -337,6 +342,7 @@ export function SwarmRunDetail({
   const resume = useResumeSwarmLaunch(
     projectId,
     view?.launch?.swarmRunId ?? null,
+    resumeRequests,
   );
 
   // The swarm run, then the overview rows its goal runs read from.

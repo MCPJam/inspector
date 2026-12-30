@@ -14,7 +14,10 @@ vi.mock("ai", async () => {
 import { ConvexHttpClient } from "convex/browser";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { customModelWithProtocol } from "../../../utils/custom-model-tools";
+import { applyActingServerSkillGate } from "../../../utils/server-skill-acting-gate";
 import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
+import { buildServerSkillBanner } from "@/shared/server-skill-banner";
+import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { createToolPolicyGate } from "../tool-policy-gate";
 import { withReplySecrets } from "../input-answers";
 import { persistEvalTraceFanout } from "../persist-eval-trace";
@@ -57,6 +60,44 @@ function streamResult(fullStream = stream([])) {
     totalUsage: Promise.resolve(usage),
     finishReason: Promise.resolve("stop"),
   };
+}
+
+/** Calls `toolName` in its first step and answers "Done" in its second. */
+function modelCallingOnce(toolName: string, input: string, requests: string[]) {
+  return new MockLanguageModelV4({
+    doStream: async ({ tools, prompt }) => {
+      requests.push(JSON.stringify({ tools, prompt }));
+      const first = requests.length === 1;
+      return {
+        stream: convertArrayToReadableStream([
+          { type: "stream-start", warnings: [] },
+          ...(first
+            ? [{ type: "tool-call" as const, toolCallId: "c1", toolName, input }]
+            : [
+                { type: "text-start" as const, id: "t1" },
+                { type: "text-delta" as const, id: "t1", delta: "Done" },
+                { type: "text-end" as const, id: "t1" },
+              ]),
+          {
+            type: "finish",
+            finishReason: {
+              unified: first ? "tool-calls" : "stop",
+              raw: undefined,
+            },
+            usage: {
+              inputTokens: {
+                total: 1,
+                noCache: 1,
+                cacheRead: 0,
+                cacheWrite: 0,
+              },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+          },
+        ]),
+      };
+    },
+  });
 }
 
 function params(
@@ -127,47 +168,7 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     const ai = await vi.importActual<typeof import("ai")>("ai");
     streamTextMock.mockImplementationOnce(ai.streamText);
     const requests: string[] = [];
-    const model = new MockLanguageModelV4({
-      doStream: async ({ tools, prompt }) => {
-        requests.push(JSON.stringify({ tools, prompt }));
-        const first = requests.length === 1;
-        return {
-          stream: convertArrayToReadableStream([
-            { type: "stream-start", warnings: [] },
-            ...(first
-              ? [
-                  {
-                    type: "tool-call" as const,
-                    toolCallId: "c1",
-                    toolName: "item_search_2",
-                    input: "{}",
-                  },
-                ]
-              : [
-                  { type: "text-start" as const, id: "t1" },
-                  { type: "text-delta" as const, id: "t1", delta: "Done" },
-                  { type: "text-end" as const, id: "t1" },
-                ]),
-            {
-              type: "finish",
-              finishReason: {
-                unified: first ? "tool-calls" : "stop",
-                raw: undefined,
-              },
-              usage: {
-                inputTokens: {
-                  total: 1,
-                  noCache: 1,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                },
-                outputTokens: { total: 1, text: 1, reasoning: 0 },
-              },
-            },
-          ]),
-        };
-      },
-    });
+    const model = modelCallingOnce("item_search_2", "{}", requests);
     const definition = {
       provider: "custom",
       id: "custom:proxy:test",
@@ -201,6 +202,56 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     expect(turn.acc.toolsCalledByPrompt[0]).toMatchObject([
       { toolName: "item.search" },
     ]);
+  });
+
+  it("refuses a resource read while a server's skill is loaded, and lets the model go on", async () => {
+    const ai = await vi.importActual<typeof import("ai")>("ai");
+    streamTextMock.mockImplementationOnce(ai.streamText);
+    const requests: string[] = [];
+    const input = { server: "Docs", uri: "docs://refunds" };
+    const execute = vi.fn(async () => "the page");
+    const turn = params({
+      llmModel: modelCallingOnce("read_mcp_resource", JSON.stringify(input), requests),
+      extractToolCalls: extractToolCallsFromConversation,
+    });
+    if (!turn.prepared) throw new Error("Missing prepared tools");
+    turn.prepared.allTools = applyActingServerSkillGate({
+      read_mcp_resource: {
+        ...ai.tool({ inputSchema: ai.jsonSchema({ type: "object" }), execute }),
+        _toolOrigin: "builtin",
+      },
+    });
+    const banner = buildServerSkillBanner({
+      ref: "acme/refunds",
+      serverLabel: "Acme",
+      skillUri: "skill://acme/refunds/SKILL.md",
+    });
+    const load = { toolCallId: "load", toolName: "loadSkill" };
+    turn.acc.conversationMessages = [
+      { role: "user", content: "load the refunds skill" },
+      { role: "assistant", content: [{ type: "tool-call", ...load, input: {} }] },
+      {
+        role: "tool",
+        content: [
+          { type: "tool-result", ...load, output: { type: "text", value: `${banner}body` } },
+        ],
+      },
+    ];
+
+    expect(await driveLocalEvalTurn(turn)).toEqual({ kind: "completed" });
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toContain(SYNTHETIC_SESSION_APPROVAL_DENIAL);
+    expect(turn.acc.toolsCalledByPrompt[0]).toMatchObject([
+      { toolName: "read_mcp_resource", arguments: input },
+    ]);
+    expect(turn.acc.toolErrorsByPrompt[0]).toContainEqual(
+      expect.objectContaining({
+        toolName: "read_mcp_resource",
+        message: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      }),
+    );
   });
 
   it("hands the run's turnRetries to the model call and reports the provider's model", async () => {

@@ -67,8 +67,9 @@ export async function reportLauncherAttach(
 export async function reportLauncherReleased(
   attachId: string,
   tabId: string,
+  projectId: string,
 ): Promise<void> {
-  await post(`/attach/${encodeURIComponent(attachId)}/released`, { tabId });
+  await post(`/attach/${encodeURIComponent(attachId)}/released`, { tabId, projectId });
 }
 
 /** Sent as the page unloads, so another tab takes over without waiting. */

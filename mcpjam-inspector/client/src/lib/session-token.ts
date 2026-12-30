@@ -677,7 +677,7 @@ export function addTokenToUrl(url: string): string {
  */
 export async function authFetch(
   input: RequestInfo | URL,
-  init?: RequestInit,
+  { onDispatch, ...init }: RequestInit & { onDispatch?: () => void } = {},
 ): Promise<Response> {
   const surface = resolveAuthFetchSurface(input);
   const callerProvidedAuthorization = hasAuthorizationHeader(init?.headers);
@@ -693,6 +693,8 @@ export async function authFetch(
       ? await getApiAuthorizationHeader()
       : await localMcpAuthorizationHeader(input);
   const mergedInit = buildAuthFetchInit(input, init, hostedAuthHeader);
+  // Only the first send counts, after authorization and header setup.
+  onDispatch?.();
   const response = await fetch(input, mergedInit);
 
   // The session behind this tab's bearer was signed out elsewhere (MJ-011).

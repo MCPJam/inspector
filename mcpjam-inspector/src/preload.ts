@@ -91,6 +91,7 @@ interface ElectronAPI {
   oauth: {
     onCallback: (callback: (url: string) => void) => void;
     removeCallback: () => void;
+    authorizePopup: (request: { url: string; frameName: string }) => boolean;
   };
 
   // Update operations
@@ -164,6 +165,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.send("oauth:listener-ready", false);
       ipcRenderer.removeAllListeners("oauth-callback");
     },
+    authorizePopup: (request: { url: string; frameName: string }) =>
+      Boolean(ipcRenderer.sendSync("oauth:authorize-popup", request)),
   },
 
   update: {
