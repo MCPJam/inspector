@@ -23,6 +23,8 @@ import {
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { AuthenticationSection } from "@/components/connection/shared/AuthenticationSection";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError, isNetworkFetchError } from "@/lib/user-error";
 import { useConfidentialCimdCapability } from "@/hooks/use-confidential-cimd-capability";
 import {
   getConfidentialCimdBlockReason,
@@ -1238,10 +1240,13 @@ export function FirstRunOnboardingOverlay({
                 <DialogTitle className="pb-0 text-[17px] leading-6 font-bold tracking-[-0.02em] text-card-foreground">
                   Set up your server
                 </DialogTitle>
-                <DialogDescription className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">
-                  MCPJam couldn&apos;t connect with the default settings. Update
-                  the details and try again.
-                </DialogDescription>
+                {connectionState.status === "failed" &&
+                isNetworkFetchError(connectionState.error) ? null : (
+                  <DialogDescription className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">
+                    MCPJam couldn&apos;t connect with the default settings. Update
+                    the details and try again.
+                  </DialogDescription>
+                )}
               </DialogHeader>
 
               {connectionState.status === "failed" ? (
@@ -1386,54 +1391,24 @@ function GuestSessionRefusalNotice({
 }
 
 function ConnectionFailureNotice({ error }: { error: string }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const detailsId = "first-run-connection-error-details";
+  const isMcpJamUnreachable = isNetworkFetchError(error);
+  const title = isMcpJamUnreachable
+    ? "Couldn't reach MCPJam"
+    : "Couldn't reach your server";
+  const body = isMcpJamUnreachable
+    ? "Your browser couldn't reach MCPJam to test this connection. Check your internet connection and try again."
+    : formatUserError(
+        error,
+        "MCPJam couldn't connect to your server URL. Check that the server is running and reachable, then try again.",
+      );
+  const displayError =
+    !isMcpJamUnreachable && !/check|verify|update|try again/i.test(body)
+      ? `${body.replace(/\.$/, "")}. Check that the server is running and reachable, then try again.`
+      : body;
 
   return (
-    <div
-      className="mt-3 rounded-lg border border-destructive/25 bg-destructive/5 p-3"
-      role="alert"
-    >
-      <div className="flex items-start gap-2.5">
-        <span
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
-          aria-hidden
-        >
-          <AlertCircle className="size-4" strokeWidth={2} />
-        </span>
-        <div className="min-w-0 flex-1 pt-0.5">
-          <p className="text-[12px] leading-4 font-semibold text-card-foreground">
-            Failed to connect to MCP server
-          </p>
-          <Button
-            type="button"
-            variant="ghost"
-            className="mt-1 h-auto gap-1 px-2 py-1 text-[10.5px] font-normal text-foreground"
-            aria-expanded={isExpanded}
-            aria-controls={detailsId}
-            onClick={() => setIsExpanded((current) => !current)}
-          >
-            {isExpanded ? "Hide technical details" : "View technical details"}
-            <ChevronDown
-              className={cn(
-                "size-3 transition-transform",
-                isExpanded && "rotate-180",
-              )}
-              aria-hidden
-            />
-          </Button>
-        </div>
-      </div>
-      {isExpanded ? (
-        <div className="mt-3 border-t border-destructive/15 pt-3">
-          <p
-            id={detailsId}
-            className="break-words font-mono text-[10.5px] leading-[1.5] text-muted-foreground"
-          >
-            {error}
-          </p>
-        </div>
-      ) : null}
+    <div className="mt-3">
+      <ErrorCard title={title} error={displayError} density="card" />
     </div>
   );
 }

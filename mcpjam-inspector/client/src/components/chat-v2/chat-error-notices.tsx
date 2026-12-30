@@ -8,6 +8,119 @@ import { ErrorCard } from "@/components/ui/error-card";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
 import { UPSTREAM_ERROR_PAGE_CODE } from "./shared/chat-helpers";
+import {
+  buildAutoTopupDeclinedRefusal,
+  buildFreeTierModelRestrictedRefusal,
+  buildPlatformCapacityRefusal,
+  buildSpendBudgetRefusal,
+  extractLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
+import {
+  AUTO_TOPUP_DECLINED_CODE,
+  AUTO_TOPUP_DECLINED_MESSAGE,
+  isSpendBudgetReachedCode,
+  SPEND_BUDGET_REACHED_MESSAGE,
+} from "@/lib/mcpjam-limit";
+import type { LimitRefusal } from "@/shared/limit-refusal";
+import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
+
+export function resolveActiveLimitRefusal({
+  errorDetailsJson,
+  refusalCode,
+  message,
+  retryAfterMs,
+  isMCPJamPlatformError,
+  statusCode,
+}: {
+  errorDetailsJson: Record<string, any> | null;
+  refusalCode?: string;
+  message: string;
+  retryAfterMs?: number;
+  isMCPJamPlatformError?: boolean;
+  statusCode?: number;
+}): {
+  structuredLimitRefusal: LimitRefusal | null;
+  activeLimitRefusal: LimitRefusal | null;
+} {
+  const structuredLimitRefusal = extractLimitRefusal(errorDetailsJson);
+  const parsedRetryAfterMs =
+    typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs)
+      ? retryAfterMs
+      : typeof errorDetailsJson?.retryAfterMs === "number" &&
+          Number.isFinite(errorDetailsJson.retryAfterMs)
+        ? errorDetailsJson.retryAfterMs
+        : undefined;
+  const recoveryTargetUrl =
+    typeof errorDetailsJson?.recovery?.targetUrl === "string"
+      ? errorDetailsJson.recovery.targetUrl
+      : undefined;
+  let activeLimitRefusal: LimitRefusal | null = structuredLimitRefusal;
+  if (!activeLimitRefusal) {
+    if (refusalCode === AUTO_TOPUP_DECLINED_CODE) {
+      activeLimitRefusal = buildAutoTopupDeclinedRefusal({
+        summary: message || AUTO_TOPUP_DECLINED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (isSpendBudgetReachedCode(refusalCode)) {
+      activeLimitRefusal = buildSpendBudgetRefusal({
+        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (
+      refusalCode === "free_tier_model_restricted" ||
+      refusalCode === "model_not_in_free_allowance"
+    ) {
+      activeLimitRefusal = buildFreeTierModelRestrictedRefusal();
+    } else if (
+      refusalCode === "mcpjam_rate_limit" ||
+      (isMCPJamPlatformError === true && statusCode === 429)
+    ) {
+      activeLimitRefusal = buildPlatformCapacityRefusal({
+        retryAfterMs: parsedRetryAfterMs,
+        summary: message || undefined,
+      });
+    }
+  } else if (
+    parsedRetryAfterMs !== undefined &&
+    activeLimitRefusal.facts?.retryAfterMs === undefined
+  ) {
+    activeLimitRefusal = {
+      ...activeLimitRefusal,
+      facts: {
+        ...activeLimitRefusal.facts,
+        retryAfterMs: parsedRetryAfterMs,
+      },
+    };
+  }
+  return { structuredLimitRefusal, activeLimitRefusal };
+}
+
+export function trackFreeTierLimitMove({
+  isScenarioSession,
+  refusalCode,
+  moveAction,
+  creditAction,
+}: {
+  isScenarioSession?: boolean;
+  refusalCode?: string;
+  moveAction: string;
+  creditAction?: BillingErrorAction;
+}): void {
+  if (isScenarioSession || refusalCode !== "free_tier_model_restricted") return;
+  const actionMap: Partial<Record<string, BillingErrorAction>> = {
+    upgrade_plan: creditAction ?? "upgrade",
+    ask_owner: "request_owner",
+    use_byok: "use_own_key",
+  };
+  const tracked = actionMap[moveAction];
+  if (tracked) {
+    trackBillingErrorAction({
+      errorCode: "free_tier_model_restricted",
+      action: tracked,
+      activity: "chat",
+    });
+  }
+}
 
 export function isUpstream503Error({
   refusalCode,

@@ -314,7 +314,7 @@ describe("CreditTopupDialog", () => {
       copy: /Ask an organization owner to upgrade to Pro\./,
     },
   ])(
-    "toasts refusal copy matching billing rights (canManageBilling=$canManageBilling)",
+    "shows refusal copy in the dialog matching billing rights (canManageBilling=$canManageBilling)",
     async ({ canManageBilling, copy }) => {
       billingStatusState.canManageBilling = canManageBilling;
       const code = "billing_feature_not_included";
@@ -342,10 +342,10 @@ describe("CreditTopupDialog", () => {
         screen.getByRole("button", { name: /Continue with 500 credits for \$5/ }),
       );
 
-      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledTimes(1));
-      const toasted = toastErrorMock.mock.calls[0]?.[0];
-      expect(toasted).toMatch(copy);
-      expect(toasted).not.toContain(code);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(copy);
+      expect(alert.textContent).not.toContain(code);
+      expect(toastErrorMock).not.toHaveBeenCalled();
     },
   );
 
@@ -480,7 +480,7 @@ it("keeps pricing failures in the dialog and allows dismissal", async () => {
     />,
   );
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Credit pricing is unavailable",
+    "Couldn't load credit pricing",
   );
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Continue/ })).toBeDisabled();

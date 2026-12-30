@@ -531,36 +531,43 @@ describe("ErrorBox free-tier model refusal", () => {
         onRetry={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Manage AI providers" }),
+      screen.getByRole("button", { name: "Use own API key" }),
     );
     expect(onTopUp).toHaveBeenCalledOnce();
     expect(onManageOrgProviders).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
     expect(
-      screen.queryByRole("button", { name: /use your own API key|retry/i }),
+      screen.queryByRole("button", { name: /retry|reset chat/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("reads the refusal code from details and directs members to their admin", () => {
+  it("reads the refusal code from details and shows member LimitNotice actions", () => {
     render(
       <ErrorBox
         message="Restricted"
         errorDetails={JSON.stringify({ code: "free_tier_model_restricted" })}
+        limitViewerContext={{ plan: "free", role: "member", activity: "playground" }}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(/organization admin/i);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByTestId("limit-notice-inline")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Request upgrade" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use own API key" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 });
 
-it("keeps reset and omits upgrade advice when no upgrade action is available", () => {
+it("omits destructive reset on free-tier model refusal and uses LimitNotice", () => {
   const reset = vi.fn();
   render(<ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp onResetChat={reset} />);
-  expect(screen.queryByText(/Upgrade your plan/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Compare plans" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Reset chat" }));
-  expect(reset).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("limit-notice-inline")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button").length).toBeLessThanOrEqual(2);
 });
 
 describe("ErrorBox declined card", () => {
@@ -674,8 +681,8 @@ describe("ErrorBox billing banner actions", () => {
       <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
         onTopUp={vi.fn()} onManageOrgProviders={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
-    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use own API key" }));
 
     expect(billingAction).toHaveBeenCalledWith(
       expect.objectContaining({ errorCode: "free_tier_model_restricted" }),
@@ -688,7 +695,7 @@ describe("ErrorBox billing banner actions", () => {
       <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
         onTopUp={vi.fn()} creditAction="request_owner" />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request upgrade" }));
     expect(actions()).toEqual(["request_owner"]);
   });
 
@@ -719,8 +726,8 @@ describe("ErrorBox billing banner actions", () => {
         isScenarioSession
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
-    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use own API key" }));
 
     expect(billingAction).not.toHaveBeenCalled();
     expect(onTopUp).toHaveBeenCalledTimes(2);
@@ -798,5 +805,97 @@ describe("ErrorBox LimitNotice live wiring", () => {
     expect(retryBtn).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Buy credits|Upgrade/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+  });
+
+  it("renders non-repeating owner and member copy for free_tier_model_restricted", () => {
+    const { rerender } = render(
+      <ErrorBox
+        message="Restricted"
+        code="free_tier_model_restricted"
+        canTopUp
+        onTopUp={vi.fn()}
+        onManageOrgProviders={vi.fn()}
+        limitViewerContext={{ plan: "free", role: "owner", activity: "playground" }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Upgrade to Pro to use it with MCPJam credits, or use your own API key.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="Restricted"
+        code="free_tier_model_restricted"
+        canTopUp
+        onTopUp={vi.fn()}
+        onManageOrgProviders={vi.fn()}
+        creditAction="request_owner"
+        limitViewerContext={{ plan: "free", role: "member", activity: "playground" }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Use your own API key, or request an upgrade. We'll email whoever manages billing.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("identifies whose server failed on generic 500 errors", () => {
+    const { rerender } = render(
+      <ErrorBox
+        message="Internal Server Error"
+        statusCode={500}
+        isMCPJamPlatformError={true}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "MCPJam's server ran into an error. Try sending your message again.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="OpenAI upstream error"
+        statusCode={500}
+        isMCPJamPlatformError={false}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "The model provider's server ran into an error. Try sending your message again, or switch to another model.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="Internal Server Error"
+        statusCode={500}
+        isMCPJamPlatformError={false}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "MCPJam's server ran into an error. Try sending your message again.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="MCP server disconnected"
+        statusCode={500}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Your MCP server ran into an error before a response came back. Check that your server is running and try sending your message again.",
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ import { useMutation } from "convex/react";
 import { usePostHog } from "posthog-js/react";
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,7 @@ export function OccupationGate({ userId, email }: OccupationGateProps) {
       }
     } catch (err) {
       console.error("[signup] Failed to save occupation", err);
-      setError("Could not save your occupation. Please try again.");
+      setError("Couldn't save your role. Try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -131,15 +132,9 @@ export function OccupationGate({ userId, email }: OccupationGateProps) {
             })}
           </div>
 
-          {error ? (
-            <p
-              id="occupation-error"
-              role="alert"
-              className="mt-3 text-sm text-destructive"
-            >
-              {error}
-            </p>
-          ) : null}
+          <FieldError id="occupation-error" className="mt-3">
+            {error}
+          </FieldError>
 
           <hr className="my-6 border-border" />
 

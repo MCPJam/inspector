@@ -130,6 +130,23 @@ export function buildAutoTopupDeclinedRefusal(options?: {
   };
 }
 
+export function buildFreeTierModelRestrictedRefusal(): LimitRefusal {
+  return {
+    version: 2,
+    code: "free_tier_model_restricted",
+    category: "plan_limit",
+    title: "Model not included in free allowance",
+    summary:
+      "Upgrade to Pro to use it with MCPJam credits, or use your own API key.",
+    recovery: {
+      version: 2,
+      primaryAction: "upgrade_plan",
+      secondaryAction: "use_byok",
+      actor: "owner_or_admin",
+    },
+  };
+}
+
 export function buildPlatformCapacityRefusal(options?: {
   retryAfterMs?: number;
   summary?: string;

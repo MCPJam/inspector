@@ -15,7 +15,7 @@ import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useHostedModelCatalog } from "@/hooks/use-hosted-model-catalog";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { EmptyState } from "@/components/ui/empty-state";
-import { toast } from "@/lib/toast";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { Mountain } from "lucide-react";
 import {
@@ -94,6 +94,7 @@ export function ClimbPage({
   // drop the link once the person has read it.
   const signedInFromLink = Boolean(linkMockId) && roundsCanRun;
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
   const openDetails = ready ? () => setDetailsOpen(true) : undefined;
 
   if (preview && result !== undefined && !detail) {
@@ -129,10 +130,13 @@ export function ClimbPage({
   const best = bestSoFar(climb, rounds);
 
   const onStop = async () => {
+    setStopError(null);
     try {
       await stop({ climbId });
     } catch {
-      toast.error("Could not stop the climb. Check your connection and try again.");
+      setStopError(
+        "The stop request didn't go through. Check your connection and try again.",
+      );
     }
   };
 
@@ -194,6 +198,15 @@ export function ClimbPage({
         ) : null}
       </div>
 
+      {stopError ? (
+        <ErrorCard
+          title="Couldn't stop climb"
+          error={stopError}
+          density="card"
+          onRetry={onStop}
+        />
+      ) : null}
+
       {signedInFromLink ? (
         <SignedInFromLink onDismiss={() => onLinkDone?.()} />
       ) : signInRead?.status === "error" ? (
@@ -214,9 +227,9 @@ export function ClimbPage({
             />
           ))}
           {signIn.failure ? (
-            <p role="alert" className="text-sm text-destructive">
-              {signIn.failure}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{signIn.failure}</AlertDescription>
+            </Alert>
           ) : null}
         </div>
       ) : null}

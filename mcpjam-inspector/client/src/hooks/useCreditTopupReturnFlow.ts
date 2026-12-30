@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { track } from "@/lib/analytics";
 
@@ -30,10 +30,44 @@ interface UseCreditTopupReturnFlowOptions {
  * of the chat session, and a new `sendMessage` reference would imply a
  * fresh mount anyway.
  */
+export interface PendingTopupResend {
+  message: string;
+}
+
+export interface CreditTopupReturnFlowState {
+  pendingResend: PendingTopupResend | null;
+  retryResend: () => void;
+  dismissResend: () => void;
+}
+
 export function useCreditTopupReturnFlow({
   chatSessionId,
   sendMessage,
-}: UseCreditTopupReturnFlowOptions): void {
+}: UseCreditTopupReturnFlowOptions): CreditTopupReturnFlowState {
+  const [pendingResend, setPendingResend] = useState<PendingTopupResend | null>(
+    null,
+  );
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
+
+  const retryResend = useCallback(() => {
+    setPendingResend((current) => {
+      if (!current) return null;
+      try {
+        sendMessageRef.current({ text: current.message });
+        clearPendingTopup();
+        return null;
+      } catch {
+        return current;
+      }
+    });
+  }, []);
+
+  const dismissResend = useCallback(() => {
+    clearPendingTopup();
+    setPendingResend(null);
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -74,9 +108,7 @@ export function useCreditTopupReturnFlow({
           toast.success("Credits added — resuming your message.");
           clearPendingTopup();
         } catch {
-          toast.error(
-            "Credits added, but we couldn't resend your last message. Please send it again."
-          );
+          setPendingResend({ message: pending.message });
         }
       }
     }
@@ -92,6 +124,8 @@ export function useCreditTopupReturnFlow({
     // captured arguments.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  return { pendingResend, retryResend, dismissResend };
 }
 
 export const TOPUP_RETURN_PENDING_MESSAGE =

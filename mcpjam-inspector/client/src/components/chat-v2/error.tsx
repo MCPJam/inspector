@@ -10,16 +10,12 @@ import {
   isUpstream503Error,
   PlatformFreeBudgetAlert,
   RecoveryStep,
+  resolveActiveLimitRefusal,
+  trackFreeTierLimitMove,
   Upstream503Card,
 } from "./chat-error-notices";
 import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
-import {
-  buildAutoTopupDeclinedRefusal,
-  buildPlatformCapacityRefusal,
-  buildSpendBudgetRefusal,
-  extractLimitRefusal,
-} from "@/lib/limit-refusal-adapter";
 import type { LimitRefusal, LimitViewerContext } from "@/shared/limit-refusal";
 import { ErrorDetailsPanel } from "./error-details-panel";
 import type { CreditRecovery } from "@mcpjam/sdk/contract";
@@ -33,11 +29,8 @@ import {
   isRequestBodyTooLargeError,
 } from "@/lib/chat-request-too-large";
 import {
-  AUTO_TOPUP_DECLINED_CODE,
-  AUTO_TOPUP_DECLINED_MESSAGE,
   isMCPJamModelLimitError,
   isSpendBudgetReachedCode,
-  SPEND_BUDGET_REACHED_MESSAGE,
 } from "@/lib/mcpjam-limit";
 import {
   describeProviderNotAllowlisted,
@@ -54,6 +47,10 @@ import { cn } from "@/lib/utils";
 import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
 import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import {
+  ChatGenericErrorCard,
+  ChatRateLimitErrorCard,
+} from "./chat-error-cards";
 
 interface ErrorBoxProps {
   message: string;
@@ -169,49 +166,16 @@ export function ErrorBox({
   const errorDetailsJson = parseErrorDetails(errorDetails);
 
   const refusalCode = code ?? errorDetailsJson?.code;
-  const structuredLimitRefusal = extractLimitRefusal(errorDetailsJson);
-  const parsedRetryAfterMs =
-    typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs)
-      ? retryAfterMs
-      : typeof errorDetailsJson?.retryAfterMs === "number" &&
-          Number.isFinite(errorDetailsJson.retryAfterMs)
-        ? errorDetailsJson.retryAfterMs
-        : undefined;
-  const recoveryTargetUrl =
-    typeof errorDetailsJson?.recovery?.targetUrl === "string"
-      ? errorDetailsJson.recovery.targetUrl
-      : undefined;
-  let activeLimitRefusal: LimitRefusal | null = structuredLimitRefusal;
-  if (!activeLimitRefusal) {
-    if (refusalCode === AUTO_TOPUP_DECLINED_CODE) {
-      activeLimitRefusal = buildAutoTopupDeclinedRefusal({
-        summary: message || AUTO_TOPUP_DECLINED_MESSAGE,
-        targetUrl: recoveryTargetUrl,
-      });
-    } else if (isSpendBudgetReachedCode(refusalCode)) {
-      activeLimitRefusal = buildSpendBudgetRefusal({
-        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
-        targetUrl: recoveryTargetUrl,
-      });
-    } else if (refusalCode === "mcpjam_rate_limit") {
-      activeLimitRefusal = buildPlatformCapacityRefusal({
-        retryAfterMs: parsedRetryAfterMs,
-        summary: message || undefined,
-      });
-    }
-  } else if (
-    parsedRetryAfterMs !== undefined &&
-    activeLimitRefusal.facts?.retryAfterMs === undefined
-  ) {
-    activeLimitRefusal = {
-      ...activeLimitRefusal,
-      facts: {
-        ...activeLimitRefusal.facts,
-        retryAfterMs: parsedRetryAfterMs,
-      },
-    };
-  }
-  const handleLimitNoticeMove = useLimitNoticeActionHandler({
+  const { structuredLimitRefusal, activeLimitRefusal } =
+    resolveActiveLimitRefusal({
+      errorDetailsJson,
+      refusalCode,
+      message,
+      retryAfterMs,
+      isMCPJamPlatformError,
+      statusCode: _statusCode,
+    });
+  const baseHandleLimitNoticeMove = useLimitNoticeActionHandler({
     organizationId,
     refusal: activeLimitRefusal,
     plan: limitViewerContext?.plan,
@@ -223,6 +187,25 @@ export function ErrorBox({
     onBuyCredits: onTopUp,
     onAskOwner,
   });
+  const handleLimitNoticeMove = (
+    move: Parameters<typeof baseHandleLimitNoticeMove>[0],
+  ) => {
+    trackFreeTierLimitMove({
+      isScenarioSession,
+      refusalCode: activeLimitRefusal?.code,
+      moveAction: move.action,
+      creditAction,
+    });
+    if (move.action === "upgrade_plan" && onTopUp) {
+      onTopUp();
+      return;
+    }
+    if (move.action === "ask_owner" && !onAskOwner && onTopUp) {
+      onTopUp();
+      return;
+    }
+    return baseHandleLimitNoticeMove(move);
+  };
   // The billing banners' buttons report the person's next step, then act.
   const reported =
     (errorCode: BillingErrorCode, action: BillingErrorAction, run?: () => void) =>
@@ -245,34 +228,6 @@ export function ErrorBox({
         creditActionLabel={creditActionLabel}
         reported={reported}
       />
-    );
-  }
-
-  if (refusalCode === "free_tier_model_restricted") {
-    return (
-      <div
-        role="alert"
-        className="flex flex-col gap-2 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
-      >
-        <p>
-          This model isn’t included in your free daily allowance.{" "}
-          {canTopUp && onTopUp ? "Upgrade your plan or use an organization API key." : "Use an organization API key."}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {canTopUp && onTopUp && (
-            <Button variant="outline" onClick={reported("free_tier_model_restricted", creditAction ?? "upgrade", onTopUp)}>
-              Compare plans
-            </Button>
-          )}
-          {onManageOrgProviders && (
-            <Button variant="outline" onClick={reported("free_tier_model_restricted", "use_own_key", onManageOrgProviders)}>
-              {MANAGE_AI_PROVIDERS}
-            </Button>
-          )}
-        </div>
-        {!onManageOrgProviders && <p>Ask an organization admin to add an API key for this model.</p>}
-        {onResetChat && <Button variant="outline" onClick={onResetChat}>Reset chat</Button>}
-      </div>
     );
   }
 
@@ -623,7 +578,11 @@ export function ErrorBox({
     const resolvedContext: LimitViewerContext = {
       ...limitViewerContext,
       plan: limitViewerContext?.plan ?? "free",
-      role: limitViewerContext?.role ?? (askAdminToTopUp ? "member" : "owner"),
+      role:
+        limitViewerContext?.role ??
+        (askAdminToTopUp || creditAction === "request_owner"
+          ? "member"
+          : "owner"),
       activity: limitViewerContext?.activity ?? "playground",
       organizationId:
         limitViewerContext?.organizationId ?? organizationId ?? undefined,
@@ -700,6 +659,47 @@ export function ErrorBox({
       <Upstream503Card
         onRetry={onRetry}
         canOpenProvidersTab={canOpenProvidersTab}
+      />
+    );
+  }
+
+  const isRateLimit =
+    !isAuthError &&
+    !isMCPJamModelLimit &&
+    !canTopUp && !onTopUp && !askAdminToTopUp && !onSignInAndSend &&
+    (_statusCode === 429 ||
+      refusalCode === "rate_limit_exceeded" ||
+      /\brate limit\b|too many requests/i.test(`${message} ${errorDetails ?? ""}`));
+
+  if (isRateLimit) {
+    return (
+      <ChatRateLimitErrorCard
+        onRetry={onRetry}
+        canOpenProvidersTab={canOpenProvidersTab}
+      />
+    );
+  }
+
+  const isPlainGenericError =
+    !isAuthError &&
+    !isMCPJamModelLimit &&
+    !canTopUp &&
+    !onTopUp &&
+    !askAdminToTopUp &&
+    !onSignInAndSend &&
+    !onChangeProtocolVersion &&
+    !errorDetails &&
+    (_statusCode === 500 ||
+      /^internal server error$/i.test(message.trim()) ||
+      /^failed to fetch$/i.test(message.trim()));
+
+  if (isPlainGenericError) {
+    return (
+      <ChatGenericErrorCard
+        message={message}
+        onRetry={onRetry}
+        isMCPJamPlatformError={isMCPJamPlatformError}
+        statusCode={_statusCode}
       />
     );
   }
