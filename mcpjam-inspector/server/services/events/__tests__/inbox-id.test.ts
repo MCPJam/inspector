@@ -1,36 +1,39 @@
 import { expect, it } from "vitest";
-import { checkProperty } from "@mcpjam/testing/property";
-import { isInboxId, randomInboxId, relayInboxId } from "../inbox-id.js";
+import {
+  isInboxId,
+  randomInboxId,
+  relayInboxId,
+  type RelayScope,
+} from "../inbox-id.js";
 
 const KEY = "relay-inbox-key-0123456789abcdef0123456789";
-/** Parts that would run together under a plain join. */
-const PARTS = ["a", "b", "", "a:b", ":", '","', "a\nb", "é"];
+const SCOPES: RelayScope[] = ["feed", "run"];
+/** Parts that run together under a plain join, whatever the separator. */
+const PARTS = ["", "a", "b", "a:b", ":", ",", '","', '"', "\n", "a\nb", "é"];
 
-it("gives each person, project, session and scope an inbox of its own", async () => {
-  const report = await checkProperty(
-    (draw) => {
-      const owner = () => ({
-        scope: draw.pick(["feed", "run"] as const),
-        userId: draw.pick(PARTS),
-        projectId: draw.pick(PARTS),
-        sessionId: draw.pick(PARTS),
-      });
-      const [one, other] = [owner(), owner()];
-      draw.note(JSON.stringify([one, other]));
-      const id = relayInboxId(one, KEY);
-      if (!isInboxId(id)) return "the inbox Worker accepts the id";
-      const same = JSON.stringify(one) === JSON.stringify(other);
-      if (same) draw.saw("same");
-      if ((relayInboxId(other, KEY) === id) !== same) {
-        return "two owners share an inbox exactly when they are the same";
-      }
-      if (relayInboxId(one, `${KEY}!`) === id) {
-        return "nobody without the key can compute an id";
-      }
-    },
-    { runs: 5_000, seed: 20261230 },
+/** Every owner these parts can make. Random pairs almost never clash. */
+const owners = SCOPES.flatMap((scope) =>
+  PARTS.flatMap((userId) =>
+    PARTS.flatMap((projectId) =>
+      PARTS.map((sessionId) => ({ scope, userId, projectId, sessionId })),
+    ),
+  ),
+);
+
+it("gives each person, project, session and scope an inbox of its own", () => {
+  const ids = owners.map((owner) => relayInboxId(owner, KEY));
+  expect(new Set(ids).size).toBe(owners.length);
+  // The inbox Worker refuses any other shape.
+  expect(ids.every(isInboxId)).toBe(true);
+  // A later call finds the same inbox again.
+  expect(owners.map((owner) => relayInboxId(owner, KEY))).toEqual(ids);
+});
+
+it("needs the key to compute an inbox id", () => {
+  const ids = new Set(owners.map((owner) => relayInboxId(owner, KEY)));
+  expect(owners.some((owner) => ids.has(relayInboxId(owner, `${KEY}!`)))).toBe(
+    false,
   );
-  expect(report.saw.same).toBeGreaterThan(0);
 });
 
 it("makes session ids the relay accepts", () => {
