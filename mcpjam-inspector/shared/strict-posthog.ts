@@ -4,6 +4,7 @@ import {
   CONNECT_FAILURE_ORIGINS,
   CONNECT_FAILURE_STEPS,
   CONNECT_OUTCOMES,
+  SIGN_IN_REASONS,
   httpStatus,
 } from "./connect-failure";
 import type { ClientAnalyticsEventName } from "./analytics-events";
@@ -55,6 +56,7 @@ const STARTUP_BLOCK_FIELDS = {
   deployment: ["hosted", "self_hosted"],
   stage: APP_LOAD_STALL_CODES,
   trigger: ["failure", "deadline"],
+  guest_failure: ["manual", "transient"],
   elapsed_ms: "count",
 } as const satisfies Record<string, Rule>;
 
@@ -105,6 +107,12 @@ const CATALOG: Readonly<
     platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
   },
+  app_startup_ready: {
+    location: ["app"],
+    platform: PLATFORMS,
+    deployment: ["hosted", "self_hosted"],
+    elapsed_ms: "count",
+  },
   app_startup_blocked: {
     ...STARTUP_BLOCK_FIELDS,
     auth_wait: ["provider_loading", "convex_loading", "unresolved"],
@@ -129,6 +137,7 @@ const CATALOG: Readonly<
     duration_ms: "count",
     error_slug: CONNECT_ERROR_SLUGS,
     failure_step: CONNECT_FAILURE_STEPS,
+    sign_in_reason: SIGN_IN_REASONS,
     failure_origin: CONNECT_FAILURE_ORIGINS,
     error_type: CONNECT_ERROR_TYPES,
     http_status: "http_status",
@@ -331,6 +340,18 @@ export function rebuildStrictPostHogEvent(
   ) {
     delete properties.auth_wait;
     delete properties.deadline_at_tracker;
+  }
+  if (
+    properties.stage !== "app_load/guest_session_failed" ||
+    properties.trigger !== "failure"
+  ) {
+    delete properties.guest_failure;
+  }
+  if (
+    properties.failure_step !== "sign_in" ||
+    (properties.outcome !== "failure" && properties.outcome !== "timeout")
+  ) {
+    delete properties.sign_in_reason;
   }
   // Background failures can lack a transport, and only timed attempts have
   // durations. Require just the dimensions that define each count.

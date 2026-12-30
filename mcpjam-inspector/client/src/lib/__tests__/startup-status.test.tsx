@@ -200,6 +200,7 @@ describe("StartupStatusTracker", () => {
     act(() => vi.advanceTimersByTime(APP_LOAD_STALL_MS));
     expect(escalated()).toBe(false);
     expect(reportCaught).not.toHaveBeenCalled();
+    expect(analytics.track).not.toHaveBeenCalled();
   });
 
   it("still reports a stall when nothing is exempt", () => {
