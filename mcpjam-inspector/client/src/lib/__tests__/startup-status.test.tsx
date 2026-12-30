@@ -294,6 +294,7 @@ describe("StartupStatusTracker", () => {
       });
       try {
         render(<StartupStatusTracker />);
+        expect(desktop.record).toHaveBeenCalled();
         expect(desktop.record.mock.lastCall?.[0].milestone).toBeUndefined();
         await act(() => advance(STARTUP_RECOVERY_DEADLINE_MS));
         const block = {
