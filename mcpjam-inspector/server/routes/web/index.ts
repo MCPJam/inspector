@@ -22,6 +22,7 @@ import {
 } from "../../middleware/mcp-egress-rate-limit.js";
 import { passthroughRateLimitMiddleware } from "../../middleware/passthrough-rate-limit.js";
 import { mcpOperationRateLimit } from "../../middleware/mcp-operation-rate-limit.js";
+import { serverConnectionPollRateLimitMiddleware } from "../../middleware/server-connection-poll-rate-limit.js";
 import servers from "./servers.js";
 import tools from "./tools.js";
 import resources from "./resources.js";
@@ -98,8 +99,9 @@ web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // The local app's way to an MCPJam webhook URL. Outside `/events/*` because
 // the per-server budget there meters calls to the caller's MCP server, and
-// these never reach one; the router limits what it does spend.
-web.use("/events-relay/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+// these never reach one; the router limits what it does spend. A run polls, so
+// a guest gets the polling budget instead of the shared 60 a minute.
+web.use("/events-relay/*", bearerAuthMiddleware, serverConnectionPollRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/scenarios/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // Swarm (journey-execution) launch route — member-gated. The runner-control

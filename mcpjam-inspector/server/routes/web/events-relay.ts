@@ -56,8 +56,11 @@ const REQUEST_TIMEOUT_MS = 15_000;
 /** The Worker closes a conformance stream after 60 s. */
 const STREAM_TIMEOUT_MS = 65_000;
 
-/** New slots one person may ask for, per replica like every limit here. */
-export const RELAY_SLOT_LIMIT = 60;
+/**
+ * New slots one person may ask for, per replica like every limit here. A full
+ * conformance run takes 22, so this allows about 27 runs.
+ */
+export const RELAY_SLOT_LIMIT = 600;
 const RELAY_SLOT_WINDOW_MS = 10 * 60_000;
 const slotWindows = createFixedWindowMap(RELAY_SLOT_LIMIT, RELAY_SLOT_WINDOW_MS);
 
