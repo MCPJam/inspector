@@ -16,7 +16,7 @@ import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
   { kind: "local", label: "This machine", detail: "For servers that can reach this machine over HTTP." },
-  { kind: "hosted", label: "MCPJam URL", detail: "MCPJam's public HTTPS inbox. No tunnel needed." },
+  { kind: "hosted", label: "MCPJam URL", detail: "Events pass through MCPJam's public HTTPS inbox. No tunnel needed." },
   { kind: "custom", label: "Custom URL", detail: "Use your own reverse proxy or tunnel." },
 ] as const;
 
@@ -45,36 +45,36 @@ export function CallbackField({
       {choices.map(({ kind, label, detail }) => {
         const disabled = kind === "hosted" && !form.hostedAvailable;
         const choice = (
-        <label
-          key={kind}
-          className={cn(
-            "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
-            form.receiverKind === kind
-              ? "border-primary bg-primary/10 text-foreground"
-              : "border-border text-muted-foreground hover:bg-accent",
-            disabled && "cursor-not-allowed opacity-50",
-          )}
-        >
-          <input
-            type="radio"
-            name={`${id}-receiver`}
-            checked={form.receiverKind === kind}
-            disabled={disabled}
-            aria-label={label}
-            aria-describedby={`${id}-${kind}-hint`}
-            onChange={() => {
-              form.setReceiverKind(kind);
-              setCopyStatus(undefined);
-            }}
-            className="mt-0.5 accent-primary"
-          />
-          <span>
-            <span className="block font-medium">{label}</span>
-            <span id={`${id}-${kind}-hint`} className="text-[11px] text-muted-foreground">
-              {detail}
+          <label
+            key={kind}
+            className={cn(
+              "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
+              form.receiverKind === kind
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border text-muted-foreground hover:bg-accent",
+              disabled && "cursor-not-allowed opacity-50",
+            )}
+          >
+            <input
+              type="radio"
+              name={`${id}-receiver`}
+              checked={form.receiverKind === kind}
+              disabled={disabled}
+              aria-label={label}
+              aria-describedby={`${id}-${kind}-hint`}
+              onChange={() => {
+                form.setReceiverKind(kind);
+                setCopyStatus(undefined);
+              }}
+              className="mt-0.5 accent-primary"
+            />
+            <span>
+              <span className="block font-medium">{label}</span>
+              <span id={`${id}-${kind}-hint`} className="text-[11px] text-muted-foreground">
+                {detail}
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
         );
         return disabled ? (
           <Tooltip key={kind}>
