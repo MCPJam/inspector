@@ -2256,6 +2256,7 @@ describe("useServerState OAuth callback failures", () => {
         type: "CONNECT_FAILURE",
         failureStep: "sign_in",
         name: "demo-server",
+        signInReason: "access_denied",
         error: "access_denied: User denied access",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
       });
@@ -2307,6 +2308,7 @@ describe("useServerState OAuth callback failures", () => {
         type: "CONNECT_FAILURE",
         failureStep: "sign_in",
         name: "demo-server",
+        signInReason: "callback",
         error: "Token exchange failed",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
       });
@@ -3528,7 +3530,11 @@ describe("useServerState OAuth callback failures", () => {
     });
     expect(analyticsTrackMock).toHaveBeenCalledWith(
       "server_connect_outcome",
-      expect.objectContaining({ outcome: "failure", failure_step: "sign_in" }),
+      expect.objectContaining({
+        outcome: "failure",
+        failure_step: "sign_in",
+        sign_in_reason: "authorize",
+      }),
     );
   });
 
@@ -4287,6 +4293,7 @@ describe("useServerState OAuth callback failures", () => {
       type: "CONNECT_FAILURE",
       failureStep: "sign_in",
       name: "demo-server",
+      signInReason: "start",
       error: "cleanup failed",
       normalized: expect.objectContaining({ slug: expect.any(String) }),
     });

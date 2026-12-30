@@ -70,6 +70,7 @@ describe("useStartupTracking", () => {
     };
     rerender(failed);
     rerender({ ...failed, retrying: true });
+    act(() => vi.runAllTimers());
     expect(sent("app_startup_blocked")).toEqual([
       [
         "app_startup_blocked",
@@ -83,6 +84,40 @@ describe("useStartupTracking", () => {
     ]);
   });
 
+  it.each(["manual", "transient"] as const)(
+    "orders early guest %s blocks and recovery after init",
+    (kind) => {
+      const { rerender } = renderHook(
+        (ready: boolean) =>
+          useStartupTracking(
+            ready
+              ? waiting
+              : {
+                  ...waiting,
+                  escalated: true,
+                  stage: "app_load/guest_session_failed",
+                  failureKind: kind,
+                },
+            ready,
+          ),
+        { initialProps: false, wrapper: strict },
+      );
+      rerender(true);
+      expect(state.track).not.toHaveBeenCalled();
+      act(() => vi.runAllTimers());
+      expect(
+        state.track.mock.calls.map(([name, props]) => [
+          name,
+          props.guest_failure,
+        ]),
+      ).toEqual([
+        ["app_startup_started", undefined],
+        ["app_startup_blocked", kind],
+        ["app_startup_recovered", kind],
+      ]);
+    },
+  );
+
   it("names the deadline when nothing failed", () => {
     renderHook(() =>
       useStartupTracking(
@@ -94,6 +129,7 @@ describe("useStartupTracking", () => {
         false,
       ),
     );
+    act(() => vi.runAllTimers());
     expect(sent("app_startup_blocked")[0]![1]).toMatchObject({
       trigger: "deadline",
       stage: "app_load/user_setup_pending",
@@ -102,6 +138,7 @@ describe("useStartupTracking", () => {
 
   it("sends no block for a launch that never escalates", () => {
     renderHook(() => useStartupTracking(waiting, false));
+    act(() => vi.runAllTimers());
     expect(sent("app_startup_blocked")).toHaveLength(0);
   });
 
@@ -120,6 +157,7 @@ describe("useStartupTracking", () => {
       },
       ready: false,
     });
+    act(() => vi.runAllTimers());
     expect(sent("app_startup_blocked")).toHaveLength(0);
   });
 
@@ -128,6 +166,7 @@ describe("useStartupTracking", () => {
     renderHook(() =>
       useStartupTracking({ ...waiting, escalated: true }, false),
     );
+    act(() => vi.runAllTimers());
     expect(sent("app_startup_blocked")[0]![1]).toMatchObject({
       elapsed_ms: STRICT_COUNT_MAX,
     });
@@ -152,6 +191,7 @@ describe("useStartupTracking", () => {
     });
     vi.spyOn(performance, "now").mockReturnValue(32_500);
     rerender({ status: waiting, ready: true });
+    act(() => vi.runAllTimers());
     expect(sent("app_startup_recovered")).toEqual([
       [
         "app_startup_recovered",
@@ -192,9 +232,17 @@ describe("useStartupTracking", () => {
         );
         try {
           for (const step of steps) rerender(step);
+          act(() => vi.runAllTimers());
           const ready = steps.indexOf("ready");
           const blocked = steps.indexOf("block");
           const recovered = blocked >= 0 && blocked < ready;
+          const direct = ready >= 0 && !recovered;
+          draw.saw(direct ? "direct" : "notDirect");
+          expect(sent("app_startup_ready")).toEqual(
+            direct
+              ? [["app_startup_ready", { location: "app", elapsed_ms: 21_400 }]]
+              : [],
+          );
           draw.saw(recovered ? "recovered" : "unrecovered");
           expect(sent("app_startup_recovered")).toEqual(
             recovered
@@ -218,6 +266,11 @@ describe("useStartupTracking", () => {
       { everyCase: true, maxCases: 81 },
     );
     expect(cases).toBe(81);
-    expect(saw).toEqual({ recovered: 25, unrecovered: 56 });
+    expect(saw).toEqual({
+      recovered: 25,
+      unrecovered: 56,
+      direct: 40,
+      notDirect: 41,
+    });
   });
 });

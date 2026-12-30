@@ -1136,12 +1136,14 @@ export function useServerState({
       errorMessage: string,
       oauthTrace?: OAuthTrace,
       keepsConnection = false,
+      signInReason: "callback" | "access_denied" = "callback",
     ) => {
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
       if (pendingServerName && !keepsConnection) {
         dispatch({
           type: "CONNECT_FAILURE",
           failureStep: "sign_in",
+          signInReason,
           name: pendingServerName,
           error: errorMessage,
           normalized: resolveConnectFailureNormalized(undefined, errorMessage),
@@ -4116,6 +4118,7 @@ export function useServerState({
             undefined,
             // Denying another account says nothing about the one in use.
             Boolean(hostedOAuthCallbackContext?.connectionIntent),
+            error === "access_denied" ? "access_denied" : "callback",
           );
           cancelPendingChatScopeStepUpForCallback(
             failedServerName ?? undefined,
@@ -4173,6 +4176,7 @@ export function useServerState({
       dispatch({
         type: "CONNECT_FAILURE",
         failureStep: "sign_in",
+        ...(reason === "expired" ? { signInReason: "expired" } : {}),
         name: serverName,
         error:
           reason === "back"
@@ -4694,6 +4698,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "configuration",
               name: formData.name,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(error, errorMessage),
@@ -4794,6 +4799,7 @@ export function useServerState({
           dispatch({
             type: "CONNECT_FAILURE",
             failureStep: "sign_in",
+            signInReason: "start",
             name: formData.name,
             error: oauthErrorMessage,
             normalized: resolveConnectFailureNormalized(
@@ -6215,6 +6221,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "configuration",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(
@@ -6333,6 +6340,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "configuration",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(error, errorMessage),
@@ -6381,6 +6389,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "start",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(error, errorMessage),
@@ -6410,6 +6419,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "start",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(
@@ -6738,6 +6748,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "consent_required",
               name: serverName,
               error: authResult.error,
               // Carry the orchestrator's typed block through. The reducer
@@ -6767,6 +6778,7 @@ export function useServerState({
             dispatch({
               type: "CONNECT_FAILURE",
               failureStep: "sign_in",
+              signInReason: "authorize",
               name: serverName,
               error: authResult.error,
               normalized: resolveConnectFailureNormalized(
@@ -6819,6 +6831,7 @@ export function useServerState({
               dispatch({
                 type: "CONNECT_FAILURE",
                 failureStep: "sign_in",
+                signInReason: "consent_required",
                 name: serverName,
                 error: signedIn.error,
                 normalized: signedIn.normalized,
@@ -6872,7 +6885,9 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
-            ...(signInError ? { failureStep: "sign_in" } : {}),
+            ...(signInError
+              ? { failureStep: "sign_in", signInReason: "authorize" }
+              : {}),
             oauthTrace: (signInError ?? authResult).oauthTrace,
             normalized: resolveConnectFailureNormalized(
               signInError ? undefined : result,

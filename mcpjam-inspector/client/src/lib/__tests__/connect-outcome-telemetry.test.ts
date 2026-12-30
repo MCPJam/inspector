@@ -543,3 +543,51 @@ describe("connection failure diagnostics", () => {
     });
   });
 });
+
+it("retains terminal sign-in evidence through the strict relay without sending callback details", async () => {
+  const { rebuildStrictPostHogEvent } = await import("@/shared/strict-posthog");
+  const result = await checkProperty(
+    (draw) => {
+      const reason = draw.pick([
+        "expired",
+        "consent_required",
+        "authorize",
+        "access_denied",
+        "callback",
+        "start",
+        "configuration",
+      ] as const);
+      const step = draw.pick(["setup", "sign_in"] as const);
+      const { dispatch } = setup();
+      trackMock.mockClear();
+      dispatch({ type: "RECONNECT_REQUEST", name: "private", config });
+      dispatch({
+        type: "CONNECT_FAILURE",
+        name: "private",
+        failureStep: step,
+        signInReason: reason,
+        error: "private",
+      });
+      const expired = step === "sign_in" && reason === "expired";
+      draw.saw(expired ? "expired" : "other");
+      const props = lastProps();
+      expect(trackMock).toHaveBeenCalledTimes(1);
+      expect(props.outcome).toBe(expired ? "timeout" : "failure");
+      expect(props.sign_in_reason).toBe(
+        step === "sign_in" ? reason : undefined,
+      );
+      const project = (value: string) =>
+        rebuildStrictPostHogEvent({
+          event: "server_connect_outcome",
+          properties: { ...props, sign_in_reason: value },
+        })?.properties;
+      expect(project(reason)?.sign_in_reason).toBe(
+        step === "sign_in" ? reason : undefined,
+      );
+      expect(project("private")?.sign_in_reason).toBeUndefined();
+      expect(JSON.stringify(props)).not.toContain("private");
+    },
+    { everyCase: true, maxCases: 14 },
+  );
+  expect(result).toMatchObject({ cases: 14, saw: { expired: 1, other: 13 } });
+});
