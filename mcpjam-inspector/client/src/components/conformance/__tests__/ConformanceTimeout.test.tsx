@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConformanceTimeoutSetting } from "../ConformanceTimeout";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -44,7 +50,7 @@ describe("ConformanceTimeoutSetting", () => {
         "Maximum time for the whole run. Defaults to 300 seconds (5 minutes).",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
   });
 
   it("shows a saved override", () => {
@@ -177,5 +183,107 @@ describe("ConformanceTimeoutSetting", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(input).toHaveValue(90);
+  });
+});
+
+describe("ConformanceTimeoutSetting - and + buttons", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const less = () => screen.getByRole("button", { name: "Less time" });
+  const more = () => screen.getByRole("button", { name: "More time" });
+  const wait = (ms = 500) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("moves one second per click and saves a run of clicks once", async () => {
+    const { input, onSave } = setup(120);
+    fireEvent.click(less());
+    expect(input).toHaveValue(119);
+    fireEvent.click(less());
+    fireEvent.click(less());
+    fireEvent.click(more());
+    expect(input).toHaveValue(118);
+    await wait(499);
+    expect(onSave).not.toHaveBeenCalled();
+    await wait(1);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(118);
+  });
+
+  it("stops at 1 and at 300", () => {
+    const { input } = setup();
+    expect(more()).toBeDisabled();
+    expect(less()).toBeEnabled();
+    fireEvent.change(input, { target: { value: "1" } });
+    expect(less()).toBeDisabled();
+    expect(more()).toBeEnabled();
+  });
+
+  it("counts from the default when the field is empty", () => {
+    const { input } = setup(45);
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(less());
+    expect(input).toHaveValue(299);
+  });
+
+  it("turns both off while the field is invalid", () => {
+    const { input } = setup();
+    commit(input, "0");
+    expect(less()).toBeDisabled();
+    expect(more()).toBeDisabled();
+  });
+
+  it("does not save clicks that end on the saved value", async () => {
+    const { onSave } = setup(120);
+    fireEvent.click(less());
+    fireEvent.click(more());
+    await wait();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("leaves a number typed after a click to save on blur", async () => {
+    const { input, onSave } = setup(120);
+    fireEvent.click(less());
+    fireEvent.change(input, { target: { value: "9" } });
+    await wait();
+    expect(onSave).not.toHaveBeenCalled();
+    commit(input, "90");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(90);
+  });
+
+  it("keeps a click made during a save, and saves it after", async () => {
+    let finish: () => void = () => {};
+    const onSave = vi.fn(
+      (_value: number | null) =>
+        new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const { input } = setup(120, onSave);
+    fireEvent.click(less());
+    await wait();
+    expect(onSave).toHaveBeenLastCalledWith(119);
+    fireEvent.click(less());
+    await wait();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(input).toHaveValue(118);
+    await wait();
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave).toHaveBeenLastCalledWith(118);
+  });
+
+  it("saves a click when Settings closes right after it", () => {
+    const { onSave, unmount } = setup(120);
+    fireEvent.click(less());
+    unmount();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(119);
+  });
+
+  it("saves nothing on close when nothing is waiting", async () => {
+    const { onSave, unmount } = setup(120);
+    fireEvent.click(less());
+    await wait();
+    unmount();
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 });
