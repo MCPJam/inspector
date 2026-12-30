@@ -1,6 +1,6 @@
 import { buildLegacyLogRow, buildStrictLogRow } from "../../shared/strict-log.js";
 import * as Sentry from "@sentry/node";
-import { readRequestTrace } from "./request-trace.js";
+import { readAxiomRequestTrace } from "./request-trace.js";
 import { Axiom } from "@axiomhq/js";
 import { resolveEnvironment } from "./log-events.js";
 import type {
@@ -376,7 +376,7 @@ function emit(
 
   const axiom = getAxiom();
   if (axiom) {
-    const trace = readRequestTrace(base);
+    const trace = readAxiomRequestTrace(base, eventName);
     axiom.ingest(dataset(), [trace ? { ...fullPayload, ...trace } : fullPayload]);
   }
 
