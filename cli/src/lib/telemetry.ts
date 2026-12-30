@@ -140,6 +140,21 @@ interface ActiveTelemetryRun {
 
 let activeRun: ActiveTelemetryRun | null = null;
 
+function runDecision({ options, commandOptOut }: ActiveTelemetryRun) {
+  return resolveTelemetryDecision({ ...options, commandOptOut });
+}
+
+export function canSendTelemetry(): boolean {
+  if (!activeRun?.shouldCapture) return false;
+  try {
+    const { enabled, debugMode } = runDecision(activeRun);
+    return enabled && !debugMode;
+  } catch {
+    // A settings error must not interrupt the command or opt anyone in.
+    return false;
+  }
+}
+
 export function getTelemetryStatePath(options: TelemetryOptions = {}): string {
   return options.statePath ?? join(getUpdateCacheDir(options), TELEMETRY_STATE_FILE);
 }
@@ -299,11 +314,7 @@ export function captureCommandEvent(
   run.captured = true;
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
@@ -412,11 +423,7 @@ export function captureConformanceRunEvent(
   run.conformanceCaptured = true;
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
@@ -445,11 +452,7 @@ export function captureMcpToolEvent(call: McpJamToolCall): void {
   }
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
