@@ -30,6 +30,7 @@ import { installRecorderNavigationGuard } from "./lib/recorder-navigation-guard.
 import { installTranslatedPageDomGuard } from "./lib/translated-page-dom-guard";
 import { installStaleChunkRecovery } from "./lib/stale-chunk-recovery";
 import { reportCaught } from "./lib/error-reporting";
+import { onLoginRenewed } from "./lib/keep-local-login-fresh";
 import {
   handleWorkosRefreshFailure,
   markWorkosSessionSeen,
@@ -412,10 +413,11 @@ if (isInIframe) {
       // Must stay ABOVE `authRefreshTokenLeewaySeconds` on the Convex client
       // above — see the invariant documented there.
       refreshBufferInterval={90}
-      onRefresh={() => {
+      onRefresh={({ accessToken }) => {
         clearLegacyWorkosRefreshTokenStorage();
         // Lets the failure handler tell a dead session from a guest.
         markWorkosSessionSeen();
+        onLoginRenewed(accessToken);
       }}
       // Redirect a genuinely dead session to sign-in rather than leaving
       // signed-in chrome over a de-authed connection. See the handler.
