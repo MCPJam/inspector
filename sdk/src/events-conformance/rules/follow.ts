@@ -32,6 +32,8 @@ export interface Follower {
   truncated(): boolean | null;
   /** The server says there is nothing more for now. Only a poll can tell. */
   drained(): boolean;
+  /** Webhook only: the server is done with the events right after its start. */
+  settled?(): Promise<boolean>;
   /** How long to wait before the next `look`, in ms. */
   waitMs(): number;
   look(): Promise<void>;
@@ -108,16 +110,25 @@ async function followByWebhook(
   if (!subscription.reply.ok) return undefined;
   const { cursor, truncated } = subscription.reply.result;
   let events: SeenEvent[] = [];
+  const look = async () => {
+    // POSTs can overtake each other, so arrival order is only the tie-break.
+    events = (await subscription.events()).sort((a, b) => a.at - b.at || 0);
+  };
   return {
     cursor: cursorOf(cursor),
     events: () => events,
     truncated: () => flagOf(truncated),
     drained: () => false,
-    waitMs: () => receiverPollMs(ctx),
-    async look() {
-      // POSTs can overtake each other, so arrival order is only the tie-break.
-      events = (await subscription.events()).sort((a, b) => a.at - b.at || 0);
+    async settled() {
+      const reply = await subscription.refresh();
+      // What the server is done with by now has arrived, if it ever will.
+      await look();
+      const reached = reply.ok ? cursorOf(reply.result.cursor) : null;
+      const moved = reached !== null && reached !== from;
+      return events.length > 0 && (truncated === true || moved);
     },
+    waitMs: () => receiverPollMs(ctx),
+    look,
     stop: subscription.stop,
   };
 }

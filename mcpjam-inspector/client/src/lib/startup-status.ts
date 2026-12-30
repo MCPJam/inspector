@@ -1,7 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { useAppLoadStallReport } from "./app-load-stall";
-import { useStartupTracking } from "./startup-tracking";
+import {
+  desktopStartupMilestone,
+  useStartupTracking,
+} from "./startup-tracking";
 import { recordDesktopActivity } from "./desktop-diagnostics";
 import { useConvexAuth } from "convex/react";
 import { create } from "zustand";
@@ -118,6 +121,7 @@ export function StartupStatusTracker(): null {
       recordDesktopActivity({
         kind: "startup",
         phase: "state",
+        milestone: publicPage ? undefined : desktopStartupMilestone(userReady),
         stage: userReady ? "ready" : status.stage,
         auth: workOsLoading ? "loading" : signedIn ? "signed_in" : "guest",
         version: __APP_VERSION__,
@@ -125,7 +129,14 @@ export function StartupStatusTracker(): null {
     report();
     const timer = setInterval(report, 15_000);
     return () => clearInterval(timer);
-  }, [userReady, status.stage, signedIn, workOsLoading]);
+  }, [
+    userReady,
+    status.stage,
+    status.escalated,
+    publicPage,
+    signedIn,
+    workOsLoading,
+  ]);
 
   useEffect(() => {
     if (startupSettled) return;

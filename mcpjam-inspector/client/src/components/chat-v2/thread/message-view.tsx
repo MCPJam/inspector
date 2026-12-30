@@ -94,6 +94,8 @@ interface MessageViewProps {
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;
+  /** Keeps tool input and output in a `minimalMode` chat (Ask MCPJam). */
+  showToolDetails?: boolean;
   interactive?: boolean;
   widgetPolicy?: "live" | "placeholder";
   reasoningDisplayMode?: ReasoningDisplayMode;
@@ -253,6 +255,7 @@ function areMessageViewPropsEqual(
     prev.toolRenderOverrides === next.toolRenderOverrides &&
     prev.showInlineEdit === next.showInlineEdit &&
     prev.minimalMode === next.minimalMode &&
+    prev.showToolDetails === next.showToolDetails &&
     prev.interactive === next.interactive &&
     prev.widgetPolicy === next.widgetPolicy &&
     prev.reasoningDisplayMode === next.reasoningDisplayMode &&
@@ -488,6 +491,7 @@ function MessageViewImpl({
   toolRenderOverrides,
   showInlineEdit = true,
   minimalMode = false,
+  showToolDetails = false,
   interactive = true,
   widgetPolicy = "live",
   reasoningDisplayMode = "inline",
@@ -624,8 +628,8 @@ function MessageViewImpl({
   }
 
   const steps = groupAssistantPartsIntoSteps(message.parts ?? []);
-  // Ask MCPJam folds plain tool calls into one row; diagnostic surfaces keep
-  // the full card per call.
+  // Ask MCPJam and a study's tester page fold plain tool calls into one row;
+  // diagnostic surfaces keep the full card per call.
   const groupsTools = scenarioHostStyle === "mcpjam" && minimalMode;
   const showsMcpjamFooter =
     mcpjamFooterActive &&
@@ -690,6 +694,7 @@ function MessageViewImpl({
                     toolsMetadata,
                     toolRenderOverrides,
                     imageRendering: mcpToolResultImageRendering,
+                    hidesDetails: !showToolDetails,
                   })
                 : stepParts.map((part, index) => ({
                     kind: "part" as const,
