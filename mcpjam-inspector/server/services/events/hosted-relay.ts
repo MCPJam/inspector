@@ -8,13 +8,14 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
+import { InboxBackpressureError } from "@mcpjam/sdk/events";
 import type { EventsViewerTokenResponse } from "@/shared/events-api";
 import {
   latestLocalBearer,
   localBearerExpired,
 } from "../../utils/latest-local-bearer.js";
 import { resolveHostedApiOrigin } from "../api-keys-relay.js";
-import { HttpInboxClient } from "./inbox-client.js";
+import { HttpInboxClient, InboxHttpError } from "./inbox-client.js";
 import type { InboxEndpoint } from "./inbox-endpoint.js";
 import type { RelayScope } from "./inbox-id.js";
 
@@ -26,6 +27,25 @@ const SIGN_IN_AGAIN = "your MCPJam sign-in has expired, sign in again";
 
 /** An open page renews an expired login within seconds. */
 const LOGIN_WAIT_MS = 10_000;
+
+/** Why the MCPJam URL itself can't be used now, as a failure the app explains. */
+export type RelayProblem =
+  | "callback_mcpjam_sign_in"
+  | "callback_mcpjam_unavailable";
+
+class SignInExpiredError extends Error {}
+
+function relayProblem(error: unknown, url: string): RelayProblem | undefined {
+  if (error instanceof SignInExpiredError) return "callback_mcpjam_sign_in";
+  // The relay is busy, which the coordinator reports as such.
+  if (error instanceof InboxBackpressureError) return undefined;
+  if (error instanceof InboxHttpError) {
+    if (error.httpStatus === 401) return "callback_mcpjam_sign_in";
+    // A refusal about one slot means that the relay itself works.
+    if (error.httpStatus < 500 && url.includes("/slots/")) return undefined;
+  }
+  return "callback_mcpjam_unavailable";
+}
 
 export interface RelayTarget {
   scope: RelayScope;
@@ -42,7 +62,7 @@ async function currentLogin(bearer: string): Promise<string> {
     const token = latestLocalBearer(bearer);
     if (!localBearerExpired(token)) return token;
     if (Date.now() >= deadline) {
-      throw new Error(`MCPJam webhook URL unavailable: ${SIGN_IN_AGAIN}.`);
+      throw new SignInExpiredError(`MCPJam webhook URL unavailable: ${SIGN_IN_AGAIN}.`);
     }
     await sleep(250);
   }
@@ -61,11 +81,30 @@ export function relayInboxEndpoint(target: RelayTarget): InboxEndpoint {
 
 /** The inbox client, over the relay, plus a token to read the feed with. */
 export class RelayInboxClient extends HttpInboxClient {
+  /** Set while the last call failed for a reason of the relay's own. */
+  problem: RelayProblem | undefined;
+
   constructor(target: RelayTarget) {
     super({
       inboxId: target.sessionId,
       endpoint: relayInboxEndpoint(target),
     });
+  }
+
+  protected override async request<T>(
+    operation: string,
+    method: "GET" | "POST",
+    url: string,
+    body?: unknown,
+  ): Promise<T> {
+    try {
+      const answer = await super.request<T>(operation, method, url, body);
+      this.problem = undefined;
+      return answer;
+    } catch (error) {
+      this.problem = relayProblem(error, url);
+      throw error;
+    }
   }
 
   feedAccess(): Promise<EventsViewerTokenResponse> {

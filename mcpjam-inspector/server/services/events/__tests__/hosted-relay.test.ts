@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { isAuthError } from "@mcpjam/sdk";
 import { HostedRelayFeed, type HostedFeedEntry } from "../hosted-relay-feed.js";
-import { relayInboxEndpoint } from "../hosted-relay.js";
+import { RelayInboxClient, relayInboxEndpoint } from "../hosted-relay.js";
 import { randomInboxId } from "../inbox-id.js";
 import { InboxHttpError } from "../inbox-client.js";
 
@@ -89,4 +89,36 @@ it("never words a refusal like the MCP server's own sign-in failure", () => {
     expect(isAuthError(new InboxHttpError("reconcile", status, "x", refusal)).isAuth).toBe(false);
   }
   expect(isAuthError(new Error(`MCPJam webhook URL unavailable: ${refusal}.`)).isAuth).toBe(false);
+});
+
+it("tells its own failures apart from a refusal about one slot", async () => {
+  vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.test");
+  let answer = () => new Response("{}");
+  vi.stubGlobal("fetch", async () => answer());
+  const relay = new RelayInboxClient({
+    scope: "feed",
+    projectId: "p1",
+    sessionId: randomInboxId(),
+    bearer: "opaque",
+  });
+  const problemAfter = async (
+    next: () => Response,
+    call: () => Promise<unknown>,
+  ) => {
+    answer = next;
+    await call().catch(() => undefined);
+    return relay.problem;
+  };
+  const status = (code: number) => () => new Response("{}", { status: code });
+  const slot = () => relay.slotState("s");
+  const access = () => relay.feedAccess();
+
+  expect(await problemAfter(() => { throw new TypeError("fetch failed"); }, slot)).toBe("callback_mcpjam_unavailable");
+  expect(await problemAfter(status(200), slot)).toBeUndefined();
+  expect(await problemAfter(status(502), slot)).toBe("callback_mcpjam_unavailable");
+  expect(await problemAfter(status(410), slot)).toBeUndefined();
+  expect(await problemAfter(status(401), slot)).toBe("callback_mcpjam_sign_in");
+  expect(await problemAfter(status(503), slot)).toBeUndefined();
+  // An app without the relay, or a project that isn't theirs.
+  expect(await problemAfter(status(404), access)).toBe("callback_mcpjam_unavailable");
 });

@@ -729,7 +729,7 @@ export class LocalEventsRuntime {
           next.nextActionAt = Math.min(next.nextActionAt, this.clock.now());
         }
         if (snapshot.desiredState === "active" && current.receiver && next.lastError) {
-          const kind = localWebhookFailureKind(next.lastError.kind, current.receiver.insecure);
+          const kind = localWebhookFailureKind(next.lastError.kind, current.receiver);
           if (kind.startsWith("callback_")) {
             next.lastError = { ...next.lastError, kind, message: "Couldn't deliver webhook events." };
           }

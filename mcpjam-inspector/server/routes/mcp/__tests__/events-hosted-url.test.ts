@@ -252,7 +252,11 @@ it("keeps retrying, instead of stopping, when the hosted app refuses", async () 
   const { id } = created.body.subscription;
   await waitFor(async () => {
     const row = await current(id, "not-mine");
-    expect(row.lastError).toMatchObject({ retryable: true });
+    // Told as MCPJam's failure, not as the MCP server's.
+    expect(row.lastError).toMatchObject({
+      kind: "callback_mcpjam_unavailable",
+      retryable: true,
+    });
     expect(row.observedState).not.toBe("paused_auth");
   });
   await call(`events/subscriptions/${id}/state`, { desiredState: "removed" });

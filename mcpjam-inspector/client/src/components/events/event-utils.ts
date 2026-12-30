@@ -269,7 +269,7 @@ export function replayUnsupported(
 }
 
 const webhookFailures = new Map<string, string>([
-  ["https_required", "This server only accepts HTTPS callback URLs. Unsubscribe and choose Custom URL with an HTTPS proxy."],
+  ["https_required", "This server only accepts HTTPS callback URLs. Unsubscribe and choose MCPJam URL, or Custom URL with an HTTPS proxy."],
   ["auth_required", "This server requires an authenticated connection. Reconnect the server with credentials, then resume the subscription."],
   ["connection_refused", "The server couldn't connect to the callback. Check that the receiver is running and reachable from the server."],
   ["timeout", "The callback timed out. Check the network and your proxy's forwarding rule."],
@@ -277,6 +277,9 @@ const webhookFailures = new Map<string, string>([
   ["challenge_failed", "The server couldn't verify the callback. Check that the proxy preserves the request body, webhook headers, and response."],
   ["http_4xx", "The receiver refused a delivery. Check the proxy's forwarding rule."],
   ["http_5xx", "The receiver returned an error. Check that MCPJam and your proxy are running."],
+  ["mcpjam_sign_in", "Your MCPJam sign-in has expired. Sign in again to use an MCPJam URL."],
+  ["mcpjam_unavailable", "Couldn't reach MCPJam's webhook inbox. Check your internet connection."],
+  ["inbox_backpressure", "MCPJam's webhook inbox is busy."],
 ]);
 
 export function localWebhookFailure(subscription: EventsSubscriptionView): string | null {

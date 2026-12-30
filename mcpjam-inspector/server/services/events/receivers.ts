@@ -64,8 +64,11 @@ export function resolveWebhookReceiver(
   };
 }
 
-export function localWebhookFailureKind(kind: string, insecure: boolean): string {
-  if (kind === "InvalidParams" && insecure) return "callback_https_required";
+export function localWebhookFailureKind(kind: string, receiver: WebhookReceiver): string {
+  // Not the server's fault: MCPJam's own inbox failed.
+  const problem = receiver.kind === "hosted" ? receiver.relay.inbox.problem : undefined;
+  if (problem) return problem;
+  if (kind === "InvalidParams" && receiver.insecure) return "callback_https_required";
   if (kind === "Forbidden") return "callback_auth_required";
   return kind;
 }
