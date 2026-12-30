@@ -110,10 +110,15 @@ export function useStartupTracking(
 
 // The desktop heartbeat runs after these effects. It can repeat the same
 // evidence after an IPC drop without inferring escalation from a slow stage.
-export function desktopStartupMilestone(): DesktopMilestone | undefined {
-  if (!firstBlock) return readySeen ? { outcome: "ready" } : undefined;
+export function desktopStartupMilestone(
+  userReady: boolean,
+): DesktopMilestone | undefined {
+  const prior = readySeen && !userReady ? { prior_ready: true as const } : {};
+  if (!firstBlock)
+    return readySeen ? { outcome: "ready", ...prior } : undefined;
   return {
     outcome: readySeen ? "recovered" : "blocked",
+    ...prior,
     startup_stage: firstBlock.stage,
     startup_trigger: firstBlock.trigger,
   };

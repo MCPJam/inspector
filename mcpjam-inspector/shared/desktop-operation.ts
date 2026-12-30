@@ -5,10 +5,17 @@ const startupBlock = {
   startup_stage: z.enum(APP_LOAD_STALL_CODES),
   startup_trigger: z.enum(["failure", "deadline"]),
 };
+// A heartbeat describes the current stage. An earlier terminal can be
+// repeated after auth changes, even if the first IPC message was lost.
+const prior_ready = z.literal(true).optional();
 const milestone = z.union([
-  z.object({ outcome: z.literal("ready") }).strict(),
+  z.object({ outcome: z.literal("ready"), prior_ready }).strict(),
   z
-    .object({ outcome: z.enum(["blocked", "recovered"]), ...startupBlock })
+    .object({
+      outcome: z.enum(["blocked", "recovered"]),
+      ...startupBlock,
+      prior_ready,
+    })
     .strict(),
 ]);
 export type DesktopMilestone = z.infer<typeof milestone>;
@@ -25,9 +32,13 @@ export const startupHeartbeat = z
     milestone,
   })
   .strict()
-  .refine(
-    (row) => (row.stage === "ready") === (row.milestone.outcome !== "blocked"),
-  );
+  .refine(({ stage, milestone }) => {
+    if (milestone.outcome === "blocked")
+      return stage !== "ready" && !milestone.prior_ready;
+    return stage === "ready"
+      ? !milestone.prior_ready
+      : milestone.prior_ready === true;
+  });
 
 // No raw routes, status messages, persistent IDs, timestamps or open attributes.
 // Derive the surface at the collector instead of trusting a client label.

@@ -49,6 +49,7 @@ import {
   APP_LOAD_STALL_MS,
   STARTUP_RECOVERY_DEADLINE_MS,
 } from "@/shared/app-load-stall";
+import { startupHeartbeat } from "@/shared/desktop-operation";
 import { resetAppLoadStallForTests } from "../app-load-stall";
 import { resetStartupTrackingForTests } from "../startup-tracking";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
@@ -309,6 +310,38 @@ describe("StartupStatusTracker", () => {
       Reflect.deleteProperty(window, "electronAPI");
     }
   });
+
+  it.each([false, true])(
+    "retains first readiness after auth drops (blocked=%s)",
+    (blocked) => {
+      Object.defineProperty(window, "electronAPI", {
+        value: { diagnostics: { record: vi.fn() } },
+        configurable: true,
+      });
+      try {
+        render(<StartupStatusTracker />);
+        if (blocked)
+          act(() => vi.advanceTimersByTime(STARTUP_RECOVERY_DEADLINE_MS));
+        act(() => reportUserReadiness(true, true));
+        const first = desktop.record.mock.lastCall?.[0];
+        expect(first.stage).toBe("ready");
+        expect(first.milestone.outcome).toBe(blocked ? "recovered" : "ready");
+        desktop.record.mockClear();
+        act(() => reportUserReadiness(false, false));
+        act(() => vi.advanceTimersByTime(15_000));
+        expect(desktop.record.mock.calls.length).toBeGreaterThanOrEqual(2);
+        for (const [report] of desktop.record.mock.calls) {
+          expect(report.stage).toBe("app_load/auth_pending");
+          expect(startupHeartbeat.parse(report).milestone).toEqual({
+            ...first.milestone,
+            prior_ready: true,
+          });
+        }
+      } finally {
+        Reflect.deleteProperty(window, "electronAPI");
+      }
+    },
+  );
 
   it("does not report anything outside the desktop app", () => {
     desktop.record.mockClear();

@@ -121,7 +121,7 @@ export function StartupStatusTracker(): null {
       recordDesktopActivity({
         kind: "startup",
         phase: "state",
-        milestone: publicPage ? undefined : desktopStartupMilestone(),
+        milestone: publicPage ? undefined : desktopStartupMilestone(userReady),
         stage: userReady ? "ready" : status.stage,
         auth: workOsLoading ? "loading" : signedIn ? "signed_in" : "guest",
         version: __APP_VERSION__,

@@ -149,6 +149,7 @@ it("counts one initial attempt, block and terminal per renderer across repeated 
       const os = draw.pick(["win32", "darwin"]);
       const blocked = draw.pick([false, true]);
       const ready = draw.pick([false, true]);
+      const missingReady = draw.pick([false, true]);
       const disabled = draw.pick([false, true]);
       const noise = draw.pick(["private", "wrong_stage", "extra"]);
       vi.stubEnv("DO_NOT_TRACK", disabled ? "1" : "0");
@@ -192,9 +193,24 @@ it("counts one initial attempt, block and terminal per renderer across repeated 
       const terminal = blocked
         ? { outcome: "recovered", ...block }
         : { outcome: "ready" };
+      receive({
+        ...message,
+        stage: "ready",
+        milestone: { ...terminal, prior_ready: true },
+      });
+      receive({
+        ...message,
+        milestone: { outcome: "blocked", ...block, prior_ready: true },
+      });
       if (ready) {
+        if (!missingReady)
+          for (let i = 0; i < 2; i++)
+            receive({ ...message, stage: "ready", milestone: terminal });
         for (let i = 0; i < 2; i++)
-          receive({ ...message, stage: "ready", milestone: terminal });
+          receive({
+            ...message,
+            milestone: { ...terminal, prior_ready: true },
+          });
         receive({ ...message, milestone: { outcome: "blocked", ...block } });
       }
       await ops.flush();
@@ -207,6 +223,7 @@ it("counts one initial attempt, block and terminal per renderer across repeated 
         expect(rows).toEqual([]);
         return;
       }
+      if (ready && missingReady) draw.saw("repaired");
       draw.saw(ready ? terminal.outcome : blocked ? "stuck" : "pending");
       expect(rows[0]).toMatchObject({
         trace_id: root.trace_id,
@@ -226,19 +243,20 @@ it("counts one initial attempt, block and terminal per renderer across repeated 
           ...(blocked ? block : {}),
         });
         expect(JSON.stringify(row)).not.toMatch(
-          /private|guest|auth"|"version"/,
+          /private|guest|auth"|"version"|prior_ready/,
         );
       }
     },
-    { everyCase: true, maxCases: 48 },
+    { everyCase: true, maxCases: 96 },
   );
-  expect(report.cases).toBe(48);
+  expect(report.cases).toBe(96);
   expect(report.skipped).toBe(0);
   expect(report.saw).toEqual({
-    silent: 24,
-    pending: 6,
-    stuck: 6,
-    ready: 6,
-    recovered: 6,
+    silent: 48,
+    repaired: 12,
+    pending: 12,
+    stuck: 12,
+    ready: 12,
+    recovered: 12,
   });
 });
