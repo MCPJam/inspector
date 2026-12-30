@@ -236,8 +236,11 @@ describe("Events checks that still need input", () => {
         delivery: ["webhook", "poll"],
         inputSchema: {
           type: "object",
-          properties: { tripId: { type: "string" } },
-          required: ["tripId"],
+          properties: {
+            tripId: { type: "string" },
+            flightId: { type: "string", enum: ["MJ204"] },
+          },
+          required: ["tripId", "flightId"],
         },
       },
     ],
@@ -273,20 +276,26 @@ describe("Events checks that still need input", () => {
     expect(collected?.input?.checkInputs?.["events-2"]?.enabled).toBe(true);
     waiting.unmount();
 
-    const named = (tripId: string) => (
+    const named = (args: Record<string, string>) => (
       <Form
         savedInput={saved("events-2", {
           eventName: "flight.changed",
-          arguments: { tripId },
+          arguments: args,
         })}
       />
     );
-    const empty = render(named(""));
+    const empty = render(named({ tripId: "", flightId: "MJ204" }));
     fireEvent.click(screen.getByText("Events"));
     await expectWaiting(everyMode);
     empty.unmount();
-    render(named("t1"));
+    render(named({ tripId: "t1" }));
     fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(everyMode);
+    // The menu shows that nothing is picked, not its first value.
+    fireEvent.click(screen.getByText("Reads every mode"));
+    fireEvent.change(screen.getByDisplayValue("Select an option"), {
+      target: { value: "MJ204" },
+    });
     await expectReady(everyMode);
   });
 

@@ -80,7 +80,7 @@ export function eventsMissingInput(
     return "Set an HTTPS webhook URL before this check can run.";
   const name = draft.eventName.trim();
   if (check.namesOffLimits && !name)
-    return "Choose an event this connection may not use before this check can run.";
+    return "Choose an event this connection has no permission for before this check can run.";
   if (check.takesReplayLimit && !draft.replayLimit.trim())
     return "Set the server's replay limit before this check can run.";
   const parsed = parseJsonObject(name ? draft.argumentsJson : "", "Arguments");
