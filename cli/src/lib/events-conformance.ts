@@ -16,7 +16,6 @@
 
 import { readFileSync } from "node:fs";
 import {
-  CONFORMANCE_EVENTS_ENV,
   conformanceEventsEnabled,
   EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
@@ -130,9 +129,7 @@ export function parseConformanceCheckIds(
   if (unknown.length > 0) {
     throw usageError(
       `Unknown check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. ` +
-        (known.length > 0
-          ? `Known: ${known.join(", ")}`
-          : `No rule checks exist yet. Unset ${CONFORMANCE_EVENTS_ENV} to run the original checks.`),
+        `Known: ${known.join(", ")}`,
     );
   }
   return [...new Set(ids)] as EventsCheckId[];
@@ -216,6 +213,7 @@ export interface RunEventsConformanceForCliArgs {
   eventArguments?: Record<string, Record<string, unknown>>;
   triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
   waitForEventMs?: number;
+  replayLimit?: number;
   checkIds?: EventsCheckId[];
   pushHeartbeatWaitMs?: number;
   status?: (message: string) => void;
@@ -266,6 +264,7 @@ export async function runEventsConformanceForCli(
       ...(args.eventArguments ? { eventArguments: args.eventArguments } : {}),
       ...(args.triggerEvent ? { triggerEvent: args.triggerEvent } : {}),
       ...(args.waitForEventMs !== undefined ? { waitForEventMs: args.waitForEventMs } : {}),
+      ...(args.replayLimit !== undefined ? { replayLimit: args.replayLimit } : {}),
       ...(args.checkIds ? { checkIds: args.checkIds } : {}),
       ...(args.pushHeartbeatWaitMs !== undefined
         ? { pushHeartbeatWaitMs: args.pushHeartbeatWaitMs }

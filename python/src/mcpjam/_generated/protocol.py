@@ -2699,6 +2699,7 @@ class EventsConformanceModeTarget(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     event_name: str = Field(alias="eventName")
     wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
     arguments: dict[str, Any] | None = Field(default=None)
     trigger: EventsConformanceTrigger | None = Field(default=None)
 
@@ -2721,6 +2722,7 @@ class EventsConformanceConfig(_Model):
     event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
     trigger_event: Any | None = Field(default=None, alias="triggerEvent")
     wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
     check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-poll-delivery", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-delivery", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"] | str] | None = Field(default=None, alias="checkIds")
     push_heartbeat_wait_ms: int | None = Field(default=None, alias="pushHeartbeatWaitMs")
     cleanup_timeout_ms: int | None = Field(default=None, alias="cleanupTimeoutMs")

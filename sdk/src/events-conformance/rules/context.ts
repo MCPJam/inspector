@@ -18,6 +18,7 @@ import {
 } from "../../mcp-client-manager/events-ext.js";
 import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../../mcp-client-manager/events-ext-schemas.js";
 import { sleepWithSignal } from "../delivery-watchers.js";
+import { isRecord } from "./reading.js";
 import type {
   RuleReply,
   RuleStream,
@@ -35,10 +36,7 @@ const STREAM_METHODS = [
 
 /** A stream a check forgot to close ends by itself after this long. */
 const STREAM_MAX_MS = 10 * 60_000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const FINAL_FRAME_GRACE_MS = 50;
 
 /** A server may send its JSON-RPC error with an HTTP error status. */
 function httpReply(error: unknown): (RuleReply & { ok: false }) | undefined {
@@ -158,7 +156,21 @@ export function openRuleStream(
       return outcome;
     });
 
-  /** Poll `read` each time something arrives, until it answers or time is up. */
+  /** Until something arrives, the stream ends, `ms` pass or the run is cancelled. */
+  const nextWake = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        waiters.delete(done);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      waiters.add(done);
+      signal.addEventListener("abort", done, { once: true });
+    });
+
+  /** Poll `read` on each wake, until it answers or nothing more can come. */
   const until = async <T>(
     read: () => T | undefined,
     timeoutMs: number
@@ -169,13 +181,12 @@ export function openRuleStream(
       if (value !== undefined) return value;
       const left = deadline - Date.now();
       if (left <= 0 || signal.aborted) return undefined;
-      let waiter: (() => void) | undefined;
-      const woken = new Promise<void>((resolve) => {
-        waiter = resolve;
-        waiters.add(resolve);
-      });
-      await Promise.race([woken, sleepWithSignal(left, signal)]);
-      if (waiter) waiters.delete(waiter);
+      if (end) {
+        // The last notifications can be handled just after the final frame.
+        await sleepWithSignal(Math.min(left, FINAL_FRAME_GRACE_MS), signal);
+        return read();
+      }
+      await nextWake(left);
     }
   };
 

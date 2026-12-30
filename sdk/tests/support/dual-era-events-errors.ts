@@ -6,6 +6,7 @@ export const FIXTURE_ERROR_CODES = {
   InvalidParams: -32602,
   NotFound: -32023,
   Forbidden: -32024,
+  Unsupported: -32026,
   CallbackEndpointError: -32027,
 } as const;
 

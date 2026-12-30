@@ -2509,5 +2509,6 @@ export type {
 export * from "./server-features/index.js";
 export * from "./server-card/index.js";
 
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
 export { eventsCheckInputsSchema, eventsModeTargetSchema } from "./events-conformance/check-inputs.js";
 export { planEventsChecks } from "./events-conformance/catalog.js";

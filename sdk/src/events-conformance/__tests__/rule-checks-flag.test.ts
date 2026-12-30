@@ -94,10 +94,10 @@ describe("runEventsConformance", () => {
     ]);
   });
 
-  it("runs no original check when the flag is on", async () => {
+  it("runs only the rule checks when the flag is on", async () => {
     vi.stubEnv(CONFORMANCE_EVENTS_ENV, "1");
     const result = await runEventsConformance({
-      manager: untouchable,
+      manager: connected,
       serverId: "srv",
       profile: CHATGPT_PROFILE_ID,
       __suppressTelemetry: true,
@@ -106,9 +106,13 @@ describe("runEventsConformance", () => {
       ...EVENTS_RULE_CHECK_IDS,
     ]);
     expect(result.target).toBe("srv");
-    // No rule check exists yet, so the run establishes nothing.
-    expect(result.outcome).toBe("incomplete");
-    expect(result.passed).toBe(false);
+    // The server speaks 2025-11-25, which these rules do not cover.
+    for (const check of result.checks) {
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+    }
   });
 
   it("lets the caller's own answer win over the environment", async () => {
@@ -124,13 +128,15 @@ describe("runEventsConformance", () => {
 
     vi.stubEnv(CONFORMANCE_EVENTS_ENV, "");
     const on = await runEventsConformance({
-      manager: untouchable,
+      manager: connected,
       serverId: "srv",
       profile: CHATGPT_PROFILE_ID,
       ruleChecks: true,
       __suppressTelemetry: true,
     });
-    expect(on.checks).toEqual([]);
+    expect(on.checks.map((check) => check.id)).toEqual([
+      ...EVENTS_RULE_CHECK_IDS,
+    ]);
   });
 
   it("refuses an original check id when the flag is on", async () => {

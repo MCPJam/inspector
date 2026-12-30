@@ -274,7 +274,7 @@ function EventsSection({
   const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {};
   let inputError: string | undefined;
   for (const check of EVENTS_RULE_CHECK_CATALOG) {
-    const { id, title, usesTrigger } = check;
+    const { id, title, usesTrigger, takesReplayLimit } = check;
     // One mode carries the input: a check subscribes the same way in all of them.
     const [mode] = check.modes;
     if (!mode) continue;
@@ -286,8 +286,12 @@ function EventsSection({
         delete savedChecks[id].trigger;
       }
     }
-    if (!enabled || !draft.eventName.trim()) continue;
+    // A replay limit reaches the check even while it picks its own event.
+    const named = Boolean(draft.eventName.trim());
+    if (!enabled || !(named || (takesReplayLimit && draft.replayLimit.trim())))
+      continue;
     if (
+      named &&
       catalogEvents.length &&
       !catalogEvents.some(
         (e) =>
@@ -305,7 +309,7 @@ function EventsSection({
     const built = buildEventsModeTargets({
       activeModes: [mode],
       triggerModes:
-        usesTrigger && !(check.needsReceiver && blocked) ? [mode] : [],
+        named && usesTrigger && !(check.needsReceiver && blocked) ? [mode] : [],
       modes: { ...initialModesFromInput(hosted, undefined), [mode]: masked },
     });
     if (!built.ok) {
@@ -502,6 +506,7 @@ function EventsSection({
                 },
               }}
               showTrigger={entry.usesTrigger}
+              showReplayLimit={entry.takesReplayLimit}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
               serverTools={serverTools}

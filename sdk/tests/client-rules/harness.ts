@@ -456,6 +456,13 @@ export async function buildLegacyCorpus(
 }
 
 /**
+ * Requests whose stream is still open. Node holds the signal a `Request` copies
+ * only weakly: once the request itself is collected, an abort no longer reaches
+ * the connection, and the server keeps the stream open.
+ */
+const streaming = new Set<Request>();
+
+/**
  * A `fetch` that records each request it sends (tagged with `check()`) before
  * handing it to `inner`. For socket-free fixtures such as `createFixtureHandler`.
  */
@@ -511,7 +518,9 @@ export function recordingFetch(
     // A streamed answer is still outstanding until its stream ends, so follow
     // the body: note when it ends, and whether the client closed it.
     const reader = response.body.getReader();
+    streaming.add(request);
     const finish = () => {
+      streaming.delete(request);
       entry.endedAt ??= performance.now();
     };
     const body = new ReadableStream<Uint8Array>({

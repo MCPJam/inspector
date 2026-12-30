@@ -1,0 +1,105 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-2",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "367-368",
+      "excerptSha256": "7dc00b6d399c9f842e087565ab5d77d1062bff7d38bd98bd041bb7619c2f4be5"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "heartbeat-on-a-quiet-stream",
+      "observation": {
+        "opened": true,
+        "grantMs": 1000,
+        "heartbeat": true,
+        "silentMs": 1000
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "late-heartbeat",
+      "observation": {
+        "opened": true,
+        "grantMs": 1000,
+        "heartbeat": true,
+        "silentMs": 2900
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "heartbeat-with-no-stated-interval",
+      "observation": {
+        "opened": true,
+        "grantMs": null,
+        "heartbeat": true,
+        "silentMs": 500
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "silent-for-three-intervals",
+      "observation": {
+        "opened": true,
+        "grantMs": 1000,
+        "heartbeat": false,
+        "silentMs": 3000
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "silent-for-longer",
+      "observation": {
+        "opened": true,
+        "grantMs": 250,
+        "heartbeat": false,
+        "silentMs": 800
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "silent-for-just-under-three-intervals",
+      "observation": {
+        "opened": true,
+        "grantMs": 1000,
+        "heartbeat": false,
+        "silentMs": 2999
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "silent-with-no-stated-interval",
+      "observation": {
+        "opened": true,
+        "grantMs": null,
+        "heartbeat": false,
+        "silentMs": 60000
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "interval-of-zero",
+      "observation": {
+        "opened": true,
+        "grantMs": 0,
+        "heartbeat": false,
+        "silentMs": 5000
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "stream-never-opened",
+      "observation": {
+        "opened": false,
+        "grantMs": null,
+        "heartbeat": false,
+        "silentMs": 0
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

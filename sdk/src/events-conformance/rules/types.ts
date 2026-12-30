@@ -76,7 +76,10 @@ export interface RuleStream {
   readonly messages: readonly RuleStreamMessage[];
   /** Set once the request ends by itself or `close` ends it. */
   readonly end: RuleStreamEnd | undefined;
-  /** The first message from `from` on that matches, or undefined after `timeoutMs`. */
+  /**
+   * The first message from `from` on that matches, or undefined after
+   * `timeoutMs` or once the stream has ended.
+   */
   waitFor(
     matches: (message: RuleStreamMessage) => boolean,
     timeoutMs: number,
@@ -97,6 +100,10 @@ export interface RuleContext {
   input?: EventsConformanceModeTarget;
   /** Where webhook deliveries land, when the run has a receiver. */
   receiver?: EventsConformanceReceiverPort;
+  /** How many missed events the user says the server replays at most. */
+  replayLimit?: number;
+  /** The run names a trigger, so the check can make the server publish events. */
+  canTrigger: boolean;
   /** How long to wait for one event before giving up, in ms. */
   eventWaitMs: number;
   signal: AbortSignal;
@@ -118,6 +125,8 @@ export interface RuleContext {
 export interface EventsRuleCheck<Observation = unknown> {
   id: EventsRuleCheckId;
   title: string;
+  /** What the Inspector shows under the title when the check's row is open. */
+  description?: string;
   /** Lines of `specification/beta/events/events.mdx` that state the rule. */
   specLines: string;
   /** The delivery modes the check can use. It runs when an event type offers one. */
@@ -128,6 +137,8 @@ export interface EventsRuleCheck<Observation = unknown> {
   usesReceiver?: boolean;
   /** The check waits for a fresh event, so the run's trigger helps it. */
   usesTrigger?: boolean;
+  /** The check tests the server's replay limit, which only the user can tell it. */
+  takesReplayLimit?: boolean;
   observe(ctx: RuleContext): Promise<Observation>;
   grade(observation: Observation): RuleGrade;
 }
