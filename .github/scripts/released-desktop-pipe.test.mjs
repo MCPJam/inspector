@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { checkProperty, PropertyFailure } from "../../testing/src/property.ts";
 import { openDesktopPipe, selectPage } from "./released-desktop-pipe.mjs";
 const app = "http://127.0.0.1:6543/";
@@ -42,12 +43,25 @@ test("attach only to the single packaged Inspector page on the reserved port", a
     await checkProperty(pageCases(selectPage), { replay: fail.replay });
   }
 });
+const prepared = { result: { type: "function", objectId: "step" } };
+
+function runGuard(params, context, step) {
+  assert.equal(params.objectId, "step");
+  assert.equal(params.awaitPromise, true);
+  assert.equal(params.returnByValue, true);
+  const guard = runInNewContext(
+    "(" + params.functionDeclaration + ")",
+    context,
+  );
+  return guard.call(step, ...params.arguments.map(({ value }) => value));
+}
+
 function fixture(respond) {
   const input = new PassThrough(),
     output = new PassThrough();
-  input.on("data", (bytes) => {
+  input.on("data", async (bytes) => {
     const req = JSON.parse(bytes.toString().slice(0, -1));
-    const result = respond(req);
+    const result = await respond(req);
     if (!result) return;
     const reply = Buffer.from(
       JSON.stringify({ id: req.id, sessionId: req.sessionId, result }) + "\0",
@@ -62,7 +76,7 @@ function fixture(respond) {
 }
 test("only a boolean can escape the scoped expression and the page is rechecked on every action", async () => {
   const calls = [];
-  const { probe } = fixture((req) => {
+  const { probe } = fixture(async (req) => {
     calls.push(req.method);
     if (req.method === "Target.getTargets")
       return {
@@ -71,28 +85,30 @@ test("only a boolean can escape the scoped expression and the page is rechecked 
         ],
       };
     if (req.method === "Target.attachToTarget") return { sessionId: "s" };
-    assert.equal(req.method, "Runtime.evaluate");
+    if (req.method === "Runtime.evaluate") return prepared;
+    assert.equal(req.method, "Runtime.callFunctionOn");
     assert.equal(req.sessionId, "s");
-    assert.ok(req.params.expression.includes("location.origin"));
-    assert.ok(!req.params.expression.includes("PRIVATE"));
-    return { result: { value: calls.length === 3 ? true : "PRIVATE" } };
+    assert.ok(req.params.functionDeclaration.includes("location.origin"));
+    assert.ok(!req.params.functionDeclaration.includes("PRIVATE"));
+    return { result: { value: calls.length === 4 ? true : "PRIVATE" } };
   });
-  assert.equal(await probe.evaluate("true"), true);
+  assert.equal(await probe.evaluate("root"), true);
   await assert.rejects(
-    probe.evaluate("true"),
+    probe.evaluate("root"),
     /^Error: Invalid desktop response$/,
   );
   assert.deepEqual(calls, [
     "Target.getTargets",
     "Target.attachToTarget",
     "Runtime.evaluate",
-    "Runtime.evaluate",
+    "Runtime.callFunctionOn",
+    "Runtime.callFunctionOn",
   ]);
   probe.close();
 });
 test("a broken pipe terminates pending requests without exposing diagnostics", async () => {
   const { probe, output } = fixture(() => null);
-  const pending = probe.evaluate("true");
+  const pending = probe.evaluate("root");
   output.emit("error", new Error("PRIVATE"));
   await assert.rejects(pending, /^Error: Desktop pipe unavailable$/);
   assert.equal(await probe.stage(), "targets_closed");
@@ -115,7 +131,6 @@ test("private descriptors are opt-in, with no debug listener on either platform"
 });
 
 test("startup diagnostic reports bounded stages and never follows a redirect", async () => {
-  const { runInNewContext } = await import("node:vm");
   const location = new URL(app);
   let stage = "app_load/guest_session_failed";
   const window = {};
@@ -123,13 +138,14 @@ test("startup diagnostic reports bounded stages and never follows a redirect", a
     querySelector: () => (stage ? { dataset: { stage } } : null),
     getElementById: () => ({ childElementCount: 1 }),
   };
-  const { probe } = fixture((req) => {
+  const { probe } = fixture(async (req) => {
     if (req.method === "Target.getTargets")
       return {
         targetInfos: [{ url: app, type: "page", targetId: "a" }],
       };
     if (req.method === "Target.attachToTarget") return { sessionId: "s" };
-    const value = runInNewContext(req.params.expression, {
+    if (req.method === "Runtime.evaluate") return prepared;
+    const value = await runGuard(req.params, {
       URL,
       window,
       top: window,
@@ -144,17 +160,17 @@ test("startup diagnostic reports bounded stages and never follows a redirect", a
   stage = null;
   assert.equal(await probe.stage(), "mounted");
   location.pathname = "/p/abc/tools";
-  assert.equal(await probe.evaluate("true"), true);
+  assert.equal(await probe.evaluate("root"), true);
   location.pathname = "/oauth";
   assert.equal(await probe.stage(), "scope_path");
   location.href = "https://other.invalid/tools";
-  await assert.rejects(probe.evaluate("true"), /Invalid desktop response/);
+  await assert.rejects(probe.evaluate("root"), /Invalid desktop response/);
   probe.close();
 });
 
 test("only fixed diagnostic outcomes escape a private channel", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const steps = ["targets", "attach", "evaluate"];
+  const steps = ["targets", "attach", "prepare", "evaluate"];
   const result = await checkProperty(
     async (draw) => {
       const step = draw.pick(steps);
@@ -193,22 +209,24 @@ test("only fixed diagnostic outcomes escape a private channel", async (t) => {
                     },
                   ],
                 }
-              : { sessionId: "PRIVATE" },
+              : req.id === 2
+                ? { sessionId: "PRIVATE" }
+                : prepared,
         });
       });
       assert.equal(await probe.stage(), step + "_" + reason);
       assert.equal(await probe.stage(), step + "_" + reason);
-      await assert.rejects(probe.evaluate("true"));
+      await assert.rejects(probe.evaluate("root"));
       assert.equal(calls, steps.indexOf(step) + 1);
       draw.saw(reason);
       probe.close();
     },
-    { everyCase: true, maxCases: 12 },
+    { everyCase: true, maxCases: 16 },
   );
-  assert.equal(result.cases, 12);
+  assert.equal(result.cases, 16);
   assert.deepEqual(
     { ...result.saw },
-    { timeout: 3, closed: 3, invalid: 3, rejected: 3 },
+    { timeout: 4, closed: 4, invalid: 4, rejected: 4 },
   );
 });
 
@@ -220,7 +238,7 @@ test("unavailable and disallowed pages are distinct and never attached", async (
     [[local, local], "page_ambiguous"],
     [["PRIVATE"], "targets_invalid"],
   ]) {
-    const { probe } = fixture((req) => {
+    const { probe } = fixture(async (req) => {
       assert.equal(req.method, "Target.getTargets");
       return { targetInfos };
     });
@@ -249,7 +267,7 @@ test("synchronous write errors never reach workflow output", async () => {
   const probe = openDesktopPipe({ stdio: [, , , input, output] }, 6543);
   assert.equal(await probe.stage(), "targets_closed");
   await assert.rejects(
-    probe.evaluate("true"),
+    probe.evaluate("root"),
     /^Error: Desktop pipe unavailable$/,
   );
 });
@@ -274,9 +292,10 @@ test("the workflow snapshot preserves a tool probe rejection even if a new page 
       });
     if (method === "Target.attachToTarget")
       return reply({ result: { sessionId: "new" } });
+    if (method === "Runtime.evaluate") return reply({ result: prepared });
     return reply({
       result: {
-        result: { value: !params.expression.includes("startup-recovery-card") },
+        result: { value: params.arguments[2].value === "root" },
       },
     });
   });
@@ -285,7 +304,7 @@ test("the workflow snapshot preserves a tool probe rejection even if a new page 
   });
   assert.equal(await probe.stage(), "targets_rejected");
   await assert.rejects(
-    probe.evaluate("true"),
+    probe.evaluate("root"),
     /^Error: Desktop pipe unavailable$/,
   );
   assert.deepEqual(calls, ["Target.getTargets"]);
@@ -293,7 +312,6 @@ test("the workflow snapshot preserves a tool probe rejection even if a new page 
 });
 
 test("a selected page can change before evaluation without disclosing the destination", async () => {
-  const { runInNewContext } = await import("node:vm");
   const result = await checkProperty(
     async (draw) => {
       const [url, expected, origin] = draw.pick([
@@ -314,7 +332,7 @@ test("a selected page can change before evaluation without disclosing the destin
       let actions = 0;
       let wire;
       const window = { origin };
-      const { probe } = fixture((req) => {
+      const { probe } = fixture(async (req) => {
         calls.push(req.method);
         if (req.method === "Target.getTargets")
           return {
@@ -323,29 +341,29 @@ test("a selected page can change before evaluation without disclosing the destin
             ],
           };
         if (req.method === "Target.attachToTarget") return { sessionId: "s" };
-        const value = runInNewContext(
-          req.params.expression,
+        if (req.method === "Runtime.evaluate") return prepared;
+        const value = await runGuard(
+          req.params,
           {
             URL,
             window,
             top: framed ? {} : window,
             location: new URL(url + "#PRIVATE"),
-            action: () => {
-              actions++;
-              return true;
-            },
           },
-          { timeout: 1000 },
+          () => {
+            actions++;
+            return true;
+          },
         );
         wire = value;
         return { result: { value } };
       });
       if (code === "allowed") {
-        assert.equal(await probe.evaluate("action()"), true);
+        assert.equal(await probe.evaluate("tools"), true);
         assert.equal(actions, 1);
       } else {
         await assert.rejects(
-          probe.evaluate("action()"),
+          probe.evaluate("tools"),
           /^Error: Invalid desktop response$/,
         );
         assert.equal(await probe.stage(), code);
@@ -355,6 +373,7 @@ test("a selected page can change before evaluation without disclosing the destin
         "Target.getTargets",
         "Target.attachToTarget",
         "Runtime.evaluate",
+        "Runtime.callFunctionOn",
       ]);
       assert.ok(typeof wire === "boolean" || Number.isInteger(wire));
       draw.saw(code);
@@ -379,12 +398,49 @@ test("a selected page can change before evaluation without disclosing the destin
 });
 
 test("unexpected null is not evidence of a navigation", async () => {
-  const { probe } = fixture((req) => {
+  const { probe } = fixture(async (req) => {
     if (req.method === "Target.getTargets")
       return { targetInfos: [{ type: "page", targetId: "a", url: app }] };
     if (req.method === "Target.attachToTarget") return { sessionId: "s" };
+    if (req.method === "Runtime.evaluate") return prepared;
     return { result: { value: null } };
   });
   assert.equal(await probe.stage(), "evaluate_invalid");
   probe.close();
+});
+
+test("async tool results cross the guard only as booleans and inputs stay out of code", async () => {
+  for (const result of [true, false, 1, "PRIVATE"]) {
+    const window = {};
+    const context = { URL, window, top: window, location: new URL(app) };
+    const args = ["response", 6544, "PRIVATE');throw 1;//", "receipt"];
+    let action;
+    let wire;
+    const { probe } = fixture(async (req) => {
+      if (req.method === "Target.getTargets")
+        return { targetInfos: [{ type: "page", targetId: "a", url: app }] };
+      if (req.method === "Target.attachToTarget") return { sessionId: "s" };
+      if (req.method === "Runtime.evaluate") {
+        assert.ok(!req.params.expression.includes("PRIVATE"));
+        action = runInNewContext(req.params.expression, context);
+        return prepared;
+      }
+      assert.equal(req.method, "Runtime.callFunctionOn");
+      assert.ok(!req.params.functionDeclaration.includes("PRIVATE"));
+      wire = await runGuard(req.params, context, async (...received) => {
+        assert.deepEqual(received, args);
+        assert.equal(action(...received), false);
+        return result;
+      });
+      return { result: { value: wire } };
+    });
+    const pending = probe.evaluate("tools", ...args);
+    if (typeof result === "boolean") assert.equal(await pending, result);
+    else {
+      await assert.rejects(pending, /Invalid desktop response/);
+      assert.equal(await probe.stage(), "evaluate_invalid");
+    }
+    assert.equal(wire, typeof result === "boolean" ? result : null);
+    probe.close();
+  }
 });

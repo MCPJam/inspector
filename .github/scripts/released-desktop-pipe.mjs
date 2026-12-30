@@ -1,6 +1,7 @@
 // Disposable, opt-in native QA only. Chrome DevTools Protocol on inherited
 // descriptors 3/4. No listening port and no page content in workflow output.
 import { APP_LOAD_STALL_CODES } from "../../mcpjam-inspector/shared/app-load-stall.ts";
+import { rendererStep } from "./released-desktop-tools.mjs";
 
 const appPath =
   /^\/(?:(?:p\/[A-Za-z0-9_-]+\/)?(?:home|playground|servers|tools)\/?)?$/;
@@ -113,31 +114,39 @@ const denial = [
   "scope_credentials",
 ];
 
-function guardedAction(origin, path, action) {
+async function guardedAction(origin, path, action, ...args) {
   if (window !== top) return 0;
   if (location.protocol === "about:" && location.pathname === "blank") return 1;
   if (location.protocol === "chrome-error:") return 2;
   if (location.origin === "null" || window.origin === "null") return 3;
   if (location.origin !== origin) return 4;
-  if (!path.test(location.pathname)) return 5;
+  if (!new RegExp(path).test(location.pathname)) return 5;
   // The origin excludes userinfo. Recheck the selection rule after navigation.
   const url = new URL(location.href);
   if (url.username || url.password) return 6;
-  const value = action();
-  const boolean = (result) => (typeof result === "boolean" ? result : null);
-  return value instanceof Promise ? value.then(boolean) : boolean(value);
+  if (action === "tools") {
+    const value = await this(...args);
+    return typeof value === "boolean" ? value : null;
+  }
+  if (action === "root")
+    return !!document.getElementById("root")?.childElementCount;
+  const card = document.querySelector("[data-testid=startup-recovery-card]");
+  if (action === "card") return !!card;
+  if (action === "stage") return card?.dataset.stage === args[0];
+  return null;
 }
 
 export function openDesktopPipe(child, port) {
   const { call, close } = channel(child.stdio[3], child.stdio[4]);
   let session;
+  let actionId;
   let failure;
   // exerciseTools replaces exceptions with a fixed tool stage. The workflow
   // then asks for a snapshot, which must never attach to a replacement page.
-  async function evaluate(expression) {
+  async function evaluate(action, ...args) {
     if (failure) throw failure;
     try {
-      return await evaluateOnce(expression);
+      return await evaluateOnce(action, args);
     } catch (error) {
       failure ??=
         error instanceof ProbeFailure
@@ -147,7 +156,7 @@ export function openDesktopPipe(child, port) {
       throw failure;
     }
   }
-  async function evaluateOnce(expression) {
+  async function evaluateOnce(action, args) {
     if (!session) {
       const { targetInfos } = await call("targets", "Target.getTargets");
       const { id: targetId, stage } = pageSelection(targetInfos, port);
@@ -159,14 +168,37 @@ export function openDesktopPipe(child, port) {
       if (typeof attached.sessionId !== "string" || !attached.sessionId)
         throw new ProbeFailure("attach_invalid", "Packaged window unavailable");
       session = attached.sessionId;
+      // Obtain a handle to fixed local code without invoking it. A document
+      // replacement invalidates this handle and fails the probe closed.
+      const prepared = await call(
+        "prepare",
+        "Runtime.evaluate",
+        { expression: rendererStep.toString(), returnByValue: false },
+        session,
+      );
+      if (
+        prepared.exceptionDetails ||
+        prepared.result?.type !== "function" ||
+        typeof prepared.result.objectId !== "string" ||
+        !prepared.result.objectId
+      )
+        throw new ProbeFailure("prepare_invalid");
+      actionId = prepared.result.objectId;
     }
-    // The target can navigate after attachment. Recheck in the same JS task
-    // as the action. Expressions are fixed test code, never workflow inputs.
+    // CDP binds the renderer function as the guard's receiver. Scope checks
+    // and action invocation share one task. All inputs travel as data.
     const response = await call(
       "evaluate",
-      "Runtime.evaluate",
+      "Runtime.callFunctionOn",
       {
-        expression: `(${guardedAction.toString()})(${JSON.stringify("http://127.0.0.1:" + port)}, ${appPath}, () => (${expression}))`,
+        objectId: actionId,
+        functionDeclaration: guardedAction.toString(),
+        arguments: [
+          "http://127.0.0.1:" + port,
+          appPath.source,
+          action,
+          ...args,
+        ].map((value) => ({ value })),
         returnByValue: true,
         awaitPromise: true,
       },
@@ -188,22 +220,13 @@ export function openDesktopPipe(child, port) {
   }
   async function stage() {
     try {
-      const card =
-        "document.querySelector('[data-testid=startup-recovery-card]')";
-      if (await evaluate("!!" + card)) {
+      if (await evaluate("card")) {
         for (const code of APP_LOAD_STALL_CODES) {
-          if (
-            await evaluate(card + "?.dataset.stage===" + JSON.stringify(code))
-          )
-            return code;
+          if (await evaluate("stage", code)) return code;
         }
         return "unknown_card";
       }
-      return (await evaluate(
-        "!!document.getElementById('root')?.childElementCount",
-      ))
-        ? "mounted"
-        : "empty_root";
+      return (await evaluate("root")) ? "mounted" : "empty_root";
     } catch (error) {
       return error instanceof ProbeFailure ? error.stage : "probe_unavailable";
     }
