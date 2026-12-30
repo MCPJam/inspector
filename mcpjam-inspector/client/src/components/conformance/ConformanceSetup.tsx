@@ -315,7 +315,8 @@ export function ConformanceSetup({
     if (!serverName) return;
     const form = eventsForm.current;
     if (hasEvents && isHostedMode()) setStartingEvents(true);
-    const collected = await form?.collect(otherSuites, timeoutFor?.(serverName));
+    const collected =
+      form && (await form.collect(otherSuites, timeoutFor?.(serverName)));
     setStartingEvents(false);
     // The Events form says what to fix.
     if (form && !collected) return;
