@@ -57,6 +57,8 @@ export interface WebhookSubscription {
   reply: RuleReply;
   /** The events delivered so far, in the order they arrived. */
   events(): Promise<SeenEvent[]>;
+  /** Subscribe the same URL again. The answer says how far the server got. */
+  refresh(): Promise<RuleReply>;
   /** Unsubscribe now. It happens after the check in any case, and only once. */
   stop(): Promise<void>;
 }
@@ -111,7 +113,7 @@ export async function subscribe(
         }))
     );
   };
-  return { reply, events, stop };
+  return { reply, events, refresh: ask, stop };
 }
 
 /** Make one call that starts a subscription in `mode`. */

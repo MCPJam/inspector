@@ -58,9 +58,14 @@ async function replayAfter(
     (mode === "poll" ? returned().at(-1) === true : returned().every(Boolean));
   // A new event is no progress: a busy server never stops sending those.
   await catchUp(ctx, again, finished, () => returned().filter(Boolean).length);
+  // A lost POST may come again after minutes, so an event is only left out once
+  // the server is done with it. A server that said `truncated: true` can't fail.
+  const done = async () =>
+    (again.truncated() === true || (await again.settled())) &&
+    again.events().length > 0;
   return {
     ...leg,
-    answered: finished() || (mode === "webhook" && again.events().length > 0),
+    answered: finished() || (mode === "webhook" && (await done())),
     returned: returned(),
     truncated: again.truncated(),
   };

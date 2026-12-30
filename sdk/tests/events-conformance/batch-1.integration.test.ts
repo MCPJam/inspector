@@ -4,11 +4,13 @@
  */
 import { describe, expect, it } from "vitest";
 import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
+import { events5 } from "../../src/events-conformance/rules/events-5.js";
 import {
   FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
 } from "../support/dual-era-events.js";
 import {
+  deliverToReceiver,
   rubricStatus,
   runRulesOnFixture,
   type RuleRunOptions,
@@ -165,6 +167,44 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     ].map(([, missing, all]) => Number(all) - Number(missing));
     expect(counts).toEqual([2, 2]);
   }, 20_000);
+
+  it.each([
+    ["the oldest webhook is", 1],
+    ["all the old webhooks are", 3],
+  ])(
+    "events-5 does not Fail a server when %s only late",
+    async (_what, late) => {
+      let watch: string | undefined;
+      const watched: string[] = [];
+      const result = await runRulesOnFixture({
+        query: "?eventsCaller=trusted",
+        checks: [{ ...events5, modes: ["webhook"] }],
+        events: {
+          autoEmitMs: 0,
+          // The replay loses the first POST of the late events, and the next
+          // one comes after the check.
+          retryDelaysMs: [60_000],
+          deliveryFetch: async (input, init) => {
+            const url = String(input);
+            const { eventId } = JSON.parse(String(init?.body));
+            watch ??= url;
+            if (url === watch && eventId) watched.push(eventId);
+            const lost =
+              url !== watch && watched.slice(0, late).includes(eventId);
+            return lost
+              ? new Response(null, { status: 503 })
+              : deliverToReceiver(input, init);
+          },
+        },
+        config: WITH_LIMIT,
+      });
+      const [check] = result.checks;
+      expect(watched).toHaveLength(3);
+      expect(check!.message).toMatch(/did not finish a replay/);
+      expect(rubricStatus(check!)).toBe("Warning");
+    },
+    20_000
+  );
 
   it("events-5 goes past a limit of 100 without waiting for each event", async () => {
     const started = Date.now();

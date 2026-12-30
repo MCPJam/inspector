@@ -32,6 +32,8 @@ export interface Follower {
   truncated(): boolean | null;
   /** The server says there is nothing more for now. Only a poll can tell. */
   drained(): boolean;
+  /** The server is done with the events right after the cursor it started from. */
+  settled(): Promise<boolean>;
   /** How long to wait before the next `look`, in ms. */
   waitMs(): number;
   look(): Promise<void>;
@@ -70,6 +72,7 @@ async function followByPoll(
     // A later `true` still tells the client about the gap.
     truncated: () => truncated.includes(true) || flagOf(truncated[0]),
     drained,
+    settled: async () => drained(),
     waitMs() {
       const asked = page?.nextPollMs;
       const ms = typeof asked === "number" ? asked : DEFAULT_POLL_MS;
@@ -94,6 +97,7 @@ async function followByPush(
     events: () => streamedEvents(stream),
     truncated: () => flagOf(active.params.truncated),
     drained: () => false,
+    settled: async () => false,
     waitMs: () => LOOK_AGAIN_MS,
     async look() {},
     stop: () => stream.close(),
@@ -108,16 +112,24 @@ async function followByWebhook(
   if (!subscription?.reply.ok) return undefined;
   const { cursor, truncated } = subscription.reply.result;
   let events: SeenEvent[] = [];
+  const look = async () => {
+    // POSTs can overtake each other, so arrival order is only the tie-break.
+    events = (await subscription.events()).sort((a, b) => a.at - b.at || 0);
+  };
   return {
     cursor: cursorOf(cursor),
     events: () => events,
     truncated: () => flagOf(truncated),
     drained: () => false,
-    waitMs: () => receiverPollMs(ctx),
-    async look() {
-      // POSTs can overtake each other, so arrival order is only the tie-break.
-      events = (await subscription.events()).sort((a, b) => a.at - b.at || 0);
+    async settled() {
+      const reply = await subscription.refresh();
+      // What the server is done with by now has arrived, if it ever will.
+      await look();
+      const reached = reply.ok ? cursorOf(reply.result.cursor) : null;
+      return reached !== null && reached !== from;
     },
+    waitMs: () => receiverPollMs(ctx),
+    look,
     stop: subscription.stop,
   };
 }

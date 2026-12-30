@@ -46,13 +46,16 @@ interface FixtureRun {
 
 const certificate = mintTestCertificate();
 
+/** How the fixture's webhooks reach the run's receiver. */
+export const deliverToReceiver = trustingFetch(certificate);
+
 /** Connect MCPJam's client to a fresh fixture, and take both down after `use`. */
 export async function withEventsFixture<T>(
   options: Omit<RuleRunOptions, "checks" | "config">,
   use: (run: FixtureRun) => Promise<T>
 ): Promise<T> {
   const hub = new FixtureEventsHub({
-    deliveryFetch: trustingFetch(certificate),
+    deliveryFetch: deliverToReceiver,
     ...options.events,
   });
   const server = http.createServer(
