@@ -6,7 +6,7 @@
 
 The Events rule checks no longer give a wrong verdict in these cases:
 
-- A stream that the server drops with no final answer counts as closed. `events-1` no longer fails the server for what came after.
+- A stream that the server drops with no final answer counts as closed. `events-2` no longer fails the server for the silence after that.
 - An event list of more than 20 pages is a "could not run" when the check found no event in it. Before, the check said that the server offers none.
 - `events-1` also sees a change of a required field that is not among the properties.
 - `events-3` also makes an event when only the subscription with no `cursor` is refused, so it can fail that server.
