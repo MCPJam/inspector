@@ -409,7 +409,13 @@ function emit(
     const consoleFn = eventName.endsWith(".failed")
       ? console.error
       : console.log;
-    consoleFn(`[event] ${eventName}`, fullPayload);
+    // Railway counts physical lines. Only serialize the reconstructed row,
+    // never the caller's payload. Keep local console objects inspectable.
+    if (HOSTED_MODE) {
+      consoleFn(`[event] ${fullPayload.event}`, JSON.stringify(fullPayload));
+    } else {
+      consoleFn(`[event] ${eventName}`, fullPayload);
+    }
   }
 }
 
