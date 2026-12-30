@@ -16,19 +16,23 @@ export function modeLabels(modes: readonly DeliveryModeKey[]): string {
 }
 
 /**
- * The checks the picker lists and may run. The push-only and SHOULD ones are
- * among them only with `pushAndShoulds`, the
- * `conformance-events-push-and-shoulds` flag.
+ * The checks a user can see. The push-only and SHOULD ones are among them only
+ * with `pushAndShoulds`, the `conformance-events-push-and-shoulds` flag.
  */
+function listedEventsChecks(pushAndShoulds: boolean) {
+  return EVENTS_RULE_CHECK_CATALOG.filter(
+    ({ pushOrShould }) => pushAndShoulds || !pushOrShould,
+  );
+}
+
+/** The checks the picker lists, and the picked ones that can run. */
 export function eventsCheckSelection(
   hosted: boolean,
   compatibleModes: readonly DeliveryModeKey[],
   picked: ReadonlySet<EventsRuleCheckId>,
   pushAndShoulds: boolean,
 ) {
-  const listed = EVENTS_RULE_CHECK_CATALOG.filter(
-    ({ pushOrShould }) => pushAndShoulds || !pushOrShould,
-  );
+  const listed = listedEventsChecks(pushAndShoulds);
   const disabled = new Map<string, string>();
   const catalog = listed.map((check) => {
     const { id, title, description, modes, pushOnly } = check;

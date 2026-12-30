@@ -13,9 +13,11 @@ export type SavedEventPost = {
   hasBody: boolean;
 };
 type Change = Target & { checkId: string; previous: string };
-const list = makeFunctionReference<"query", Target, SavedEventPost[]>(
-  "conformancePosts:list",
-);
+const savedEventPostsQuery = makeFunctionReference<
+  "query",
+  Target,
+  SavedEventPost[]
+>("conformancePosts:list");
 type Write = {
   checkId: string;
   previous: string | null;
@@ -42,7 +44,7 @@ export function SavedEventPosts({
   target: Target;
   children: (store: PostStore) => ReactNode;
 }) {
-  const saved = useQuery(list, target);
+  const saved = useQuery(savedEventPostsQuery, target);
   const write = useAction(save);
   const erase = useMutation(remove);
   return children({
