@@ -16,6 +16,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import {
+  stageReader,
+  directorySize,
+  rendererAtFailure,
+} from "./released-desktop-stages.mjs";
+
 const repo = "MCPJam/inspector";
 
 export function assertHostedRunner(env) {
@@ -140,7 +146,9 @@ export async function waitForRenderer(
   child,
   start,
   pause = sleep,
+  onPending,
 ) {
+  let seenClient = false;
   let seenServer = false;
   const observeHealth = startupObserver(version);
   const deadline = start + 90_000;
@@ -174,6 +182,10 @@ export async function waitForRenderer(
     seenServer = true;
     const result = observeHealth(body, Math.round(observedAt - start));
     if (result) return result;
+    if (body.hasActiveClient === true) {
+      seenClient = true;
+      onPending?.("active_too_briefly");
+    } else onPending?.(seenClient ? "disconnected" : "never_active");
   }
   throw new Error(
     !seenServer
@@ -184,16 +196,43 @@ export async function waitForRenderer(
 
 async function observe(binary, home, version) {
   const port = await freePort();
+  const mac = process.platform === "darwin";
   const start = performance.now();
   const child = spawn(binary, ["--user-data-dir=" + join(home, "profile")], {
     env: desktopEnvironment(process.env, home, port),
     cwd: home,
-    stdio: "ignore",
+    stdio: mac ? ["ignore", "pipe", "pipe"] : "ignore",
   });
+  const output = mac ? stageReader(child.stdout) : null;
+  const errors = mac ? stageReader(child.stderr) : null;
   await once(child, "spawn");
   const exited = once(child, "exit");
+  let subscription = "no_valid_health_sample";
   try {
-    return await waitForRenderer(port, version, child, start);
+    return await waitForRenderer(
+      port,
+      version,
+      child,
+      start,
+      sleep,
+      (stage) => {
+        subscription = stage;
+      },
+    );
+  } catch (error) {
+    if (mac)
+      process.stderr.write(
+        JSON.stringify({
+          event: "mac_startup_failed",
+          subscription,
+          rendererAtFailure: rendererAtFailure(child),
+          tempPathBytes: directorySize(home),
+          profilePathBytes: directorySize(join(home, "profile")),
+          stdoutHints: output(),
+          stderrHints: errors(),
+        }) + "\n",
+      );
+    throw error;
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill();
     const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
@@ -201,6 +240,9 @@ async function observe(binary, home, version) {
       await exited;
     } finally {
       clearTimeout(timer);
+      // A surviving helper may still own the other end of an inherited pipe.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
     }
   }
 }

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
+import {
+  directorySize,
+  rendererAtFailure,
+  stageReader,
+} from "./released-desktop-stages.mjs";
 // The same runner exported by @mcpjam/testing/property, before npm install.
 import { checkProperty, PropertyFailure } from "../../testing/src/property.ts";
 
@@ -244,4 +249,140 @@ test("a late wake-up never starts another health request", async (t) => {
     /Embedded server never became healthy/,
   );
   assert.equal(request.mock.callCount(), 0);
+});
+
+test("macOS failure evidence distinguishes no client, loss and late activity", async (t) => {
+  let now;
+  let sequence;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(globalThis, "fetch", async () => ({
+    status: 200,
+    async json() {
+      return {
+        status: "ok",
+        version: "3.37.0",
+        hasActiveClient: sequence.shift(),
+      };
+    },
+  }));
+  for (const [states, expected] of [
+    [[false, false], "never_active"],
+    [[true, false], "disconnected"],
+    [[false, true], "active_too_briefly"],
+  ]) {
+    now = 88_500;
+    sequence = states;
+    const observed = [];
+    await assert.rejects(
+      waitForRenderer(
+        1,
+        "3.37.0",
+        { exitCode: null, signalCode: null },
+        0,
+        async (ms) => {
+          now += ms;
+        },
+        (stage) => observed.push(stage),
+      ),
+      /Renderer never held an active subscription/,
+    );
+    assert.equal(observed.at(-1), expected);
+  }
+});
+
+function boundedOutput(reader) {
+  return (draw) => {
+    const [input, label] = draw.pick([
+      ["MCPJam Electron app ready", "main_ready"],
+      ["Failed to initialize app:", "main_init_error"],
+      ["Failed to show startup failure dialog:", "dialog_error"],
+      ["Unable to load preload script:", "preload_error"],
+      ["ENAMETOOLONG", "path_too_long"],
+      ["SENSITIVE", ""],
+    ]);
+    const chunkSize = draw.pick([1, 2, 7, 128]);
+    const repetitions = draw.pick([1, 3]);
+    const output = new EventEmitter();
+    const read = reader(output);
+    const bytes = Buffer.from(
+      (
+        "🚨 private://user?token=SENSITIVE\n" +
+        input +
+        " private@example.invalid"
+      ).repeat(repetitions),
+    );
+    for (let i = 0; i < bytes.length; i += chunkSize)
+      output.emit("data", bytes.subarray(i, i + chunkSize));
+    assert.deepEqual(read(), label ? [label] : []);
+    draw.saw(label ? "recognized" : "ignored");
+  };
+}
+test("only fixed hints survive arbitrary chunking, unrelated text and repeated secrets", async () => {
+  const options = { everyCase: true, maxCases: 48 };
+  const pass = await checkProperty(boundedOutput(stageReader), options);
+  assert.equal(pass.cases, 48);
+  assert.equal(pass.skipped, 0);
+  assert.deepEqual({ ...pass.saw }, { recognized: 40, ignored: 8 });
+  for (const broken of [() => () => [], () => () => ["SENSITIVE"]]) {
+    const failure = await checkProperty(boundedOutput(broken), options).catch(
+      (e) => e,
+    );
+    assert.ok(failure instanceof PropertyFailure);
+    await assert.rejects(
+      checkProperty(boundedOutput(broken), { replay: failure.replay }),
+      PropertyFailure,
+    );
+    await checkProperty(boundedOutput(stageReader), { replay: failure.replay });
+  }
+});
+
+test("stream limits and pipe errors are bounded and isolated", () => {
+  const out = new EventEmitter();
+  const err = new EventEmitter();
+  const readOut = stageReader(out);
+  const readErr = stageReader(err);
+  out.emit("data", Buffer.from("MCPJam Electron "));
+  err.emit("data", Buffer.from("app ready"));
+  out.emit("data", Buffer.alloc(256 * 1024, 0));
+  out.emit("data", Buffer.from("MCPJam Electron app ready"));
+  err.emit("error", new Error("private"));
+  assert.deepEqual(readOut(), ["scan_limit"]);
+  assert.deepEqual(readErr(), ["pipe_error"]);
+  assert.equal(directorySize("a".repeat(63)), "under_64");
+  assert.equal(directorySize("é".repeat(32)), "64_to_95");
+  assert.equal(directorySize("é".repeat(48)), "96_or_more");
+});
+
+test("renderer presence uses an output-free parent-scoped process check", () => {
+  const live = { exitCode: null, signalCode: null, pid: 12 };
+  for (const [status, expected] of [
+    [0, "present"],
+    [1, "absent"],
+    [2, "unknown"],
+    [null, "unknown"],
+  ]) {
+    assert.equal(
+      rendererAtFailure(live, (bin, args, opts) => {
+        assert.equal(bin, "/usr/bin/pgrep");
+        assert.deepEqual(args.slice(0, 3), ["-P", "12", "-f"]);
+        assert.ok(args[3].includes("--type=renderer"));
+        assert.deepEqual(opts, { stdio: "ignore", env: {}, timeout: 1000 });
+        return { status, stderr: "private" };
+      }),
+      expected,
+    );
+  }
+  for (const fields of [
+    { pid: -1 },
+    { pid: 0 },
+    { exitCode: 0 },
+    { signalCode: "SIGTERM" },
+  ]) {
+    assert.equal(
+      rendererAtFailure({ ...live, ...fields }, () =>
+        assert.fail("invalid pid or exited child"),
+      ),
+      "unknown",
+    );
+  }
 });
