@@ -163,6 +163,22 @@ describe("toToolCallGroupItem", () => {
       icon: Search,
     });
   });
+
+  it.each([
+    ["search_mcp_docs", { isError: true, content: [] }, "error"],
+    ["read_mcp_resource", { error: "Resource not found" }, "error"],
+    ["search_mcp_docs", { content: [], error: "a field of its own" }, "done"],
+  ])(
+    "with details hidden, marks %s returning %j as %s",
+    (name, output, status) => {
+      const part = {
+        ...tool("a", "output-available", { output }),
+        type: `tool-${name}`,
+      };
+      expect(toToolCallGroupItem(part as never, true).status).toBe(status);
+      expect(toToolCallGroupItem(part as never).status).toBe("done");
+    },
+  );
 });
 
 describe("lastPartShowsProgress", () => {
