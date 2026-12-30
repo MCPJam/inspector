@@ -138,3 +138,100 @@ it("honors opt outs, bounds fanout and does not partially enqueue", async () => 
   expect((await post([valid])).status).toBe(403);
   expect(rows).toEqual([]);
 });
+
+it("carries one primary attempt through the real relay before any terminal span, then links first-document recovery", async () => {
+  const ops = createDesktopOperations(true, "3.37.1", "darwin");
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
+    app.request(new URL(url).pathname, init),
+  );
+  const start = ops.begin("desktop.start");
+  start.attempt();
+  await ops.flush();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    operation: "desktop.start.begin",
+    trace_id: start.trace_id,
+    span_id: start.span_id,
+    outcome: "started",
+    surface: "main",
+    durationMs: 0,
+  });
+  const load = ops.begin("renderer.load", start);
+  const receive = ops.firstRenderer(load);
+  const block = {
+    startup_stage: "app_load/guest_session_failed",
+    startup_trigger: "failure",
+  };
+  const message = {
+    kind: "startup",
+    phase: "state",
+    stage: block.startup_stage,
+    auth: "guest",
+    version: "3.37.1",
+    milestone: { outcome: "blocked", ...block },
+  };
+  receive({ ...message, version: "3.37.0" });
+  receive({ ...message, operationId: "private" });
+  receive(message);
+  load.end("ok");
+  start.end("ok");
+  receive({ ...message, stage: "ready", milestone: { outcome: "ready" } });
+  receive({
+    ...message,
+    stage: "ready",
+    milestone: { outcome: "recovered", ...block, startup_trigger: "deadline" },
+  });
+  receive({
+    ...message,
+    stage: "ready",
+    milestone: { outcome: "recovered", ...block },
+  });
+  await ops.flush();
+  expect(rows.map((r) => r.outcome)).toEqual([
+    "started",
+    "blocked",
+    "ok",
+    "ok",
+    "recovered",
+  ]);
+  expect(rows[3]).toMatchObject({
+    operation: "desktop.start",
+    span_id: start.span_id,
+  });
+  for (const i of [1, 4])
+    expect(rows[i]).toMatchObject({
+      operation: "renderer.startup",
+      surface: "renderer",
+      trace_id: start.trace_id,
+      parent_span_id: load.span_id,
+      ...block,
+    });
+  expect(JSON.stringify(rows)).not.toContain("private");
+});
+
+it("rejects impossible milestone fields even if the client bypasses the sender", async () => {
+  const direct = {
+    ...valid,
+    operation: "renderer.startup",
+    parent_span_id: "8" + "a".repeat(15),
+    outcome: "ready",
+  };
+  const block = {
+    startup_stage: "app_load/auth_pending",
+    startup_trigger: "deadline",
+  };
+  for (const row of [
+    { ...valid, outcome: "started" },
+    { ...valid, operation: "desktop.start.begin", outcome: "started" },
+    { ...valid, ...block },
+    { ...direct, ...block },
+    { ...direct, parent_span_id: undefined },
+    { ...direct, outcome: "blocked" },
+    { ...direct, outcome: "recovered", ...block, startup_stage: "private" },
+    { ...direct, outcome: "recovered", ...block, startup_trigger: "private" },
+  ])
+    expect((await post([row])).status).toBe(400);
+  expect(rows).toEqual([]);
+  expect((await post([direct])).status).toBe(202);
+  expect(rows).toHaveLength(1);
+});

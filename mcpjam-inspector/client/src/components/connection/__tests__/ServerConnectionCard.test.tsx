@@ -16,6 +16,7 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
+import { track } from "@/lib/analytics";
 import { toast } from "sonner";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
@@ -1077,6 +1078,73 @@ describe("ServerConnectionCard", () => {
     });
   });
 
+  describe("tunnel setup telemetry", () => {
+    const events = () =>
+      vi
+        .mocked(track)
+        .mock.calls.filter(([name]) => name === "tunnel_lifecycle")
+        .map(([, props]) => props);
+    const open = async () => {
+      render(
+        <ServerConnectionCard server={createServer()} {...defaultProps} />,
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Create tunnel" }));
+      });
+    };
+
+    beforeEach(() => localStorage.removeItem(TUNNEL_EXPLANATION_DISMISSED_KEY));
+    afterEach(() => localStorage.removeItem(TUNNEL_EXPLANATION_DISMISSED_KEY));
+
+    it("dismissing before confirmation is a cancellation without a start", async () => {
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(events().map((e) => e?.outcome)).toEqual(["cancelled"]);
+    });
+
+    it("retries after errors are new attempts and dismissing an error does not cancel", async () => {
+      const { createServerTunnel } = await import("@/lib/apis/mcp-tunnels-api");
+      vi.mocked(createServerTunnel)
+        .mockRejectedValueOnce(new Error("private"))
+        .mockRejectedValueOnce(new Error("private"));
+      await open();
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Create tunnel" }),
+          );
+        });
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(events().map((e) => e?.outcome)).toEqual([
+        "started",
+        "failed",
+        "started",
+        "failed",
+      ]);
+      expect(new Set(events().map((e) => e?.attempt_id)).size).toBe(2);
+      expect(JSON.stringify(events())).not.toContain("private");
+    });
+
+    it("skipping confirmation and reusing a tunnel does not count a new creation", async () => {
+      const { createServerTunnel } = await import("@/lib/apis/mcp-tunnels-api");
+      vi.mocked(createServerTunnel).mockResolvedValueOnce({
+        serverId: "private",
+        url: "https://example.com/?k=private",
+        existed: true,
+      });
+      localStorage.setItem(TUNNEL_EXPLANATION_DISMISSED_KEY, "true");
+      await open();
+      expect(events().map((e) => e?.outcome)).toEqual(["started", "reused"]);
+      expect(
+        vi
+          .mocked(track)
+          .mock.calls.some(([event]) => event === "tunnel_created"),
+      ).toBe(false);
+      expect(JSON.stringify(events())).not.toContain("private");
+    });
+  });
+
   describe("tunnel URL", () => {
     it("shows copy url tunnel pill when connected with tunnel", () => {
       const server = createServer({ connectionStatus: "connected" });
@@ -1422,6 +1490,12 @@ describe("ServerConnectionCard", () => {
         expect(toast.warning as Mock).toHaveBeenCalledWith(
           expect.stringContaining("Tunnel for test-server ended")
         );
+        expect(
+          vi
+            .mocked(track)
+            .mock.calls.filter(([name]) => name === "tunnel_lifecycle")
+            .map(([, props]) => props?.outcome),
+        ).toEqual(["started", "ready", "disconnected"]);
       } finally {
         localStorage.removeItem(TUNNEL_EXPLANATION_DISMISSED_KEY);
         vi.useRealTimers();

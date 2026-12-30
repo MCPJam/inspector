@@ -7,11 +7,13 @@ import {
   EVENTS_RULE_CHECKS,
   type EventsRuleCheckId,
 } from "../../src/events-conformance/rule-checks.js";
+import { events5 } from "../../src/events-conformance/rules/events-5.js";
 import {
   FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
 } from "../support/dual-era-events.js";
 import {
+  deliverToReceiver,
   rubricStatus,
   runRulesOnFixture,
   type RuleRunOptions,
@@ -119,6 +121,8 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     async (id, _row, query, expected, message, config) => {
       const result = await runRulesOnFixture({
         query,
+        // A new event at the wrong moment would leave events-5 without an answer.
+        ...(id === "events-5" ? { events: { autoEmitMs: 0 } } : {}),
         config: { checkIds: [id], ...config },
       });
       expect(result.checks).toHaveLength(1);
@@ -168,6 +172,48 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     ].map(([, missing, all]) => Number(all) - Number(missing));
     expect(counts).toEqual([2, 2]);
   }, 20_000);
+
+  it.each([
+    ["the oldest webhook is", 0, 1],
+    ["all the old webhooks are", 0, 3],
+    // The replay brings the one that never came, so the cursor does move.
+    ["the first webhook never came and the next is", 1, 1],
+  ])(
+    "events-5 does not Fail a server when %s only late",
+    async (_what, missed, late) => {
+      let watch: string | undefined;
+      const sent: string[] = [];
+      const result = await runRulesOnFixture({
+        query: "?eventsCaller=trusted",
+        checks: [{ ...events5, modes: ["webhook"] }],
+        events: {
+          autoEmitMs: 0,
+          // A lost POST is sent again after the check. The first URL loses the
+          // missed events, and the replay loses the late ones.
+          retryDelaysMs: [60_000],
+          deliveryFetch: async (input, init) => {
+            const url = String(input);
+            const { eventId } = JSON.parse(String(init?.body));
+            watch ??= url;
+            if (url === watch && eventId) sent.push(eventId);
+            const lost =
+              url === watch
+                ? sent.slice(0, missed)
+                : sent.slice(missed, missed + late);
+            return lost.includes(eventId)
+              ? new Response(null, { status: 503 })
+              : deliverToReceiver(input, init);
+          },
+        },
+        config: WITH_LIMIT,
+      });
+      const [check] = result.checks;
+      expect(sent).toHaveLength(missed + 3);
+      expect(check!.message).toMatch(/did not finish a replay/);
+      expect(rubricStatus(check!)).toBe("Warning");
+    },
+    20_000
+  );
 
   it("events-5 goes past a limit of 100 without waiting for each event", async () => {
     const started = Date.now();

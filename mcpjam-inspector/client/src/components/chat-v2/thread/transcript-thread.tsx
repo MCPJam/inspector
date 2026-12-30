@@ -262,6 +262,7 @@ export function TranscriptThread({
   toolRenderOverrides,
   showInlineEdit = true,
   minimalMode = false,
+  showToolDetails = false,
   interactive = true,
   widgetPolicy = "live",
   reasoningDisplayMode = "inline",
@@ -596,6 +597,7 @@ export function TranscriptThread({
               toolRenderOverrides={toolRenderOverrides}
               showInlineEdit={showInlineEdit}
               minimalMode={minimalMode}
+              showToolDetails={showToolDetails}
               interactive={interactive}
               widgetPolicy={widgetPolicy}
               reasoningDisplayMode={reasoningDisplayMode}
@@ -627,6 +629,7 @@ export function TranscriptThread({
                   <AppToolInvocationPart
                     key={invocation.id}
                     invocation={invocation}
+                    hidesDetails={minimalMode && !showToolDetails}
                   />
                 ))}
               </div>

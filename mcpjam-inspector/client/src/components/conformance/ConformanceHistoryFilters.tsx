@@ -4,13 +4,7 @@
  * the runs History has loaded.
  */
 import { Input } from "@mcpjam/design-system/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@mcpjam/design-system/select";
+import { SearchableSelect } from "@mcpjam/design-system/searchable-select";
 import { ChevronDown, ChevronsUpDown, ChevronUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -133,9 +127,12 @@ export function ConformanceHistoryFilters({
   /** Saved server id → display name: the filter's options. */
   serverNames?: ReadonlyMap<string, string>;
 }) {
-  const serverOptions = [...(serverNames ?? new Map<string, string>())].sort(
-    ([, a], [, b]) => serverNameCollator.compare(a, b),
-  );
+  const serverOptions = [
+    { value: "all", label: "All servers" },
+    ...[...(serverNames ?? new Map<string, string>())]
+      .sort(([, a], [, b]) => serverNameCollator.compare(a, b))
+      .map(([id, name]) => ({ value: id, label: name })),
+  ];
 
   return (
     <div className="flex items-center gap-2">
@@ -147,28 +144,20 @@ export function ConformanceHistoryFilters({
         className="h-8 min-w-0 flex-1"
         data-testid="conformance-history-search"
       />
-      <Select
+      <SearchableSelect
+        options={serverOptions}
         value={serverFilter ?? "all"}
         onValueChange={(value) =>
           onServerFilterChange(value === "all" ? null : value)
         }
-      >
-        <SelectTrigger
-          data-testid="conformance-history-server-filter"
-          className={filterTriggerClass}
-          aria-label="Filter runs by server"
-        >
-          <SelectValue placeholder="Servers" />
-        </SelectTrigger>
-        <SelectContent align="end">
-          <SelectItem value="all">All servers</SelectItem>
-          {serverOptions.map(([id, name]) => (
-            <SelectItem key={id} value={id}>
-              {name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        placeholder="Servers"
+        searchPlaceholder="Search servers…"
+        emptyMessage="No servers match your search."
+        ariaLabel="Filter runs by server"
+        triggerClassName={filterTriggerClass}
+        align="end"
+        dataTestId="conformance-history-server-filter"
+      />
     </div>
   );
 }

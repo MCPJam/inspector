@@ -716,7 +716,15 @@ function createMainWindow(serverUrl: string): BrowserWindow {
     show: false, // Don't show until ready
   });
 
-  desktopDiagnostics.bind(window, rendererDevServerUrl ?? serverUrl);
+  const load = operations.begin(
+    "renderer.load",
+    initialLaunch ? startup : undefined,
+  );
+  desktopDiagnostics.bind(
+    window,
+    rendererDevServerUrl ?? serverUrl,
+    initialLaunch ? operations.firstRenderer(load) : undefined,
+  );
   desktopSentryIdentity.bind(window, rendererDevServerUrl ?? serverUrl);
 
   // Load the app
@@ -730,7 +738,6 @@ function createMainWindow(serverUrl: string): BrowserWindow {
     accessUrl.hash = new URLSearchParams({
       token: localHarnessSessionToken,
     }).toString();
-  const load = operations.begin("renderer.load", initialLaunch ? startup : undefined);
   window.webContents.once("did-finish-load", () => load.end("ok"));
   window.webContents.on("did-fail-load", (_event, code, _description, _url, mainFrame) => {
     if (mainFrame) load.end(code === -3 ? "cancelled" : "failed");
@@ -1497,6 +1504,8 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
 } else {
+  // Observe the primary process even if whenReady or embedded startup stalls.
+  startup.attempt();
   app.on("second-instance", (_event, argv) => {
     const protocolUrl = findOAuthCallbackUrl(argv);
     if (protocolUrl) {
