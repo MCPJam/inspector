@@ -5,15 +5,29 @@
  *
  * A verdict maps onto that shape like this: `passed` and `failed` as they are,
  * `not-applicable` and `could-not-run` as a skipped check with that skip
- * reason. The Inspector and the CLI show `could-not-run` as a warning.
+ * reason. The Inspector and the CLI show `could-not-run` as a warning, unless
+ * the run's own setup is why: no login, no webhook receiver, or an off-limits
+ * request that no caller could make. The `details` then name what is missing,
+ * and the check is a skip that costs no points.
  */
+import { needsSetupDetails } from "../conformance-input.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
+import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
-import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
-import { EVENTS_RULE_CHECKS } from "./rule-checks.js";
-import { openRuleStream, requestRule } from "./rules/context.js";
-import { isRecord, readEventTypes } from "./rules/reading.js";
+import {
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
+  conformanceEventsPushAndShouldsEnabled,
+} from "./flag.js";
+import { EVENTS_RULE_CHECKS, eventsRuleChecks } from "./rule-checks.js";
+import {
+  loginGap,
+  openRuleStream,
+  requestRule,
+  withoutLogin,
+} from "./rules/context.js";
+import { needsNoArguments, readEventTypes } from "./rules/reading.js";
 import { gateRuleSetup } from "./rules/setup.js";
 import {
   RuleCouldNotRun,
@@ -22,7 +36,10 @@ import {
   type RuleEventType,
   type RuleGrade,
   type RuleListOutcome,
+  type RuleRefusal,
   type RuleSetup,
+  type RuleStream,
+  type RuleTarget,
 } from "./rules/types.js";
 import type { EventsConformanceConfig } from "./runner.js";
 import {
@@ -54,28 +71,48 @@ function selectChecks(
         `Known: ${known.join(", ")}.`
     );
   }
-  return registered.filter((check) => asked?.includes(check.id) ?? true);
+  const usable = eventsRuleChecks(
+    config.pushAndShoulds ?? conformanceEventsPushAndShouldsEnabled(),
+    registered
+  );
+  const held = registered
+    .filter((check) => asked?.includes(check.id) && !usable.includes(check))
+    .map((check) => check.id);
+  if (held.length > 0) {
+    throw new Error(
+      `${held.join(", ")} ${held.length === 1 ? "is" : "are"} off by default. ` +
+        `Set ${CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV}=1 to run the push-only and SHOULD checks.`
+    );
+  }
+  return usable.filter((check) => asked?.includes(check.id) ?? true);
+}
+
+/** `details` that name what the run's setup lacks. */
+type SetupGap = Record<string, unknown> | undefined;
+
+interface RuleCatalog {
+  list: RuleListOutcome;
+  eventTypes: RuleEventType[];
+  /** Set when the listing failed for want of a login. */
+  setupGap?: SetupGap;
 }
 
 /** Every event type `events/list` offers, or how the listing failed. */
 async function readCatalog(
   config: EventsConformanceConfig,
   signal: AbortSignal
-): Promise<{ list: RuleListOutcome; eventTypes: RuleEventType[] }> {
+): Promise<RuleCatalog> {
+  const { manager, serverId } = config;
   const { eventTypes, refused } = await readEventTypes((params) =>
-    requestRule(config.manager, config.serverId, "events/list", params, signal)
+    requestRule(manager, serverId, "events/list", params, signal)
   );
-  return {
-    list: refused ? { kind: "error", code: refused.code } : { kind: "ok" },
-    eventTypes,
-  };
-}
-
-/** An event type with no required argument is the one a check can use unasked. */
-function needsNoArguments(type: RuleEventType): boolean {
-  const schema = type.descriptor.inputSchema;
-  const required = isRecord(schema) ? schema.required : undefined;
-  return !Array.isArray(required) || required.length === 0;
+  return refused
+    ? {
+        list: { kind: "error", code: refused.code },
+        eventTypes,
+        setupGap: loginGap(manager, serverId, [refused]),
+      }
+    : { list: { kind: "ok" }, eventTypes };
 }
 
 /** The event, arguments and trigger the run names for this check, if any. */
@@ -84,10 +121,44 @@ function inputFor(
   check: EventsRuleCheck
 ): EventsConformanceModeTarget | undefined {
   const own = config.checkInputs?.[check.id];
-  if (own) return own;
+  if (own && !check.namesOffLimits) return own;
   return check.modes
     .map((mode) => config.targets?.[mode])
     .find((target) => target !== undefined);
+}
+
+/** What the run says this caller may not use, for a check that asks for it. */
+function offLimitsFor(
+  config: EventsConformanceConfig,
+  check: EventsRuleCheck
+): RuleTarget | undefined {
+  if (!check.namesOffLimits) return undefined;
+  const own = config.checkInputs?.[check.id];
+  const name = own?.eventName.trim();
+  return name ? { name, arguments: own?.arguments ?? {} } : undefined;
+}
+
+/**
+ * Why the server would refuse the off-limits request to any caller, so that a
+ * refusal says nothing about permissions: the event type does not offer the
+ * delivery mode (`Unsupported`), or the arguments break its `inputSchema`
+ * (`InvalidParams`). An event that is not listed is no reason, because the
+ * server may hide what this caller may not use.
+ */
+function offLimitsProblem(
+  check: EventsRuleCheck,
+  { name, arguments: args }: RuleTarget,
+  eventTypes: readonly RuleEventType[]
+): string | undefined {
+  const type = eventTypes.find((listed) => listed.name === name);
+  if (!type) return undefined;
+  if (!check.modes.some((mode) => type.delivery.includes(mode))) {
+    return `"${name}" has no ${check.modes.join(" or ")} delivery, so this check could not run. Choose another event in setup, then run again.`;
+  }
+  const verdict = checkToolArgs(type.descriptor.inputSchema, args);
+  return verdict.verdict === "invalid"
+    ? badToolArgsMessage(name, verdict.message)
+    : undefined;
 }
 
 /**
@@ -147,17 +218,23 @@ async function fireTrigger(
 function toResult(
   check: EventsRuleCheck,
   grade: RuleGrade,
-  startedAt: number
+  startedAt: number,
+  setupGap: SetupGap
 ): EventsCheckResult {
+  const { strength = "MUST" } = check;
+  const broken = strength === "SHOULD" ? "warned" : "failed";
   return {
     id: check.id,
     title: check.title,
-    strength: "MUST",
+    strength,
     ...(grade.verdict === "not-applicable" || grade.verdict === "could-not-run"
       ? { status: "skipped", skipReason: grade.verdict }
-      : { status: grade.verdict }),
+      : { status: grade.verdict === "failed" ? broken : "passed" }),
     message: grade.message,
-    details: { specLines: check.specLines },
+    details: {
+      specLines: check.specLines,
+      ...(grade.verdict === "could-not-run" ? setupGap : {}),
+    },
     durationMs: Date.now() - startedAt,
   };
 }
@@ -209,11 +286,11 @@ export async function runEventsRuleConformance(
     declared: support.beta === true,
   };
   // A server that did not declare Events is never sent `events/*`.
-  const catalog =
+  const catalog: RuleCatalog =
     gateRuleSetup({ ...base, list: { kind: "ok" }, modeOffered: true }) ===
     undefined
       ? await readCatalog(config, signal)
-      : { list: { kind: "not-called" } as const, eventTypes: [] };
+      : { list: { kind: "not-called" }, eventTypes: [] };
 
   for (const check of selected) {
     const startedAt = Date.now();
@@ -240,6 +317,7 @@ export async function runEventsRuleConformance(
     let grade = signal.aborted
       ? ({ verdict: "could-not-run", message: "run cancelled" } as const)
       : gateRuleSetup(setup);
+    let setupGap = signal.aborted ? undefined : catalog.setupGap;
     if (!grade && !chosen) {
       grade = {
         verdict: "could-not-run",
@@ -254,9 +332,19 @@ export async function runEventsRuleConformance(
         verdict: "could-not-run",
         message: "this check needs a webhook receiver, and the run has none",
       };
+      setupGap = needsSetupDetails("eventsWebhookReceiver");
+    }
+    const offLimits = offLimitsFor(config, check);
+    const problem =
+      offLimits && offLimitsProblem(check, offLimits, catalog.eventTypes);
+    if (!grade && problem) {
+      grade = { verdict: "could-not-run", message: problem };
+      setupGap = needsSetupDetails("eventsEvent", problem);
     }
     if (!grade && chosen) {
       const cleanups: Array<{ label: string; run: () => Promise<void> }> = [];
+      const refusals: RuleRefusal[] = [];
+      const streams: RuleStream[] = [];
       const target = {
         name: chosen.name,
         arguments:
@@ -273,6 +361,7 @@ export async function runEventsRuleConformance(
         modes: usable.filter((mode) => chosen.delivery.includes(mode)),
         eventTypes: catalog.eventTypes,
         ...(input ? { input } : {}),
+        ...(offLimits ? { offLimits } : {}),
         ...(config.receiver ? { receiver: config.receiver } : {}),
         ...(replayLimit !== undefined ? { replayLimit } : {}),
         canTrigger: trigger !== undefined && trigger.kind !== "wait",
@@ -281,10 +370,21 @@ export async function runEventsRuleConformance(
           config.waitForEventMs ??
           DEFAULT_EVENT_WAIT_MS,
         signal,
-        request: (method, params) =>
-          requestRule(manager, serverId, method, params, signal),
+        request: async (method, params) => {
+          const reply = await requestRule(
+            manager,
+            serverId,
+            method,
+            params,
+            signal
+          );
+          if (!reply.ok) refusals.push(reply);
+          return reply;
+        },
+        withoutLogin: (use) => withoutLogin(manager, serverId, signal, use),
         openStream: (params) => {
           const stream = openRuleStream(manager, serverId, params, signal);
+          streams.push(stream);
           cleanups.push({ label: `${check.id} stream`, run: stream.close });
           return stream;
         },
@@ -304,7 +404,15 @@ export async function runEventsRuleConformance(
               ? error.message
               : `the check stopped early: ${error instanceof Error ? error.message : String(error)}`,
         };
+        if (error instanceof RuleCouldNotRun && error.missingInput) {
+          setupGap = needsSetupDetails(error.missingInput);
+        }
       }
+      // Before the cleanup, whose own requests had no part in the verdict.
+      for (const { end } of streams) {
+        if (end?.kind === "error") refusals.push(end);
+      }
+      setupGap ??= loginGap(manager, serverId, refusals);
       cleanupErrors.push(
         ...(await runBoundedCleanup(
           cleanups.reverse(),
@@ -312,7 +420,7 @@ export async function runEventsRuleConformance(
         ))
       );
     }
-    if (grade) checks.push(toResult(check, grade, startedAt));
+    if (grade) checks.push(toResult(check, grade, startedAt, setupGap));
     await config.onCheckComplete?.(finish());
   }
   return finish();

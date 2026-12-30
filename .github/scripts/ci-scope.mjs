@@ -80,7 +80,7 @@ const BUILD_CHECKED_DOCS = ["docs/style.css"];
 // Inspector files that change how every test runs, not just what one tests.
 const INSPECTOR_FULL_RUN = [
   /^mcpjam-inspector\/package\.json$/,
-  /^mcpjam-inspector\/vitest[^/]*$/,
+  /^mcpjam-inspector\/(?:client\/)?vitest[^/]*$/,
   /^mcpjam-inspector\/tsconfig[^/]*$/,
   /^mcpjam-inspector\/client\/src\/test\//,
   /^mcpjam-inspector\/server\/test\//,

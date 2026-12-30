@@ -1449,6 +1449,67 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
   );
 
   it.each([
+    ["hosted", "MCPJam's own", "passed", { _toolOrigin: "builtin" }],
+    ["hosted", "a server's own", "failed", { _serverId: "srv-1" }],
+    ["local", "MCPJam's own", "passed", { _toolOrigin: "builtin" }],
+    ["local", "a server's own", "failed", { _serverId: "srv-1" }],
+  ] as const)(
+    "%s-batch, no extra calls allowed: a call to %s read_mcp_resource %s",
+    async (label, _owner, result, tag) => {
+      const { prepareChatV2 } = await import("../../../utils/chat-v2-orchestration");
+      const input = { server: "Docs", uri: "docs://refunds" };
+      vi.mocked(prepareChatV2).mockResolvedValueOnce(
+        makePreparedChat({
+          read_mcp_resource: Object.assign(
+            {
+              description: "Read a resource.",
+              inputSchema: jsonSchema({ type: "object", properties: {} }),
+            },
+            tag,
+          ),
+        }),
+      );
+      if (label === "hosted") {
+        const { serializeToolsForConvex } = await import("../../../utils/mcpjam-tool-helpers");
+        vi.mocked(serializeToolsForConvex).mockReturnValueOnce([
+          { name: "read_mcp_resource", inputSchema: { type: "object" } },
+        ]);
+        const call = { type: "tool-input-available", toolCallId: "tc", toolName: "read_mcp_resource", input };
+        fetchMock.mockImplementation(async () => {
+          const response = backendStreamResponse();
+          return {
+            ...response,
+            body: new Blob([
+              `data: ${JSON.stringify(call)}\n\n`,
+              await new Response(response.body).text(),
+            ]).stream(),
+          };
+        });
+      } else {
+        streamTextMock.mockReturnValueOnce(
+          localStreamResult({ toolCalls: [{ toolName: "read_mcp_resource", args: input }] }),
+        );
+      }
+
+      await batchSuite({
+        ...(label === "hosted"
+          ? { model: HOSTED_MODEL }
+          : { model: LOCAL_MODEL, modelApiKeys: { openai: "sk-test" } }),
+        promptTurns: PROMPT_ONLY,
+        extra: { matchOptions: { maxExtraToolCalls: 0 } },
+      });
+
+      const saved = convexClient.action.mock.calls.find(
+        ([name]) => name === "testSuites:updateTestIteration",
+      )?.[1];
+      expect(saved).toMatchObject({
+        result,
+        actualToolCalls: [{ toolName: "read_mcp_resource", arguments: input }],
+      });
+    },
+  );
+
+  it.each([
     ["hosted", HOSTED_MODEL, undefined],
     ["local", LOCAL_MODEL, { openai: "sk-test" }],
   ] as const)(

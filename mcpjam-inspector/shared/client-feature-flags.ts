@@ -7,6 +7,9 @@
  */
 export const EVALS_PREVIEW_FLAG = "evals-preview";
 export const CONFORMANCE_EVENTS_FLAG = "conformance-events-enabled";
+/** The Events checks that only read push, and the ones for a SHOULD rule. */
+export const CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG =
+  "conformance-events-push-and-shoulds";
 
 export const CLIENT_FEATURE_FLAG_KEYS = [
   "browser-workspace-enabled",
@@ -15,6 +18,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "climbs-enabled",
   "codex-host-enabled",
   CONFORMANCE_EVENTS_FLAG,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
   "conformance-tasks-update-check",
   "copilot-cli-harness",
   "credit-estimate-enabled",

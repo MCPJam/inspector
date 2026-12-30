@@ -1,0 +1,207 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-14",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "630",
+      "excerptSha256": "5f456fff049d69ee6d8c46f25ed1ea4560a6b9172c94b24540d7a8911a4adcd9"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "626",
+      "excerptSha256": "2dbac6ea2e0ceec8f91c7ceb2e72a8c674da941937e612206483f9c7e83e9624"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "new-timestamp-and-signature",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "101",
+            "signed": true,
+            "afterMs": 1005
+          }
+        ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "old-timestamp-and-signature",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 3010
+          }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "old-timestamp-with-a-signature-that-does-not-fit-the-new-body",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "100",
+            "signed": false,
+            "afterMs": 40
+          }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "new-timestamp-with-the-old-signature",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "101",
+            "signed": false,
+            "afterMs": 1005
+          }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "second-retry-is-the-stale-one",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "101",
+            "signed": true,
+            "afterMs": 1005
+          },
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 3010
+          }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "retry-in-the-same-second",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 40
+          }
+        ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "quick-retry-then-a-later-one",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 40
+          },
+          {
+            "timestamp": "101",
+            "signed": true,
+            "afterMs": 1005
+          }
+        ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "first-attempt-was-not-signed-right-either",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": false,
+            "afterMs": 0
+          },
+          {
+            "timestamp": "101",
+            "signed": false,
+            "afterMs": 1005
+          }
+        ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-timestamp-at-all",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": null,
+            "signed": false,
+            "afterMs": 0
+          },
+          {
+            "timestamp": null,
+            "signed": false,
+            "afterMs": 3010
+          }
+        ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-retry",
+      "observation": {
+        "attempts": [
+          {
+            "timestamp": "100",
+            "signed": true,
+            "afterMs": 0
+          }
+        ]
+      },
+      "expected": "not-applicable"
+    }
+  ]
+}

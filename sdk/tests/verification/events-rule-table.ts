@@ -37,6 +37,48 @@ export const LeanCursorProbes = z
   )
   .length(3);
 
+/** `Reply.json` in `sdk/verification/Conformance/EventsWebhookProbe.lean`. */
+export const LeanProbeReply = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("accepted") }),
+  z.strictObject({ kind: z.literal("refused"), code: z.number() }),
+  z.strictObject({ kind: z.literal("unclear") }),
+]);
+
+/** `probesField` there: every request a check sends, in order. */
+export const LeanWebhookProbes = z
+  .array(
+    z.strictObject({
+      method: z.enum(["events/subscribe", "events/unsubscribe"]),
+      login: z.boolean(),
+      scheme: z.enum(["https", "http"]),
+      secret: z
+        .strictObject({
+          hasPrefix: z.boolean(),
+          isBase64: z.boolean(),
+          bytes: z.number(),
+        })
+        .nullable(),
+    })
+  )
+  .min(2);
+
+/** `Refused.fields` in `sdk/verification/Conformance/EventsFailedDelivery.lean`. */
+export const LeanRefused = z.strictObject({
+  resent: z.boolean(),
+  retriesOthers: z.boolean(),
+});
+
+/** `Status.json` in `sdk/verification/Conformance/EventsDeliveryStatus.lean`. */
+export const leanDeliveryStatus = <Shape extends z.ZodRawShape>(error: Shape) =>
+  z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("no-status") }),
+    z.strictObject({ kind: z.literal("no-error") }),
+    z.strictObject({ kind: z.literal("error"), ...error }),
+  ]);
+
+/** `Code.wire` in `sdk/verification/Conformance/EventsRedirect.lean`. */
+export const LeanRedirectCode = z.union([z.literal(302), z.literal(307)]);
+
 /** One comparison of the two requests, with the answers a table grades. */
 export const leanCursorLegs = <T extends z.ZodType>(answer: T) =>
   z.strictObject({
@@ -57,6 +99,8 @@ export function replayRuleTable<Observation>(
     `${check.id}.json`,
     z.object({
       ...tableHeader,
+      /** Only a table for a SHOULD has it. */
+      strength: z.literal("SHOULD").optional(),
       fixtures: z
         .array(
           z.strictObject({ id: z.string(), observation, expected: Verdict })
@@ -68,6 +112,7 @@ export function replayRuleTable<Observation>(
     it("is the check a run uses, for the line the model quotes", () => {
       expect(EVENTS_RULE_CHECKS).toContain(check);
       expect(table.check).toBe(check.id);
+      expect(check.strength).toBe(table.strength);
       expect(
         table.rules.some(({ lines }) => lines.split("-")[0] === check.specLines)
       ).toBe(true);

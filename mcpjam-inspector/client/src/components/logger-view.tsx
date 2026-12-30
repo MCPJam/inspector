@@ -61,6 +61,11 @@ import { HttpExchangeDetails } from "@/components/tracing/HttpExchangeDetails";
 import { InlineFrameHeaders } from "@/components/tracing/InlineFrameHeaders";
 import type { HttpExchangeLogEvent } from "@mcpjam/sdk/browser";
 import { isWebMcpError } from "@/lib/webmcp-traffic";
+import {
+  describeTruncatedResourceOutput,
+  isMcpResourceToolError,
+  isMcpResourceToolTruncated,
+} from "@/lib/mcp-resource-tool-traffic";
 import { useLocalServerNameForId } from "@/hooks/use-local-server-name-for-id";
 
 type TrafficSource =
@@ -69,7 +74,8 @@ type TrafficSource =
   | "oauth"
   | "http"
   | "webmcp"
-  | "webhook";
+  | "webhook"
+  | "mcp-resource-tool";
 
 interface RenderableRpcItem {
   id: string;
@@ -298,6 +304,14 @@ function DirectionLabel({
     );
   }
 
+  if (source === "mcp-resource-tool") {
+    return (
+      <span className="font-mono text-[10px] leading-none flex-shrink-0 text-muted-foreground">
+        {direction === "SEND" ? "resource →" : "← resource"}
+      </span>
+    );
+  }
+
   if (source === "webhook") {
     // An MCP Events feed entry: always inbound, into MCPJam's inbox. The
     // method names its delivery mode (push, poll, webhook or simulation) and
@@ -420,6 +434,8 @@ export function LoggerView({
           ? ("webmcp" as TrafficSource)
           : item.kind === "webhook"
           ? ("webhook" as TrafficSource)
+          : item.kind === "mcp-resource-tool"
+          ? ("mcp-resource-tool" as TrafficSource)
           : ("mcp-server" as TrafficSource),
       oauthStatus: item.oauthStatus,
       oauthRecovered: item.oauthRecovered,
@@ -694,6 +710,12 @@ export function LoggerView({
                     <DropdownMenuRadioItem value="webhook" className="text-xs">
                       Events
                     </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem
+                      value="mcp-resource-tool"
+                      className="text-xs"
+                    >
+                      Resources
+                    </DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -948,8 +970,15 @@ export function LoggerView({
           <>
             {filteredItems.map((it) => {
               const isExpanded = expanded.has(it.id);
-              const notice = isExpanded && isTruncatedRpcPayload(it.payload)
-                ? describeTruncatedRpcPayload(it.payload)
+              const isResourceTruncated =
+                it.source === "mcp-resource-tool" &&
+                isMcpResourceToolTruncated(it.payload);
+              const notice = isExpanded
+                ? isTruncatedRpcPayload(it.payload)
+                  ? describeTruncatedRpcPayload(it.payload)
+                  : it.source === "mcp-resource-tool"
+                    ? describeTruncatedResourceOutput(it.payload)
+                    : undefined
                 : undefined;
               const isAppsTraffic = it.source === "mcp-apps";
               const isOAuthTraffic = it.source === "oauth";
@@ -968,6 +997,8 @@ export function LoggerView({
                 it.method === "error" ||
                 it.method === "csp-violation" ||
                 (it.source === "webmcp" && isWebMcpError(it.payload)) ||
+                (it.source === "mcp-resource-tool" &&
+                  isMcpResourceToolError(it.payload)) ||
                 (isOAuthTraffic && it.oauthStatus === "error") ||
                 // A 4xx/5xx or a fetch that never got a response. `401` is not
                 // excluded here the way the OAuth card excludes its expected
@@ -1002,7 +1033,8 @@ export function LoggerView({
                     isError &&
                     !isOAuthTraffic &&
                     !isHttpExchange &&
-                    it.source !== "webmcp" ? (
+                    it.source !== "webmcp" &&
+                    it.source !== "mcp-resource-tool" ? (
                       <AlertCircle className="h-3 w-3 flex-shrink-0 text-destructive" />
                     ) : (
                       <DirectionLabel
@@ -1021,6 +1053,11 @@ export function LoggerView({
                   titleTooltip={displayMethod}
                   meta={
                     <>
+                      {isResourceTruncated && (
+                        <span className="font-mono text-[10px] leading-none text-warning flex-shrink-0">
+                          truncated
+                        </span>
+                      )}
                       <span
                         className={cn(
                           "hidden sm:inline text-muted-foreground truncate max-w-[120px] text-[11px]",

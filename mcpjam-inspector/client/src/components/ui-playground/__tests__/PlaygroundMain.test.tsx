@@ -12,6 +12,8 @@ import {
   within,
 } from "@testing-library/react";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import { toast } from "sonner";
 import { WebApiError } from "@/lib/apis/web/base";
 import { track } from "@/lib/analytics";
@@ -32,6 +34,12 @@ import { useChatAppDisplayBehavior } from "@/contexts/chat-app-display-behavior-
 import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
 import { saveComparePanes } from "@/lib/compare-panes";
 import { useComparePaneDisplayStore } from "@/stores/compare-pane-display-store";
+
+/** The Playground's handle, as PlaygroundCenter passes it. */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -957,6 +965,7 @@ describe("PlaygroundMain", () => {
     serverName: "test-server",
     pendingExecution: null,
     onExecutionInjected: vi.fn(),
+    devtools: PLAYGROUND_DEVTOOLS,
   };
 
   beforeEach(() => {
@@ -1143,6 +1152,7 @@ describe("PlaygroundMain", () => {
     it("hands the chat hook the composition beside the ordinary client-turn context", () => {
       installBits();
       render(<PlaygroundMain {...defaultProps} />);
+      expect(capturedChatSessionOptions.requestLocation).toBe("ui_playground");
       const hosted = capturedChatSessionOptions.hostedContext;
       expect(hosted.hiddenEnvironment).toEqual({
         environmentId: "env_hidden",

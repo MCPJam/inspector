@@ -13,7 +13,7 @@ import {
   widgetStateContextText,
 } from "@/shared/user-context-message";
 import { renderPlaygroundEventTurn } from "@/shared/event-turn-parts";
-import { withDevtools } from "@/test/devtools";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 
 const copiedText = vi.hoisted(() => vi.fn(async (_text: string) => true));
@@ -80,7 +80,9 @@ describe("MessageView", () => {
   });
 
   // The Playground's transcript, with its tools.
-  const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+  const PlaygroundTools = withDevtools(
+    createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+  );
   const renderMessageView = (
     ui: ReactElement,
     Tools: (props: { children: ReactElement }) => ReactElement = PlaygroundTools,
@@ -319,7 +321,12 @@ describe("MessageView", () => {
 
     it.each([
       ["no devtools handle", ({ children }: { children: ReactElement }) => children],
-      ["the Record pane's handle", withDevtools(createPlaygroundTools("record-pane"))],
+      [
+        "the Record pane's handle",
+        withDevtools(
+          createPlaygroundTools("record-pane", TRANSCRIPT_TOOL_VIEWS),
+        ),
+      ],
     ])("renders no edit affordance with %s", (_name, Tools) => {
       renderMessageView(
         <MessageView

@@ -228,6 +228,10 @@ describe("conformance on the local Events listener", () => {
       expect(trap.startsWith(prefix + "/i/")).toBe(true);
       expect((await post(trap)).status).toBe(200);
       expect(await rx.getRedirectHits(redirect.slotId)).toHaveLength(1);
+      // A server that follows a 302 sends a GET.
+      expect((await fetch(trap)).status).toBe(200);
+      expect(await rx.getRedirectHits(redirect.slotId)).toHaveLength(2);
+      expect((await fetch(refuse.callbackUrl)).status).toBe(404);
       expect(await rx.getRedirectHits(refuse.slotId)).toHaveLength(0);
       const refused = await post(refuse.callbackUrl, '{"type":"verification","challenge":"hello"}');
       expect(await refused.json()).toEqual({ challenge: "not-the-challenge" });
@@ -240,6 +244,28 @@ describe("conformance on the local Events listener", () => {
       await rx.removeSlot!(redirect.slotId);
       expect((await post(redirect.callbackUrl)).status).toBe(404);
       expect((await post(trap)).status).toBe(404);
+    } finally {
+      await rx.close();
+    }
+  });
+
+  it("answers a delivery with the status line, header and body the check set", async () => {
+    const rx = openLocalConformanceReceiver(
+      manager, SERVER_ID, `${base}/api/mcp/events/hooks/${SERVER_ID}`,
+    );
+    try {
+      const slot = await rx.allocateSlot({ logicalSubscriptionId: "own", idempotencyKey: "own" });
+      await rx.answerEvents!(slot.slotId, {
+        status: 500,
+        statusText: "own-status-line",
+        headers: { "x-own": "own-header" },
+        body: { error: "own-body" },
+      }, "every-event");
+      const response = await fetch(slot.callbackUrl, { method: "POST", body: '{"eventId":"evt_1"}' });
+      expect(response.status).toBe(500);
+      expect(response.statusText).toBe("own-status-line");
+      expect(response.headers.get("x-own")).toBe("own-header");
+      expect(await response.json()).toEqual({ error: "own-body" });
     } finally {
       await rx.close();
     }
@@ -984,6 +1010,24 @@ describe("local events routes", () => {
 
   // LAST: it wipes the connection's capability capture.
   it("answers list for an undeclared server with 200 and refuses poll", async () => {
+    // Earlier tests leave poll subscriptions running. Clearing the capture stops
+    // their next poll, but one already on its way would still land after `before`.
+    // Remove them all; "removed" means the subscription's last poll is answered.
+    const livePolls = async (): Promise<EventsSubscriptionView[]> => {
+      const lists = await Promise.all(
+        ["", "&projectId=proj_a", "&projectId=proj_b"].map((scope) =>
+          call("GET", `/subscriptions?serverId=${SERVER_ID}${scope}`),
+        ),
+      );
+      return lists
+        .flatMap((list): EventsSubscriptionView[] => list.body.subscriptions)
+        .filter((row) => row.mode === "poll" && row.observedState !== "removed");
+    };
+    for (const { id } of await livePolls()) {
+      await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
+    }
+    await vi.waitFor(async () => expect(await livePolls()).toEqual([]), { timeout: 5_000 });
+
     (manager as unknown as { eventsCapabilityCapture: { clear(id: string): void } })
       .eventsCapabilityCapture.clear(SERVER_ID);
     const before = fixture.received.length;
@@ -993,12 +1037,14 @@ describe("local events routes", () => {
     const poll = await call("POST", "/poll", {
       serverId: SERVER_ID,
       name: "build.failed",
-      arguments: {},
+      arguments: { branch: "undeclared" },
       cursor: null,
     });
     expect(poll.status).toBe(400);
     expect(poll.body.code).toBe("EVENTS_UNDECLARED");
-    // Neither reached the wire.
-    expect(fixture.received.slice(before).filter((row) => row.method.startsWith("events/"))).toEqual([]);
+    // Neither reached the wire. A poll an earlier test left on its way still can.
+    expect(fixture.received.slice(before).filter((row) =>
+      row.method === "events/list" || JSON.stringify(row).includes("undeclared"),
+    )).toEqual([]);
   });
 });

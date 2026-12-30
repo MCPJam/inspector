@@ -3,7 +3,10 @@
  * events-5, run the way the CLI runs it against the row's switch URL.
  */
 import { describe, expect, it } from "vitest";
-import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
+import {
+  EVENTS_RULE_CHECKS,
+  type EventsRuleCheckId,
+} from "../../src/events-conformance/rule-checks.js";
 import {
   FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
@@ -129,7 +132,7 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
 
   it("events-5 W2: a trigger that publishes nothing is a Warning", async () => {
     const result = await runRulesOnFixture({
-      query: "?eventsReplay=capped",
+      query: "?eventsCaller=trusted&eventsReplay=capped",
       events: { autoEmitMs: 0 },
       config: {
         checkIds: ["events-5"],
@@ -188,6 +191,26 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     );
   });
 
+  it.each([
+    ["login", {}],
+    [
+      "webhook receiver",
+      { query: "?eventsCaller=trusted", withoutReceiver: true },
+    ],
+  ])(
+    "events-3, events-4: is a Skip for webhook delivery to a run with no %s",
+    async (_what, options) => {
+      const { checks } = await runRulesOnFixture({
+        ...options,
+        config: {
+          checkIds: ["events-3", "events-4"],
+          deliveryModes: ["webhook"],
+        },
+      });
+      expect(checks.map(rubricStatus)).toEqual(["Skip", "Skip"]);
+    }
+  );
+
   it("runs the whole batch against one URL", async () => {
     const result = await runRulesOnFixture({
       query: "?eventsCaller=trusted",
@@ -204,5 +227,20 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
       "events-4": "Pass",
       "events-5": "Skip",
     });
+  }, 40_000);
+
+  it("leaves the push-only checks out when their switch is off", async () => {
+    const result = await runRulesOnFixture({
+      query: "?eventsCaller=trusted",
+      checks: EVENTS_RULE_CHECKS.slice(0, 5),
+      config: { pushAndShoulds: false },
+    });
+    expect(result.checks.map((c) => [c.id, rubricStatus(c)])).toEqual([
+      ["events-3", "Pass"],
+      ["events-4", "Pass"],
+      ["events-5", "Skip"],
+    ]);
+    // A check with another mode is not held back, and still reads the stream.
+    expect(result.checks[0]!.message).toContain("events/stream");
   }, 40_000);
 });

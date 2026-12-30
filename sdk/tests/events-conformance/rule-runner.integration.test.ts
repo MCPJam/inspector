@@ -1,5 +1,13 @@
-import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
+import {
+  SdkErrorCode,
+  SdkHttpError,
+  type OAuthClientProvider,
+} from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
+import {
+  LOGIN_NEEDED_MESSAGE,
+  LOGIN_REJECTED_MESSAGE,
+} from "../../src/conformance-login.js";
 import { requestRule } from "../../src/events-conformance/rules/context.js";
 import {
   RuleCouldNotRun,
@@ -92,14 +100,6 @@ describe("the Events rule check runner", () => {
     expect(probed).toBe(false);
   });
 
-  it("warns when a check that needs a receiver has none", async () => {
-    const needy = check(async () => "ok", { needsReceiver: true });
-    expect((await statusOf(needy, { withoutReceiver: true })).status).toBe(
-      "Warning"
-    );
-    expect((await statusOf(needy)).status).toBe("Pass");
-  });
-
   it("warns, and says why, when a check could not run or crashed", async () => {
     const gaveUp = await statusOf(
       check(async () => {
@@ -143,6 +143,48 @@ describe("the Events rule check runner", () => {
       status: "Warning",
       message: expect.stringContaining("only poll and webhook delivery"),
     });
+  });
+
+  it("holds a push-only and a SHOULD check back until their switch is on", async () => {
+    let mixedModes: readonly string[] = [];
+    const pushOnly = check(async () => "ok", { modes: ["push"] });
+    const mixed = check(
+      async (ctx) => {
+        mixedModes = ctx.modes;
+        return "ok";
+      },
+      { id: "events-2", modes: ["poll", "push"] }
+    );
+    const should = check(async () => "ok", {
+      id: "events-3",
+      strength: "SHOULD",
+    });
+    const checks = [pushOnly, mixed, should];
+    const off = await runRulesOnFixture({
+      checks,
+      config: { pushAndShoulds: false },
+    });
+    expect(off.checks.map(({ id }) => id)).toEqual(["events-2"]);
+    expect(mixedModes).toEqual(["poll", "push"]);
+
+    const on = await runRulesOnFixture({
+      checks,
+      config: { pushAndShoulds: true },
+    });
+    expect(on.checks.map(({ id }) => id)).toEqual([
+      "events-1",
+      "events-2",
+      "events-3",
+    ]);
+
+    await expect(
+      runRulesOnFixture({
+        checks,
+        config: { pushAndShoulds: false, checkIds: ["events-2", "events-3"] },
+      })
+    ).rejects.toThrow(
+      "events-3 is off by default. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1 to run the push-only and SHOULD checks."
+    );
   });
 
   it("warns when the run names an event the server does not list", async () => {
@@ -240,16 +282,168 @@ describe("the Events rule check runner", () => {
   });
 });
 
+describe("a run that lacks setup", () => {
+  const needsReceiver = check(async () => "ok", { needsReceiver: true });
+
+  it("skips a check that needs a receiver when it has none", async () => {
+    const without = await statusOf(needsReceiver, { withoutReceiver: true });
+    expect(without.status).toBe("Skip");
+    expect(without.only.details).toEqual({
+      specLines: "1",
+      missingInput: "eventsWebhookReceiver",
+    });
+    expect((await statusOf(needsReceiver)).status).toBe("Pass");
+  });
+
+  it("skips a check that finds out itself that it needs a receiver", async () => {
+    const { status, only } = await statusOf(
+      check(async () => {
+        throw new RuleCouldNotRun("webhook only", "eventsWebhookReceiver");
+      })
+    );
+    expect(status).toBe("Skip");
+    expect(only.message).toBe("webhook only");
+  });
+
+  it("can still pass without a receiver, but not on skips alone", async () => {
+    const outcomeOf = async (...checks: EventsRuleCheck[]) =>
+      (await runRulesOnFixture({ checks, withoutReceiver: true })).outcome;
+    expect(await outcomeOf(needsReceiver)).toBe("incomplete");
+    expect(
+      await outcomeOf(needsReceiver, {
+        ...check(async () => "ok"),
+        id: "events-2",
+      })
+    ).toBe("passed");
+  });
+
+  /** Only a caller with a login may send this. The fixture says -32024 to others. */
+  const unsubscribe = (ctx: RuleContext) =>
+    ctx.request("events/unsubscribe", {
+      ...ctx.target,
+      delivery: { mode: "webhook", url: "https://receiver.test/hook" },
+    });
+  const needsLogin = check(async (ctx) => {
+    const reply = await unsubscribe(ctx);
+    if (reply.ok) return "ok";
+    throw new RuleCouldNotRun(`refused with ${reply.code}`);
+  });
+  const needsStream = check(
+    async (ctx) => {
+      const end = await ctx.openStream(ctx.target).waitForEnd(5_000);
+      throw new RuleCouldNotRun(`the stream ended: ${end?.kind}`);
+    },
+    { modes: ["push"] }
+  );
+  const signedIn: OAuthClientProvider = {
+    redirectUrl: "http://127.0.0.1/callback",
+    clientMetadata: { redirect_uris: ["http://127.0.0.1/callback"] },
+    clientInformation: () => ({ client_id: "test" }),
+    tokens: () => ({ access_token: "expired", token_type: "bearer" }),
+    saveTokens: () => {},
+    redirectToAuthorization: () => {},
+    saveCodeVerifier: () => {},
+    codeVerifier: () => "",
+  };
+  /** A server that answers `method` with HTTP 401. */
+  const http401On = (method: string) => ({
+    baseFetch: (async (input, init) =>
+      String(init?.body).includes(`"method":"${method}"`)
+        ? new Response("{}", { status: 401 })
+        : fetch(input, init)) as typeof fetch,
+  });
+
+  it.each([
+    ["-32024", needsLogin, {}, /-32024/],
+    [
+      "HTTP 401",
+      needsLogin,
+      { connection: http401On("events/unsubscribe") },
+      /refused with null/,
+    ],
+    [
+      "HTTP 401 on a stream",
+      needsStream,
+      { connection: http401On("events/stream") },
+      /ended: error/,
+    ],
+    [
+      "HTTP 401 on events/list",
+      needsLogin,
+      { connection: http401On("events/list") },
+      /^events\/list failed/,
+    ],
+  ])(
+    "skips what %s stops for want of a login",
+    async (_what, made, options, why) => {
+      const { result, only, status } = await statusOf(made, options);
+      expect(status).toBe("Skip");
+      expect(only.message).toMatch(why);
+      expect(only.details).toMatchObject({
+        missingInput: "login",
+        missingInputMessage: LOGIN_NEEDED_MESSAGE,
+      });
+      expect(result.outcome).toBe("incomplete");
+    }
+  );
+
+  it.each([
+    ["token", { accessToken: "expired" }],
+    // The client reports its 401 as another error than a token's.
+    ["OAuth sign-in", { authProvider: signedIn }],
+  ])(
+    "says so when the server did not take the run's %s",
+    async (_what, login) => {
+      const { status, only } = await statusOf(needsLogin, {
+        connection: { ...login, ...http401On("events/unsubscribe") },
+      });
+      expect(status).toBe("Skip");
+      expect(only.details?.missingInputMessage).toBe(LOGIN_REJECTED_MESSAGE);
+    }
+  );
+
+  it.each([
+    ["a token", { accessToken: "a-token" }],
+    [
+      "a custom header, which may be one",
+      { connection: { requestInit: { headers: { "X-API-Key": "a-key" } } } },
+    ],
+    [
+      "a login that MCPJam adds on the way",
+      { connection: { credentialSource: "mcpjam-backend" as const } },
+    ],
+  ])("still warns about -32024 to a run with %s", async (_login, options) => {
+    const { status, only } = await statusOf(needsLogin, options);
+    expect(only.message).toBe("refused with -32024");
+    expect(status).toBe("Warning");
+  });
+
+  it("leaves a verdict, and a check that stopped for another reason, alone", async () => {
+    const failed = await statusOf(
+      check(async (ctx) => ((await unsubscribe(ctx)).ok ? "ok" : "bad"))
+    );
+    expect(failed.status).toBe("Fail");
+    expect(failed.only.details).toEqual({ specLines: "1" });
+    const quiet = await statusOf(
+      check(async (ctx) => {
+        ctx.addCleanup(async () => void (await unsubscribe(ctx)));
+        throw new RuleCouldNotRun("no event arrived");
+      })
+    );
+    expect(quiet.status).toBe("Warning");
+  });
+});
+
 describe("requestRule on an HTTP error status", () => {
-  const answerWith = (text: string) => {
+  const answerWith = (text: string, status = 403) => {
     const manager = {
       probeServerEvents: () =>
         Promise.reject(
-          new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "HTTP 403", {
-            status: 403,
-            statusText: "Forbidden",
-            text,
-          })
+          new SdkHttpError(
+            SdkErrorCode.ClientHttpNotImplemented,
+            `HTTP ${status}`,
+            { status, statusText: "", text }
+          )
         ),
     } as unknown as MCPClientManager;
     return requestRule(
@@ -278,4 +472,17 @@ describe("requestRule on an HTTP error status", () => {
       });
     }
   );
+
+  it("marks a 401, with or without a JSON-RPC error", async () => {
+    expect(await answerWith("", 401)).toEqual({
+      ok: false,
+      code: null,
+      message: "HTTP 401",
+      unauthorized: true,
+    });
+    const error = { code: -32001, message: "Unauthorized" };
+    expect(
+      await answerWith(JSON.stringify({ jsonrpc: "2.0", id: 1, error }), 401)
+    ).toEqual({ ok: false, ...error, unauthorized: true });
+  });
 });

@@ -95,6 +95,7 @@ import {
 } from "../instances";
 import { pluginFormSources } from "../form-sources";
 import { pluginFormFileGrants } from "../form-file-grants";
+import { deferred } from "@mcpjam/testing/unit";
 const config = {
   hostId: "host",
   modelId: "model",
@@ -120,13 +121,6 @@ const identity = () => ({
     credentialConfigurationId: "a".repeat(64),
   },
 });
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 beforeEach(async () => {
   await pluginConnectionPool.clear();
   vi.restoreAllMocks();

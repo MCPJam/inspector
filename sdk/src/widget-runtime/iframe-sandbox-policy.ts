@@ -57,7 +57,7 @@ const SEP_1865_PERMISSION_FEATURES = [
  * token set.
  */
 export const DEFAULT_IFRAME_SANDBOX =
-  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox";
+  "allow-scripts allow-same-origin allow-forms allow-popups";
 
 /**
  * Build the outer iframe `allow=` (Permissions Policy) attribute.

@@ -20,6 +20,8 @@ export interface EventsModeCheckCardProps {
   draft: ModeDraft;
   post?: PostControls;
   showTrigger?: boolean;
+  /** The check asks for an event and arguments the caller may not use. */
+  namesOffLimits?: boolean;
   /** The check needs all its boxes: only the user knows the replay limit. */
   takesReplayLimit?: boolean;
   /** What is still missing, shown in red. */
@@ -32,12 +34,14 @@ export interface EventsModeCheckCardProps {
 
 /** With no event chosen, the check takes one that needs no arguments. */
 const AUTOMATIC_EVENT = "Automatic";
+const NO_EVENT = "None";
 
 export function EventsModeCheckCard({
   modes,
   draft,
   post,
   showTrigger = true,
+  namesOffLimits = false,
   takesReplayLimit = false,
   needs,
   catalogStatus,
@@ -54,7 +58,12 @@ export function EventsModeCheckCard({
   );
   const required = selectedDescriptor?.inputSchema?.required;
   const id = useId();
-  const unset = takesReplayLimit ? "Choose an event" : AUTOMATIC_EVENT;
+  const unset = namesOffLimits
+    ? NO_EVENT
+    : takesReplayLimit
+      ? "Choose an event"
+      : AUTOMATIC_EVENT;
+  const eventLabel = namesOffLimits ? "Off-limits event" : "Event";
   // With no events to choose from, the picker itself says why.
   const eventNeed = modeEvents.length ? needs?.event : undefined;
 
@@ -75,10 +84,10 @@ export function EventsModeCheckCard({
       <div className="space-y-3">
         <div className="space-y-1">
           <span className="text-[11px] font-medium text-muted-foreground">
-            Event
+            {eventLabel}
           </span>
           <Combobox
-            aria-label="Event"
+            aria-label={eventLabel}
             aria-invalid={Boolean(eventNeed)}
             aria-describedby={eventNeed && `${id}-event`}
             className={`h-8 w-full text-xs ${takesReplayLimit && !draft.eventName ? "text-muted-foreground" : ""}`}
@@ -112,6 +121,12 @@ export function EventsModeCheckCard({
           <FieldError id={`${id}-event`} className="text-xs">
             {eventNeed}
           </FieldError>
+          {namesOffLimits && (
+            <p className="text-xs text-muted-foreground">
+              Choose an event and arguments this connection has no permission
+              to subscribe to. The check is skipped until you do.
+            </p>
+          )}
         </div>
 
         {Array.isArray(required) && required.length > 0 && (
@@ -121,7 +136,9 @@ export function EventsModeCheckCard({
         )}
         {draft.eventName.trim() && (
           <SchemaOrJsonArgsField
-            label="Subscription arguments"
+            label={
+              namesOffLimits ? "Off-limits arguments" : "Subscription arguments"
+            }
             schema={
               selectedDescriptor?.inputSchema as
                 Record<string, unknown> | undefined

@@ -163,7 +163,7 @@ export function onlyFallbackAnswered(error: unknown): boolean {
  * A combined connect failure's two attempts: the Streamable HTTP request
  * (`streamableCause`) and the SSE fallback (`cause`) beside it.
  */
-function combinedAttempts(
+export function combinedAttempts(
   error: unknown,
 ): { streamable: unknown; fallback: unknown } | undefined {
   for (const node of errorChain(error)) {
@@ -372,6 +372,14 @@ const MCP_CLIENT_ERROR_NAMES: ReadonlySet<string> = new Set([
   "ModernProtocolVersionRefused",
   "BlockedEgressTargetError",
 ]);
+
+/** Refused connections, resets and unresolved names have multiple causes. */
+export function hasConnectionNetworkCode(error: unknown): boolean {
+  for (const node of errorChain(error)) {
+    if (read(node, "code") === "ENETUNREACH") return true;
+  }
+  return false;
+}
 
 /** Socket and fetch failure codes: Node's `E…` system codes and undici's. */
 const NETWORK_ERROR_CODE = /^(?:E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+)$/;

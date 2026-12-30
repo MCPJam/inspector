@@ -15,7 +15,8 @@
 import type { Context } from "hono";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { HOSTED_MODE } from "../../config.js";
-import { logger } from "../../utils/logger.js";
+import { isTrackingDisabled, logger } from "../../utils/logger.js";
+import { recordProjectsBackendId } from "../../utils/request-trace.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import {
@@ -182,6 +183,9 @@ export async function fetchConvexV1Read(
       },
       signal: controller.signal,
     });
+    if (HOSTED_MODE && convexPath === "/v1/projects" && !isTrackingDisabled()) {
+      recordProjectsBackendId(c, convexUrl, target, response);
+    }
     try {
       body = await response.json();
     } catch (parseError) {

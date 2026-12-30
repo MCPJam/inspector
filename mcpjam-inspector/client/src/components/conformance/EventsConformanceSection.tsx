@@ -70,6 +70,7 @@ import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
 import { NeedsInputTag } from "./ConformanceCheckRows";
+import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
   eventsTriggerActions,
@@ -92,6 +93,13 @@ type SectionProps = {
   onRunningChange?: (running: boolean) => void;
   onSaveInput?: (input: EventsConformanceInput) => void;
 };
+
+/** A check that could not run shows as a warning, unless it only needs setup. */
+function isUnrunWarning(
+  check: EventsConformanceResult["checks"][number],
+): boolean {
+  return check.skipReason === "could-not-run" && !isMissingInputCheck(check);
+}
 
 export function EventsConformanceSection(props: SectionProps) {
   const { persist } = props;
@@ -173,10 +181,7 @@ function EventsSection({
   const [result, setResult] = useState<EventsConformanceResult | null>(
     initialResult ?? null,
   );
-  // A check that could not run shows as a warning, not as a skip.
-  const couldNotRun =
-    result?.checks.filter((check) => check.skipReason === "could-not-run")
-      .length ?? 0;
+  const couldNotRun = result?.checks.filter(isUnrunWarning).length ?? 0;
   const abortRef = useRef<AbortController | null>(null);
   const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
@@ -259,9 +264,10 @@ function EventsSection({
     [hosted, profile, serverModes],
   );
 
+  const pushAndShoulds = useEventsPushAndShouldsEnabled();
   const { catalog, disabled, checkIds } = useMemo(
-    () => eventsCheckSelection(hosted, compatibleModes, picked),
-    [hosted, compatibleModes, picked],
+    () => eventsCheckSelection(hosted, compatibleModes, picked, pushAndShoulds),
+    [hosted, compatibleModes, picked, pushAndShoulds],
   );
   const usesReceiver =
     compatibleModes.includes("webhook") && needsEventsReceiver(checkIds);
@@ -540,6 +546,7 @@ function EventsSection({
                 },
               }}
               showTrigger={entry.usesTrigger}
+              namesOffLimits={entry.namesOffLimits}
               takesReplayLimit={entry.takesReplayLimit}
               needs={isPicked(id) ? needs.get(id) : undefined}
               catalogStatus={catalogStatus}
@@ -579,8 +586,8 @@ function EventsSection({
                   />
                   {blocked && !running && (
                     <p className="text-muted-foreground">
-                      Without a receiver, webhook delivery is not checked.
-                      Checks that need it show a warning.
+                      Checks that need a receiver will show “Needs setup” and
+                      won’t affect your score. Other checks can still run.
                     </p>
                   )}
                 </>
@@ -638,7 +645,7 @@ function EventsSection({
                       key={action.groupId}
                       className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
                     >
-                      {action.groupId}:{" "}
+                      {action.title}:{" "}
                       <span className="font-mono text-foreground">
                         {action.eventName}
                       </span>
@@ -721,21 +728,15 @@ function EventsSection({
                         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
                       ) : check.status === "failed" ? (
                         <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-                      ) : check.status === "warned" ||
-                        check.skipReason === "could-not-run" ? (
+                      ) : check.status === "warned" || isUnrunWarning(check) ? (
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                       ) : (
                         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-foreground">
-                            {check.title}
-                          </span>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {check.id}
-                          </span>
-                        </div>
+                        <p className="font-medium text-foreground">
+                          {check.title}
+                        </p>
                         {isMissingInputCheck(check) ? (
                           <p className="text-muted-foreground">
                             <span className="font-medium text-foreground">

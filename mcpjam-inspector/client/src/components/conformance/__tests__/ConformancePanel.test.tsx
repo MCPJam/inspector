@@ -118,6 +118,7 @@ import {
   RUN_LABEL,
 } from "../ConformancePageChrome";
 import { notApplicableSubtitle, SUITE_COPY } from "../conformance-ui";
+import { deferred } from "@mcpjam/testing/unit";
 
 /** A tool option: its name, then its safety badge. */
 const toolOption = (name: string, tag: string) =>
@@ -311,16 +312,6 @@ function isCollapsed(element: HTMLElement) {
   return element.closest("[inert]") !== null;
 }
 
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function createHttpServer(
   overrides: Partial<ServerWithName> = {},
 ): ServerWithName {
@@ -435,8 +426,14 @@ describe("ConformanceTab", () => {
       await waitFor(() =>
         expect(section.getByLabelText("Run Waits for a webhook")).toBeDisabled(),
       );
-      // The suite's own box, and one for each rule check.
-      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(6);
+      // The suite's own box, and one for each rule check. The push-only and
+      // SHOULD ones wait for `conformance-events-push-and-shoulds`.
+      const { eventsRuleCatalog } = await import("@/test/mocks/events-rule-checks");
+      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+        1 + eventsRuleCatalog.filter((check) => !check.pushOrShould).length,
+      );
+      expect(section.queryByLabelText("Run Reads a stream")).toBeNull();
+      expect(section.queryByLabelText("Run Reads a SHOULD rule")).toBeNull();
       fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() =>
@@ -454,6 +451,32 @@ describe("ConformanceTab", () => {
       expect(mockRunProtocol).not.toHaveBeenCalled();
     },
   );
+
+  it("lists every Events check with conformance-events-push-and-shoulds", async () => {
+    enabledFlags.add("conformance-events-enabled");
+    enabledFlags.add("conformance-events-push-and-shoulds");
+    const server = createHttpServer();
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server]}
+        onSelectServer={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await continueSetup();
+    fireEvent.click(screen.getByText("Events"));
+    const section = within(screen.getByTestId("conformance-events-section"));
+    const { eventsRuleCatalog } =
+      await import("@/test/mocks/events-rule-checks");
+    expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+      1 + eventsRuleCatalog.length,
+    );
+    expect(section.getByLabelText("Run Reads a stream")).toBeInTheDocument();
+    expect(
+      section.getByLabelText("Run Reads a SHOULD rule"),
+    ).toBeInTheDocument();
+  });
 
   it.each([true, false])("uses the Events receipt immediately (alone=%s)", async alone => {
     enabledFlags.add("conformance-events-enabled");
@@ -972,7 +995,7 @@ describe("ConformanceTab", () => {
   });
 
   it("keeps a run in flight when its server is removed, but blocks a new one", async () => {
-    const pending = createDeferred<{
+    const pending = deferred<{
       success: true;
       result: MCPConformanceResult;
     }>();
@@ -1391,7 +1414,7 @@ describe("ConformanceTab", () => {
     setupSuccessfulRunMocks();
     const alpha = createHttpServer({ name: "alpha" });
     const defaults =
-      createDeferred<
+      deferred<
         import("@/hooks/use-conformance-server-data").ConformanceDefaults
       >();
     const load = vi.fn(() => defaults.promise);
@@ -1454,7 +1477,7 @@ describe("ConformanceTab", () => {
       const alpha = createHttpServer({ name: "alpha" });
       const beta = createHttpServer({ name: "beta" });
       const defaults =
-        createDeferred<
+        deferred<
           import("@/hooks/use-conformance-server-data").ConformanceDefaults
         >();
       const load = vi.fn((name: string) =>
@@ -1649,7 +1672,7 @@ describe("ConformanceTab", () => {
     const alpha = createHttpServer({ name: "alpha" });
     const beta = createHttpServer({ name: "beta" });
     const betaDefaults =
-      createDeferred<
+      deferred<
         import("@/hooks/use-conformance-server-data").ConformanceDefaults
       >();
     const load = vi.fn(async (name: string) => {
@@ -2094,7 +2117,7 @@ describe("ConformanceTab", () => {
     const alpha = createHttpServer({ name: "alpha" });
     const beta = createHttpServer({ name: "beta" });
     const defaults =
-      createDeferred<
+      deferred<
         import("@/hooks/use-conformance-server-data").ConformanceDefaults
       >();
     render(
@@ -2139,7 +2162,7 @@ describe("ConformanceTab", () => {
       connectionStatus: "disconnected",
     });
     const beta = createHttpServer({ name: "beta" });
-    const connected = createDeferred<"ready">();
+    const connected = deferred<"ready">();
     const onConnectServer = vi.fn(() => connected.promise);
     render(
       <ConformanceTab
@@ -5386,7 +5409,7 @@ describe("ConformanceTab", () => {
   });
 
   it("shows a running suite as running, not as the not-yet-run catalog", async () => {
-    const pending = createDeferred<{
+    const pending = deferred<{
       success: true;
       result: MCPConformanceResult;
     }>();
@@ -5413,7 +5436,7 @@ describe("ConformanceTab", () => {
     const openSpy = vi
       .spyOn(window, "open")
       .mockReturnValue({} as unknown as Window);
-    const poll = createDeferred<{ phase: string; result?: unknown }>();
+    const poll = deferred<{ phase: string; result?: unknown }>();
     setupSuccessfulRunMocks();
     mockStartOAuth.mockResolvedValue({
       phase: "authorization_needed",
@@ -5456,7 +5479,7 @@ describe("ConformanceTab", () => {
       .spyOn(window, "open")
       .mockReturnValue({} as unknown as Window);
     // Held back, so the run is on screen before sign-in is needed.
-    const oauthStart = createDeferred<{
+    const oauthStart = deferred<{
       phase: "authorization_needed";
       sessionId: string;
       authorizationUrl: string;
@@ -5602,7 +5625,7 @@ describe("ConformanceTab", () => {
     const openSpy = vi
       .spyOn(window, "open")
       .mockReturnValue({} as unknown as Window);
-    const submit = createDeferred<{ success: boolean }>();
+    const submit = deferred<{ success: boolean }>();
     setupSuccessfulRunMocks();
     mockStartOAuth.mockResolvedValue({
       phase: "authorization_needed",
@@ -5940,7 +5963,7 @@ describe("ConformanceTab", () => {
   });
 
   it("resets state on server switch and ignores stale async completions", async () => {
-    const staleProtocolRun = createDeferred<{
+    const staleProtocolRun = deferred<{
       success: boolean;
       result: MCPConformanceResult;
     }>();
@@ -7039,7 +7062,7 @@ it.each(["lands", "fails"])(
     // save lands: the run must already use the new value.
     setupSuccessfulRunMocks();
     const alpha = createHttpServer({ name: "alpha" });
-    const save = createDeferred<void>();
+    const save = deferred<void>();
     const saveTimeout = vi.fn(
       (_name: string, _seconds: number | null) => save.promise,
     );

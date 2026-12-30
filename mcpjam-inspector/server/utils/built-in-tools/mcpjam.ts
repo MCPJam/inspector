@@ -44,6 +44,7 @@
  */
 import { tool, type ToolSet } from "ai";
 import { needsApprovalFor, type ApprovalFloor } from "@/shared/tool-approval";
+import { MODEL_OUTPUT_CAP } from "@/shared/mcp-resource-tools";
 import {
   isToolApprovalSigningAvailable,
   markServerVerifiedApproval,
@@ -1060,11 +1061,6 @@ export interface McpjamToolOptions {
    */
   requireToolApproval?: boolean;
 }
-
-// Cap on serialized result size before it reaches model context. Doctor
-// reports and resource contents are unbounded upstream; a tool list with
-// large schemas can be too.
-const MODEL_OUTPUT_CAP = 24_000;
 
 /**
  * Pass small results through untouched; large ones degrade to a truncated

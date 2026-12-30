@@ -16,10 +16,13 @@
 
 import { readFileSync } from "node:fs";
 import {
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
   conformanceEventsEnabled,
+  conformanceEventsPushAndShouldsEnabled,
   EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
   isMissingInputCheck,
+  missingInputMessage,
   runEventsConformance,
   startEventsConformanceReceiver,
   type EventsCheckId,
@@ -111,14 +114,25 @@ export function parseConformanceTargets(
   return targets;
 }
 
+/** The rule checks a run leaves out until their own switch is on. */
+function heldChecks(): string[] {
+  if (!conformanceEventsEnabled() || conformanceEventsPushAndShouldsEnabled())
+    return [];
+  return EVENTS_RULE_CHECK_CATALOG.filter(
+    ({ pushOrShould }) => pushOrShould,
+  ).map(({ id }) => id);
+}
+
 /**
  * `--checks id,id` (comma-separated, repeatable), validated against the ids
  * the runner will accept: the original checks, or only the rule checks when
- * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on.
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on. A push-only or a SHOULD rule check
+ * also needs `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`, and the error says so.
  */
 export function parseConformanceCheckIds(
   values: string[] | undefined,
   known: readonly string[] = eventsConformanceCheckIds(),
+  held: readonly string[] = heldChecks(),
 ): EventsCheckId[] | undefined {
   const ids = (values ?? [])
     .flatMap((value) => value.split(","))
@@ -126,6 +140,13 @@ export function parseConformanceCheckIds(
     .filter(Boolean);
   if (ids.length === 0) return undefined;
   const unknown = ids.filter((id) => !known.includes(id));
+  const waiting = [...new Set(unknown.filter((id) => held.includes(id)))];
+  if (waiting.length > 0) {
+    throw usageError(
+      `${waiting.join(", ")} ${waiting.length === 1 ? "is" : "are"} off by default. ` +
+        `Set ${CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV}=1 to run the push-only and SHOULD checks.`,
+    );
+  }
   if (unknown.length > 0) {
     throw usageError(
       `Unknown check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. ` +
@@ -304,10 +325,29 @@ const STATUS_LABEL: Record<EventsCheckResult["status"], string> = {
 
 /**
  * A rule check (`events-1` …) that could not run is a warning: the rule applies
- * and nothing was learned about it. One that does not apply is a skip.
+ * and nothing was learned about it. It is a skip when the rule does not apply,
+ * or when the run only lacks setup, like a login or a webhook receiver.
  */
 function isRuleWarning(check: EventsCheckResult): boolean {
-  return /^events-\d+$/.test(check.id) && check.skipReason === "could-not-run";
+  return (
+    /^events-\d+$/.test(check.id) &&
+    check.skipReason === "could-not-run" &&
+    !isMissingInputCheck(check)
+  );
+}
+
+/**
+ * A passed row needs no message, unless the check asks for what is off limits:
+ * any refusal passes it, and only the server's error tells a missing permission
+ * from a wrong name.
+ */
+function showsMessage(check: EventsCheckResult): boolean {
+  return (
+    check.status !== "passed" ||
+    EVENTS_RULE_CHECK_CATALOG.some(
+      ({ id, namesOffLimits }) => id === check.id && namesOffLimits,
+    )
+  );
 }
 
 /** The human table for stderr. Never contains secrets. */
@@ -321,13 +361,12 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
   for (const check of result.checks) {
     if (isMissingInputCheck(check)) {
       const label = check.details?.missingInput === "eventsEvent" ? "NEEDS INPUT" : "NEEDS SETUP";
-      lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${check.message}`);
+      lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${missingInputMessage(check)}`);
       continue;
     }
-    const note =
-      check.status === "passed"
-        ? ""
-        : ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`;
+    const note = showsMessage(check)
+      ? ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`
+      : "";
     lines.push(
       `  ${isRuleWarning(check) ? "WARN" : STATUS_LABEL[check.status]}  ${check.strength.padEnd(6)}  ${check.id.padEnd(idWidth)}  ${check.title}${note}`,
     );

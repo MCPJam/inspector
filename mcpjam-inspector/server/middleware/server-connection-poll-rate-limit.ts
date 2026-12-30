@@ -1,6 +1,6 @@
 import type { Context, Next } from "hono";
-import { ErrorCode } from "../routes/web/errors.js";
 import { getClientIp } from "../utils/client-ip.js";
+import { createFixedWindow, rateLimited } from "./fixed-window.js";
 
 /**
  * A budget for POLLING, which the shared guest limiter is the wrong shape for.
@@ -38,80 +38,24 @@ import { getClientIp } from "../utils/client-ip.js";
 const POLL_RATE_LIMIT = 240;
 const ADDRESS_POLL_RATE_LIMIT = 1_200;
 const POLL_WINDOW_MS = 60_000;
-
-/** Bounded, and fails closed when full — see `server-connection-claim-rate-limit.ts`
- * for why evicting the oldest entry would defeat the ceiling it enforces. */
-const KEY_WINDOW_MAX_ENTRIES = 10_000;
-const windows = new Map<string, { count: number; windowStart: number }>();
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of windows) {
-    if (now - entry.windowStart > POLL_WINDOW_MS * 2) {
-      windows.delete(key);
-    }
-  }
-}, 5 * 60_000).unref();
+/** One table for both budgets, so its size limit covers them together. */
+const window = createFixedWindow(POLL_WINDOW_MS);
 
 export function resetServerConnectionPollRateLimitForTests(): void {
-  windows.clear();
+  window.reset();
 }
 
 export const SERVER_CONNECTION_POLL_RATE_LIMIT = POLL_RATE_LIMIT;
 export const SERVER_CONNECTION_ADDRESS_POLL_RATE_LIMIT =
   ADDRESS_POLL_RATE_LIMIT;
 
-/**
- * Charge one bucket. Returns the seconds until its window rolls over when the
- * budget is spent, or `null` when there was room.
- *
- * The caller advertises THAT number rather than a fixed guess: a fixed window
- * that says "retry in 5s" while it stays closed for another fifty trains a
- * client to hammer a door that will not open, and the honest number is the one
- * the window actually holds.
- */
-function charge(
-  key: string,
-  limit: number,
-  now: number
-): { retryAfterSeconds: number } | null {
-  const entry = windows.get(key);
-  if (entry) {
-    if (now - entry.windowStart < POLL_WINDOW_MS) {
-      if (entry.count >= limit) {
-        const remainingMs = POLL_WINDOW_MS - (now - entry.windowStart);
-        return { retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
-      }
-      entry.count++;
-    } else {
-      entry.count = 1;
-      entry.windowStart = now;
-    }
-    return null;
-  }
-  if (windows.size >= KEY_WINDOW_MAX_ENTRIES) {
-    return { retryAfterSeconds: Math.ceil(POLL_WINDOW_MS / 1000) };
-  }
-  windows.set(key, { count: 1, windowStart: now });
-  return null;
-}
-
-const tooMany = (c: Context, retryAfterSeconds: number) =>
-  c.json(
-    {
-      code: ErrorCode.RATE_LIMITED,
-      message: "Polling too fast. Wait a few seconds between status checks.",
-    },
-    429,
-    { "Retry-After": String(retryAfterSeconds) }
-  );
+const TOO_FAST =
+  "Polling too fast. Wait a few seconds between status checks.";
 
 export async function serverConnectionPollRateLimitMiddleware(
   c: Context,
   next: Next
 ): Promise<Response | void> {
-  const now = Date.now();
-
   // The most stable principal available. A validated API key is the caller
   // itself; a guest id is free to mint, which is exactly why it is not the only
   // thing charged.
@@ -120,14 +64,14 @@ export async function serverConnectionPollRateLimitMiddleware(
     (c.get("mcpjamUserId") as string | undefined) ??
     (c.get("guestId") as string | undefined);
   if (principal) {
-    const refused = charge(`principal:${principal}`, POLL_RATE_LIMIT, now);
-    if (refused) return tooMany(c, refused.retryAfterSeconds);
+    const wait = window.charge(`principal:${principal}`, POLL_RATE_LIMIT);
+    if (wait !== null) return rateLimited(c, TOO_FAST, wait);
   }
 
   const ip = getClientIp(c);
   if (ip) {
-    const refused = charge(`ip:${ip}`, ADDRESS_POLL_RATE_LIMIT, now);
-    if (refused) return tooMany(c, refused.retryAfterSeconds);
+    const wait = window.charge(`ip:${ip}`, ADDRESS_POLL_RATE_LIMIT);
+    if (wait !== null) return rateLimited(c, TOO_FAST, wait);
   }
 
   // Neither an identity nor an address: nothing to charge, and collapsing every

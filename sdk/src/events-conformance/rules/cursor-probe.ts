@@ -13,6 +13,7 @@ import {
   type SeenEvent,
 } from "./reading.js";
 import { RuleCouldNotRun, type RuleContext, type RuleReply } from "./types.js";
+import { openCallback, subscribe, unsubscribe } from "./webhook-probe.js";
 
 /** A saved cursor, `cursor: null`, or no `cursor` at all. */
 type CursorParam = { cursor: string | null } | Record<string, never>;
@@ -61,47 +62,25 @@ export interface WebhookSubscription {
   stop(): Promise<void>;
 }
 
-/** Subscribe a new receiver URL. Undefined when the run has no receiver. */
-export async function subscribe(
+/** Subscribe a new receiver URL, and keep it subscribed while it is read. */
+export async function subscribeWith(
   ctx: RuleContext,
   cursor: CursorParam
-): Promise<WebhookSubscription | undefined> {
-  const { receiver } = ctx;
-  if (!receiver) return undefined;
-  const slot = await receiver.allocateSlot({
-    logicalSubscriptionId: `conformance_${crypto.randomUUID()}`,
-    idempotencyKey: crypto.randomUUID(),
-  });
-  const delivery = { mode: "webhook", url: slot.callbackUrl };
+): Promise<WebhookSubscription> {
+  const callback = await openCallback(ctx);
   let renewAt = Infinity;
   const ask = async () => {
-    const answer = await ctx.request("events/subscribe", {
-      ...ctx.target,
-      delivery: { ...delivery, secret: slot.secret },
-      ...cursor,
-    });
+    const answer = await subscribe(ctx, callback, { rest: cursor });
     const until = Date.parse(String(answer.ok && answer.result.refreshBefore));
     renewAt = until > Date.now() ? (Date.now() + until) / 2 : Infinity;
     return answer;
   };
   const reply = await ask();
-  let subscribed = reply.ok;
-  const stop = async () => {
-    if (!subscribed) return;
-    subscribed = false;
-    await ctx.request("events/unsubscribe", { ...ctx.target, delivery });
-  };
-  ctx.addCleanup(async () => {
-    await stop();
-    await receiver.removeSlot?.(slot.slotId);
-  });
-  if (reply.ok && typeof reply.result.id === "string") {
-    await receiver.reconcile(slot.slotId, reply.result.id);
-  }
   const events = async () => {
     // It ends at `refreshBefore` unless the client asks for it again.
-    if (subscribed && Date.now() >= renewAt) await ask();
-    const received = await receiver.getObservations(slot.slotId);
+    if (callback.open.size > 0 && Date.now() >= renewAt) await ask();
+    const received =
+      (await ctx.receiver?.getObservations(callback.slotId)) ?? [];
     return seenEvents(
       received
         .filter(({ bodyKind }) => bodyKind === "event")
@@ -111,7 +90,7 @@ export async function subscribe(
         }))
     );
   };
-  return { reply, events, stop };
+  return { reply, events, stop: () => unsubscribe(ctx, callback) };
 }
 
 /** Make one call that starts a subscription in `mode`. */
@@ -121,10 +100,8 @@ async function call(
   cursor: CursorParam
 ): Promise<CursorCall> {
   if (mode === "webhook") {
-    const subscription = await subscribe(ctx, cursor);
-    return subscription
-      ? answered(subscription.reply, subscription.events)
-      : refusal(undefined);
+    const { reply, events } = await subscribeWith(ctx, cursor);
+    return answered(reply, events);
   }
   const params = { ...ctx.target, ...cursor };
   if (mode === "poll") {
@@ -144,7 +121,8 @@ export function comparableModes(ctx: RuleContext): DeliveryMode[] {
   const modes = ctx.modes.filter((mode) => mode !== "webhook" || ctx.receiver);
   if (modes.length === 0) {
     throw new RuleCouldNotRun(
-      "the event type is only delivered by webhook, and the run has no webhook receiver"
+      "the event type is only delivered by webhook, and the run has no webhook receiver",
+      "eventsWebhookReceiver"
     );
   }
   return modes;

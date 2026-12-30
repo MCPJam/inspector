@@ -71,6 +71,7 @@
 .:CONFORMANCE_CHECK_METADATA	not-applicable undocumented
 .:CONFORMANCE_CHECK_SOURCES	not-applicable undocumented
 .:CONFORMANCE_EVENTS_ENV	app-internal
+.:CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV	app-internal
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RULINGS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
@@ -592,6 +593,7 @@
 .:computeSkillVersionHash	not-applicable undocumented
 .:conformanceCheckSourceUrl	not-applicable undocumented
 .:conformanceEventsEnabled	app-internal
+.:conformanceEventsPushAndShouldsEnabled	app-internal
 .:conformanceProfile	not-applicable undocumented
 .:conformanceProfileDigest	not-applicable undocumented
 .:conformanceRuling	not-applicable undocumented
@@ -3278,6 +3280,7 @@ internal/telemetry:rebuildSentryEvent	app-internal
 internal/telemetry:rebuildSentryFrameLocations	app-internal
 internal/telemetry:rebuildSentrySpan	app-internal
 internal/telemetry:rebuildSentryTransaction	app-internal
+internal/telemetry:recordSentryDrops	app-internal
 internal/telemetry:reportToolNameRejection	app-internal
 internal/telemetry:restrictSentryEnvelope	app-internal
 internal/telemetry:sentryDropCategory	app-internal
@@ -3514,6 +3517,7 @@ platform:RUN_LAUNCH_HEADERS	app-internal
 platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
+platform:accountsChosenForRun	app-internal
 platform:addSessionNoteOperation	app-internal
 platform:adoptEvalJourneyOperation	app-internal
 platform:adoptEvalJourneySchema	app-internal

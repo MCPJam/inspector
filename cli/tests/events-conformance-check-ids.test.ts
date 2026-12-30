@@ -1,12 +1,17 @@
 /**
  * `--checks` on `mcpjam events conformance` takes the ids of the check set the
  * run will use: the original checks, or only the rule checks when
- * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on.
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on. The push-only and the SHOULD rule
+ * checks also wait for `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONFORMANCE_EVENTS_ENV, EVENTS_RULE_CHECK_IDS } from "@mcpjam/sdk";
+import {
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
+  EVENTS_RULE_CHECK_IDS,
+} from "@mcpjam/sdk";
 import { startEventsFixture } from "../../sdk/tests/support/events-fixture.js";
 import {
   missesReceiver,
@@ -15,17 +20,35 @@ import {
 } from "../src/lib/events-conformance.js";
 import { httpTarget, jsonOf, runCli } from "./support/task-cli-harness.js";
 
-function withFlag<T>(value: string | undefined, run: () => T): T {
-  const before = process.env[CONFORMANCE_EVENTS_ENV];
-  if (value === undefined) delete process.env[CONFORMANCE_EVENTS_ENV];
-  else process.env[CONFORMANCE_EVENTS_ENV] = value;
+/** Run with the two switches set as given. `undefined` unsets one. */
+function withFlag<T>(
+  value: string | undefined,
+  run: () => T,
+  pushAndShoulds?: string,
+): T {
+  const wanted = {
+    [CONFORMANCE_EVENTS_ENV]: value,
+    [CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV]: pushAndShoulds,
+  };
+  const before = Object.keys(wanted).map(
+    (name) => [name, process.env[name]] as const,
+  );
+  const set = (name: string, to: string | undefined) => {
+    if (to === undefined) delete process.env[name];
+    else process.env[name] = to;
+  };
+  for (const [name, to] of Object.entries(wanted)) set(name, to);
   try {
     return run();
   } finally {
-    if (before === undefined) delete process.env[CONFORMANCE_EVENTS_ENV];
-    else process.env[CONFORMANCE_EVENTS_ENV] = before;
+    for (const [name, to] of before) set(name, to);
   }
 }
+
+/** The rule checks a run uses while the second switch is off. */
+const ALWAYS_ON = EVENTS_RULE_CHECK_IDS.filter(
+  (id) => !["events-1", "events-2", "events-22", "events-23"].includes(id),
+);
 
 test("--checks takes the original ids while the flag is off", () => {
   withFlag(undefined, () => {
@@ -45,11 +68,56 @@ test("--checks refuses the original ids while the flag is on", () => {
   withFlag("1", () => {
     assert.throws(
       () => parseConformanceCheckIds(["events-list-shape"]),
-      /Unknown check id: events-list-shape\. Known: events-1, /,
+      /Unknown check id: events-list-shape\. Known: events-3, /,
     );
-    assert.deepEqual(parseConformanceCheckIds(["events-1"]), ["events-1"]);
+    assert.deepEqual(parseConformanceCheckIds(["events-3"]), ["events-3"]);
     assert.equal(parseConformanceCheckIds([]), undefined);
   });
+});
+
+test("--checks takes a push-only or a SHOULD id only while their switch is on", () => {
+  withFlag("1", () => {
+    for (const id of ["events-2", "events-22"]) {
+      assert.throws(() => parseConformanceCheckIds([id]), {
+        message: `${id} is off by default. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1 to run the push-only and SHOULD checks.`,
+      });
+    }
+    assert.throws(
+      () =>
+        parseConformanceCheckIds(["events-3,events-23", "events-1,events-23"]),
+      /events-23, events-1 are off by default\./,
+    );
+    // The other checks need no second switch.
+    assert.deepEqual(parseConformanceCheckIds(["events-3,events-5"]), [
+      "events-3",
+      "events-5",
+    ]);
+  });
+  withFlag(
+    "1",
+    () => {
+      assert.deepEqual(parseConformanceCheckIds(["events-22,events-1"]), [
+        "events-22",
+        "events-1",
+      ]);
+      assert.throws(
+        () => parseConformanceCheckIds(["events-list-shape"]),
+        /Unknown check id: events-list-shape\. Known: events-1, /,
+      );
+    },
+    "1",
+  );
+  // The second switch alone does nothing: the original checks still run.
+  withFlag(
+    undefined,
+    () => {
+      assert.throws(
+        () => parseConformanceCheckIds(["events-1"]),
+        /Unknown check id: events-1\. Known: events-capability-declared, /,
+      );
+    },
+    "1",
+  );
 });
 
 test("--checks names the ids of the set it was given", () => {
@@ -76,7 +144,7 @@ test("the receiver advice follows the rule checks a run asks for", () => {
   assert.equal(missesReceiver(["events-list-shape"], false, catalog), true);
 });
 
-test("the table says WARN for a rule check that could not run", () => {
+test("the table says WARN for a rule check that could not run, unless it needs setup", () => {
   const check = { strength: "MUST" as const, durationMs: 1, title: "t", message: "why" };
   const table = renderEventsConformanceTable({
     profile: "beta@c77b843",
@@ -90,17 +158,44 @@ test("the table says WARN for a rule check that could not run", () => {
       { ...check, id: "events-2", status: "failed" },
       { ...check, id: "events-3", status: "skipped", skipReason: "not-applicable" },
       { ...check, id: "events-4", status: "skipped", skipReason: "could-not-run" },
+      {
+        ...check,
+        id: "events-6",
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "login", missingInputMessage: "Log in, then run again." },
+      },
       // An original check keeps its label.
       { ...check, id: "events-list-shape", status: "skipped", skipReason: "could-not-run" },
     ],
-    summary: { passed: 1, failed: 1, warned: 0, skipped: 3 },
+    summary: { passed: 1, failed: 1, warned: 0, skipped: 4 },
   });
   assert.match(table, /PASS {2}MUST {4}events-1 /);
   assert.match(table, /FAIL {2}MUST {4}events-2 /);
   assert.match(table, /SKIP {2}MUST {4}events-3 .*not-applicable: why/);
   assert.match(table, /WARN {2}MUST {4}events-4 .*could-not-run: why/);
+  assert.match(table, /NEEDS SETUP {2}events-6 .*Log in, then run again\./);
   assert.match(table, /SKIP {2}MUST {4}events-list-shape/);
-  assert.match(table, /\(1 passed, 1 failed, 1 warned, 2 skipped\)/);
+  assert.match(table, /\(1 passed, 1 failed, 1 warned, 3 skipped\)/);
+});
+
+test("the table shows the server's error when a check of what is off limits passes", () => {
+  const check = { strength: "MUST" as const, status: "passed" as const, durationMs: 1, title: "t" };
+  const table = renderEventsConformanceTable({
+    profile: "beta@c77b843",
+    outcome: "passed",
+    passed: true,
+    overrides: [],
+    target: "srv",
+    durationMs: 1,
+    checks: [
+      { ...check, id: "events-9", message: "an http:// URL was refused" },
+      { ...check, id: "events-10", message: "refused with -32023: NotFound" },
+    ],
+    summary: { passed: 2, failed: 0, warned: 0, skipped: 0 },
+  });
+  assert.match(table, /PASS {2}MUST {4}events-9 +t$/m);
+  assert.match(table, /PASS {2}MUST {4}events-10 +t — refused with -32023: NotFound$/m);
 });
 
 test("the flag makes the command run only the rule checks", async () => {
@@ -115,7 +210,7 @@ test("the flag makes the command run only the rule checks", async () => {
     const result = jsonOf(run) as { checks: Array<{ id: string }> };
     assert.deepEqual(
       result.checks.map((check) => check.id),
-      [...EVENTS_RULE_CHECK_IDS],
+      ALWAYS_ON,
     );
 
     const refused = await runCli(
@@ -132,7 +227,42 @@ test("the flag makes the command run only the rule checks", async () => {
     assert.notEqual(refused.exitCode, 0);
     assert.match(
       `${refused.stdout}${refused.stderr}`,
-      /Unknown check id: events-list-shape\. Known: events-1, /,
+      /Unknown check id: events-list-shape\. Known: events-3, /,
+    );
+
+    const held = await runCli(
+      [
+        "events",
+        "conformance",
+        "--checks",
+        "events-22",
+        ...httpTarget(fixture.url),
+      ],
+      undefined,
+      { env },
+    );
+    assert.notEqual(held.exitCode, 0);
+    assert.match(
+      `${held.stdout}${held.stderr}`,
+      /events-22 is off by default\. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1/,
+    );
+
+    const allowed = await runCli(
+      [
+        "events",
+        "conformance",
+        "--checks",
+        "events-2,events-22",
+        ...httpTarget(fixture.url),
+      ],
+      undefined,
+      { env: { ...env, [CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV]: "1" } },
+    );
+    assert.deepEqual(
+      (jsonOf(allowed) as { checks: Array<{ id: string }> }).checks.map(
+        (check) => check.id,
+      ),
+      ["events-2", "events-22"],
     );
   } finally {
     await fixture.close();

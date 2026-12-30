@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { track } from "@/lib/analytics";
 import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
 import { AutoOAuthAuthorizationDialog, PendingSignInDialog } from "@/components/connection/AutoOAuthAuthorizationDialog";
@@ -23,6 +23,17 @@ import {
   withSignIn,
 } from "@/lib/oauth/sign-in-claims";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
+import { withDevtools } from "@/test/devtools";
+
+/** The rail as PlaygroundTab mounts it: inside the Playground's handle. */
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withDevtools(
+      createPlaygroundTools("playground", PLAYGROUND_TOOL_VIEWS),
+    ),
+  });
 
 /**
  * Zero-server Tools rail: connecting a server must happen in place. The empty

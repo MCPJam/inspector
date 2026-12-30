@@ -51,6 +51,7 @@ vi.mock("../../../services/evals-runner", () => ({
 }));
 
 import evalsRoutes from "../evals.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 function createApp() {
   const app = new Hono();
@@ -67,16 +68,6 @@ function createApp() {
     );
   });
   return app;
-}
-
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 async function flushPromises() {

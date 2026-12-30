@@ -3,7 +3,7 @@
  * a wanted number of events has followed it, or again from an old cursor.
  */
 import type { DeliveryMode } from "../../events/profiles.js";
-import { subscribe } from "./cursor-probe.js";
+import { subscribeWith } from "./cursor-probe.js";
 import {
   openStream,
   polledEvents,
@@ -104,8 +104,8 @@ async function followByWebhook(
   ctx: RuleContext,
   from: string | null
 ): Promise<Follower | undefined> {
-  const subscription = await subscribe(ctx, { cursor: from });
-  if (!subscription?.reply.ok) return undefined;
+  const subscription = await subscribeWith(ctx, { cursor: from });
+  if (!subscription.reply.ok) return undefined;
   const { cursor, truncated } = subscription.reply.result;
   let events: SeenEvent[] = [];
   return {
@@ -122,7 +122,7 @@ async function followByWebhook(
   };
 }
 
-export function receiverPollMs(ctx: RuleContext): number {
+function receiverPollMs(ctx: RuleContext): number {
   return ctx.receiver?.observationPollIntervalMs ?? LOOK_AGAIN_MS;
 }
 
