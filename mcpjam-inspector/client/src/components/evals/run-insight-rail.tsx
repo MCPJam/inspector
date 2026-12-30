@@ -212,6 +212,7 @@ export function RunAccuracyHeroBand({
           failed: stats.failed,
           total: stats.total,
           passRate: stats.passRate,
+          policyBlockedIterations: run.summary?.policyBlockedIterations,
         }
       : undefined;
 

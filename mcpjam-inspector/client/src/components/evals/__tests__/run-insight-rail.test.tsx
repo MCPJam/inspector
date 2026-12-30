@@ -114,6 +114,31 @@ describe("RunAccuracyHeroBand", () => {
     expect(screen.getByText("ChatGPT")).toBeInTheDocument();
   });
 
+  it("keeps the policy-blocked count when stats come from iteration rows", () => {
+    render(
+      <RunAccuracyHeroBand
+        run={makeRun({
+          summary: {
+            total: 1,
+            passed: 1,
+            failed: 0,
+            passRate: 1,
+            policyBlockedIterations: 1,
+          },
+        })}
+        iterations={[makeIteration({ suiteRunId: "run-2" })]}
+        metricLabel="Accuracy"
+        includeRunIdentity
+        compareBaseRun={null}
+        runTrendData={[]}
+      />,
+    );
+
+    expect(
+      screen.getByText("1 iteration(s) had calls blocked by policy"),
+    ).toBeInTheDocument();
+  });
+
   it("renders run identity when includeRunIdentity is set", () => {
     render(
       <RunAccuracyHeroBand
