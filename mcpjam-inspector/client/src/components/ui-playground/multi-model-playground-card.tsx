@@ -658,6 +658,7 @@ export function MultiModelPlaygroundCard({
     pendingElicitations,
     respondToElicitation,
   } = useChatSession({
+    requestLocation: "ui_playground",
     playgroundFormConsumer,
     onLocalElicitationEvent,
     pickedModelSelection: selection,

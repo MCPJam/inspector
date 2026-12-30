@@ -42,7 +42,8 @@ export function parseEvalRouteFromUrl(
   const params = new URLSearchParams(
     search.startsWith("?") ? search : search ? `?${search}` : "",
   );
-  const segments = normalizedPathname.replace(/^\/+/, "").split("/");
+  // The router also accepts a slash at the end, so it is not a part here.
+  const segments = normalizedPathname.replace(/^\/+|\/$/g, "").split("/");
   const prefixSegments = prefix.replace(/^\/+/, "").split("/");
   if (prefixSegments.some((segment, index) => segments[index] !== segment)) {
     return null;

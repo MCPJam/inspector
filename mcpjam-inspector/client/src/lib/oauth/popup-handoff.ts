@@ -57,9 +57,16 @@ function openPopupWindow(authorizationUrl: string): Window | null {
   const left = window.screenX + (window.outerWidth - width) / 2;
   const top = window.screenY + (window.outerHeight - height) / 2;
   // A fresh name each time, so an old popup holding a stale code is not reused.
+  const frameName = `oauth_authorization_${Date.now()}`;
+  // In Electron, register a one-time main-frame authorization before opening
+  // so untrusted iframes/widgets cannot spoof `oauth_authorization_*` popups.
+  window.electronAPI?.oauth?.authorizePopup?.({
+    url: authorizationUrl,
+    frameName,
+  });
   return window.open(
     authorizationUrl,
-    `oauth_authorization_${Date.now()}`,
+    frameName,
     `width=${width},height=${height},left=${left},top=${top},toolbar=no,location=no,status=no,menubar=no,scrollbars=yes,resizable=yes`,
   );
 }

@@ -5,6 +5,8 @@ import {
   requireConvexHttpUrl,
   captureToolSnapshotForEvalAuthoring,
 } from "../../services/evals/route-helpers.js";
+import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources.js";
 import { createAuthorizedManager, callerContextFromHono } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
@@ -213,6 +215,13 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
           manager,
           selection.serverIds,
         ));
+        toolSnapshot = await addResourcesForGeneration(
+          toolSnapshot,
+          manager,
+          () =>
+            loadSuiteHostConfig(convex, input.suiteId, environment?.hostId),
+          input.source === "markdown" ? "import" : "generate",
+        );
       } finally {
         await manager.disconnectAllServers();
       }

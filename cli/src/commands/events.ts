@@ -1,4 +1,9 @@
-import { conformanceEventsEnabled, eventsCheckInputsSchema } from "@mcpjam/sdk";
+import {
+  CONFORMANCE_EVENTS_ENV,
+  conformanceEventsEnabled,
+  eventsCheckInputsSchema,
+  MAX_REPLAY_LIMIT,
+} from "@mcpjam/sdk";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
@@ -308,6 +313,7 @@ export interface EventsConformanceOptions extends EventsTargetOptions {
   triggerBody?: string;
   triggerHeader?: string[];
   waitMs?: number;
+  replayLimit?: number;
   tlsCert?: string;
   tlsKey?: string;
   publicUrl?: string;
@@ -380,6 +386,11 @@ function registerConformance(events: Command): void {
             "How long to wait for a delivery after triggering (default 5000)",
             positiveInteger("Wait"),
           )
+          .option(
+            "--replay-limit <n>",
+            `How many missed events your server sends at most when a client comes back with an old cursor (1 to ${MAX_REPLAY_LIMIT}). events-5 fires your trigger until one more event than that has arrived. Without it, or without a trigger, events-5 is skipped.`,
+            positiveInteger("Replay limit"),
+          )
           .option("--tls-cert <path>", "PEM certificate for an https receiver (with --tls-key)")
           .option("--tls-key <path>", "PEM private key for an https receiver (with --tls-cert)")
           .option(
@@ -421,7 +432,7 @@ function registerConformance(events: Command): void {
     const parsed = perCheck
       ? eventsCheckInputsSchema.safeParse(parseJsonRecord(options.checkInputs, "--check-inputs"))
       : undefined;
-    if (parsed && !parsed.success) throw usageError("Invalid --check-inputs. Supply a map of check IDs to event names, arguments and optional triggers.");
+    if (parsed && !parsed.success) throw usageError("Invalid --check-inputs. Supply a map of check IDs to event names, arguments, optional triggers and an optional replayLimit.");
     const receiverPlan = planConformanceReceiver(options);
     const triggerPlan = parseConformanceTrigger(options);
     const sdkTrigger = toSdkConformanceTrigger(triggerPlan);
@@ -444,6 +455,17 @@ function registerConformance(events: Command): void {
       );
     }
 
+    if (options.replayLimit !== undefined) {
+      if (options.replayLimit > MAX_REPLAY_LIMIT) {
+        throw usageError(`Replay limit must be ${MAX_REPLAY_LIMIT} or less.`);
+      }
+      if (!conformanceEventsEnabled()) {
+        ctx.warn(
+          `--replay-limit has no effect: only events-5 uses it, and it runs with ${CONFORMANCE_EVENTS_ENV}=1.`,
+        );
+      }
+    }
+
     if (options.heartbeatWaitMs !== undefined && conformanceEventsEnabled()) {
       ctx.warn(
         "--heartbeat-wait-ms has no effect on the rule checks: they wait as long as the server's own heartbeat interval asks.",
@@ -464,6 +486,7 @@ function registerConformance(events: Command): void {
         ...(parsed ? { checkInputs: parsed.data } : {eventArguments}),
         ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
+        ...(options.replayLimit !== undefined ? { replayLimit: options.replayLimit } : {}),
         ...(checkIds ? { checkIds } : {}),
         ...(options.heartbeatWaitMs !== undefined
           ? { pushHeartbeatWaitMs: options.heartbeatWaitMs }

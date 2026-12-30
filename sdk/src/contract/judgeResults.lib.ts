@@ -33,7 +33,7 @@ function failed(value: unknown): boolean {
   return (
     row(value) &&
     (value.isError === true ||
-      value.error != null ||
+      (value.error != null && value.error !== false) ||
       value.errorSource != null ||
       value.status === "error" ||
       value.status === "failed" ||
@@ -191,6 +191,47 @@ function sdkCopies(trace: Row, texts: Row, errors: Set<unknown>) {
   return { copies, refresh: () => writers.forEach((write) => write()) };
 }
 
+// App-initiated polls can live only on a browser step. The step's call ID
+// belongs to the parent widget, so never join these results to its transcript.
+function widgetSteps(steps: unknown[], parts: Entry[]) {
+  return steps.map((step, i) => {
+    if (!row(step) || !Array.isArray(step.widgetToolCalls)) return step;
+    const widgetToolCalls = step.widgetToolCalls.map(
+      (call: unknown, j: number) => {
+        if (!row(call) || call.ok !== true || failed(call)) return call;
+        const result = call.result;
+        if (
+          !row(result) ||
+          hasError(result) ||
+          hasError(result.structuredContent) ||
+          !Array.isArray(result.content) ||
+          result.content.some(hasError)
+        )
+          return call;
+        const content = result.content.map((block: unknown, k: number) => {
+          if (
+            !row(block) ||
+            block.type !== "text" ||
+            typeof block.text !== "string"
+          )
+            return block;
+          const part = { ...block };
+          parts.push({
+            id: call,
+            name: call.name,
+            block: k,
+            part,
+            path: `browserInteractionSteps[${i}].widgetToolCalls[${j}].result.content[${k}]`,
+          });
+          return part;
+        });
+        return { ...call, result: { ...result, content } };
+      }
+    );
+    return { ...step, widgetToolCalls };
+  });
+}
+
 export function results(trace: Row, needCuts: boolean) {
   const candidates: Candidate[] = [];
   const errors = new Set<unknown>();
@@ -203,6 +244,11 @@ export function results(trace: Row, needCuts: boolean) {
   const messages = collect(trace.messages, errors, parts);
   for (const entry of parts) calls.add(entry.id);
   const edits: Row = {};
+  if (needCuts && Array.isArray(trace.browserInteractionSteps))
+    edits.browserInteractionSteps = widgetSteps(
+      trace.browserInteractionSteps,
+      parts
+    );
   const texts =
     needCuts && row(trace.resolvedArtifactText)
       ? { ...trace.resolvedArtifactText }

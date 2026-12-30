@@ -279,6 +279,7 @@ describe("eventsInput persistence encoding", () => {
           triggerToolArgsJson: '{"text":"hello"}',
           triggerDelayMs: "250",
           waitForEventMs: "12000",
+          replayLimit: "100",
         },
         poll: {
           ...base.poll,
@@ -320,6 +321,7 @@ describe("eventsInput persistence encoding", () => {
     );
     expect(encoded.eventsInput?.modes?.webhook?.trigger?.delayMs).toBe(250);
     expect(encoded.eventsInput?.modes?.webhook?.waitForEventMs).toBe(12000);
+    expect(encoded.eventsInput?.modes?.webhook?.replayLimit).toBe(100);
     expect(encoded.eventsInput?.modes?.poll?.trigger).not.toHaveProperty(
       "headers",
     );

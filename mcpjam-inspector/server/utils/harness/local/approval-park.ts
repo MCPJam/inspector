@@ -60,6 +60,7 @@
  * Process-local and deliberately not persisted, for the same reason the session
  * registry is not: the runtime it describes dies with this process.
  */
+import { headlessLocalHarness } from "./headless.js";
 import { logger } from "../../logger.js";
 
 /** How long a parked session waits for a person before it is torn down. */
@@ -125,6 +126,7 @@ export interface ParkedLocalSession<R = ParkedResources> {
 }
 
 interface KeptTurn {
+  parkOwner?: symbol;
   harnessId: string;
   /** The pack it runs, so a revoked or replaced pack can end it. */
   runtimeDigest: string;
@@ -580,6 +582,7 @@ export function parkLocalTurn<R>(args: ParkLocalTurnArgs<R>): ParkedLocalSession
     holdModelTraffic: args.holdModelTraffic,
     timer: null,
     kept: {
+      parkOwner: headlessLocalHarness()?.parkOwner,
       harnessId: args.harnessId,
       runtimeDigest: args.runtimeDigest,
       stateVersion: args.stateVersion,
@@ -687,7 +690,7 @@ export function hasLocalTurnPark(sessionId: string): boolean {
 export async function invalidateLocalTurnParks(
   reason: ParkInvalidationReason,
   options: {
-    which?: (kept: { harnessId: string; runtimeDigest: string }) => boolean;
+    which?: (kept: Pick<KeptTurn, "harnessId" | "runtimeDigest" | "parkOwner">) => boolean;
     includeContinuing?: boolean;
   } = {},
 ): Promise<void> {
@@ -709,9 +712,21 @@ export async function invalidateLocalTurnParks(
  * has its own deadline and a lease revoke is a network call.
  */
 export async function shutdownLocalTurnParks(timeoutMs = 10_000): Promise<void> {
+  await stopTurnParks(timeoutMs);
+}
+
+export async function shutdownHeadlessTurnParks(): Promise<void> {
+  const owner = headlessLocalHarness()?.parkOwner;
+  if (owner) await stopTurnParks(10_000, owner);
+}
+
+async function stopTurnParks(timeoutMs: number, owner?: symbol): Promise<void> {
   let deadline: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
-    invalidateLocalTurnParks("shutdown", { includeContinuing: true }),
+    invalidateLocalTurnParks("shutdown", {
+      includeContinuing: true,
+      which: owner ? (kept) => kept.parkOwner === owner : undefined,
+    }),
     new Promise<void>((resolvePromise) => {
       deadline = setTimeout(resolvePromise, timeoutMs);
       deadline.unref?.();

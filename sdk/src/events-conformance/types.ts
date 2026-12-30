@@ -109,12 +109,17 @@ export type EventsConformanceTrigger =
       delayMs?: number;
     };
 
+/** The biggest replay limit a check tests: it makes the server publish one event more. */
+export const MAX_REPLAY_LIMIT = 1_000;
+
 export interface EventsConformanceModeTarget {
   eventName: string;
   arguments?: Record<string, unknown>;
   trigger?: EventsConformanceTrigger;
   /** Optional per-mode wait timeout in ms after triggering; falls back to config.waitForEventMs. */
   waitForEventMs?: number;
+  /** How many missed events the server replays at most (1 to 1000), for the check that tests it. */
+  replayLimit?: number;
 }
 
 export type EventsConformanceTargets = Partial<

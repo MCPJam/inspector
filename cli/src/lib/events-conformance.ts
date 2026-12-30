@@ -214,6 +214,7 @@ export interface RunEventsConformanceForCliArgs {
   eventArguments?: Record<string, Record<string, unknown>>;
   triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
   waitForEventMs?: number;
+  replayLimit?: number;
   checkIds?: EventsCheckId[];
   pushHeartbeatWaitMs?: number;
   status?: (message: string) => void;
@@ -264,6 +265,7 @@ export async function runEventsConformanceForCli(
       ...(args.eventArguments ? { eventArguments: args.eventArguments } : {}),
       ...(args.triggerEvent ? { triggerEvent: args.triggerEvent } : {}),
       ...(args.waitForEventMs !== undefined ? { waitForEventMs: args.waitForEventMs } : {}),
+      ...(args.replayLimit !== undefined ? { replayLimit: args.replayLimit } : {}),
       ...(args.checkIds ? { checkIds: args.checkIds } : {}),
       ...(args.pushHeartbeatWaitMs !== undefined
         ? { pushHeartbeatWaitMs: args.pushHeartbeatWaitMs }

@@ -2,20 +2,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToolExecutionResultRecovery } from "../use-tool-execution-result-recovery";
 import { WebApiError } from "@/lib/apis/web/base";
+import { deferred } from "@mcpjam/testing/unit";
 
 const { getResult } = vi.hoisted(() => ({ getResult: vi.fn() }));
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   getToolExecutionResultApi: (...args: unknown[]) => getResult(...args),
 }));
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
 
 describe("useToolExecutionResultRecovery", () => {
   beforeEach(() => {

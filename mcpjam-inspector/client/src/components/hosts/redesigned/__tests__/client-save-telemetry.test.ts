@@ -91,6 +91,22 @@ describe("changedClientSettings", () => {
     ).toEqual(["mcp.tool_result_auth_challenge"]);
   });
 
+  it("reports the model's resource access as one setting", () => {
+    expect(
+      changedClientSettings({
+        savedName: "Client",
+        draftName: "Client",
+        savedConfig: config(),
+        draftConfig: config({
+          mcpProfile: {
+            profileVersion: 1,
+            modelResources: { list: true, templates: false },
+          },
+        }),
+      }),
+    ).toEqual(["mcp.model_resources"]);
+  });
+
   it("returns each changed setting once for a multi-setting save", () => {
     expect(
       changedClientSettings({

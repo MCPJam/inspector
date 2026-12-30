@@ -8,11 +8,10 @@ import {
   comparableModes,
   compareCursor,
   methodsOf,
-  subscribeFromNow,
   type CursorCall,
   type CursorLeg,
 } from "./cursor-probe.js";
-import { readHistory } from "./history.js";
+import { follow, gather, receiverPollMs } from "./follow.js";
 import { combineGrades, METHOD_OF, type SeenEvent } from "./reading.js";
 import {
   RuleCouldNotRun,
@@ -35,7 +34,6 @@ export interface Events3Observation {
   legs: CursorLeg<CursorStart>[];
 }
 
-const LOOK_AGAIN_MS = 50;
 /** How long a replay may trail the first fresh event and still be seen. */
 const SETTLE_MS = 500;
 
@@ -62,16 +60,17 @@ export function startOf(
 
 /** At least one event from before the requests that are compared. */
 async function seenBefore(ctx: RuleContext): Promise<SeenEvent[]> {
-  for (const mode of ["poll", "push"] as const) {
-    if (!ctx.modes.includes(mode)) continue;
-    const history = await readHistory(ctx, mode, 1);
-    if (history && history.events.length > 0) return history.events;
+  const modes = (["poll", "push"] as const).filter((mode) =>
+    ctx.modes.includes(mode)
+  );
+  for (const mode of modes.length > 0 ? modes : (["webhook"] as const)) {
+    const follower = await follow(ctx, mode);
+    if (!follower) continue;
+    if (follower.cursor !== null) await gather(ctx, [follower], 1);
+    await follower.stop();
+    if (follower.events().length > 0) return follower.events();
   }
-  if (ctx.modes.some((mode) => mode !== "webhook")) return [];
-  const subscription = await subscribeFromNow(ctx);
-  if (!subscription.replay) return [];
-  await ctx.trigger();
-  return eventsWhen(ctx, subscription, (events) => events.length > 0);
+  return [];
 }
 
 /** The call's events once they satisfy `enough`, or whatever came in time. */
@@ -88,7 +87,7 @@ async function eventsWhen(
     Date.now() < deadline &&
     !ctx.signal.aborted
   ) {
-    await ctx.sleep(ctx.receiver?.observationPollIntervalMs ?? LOOK_AGAIN_MS);
+    await ctx.sleep(receiverPollMs(ctx));
     events = await call.events();
   }
   return events;

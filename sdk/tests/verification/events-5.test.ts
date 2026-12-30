@@ -6,9 +6,11 @@ import { replayRuleTable } from "./events-rule-table.js";
 replayRuleTable(
   events5,
   z.strictObject({
+    limit: z.number().int().nullable(),
+    trigger: z.boolean(),
     legs: z.array(
       z.strictObject({
-        mode: z.enum(["poll", "push"]),
+        mode: z.enum(["poll", "webhook"]),
         replay: z.boolean(),
         answered: z.boolean(),
         returned: z.array(z.boolean()),

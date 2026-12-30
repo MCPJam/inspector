@@ -87,6 +87,8 @@ type HostListRow = {
   serverCount: number;
   ownerScope?: { type?: string } | null;
   hasComputer?: boolean;
+  /** The client a run with none named uses (absent from an older backend). */
+  isDefault?: boolean;
   createdAt: number;
   updatedAt: number;
 };
@@ -146,6 +148,7 @@ function toClientDto(row: HostListRow) {
     serverCount: row.serverCount,
     ownerScope: row.ownerScope ?? null,
     hasComputer: row.hasComputer ?? false,
+    isDefault: row.isDefault ?? false,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

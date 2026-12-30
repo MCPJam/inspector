@@ -57,9 +57,8 @@ export function resolveClientSentryConfig() {
     enabled:
       import.meta.env.VITE_DISABLE_SENTRY !== "true" && !getRuntimeDoNotTrack(),
     // The sample rates only. The integration itself is added later, by
-    // `syncSentryReplay`, once the session's privacy level allows recording;
-    // `off` surfaces (npx/Docker, dev builds) never add it.
-    replayEnabled: recordingSurface() !== "off",
+    // `syncSentryReplay`, once the session's privacy level allows recording.
+    replayEnabled: recordingSurface() === "hosted",
     // Lets `beforeSend` recognise a frame the browser stamped with the
     // document instead of a script — see shared/injected-script-frames.ts.
     // The origin, not the href: it is stable across SPA route changes, and

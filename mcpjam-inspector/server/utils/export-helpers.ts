@@ -48,17 +48,28 @@ export type ServerToolSnapshotInitialize = {
   instructions?: string;
 };
 
+export type SnapshotListing = {
+  name: string;
+  description?: string;
+  mimeType?: string;
+};
+
 export type ServerToolSnapshotServer = {
   serverId: string;
   tools: ServerToolSnapshotTool[];
   initialize?: ServerToolSnapshotInitialize;
   captureError?: string;
+  /** Case generation only (`addResourcesForGeneration`), like the next field. */
+  resources?: Array<SnapshotListing & { uri: string }>;
+  resourceTemplates?: Array<SnapshotListing & { uriTemplate: string }>;
 };
 
 export type ServerToolSnapshot = {
   version: number;
   capturedAt: number;
   servers: ServerToolSnapshotServer[];
+  /** Case generation only: MCPJam's own tools, which no server lists. */
+  builtInTools?: ServerToolSnapshotTool[];
 };
 
 export type DiscoveredTool = {
