@@ -99,6 +99,18 @@ describe("ClientEventsTab", () => {
     );
   });
 
+  it("shows native Claude Code modes without enabling Playground subscriptions", () => {
+    renderTab(draft({ poll: true, push: true }, {
+      harness: "claude-code", hostStyle: "claude-code",
+    }));
+    for (const label of ["Poll (events/poll)", "Push (events/stream)"]) {
+      expect(switchFor(label).getAttribute("aria-checked")).toBe("true");
+      expect(switchFor(label).hasAttribute("disabled")).toBe(true);
+    }
+    expect(switchFor("Webhook (events/subscribe)").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByTestId("client-events-status").textContent).toContain("can't subscribe");
+  });
+
   it("S4: a vendor harness shows none, read-only, naming the harness", () => {
     renderTab(draft(ALL, { harness: "codex" }), { hosted: true });
     expect(screen.getByTestId("client-events-harness").textContent).toContain(

@@ -1734,6 +1734,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostContext: {},
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {
+            poll: true,
+            push: true,
+          },
+        },
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
@@ -1975,6 +1981,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {
+            poll: true,
+            push: true,
+          },
+        },
         webmcp: false,
         modelResources: {
           list: false,
@@ -7025,6 +7037,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostCapabilitiesOverride: {},
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/events": {
+            push: true,
+          },
+        },
         paginationTraversal: "full",
         initialize: {
           clientInfo: {
