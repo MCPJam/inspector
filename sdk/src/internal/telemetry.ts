@@ -575,3 +575,9 @@ export function mcpClientFamily(name: unknown): string | undefined {
     "other"
   );
 }
+export {
+  TunnelAttempt,
+  relayFailureCode,
+  type TunnelEvent,
+  type TunnelStage,
+} from "./tunnel-telemetry.js";

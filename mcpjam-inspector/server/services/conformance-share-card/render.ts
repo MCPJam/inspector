@@ -18,6 +18,7 @@ import {
   buildConformanceShareCardSvg,
   type ConformanceShareCardData,
 } from "@/shared/conformance-share-card";
+import { logger } from "../../utils/logger.js";
 import {
   closeHeadlessChromium,
   inlineFontFaceCss,
@@ -26,8 +27,15 @@ import {
 
 const RENDER_TIMEOUT_MS = 15_000;
 
-/** The card as a 1200 × 630 PNG, or null where there is no Chromium to draw it. */
-export async function renderConformanceShareCardPng(
+/**
+ * Chromium now and then cannot copy a picture from the page it drew. It tries
+ * a few times without a wait, and Playwright does not try again.
+ */
+const NO_SCREENSHOT =
+  "Protocol error (Page.captureScreenshot): Unable to capture screenshot";
+
+/** One try, in a fresh context. */
+async function drawCardPng(
   data: ConformanceShareCardData,
 ): Promise<Uint8Array | null> {
   return withStaticPage(
@@ -44,6 +52,25 @@ export async function renderConformanceShareCardPng(
       return page.screenshot({ type: "png", timeout: RENDER_TIMEOUT_MS });
     },
   );
+}
+
+/**
+ * The card as a 1200 × 630 PNG, or null where there is no Chromium to draw it.
+ * Drawn once more when Chromium gives no screenshot; any other error, and a
+ * second failure, are thrown.
+ */
+export async function renderConformanceShareCardPng(
+  data: ConformanceShareCardData,
+): Promise<Uint8Array | null> {
+  try {
+    return await drawCardPng(data);
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes(NO_SCREENSHOT)) {
+      throw error;
+    }
+    logger.warn("Chromium gave no share card screenshot; drawing it again");
+    return drawCardPng(data);
+  }
 }
 
 /** Closes the browser the cards were drawn in, if any (idle, and tests). */

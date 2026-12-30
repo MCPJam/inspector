@@ -88,6 +88,22 @@ describe("POST /api/mcp/tunnels/create/:serverId", () => {
     listServers.mockRestore();
   });
 
+  it.each(["grant", "relay"])("reports the %s failure stage", async (stage) => {
+    connectedWith(undefined);
+    const failure = new Error("Timed out connecting to the tunnel relay");
+    if (stage === "grant")
+      grants.fetchRelayGrant.mockRejectedValueOnce(failure);
+    else vi.mocked(tunnelManager.createTunnel).mockRejectedValueOnce(failure);
+    const res = await app.request("/api/mcp/tunnels/create/Linear", {
+      method: "POST",
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({
+      stage,
+      code: stage === "grant" ? "failed" : "timeout",
+    });
+  });
+
   it("publishes a connection on the person's own sign-in", async () => {
     connectedWith(undefined);
     const res = await app.request("/api/mcp/tunnels/create/Linear", {
