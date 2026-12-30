@@ -2731,7 +2731,7 @@ describe("OrganizationsTab billing", () => {
     expect(
       screen.getByRole("button", { name: "Upgrade to Team" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Invite" })).toBeEnabled();
   });
 
   it.each([

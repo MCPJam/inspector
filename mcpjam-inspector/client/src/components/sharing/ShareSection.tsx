@@ -203,7 +203,10 @@ export function ShareSection<TEnvelope>({
     if (disabledReason || !shareUrl) return;
     const ok = await copyToClipboard(shareUrl);
     if (ok) toast.success("Link copied");
-    else toast.error("Failed to copy share link");
+    else
+      toast.error(
+        "Couldn't copy the link. Select it in the box to copy it.",
+      );
   };
 
   const handleRotate = async () => {

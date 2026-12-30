@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { AppBanner } from "@mcpjam/design-system/app-banner";
 import { Button } from "@mcpjam/design-system/button";
 import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
@@ -71,8 +71,13 @@ export function PastDueBanner({
 
   const organizationName = billingStatus.organizationName;
 
+  const graceEndsAt = billingStatus.paymentGraceEndsAt ?? null;
+
   if (!billingStatus.canManageBilling) {
     if (dismissedOrganizationId === billingStatus.organizationId) return null;
+    const graceSuffix = graceEndsAt
+      ? ` by ${formatBillingDate(graceEndsAt)}`
+      : "";
     return (
       <AppBanner
         emphasis="quiet"
@@ -81,13 +86,12 @@ export function PastDueBanner({
           setDismissedOrganizationId(billingStatus.organizationId)
         }
       >
-        {`Payment failed for ${organizationName}. Ask an owner to update the card.`}
+        {`Payment failed for ${organizationName}. Ask whoever manages billing for your organization to update the card${graceSuffix}.`}
       </AppBanner>
     );
   }
 
   const planName = formatPlanName(billingStatus.plan);
-  const graceEndsAt = billingStatus.paymentGraceEndsAt ?? null;
 
   const handleUpdateCard = async () => {
     const reservedTab = reserveBillingTab();

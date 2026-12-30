@@ -5,6 +5,13 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import {
+  AccountSuspendedAlert,
+  isUpstream503Error,
+  PlatformFreeBudgetAlert,
+  RecoveryStep,
+  Upstream503Card,
+} from "./chat-error-notices";
 import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
 import {
@@ -15,10 +22,7 @@ import {
 } from "@/lib/limit-refusal-adapter";
 import type { LimitRefusal, LimitViewerContext } from "@/shared/limit-refusal";
 import { ErrorDetailsPanel } from "./error-details-panel";
-import {
-  formatCreditRecovery,
-  type CreditRecovery,
-} from "@mcpjam/sdk/contract";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import {
   describeContextLengthExceeded,
   isContextLengthExceededCode,
@@ -116,27 +120,6 @@ interface ErrorBoxProps {
   onAskOwner?: (
     refusal?: LimitRefusal | null,
   ) => void | boolean | Promise<boolean | void>;
-}
-
-/** The recovery sentence, with its link (when it has one) clickable. */
-function RecoveryStep({ recovery }: { recovery: CreditRecovery }) {
-  const sentence = formatCreditRecovery(recovery);
-  const at = recovery.url ? sentence.lastIndexOf(recovery.url) : -1;
-  if (!recovery.url || at < 0) return <>{sentence}</>;
-  return (
-    <>
-      {sentence.slice(0, at)}
-      <a
-        className="underline hover:no-underline"
-        href={recovery.url}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {recovery.url}
-      </a>
-      {sentence.slice(at + recovery.url.length)}
-    </>
-  );
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -250,20 +233,19 @@ export function ErrorBox({
       run?.();
     };
   if (refusalCode === "account_suspended") {
-    return <div role="alert" className="rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
-      Account suspended. <a className="underline" href="mailto:founders@mcpjam.com">Contact support</a> to request a review.
-    </div>;
+    return <AccountSuspendedAlert />;
   }
   if (refusalCode === "platform_free_budget_exhausted") {
-    const resetAt = errorDetailsJson?.resetAt;
-    return <div role="alert" className="flex flex-col gap-2 rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
-      <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
-      {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
-      <div className="flex gap-2">
-        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
-        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction ?? "buy_credits", onTopUp)}>{creditActionLabel}</Button>}
-      </div>
-    </div>;
+    return (
+      <PlatformFreeBudgetAlert
+        resetAt={errorDetailsJson?.resetAt}
+        canTopUp={canTopUp}
+        onTopUp={onTopUp}
+        creditAction={creditAction}
+        creditActionLabel={creditActionLabel}
+        reported={reported}
+      />
+    );
   }
 
   if (refusalCode === "free_tier_model_restricted") {
@@ -696,6 +678,29 @@ export function ErrorBox({
           </div>
         </div>
       </div>
+    );
+  }
+
+  const isUpstream503 = isUpstream503Error({
+    refusalCode,
+    message,
+    statusCode: _statusCode,
+    errorDetails,
+  });
+
+  if (
+    isUpstream503 &&
+    !isAuthError &&
+    !isMCPJamModelLimit &&
+    !canTopUp &&
+    !onTopUp &&
+    !askAdminToTopUp
+  ) {
+    return (
+      <Upstream503Card
+        onRetry={onRetry}
+        canOpenProvidersTab={canOpenProvidersTab}
+      />
     );
   }
 

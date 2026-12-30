@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@mcpjam/design-system/card";
 import {
   Alert,
@@ -56,18 +57,28 @@ export function OrganizationApiKeyPolicyCard({
               expire or are revoked.
             </p>
           </div>
-          <Switch
-            checked={policy?.mintMinimumRole === "admin"}
-            disabled={disabled}
-            aria-label="Only owners and admins can create keys"
-            data-testid="org-api-key-policy-admins-only"
-            onCheckedChange={(checked) => {
-              if (!policyReady) return;
-              void setMintMinimumRole(checked ? "admin" : "member").catch(
-                () => {},
-              );
-            }}
-          />
+          {policyReady ? (
+            <Switch
+              checked={policy?.mintMinimumRole === "admin"}
+              disabled={disabled}
+              aria-label="Only owners and admins can create keys"
+              data-testid="org-api-key-policy-admins-only"
+              onCheckedChange={(checked) => {
+                if (!policyReady) return;
+                void setMintMinimumRole(checked ? "admin" : "member").catch(
+                  () => {},
+                );
+              }}
+            />
+          ) : (
+            <span
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+              data-testid="org-api-key-policy-loading"
+            >
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              Loading…
+            </span>
+          )}
         </div>
 
         {!isAdmin ? (

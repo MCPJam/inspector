@@ -29,6 +29,7 @@ import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import { useConvexAuth } from "convex/react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import {
   AlertDialog,
@@ -880,6 +881,7 @@ function OrganizationPage({
 
   // Invite state
   const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteEmailError, setInviteEmailError] = useState<string | null>(null);
   const [isInviting, setIsInviting] = useState(false);
   const [roleUpdatingEmail, setRoleUpdatingEmail] = useState<string | null>(
     null,
@@ -952,17 +954,14 @@ function OrganizationPage({
 
   const handleInvite = async () => {
     if (!inviteEmail.trim() || !canInvite) return;
-    if (memberInviteGate.isLoading) {
-      return;
-    }
-    if (memberInviteGate.isDenied) {
-      toast.error(
-        memberInviteGate.denialMessage ??
-          "Upgrade required to add more members",
+    const email = inviteEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setInviteEmailError(
+        "Enter an email address, like name@company.com.",
       );
       return;
     }
-    const email = inviteEmail.trim();
+    setInviteEmailError(null);
     setIsInviting(true);
     try {
       const result = await addMember({
@@ -987,13 +986,18 @@ function OrganizationPage({
       }
       setInviteEmail("");
     } catch (error) {
-      toast.error(
-        getBillingErrorMessage(
-          error,
-          "Failed to invite member",
-          billingStatus?.canManageBilling ?? false,
-        ),
+      const msg = getBillingErrorMessage(
+        error,
+        "Couldn't invite member. Try again.",
+        billingStatus?.canManageBilling ?? false,
       );
+      if (/valid email/i.test(msg)) {
+        setInviteEmailError(
+          "Enter an email address, like name@company.com.",
+        );
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setIsInviting(false);
     }
@@ -1960,7 +1964,11 @@ function OrganizationPage({
                             type="email"
                             placeholder="Email address"
                             value={inviteEmail}
-                            onChange={(e) => setInviteEmail(e.target.value)}
+                            aria-invalid={Boolean(inviteEmailError)}
+                            onChange={(e) => {
+                              setInviteEmail(e.target.value);
+                              if (inviteEmailError) setInviteEmailError(null);
+                            }}
                             onKeyDown={(e) =>
                               e.key === "Enter" && void handleInvite()
                             }
@@ -1972,9 +1980,7 @@ function OrganizationPage({
                             disabled={
                               !inviteEmail.trim() ||
                               isInviting ||
-                              isHandlingSeatPayment ||
-                              memberInviteGate.isLoading ||
-                              memberInviteGate.isDenied
+                              isHandlingSeatPayment
                             }
                           >
                             <UserPlus aria-hidden="true" className="size-4" />
@@ -1983,6 +1989,7 @@ function OrganizationPage({
                               : "Invite"}
                           </Button>
                         </div>
+                        <FieldError>{inviteEmailError}</FieldError>
                       </div>
 
                       {billingStatus?.plan &&

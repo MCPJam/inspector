@@ -68,8 +68,8 @@ describe("OrganizationModelsSection custom provider flag", () => {
     mocks.providers = [LITELLM];
     render(<OrganizationModelsSection organizationId="org_1" isAdmin />);
     expect(screen.queryByText("litellm.acme.example")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add Custom Provider" }));
-    expect(screen.getByRole("dialog", { name: "Add Custom Provider" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add custom provider" }));
+    expect(screen.getByRole("dialog", { name: "Add custom provider" })).toBeInTheDocument();
     expect(screen.getByText("Protocol")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add custom provider" })).not.toBeInTheDocument();
   });
@@ -77,7 +77,7 @@ describe("OrganizationModelsSection custom provider flag", () => {
   it("treats a flag that hasn't loaded as off", () => {
     mocks.flag = undefined;
     render(<OrganizationModelsSection organizationId="org_1" isAdmin />);
-    expect(screen.getByRole("button", { name: "Add Custom Provider" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add custom provider" })).toBeInTheDocument();
   });
 
   it("opens Add custom provider with the flag on, testing from MCPJam's servers", async () => {

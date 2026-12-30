@@ -86,7 +86,7 @@ describe("PastDueBanner", () => {
     renderBanner(status({ canManageBilling: false }));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain(
-      "Payment failed for Acme Labs. Ask an owner to update the card.",
+      "Payment failed for Acme Labs. Ask whoever manages billing for your organization to update the card by Dec 11, 2026.",
     );
     expect(screen.queryByRole("button", { name: "Update card" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));

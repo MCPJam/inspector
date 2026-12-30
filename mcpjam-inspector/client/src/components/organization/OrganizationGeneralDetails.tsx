@@ -100,7 +100,7 @@ export function OrganizationGeneralDetails({
             setDraft(null);
             setSaved(true);
           } catch {
-            setError("Could not save the organization name. Please try again.");
+            setError("Couldn't save the organization name. Try again.");
           } finally {
             setSaving(false);
           }

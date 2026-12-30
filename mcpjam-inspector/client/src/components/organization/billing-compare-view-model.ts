@@ -65,13 +65,6 @@ export function buildComparePlanSectionsFromCatalog(
               planCatalog.plans[plan]?.includedCredits,
             ),
           })),
-          row("Seat limit", (plan) => ({
-            kind: "text",
-            text:
-              planCatalog.plans[plan]?.limits.maxMembers == null
-                ? "Unlimited"
-                : String(planCatalog.plans[plan]?.limits.maxMembers),
-          })),
           ...Array.from(featureKeys, ([key, label]) =>
             row(label, (plan) => {
               const feature = planCatalog.plans[plan]?.display?.features.find(

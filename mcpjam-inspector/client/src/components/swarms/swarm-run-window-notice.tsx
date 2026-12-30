@@ -15,13 +15,9 @@ export function SwarmRunWindowNotice({ className }: { className?: string }) {
       className={cn("min-w-0", className)}
     >
       <PreflightNotice className="text-sm">
-        <p className="font-medium text-foreground">
-          Part of this swarm run is not shown here
-        </p>
-        <p className="text-foreground/80">
-          Findings and Run read the project&apos;s most recent goal runs, and
-          some of this swarm run&apos;s are older. Sessions and Insights cover
-          all of it.
+        <p className="text-foreground/90">
+          Some older sessions from this run aren&apos;t shown here. See Sessions
+          or Insights for the full run.
         </p>
       </PreflightNotice>
     </div>
