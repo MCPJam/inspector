@@ -15,11 +15,12 @@ import {
   type RuleGrade,
 } from "./types.js";
 import {
+  challengesTo,
   controlProblem,
   gradeAll,
   probeReply,
+  requireAnswer,
   subscribe,
-  wasChallenged,
   type ProbeReply,
 } from "./webhook-probe.js";
 
@@ -69,7 +70,11 @@ export const events18: EventsRuleCheck<{ legs: ChallengeLeg[] }> = {
       }
       await ctx.receiver.answerChallenge(callback.slotId, answer);
       const reply = probeReply(await subscribe(ctx, callback));
-      const challenged = await wasChallenged(ctx, callback);
+      const challenges = await challengesTo(ctx, callback);
+      for (const challenge of challenges) {
+        requireAnswer(ctx, "a challenge", challenge, code);
+      }
+      const challenged = challenges.length > 0;
       const followed = challenged && (await wasFollowed(ctx, redirect));
       legs.push({ code, challenged, followed, reply });
     }

@@ -11,6 +11,7 @@ import {
   controlProblem,
   openCallback,
   probeReply,
+  requireAnswer,
   subscribe,
   type Callback,
 } from "./webhook-probe.js";
@@ -26,6 +27,8 @@ export const retryWaitMs = (ctx: RuleContext) => ctx.eventWaitMs * RETRY_WAITS;
 
 export interface FailingEndpoint {
   callback: Callback;
+  /** The status its answer to the first event must have. */
+  status: number;
   /** The answer to `events/subscribe`. */
   subscribed: Record<string, unknown>;
 }
@@ -52,7 +55,7 @@ export async function subscribeFailing(
     const problem = controlProblem(probeReply(reply));
     throw new RuleCouldNotRun(problem?.message ?? reply.message);
   }
-  return { callback, subscribed: reply.result };
+  return { callback, status: answer.status, subscribed: reply.result };
 }
 
 /** The events POSTed to this endpoint, once `enough`, or what came in time. */
@@ -90,6 +93,7 @@ export async function firstDelivery(
       `no event was delivered in ${ctx.eventWaitMs} ms`
     );
   }
+  requireAnswer(ctx, "an event", first, endpoint.status);
   return first;
 }
 
@@ -135,6 +139,9 @@ export async function refuseOneEvent(ctx: RuleContext, status: 410 | 413) {
     "first-attempt"
   );
   const refused = await firstDelivery(ctx, endpoint);
+  // By this machine's clock. The one of a remote receiver, which `at` uses,
+  // may be ahead or behind.
+  const seenAt = Date.now();
   const attempts = (events: readonly ReceiverObservation[]) =>
     events.filter((event) => events[0] && isSameEvent(event, events[0]));
   const [failed, retry] = attempts(
@@ -145,12 +152,13 @@ export async function refuseOneEvent(ctx: RuleContext, status: 410 | 413) {
       retryWaitMs(ctx)
     )
   );
+  if (failed) requireAnswer(ctx, "an event", failed, other.status);
   const retryDelay = failed && retry ? retry.at - failed.at : 0;
   const events = await deliveriesWhen(
     ctx,
     endpoint,
     (events) => attempts(events).length > 1,
-    refused.at + 2 * retryDelay + SETTLE_MS - Date.now()
+    seenAt + 2 * retryDelay + SETTLE_MS - Date.now()
   );
   const outcome: RefusedEvent = {
     resent: attempts(events).length > 1,
