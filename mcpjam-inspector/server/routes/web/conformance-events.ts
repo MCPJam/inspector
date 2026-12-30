@@ -21,8 +21,11 @@ import { createConformanceFetch } from "../shared/conformance.js";
 import {
   eventsConformanceBodySchema,
   executeHostedEventsConformance,
+  PUSH_AND_SHOULDS_OFF_MESSAGE,
   pushOnlyChecks,
+  pushOrShouldChecks,
 } from "../shared/conformance-events.js";
+import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "../../../shared/client-feature-flags.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
 
 import { z } from "zod";
@@ -160,6 +163,17 @@ export function createEventsConformanceWebRoute(
           "Push checks require local Inspector.",
         );
       }
+      const pushAndShoulds = await resolveConformanceEventsRollout(
+        bearer,
+        CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
+      );
+      if (!pushAndShoulds && pushOrShouldChecks(body.checkIds).length > 0) {
+        throw new WebRouteError(
+          403,
+          ErrorCode.FORBIDDEN,
+          PUSH_AND_SHOULDS_OFF_MESSAGE,
+        );
+      }
       if (!body.checkIds?.length || !body.checkInputs || body.modes) {
         throw new WebRouteError(
           400,
@@ -272,6 +286,7 @@ export function createEventsConformanceWebRoute(
             serverConfig:
               "url" in config ? { ...config, baseFetch: mcpFetch } : config,
             body,
+            pushAndShoulds,
             triggerFetch: hostedPostFetch(
               createConformanceFetch("Events trigger URL"),
               { projectId, serverId, getBearer, inputs: body.checkInputs },

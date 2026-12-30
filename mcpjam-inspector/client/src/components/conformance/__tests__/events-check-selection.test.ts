@@ -18,6 +18,7 @@ const all = new Set<EventsRuleCheckId>([
   "events-4",
   "events-5",
   "events-6",
+  "events-7",
 ]);
 
 describe("Events picker", () => {
@@ -31,16 +32,17 @@ describe("Events picker", () => {
       "events-4",
       "events-5",
       "events-6",
+      "events-7",
     ]);
   });
 
-  it("leaves the push-only checks out until their flag is on", () => {
+  it("leaves the push-only and SHOULD checks out until their flag is on", () => {
     const modes = ["webhook", "poll", "push"] as const;
     for (const hosted of [true, false]) {
       const off = eventsCheckSelection(hosted, modes, all, false);
       const ids = ["events-2", "events-3", "events-4", "events-5", "events-6"];
       expect(off.catalog.map(({ id }) => id)).toEqual(ids);
-      // A picked push-only check does not run either.
+      // A picked one does not run either.
       expect(off.checkIds).toEqual(ids);
       expect(off.disabled.size).toBe(0);
     }

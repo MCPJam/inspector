@@ -1,14 +1,14 @@
 /**
  * Rollout gate for Inspector Events conformance (`conformance-events-enabled`,
  * off by default) on both hosted (`/api/web/conformance/events`) and local
- * (`/api/mcp/conformance/events`) routes, and for its push-only checks
- * (`conformance-events-push`, off by default). The SDK and CLI read their own
- * switches, `MCPJAM_CONFORMANCE_EVENTS_ENABLED` and
- * `MCPJAM_CONFORMANCE_EVENTS_PUSH`.
+ * (`/api/mcp/conformance/events`) routes, and for its push-only and SHOULD
+ * checks (`conformance-events-push-and-shoulds`, off by default). The SDK and
+ * CLI read their own switches, `MCPJAM_CONFORMANCE_EVENTS_ENABLED` and
+ * `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
  */
 import {
   CONFORMANCE_EVENTS_FLAG,
-  CONFORMANCE_EVENTS_PUSH_FLAG,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
 } from "../../shared/client-feature-flags.js";
 import { HOSTED_MODE } from "../config.js";
 import { serverRolloutAnswer } from "./analytics.js";
@@ -17,10 +17,11 @@ import { flagAccountEmail } from "./flag-account.js";
 import { verifiedFlagSubject } from "./flag-identity.js";
 import { logger } from "./logger.js";
 
-export { CONFORMANCE_EVENTS_FLAG, CONFORMANCE_EVENTS_PUSH_FLAG };
+export { CONFORMANCE_EVENTS_FLAG, CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG };
 
 type EventsRolloutFlag =
-  typeof CONFORMANCE_EVENTS_FLAG | typeof CONFORMANCE_EVENTS_PUSH_FLAG;
+  | typeof CONFORMANCE_EVENTS_FLAG
+  | typeof CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG;
 
 const ROLLOUT_ANSWER_TTL_MS = 60_000;
 const keptAnswers = new Map<string, { enabled: boolean; until: number }>();

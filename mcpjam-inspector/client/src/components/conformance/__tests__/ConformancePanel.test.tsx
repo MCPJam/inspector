@@ -435,13 +435,14 @@ describe("ConformanceTab", () => {
       await waitFor(() =>
         expect(section.getByLabelText("Run Waits for a webhook")).toBeDisabled(),
       );
-      // The suite's own box, and one for each rule check that is not push-only:
-      // those wait for `conformance-events-push`.
+      // The suite's own box, and one for each rule check. The push-only and
+      // SHOULD ones wait for `conformance-events-push-and-shoulds`.
       const { eventsRuleCatalog } = await import("@/test/mocks/events-rule-checks");
       expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
-        1 + eventsRuleCatalog.filter(({ pushOnly }) => !pushOnly).length,
+        1 + eventsRuleCatalog.filter((check) => !check.pushOrShould).length,
       );
       expect(section.queryByLabelText("Run Reads a stream")).toBeNull();
+      expect(section.queryByLabelText("Run Reads a SHOULD rule")).toBeNull();
       fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() =>
@@ -460,9 +461,9 @@ describe("ConformanceTab", () => {
     },
   );
 
-  it("lists the push-only Events checks with conformance-events-push", async () => {
+  it("lists every Events check with conformance-events-push-and-shoulds", async () => {
     enabledFlags.add("conformance-events-enabled");
-    enabledFlags.add("conformance-events-push");
+    enabledFlags.add("conformance-events-push-and-shoulds");
     const server = createHttpServer();
     render(
       <ConformanceTab
@@ -481,6 +482,7 @@ describe("ConformanceTab", () => {
       1 + eventsRuleCatalog.length,
     );
     expect(section.getByLabelText("Run Reads a stream")).toBeInTheDocument();
+    expect(section.getByLabelText("Run Reads a SHOULD rule")).toBeInTheDocument();
   });
 
   it.each([true, false])("uses the Events receipt immediately (alone=%s)", async alone => {

@@ -1,14 +1,14 @@
 /**
- * `conformance-events-push` on the local Events conformance route. MCPJam's
- * Events have no push delivery, so the rule checks that can only read a push
- * stream wait for that flag. A check with another mode does not.
+ * `conformance-events-push-and-shoulds` on the local Events conformance route.
+ * The rule checks that can only read a push stream wait for that flag, and so
+ * do the ones for a SHOULD rule. The other rule checks do not.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { EVENTS_PUSH_CHECK_IDS, runEventsConformance } from "@mcpjam/sdk";
 import {
   CONFORMANCE_EVENTS_FLAG,
-  CONFORMANCE_EVENTS_PUSH_FLAG,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
 } from "../../../../shared/client-feature-flags.js";
 import eventsConformanceLocal from "../conformance-events.js";
 
@@ -46,20 +46,23 @@ beforeEach(() => {
   vi.mocked(runEventsConformance).mockClear();
 });
 
-it("refuses a push-only rule check while the push flag is off", async () => {
-  const response = await post({ checkIds: ["events-3", "events-1"] });
-  expect(response.status).toBe(403);
-  expect(await response.json()).toEqual({
-    success: false,
-    error:
-      "Push-only Events checks are not enabled. Turn on the conformance-events-push feature flag to run them in Inspector.",
-  });
-  expect(runEventsConformance).not.toHaveBeenCalled();
-});
+it.each(["events-1", "events-22"])(
+  "refuses %s, push-only or SHOULD, while the flag is off",
+  async (id) => {
+    const response = await post({ checkIds: ["events-3", id] });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      success: false,
+      error:
+        "Push-only and SHOULD Events checks are not enabled. Turn on the conformance-events-push-and-shoulds feature flag to run them in Inspector.",
+    });
+    expect(runEventsConformance).not.toHaveBeenCalled();
+  },
+);
 
-it("leaves the push-only checks out of a run that names none", async () => {
+it("leaves them out of a run that names no check", async () => {
   expect((await post({})).status).toBe(200);
-  expect(ran()).toMatchObject({ ruleChecks: true, pushChecks: false });
+  expect(ran()).toMatchObject({ ruleChecks: true, pushAndShoulds: false });
   expect(ran()).not.toHaveProperty("checkIds");
 
   // Push as a mode still means the checks that have another mode too.
@@ -67,21 +70,22 @@ it("leaves the push-only checks out of a run that names none", async () => {
   expect(ran()?.checkIds).toEqual(["events-3", "events-4", "events-5"]);
 });
 
-it("runs a check with another mode without the push flag", async () => {
+it("runs the other checks without the flag", async () => {
   expect((await post({ checkIds: ["events-5", "events-6"] })).status).toBe(200);
   expect(ran()).toMatchObject({
-    pushChecks: false,
+    pushAndShoulds: false,
     checkIds: ["events-5", "events-6"],
   });
 });
 
-it("runs the push-only checks once the push flag is on", async () => {
-  flags.add(CONFORMANCE_EVENTS_PUSH_FLAG);
-  expect((await post({ checkIds: ["events-1", "events-2"] })).status).toBe(200);
+it("runs them once the flag is on", async () => {
+  flags.add(CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG);
+  const checkIds = ["events-1", "events-2", "events-22", "events-23"];
+  expect((await post({ checkIds })).status).toBe(200);
   expect(ran()).toMatchObject({
     ruleChecks: true,
-    pushChecks: true,
-    checkIds: ["events-1", "events-2"],
+    pushAndShoulds: true,
+    checkIds,
   });
 
   expect((await post({ modes: ["push"] })).status).toBe(200);
@@ -102,7 +106,7 @@ it("does not gate the original push checks", async () => {
 
 it("stays closed while Events conformance itself is off", async () => {
   flags.clear();
-  flags.add(CONFORMANCE_EVENTS_PUSH_FLAG);
+  flags.add(CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG);
   const response = await post({});
   expect(response.status).toBe(403);
   expect(await response.json()).toMatchObject({

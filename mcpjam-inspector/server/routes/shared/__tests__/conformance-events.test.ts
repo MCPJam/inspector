@@ -4,7 +4,7 @@ import {
   eventsConformanceBodySchema,
   executeHostedEventsConformance,
   pushOnlyChecks,
-  pushOnlyRuleChecks,
+  pushOrShouldChecks,
   requiresInbox,
   resolveSelectedCheckIds,
 } from "../conformance-events.js";
@@ -13,15 +13,24 @@ const { catalog } = vi.hoisted(() => {
   const plain = {
     title: "",
     pushOnly: false,
+    pushOrShould: false,
     needsReceiver: false,
     usesReceiver: false,
     usesTrigger: false,
   };
   return {
     catalog: [
-      { ...plain, id: "events-1", modes: ["push"], pushOnly: true },
+      {
+        ...plain,
+        id: "events-1",
+        modes: ["push"],
+        pushOnly: true,
+        pushOrShould: true,
+      },
       { ...plain, id: "events-2", modes: ["poll", "push"] },
       { ...plain, id: "events-3", modes: ["webhook"], usesReceiver: true },
+      // A SHOULD rule, about webhooks.
+      { ...plain, id: "events-4", modes: ["webhook"], pushOrShould: true },
     ],
   };
 });
@@ -60,11 +69,17 @@ it("reads delivery modes as the rule checks that can use one of them", () => {
   expect(resolveSelectedCheckIds(parse({}))).toBeUndefined();
 });
 
-it("reads push as the push-only checks too, once their flag is on", () => {
+it("reads a mode as its push-only and SHOULD checks too, once their flag is on", () => {
   const push = parse({ modes: ["push"] });
   expect(resolveSelectedCheckIds(push)).toEqual(["events-2"]);
   expect(resolveSelectedCheckIds(push, false)).toEqual(["events-2"]);
   expect(resolveSelectedCheckIds(push, true)).toEqual(["events-1", "events-2"]);
+  const webhook = parse({ modes: ["webhook"] });
+  expect(resolveSelectedCheckIds(webhook, false)).toEqual(["events-3"]);
+  expect(resolveSelectedCheckIds(webhook, true)).toEqual([
+    "events-3",
+    "events-4",
+  ]);
   // A run that names its checks is not rewritten: the route refuses it.
   expect(
     resolveSelectedCheckIds(parse({ checkIds: ["events-1"] }), false),
@@ -86,32 +101,33 @@ it("opens an inbox only for a check that reads webhooks", () => {
   ).toBe(false);
 });
 
-it("names the checks that only read a push stream", () => {
-  expect(
-    pushOnlyChecks(["events-1", "events-2", "events-push-delivery"]),
-  ).toEqual(["events-1", "events-push-delivery"]);
-  // The new flag gates only the rule checks among them.
-  expect(
-    pushOnlyRuleChecks(["events-1", "events-2", "events-push-delivery"]),
-  ).toEqual(["events-1"]);
-  expect(pushOnlyRuleChecks()).toEqual([]);
+it("names the checks that need local Inspector, and the ones that need the flag", () => {
+  const ids = ["events-1", "events-2", "events-4", "events-push-delivery"];
+  expect(pushOnlyChecks(ids)).toEqual(["events-1", "events-push-delivery"]);
+  // The flag holds back rule checks only, never an original one.
+  expect(pushOrShouldChecks(ids)).toEqual(["events-1", "events-4"]);
+  expect(pushOrShouldChecks()).toEqual([]);
 });
 
 it.each([
-  [undefined, true],
-  [["events-2"], true],
-  [["events-list-shape"], false],
+  [undefined, false, ["events-2", "events-3"], true],
+  // Hosted has no push stream, so the flag brings the SHOULD check only.
+  [undefined, true, ["events-2", "events-3", "events-4"], true],
+  [["events-4"], true, ["events-4"], true],
+  [["events-list-shape"], false, ["events-list-shape"], false],
 ])(
-  "runs checks %j from one set, without push when hosted",
-  async (ids, rule) => {
+  "runs checks %j from one set, without push when hosted (flag %s)",
+  async (named, pushAndShoulds, checkIds, ruleChecks) => {
     await executeHostedEventsConformance({
       serverConfig: { url: "https://test.example/mcp" },
-      body: parse({ checkIds: ids }),
+      body: parse({ checkIds: named }),
+      pushAndShoulds,
       triggerFetch: fetch,
     });
     expect(vi.mocked(runEventsConformance).mock.lastCall?.[0]).toMatchObject({
-      ruleChecks: rule,
-      pushChecks: false,
+      ruleChecks,
+      pushAndShoulds,
+      checkIds,
       deliveryModes: ["poll", "webhook"],
     });
   },
