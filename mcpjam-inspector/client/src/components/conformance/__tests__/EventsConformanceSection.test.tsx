@@ -418,7 +418,7 @@ describe("Events receiver setup", () => {
       screen.getByText("0 passed, 0 failed, 1 warned, 0 skipped"),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: "Custom URL" }));
-    const field = screen.getByLabelText("Callback URL");
+    const field = screen.getByLabelText("Webhook URL");
     fireEvent.change(field, {
       target: { value: "https://tunnel.example/events" },
     });

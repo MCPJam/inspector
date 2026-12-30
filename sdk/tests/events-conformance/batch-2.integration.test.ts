@@ -314,7 +314,7 @@ describe("a run whose receiver has only an http:// URL", () => {
       "Warning",
     ]);
     expect(checks[2]![1]).toMatch(/may be invalid for another reason/);
-    expect(checks[3]![1]).toMatch(/may only take an https callback URL/);
+    expect(checks[3]![1]).toMatch(/may only take an https webhook URL/);
   }, 20_000);
 
   it("still sees a server that takes such a URL", async () => {

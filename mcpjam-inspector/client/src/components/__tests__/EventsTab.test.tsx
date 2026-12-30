@@ -612,10 +612,10 @@ describe("EventsTab (local)", () => {
 
     await openEventType("issue.created");
     fireEvent.click(await screen.findByRole("radio", { name: "Custom URL" }));
-    const input = screen.getByLabelText("Callback URL");
+    const input = screen.getByLabelText("Webhook URL");
     expect(subscribeButton()).toBeDisabled();
     fireEvent.change(input, { target: { value: "https://proxy.example/hooks?" } });
-    expect(screen.getByText("Remove the query string or fragment from the callback URL.")).toBeVisible();
+    expect(screen.getByText("Remove the query string or fragment from the webhook URL.")).toBeVisible();
     expect(subscribeButton()).toBeDisabled();
 
     fireEvent.change(input, { target: { value: "http://proxy.example/hooks" } });

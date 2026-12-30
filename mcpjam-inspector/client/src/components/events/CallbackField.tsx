@@ -35,7 +35,7 @@ export function CallbackField({
 
   return (
     <fieldset className="space-y-2 pt-2">
-      <legend className="text-xs font-medium">Callback</legend>
+      <legend className="text-xs font-medium">Webhook URL</legend>
       {choices.map(({ kind, label, detail }) => (
         <label
           key={kind}
@@ -68,7 +68,7 @@ export function CallbackField({
       ))}
       {custom ? (
         <div className="space-y-1">
-          <Label htmlFor={`${id}-url`} className="text-xs">Callback URL</Label>
+          <Label htmlFor={`${id}-url`} className="text-xs">Webhook URL</Label>
           <Input
             id={`${id}-url`}
             value={form.customCallbackUrl}

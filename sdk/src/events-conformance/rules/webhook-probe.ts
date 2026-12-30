@@ -171,7 +171,7 @@ export function controlProblem(control: ProbeReply): RuleGrade | undefined {
     control.kind === "unclear"
       ? "got no clear answer"
       : control.code === INVALID_PARAMS
-        ? `was refused with ${INVALID_PARAMS}. The server may only take an https callback URL, or need other arguments`
+        ? `was refused with ${INVALID_PARAMS}. The server may only take an https webhook URL, or need other arguments`
         : `was refused with ${control.code}`;
   return {
     verdict: "could-not-run",
