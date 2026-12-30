@@ -129,6 +129,7 @@ import { connectionIntentForBinding } from "@/lib/scope-step-up-credential";
 import { HOSTED_MODE } from "@/lib/config";
 import {
   connectOutcomeTracker,
+  ServerMappingMissingError,
   resolveConnectFailureNormalized,
 } from "@/lib/connect-outcome-telemetry";
 import {
@@ -1941,7 +1942,7 @@ export function useServerState({
           ),
         });
       }
-      throw new Error(PROJECT_NOT_PROVISIONED_ERROR_MESSAGE);
+      throw new ServerMappingMissingError(PROJECT_NOT_PROVISIONED_ERROR_MESSAGE);
     },
     [
       assertClientConfigSynced,
@@ -2072,7 +2073,7 @@ export function useServerState({
         }
         return result;
       }
-      throw new Error(PROJECT_NOT_PROVISIONED_ERROR_MESSAGE);
+      throw new ServerMappingMissingError(PROJECT_NOT_PROVISIONED_ERROR_MESSAGE);
     },
     [
       assertClientConfigSynced,

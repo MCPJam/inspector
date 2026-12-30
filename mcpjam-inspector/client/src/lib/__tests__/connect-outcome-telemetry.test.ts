@@ -7,6 +7,7 @@ vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 
 import {
   createConnectOutcomeTracker,
+  ServerMappingMissingError,
   resolveConnectFailureNormalized,
 } from "../connect-outcome-telemetry";
 import { describeError } from "@mcpjam/sdk/browser";
@@ -33,6 +34,42 @@ const lastProps = () => trackMock.mock.calls.at(-1)?.[1];
 beforeEach(() => trackMock.mockReset());
 
 describe("connect outcome telemetry", () => {
+  it("requires local mapping evidence even when the message or slug is copied", async () => {
+    const { rebuildStrictPostHogEvent } = await import("@/shared/strict-posthog");
+    const { saw } = await checkProperty(
+      (draw) => {
+        const flow = draw.pick(["connect", "reconnect"]);
+        const source = draw.pick(["resolver", "message", "body"]);
+        const error = "Finishing setup.";
+        const normalized = resolveConnectFailureNormalized(
+          source === "resolver" ? new ServerMappingMissingError(error) : new Error(error),
+        );
+        const { dispatch } = setup();
+        dispatch({ type: flow === "connect" ? "CONNECT_REQUEST" : "RECONNECT_REQUEST", name: "srv", config });
+        dispatch({
+          type: "CONNECT_FAILURE", name: "srv", error,
+          normalized: source === "body"
+            ? Object.assign({}, normalized, { connectFailure: { errorType: "error", causeSlug: "setup/server_mapping_missing" } })
+            : normalized,
+        });
+        const properties = rebuildStrictPostHogEvent({
+          event: "server_connect_outcome",
+          properties: { ...lastProps(), $session_id: "private", error_message: "private" },
+        })?.properties;
+        draw.saw(source);
+        expect(properties).toMatchObject({
+          flow,
+          failure_step: source === "resolver" ? "setup" : "unknown",
+          error_slug: source === "resolver" ? "setup/server_mapping_missing" : "internal/unknown",
+          failure_origin: "unknown",
+        });
+        expect(JSON.stringify(properties)).not.toContain("private");
+      },
+      { everyCase: true, maxCases: 6 },
+    );
+    expect(saw).toEqual({ resolver: 2, message: 2, body: 2 });
+  });
+
   it("emits one event per attempt with its flow and duration", () => {
     const { dispatch, dispatched, advance } = setup();
     dispatch({ type: "CONNECT_REQUEST", name: "srv", config });

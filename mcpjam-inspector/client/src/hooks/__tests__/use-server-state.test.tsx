@@ -3274,6 +3274,38 @@ describe("useServerState OAuth callback failures", () => {
     });
   });
 
+  it.each(["config_sync_pending", "server_mapping_missing"] as const)(
+    "reports hosted reconnect setup refusals before validation (%s)",
+    async (reason) => {
+      mockHostedMode.mockReturnValue(true);
+      if (reason === "server_mapping_missing") tryResolveProjectServerMock.mockReturnValue(null);
+      else useClientConfigStore.setState({ pendingProjectId: "default", isAwaitingRemoteEcho: true });
+      const { ensureAuthorizedForReconnect } = await import("@/state/oauth-orchestrator");
+      const appState = createAppState();
+      const serverConfig = { url: "https://private.invalid" };
+      for (const servers of [appState.servers, appState.projects.default.servers]) {
+        servers["demo-server"].config = serverConfig;
+        servers["demo-server"].useOAuth = false;
+      }
+      if (reason === "server_mapping_missing") {
+        vi.mocked(ensureAuthorizedForReconnect).mockResolvedValueOnce({ kind: "ready", serverConfig });
+      }
+      const { result } = renderUseServerState(vi.fn(), appState);
+      await act(async () => { await result.current.handleReconnect("demo-server"); });
+      expect(reconnectServerMock).not.toHaveBeenCalled();
+      const events = analyticsTrackMock.mock.calls.filter(([event]) => event === "server_connect_outcome");
+      if (reason === "config_sync_pending") {
+        expect(events).toEqual([]);
+        return;
+      }
+      expect(events).toEqual([["server_connect_outcome", {
+        hosted: true, flow: "reconnect", outcome: "failure", failure_step: "setup",
+        error_slug: `setup/${reason}`, error_type: "error", failure_origin: "unknown",
+        transport: "http", duration_ms: expect.any(Number),
+      }]]);
+    },
+  );
+
   it("applies project connection defaults on local reconnect", async () => {
     const { reconnectServer } = await import("@/state/mcp-api");
     const { ensureAuthorizedForReconnect } = await import(

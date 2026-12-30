@@ -1,4 +1,4 @@
-import { stampConnectionOrigin } from "@/lib/connection-origin";
+import { inheritConnectionOrigin, stampConnectionOrigin } from "@/lib/connection-origin";
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
@@ -86,7 +86,7 @@ function hostedValidationDiagnostics(
       return { ...error.normalized, inspectorStatus: error.status };
     return readCredentialRefusal(error.details)
       ? undefined
-      : bareInspectorError(message, error.status);
+      : inheritConnectionOrigin(error, bareInspectorError(message, error.status));
   }
 
   // Match the reducer on connect and resolveConnectFailureNormalized on

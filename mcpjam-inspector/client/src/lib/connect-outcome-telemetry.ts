@@ -47,6 +47,11 @@ type PendingAttempt = {
   transport: "http" | "stdio";
 };
 
+// A server can echo our setup copy. Only the local resolver can establish
+// that no validation ran because the project/server mapping was absent.
+export class ServerMappingMissingError extends Error {}
+const missingMapping = new WeakSet<ConnectFailureError>();
+
 const TIMEOUT_SLUGS = new Set([
   "transport/etimedout",
   "jsonrpc/request_timeout",
@@ -78,6 +83,14 @@ export function resolveConnectFailureNormalized(
   }
   if (source instanceof Error) {
     const normalized = describeError(source, { surface: "mcpServer" });
+    if (source instanceof ServerMappingMissingError) {
+      const setup = addConnectDiagnostics(normalized, () => ({
+        step: "setup",
+        errorType: "error",
+      }));
+      missingMapping.add(setup);
+      return setup;
+    }
     return addConnectDiagnostics(normalized, () => ({
       errorType: connectErrorType(source),
     }));
@@ -124,9 +137,21 @@ function resolveTelemetryError(action: Failure) {
       inspectorStatus,
     };
   }
+  if (normalized && missingMapping.has(normalized)) {
+    return {
+      slug: "setup/server_mapping_missing",
+      origin: connectionOrigin(normalized),
+      errorType,
+      step,
+    };
+  }
   const status = httpStatus(normalized?.rawCode) ?? upstreamStatus;
   let slug = knownSlug(normalized?.slug) ?? knownSlug(info?.causeSlug);
   let derivedStatus: number | undefined;
+  // A bare 5xx proves only the Inspector HTTP result. Its fallback text
+  // cannot establish an MCP status or a transport cause.
+  if (!info && normalized?.inspectorOnly && inspectorStatus && inspectorStatus >= 500)
+    slug = "inspector/http_error";
   // An unclassified wrapper can hide a specific cause or a client deadline.
   // A hosted internal error includes only a reference ID. Its digits are
   // never evidence of an upstream response.

@@ -134,3 +134,42 @@ it("rethrows the original queue refusal and WebApiError for existing callers", a
     validateHostedServer("server-id", undefined, undefined, context),
   ).rejects.toBe(error);
 });
+
+it("distinguishes a bare Inspector 502 without guessing origin from its status or body", async () => {
+  const { rebuildStrictPostHogEvent } = await import("@/shared/strict-posthog");
+  const { saw, cases } = await checkProperty(
+    async (draw) => {
+      const flow = draw.pick(["connect", "reconnect"]);
+      const verdict = draw.pick(["mcpjam", "user_server", ""]);
+      const redirected = draw.pick([true, false]);
+      const html = draw.pick([true, false]);
+      const response = new Response(
+        html ? "<html>private.invalid</html>" : JSON.stringify({ origin: "mcpjam", message: "private.invalid" }),
+        { status: 502, headers: { "x-mcpjam-error-origin": verdict } },
+      );
+      Object.defineProperty(response, "redirected", { value: redirected });
+      authFetch.mockResolvedValueOnce(response);
+      const result = flow === "connect"
+        ? await testConnection(config, "server-id", options)
+        : await reconnectServer("server-id", config, options);
+      track.mockClear();
+      const tracker = createConnectOutcomeTracker(() => 0);
+      const name = "private.invalid";
+      tracker.observe({ type: flow === "connect" ? "CONNECT_REQUEST" : "RECONNECT_REQUEST", config, name });
+      tracker.observe({ type: "CONNECT_FAILURE", name, normalized: result.normalized, error: result.error ?? "" });
+      const origin = !redirected && verdict === "mcpjam" ? "mcpjam" : "unknown";
+      draw.saw(origin);
+      const props = {
+        outcome: "failure", flow, hosted: true, transport: "http", duration_ms: 0,
+        error_slug: "inspector/http_error", error_type: "http", failure_step: "connect",
+        failure_origin: origin, inspector_http_status: 502,
+      };
+      expect(track.mock.calls).toEqual([["server_connect_outcome", props]]);
+      const projected = rebuildStrictPostHogEvent({ event: "server_connect_outcome", properties: { ...props, $session_id: name } });
+      expect(projected?.properties).toMatchObject(props);
+      expect(JSON.stringify(projected)).not.toContain(name);
+    }, { everyCase: true, maxCases: 24, maxMs: 1000 },
+  );
+  expect(cases).toBe(24);
+  expect(saw).toEqual({ mcpjam: 4, unknown: 20 });
+});
