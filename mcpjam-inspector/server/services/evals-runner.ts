@@ -31,6 +31,10 @@ import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
 import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
 import { shouldDeliverModelContext } from "@/shared/context-delivery";
+import {
+  MCP_RESOURCE_TOOL_NAMES,
+  modelResourcesPolicyFromMcpProfile,
+} from "@/shared/mcp-resource-tools";
 import { buildHostConnectionPins } from "./host-connection-pins";
 import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
@@ -183,6 +187,10 @@ import {
 } from "../utils/chat-helpers";
 import { resolveExecutionContext } from "../utils/host-execution-context";
 import { resolveHostTools } from "../utils/built-in-tools/registry.js";
+import {
+  builtInMcpResourceToolNames,
+  mcpResourceToolsEnabledFor,
+} from "../utils/built-in-tools/mcp-resource-tools.js";
 import { resolveWebAuthorizedHarnessStrategy } from "../utils/harness/harness-proxy-strategy.js";
 import {
   buildEvalBashTool,
@@ -1304,6 +1312,19 @@ function getServerLabelForEvalError(
 function readinessLabel(manager: MCPClientManager, id: string, environment: RunEvalSuiteOptions["config"]["environment"] | undefined) {
   const label = getServerLabelForEvalError(id, environment);
   return label === id ? managerServerLabel(manager, id) || id : label;
+}
+
+/** MCPJam's MCP resource tools, under the client that this case runs as. */
+function evalMcpResourceTools(
+  test: Pick<EvalTestCase, "hostConfigOverride">,
+  suiteHostConfig: RunEvalSuiteOptions["suiteHostConfig"],
+) {
+  return {
+    mcpResourceTools: mcpResourceToolsEnabledFor("eval"),
+    modelResources: modelResourcesPolicyFromMcpProfile(
+      test.hostConfigOverride?.mcpProfile ?? suiteHostConfig?.mcpProfile,
+    ),
+  };
 }
 
 /** Each selected server's name for the model's server instructions. */
@@ -4658,7 +4679,7 @@ export const runEvalSuiteWithAiSdk = async ({
             policy: toolPolicy,
             availableToolNames,
             // Bare names must still match at launch; only view: names are deferred.
-            deferredToolNames: [...SKILL_TOOL_NAMES, ...META_TOOL_NAMES, ...deferredViewToolPolicyNames(toolPolicy)],
+            deferredToolNames: [...SKILL_TOOL_NAMES, ...MCP_RESOURCE_TOOL_NAMES, ...META_TOOL_NAMES, ...deferredViewToolPolicyNames(toolPolicy)],
           });
         } catch (error) {
           if (error instanceof UnmatchedToolPolicyNameError) {
@@ -5923,6 +5944,7 @@ const runLocalIteration = async ({
             }
           : {}),
         skills: turnSkills.skills,
+        ...evalMcpResourceTools(test, suiteHostConfig),
         // Host progressive-discovery toggle, same conversion as the chat-v2
         // routes and the session-sim runner. Only an explicit host value is
         // forwarded — absent stays undefined so prepareChatV2 keeps its
@@ -6515,6 +6537,7 @@ const runLocalIteration = async ({
       // Skill-tool calls are exempt from tool-call expectations (a skill load is
       // agent housekeeping); active only when skill tools were advertised.
       skillToolsActive: hasSkillTools(Object.keys(prepared?.allTools ?? {})),
+      mcpResourceToolNames: builtInMcpResourceToolNames(prepared?.allTools ?? {}),
       // The registry the model actually saw this iteration. Checks that
       // compare a call against what the server DECLARED (its input schema,
       // its `destructiveHint`) read it here and report `status: "error"` when
@@ -7928,6 +7951,7 @@ const runHostedIterationWithBrowser = async (
           }
         : {}),
       skills: turnSkills.skills,
+      ...evalMcpResourceTools(test, suiteHostConfig),
       priorMessages: messageHistory,
       ...(builtInTools ? { builtInTools } : {}),
     });
@@ -8728,6 +8752,7 @@ const runHostedIterationWithBrowser = async (
     matchOptions: test.matchOptions,
     // Skill-tool calls are exempt from tool-call expectations (see local path).
     skillToolsActive: hasSkillTools(Object.keys(prepared.allTools)),
+    mcpResourceToolNames: builtInMcpResourceToolNames(prepared.allTools),
     // See the local path: the declaration a schema/annotation check reads,
     // narrowed to what progressive discovery advertised. `prepared` is always
     // assigned on this runner, so the plan and state are read directly rather

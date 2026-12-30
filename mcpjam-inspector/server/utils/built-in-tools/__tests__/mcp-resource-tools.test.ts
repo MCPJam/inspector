@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
+  builtInMcpResourceToolNames,
   createMcpResourceTools,
   mcpResourceToolsEnabledFor,
   resolveMcpResourceServers,
@@ -23,7 +24,7 @@ function makeManager(overrides: Partial<Record<keyof MCPClientManager, unknown>>
 }
 
 describe("mcpResourceToolsEnabledFor", () => {
-  it("enables only Playground and Swarms", () => {
+  it("enables only Playground, Swarms and Evals", () => {
     const origins: ChatOrigin[] = [
       "playground",
       "eval",
@@ -34,10 +35,24 @@ describe("mcpResourceToolsEnabledFor", () => {
       "mcpjam_agent",
       "readiness",
     ];
-    expect(origins.filter(mcpResourceToolsEnabledFor)).toEqual([
+    expect(origins.filter(mcpResourceToolsEnabledFor).sort()).toEqual([
+      "eval",
       "playground",
       "swarm",
     ]);
+  });
+});
+
+describe("builtInMcpResourceToolNames", () => {
+  it("names MCPJam's own tools and leaves out a server's tool of the same name", () => {
+    expect(
+      builtInMcpResourceToolNames({
+        get_order: { _serverId: "srv-1" },
+        list_mcp_resources: { _serverId: "srv-1" },
+        read_mcp_resource: { _toolOrigin: "builtin" },
+      }),
+    ).toEqual(["read_mcp_resource"]);
+    expect(builtInMcpResourceToolNames({})).toEqual([]);
   });
 });
 
