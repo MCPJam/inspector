@@ -194,14 +194,17 @@ describe("a root that exits while its tree does not", () => {
     "reports stopped=$stopped for a helper living $lifetime ms outside the snapshot",
     async ({ lifetime, stopped }) => {
       const marker = join(base, `helper-${lifetime}`);
-      const helper = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "done"), ${lifetime})`;
+      await writeFile(
+        join(scripts, "helper.js"),
+        "setTimeout(() => require('node:fs').writeFileSync(process.argv[2], 'done'), Number(process.argv[3]));",
+      );
       // Stop can verify the worker's identity, but not a helper it starts
       // during shutdown, after the root's exit snapshot.
       await writeFile(
         join(scripts, "worker.js"),
         [
           "process.on('SIGTERM', () => {",
-          `  require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], {stdio:'ignore'}).unref();`,
+          "  require('node:child_process').spawn(process.execPath, ['./scripts/helper.js', ...process.argv.slice(2)], {stdio:'ignore'}).unref();",
           "  process.exit(0);",
           "});",
           "process.send('ready');",
@@ -211,13 +214,15 @@ describe("a root that exits while its tree does not", () => {
       await writeFile(
         join(scripts, "root.js"),
         [
-          "const worker = require('node:child_process').fork('./scripts/worker.js', [], {silent:true});",
+          "const worker = require('node:child_process').fork('./scripts/worker.js', process.argv.slice(2), {silent:true});",
           "worker.once('message', () => process.exit(0));",
         ].join("\n"),
       );
       const sup = supervisor();
       const id = `s-late-helper-${lifetime}`;
-      const root = await sup.spawnSupervised(request(id, "root.js"));
+      const launch = request(id, "root.js");
+      launch.args.push(marker, String(lifetime));
+      const root = await sup.spawnSupervised(launch);
       await expect(root.wait()).resolves.toEqual({ exitCode: 0 });
       await expect(sup.stopSession(id)).resolves.toEqual({
         stopped,
