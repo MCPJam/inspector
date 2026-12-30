@@ -1,3 +1,4 @@
+import { relayFailureCode } from "@mcpjam/sdk/internal/telemetry";
 import { Hono } from "hono";
 import { tunnelManager } from "../../services/tunnel-manager";
 import { withTunnelLock } from "../../services/tunnel-locks";
@@ -40,13 +41,14 @@ tunnels.post("/create/:serverId", async (c) => {
     c.mcpClientManager,
     normalizeServerId(c.mcpClientManager, serverId),
   );
-  if (refusal) return c.json({ error: refusal }, 403);
+  if (refusal) return c.json({ error: refusal, stage: "authorization" }, 403);
 
   // Serialized per server: grant minting rotates the secret server-side,
   // so overlapping creates would race the edge's view of the live grant.
   // Inside the lock the existence check observes any concurrent create's
   // finished connection.
   return withTunnelLock(serverId, async () => {
+    let stage: "grant" | "relay" | "request" = "grant";
     try {
       const existingUrl = tunnelManager.getServerTunnelUrl(serverId);
       if (existingUrl) {
@@ -61,20 +63,8 @@ tunnels.post("/create/:serverId", async (c) => {
         });
       }
 
-      let grant: RelayGrant;
-      try {
-        grant = await fetchRelayGrant(serverId, authHeader);
-      } catch (error: any) {
-        getRequestLogger(c, "routes.mcp.tunnels").event(
-          "tunnel.creation_failed",
-          {
-            tunnelKind: "server",
-            errorCode: classifyTunnelError(error, "fetch_relay_grant_failed"),
-          }
-        );
-        throw error;
-      }
-
+      const grant = await fetchRelayGrant(serverId, authHeader);
+      stage = "relay";
       await tunnelManager.createTunnel(serverId, {
         localAddr: LOCAL_SERVER_ADDR,
         slug: grant.slug,
@@ -84,6 +74,7 @@ tunnels.post("/create/:serverId", async (c) => {
         secretVersion: grant.secretVersion,
       });
 
+      stage = "request";
       // The handshake succeeded, so the grant URL is the right answer. Don't
       // re-derive it from live manager state: a permanent edge close
       // (replaced/revoked) racing in right after createTunnel could drop the
@@ -110,7 +101,8 @@ tunnels.post("/create/:serverId", async (c) => {
         "tunnel.creation_failed",
         {
           tunnelKind: "server",
-          errorCode: classifyTunnelError(error, "relay_connect_failed"),
+          errorCode: stage === "grant" ? "fetch_relay_grant_failed"
+            : stage === "relay" ? "relay_connect_failed" : "unknown",
         }
       );
       reportRouteFailure("Error creating server-specific tunnel", error, {
@@ -122,6 +114,8 @@ tunnels.post("/create/:serverId", async (c) => {
       return c.json(
         {
           error: error.message || "Failed to create server-specific tunnel",
+          stage,
+          code: stage === "relay" ? relayFailureCode(error) : "failed",
         },
         500
       );

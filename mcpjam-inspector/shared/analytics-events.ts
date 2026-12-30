@@ -639,6 +639,7 @@ export const ANALYTICS_EVENTS = {
   trace_span_clicked: { source: "client" },
   trace_view_mode_changed: { source: "client" },
   triggers_tab_viewed: { source: "client" },
+  tunnel_lifecycle: { source: "client" },
   tunnel_closed: { source: "client" },
   tunnel_created: { source: "client" },
   tunnel_rotated: { source: "client" },

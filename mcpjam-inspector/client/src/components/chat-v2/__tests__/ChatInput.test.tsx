@@ -1967,6 +1967,70 @@ describe("ChatInput", () => {
       );
       expect(onResetEnvironmentServers).toHaveBeenCalled();
     });
+
+    it("filters servers in the + menu and resets search when closed", () => {
+      const serverConfigs = {
+        alpha: {
+          name: "alpha",
+          config: { url: "https://alpha.example/mcp" },
+          connectionStatus: "connected",
+          lastConnectionTime: new Date(0),
+          retryCount: 0,
+        },
+        beta: {
+          name: "beta",
+          config: { url: "https://beta.example/mcp" },
+          connectionStatus: "disconnected",
+          lastConnectionTime: new Date(0),
+          retryCount: 0,
+        },
+      } as unknown as Record<string, ServerWithName>;
+
+      render(
+        <ChatInput
+          {...defaultProps}
+          allServerConfigs={serverConfigs}
+          onDisconnectServer={vi.fn()}
+          onReconnectServer={vi.fn().mockResolvedValue(undefined)}
+          onChangeFileAttachments={vi.fn()}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Options" }));
+      const search = screen.getByRole("searchbox", { name: "Search servers…" });
+
+      fireEvent.change(search, { target: { value: "bet" } });
+      expect(screen.queryByText("alpha")).not.toBeInTheDocument();
+      expect(screen.getByText("beta")).toBeInTheDocument();
+
+      fireEvent.change(search, { target: { value: "missing" } });
+      expect(
+        screen.getByText("No servers match your search.")
+      ).toBeInTheDocument();
+
+      // Closing via a menu action also resets the search query.
+      fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+      fireEvent.click(screen.getByRole("button", { name: "Options" }));
+      expect(screen.getByText("alpha")).toBeInTheDocument();
+      expect(screen.getByText("beta")).toBeInTheDocument();
+    });
+
+    it("filters environment servers in the + menu", () => {
+      render(
+        <ChatInput
+          {...defaultProps}
+          environmentServers={environmentServers}
+          onEnvironmentServerToggle={vi.fn()}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Options" }));
+      const search = screen.getByRole("searchbox", { name: "Search servers…" });
+
+      fireEvent.change(search, { target: { value: "excal" } });
+      expect(screen.queryByText("bart")).not.toBeInTheDocument();
+      expect(screen.getByText("excalidraw")).toBeInTheDocument();
+    });
   });
 
   /**

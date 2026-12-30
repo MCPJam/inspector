@@ -8,9 +8,17 @@ const UUID =
 
 /** Link one prompt's events without forwarding the client-supplied identifier. */
 export function relayPromptId(value: unknown): string | null {
+  return opaqueId(value, "auto-oauth-prompt");
+}
+
+export function relayAttemptId(value: unknown): string | null {
+  return opaqueId(value, "tunnel-attempt");
+}
+
+function opaqueId(value: unknown, purpose: string): string | null {
   if (typeof value !== "string" || !/^[0-9a-f]{32}$/.test(value)) return null;
   return createHash("sha256")
-    .update("mcpjam:posthog:auto-oauth-prompt:v1\0")
+    .update(`mcpjam:posthog:${purpose}:v1\0`)
     .update(value)
     .digest("hex")
     .slice(0, 32);

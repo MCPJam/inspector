@@ -143,7 +143,7 @@ export async function startEcho() {
 
 // Serialized for the attached top-level renderer. Only a boolean crosses
 // back. Do not inspect sessions, storage, network payloads or React internals.
-export function rendererStep(stage, port, text, receipt) {
+export const rendererStep = (stage, port, text, receipt) => {
   if (window.isElectronPackaged !== true || window !== window.top) return false;
   const one = (selector, label, root = document) => {
     const nodes = [...root.querySelectorAll(selector)].filter(
@@ -241,7 +241,7 @@ export function rendererStep(stage, port, text, receipt) {
     );
   }
   return false;
-}
+};
 
 export async function exerciseTools(probe) {
   // The caller owns the hosted-runner and verified-binary launch gates.
@@ -268,14 +268,12 @@ export async function exerciseTools(probe) {
             ? !!receipt
             : stage !== "select" || fixture.listed();
         if (ready) {
-          const args = JSON.stringify([
+          const done = await probe.evaluate(
+            "tools",
             stage,
             fixture.port,
             fixture.text,
-            receipt,
-          ]);
-          const done = await probe.evaluate(
-            "(" + rendererStep.toString() + ")(..." + args + ")",
+            receipt ?? null,
           );
           if (
             done === true &&
