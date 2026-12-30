@@ -8,6 +8,10 @@ on:
         description: Current stable Inspector version without the v prefix
         required: true
         type: string
+      inspect_renderer:
+        description: On disposable runners, diagnose the startup stage and exercise a loopback tool
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,9 +32,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: mcpjam-inspector/.nvmrc
-      - run: node --test .github/scripts/released-desktop.test.mjs
+      - run: >-
+          node --test .github/scripts/released-desktop.test.mjs
+          .github/scripts/released-desktop-pipe.test.mjs
+          .github/scripts/released-desktop-tools.test.mjs
       - name: Verify published artifact and observe native startup
         run: node .github/scripts/released-desktop.mjs
         env:
+          INSPECT_RENDERER: ${{ inputs.inspect_renderer }}
           RELEASE_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
