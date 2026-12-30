@@ -47,7 +47,9 @@ async function readPosts(
 
 export const events21: EventsRuleCheck<Events21Observation> = {
   id: "events-21",
-  title: "Every delivery names its subscription",
+  title: "Every webhook request has the subscription's id",
+  description:
+    "Each request the server sends to the webhook must have the `X-MCP-Subscription-Id` header. Its value must be the `id` the server gave when you subscribed.",
   specLines: "631",
   modes: ["webhook"],
   needsReceiver: true,

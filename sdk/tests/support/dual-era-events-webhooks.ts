@@ -27,6 +27,8 @@ export interface FixtureWebhookOptions {
   deliveryFetch?: typeof fetch;
   /** Waits before the second and later attempts of a delivery, in ms. */
   retryDelaysMs?: readonly number[];
+  /** The lifetime granted to a subscription that suggests none, in ms. */
+  ttlMs?: number;
 }
 
 /** One of the six words `deliveryStatus.lastError` and `data.reason` may be. */
@@ -194,8 +196,8 @@ export class FixtureWebhooks {
     if (this.broken === "null-default" && ttlMs === undefined) return null;
     if (this.broken === "long-grant") return Date.now() + LONG_TTL_MS;
     const max = this.broken === "short-grant" ? DEFAULT_TTL_MS : MAX_TTL_MS;
-    const granted = Math.max(MIN_TTL_MS, ttlMs ?? DEFAULT_TTL_MS);
-    return Date.now() + Math.min(max, granted);
+    const asked = ttlMs ?? this.options.ttlMs ?? DEFAULT_TTL_MS;
+    return Date.now() + Math.min(max, Math.max(MIN_TTL_MS, asked));
   }
 
   private after(ms: number, run: () => void): void {
@@ -352,8 +354,14 @@ export class FixtureWebhooks {
   }
 
   /** Random for each event and subscription, unless a switch breaks it. */
-  private webhookIdFor({ eventId }: StoredFixtureEvent): string {
+  private webhookIdFor(
+    { eventId }: StoredFixtureEvent,
+    subscription: Subscription
+  ): string {
     if (this.brokenDelivery === "id-from-event") return eventId;
+    if (this.brokenDelivery === "id-event-changed") {
+      return `${eventId.replaceAll("-", "")}_${subscription.id}`;
+    }
     return this.brokenDelivery === "id-event-hash"
       ? `msg_${createHash("sha256").update(eventId).digest("base64url")}`
       : `msg_${randomBytes(18).toString("base64url")}`;
@@ -364,7 +372,7 @@ export class FixtureWebhooks {
     subscription: Subscription,
     event: StoredFixtureEvent
   ): Promise<void> {
-    const webhookId = this.webhookIdFor(event);
+    const webhookId = this.webhookIdFor(event, subscription);
     const { position, ...occurrence } = event;
     if (this.brokenDelivery === "large-body") {
       const note = "x".repeat(256 * 1024);

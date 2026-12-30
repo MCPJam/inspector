@@ -18,8 +18,11 @@ compared with each other and with the `eventId`.
 **What is proved here.** Two subscriptions with one `webhook-id` always fail
 (`same_id_fails`): that is a copy, a hash or any other function of the `eventId`
 alone. A `webhook-id` with the `eventId` inside fails only when the `eventId` is
-too long to be there by chance (`failed_iff`). An id made from the `eventId` *and*
-the subscription, by a hash, does not show from outside, so it passes.
+too long to be there by chance (`failed_iff`). The `eventId` may be changed to fit
+a header: when it is not there as it is, the check looks for its letters and
+digits, if there are at least `minTellingLength`. An id made from the `eventId`
+*and* the subscription, by a hash or an encoding such as Base64, is not looked
+for, so it passes.
 -/
 
 namespace Conformance.Events20
@@ -28,7 +31,8 @@ namespace Conformance.Events20
 def minTellingLength : Nat := 6
 
 structure Observation where
-  /-- How many characters the `eventId` has. -/
+  /-- How many characters of the `eventId` were looked for: all, or only its
+  letters and digits. -/
   eventIdLength : Nat
   /-- Both subscriptions got this event with one `webhook-id`. -/
   sameWebhookId : Bool

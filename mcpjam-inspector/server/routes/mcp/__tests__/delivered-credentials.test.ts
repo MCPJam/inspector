@@ -96,6 +96,11 @@ describe("connecting with a backend-delivered OAuth token", () => {
     expect(body).not.toContain(TOKEN);
     expect(JSON.parse(body)).toMatchObject({
       success: false,
+      normalized: {
+        slug: "auth/http_401",
+        rawCode: 401,
+        connectFailure: { step: "setup" },
+      },
       oauthRequired: true,
       serverId: "srv_linear",
       serverName: SERVER_NAME,

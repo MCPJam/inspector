@@ -343,4 +343,11 @@ mcpjam events conformance --url https://example.com/mcp --public-url https://hoo
 
 The second command calls one tool and sends one POST. Identical triggers also run twice and can create two orders. Forward the public URL to the CLI receiver. Use `"trigger": {"kind": "wait"}` to wait without sending a request. Set subscription `arguments` and `waitForEventMs` beside `eventName`, and `delayMs` inside a tool or URL trigger.
 
+`events-5` (a rule check, so it runs only with `MCPJAM_CONFORMANCE_EVENTS_ENABLED=1`) needs your server's replay limit: how many missed events it sends at most when a client comes back with an old cursor. Give it with `--replay-limit`, or as `replayLimit` beside `eventName`. The check calls your trigger until one more event than that has arrived, so a limit of 100 needs 101 events.
+
+```sh
+MCPJAM_CONFORMANCE_EVENTS_ENABLED=1 mcpjam events conformance --url https://example.com/mcp \
+  --checks events-5 --trigger-tool create_order --replay-limit 100
+```
+
 In the SDK, keep the existing `targets` option for shared actions. To migrate, replace it with `checkInputs` using the same JSON object. Keep `checkIds` for the selection. Read each result in `result.byCheck[checkId]`. Missing or blank names need input, even when there is only one compatible event. An empty map disables automatic selection. Do not combine the map with legacy targets, event arguments or shared triggers.

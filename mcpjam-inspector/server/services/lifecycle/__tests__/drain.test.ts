@@ -1,15 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDrainCoordinator } from "../drain.js";
-
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 describe("drain coordinator", () => {
   it("admits until a drain begins", () => {

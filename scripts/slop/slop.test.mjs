@@ -962,6 +962,25 @@ describe("ratchet", () => {
     assert.equal(run().code, 0);
   });
 
+  it("advises on new nondeterministic tests without applying source rules", () => {
+    const path = "mcpjam-inspector/client/src/__tests__/poll.test.ts";
+    write(path, [
+      "const sample = Math.random(); // Date.now()",
+      "it.each([1,2,3,4,5,6,7,8,9,10])(String, check);",
+      'const label = "waitFor()";',
+      "await new Promise((done) => setTimeout(done, 50));",
+      "await waitFor(() => screen.getByTestId('status'));",
+      "it('waits', { timeout: 5000 }, () => Date.now());",
+    ].join("\n"));
+    const result = run();
+    assert.equal(result.code, 0);
+    for (const kind of ["sleep", "clock", "random", "poll", "test-id", "timeout", "examples"]) {
+      assert.ok(result.stdout.includes(`${kind} +1`), result.stdout);
+    }
+    write(path, 'const example = "Math.random()"; // Date.now()');
+    assert.doesNotMatch(run().stdout, /Test advice/);
+  });
+
   it("fails when a change adds a cast", () => {
     write("sdk/src/b.ts", "export const ok = c as any;\n");
     const result = run();

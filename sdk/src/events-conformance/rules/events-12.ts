@@ -24,6 +24,8 @@ const SHOWN_CHARS = 80;
 export const events12: EventsRuleCheck<DeliveryStatus> = {
   id: "events-12",
   title: "lastError is one of the six listed words",
+  description:
+    "After a webhook delivery fails, the server's next events/subscribe answer may give the reason in lastError. It must be connection_refused, timeout, tls_error, http_4xx, http_5xx or challenge_failed.",
   specLines: "597",
   modes: ["webhook"],
   needsReceiver: true,

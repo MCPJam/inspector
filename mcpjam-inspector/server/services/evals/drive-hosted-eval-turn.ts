@@ -719,14 +719,17 @@ export async function driveHostedEvalTurn(
   const promptToolsBaseline = promptToolsCalled.length;
   const turnCalls =
     acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
-  // A cancelled turn keeps the calls it dispatched. The iteration names its
-  // uncertain writes when it records the stop.
-  const cancelledTurn = (): HostedEvalTurnOutcome => {
+  // A turn stopped by a cancel or its time limit keeps the calls it dispatched.
+  const keepDispatchedCalls = () => {
     promptToolsCalled.splice(
       promptToolsBaseline,
       Infinity,
       ...turnCalls.stopped().calls,
     );
+  };
+  // The iteration names its uncertain writes when it records the stop.
+  const cancelledTurn = (): HostedEvalTurnOutcome => {
+    keepDispatchedCalls();
     return { kind: "cancelled" };
   };
 
@@ -764,6 +767,16 @@ export async function driveHostedEvalTurn(
    */
   const cancelledMidTurn = () =>
     isAborted() || turnDeadline?.signal.aborted === true;
+  // The input prompt is already in the accumulator; append only the new turn
+  // output so prior prompts and evidence remain available to step handlers.
+  const keepTurnMessages = (
+    newMessages: ModelMessage[],
+    traceMessages = newMessages,
+  ) => {
+    acc.messageHistory.push(...newMessages);
+    acc.traceMessageHistory.push(...traceMessages);
+    traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, params.promptIndex));
+  };
   let turnSpansDrained = false;
   const turnTimeoutFailure = (): HostedEvalTurnOutcome => {
     if (!turnSpansDrained) {
@@ -773,6 +786,7 @@ export async function driveHostedEvalTurn(
       );
       turnSpansDrained = true;
     }
+    keepDispatchedCalls();
     const failure = {
       timeout: {
         clock: "turn" as const,
@@ -1183,8 +1197,12 @@ export async function driveHostedEvalTurn(
   // The engine's SILENT path: it catches AbortError, omits the `turnTrace` and
   // returns normally, so a blown turn budget arrives here looking exactly like
   // a cancel. Same discrimination as in `mapThrownTurnError`, and the same
-  // reason it comes first.
-  if (turnTimedOut()) return turnTimeoutFailure();
+  // reason it comes first. What the model said before the bound is kept, so
+  // the transcript shows the calls that are graded.
+  if (turnTimedOut()) {
+    keepTurnMessages(turnResult.newMessages);
+    return turnTimeoutFailure();
+  }
 
   // Cancellation that fired DURING `runAssistantTurn` without surfacing as a
   // throw: the engine catches AbortError, sets its internal `aborted` flag,
@@ -1311,12 +1329,7 @@ export async function driveHostedEvalTurn(
   promptToolsCalled.length = promptToolsBaseline;
   promptToolsCalled.push(...canonicalPromptToolsCalled);
 
-  // The input prompt is already in the accumulator; append only the new turn
-  // output so prior prompts and evidence remain available to step handlers.
-  acc.messageHistory.push(...newMessages);
-  const traceMessages = evidence.traceMessages ?? newMessages;
-  acc.traceMessageHistory.push(...traceMessages);
-  traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, params.promptIndex));
+  keepTurnMessages(newMessages, evidence.traceMessages);
 
   // Failure detection (ordered most-specific → least-specific). Three engine
   // failure shapes the runner must catch:
