@@ -339,21 +339,17 @@ export async function runEventsConformanceApi(
       const authorization = hostedReceiver ? await getApiAuthorizationHeader() : null;
       const runId = `conformance:${crypto.randomUUID()}`;
       if (hostedReceiver) keepLocalLoginFresh(runId, true);
-      try {
-        return await localPost(
-          "/api/mcp/conformance/events",
-          {
-            serverId: serverNameOrId,
-            ...payload,
-            ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
-            ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
-            ...(hostedReceiver ? { hostedReceiver } : {}),
-          },
-          ...(signal || authorization ? [{ signal, authorization }] : []),
-        );
-      } finally {
-        keepLocalLoginFresh(runId, false);
-      }
+      return localPost(
+        "/api/mcp/conformance/events",
+        {
+          serverId: serverNameOrId,
+          ...payload,
+          ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+          ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
+          ...(hostedReceiver ? { hostedReceiver } : {}),
+        },
+        ...(signal || authorization ? [{ signal, authorization }] : []),
+      ).finally(() => keepLocalLoginFresh(runId, false));
     },
     hosted: () => {
       const request = buildServerRequest(serverNameOrId);
