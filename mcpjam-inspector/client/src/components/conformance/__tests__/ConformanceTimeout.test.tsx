@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ConformanceTimeoutSetting } from "../ConformanceTimeout";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -187,26 +187,35 @@ describe("ConformanceTimeoutSetting", () => {
 });
 
 describe("ConformanceTimeoutSetting - and + buttons", () => {
-  beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
-
   const less = () => screen.getByRole("button", { name: "Less time" });
   const more = () => screen.getByRole("button", { name: "More time" });
-  const wait = (ms = 500) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const settle = () => act(async () => {});
 
-  it("moves one second per click and saves a run of clicks once", async () => {
+  /** An `onSave` whose saves each stay in flight until `finish` or `fail`. */
+  function heldSaves() {
+    const held: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    return {
+      onSave: vi.fn(
+        (_value: number | null) =>
+          new Promise<void>((resolve, reject) => {
+            held.push({ resolve, reject });
+          }),
+      ),
+      finish: () => act(async () => held.shift()!.resolve()),
+      fail: () => act(async () => held.shift()!.reject(new Error("offline"))),
+    };
+  }
+
+  it("moves one second per click and saves it", async () => {
     const { input, onSave } = setup(120);
     fireEvent.click(less());
+    await settle();
     expect(input).toHaveValue(119);
-    fireEvent.click(less());
-    fireEvent.click(less());
+    expect(onSave).toHaveBeenLastCalledWith(119);
     fireEvent.click(more());
-    expect(input).toHaveValue(118);
-    await wait(499);
-    expect(onSave).not.toHaveBeenCalled();
-    await wait(1);
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith(118);
+    await settle();
+    expect(input).toHaveValue(120);
+    expect(onSave).toHaveBeenLastCalledWith(120);
   });
 
   it("stops at 1 and at 300", () => {
@@ -218,11 +227,13 @@ describe("ConformanceTimeoutSetting - and + buttons", () => {
     expect(more()).toBeEnabled();
   });
 
-  it("counts from the default when the field is empty", () => {
-    const { input } = setup(45);
+  it("counts from the default when the field is empty", async () => {
+    const { input, onSave } = setup(45);
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.click(less());
+    await settle();
     expect(input).toHaveValue(299);
+    expect(onSave).toHaveBeenCalledWith(299);
   });
 
   it("turns both off while the field is invalid", () => {
@@ -232,58 +243,60 @@ describe("ConformanceTimeoutSetting - and + buttons", () => {
     expect(more()).toBeDisabled();
   });
 
-  it("does not save clicks that end on the saved value", async () => {
-    const { onSave } = setup(120);
-    fireEvent.click(less());
-    fireEvent.click(more());
-    await wait();
-    expect(onSave).not.toHaveBeenCalled();
-  });
-
-  it("leaves a number typed after a click to save on blur", async () => {
-    const { input, onSave } = setup(120);
-    fireEvent.click(less());
-    fireEvent.change(input, { target: { value: "9" } });
-    await wait();
-    expect(onSave).not.toHaveBeenCalled();
-    commit(input, "90");
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith(90);
-  });
-
-  it("keeps a click made during a save, and saves it after", async () => {
-    let finish: () => void = () => {};
-    const onSave = vi.fn(
-      (_value: number | null) =>
-        new Promise<void>((resolve) => (finish = resolve)),
-    );
+  it("saves the clicks made during a save once, after it", async () => {
+    const { onSave, finish } = heldSaves();
     const { input } = setup(120, onSave);
     fireEvent.click(less());
-    await wait();
-    expect(onSave).toHaveBeenLastCalledWith(119);
     fireEvent.click(less());
-    await wait();
-    expect(onSave).toHaveBeenCalledTimes(1);
-    await act(async () => finish());
-    expect(input).toHaveValue(118);
-    await wait();
+    fireEvent.click(less());
+    expect(onSave.mock.calls).toEqual([[119]]);
+    await finish();
+    // The save of 119 landing does not take the field back to it.
+    expect(input).toHaveValue(117);
+    expect(onSave.mock.calls).toEqual([[119], [117]]);
+    await finish();
+    expect(input).toHaveValue(117);
     expect(onSave).toHaveBeenCalledTimes(2);
-    expect(onSave).toHaveBeenLastCalledWith(118);
   });
 
-  it("saves a click when Settings closes right after it", () => {
-    const { onSave, unmount } = setup(120);
+  it("saves the first value again when the clicks end back on it", async () => {
+    // 119 is already on its way, so stopping at 120 still has to be saved.
+    const { onSave, finish } = heldSaves();
+    setup(120, onSave);
     fireEvent.click(less());
-    unmount();
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith(119);
+    fireEvent.click(more());
+    await finish();
+    expect(onSave.mock.calls).toEqual([[119], [120]]);
   });
 
-  it("saves nothing on close when nothing is waiting", async () => {
-    const { onSave, unmount } = setup(120);
+  it("saves a waiting click when the save before it fails", async () => {
+    toastError.mockClear();
+    const { onSave, finish, fail } = heldSaves();
+    const { input } = setup(120, onSave);
     fireEvent.click(less());
-    await wait();
+    fireEvent.click(less());
+    await fail();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    await finish();
+    expect(onSave.mock.calls).toEqual([[119], [118]]);
+    expect(input).toHaveValue(118);
+  });
+
+  it("saves a waiting click after Settings closes", async () => {
+    const { onSave, finish } = heldSaves();
+    const { unmount } = setup(120, onSave);
+    fireEvent.click(less());
+    fireEvent.click(less());
     unmount();
-    expect(onSave).toHaveBeenCalledTimes(1);
+    await finish();
+    expect(onSave.mock.calls).toEqual([[119], [118]]);
+  });
+
+  it("shows a teammate's save after the clicks are saved", async () => {
+    const { input, onSave, rerender } = setup(120);
+    fireEvent.click(less());
+    await settle();
+    rerender(<ConformanceTimeoutSetting seconds={60} onSave={onSave} />);
+    expect(input).toHaveValue(60);
   });
 });

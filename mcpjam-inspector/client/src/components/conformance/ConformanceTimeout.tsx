@@ -1,8 +1,8 @@
 /**
  * The run timeout, as a section of a server's Conformance Settings. Like the
  * rest of Settings it has no Save button: a typed change saves when the field
- * loses focus or on Enter, and the - and + buttons save shortly after the last
- * click. Clearing the field goes back to the default.
+ * loses focus or on Enter, and a click on - or + saves right away. Clearing the
+ * field goes back to the default.
  */
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -17,9 +17,6 @@ import { Label } from "@mcpjam/design-system/label";
 import { toast } from "@/lib/toast";
 
 const INVALID = `Enter a whole number from 1 to ${MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS} seconds.`;
-
-/** The wait after a - or + click, so a run of clicks is one save. */
-const STEP_SAVE_DELAY_MS = 500;
 
 /** The field's value as a timeout: null is the default, NaN is invalid. */
 function parseTimeout(draft: string): number | null {
@@ -59,8 +56,10 @@ export function ConformanceTimeoutSetting({
   const [draft, setDraft] = useState(String(effectiveSeconds));
   const [invalid, setInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
-  // The field holds a - or + click that is not saved yet.
-  const [stepped, setStepped] = useState(false);
+  // The newest value not sent yet. Clicks made during a save replace each other
+  // here, so they go out as one save after it, also when Settings has closed.
+  const waiting = useRef<{ value: number | null } | null>(null);
+  const sending = useRef(false);
   const editing = useRef(false);
   // A number field reports text it cannot parse (e.g. "3e" or "-") as "",
   // the same as a cleared field; only its validity tells them apart.
@@ -82,24 +81,30 @@ export function ConformanceTimeoutSetting({
   }, [invalid, onInvalidChange]);
 
   const save = async (value: number | null) => {
+    waiting.current = { value };
+    if (sending.current) return;
+    sending.current = true;
     setSaving(true);
-    try {
-      await onSave(value);
-      setSaved(value ?? undefined);
-    } catch {
-      // Like the checks and inputs on this page: a toast, which still shows
-      // when Back already closed Settings.
-      toast.error("Could not save the run timeout. Try again.");
-    } finally {
-      setSaving(false);
+    while (waiting.current) {
+      const next = waiting.current.value;
+      waiting.current = null;
+      try {
+        await onSave(next);
+        setSaved(next ?? undefined);
+      } catch {
+        // Like the checks and inputs on this page: a toast, which still shows
+        // when Back already closed Settings.
+        toast.error("Could not save the run timeout. Try again.");
+      }
     }
+    editing.current = false;
+    sending.current = false;
+    setSaving(false);
   };
 
   const commit = async () => {
-    // A click made during a save stays unsaved until that save is done.
     if (saving) return;
     editing.current = false;
-    setStepped(false);
     const value = badInput.current ? Number.NaN : parseTimeout(draft);
     if (Number.isNaN(value)) {
       setInvalid(true);
@@ -119,31 +124,13 @@ export function ConformanceTimeoutSetting({
     ? Number.NaN
     : (parseTimeout(draft) ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS);
   const step = (by: 1 | -1) => {
+    const value = current + by;
+    // Keeps the save in flight from putting its older value back in the field.
     editing.current = true;
     badInput.current = false;
-    setStepped(true);
-    setDraft(String(current + by));
+    setDraft(String(value));
+    void save(value);
   };
-
-  // Back can close Settings before the wait after a click is over: save it then.
-  const saveOnLeave = () => {
-    if (stepped && (saving || current !== effectiveSeconds)) void save(current);
-  };
-  const latest = useRef({ commit, saveOnLeave });
-  useEffect(() => {
-    latest.current = { commit, saveOnLeave };
-  });
-  useEffect(() => () => latest.current.saveOnLeave(), []);
-
-  // Each click changes the draft, which starts the wait again.
-  useEffect(() => {
-    if (!stepped || saving) return;
-    const timer = setTimeout(
-      () => void latest.current.commit(),
-      STEP_SAVE_DELAY_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [stepped, saving, draft]);
 
   return (
     <form
@@ -174,12 +161,12 @@ export function ConformanceTimeoutSetting({
           max={MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS}
           step={1}
           value={draft}
-          disabled={saving}
+          // Not `disabled`, which would dim the number on every click.
+          readOnly={saving}
           className="w-20 text-center font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
           onChange={(event) => {
             editing.current = true;
             badInput.current = event.target.validity.badInput;
-            setStepped(false);
             setDraft(event.target.value);
             if (invalid) setInvalid(false);
           }}
