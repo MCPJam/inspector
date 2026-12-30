@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UIMessage } from "@ai-sdk/react";
+import { checkProperty } from "@mcpjam/testing/property";
 import { Search } from "lucide-react";
 import {
   lastPartShowsProgress,
@@ -153,32 +154,54 @@ describe("toToolCallGroupItem", () => {
     expect(item.summary).toBe("Search mcp docs · swarms");
   });
 
-  it("leaves out everything the call sent or got back when details are hidden", () => {
-    const failed = tool("a", "output-error", { errorText: "Boom" });
-    expect(toToolCallGroupItem(failed as never, true)).toEqual({
-      id: "a",
-      toolName: "search_mcp_docs",
-      summary: "Search mcp docs",
-      status: "error",
-      icon: Search,
-    });
-  });
+  it("shows a tester how each call went, never what it sent or got back", async () => {
+    await checkProperty(
+      (draw) => {
+        const toolName = draw.pick(["search_mcp_docs", "read_mcp_resource"]);
+        const [state, status] = draw.pick([
+          ["input-streaming", "running"],
+          ["input-available", "running"],
+          ["output-available", "done"],
+          ["output-error", "error"],
+        ] as const);
+        // Only a resource tool of ours reports a failure as a bare `error`.
+        const [result, failed] = draw.pick([
+          [{ content: ["secret"] }, false],
+          [{ content: ["secret"], isError: true }, true],
+          [{ error: "secret" }, toolName === "read_mcp_resource"],
+        ] as const);
+        const output = draw.pick([result, { type: "json", value: result }]);
+        const input = { query: "secret" };
+        const errorText = state === "output-error" ? "secret" : undefined;
+        const part = {
+          ...draw.pick([
+            { type: `tool-${toolName}` },
+            { type: "dynamic-tool", toolName },
+          ]),
+          toolCallId: "a",
+          state,
+          input,
+          ...(state === "output-available" && { output }),
+          errorText,
+        } as never;
 
-  it.each([
-    ["search_mcp_docs", { isError: true, content: [] }, "error"],
-    ["read_mcp_resource", { error: "Resource not found" }, "error"],
-    ["search_mcp_docs", { content: [], error: "a field of its own" }, "done"],
-  ])(
-    "with details hidden, marks %s returning %j as %s",
-    (name, output, status) => {
-      const part = {
-        ...tool("a", "output-available", { output }),
-        type: `tool-${name}`,
-      };
-      expect(toToolCallGroupItem(part as never, true).status).toBe(status);
-      expect(toToolCallGroupItem(part as never).status).toBe("done");
-    },
-  );
+        const hidden = toToolCallGroupItem(part, true);
+        expect(JSON.stringify(hidden)).not.toContain("secret");
+        expect(hidden).toMatchObject({
+          id: "a",
+          toolName,
+          status: state === "output-available" && failed ? "error" : status,
+        });
+        // Ask MCPJam keeps the data, and the status it always had.
+        const shown = toToolCallGroupItem(part);
+        expect(shown).toMatchObject({ input, status });
+        expect(shown.summary).toContain("secret");
+        expect(shown.errorText).toBe(errorText);
+        expect(shown.output !== undefined).toBe(state === "output-available");
+      },
+      { everyCase: true, maxCases: 96 },
+    );
+  });
 });
 
 describe("lastPartShowsProgress", () => {

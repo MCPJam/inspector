@@ -13,6 +13,10 @@ import { detectUIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import { readToolResultMeta } from "@/lib/tool-result-utils";
 import { isMcpResourceToolName } from "@/shared/mcp-resource-tools";
 import { readMcpOriginalResult } from "@/shared/mcp-tool-origin-metadata";
+import {
+  TOOL_OUTPUT_TEXT_DEPTH,
+  unwrapToolOutputEnvelope,
+} from "@/shared/tool-output-envelope";
 import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
 import { hasMcpToolResultImageCandidate } from "../../shared/mcp-tool-result-image-preview";
 import type { ToolRenderOverride } from "../tool-render-overrides";
@@ -86,11 +90,14 @@ function toolStatus(state: string | undefined, errorText?: string) {
 
 /** The call went through, but its result says that the tool failed. */
 function resultFailed(info: ReturnType<typeof getToolInfo>): boolean {
+  const result = unwrapToolOutputEnvelope(
+    info.rawOutput,
+    TOOL_OUTPUT_TEXT_DEPTH,
+  ).value;
   return (
-    isFailedWidgetResult(info.rawOutput) ||
-    isFailedWidgetResult(info.output) ||
+    isFailedWidgetResult(result) ||
     (isMcpResourceToolName(info.toolName) &&
-      (info.output as { error?: unknown } | undefined)?.error !== undefined)
+      (result as { error?: unknown } | null | undefined)?.error !== undefined)
   );
 }
 
