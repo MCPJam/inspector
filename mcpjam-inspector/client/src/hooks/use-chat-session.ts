@@ -9,6 +9,8 @@ import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-mode
 import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
+import { formatUserError } from "@/lib/user-error";
+import type { PlaygroundActionError } from "@/components/ui-playground/PlaygroundActionErrorBanner";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
 import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
@@ -1209,6 +1211,8 @@ export interface UseChatSessionReturn {
    * (see `HostedHiddenEnvironment`). False when none was supplied.
    */
   hiddenEnvironmentActive: boolean;
+  sessionActionError: PlaygroundActionError | null;
+  clearSessionActionError: () => void;
 }
 
 /**
@@ -2657,6 +2661,14 @@ export function useChatSession(
     useState(false);
   const [mcpToolsTokenCountErrors, setMcpToolsTokenCountErrors] =
     useState<Record<string, string> | null>(null);
+  const [sessionActionError, setSessionActionError] =
+    useState<PlaygroundActionError | null>(null);
+  const reportSessionError = useCallback((title: string, message: string) => {
+    setSessionActionError({ title, message });
+  }, []);
+  const clearSessionActionError = useCallback(() => {
+    setSessionActionError(null);
+  }, []);
   const [systemPromptTokenCount, setSystemPromptTokenCount] = useState<
     number | null
   >(null);
@@ -3029,7 +3041,7 @@ export function useChatSession(
           chatSessionId: () => chatSessionIdRef.current,
           claim: (args) => convexClient.mutation(appToolInvocations.claim, args),
           complete: (args) => convexClient.mutation(appToolInvocations.complete, args),
-        }).catch(() => toast.error("The app tool response could not be delivered. Check whether the action ran before trying again."));
+        }).catch(() => reportSessionError("Couldn't deliver tool response", "The app tool response couldn't be delivered. Check whether the action ran before trying again."));
         return;
       }
       if (isHarnessStartupPart(part)) {
@@ -3144,8 +3156,9 @@ export function useChatSession(
           });
           const sessionId = chatSessionIdRef.current;
           if (!server || !sessionId) {
-            toast.error(
-              "Authorization is required, but this conversation cannot be resumed automatically. Authorize, then retry the tool.",
+            reportSessionError(
+              "Authorization required",
+              "This conversation can't be resumed automatically. Authorize the server, then retry the tool.",
             );
             return;
           }
@@ -3156,7 +3169,7 @@ export function useChatSession(
             projectId: hostedProjectId,
           });
           if (!saved.ok) {
-            toast.error(CHAT_AUTH_RECOVERY_MESSAGE);
+            reportSessionError("Couldn't save conversation", CHAT_AUTH_RECOVERY_MESSAGE);
             return;
           }
           driveChatScopeStepUp(
@@ -3255,7 +3268,8 @@ export function useChatSession(
             if (event.indeterminate) {
               // Exactly-once: a side-effecting call may or may not have run, so
               // never auto-retry — say so and let the user decide.
-              toast.error(
+              reportSessionError(
+                "Tool call interrupted",
                 "That tool call was interrupted and may or may not have run. Check the server before retrying.",
               );
             } else if (event.outcome === "expired") {
@@ -3439,6 +3453,7 @@ export function useChatSession(
       hostedPresentationHostId,
       appState,
       handleLocalElicitationDataPart,
+      reportSessionError,
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
@@ -5190,12 +5205,12 @@ export function useChatSession(
       addToolOutput,
     });
     return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
-      if (stoppedTurnBlockRef.current) { toast.error(stoppedTurnBlockRef.current); return false; }
+      if (stoppedTurnBlockRef.current) { reportSessionError("Previous reply still stopping", stoppedTurnBlockRef.current); return false; }
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
-        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
+        if (!result.ok) { reportSessionError("Approval expired", "This approval is no longer available. Try the turn again."); return false; }
         const acknowledged: unknown = await result.json();
-        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return false; }
+        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { reportSessionError("Couldn't confirm approval", "The approval couldn't be confirmed. Try again."); return false; }
         await sdkAddToolApprovalResponse(response);
         return true;
       }
@@ -5211,7 +5226,13 @@ export function useChatSession(
             resolve: hostedEnsureServerIds,
           });
         } catch (error) {
-          toast.error(error instanceof Error ? error.message : "Could not prepare the saved servers for this approval. Try approving again.");
+          reportSessionError(
+            "Couldn't prepare servers",
+            formatUserError(
+              error,
+              "Couldn't prepare the saved servers for this approval. Try approving again.",
+            ),
+          );
           return false;
         }
       }
@@ -5255,12 +5276,12 @@ export function useChatSession(
         if (fulfilled && !(await fulfilled)) return false;
         await sent;
       } catch {
-        toast.error("The approval couldn't be applied. Try again.");
+        reportSessionError("Couldn't apply approval", "The approval couldn't be applied. Try again.");
         return false;
       }
       return true;
     };
-  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef]);
+  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef, reportSessionError]);
 
   useEffect(() => {
     if (
@@ -5418,10 +5439,11 @@ export function useChatSession(
             CHAT_AUTH_RECOVERY_MESSAGE,
             claimed.event.continuationId,
           );
-        toast.error(
+        reportSessionError(
+          wasCancelled ? "Couldn't update tool call" : "Couldn't resume tool call",
           wasCancelled
-            ? "Authorization was cancelled, but the suspended tool call could not be updated."
-            : "The authorized tool call could not be resumed safely. Check whether it ran before retrying manually.",
+            ? "Authorization was cancelled, and the paused tool call couldn't be updated. Retry the turn to continue."
+            : "The authorized tool call couldn't be resumed safely. Check whether it ran before retrying manually.",
         );
       })
       .finally(() => {
@@ -5435,6 +5457,7 @@ export function useChatSession(
     messages,
     status,
     signInReplayTick,
+    reportSessionError,
     pendingRecoveryRevision,
     options.authRecoveryPaused,
     stoppedTurnSendBlock,
@@ -6124,8 +6147,9 @@ export function useChatSession(
       eventAtTurn?: EventAtTurn;
       appMessageAtTurn?: AppMessageAtTurn;
     }) => {
+      setSessionActionError(null);
       if (stoppedTurnBlockRef.current) {
-        toast.error(stoppedTurnBlockRef.current);
+        reportSessionError("Previous reply still stopping", stoppedTurnBlockRef.current);
         return Promise.resolve(false);
       }
       if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
@@ -6156,18 +6180,21 @@ export function useChatSession(
       // client and go through `addToolApprovalResponse`/`addToolOutput`.)
       if (!canStartTurn() || (isCurrent && !isCurrent())) return Promise.resolve(false);
       if (hiddenEnvironmentActive && hostedHiddenEnvironment?.blockingError) {
-        toast.error(hostedHiddenEnvironment.blockingError);
+        reportSessionError("Environment unavailable", hostedHiddenEnvironment.blockingError);
         return Promise.resolve(false);
       }
       // The organization's AI key policy leaves no model to send to. Refused
       // here, not only in the composer, so no caller can send around it.
       const orgPolicy = orgPolicySendRef.current;
       if (orgPolicy.blocked) {
-        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys));
+        reportSessionError(
+          "Model not allowed",
+          orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys),
+        );
         return Promise.resolve(false);
       }
       if (requestChoiceRef.current.kind === "blocked") {
-        toast.error(requestChoiceRef.current.reason);
+        reportSessionError("Couldn't send message", requestChoiceRef.current.reason);
         return Promise.resolve(false);
       }
       savedClientSendGuard.begin();
@@ -6226,7 +6253,8 @@ export function useChatSession(
             // to the NEW target, so sending would run a message composed for
             // one bundle against another. Fail closed and let the user resend.
             if (hostedTargetKeyRef.current !== targetAtSend) {
-              toast.error(
+              reportSessionError(
+                "Chat target changed",
                 "The chat target changed while this message was being prepared. Send it again to run it against the current selection.",
               );
               return false;
@@ -6236,7 +6264,8 @@ export function useChatSession(
             // while this message was being prepared, so the POST would land in
             // a transcript this message was never composed for. Fail closed.
             if (chatSessionIdRef.current !== sessionAtSend) {
-              toast.error(
+              reportSessionError(
+                "Chat changed",
                 "The chat changed while this message was being prepared. Send it again to run it in the current thread.",
               );
               return false;
@@ -6246,10 +6275,12 @@ export function useChatSession(
               serverNames: serverNamesSnapshot,
             };
           } catch (error) {
-            toast.error(
-              error instanceof Error
-                ? error.message
-                : "Couldn't prepare the selected servers for this run.",
+            reportSessionError(
+              "Couldn't prepare servers",
+              formatUserError(
+                error,
+                "Couldn't prepare the selected servers for this run. Try sending again.",
+              ),
             );
             return false; // fail closed — do not send with unresolved servers
           }
@@ -6257,7 +6288,10 @@ export function useChatSession(
         // A scenario's servers come from the scenario, not this selection.
         if (usesWebEngine && !hostedScenarioId && !hostedEnvironmentId && !hostedEnsureServerIds &&
             hostedSelectedServerIds.length !== serverNamesSnapshot.length) {
-          toast.error("Save the selected servers before sending this message.");
+          reportSessionError(
+            "Save servers first",
+            "Save the selected servers before sending this message.",
+          );
           return false;
         }
         try {
@@ -6271,10 +6305,9 @@ export function useChatSession(
             );
           }
         } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : "Couldn't return browser control.",
+          reportSessionError(
+            "Couldn't return browser control",
+            formatUserError(error, "Try sending your message again."),
           );
           return false;
         }
@@ -6282,7 +6315,7 @@ export function useChatSession(
         try {
           const stoppedTurnBlock = stoppedTurnBlockRef.current;
           if (stoppedTurnBlock || !canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
-            if (stoppedTurnBlock) toast.error(stoppedTurnBlock);
+            if (stoppedTurnBlock) reportSessionError("Previous reply still stopping", stoppedTurnBlock);
             return false;
           }
           // History for this request, written only once the send is admitted.
@@ -6417,6 +6450,7 @@ export function useChatSession(
       baseSendMessage,
       canStartTurn,
       releaseActiveSend,
+      reportSessionError,
       setMessages,
       savedClientSendGuard,
       stoppedTurnBlockRef,
@@ -7610,13 +7644,16 @@ export function useChatSession(
         return result.ok;
       } catch (error) {
         console.warn("[elicitation] respond failed", error);
-        toast.error("Couldn't send your response. The request will time out.");
+        reportSessionError(
+          "Couldn't send your response",
+          "Your response didn't reach the server. Try sending it again.",
+        );
         return false;
       } finally {
         setElicitationResponding(false);
       }
     },
-    [convexClient],
+    [convexClient, reportSessionError],
   );
 
   const dismissUrlElicitationRequired = useCallback((toolCallId?: string) => {
@@ -7903,5 +7940,7 @@ export function useChatSession(
       : undefined,
     inputDisabled,
     hiddenEnvironmentActive,
+    sessionActionError,
+    clearSessionActionError,
   };
 }

@@ -1336,7 +1336,9 @@ describe("useChatSession hosted mode", () => {
     mockState.authFetch.mockClear();
     resolveServers([{ serverId: "server-id-1" }]);
     expect(await act(async () => await dispatched)).toBe(false);
-    expect(toastError).toHaveBeenCalledWith(result.current.stoppedTurnSendBlock);
+    expect(result.current.sessionActionError?.message).toBe(
+      result.current.stoppedTurnSendBlock,
+    );
     expect(mockState.authFetch).not.toHaveBeenCalled();
   });
 
@@ -1512,7 +1514,7 @@ describe("useChatSession hosted mode", () => {
       sent = result.current.sendMessage({ text: "try again" });
     });
 
-    expect(toastError).toHaveBeenCalledWith(
+    expect(result.current.sessionActionError?.message).toBe(
       "Choose a model from an organization provider.",
     );
     await expect(sent).resolves.toBe(false);
