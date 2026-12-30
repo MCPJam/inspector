@@ -134,20 +134,29 @@ async function freePort() {
   return port;
 }
 
-export async function waitForRenderer(port, version, child, start) {
+export async function waitForRenderer(
+  port,
+  version,
+  child,
+  start,
+  pause = sleep,
+) {
   let seenServer = false;
   const observeHealth = startupObserver(version);
-  while (performance.now() - start < 90_000) {
+  const deadline = start + 90_000;
+  while (performance.now() < deadline) {
     assert.ok(
       child.exitCode === null && child.signalCode === null,
       "Desktop exited early",
     );
-    await sleep(500);
+    await pause(Math.min(500, deadline - performance.now()));
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) break;
     let response;
     try {
       response = await fetch("http://127.0.0.1:" + port + "/health", {
         redirect: "error",
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(Math.min(2500, remaining)),
       });
     } catch (error) {
       if (error.cause?.code === "ECONNREFUSED" && !seenServer) continue;
@@ -155,12 +164,15 @@ export async function waitForRenderer(port, version, child, start) {
     }
     assert.equal(response.status, 200);
     const body = await response.json();
+    // Reading the body or resuming a delayed task can outlast the budget.
+    const observedAt = performance.now();
+    if (observedAt >= deadline) break;
     assert.ok(
       child.exitCode === null && child.signalCode === null,
       "Desktop exited before readiness",
     );
     seenServer = true;
-    const result = observeHealth(body, Math.round(performance.now() - start));
+    const result = observeHealth(body, Math.round(observedAt - start));
     if (result) return result;
   }
   throw new Error(

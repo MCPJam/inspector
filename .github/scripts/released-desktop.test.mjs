@@ -186,3 +186,62 @@ test("the native poller waits through a renderer reconnect on loopback", async (
     /Desktop exited early/,
   );
 });
+
+test("the final health body must arrive before the startup deadline", async (t) => {
+  let now;
+  let delay;
+  const timeouts = [];
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    timeouts.push(ms);
+    return new AbortController().signal;
+  });
+  t.mock.method(globalThis, "fetch", async () => ({
+    status: 200,
+    async json() {
+      if (timeouts.length === 5) now += delay;
+      return { status: "ok", version: "3.37.0", hasActiveClient: true };
+    },
+  }));
+  const result = await checkProperty(
+    async (draw) => {
+      now = 87_000;
+      delay = draw.pick([2000, 500, 500.1, 499, 0]);
+      timeouts.length = 0;
+      const child = { exitCode: null, signalCode: null };
+      const startup = waitForRenderer(1234, "3.37.0", child, 0, async (ms) => {
+        now += ms;
+      });
+      if (delay >= 500) {
+        draw.saw("expired");
+        await assert.rejects(
+          startup,
+          /Renderer never held an active subscription/,
+        );
+      } else {
+        draw.saw("ready");
+        assert.equal((await startup).observedMs, 89_500 + delay);
+      }
+      assert.deepEqual(timeouts, [2500, 2000, 1500, 1000, 500]);
+    },
+    { everyCase: true, maxCases: 5 },
+  );
+  assert.equal(result.cases, 5);
+  assert.deepEqual({ ...result.saw }, { expired: 3, ready: 2 });
+});
+
+test("a late wake-up never starts another health request", async (t) => {
+  let now = 89_850;
+  t.mock.method(performance, "now", () => now);
+  const request = t.mock.method(globalThis, "fetch", () =>
+    assert.fail("late request"),
+  );
+  const child = { exitCode: null, signalCode: null };
+  await assert.rejects(
+    waitForRenderer(1234, "3.37.0", child, 0, async (ms) => {
+      now += ms + 1;
+    }),
+    /Embedded server never became healthy/,
+  );
+  assert.equal(request.mock.callCount(), 0);
+});
