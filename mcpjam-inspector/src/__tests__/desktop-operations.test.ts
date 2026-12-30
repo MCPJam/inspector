@@ -66,6 +66,8 @@ it("keeps root and first renderer and server linked, never sends opt-outs, and r
 });
 
 it("exports only matched requests and labels HTTP outcomes, not domain success", async () => {
+  vi.stubEnv("DO_NOT_TRACK", "0");
+  vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "0");
   const send = vi.fn(
     async (_url: string, _options: RequestInit) =>
       new Response(null, { status: 202 }),
