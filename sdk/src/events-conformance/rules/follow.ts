@@ -137,7 +137,7 @@ async function followByWebhook(
   };
 }
 
-export function receiverPollMs(ctx: RuleContext): number {
+function receiverPollMs(ctx: RuleContext): number {
   return ctx.receiver?.observationPollIntervalMs ?? LOOK_AGAIN_MS;
 }
 

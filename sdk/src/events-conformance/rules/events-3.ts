@@ -11,8 +11,13 @@ import {
   type CursorCall,
   type CursorLeg,
 } from "./cursor-probe.js";
-import { follow, gather, receiverPollMs } from "./follow.js";
-import { combineGrades, METHOD_OF, type SeenEvent } from "./reading.js";
+import { follow, gather } from "./follow.js";
+import {
+  combineGrades,
+  METHOD_OF,
+  readUntil,
+  type SeenEvent,
+} from "./reading.js";
 import {
   RuleCouldNotRun,
   type EventsRuleCheck,
@@ -79,18 +84,9 @@ async function eventsWhen(
   call: CursorCall,
   enough: (events: readonly SeenEvent[]) => boolean
 ): Promise<SeenEvent[]> {
-  const deadline = Date.now() + ctx.eventWaitMs;
-  let events = await call.events();
-  while (
-    call.reply === "accepted" &&
-    !enough(events) &&
-    Date.now() < deadline &&
-    !ctx.signal.aborted
-  ) {
-    await ctx.sleep(receiverPollMs(ctx));
-    events = await call.events();
-  }
-  return events;
+  return call.reply === "accepted"
+    ? readUntil(ctx, async () => call.events(), enough, ctx.eventWaitMs)
+    : call.events();
 }
 
 /** Wait until the call has shown an event that settles where it started. */

@@ -62,6 +62,20 @@ export const LeanWebhookProbes = z
   )
   .min(2);
 
+/** `Refused.fields` in `sdk/verification/Conformance/EventsFailedDelivery.lean`. */
+export const LeanRefused = z.strictObject({
+  resent: z.boolean(),
+  retriesOthers: z.boolean(),
+});
+
+/** `Status.json` in `sdk/verification/Conformance/EventsDeliveryStatus.lean`. */
+export const leanDeliveryStatus = <Shape extends z.ZodRawShape>(error: Shape) =>
+  z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("no-status") }),
+    z.strictObject({ kind: z.literal("no-error") }),
+    z.strictObject({ kind: z.literal("error"), ...error }),
+  ]);
+
 /** One comparison of the two requests, with the answers a table grades. */
 export const leanCursorLegs = <T extends z.ZodType>(answer: T) =>
   z.strictObject({

@@ -245,6 +245,28 @@ describe("conformance on the local Events listener", () => {
     }
   });
 
+  it("answers a delivery with the status line, header and body the check set", async () => {
+    const rx = openLocalConformanceReceiver(
+      manager, SERVER_ID, `${base}/api/mcp/events/hooks/${SERVER_ID}`,
+    );
+    try {
+      const slot = await rx.allocateSlot({ logicalSubscriptionId: "own", idempotencyKey: "own" });
+      await rx.answerEvents!(slot.slotId, {
+        status: 500,
+        statusText: "own-status-line",
+        headers: { "x-own": "own-header" },
+        body: { error: "own-body" },
+      }, "every-event");
+      const response = await fetch(slot.callbackUrl, { method: "POST", body: '{"eventId":"evt_1"}' });
+      expect(response.status).toBe(500);
+      expect(response.statusText).toBe("own-status-line");
+      expect(response.headers.get("x-own")).toBe("own-header");
+      expect(await response.json()).toEqual({ error: "own-body" });
+    } finally {
+      await rx.close();
+    }
+  });
+
   it("isolates two runs from a live subscription, including cancellation and late callbacks", async () => {
     const document_id = "doc_shared";
     const eventName = "comment.created";

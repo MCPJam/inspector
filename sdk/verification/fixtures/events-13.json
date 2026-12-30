@@ -1,0 +1,79 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-13",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "597",
+      "excerptSha256": "b7d64ea82688c323c4e2948fc67dc8c4ab6113de085c17b6c973870f798b9569"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "holds-nothing",
+      "observation": {
+        "kind": "error",
+        "holds": []
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "holds-the-body",
+      "observation": {
+        "kind": "error",
+        "holds": [
+          "body"
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "holds-a-header",
+      "observation": {
+        "kind": "error",
+        "holds": [
+          "header"
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "holds-the-status-line",
+      "observation": {
+        "kind": "error",
+        "holds": [
+          "status line"
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "holds-everything",
+      "observation": {
+        "kind": "error",
+        "holds": [
+          "body",
+          "header",
+          "status line"
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-delivery-status",
+      "observation": {
+        "kind": "no-status"
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-last-error",
+      "observation": {
+        "kind": "no-error"
+      },
+      "expected": "not-applicable"
+    }
+  ]
+}

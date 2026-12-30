@@ -18,6 +18,7 @@ import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { trimTrailingSlashes } from "../deployment/address.js";
 import { MemoryEventInbox, type ReceiveResult } from "../events/memory-inbox.js";
+import { verifyWebhookDelivery } from "../events/standard-webhooks.js";
 
 export interface ReceiverObservation {
   /** Cursor in a remote receiver journal, when available. */
@@ -29,6 +30,10 @@ export interface ReceiverObservation {
   at: number;
   contentType?: string;
   webhookId?: string;
+  /** The `webhook-timestamp` header as sent. */
+  webhookTimestamp?: string;
+  /** `webhook-signature` is right for this id, timestamp and body, whatever their age. */
+  signatureValid?: boolean;
   subscriptionIdHeader?: string;
   bodyBytes: number;
   /** `type` of a control body, or `"event"` — never the body itself. */
@@ -48,6 +53,12 @@ export interface ReceiverRejection {
   reason: string;
   at: number;
 }
+
+/**
+ * Which event deliveries to a slot get an error in place of an acceptance:
+ * the first one only, every attempt to deliver the first event, or all.
+ */
+export type ReceiverAnswerScope = "first-attempt" | "first-event" | "every-event";
 
 /**
  * Shared async receiver interface implemented by both the local Node
@@ -72,6 +83,11 @@ export interface EventsConformanceReceiverPort {
   refuseChallenge(slotId: string): Promise<void> | void;
   /** Answer every request to this slot with a 307 to a trap path. */
   redirect(slotId: string): Promise<void> | void;
+  /**
+   * Answer event deliveries to this slot with `answer`. Control bodies are
+   * answered as usual. A receiver without this can only accept deliveries.
+   */
+  answerEvents?(slotId: string, answer: ReceiveResult, scope: ReceiverAnswerScope): Promise<void> | void;
   getObservations(slotId?: string): Promise<ReceiverObservation[]> | ReceiverObservation[];
   getRejections(slotId?: string): Promise<ReceiverRejection[]> | ReceiverRejection[];
   /** The local listener records 307 responses as well as requests that followed them. */
@@ -101,15 +117,30 @@ interface MountedEventsInbox extends EventsConformanceReceiver {
 export function createEventsConformanceInbox(publicOrigin: string): MountedEventsInbox {
   const origin = trimTrailingSlashes(publicOrigin);
   const inbox = new MemoryEventInbox({ publicOrigin: origin });
-  const allocated = new Set<string>();
+  /** The signing secret of each slot. */
+  const allocated = new Map<string, string>();
   const observations: ReceiverObservation[] = [];
   const refusing = new Set<string>();
   const redirecting = new Set<string>();
   const redirectHits: string[] = [];
+  const answers = new Map<string, { answer: ReceiveResult; scope: ReceiverAnswerScope; firstEvent?: string }>();
+
+  /** The answer a check asked for, when this delivery is one it asked about. */
+  const answerFor = (slotId: string, seen: ReceiverObservation): ReceiveResult | undefined => {
+    const asked = answers.get(slotId);
+    if (!asked || seen.bodyKind !== "event") return undefined;
+    const event = seen.eventId ?? seen.webhookId ?? "";
+    const first = asked.firstEvent === undefined;
+    asked.firstEvent ??= event;
+    const wanted =
+      asked.scope === "every-event" || first || (asked.scope === "first-event" && asked.firstEvent === event);
+    return wanted ? asked.answer : undefined;
+  };
 
   const receive: MountedEventsInbox["receive"] = async ({ slotId, body, headers, method = "POST" }) => {
     const path = new URL(inbox.callbackUrlFor(slotId)).pathname;
-    if (!allocated.has(slotId)) {
+    const secret = allocated.get(slotId);
+    if (secret === undefined) {
       // Keep the redirect on the same tunnel, route and inbox. A trap has
       // a longer ID than any real slot and belongs to a single probe.
       const source = slotId.slice(4);
@@ -120,6 +151,13 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       return { status: 404, body: { error: "not_found" } };
     }
     if (method !== "POST") return { status: 404, body: { error: "not_found" } };
+    const verified = await verifyWebhookDelivery({
+      secrets: [secret],
+      headers,
+      body,
+      nowSeconds: 0,
+      toleranceSeconds: Infinity,
+    });
     const observation: ReceiverObservation = {
       path,
       slotId,
@@ -128,6 +166,8 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       at: Date.now(),
       contentType: headers.get("content-type") ?? undefined,
       webhookId: headers.get("webhook-id") ?? undefined,
+      webhookTimestamp: headers.get("webhook-timestamp") ?? undefined,
+      signatureValid: verified.ok,
       subscriptionIdHeader: headers.get("x-mcp-subscription-id") ?? undefined,
       bodyBytes: body.length,
     };
@@ -144,7 +184,10 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       // The inbox below still verifies the raw bytes of an invalid payload.
     }
     let result: ReceiveResult;
-    if (redirecting.has(slotId)) {
+    const asked = answerFor(slotId, observation);
+    if (asked) {
+      result = asked;
+    } else if (redirecting.has(slotId)) {
       result = { status: 307, headers: { location: inbox.callbackUrlFor(`trap${slotId}`) } };
     } else if (refusing.has(slotId) && observation.bodyKind === "verification") {
       result = { status: 200, body: { challenge: "not-the-challenge" } };
@@ -177,7 +220,7 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
         idempotencyKey: args.idempotencyKey,
         ...(args.pendingTtlMs !== undefined ? { pendingTtlMs: args.pendingTtlMs } : {}),
       });
-      allocated.add(slot.slotId);
+      allocated.set(slot.slotId, slot.secret);
       return slot;
     },
     reconcile: async (slotId, serverSubscriptionId) => {
@@ -192,6 +235,9 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     },
     redirect: (slotId) => {
       redirecting.add(slotId);
+    },
+    answerEvents: (slotId, answer, scope) => {
+      answers.set(slotId, { answer, scope });
     },
     getObservations: (slotId) =>
       slotId === undefined
@@ -208,7 +254,7 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
         : redirectHits.filter((hit) => hit.endsWith(`/trap${slotId}`)),
     redirectHits,
     async close() {
-      const slots = [...allocated];
+      const slots = [...allocated.keys()];
       allocated.clear();
       await Promise.all(slots.map((id) => inbox.remove(id)));
     },
@@ -239,7 +285,7 @@ export async function startEventsConformanceReceiver(options: {
     req.on("end", () => {
       active.receive({ method: req.method, slotId: match[2]!, headers, body: Buffer.concat(chunks) })
         .then((result) => {
-          res.writeHead(result.status, { "content-type": "application/json", ...result.headers });
+          res.writeHead(result.status, result.statusText, { "content-type": "application/json", ...result.headers });
           res.end(result.body === undefined ? "" : JSON.stringify(result.body));
         })
         .catch(() => res.writeHead(500).end());
