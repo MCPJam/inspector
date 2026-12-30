@@ -1,3 +1,4 @@
+import { itWithClock } from "@/test/clock";
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -283,65 +284,69 @@ describe("StartupStatusTracker", () => {
     }
   });
 
-  it("distinguishes a real block from a pending heartbeat and preserves it on recovery", () => {
-    desktop.record.mockClear();
-    Object.defineProperty(window, "electronAPI", {
-      value: { diagnostics: { record: vi.fn() } },
-      configurable: true,
-    });
-    try {
-      render(<StartupStatusTracker />);
-      expect(desktop.record.mock.lastCall?.[0].milestone).toBeUndefined();
-      act(() => vi.advanceTimersByTime(STARTUP_RECOVERY_DEADLINE_MS));
-      const block = {
-        startup_stage: "app_load/auth_pending",
-        startup_trigger: "deadline",
-      };
-      expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
-        outcome: "blocked",
-        ...block,
-      });
-      act(() => reportUserReadiness(true, true));
-      expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
-        outcome: "recovered",
-        ...block,
-      });
-    } finally {
-      Reflect.deleteProperty(window, "electronAPI");
-    }
-  });
-
-  it.each([false, true])(
-    "retains first readiness after auth drops (blocked=%s)",
-    (blocked) => {
+  itWithClock(
+    "distinguishes a real block from a pending heartbeat and preserves it on recovery",
+    async ({ advance }) => {
+      desktop.record.mockClear();
       Object.defineProperty(window, "electronAPI", {
         value: { diagnostics: { record: vi.fn() } },
         configurable: true,
       });
       try {
         render(<StartupStatusTracker />);
-        if (blocked)
-          act(() => vi.advanceTimersByTime(STARTUP_RECOVERY_DEADLINE_MS));
+        expect(desktop.record.mock.lastCall?.[0].milestone).toBeUndefined();
+        await act(() => advance(STARTUP_RECOVERY_DEADLINE_MS));
+        const block = {
+          startup_stage: "app_load/auth_pending",
+          startup_trigger: "deadline",
+        };
+        expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
+          outcome: "blocked",
+          ...block,
+        });
         act(() => reportUserReadiness(true, true));
-        const first = desktop.record.mock.lastCall?.[0];
-        expect(first.stage).toBe("ready");
-        expect(first.milestone.outcome).toBe(blocked ? "recovered" : "ready");
-        desktop.record.mockClear();
-        act(() => reportUserReadiness(false, false));
-        act(() => vi.advanceTimersByTime(15_000));
-        expect(desktop.record.mock.calls.length).toBeGreaterThanOrEqual(2);
-        for (const [report] of desktop.record.mock.calls) {
-          expect(report.stage).toBe("app_load/auth_pending");
-          expect(startupHeartbeat.parse(report).milestone).toEqual({
-            ...first.milestone,
-            prior_ready: true,
-          });
-        }
+        expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
+          outcome: "recovered",
+          ...block,
+        });
       } finally {
         Reflect.deleteProperty(window, "electronAPI");
       }
     },
   );
+
+  for (const blocked of [false, true]) {
+    itWithClock(
+      `retains first readiness after auth drops (blocked=${blocked})`,
+      async ({ advance }) => {
+        Object.defineProperty(window, "electronAPI", {
+          value: { diagnostics: { record: vi.fn() } },
+          configurable: true,
+        });
+        try {
+          render(<StartupStatusTracker />);
+          if (blocked) await act(() => advance(STARTUP_RECOVERY_DEADLINE_MS));
+          act(() => reportUserReadiness(true, true));
+          const first = desktop.record.mock.lastCall?.[0];
+          expect(first.stage).toBe("ready");
+          expect(first.milestone.outcome).toBe(blocked ? "recovered" : "ready");
+          desktop.record.mockClear();
+          act(() => reportUserReadiness(false, false));
+          await act(() => advance(15_000));
+          expect(desktop.record.mock.calls.length).toBeGreaterThanOrEqual(2);
+          for (const [report] of desktop.record.mock.calls) {
+            expect(report.stage).toBe("app_load/auth_pending");
+            expect(startupHeartbeat.parse(report).milestone).toEqual({
+              ...first.milestone,
+              prior_ready: true,
+            });
+          }
+        } finally {
+          Reflect.deleteProperty(window, "electronAPI");
+        }
+      },
+    );
+  }
 
   it("does not report anything outside the desktop app", () => {
     desktop.record.mockClear();
