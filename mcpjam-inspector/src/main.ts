@@ -10,9 +10,11 @@ import { OAuthCallbackDelivery } from "./oauth-callback-delivery.js";
 // the #4208 path `ws-native-fallback.test.ts` pins.
 import { setAgentBrowserRendererOrigin } from "./ipc/agent-browser/agent-browser-listeners.js";
 import {
+  captureDesktopStartup,
   initDesktopSentry,
   reportDesktopStartupFailure,
 } from "./strict-sentry.js";
+import { createDesktopOperations } from "./desktop-operations.js";
 import { recordUpdateShutdown } from "./ipc/update/update-shutdown.js";
 import { installDesktopDiagnostics } from "./desktop-diagnostics-electron.js";
 import { app, BrowserWindow, shell, Menu, dialog, session, ipcMain, clipboard } from "electron";
@@ -33,6 +35,13 @@ const installationIdentity = initializeDesktopSentryIdentity(
 );
 
 initDesktopSentry({ release: app.getVersion(), packaged: app.isPackaged, root: app.getAppPath() });
+
+declare const __MCPJAM_RELEASE_DESKTOP__: boolean;
+const officialBuild = typeof __MCPJAM_RELEASE_DESKTOP__ !== "undefined" && __MCPJAM_RELEASE_DESKTOP__;
+const operations = createDesktopOperations(app.isPackaged && officialBuild, app.getVersion(), process.platform,
+  row => captureDesktopStartup(row));
+const startup = operations.begin("desktop.start");
+let initialLaunch = true;
 
 const desktopDiagnostics = installDesktopDiagnostics();
 const desktopSentryIdentity = installDesktopSentryIdentity();
@@ -468,6 +477,7 @@ const SERVER_PORT_FALLBACK_ATTEMPTS = 10;
 let cachedProbedPort: number | null = null;
 
 async function startHonoServer(): Promise<number> {
+  const start = operations.begin("embedded.start", initialLaunch ? startup : undefined);
   try {
     // Set environment variables to tell the server it's running in Electron
     process.env.ELECTRON_APP = "true";
@@ -665,8 +675,10 @@ async function startHonoServer(): Promise<number> {
     } else {
       log.info(`🚀 MCPJam Server started on port ${port}`);
     }
+    start.end("ok");
     return port;
   } catch (error) {
+    start.end("failed");
     log.error("Failed to start Hono server:", error);
     throw error;
   }
@@ -718,6 +730,12 @@ function createMainWindow(serverUrl: string): BrowserWindow {
     accessUrl.hash = new URLSearchParams({
       token: localHarnessSessionToken,
     }).toString();
+  const load = operations.begin("renderer.load", initialLaunch ? startup : undefined);
+  window.webContents.once("did-finish-load", () => load.end("ok"));
+  window.webContents.on("did-fail-load", (_event, code, _description, _url, mainFrame) => {
+    if (mainFrame) load.end(code === -3 ? "cancelled" : "failed");
+  });
+  window.once("closed", () => load.end("cancelled"));
   window.loadURL(accessUrl.href);
 
   if (isDev) {
@@ -1204,6 +1222,7 @@ async function handleServerStartFailure(
 app.whenReady().then(async () => {
   if (!gotTheLock) return; // A quitting second instance still gets `ready`.
   try {
+    operations.observe();
     // The first check skips when Electron isn't ready, leaving only the ten-minute timer.
     startUpdatePolling();
 
@@ -1250,8 +1269,13 @@ app.whenReady().then(async () => {
       }
     }
 
+    startup.end("ok");
+    initialLaunch = false;
     log.info("MCPJam Electron app ready");
   } catch (error) {
+    startup.end("failed");
+    initialLaunch = false;
+    void operations.flush();
     log.error("Failed to initialize app:", error);
     await handleServerStartFailure(error, {
       alreadyRetried: process.argv.includes(PORT_RETRY_ARG),
@@ -1434,6 +1458,7 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     return;
   }
+  const cleanup = operations.begin("desktop.shutdown");
   recordUpdateShutdown("local_cleanup_started");
   shutdownLocalTerminals?.();
   shutdownWebMcpFrames?.();
@@ -1443,6 +1468,11 @@ app.on("before-quit", (event) => {
     server.close?.();
   }
   recordUpdateShutdown("local_cleanup_finished");
+  // Synchronous local cleanup only. Never hold an update or quit for network I/O.
+  if (!quittingAfterBrowserTeardown && gotTheLock) {
+    cleanup.end("ok");
+    void operations.flush();
+  }
   // The one asynchronous step in quitting. Electron will exit as soon as this
   // handler returns, so a fire-and-forget teardown loses the race with the
   // process: Chromium never releases the profile's singleton lock, and the

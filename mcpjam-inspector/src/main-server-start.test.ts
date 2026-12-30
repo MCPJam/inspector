@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
  * single-instance lock.
  */
 const h = vi.hoisted(() => ({
+  version: "0.0.0-test",
   gotLock: true,
   ready: (): void => undefined,
   windows: [] as object[],
@@ -28,7 +29,7 @@ vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
   const app = Object.assign(new EventEmitter(), {
     isPackaged: true,
-    getVersion: () => "0.0.0-test",
+    getVersion: () => h.version,
     getPath: () => h.userData,
     getAppPath: () => h.userData,
     getName: () => "MCPJam Inspector",
@@ -75,6 +76,7 @@ vi.mock("electron-log", () => ({
   default: { ...h.log, transports: { file: {}, console: {} } },
 }));
 vi.mock("./strict-sentry.js", () => ({
+  captureDesktopStartup: vi.fn(),
   initDesktopSentry: vi.fn(),
   reportDesktopStartupFailure: vi.fn(),
 }));
@@ -157,6 +159,7 @@ beforeEach(async () => {
   process.env.SERVER_PORT = String(await freePort());
   h.userData = fs.mkdtempSync(path.join(os.tmpdir(), "plb336-"));
   h.gotLock = true;
+  h.version = "0.0.0-test";
   h.windows.length = 0;
   h.onCreateHonoApp = () => undefined;
   h.createHonoApp.mockImplementation(async () => {
@@ -175,6 +178,7 @@ afterEach(async () => {
   // test's `main.ts` would answer this test's events too.
   const { app, ipcMain } = await import("electron");
   app.emit("before-quit", { preventDefault: vi.fn() });
+  vi.unstubAllGlobals();
   app.removeAllListeners();
   ipcMain.removeAllListeners();
   for (const key of Object.keys(process.env)) {
@@ -182,6 +186,26 @@ afterEach(async () => {
   }
   Object.assign(process.env, env);
   fs.rmSync(h.userData, { recursive: true, force: true });
+});
+
+it.each([false, true])("exports startup only from a release build (%s)", async official => {
+  h.version = "3.37.1";
+  const post = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, {status: 202}));
+  vi.stubGlobal("__MCPJAM_RELEASE_DESKTOP__", official);
+  vi.stubGlobal("fetch", post);
+  process.env.DO_NOT_TRACK = "0";
+  process.env.MCPJAM_TELEMETRY_DISABLED = "0";
+  await launch();
+  await bootstrapped();
+  const window = h.windows[0];
+  if (!window || !("webContents" in window) || !(window.webContents instanceof (await import("node:events")).EventEmitter)) {
+    throw new Error("missing renderer");
+  }
+  window.webContents.emit("did-finish-load");
+  await new Promise(resolve => setTimeout(resolve, 350));
+  const rows = post.mock.calls.flatMap(([,init]) => JSON.parse(String(init.body)));
+  expect(rows.map(row => row.operation)).toEqual(official ? ["embedded.start","desktop.start","renderer.load"] : []);
+  expect(JSON.stringify(rows)).not.toContain("session-token");
 });
 
 it("starts update polling once at readiness, before the server starts", async () => {
