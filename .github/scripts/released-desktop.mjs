@@ -197,6 +197,12 @@ export async function waitForRenderer(
   );
 }
 
+// Chromium can append socket names to these directories. Leave extra
+// headroom for the opt-in Mac probe only. mkdtemp creates a private home.
+export function scratchPrefix(mac, diagnose, temporary = tmpdir()) {
+  return mac && diagnose ? "/private/tmp/mj-" : join(temporary, "released-desktop-");
+}
+
 export function launchOptions(profile, mac, diagnose) {
   const args = ["--user-data-dir=" + profile];
   const stdio = ["ignore", mac ? "pipe" : "ignore", mac ? "pipe" : "ignore"];
@@ -287,7 +293,9 @@ if (import.meta.main) {
     }),
   );
   const asset = publishedAsset(release, version, platform);
-  const dir = mkdtempSync(join(tmpdir(), "released-desktop-"));
+  const dir = mkdtempSync(
+    scratchPrefix(platform === "darwin", process.env.INSPECT_RENDERER === "true"),
+  );
   try {
     execFileSync("gh", [
       "release",

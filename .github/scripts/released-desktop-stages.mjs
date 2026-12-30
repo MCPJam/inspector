@@ -11,6 +11,8 @@ const markers = [
   ["Failed to load URL:", "navigation_error"],
   ["Unable to load preload script:", "preload_error"],
   ["ERR_CONNECTION_REFUSED", "connection_refused"],
+  ["errSecInteractionNotAllowed", "keychain_interaction_denied"],
+  ["SecKeychainFindGenericPassword failed", "keychain_lookup_failed"],
   ["SingletonSocket", "singleton_socket"],
   ["ENAMETOOLONG", "path_too_long"],
   ["Address too long", "address_too_long"],

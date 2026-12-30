@@ -4,7 +4,21 @@ import { APP_LOAD_STALL_CODES } from "../../mcpjam-inspector/shared/app-load-sta
 
 const appPath =
   /^\/(?:(?:p\/[A-Za-z0-9_-]+\/)?(?:home|playground|servers|tools)\/?)?$/;
-export function selectPage(infos, port) {
+// Only local classifications leave the channel. Never use an exception
+// message, target URL, CDP error or session identifier as a diagnostic.
+class ProbeFailure extends Error {
+  constructor(stage, message = "Desktop pipe unavailable") {
+    super(message);
+    this.stage = stage;
+  }
+}
+
+function pageSelection(infos, port) {
+  if (
+    !Array.isArray(infos) ||
+    infos.some((info) => typeof info?.type !== "string")
+  )
+    return { stage: "targets_invalid" };
   const pages = infos.filter((info) => {
     if (info.type !== "page" || !URL.canParse(info.url)) return false;
     const url = new URL(info.url);
@@ -15,52 +29,73 @@ export function selectPage(infos, port) {
       appPath.test(url.pathname)
     );
   });
-  return pages.length === 1 ? pages[0].targetId : undefined;
+  if (pages.length > 1) return { stage: "page_ambiguous" };
+  if (!pages.length)
+    return {
+      stage: infos.some((info) => info.type === "page")
+        ? "page_blocked"
+        : "page_absent",
+    };
+  const id = pages[0].targetId;
+  return typeof id === "string" && id ? { id } : { stage: "targets_invalid" };
+}
+
+export function selectPage(infos, port) {
+  return pageSelection(infos, port).id;
 }
 
 function channel(input, output) {
   let seq = 0,
     buffer = "",
-    closed = false;
+    closed;
   const pending = new Map();
-  function close() {
-    closed = true;
-    for (const finish of pending.values()) finish();
+  function close(reason = "closed") {
+    closed ??= reason === "invalid" ? "invalid" : "closed";
+    for (const finish of pending.values()) finish(undefined, undefined, closed);
     buffer = "";
   }
-  input.on("error", close);
-  output.on("error", close);
-  output.on("end", close);
+  input.on("error", () => close());
+  output.on("error", () => close());
+  output.on("end", () => close());
+  output.on("close", () => close());
   output.setEncoding("utf8");
   output.on("data", (chunk) => {
     if (closed) return;
     buffer += chunk;
-    if (buffer.length > 1024 * 1024) return close();
+    if (buffer.length > 1024 * 1024) return close("invalid");
     let split;
     while ((split = buffer.indexOf("\0")) !== -1) {
       const frame = buffer.slice(0, split);
       buffer = buffer.slice(split + 1);
       try {
-        const { id, result, sessionId } = JSON.parse(frame);
-        pending.get(id)?.(result, sessionId);
+        const { id, result, sessionId, error } = JSON.parse(frame);
+        pending.get(id)?.(result, sessionId, error ? "rejected" : undefined);
       } catch {
-        return close();
+        return close("invalid");
       }
     }
   });
-  function call(method, params = {}, sessionId) {
+  function call(step, method, params = {}, sessionId) {
     return new Promise((resolve, reject) => {
       const id = ++seq;
-      const timer = setTimeout(finish, 2500);
-      function finish(result, session) {
+      const timer = setTimeout(
+        () => finish(undefined, undefined, "timeout"),
+        2500,
+      );
+      function finish(result, session, reason) {
         clearTimeout(timer);
         pending.delete(id);
-        if (result && sessionId === session) resolve(result);
-        else reject(new Error("Desktop pipe unavailable"));
+        if (!reason && result && sessionId === session) resolve(result);
+        else reject(new ProbeFailure(step + "_" + (reason ?? "invalid")));
       }
-      if (closed || !input.writable) return finish();
+      if (closed || !input.writable)
+        return finish(undefined, undefined, closed ?? "closed");
       pending.set(id, finish);
-      input.write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+      try {
+        input.write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+      } catch {
+        close();
+      }
     });
   }
   return { close, call };
@@ -69,21 +104,39 @@ function channel(input, output) {
 export function openDesktopPipe(child, port) {
   const { call, close } = channel(child.stdio[3], child.stdio[4]);
   let session;
+  let failure;
+  // exerciseTools replaces exceptions with a fixed tool stage. The workflow
+  // then asks for a snapshot, which must never attach to a replacement page.
   async function evaluate(expression) {
+    if (failure) throw failure;
+    try {
+      return await evaluateOnce(expression);
+    } catch (error) {
+      failure ??=
+        error instanceof ProbeFailure
+          ? error
+          : new ProbeFailure("probe_unavailable");
+      close();
+      throw failure;
+    }
+  }
+  async function evaluateOnce(expression) {
     if (!session) {
-      const { targetInfos } = await call("Target.getTargets");
-      const targetId = selectPage(targetInfos, port);
-      if (!targetId) throw new Error("Packaged window not found");
-      const attached = await call("Target.attachToTarget", {
+      const { targetInfos } = await call("targets", "Target.getTargets");
+      const { id: targetId, stage } = pageSelection(targetInfos, port);
+      if (!targetId) throw new ProbeFailure(stage, "Packaged window not found");
+      const attached = await call("attach", "Target.attachToTarget", {
         targetId,
         flatten: true,
       });
-      if (!attached.sessionId) throw new Error("Packaged window unavailable");
+      if (typeof attached.sessionId !== "string" || !attached.sessionId)
+        throw new ProbeFailure("attach_invalid", "Packaged window unavailable");
       session = attached.sessionId;
     }
     // The target can navigate after attachment. Recheck in the same JS task
     // as the action. Expressions are fixed test code, never workflow inputs.
     const response = await call(
+      "evaluate",
       "Runtime.evaluate",
       {
         expression:
@@ -103,7 +156,14 @@ export function openDesktopPipe(child, port) {
       response.exceptionDetails ||
       typeof response.result?.value !== "boolean"
     )
-      throw new Error("Invalid desktop response");
+      throw new ProbeFailure(
+        response.exceptionDetails
+          ? "evaluate_exception"
+          : response.result?.value === null
+            ? "scope_blocked"
+            : "evaluate_invalid",
+        "Invalid desktop response",
+      );
     return response.result.value;
   }
   async function stage() {
@@ -124,8 +184,8 @@ export function openDesktopPipe(child, port) {
       ))
         ? "mounted"
         : "empty_root";
-    } catch {
-      return "probe_unavailable";
+    } catch (error) {
+      return error instanceof ProbeFailure ? error.stage : "probe_unavailable";
     }
   }
   return { evaluate, close, stage };

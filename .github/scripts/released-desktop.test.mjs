@@ -298,6 +298,8 @@ function boundedOutput(reader) {
       ["Failed to show startup failure dialog; quitting silently:", "dialog_error"],
       ["Unable to load preload script:", "preload_error"],
       ["ENAMETOOLONG", "path_too_long"],
+      ["errSecInteractionNotAllowed", "keychain_interaction_denied"],
+      ["SecKeychainFindGenericPassword failed", "keychain_lookup_failed"],
       ["SENSITIVE", ""],
     ]);
     const chunkSize = draw.pick([1, 2, 7, 128]);
@@ -318,11 +320,11 @@ function boundedOutput(reader) {
   };
 }
 test("only fixed hints survive arbitrary chunking, unrelated text and repeated secrets", async () => {
-  const options = { everyCase: true, maxCases: 48 };
+  const options = { everyCase: true, maxCases: 64 };
   const pass = await checkProperty(boundedOutput(stageReader), options);
-  assert.equal(pass.cases, 48);
+  assert.equal(pass.cases, 64);
   assert.equal(pass.skipped, 0);
-  assert.deepEqual({ ...pass.saw }, { recognized: 40, ignored: 8 });
+  assert.deepEqual({ ...pass.saw }, { recognized: 56, ignored: 8 });
   for (const broken of [() => () => [], () => () => ["SENSITIVE"]]) {
     const failure = await checkProperty(boundedOutput(broken), options).catch(
       (e) => e,
