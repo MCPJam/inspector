@@ -101,6 +101,33 @@ function channel(input, output) {
   return { close, call };
 }
 
+// A listed target can still be showing a different document. Only a
+// denial code or boolean action result crosses back from this expression.
+const denial = [
+  "scope_frame",
+  "scope_blank",
+  "scope_error_document",
+  "scope_opaque",
+  "scope_origin",
+  "scope_path",
+  "scope_credentials",
+];
+
+function guardedAction(origin, path, action) {
+  if (window !== top) return 0;
+  if (location.protocol === "about:" && location.pathname === "blank") return 1;
+  if (location.protocol === "chrome-error:") return 2;
+  if (location.origin === "null" || window.origin === "null") return 3;
+  if (location.origin !== origin) return 4;
+  if (!path.test(location.pathname)) return 5;
+  // The origin excludes userinfo. Recheck the selection rule after navigation.
+  const url = new URL(location.href);
+  if (url.username || url.password) return 6;
+  const value = action();
+  const boolean = (result) => (typeof result === "boolean" ? result : null);
+  return value instanceof Promise ? value.then(boolean) : boolean(value);
+}
+
 export function openDesktopPipe(child, port) {
   const { call, close } = channel(child.stdio[3], child.stdio[4]);
   let session;
@@ -139,14 +166,7 @@ export function openDesktopPipe(child, port) {
       "evaluate",
       "Runtime.evaluate",
       {
-        expression:
-          "(window===top && location.origin===" +
-          JSON.stringify("http://127.0.0.1:" + port) +
-          " && " +
-          appPath +
-          ".test(location.pathname)) ? (" +
-          expression +
-          ") : null",
+        expression: `(${guardedAction.toString()})(${JSON.stringify("http://127.0.0.1:" + port)}, ${appPath}, () => (${expression}))`,
         returnByValue: true,
         awaitPromise: true,
       },
@@ -159,8 +179,8 @@ export function openDesktopPipe(child, port) {
       throw new ProbeFailure(
         response.exceptionDetails
           ? "evaluate_exception"
-          : response.result?.value === null
-            ? "scope_blocked"
+          : Number.isInteger(response.result?.value)
+            ? (denial[response.result.value] ?? "evaluate_invalid")
             : "evaluate_invalid",
         "Invalid desktop response",
       );

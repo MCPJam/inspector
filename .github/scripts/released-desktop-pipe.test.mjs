@@ -130,6 +130,7 @@ test("startup diagnostic reports bounded stages and never follows a redirect", a
       };
     if (req.method === "Target.attachToTarget") return { sessionId: "s" };
     const value = runInNewContext(req.params.expression, {
+      URL,
       window,
       top: window,
       location,
@@ -145,7 +146,7 @@ test("startup diagnostic reports bounded stages and never follows a redirect", a
   location.pathname = "/p/abc/tools";
   assert.equal(await probe.evaluate("true"), true);
   location.pathname = "/oauth";
-  assert.equal(await probe.stage(), "scope_blocked");
+  assert.equal(await probe.stage(), "scope_path");
   location.href = "https://other.invalid/tools";
   await assert.rejects(probe.evaluate("true"), /Invalid desktop response/);
   probe.close();
@@ -288,5 +289,102 @@ test("the workflow snapshot preserves a tool probe rejection even if a new page 
     /^Error: Desktop pipe unavailable$/,
   );
   assert.deepEqual(calls, ["Target.getTargets"]);
+  probe.close();
+});
+
+test("a selected page can change before evaluation without disclosing the destination", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const result = await checkProperty(
+    async (draw) => {
+      const [url, expected, origin] = draw.pick([
+        [app, "allowed"],
+        [app + "p/test/tools", "allowed"],
+        ["about:blank", "scope_blank"],
+        ["chrome-error://chromewebdata/", "scope_error_document"],
+        ["data:text/plain,PRIVATE", "scope_opaque"],
+        [app, "scope_opaque", "null"],
+        ["https://other.invalid/tools", "scope_origin"],
+        ["http://127.0.0.1:6555/", "scope_origin"],
+        ["http://user:PRIVATE@127.0.0.1:6543/", "scope_credentials"],
+        [app + "oauth", "scope_path"],
+      ]);
+      const framed = draw.pick([false, true]);
+      const code = framed ? "scope_frame" : expected;
+      const calls = [];
+      let actions = 0;
+      let wire;
+      const window = { origin };
+      const { probe } = fixture((req) => {
+        calls.push(req.method);
+        if (req.method === "Target.getTargets")
+          return {
+            targetInfos: [
+              { type: "page", targetId: "id", url: app + "#PRIVATE" },
+            ],
+          };
+        if (req.method === "Target.attachToTarget") return { sessionId: "s" };
+        const value = runInNewContext(
+          req.params.expression,
+          {
+            URL,
+            window,
+            top: framed ? {} : window,
+            location: new URL(url + "#PRIVATE"),
+            action: () => {
+              actions++;
+              return true;
+            },
+          },
+          { timeout: 1000 },
+        );
+        wire = value;
+        return { result: { value } };
+      });
+      if (code === "allowed") {
+        assert.equal(await probe.evaluate("action()"), true);
+        assert.equal(actions, 1);
+      } else {
+        await assert.rejects(
+          probe.evaluate("action()"),
+          /^Error: Invalid desktop response$/,
+        );
+        assert.equal(await probe.stage(), code);
+        assert.equal(actions, 0);
+      }
+      assert.deepEqual(calls, [
+        "Target.getTargets",
+        "Target.attachToTarget",
+        "Runtime.evaluate",
+      ]);
+      assert.ok(typeof wire === "boolean" || Number.isInteger(wire));
+      draw.saw(code);
+      probe.close();
+    },
+    { everyCase: true, maxCases: 20 },
+  );
+  assert.equal(result.cases, 20);
+  assert.deepEqual(
+    { ...result.saw },
+    {
+      allowed: 2,
+      scope_frame: 10,
+      scope_blank: 1,
+      scope_error_document: 1,
+      scope_opaque: 2,
+      scope_origin: 2,
+      scope_credentials: 1,
+      scope_path: 1,
+    },
+  );
+});
+
+test("unexpected null is not evidence of a navigation", async () => {
+  const { probe } = fixture((req) => {
+    if (req.method === "Target.getTargets")
+      return { targetInfos: [{ type: "page", targetId: "a", url: app }] };
+    if (req.method === "Target.attachToTarget") return { sessionId: "s" };
+    return { result: { value: null } };
+  });
+  assert.equal(await probe.stage(), "evaluate_invalid");
   probe.close();
 });
