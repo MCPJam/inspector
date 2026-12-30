@@ -6515,6 +6515,11 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
+              // Auto uses the same copy for a declined prompt and a background
+              // check that was never allowed to prompt.
+              ...(status === "reauth"
+                ? { failureStep: "sign_in", signInReason: "consent_required" }
+                : {}),
               normalized: resolveConnectFailureNormalized(source, errorMessage),
             });
           reportError(errorMessage);

@@ -205,7 +205,8 @@ export function classifyConnectFailure(
   const error = action.error ?? "";
   if (
     error === OAUTH_AUTHORIZATION_CANCELLED_MESSAGE ||
-    DECLINED_AUTHORIZATION.test(error)
+    // A callback description can end with the same text as our prompt.
+    (!action.signInReason && DECLINED_AUTHORIZATION.test(error))
   )
     return "cancelled";
   const slug = resolvedSlug ?? action.normalized?.slug;

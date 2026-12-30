@@ -3538,6 +3538,34 @@ describe("useServerState OAuth callback failures", () => {
     );
   });
 
+  it("counts an unprompted Auto challenge separately from its successful retry", async () => {
+    const appState = createAppState();
+    for (const servers of [appState.servers, appState.projects.default.servers]) {
+      servers["demo-server"].authMethod = "auto";
+    }
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: false, oauthRequired: true })
+      .mockResolvedValueOnce({ success: true, initInfo: null });
+    analyticsTrackMock.mockClear();
+    const { result } = renderUseServerState(vi.fn(), appState);
+    await act(async () => {
+      const challenge = await result.current.reconnectServerWithResult(
+        "demo-server",
+        { allowInteractiveOAuthFlow: false, suppressErrors: true },
+      );
+      expect(challenge.status).toBe("reauth");
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+      await result.current.handleReconnect("demo-server");
+    });
+    const outcomes = analyticsTrackMock.mock.calls
+      .filter(([event]) => event === "server_connect_outcome")
+      .map(([, props]) => [props.outcome, props.sign_in_reason]);
+    expect(outcomes).toEqual([
+      ["failure", "consent_required"],
+      ["success", undefined],
+    ]);
+  });
+
   it("reports superseded when a stale reconnect ends in reauth_required", async () => {
     // The first-run recovery reconnect runs non-interactively, which is what
     // yields reauth_required. If a newer op took the server meanwhile, the
