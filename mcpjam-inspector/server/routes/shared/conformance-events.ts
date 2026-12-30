@@ -1,5 +1,6 @@
 import { pinSuiteVersion } from "./conformance.js";
 import { z } from "zod";
+import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "@/shared/client-feature-flags";
 import { needsEventsReceiver } from "@/shared/conformance-events-input";
 import {
   EVENTS_CHECK_IDS,
@@ -58,18 +59,20 @@ export function runsRuleChecks(
 
 /**
  * The checks a run names, or the rule checks that can use one of its delivery
- * modes. A push-only check is among those only with `conformance-events-push`.
+ * modes. The push-only and SHOULD ones are among those only with
+ * `conformance-events-push-and-shoulds`.
  */
 export function resolveSelectedCheckIds(
-  body: EventsConformanceBody,
-  pushChecks = false,
+  body: Pick<EventsConformanceBody, "checkIds" | "modes">,
+  pushAndShoulds = false,
 ): NonNullable<EventsConformanceBody["checkIds"]> | undefined {
   if (body.checkIds) return body.checkIds;
   if (!body.modes) return undefined;
   const enabled = body.modes;
   return EVENTS_RULE_CHECK_CATALOG.filter(
-    ({ modes, pushOnly }) =>
-      (pushChecks || !pushOnly) && modes.some((mode) => enabled.includes(mode)),
+    ({ modes, pushOrShould }) =>
+      (pushAndShoulds || !pushOrShould) &&
+      modes.some((mode) => enabled.includes(mode)),
   ).map(({ id }) => id);
 }
 
@@ -149,26 +152,39 @@ export function requiresInbox(
 }
 
 /** The hosted app cannot hold a push stream open, so a run there leaves it out. */
-const HOSTED_DELIVERY_MODES = ["poll", "webhook"] as const;
+const HOSTED_DELIVERY_MODES: NonNullable<EventsConformanceBody["modes"]> = [
+  "poll",
+  "webhook",
+];
 
-/** The rule checks that only read a push stream: `conformance-events-push` gates them. */
-export function pushOnlyRuleChecks(ids: readonly string[] = []): string[] {
+/** The rule checks that wait for `conformance-events-push-and-shoulds`. */
+export function pushOrShouldChecks(ids: readonly string[] = []): string[] {
   return ids.filter((id) =>
     EVENTS_RULE_CHECK_CATALOG.some(
-      (check) => check.id === id && check.pushOnly,
+      (check) => check.id === id && check.pushOrShould,
     ),
   );
 }
 
+/** What both routes answer a run that names one of those while the flag is off. */
+export const PUSH_AND_SHOULDS_OFF_MESSAGE = `Push-only and SHOULD Events checks are not enabled. Turn on the ${CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG} feature flag to run them in Inspector.`;
+
 /** Checks that only read a push stream, the original ones included. */
 export function pushOnlyChecks(ids: readonly string[] = []): string[] {
-  const rules = new Set(pushOnlyRuleChecks(ids));
-  return ids.filter((id) => id.startsWith("events-push-") || rules.has(id));
+  return ids.filter(
+    (id) =>
+      id.startsWith("events-push-") ||
+      EVENTS_RULE_CHECK_CATALOG.some(
+        (check) => check.id === id && check.pushOnly,
+      ),
+  );
 }
 
 export interface ExecuteHostedEventsConformanceArgs {
   serverConfig: MCPServerConfig;
   body: EventsConformanceBody;
+  /** `conformance-events-push-and-shoulds`. Off unless the route says so. */
+  pushAndShoulds?: boolean;
   signal?: AbortSignal;
   triggerFetch: typeof fetch;
   mcpFetch?: typeof fetch;
@@ -179,7 +195,14 @@ export interface ExecuteHostedEventsConformanceArgs {
 export async function executeHostedEventsConformance(
   args: ExecuteHostedEventsConformanceArgs,
 ): Promise<EventsConformanceResult> {
-  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
+  const pushAndShoulds = args.pushAndShoulds === true;
+  // A run that names no check gets the ones hosted can judge. That leaves the
+  // push-only ones out, whatever the flag says.
+  const { checkIds, modes = HOSTED_DELIVERY_MODES } = args.body;
+  const resolvedCheckIds = resolveSelectedCheckIds(
+    { checkIds, modes },
+    pushAndShoulds,
+  );
   const receiver = requiresInbox(args.body, resolvedCheckIds) && isHostedEventsConformanceReceiverConfigured()
     ? createHostedEventsConformanceReceiver()
     : undefined;
@@ -207,8 +230,7 @@ export async function executeHostedEventsConformance(
       serverId,
       profile: normalizeEventsProfile(args.body.profile),
       ruleChecks: runsRuleChecks(resolvedCheckIds),
-      // Hosted has no push stream, whatever `conformance-events-push` says.
-      pushChecks: false,
+      pushAndShoulds,
       deliveryModes: HOSTED_DELIVERY_MODES,
       ...(receiver ? { receiver } : {}),
       ...(args.body.checkInputs ? {checkInputs:args.body.checkInputs} : {}),

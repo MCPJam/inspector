@@ -66,7 +66,7 @@ import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts
 import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
-import { useEventsPushChecksEnabled } from "./conformance-catalogs";
+import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
   eventsTriggerActions,
@@ -250,10 +250,10 @@ function EventsSection({
     [hosted, profile, serverModes],
   );
 
-  const pushChecks = useEventsPushChecksEnabled();
+  const pushAndShoulds = useEventsPushAndShouldsEnabled();
   const { catalog, disabled, checkIds } = useMemo(
-    () => eventsCheckSelection(hosted, compatibleModes, picked, pushChecks),
-    [hosted, compatibleModes, picked, pushChecks],
+    () => eventsCheckSelection(hosted, compatibleModes, picked, pushAndShoulds),
+    [hosted, compatibleModes, picked, pushAndShoulds],
   );
   const usesReceiver =
     compatibleModes.includes("webhook") && needsEventsReceiver(checkIds);

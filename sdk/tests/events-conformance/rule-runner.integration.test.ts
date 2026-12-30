@@ -145,7 +145,7 @@ describe("the Events rule check runner", () => {
     });
   });
 
-  it("holds a push-only check back until the push switch is on", async () => {
+  it("holds a push-only and a SHOULD check back until their switch is on", async () => {
     let mixedModes: readonly string[] = [];
     const pushOnly = check(async () => "ok", { modes: ["push"] });
     const mixed = check(
@@ -155,26 +155,35 @@ describe("the Events rule check runner", () => {
       },
       { id: "events-2", modes: ["poll", "push"] }
     );
+    const should = check(async () => "ok", {
+      id: "events-3",
+      strength: "SHOULD",
+    });
+    const checks = [pushOnly, mixed, should];
     const off = await runRulesOnFixture({
-      checks: [pushOnly, mixed],
-      config: { pushChecks: false },
+      checks,
+      config: { pushAndShoulds: false },
     });
     expect(off.checks.map(({ id }) => id)).toEqual(["events-2"]);
     expect(mixedModes).toEqual(["poll", "push"]);
 
     const on = await runRulesOnFixture({
-      checks: [pushOnly, mixed],
-      config: { pushChecks: true },
+      checks,
+      config: { pushAndShoulds: true },
     });
-    expect(on.checks.map(({ id }) => id)).toEqual(["events-1", "events-2"]);
+    expect(on.checks.map(({ id }) => id)).toEqual([
+      "events-1",
+      "events-2",
+      "events-3",
+    ]);
 
     await expect(
       runRulesOnFixture({
-        checks: [pushOnly, mixed],
-        config: { pushChecks: false, checkIds: ["events-1", "events-2"] },
+        checks,
+        config: { pushAndShoulds: false, checkIds: ["events-2", "events-3"] },
       })
     ).rejects.toThrow(
-      "events-1 is a push-only check. Set MCPJAM_CONFORMANCE_EVENTS_PUSH=1 to run the push-only checks."
+      "events-3 is off by default. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1 to run the push-only and SHOULD checks."
     );
   });
 

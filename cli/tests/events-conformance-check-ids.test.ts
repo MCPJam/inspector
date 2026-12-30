@@ -1,15 +1,15 @@
 /**
  * `--checks` on `mcpjam events conformance` takes the ids of the check set the
  * run will use: the original checks, or only the rule checks when
- * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on. The push-only rule checks also
- * wait for `MCPJAM_CONFORMANCE_EVENTS_PUSH`.
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on. The push-only and the SHOULD rule
+ * checks also wait for `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CONFORMANCE_EVENTS_ENV,
-  CONFORMANCE_EVENTS_PUSH_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
   EVENTS_RULE_CHECK_IDS,
 } from "@mcpjam/sdk";
 import { startEventsFixture } from "../../sdk/tests/support/events-fixture.js";
@@ -24,11 +24,11 @@ import { httpTarget, jsonOf, runCli } from "./support/task-cli-harness.js";
 function withFlag<T>(
   value: string | undefined,
   run: () => T,
-  push?: string,
+  pushAndShoulds?: string,
 ): T {
   const wanted = {
     [CONFORMANCE_EVENTS_ENV]: value,
-    [CONFORMANCE_EVENTS_PUSH_ENV]: push,
+    [CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV]: pushAndShoulds,
   };
   const before = Object.keys(wanted).map(
     (name) => [name, process.env[name]] as const,
@@ -45,9 +45,9 @@ function withFlag<T>(
   }
 }
 
-/** The rule checks a run uses while the push switch is off. */
-const WITHOUT_PUSH = EVENTS_RULE_CHECK_IDS.filter(
-  (id) => id !== "events-1" && id !== "events-2",
+/** The rule checks a run uses while the second switch is off. */
+const ALWAYS_ON = EVENTS_RULE_CHECK_IDS.filter(
+  (id) => !["events-1", "events-2", "events-22", "events-23"].includes(id),
 );
 
 test("--checks takes the original ids while the flag is off", () => {
@@ -75,18 +75,19 @@ test("--checks refuses the original ids while the flag is on", () => {
   });
 });
 
-test("--checks takes a push-only id only while the push switch is on", () => {
+test("--checks takes a push-only or a SHOULD id only while their switch is on", () => {
   withFlag("1", () => {
-    assert.throws(
-      () => parseConformanceCheckIds(["events-2"]),
-      /events-2 is a push-only check\. Set MCPJAM_CONFORMANCE_EVENTS_PUSH=1 to run the push-only checks\.$/,
-    );
+    for (const id of ["events-2", "events-22"]) {
+      assert.throws(() => parseConformanceCheckIds([id]), {
+        message: `${id} is off by default. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1 to run the push-only and SHOULD checks.`,
+      });
+    }
     assert.throws(
       () =>
-        parseConformanceCheckIds(["events-3,events-2", "events-1,events-2"]),
-      /events-2, events-1 are push-only checks\./,
+        parseConformanceCheckIds(["events-3,events-23", "events-1,events-23"]),
+      /events-23, events-1 are off by default\./,
     );
-    // A check with another mode needs no second switch.
+    // The other checks need no second switch.
     assert.deepEqual(parseConformanceCheckIds(["events-3,events-5"]), [
       "events-3",
       "events-5",
@@ -95,8 +96,8 @@ test("--checks takes a push-only id only while the push switch is on", () => {
   withFlag(
     "1",
     () => {
-      assert.deepEqual(parseConformanceCheckIds(["events-2,events-1"]), [
-        "events-2",
+      assert.deepEqual(parseConformanceCheckIds(["events-22,events-1"]), [
+        "events-22",
         "events-1",
       ]);
       assert.throws(
@@ -106,7 +107,7 @@ test("--checks takes a push-only id only while the push switch is on", () => {
     },
     "1",
   );
-  // The push switch alone does nothing: the original checks still run.
+  // The second switch alone does nothing: the original checks still run.
   withFlag(
     undefined,
     () => {
@@ -209,7 +210,7 @@ test("the flag makes the command run only the rule checks", async () => {
     const result = jsonOf(run) as { checks: Array<{ id: string }> };
     assert.deepEqual(
       result.checks.map((check) => check.id),
-      WITHOUT_PUSH,
+      ALWAYS_ON,
     );
 
     const refused = await runCli(
@@ -234,7 +235,7 @@ test("the flag makes the command run only the rule checks", async () => {
         "events",
         "conformance",
         "--checks",
-        "events-2",
+        "events-22",
         ...httpTarget(fixture.url),
       ],
       undefined,
@@ -243,25 +244,25 @@ test("the flag makes the command run only the rule checks", async () => {
     assert.notEqual(held.exitCode, 0);
     assert.match(
       `${held.stdout}${held.stderr}`,
-      /events-2 is a push-only check\. Set MCPJAM_CONFORMANCE_EVENTS_PUSH=1/,
+      /events-22 is off by default\. Set MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1/,
     );
 
-    const pushed = await runCli(
+    const allowed = await runCli(
       [
         "events",
         "conformance",
         "--checks",
-        "events-2",
+        "events-2,events-22",
         ...httpTarget(fixture.url),
       ],
       undefined,
-      { env: { ...env, [CONFORMANCE_EVENTS_PUSH_ENV]: "1" } },
+      { env: { ...env, [CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV]: "1" } },
     );
     assert.deepEqual(
-      (jsonOf(pushed) as { checks: Array<{ id: string }> }).checks.map(
+      (jsonOf(allowed) as { checks: Array<{ id: string }> }).checks.map(
         (check) => check.id,
       ),
-      ["events-2"],
+      ["events-2", "events-22"],
     );
   } finally {
     await fixture.close();

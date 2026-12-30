@@ -102,32 +102,36 @@ beforeEach(() => {
   });
 });
 
-describe("Push-only Events checks", () => {
+describe("Push-only and SHOULD Events checks", () => {
   const pushOnly = "Run Reads a stream";
+  const should = "Run Reads a SHOULD rule";
   const everyMode = "Run Reads every mode";
 
-  it("lists them only with conformance-events-push", async () => {
+  it("lists them only with conformance-events-push-and-shoulds", async () => {
     const off = render(setup());
     fireEvent.click(screen.getByText("Events"));
     expect(screen.queryByLabelText(pushOnly)).toBeNull();
+    expect(screen.queryByLabelText(should)).toBeNull();
     // A check that can also poll or read a webhook is never held back.
     expect(screen.getByLabelText(everyMode)).toBeInTheDocument();
     off.unmount();
 
-    flags.add("conformance-events-push");
+    flags.add("conformance-events-push-and-shoulds");
     render(setup());
     fireEvent.click(screen.getByText("Events"));
     expect(screen.getByLabelText(pushOnly)).toBeInTheDocument();
+    expect(screen.getByLabelText(should)).toBeInTheDocument();
     expect(screen.getByLabelText(everyMode)).toBeInTheDocument();
   });
 
-  it("keeps them local on hosted, even with the flag", () => {
+  it("keeps only the push-only ones local on hosted, even with the flag", () => {
     hosted.mockReturnValue(true);
-    flags.add("conformance-events-push");
+    flags.add("conformance-events-push-and-shoulds");
     render(setup());
     fireEvent.click(screen.getByText("Events"));
     expect(screen.getByLabelText(pushOnly)).toBeDisabled();
-    expect(screen.getByText("Local only")).toBeInTheDocument();
+    expect(screen.getAllByText("Local only")).toHaveLength(1);
+    expect(screen.getByLabelText(should)).toBeEnabled();
   });
 });
 

@@ -3,6 +3,7 @@ import { createEventsConformanceWebRoute } from "../conformance-events.js";
 import { DRAFT_PROFILE_ID } from "@mcpjam/sdk/events";
 import { getFunctionName } from "convex/server";
 import { executeHostedEventsConformance } from "../../shared/conformance-events.js";
+import { CONFORMANCE_EVENTS_FLAG } from "../../../../shared/client-feature-flags.js";
 
 vi.mock("../../../utils/conformance-events-rollout.js", () => ({
   resolveConformanceEventsRollout: (...args: unknown[]) => enabled(...args),
@@ -207,4 +208,42 @@ it("refuses push and disabled launches before starting a run", async () => {
   enabled.mockResolvedValue(false);
   expect((await request()).status).toBe(403);
   expect(mutation).not.toHaveBeenCalled();
+});
+
+it("starts no run with a SHOULD check while conformance-events-push-and-shoulds is off", async () => {
+  const { request } = setup();
+  enabled.mockImplementation(
+    async (_bearer, flag = CONFORMANCE_EVENTS_FLAG) =>
+      flag === CONFORMANCE_EVENTS_FLAG,
+  );
+  const refused = await request(undefined, {
+    checkIds: ["events-6", "events-22"],
+  });
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({
+    message: expect.stringContaining("conformance-events-push-and-shoulds"),
+  });
+  expect(mutation).not.toHaveBeenCalled();
+
+  // The other checks need no second flag.
+  const started = await request(undefined, { checkIds: ["events-6"] });
+  expect(started.status).toBe(200);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(execute.mock.lastCall?.[0].pushAndShoulds).toBe(false);
+});
+
+it("runs a SHOULD check once that flag is on, but no push-only one", async () => {
+  const { request } = setup();
+  expect((await request(undefined, { checkIds: ["events-1"] })).status).toBe(
+    400,
+  );
+  expect((await request(undefined, { checkIds: ["events-22"] })).status).toBe(
+    200,
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(execute.mock.lastCall?.[0]).toMatchObject({
+    pushAndShoulds: true,
+    body: { checkIds: ["events-22"] },
+  });
 });

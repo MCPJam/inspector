@@ -112,13 +112,14 @@ export const useEventsConformanceEnabled = () =>
   useFeatureFlagEnabled("conformance-events-enabled") === true;
 
 /**
- * MCPJam's Events have no push delivery, so the Events checks that can only
- * read a push stream stay out of the list until `conformance-events-push` is
- * on. A check with another mode is always listed. The SDK and CLI read their
- * own switch, `MCPJAM_CONFORMANCE_EVENTS_PUSH`.
+ * Two kinds of Events check stay out of the list until
+ * `conformance-events-push-and-shoulds` is on: the ones that can only read a
+ * push stream, because MCPJam's Events have no push delivery, and the ones for
+ * a SHOULD rule. The SDK and CLI read their own switch,
+ * `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
  */
-export const useEventsPushChecksEnabled = () =>
-  useFeatureFlagEnabled("conformance-events-push") === true;
+export const useEventsPushAndShouldsEnabled = () =>
+  useFeatureFlagEnabled("conformance-events-push-and-shoulds") === true;
 
 /** The Tasks checks a user can see and pick. */
 export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
