@@ -105,6 +105,7 @@ export function StartupStatusTracker(): null {
       : convexLoading
         ? "convex_loading"
         : "unresolved",
+    publicPage,
   );
 
   // The desktop Help menu reads this from the main process, which still works

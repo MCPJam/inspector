@@ -1,0 +1,152 @@
+import { setTimeout as wait } from "node:timers/promises";
+import { randomUUID } from "node:crypto";
+import {
+  desktopOperation,
+  type DesktopOperation,
+} from "../shared/desktop-operation.js";
+import { observeDesktopResponses } from "../shared/desktop-response.js";
+import { telemetryOptedOut } from "../shared/sentry-identity.js";
+
+type Link = Pick<DesktopOperation, "trace_id" | "span_id">;
+const endpoint = "https://app.mcpjam.com/tlm/desktop-operations";
+
+export function createDesktopOperations(
+  packaged: boolean,
+  release: string,
+  os: string,
+  onStartup?: (row: DesktopOperation) => void,
+) {
+  const eligible = () =>
+    packaged &&
+    !telemetryOptedOut(
+      process.env.DO_NOT_TRACK,
+      process.env.MCPJAM_TELEMETRY_DISABLED,
+    );
+  const pending: DesktopOperation[] = [];
+  let dropped = 0;
+  let resumeAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: Promise<void> | undefined;
+
+  function discard() {
+    pending.length = 0;
+    dropped = 0;
+  }
+
+  async function dispatch(batch: DesktopOperation[]) {
+    for (let i = 0; i < 2; i++) {
+      const pause = Math.min(60000, resumeAt - Date.now());
+      if (pause > 0) await wait(pause, undefined, { ref: false });
+      if (!eligible()) {
+        discard();
+        return;
+      }
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          redirect: "error",
+          credentials: "omit",
+          signal: AbortSignal.timeout(1500),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            i ? batch.map((row) => ({ ...row, retry: 1 })) : batch,
+          ),
+        });
+        if (response.status === 202) return;
+        if (response.status === 429) {
+          // The relay supplies Retry-After in seconds. Pause later batches too.
+          const seconds = Number(response.headers.get("retry-after"));
+          const delay =
+            Number.isFinite(seconds) && seconds > 0 ? Math.min(60, seconds) : 1;
+          resumeAt =
+            Date.now() +
+            Math.ceil(delay * 1000) +
+            Math.floor(Math.random() * 100);
+        } else if (response.status !== 408 && response.status < 500) break;
+      } catch {
+        // Timeouts are ambiguous. Repeat the same IDs at most once.
+        if (i === 0) continue;
+      }
+    }
+    dropped += batch.reduce((n, row) => n + 1 + (row.previous_drops ?? 0), 0);
+  }
+
+  async function drain() {
+    while (pending.length) {
+      if (!eligible()) {
+        discard();
+        return;
+      }
+      const batch = pending.splice(0, 16);
+      if (dropped) {
+        batch[0].previous_drops = Math.min(dropped, 1000000);
+        dropped = 0;
+      }
+      await dispatch(batch);
+    }
+  }
+
+  function flush(): Promise<void> {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!running)
+      running = drain().finally(() => {
+        running = undefined;
+        if (pending.length) schedule();
+      });
+    return running;
+  }
+
+  function schedule() {
+    if (running || timer) return;
+    timer = setTimeout(() => void flush(), 250);
+    timer.unref();
+  }
+
+  function begin(operation: DesktopOperation["operation"], parent?: Link) {
+    const start = Date.now();
+    const enabled = eligible();
+    let ended = false;
+    const link = {
+      trace_id: parent?.trace_id ?? randomUUID().replaceAll("-", ""),
+      span_id: randomUUID().replaceAll("-", "").slice(-16),
+    };
+    function end(
+      outcome: DesktopOperation["outcome"],
+      duration = Date.now() - start,
+    ) {
+      if (ended) return;
+      ended = true;
+      if (!eligible()) {
+        discard();
+        return;
+      }
+      if (!enabled) return;
+      const parsed = desktopOperation.safeParse({
+        ...link,
+        ...(parent ? { parent_span_id: parent.span_id } : {}),
+        trace_schema_version: 1,
+        operation,
+        desktop_release: release,
+        os,
+        outcome,
+        durationMs: Math.min(86400000, Math.max(0, duration)),
+      });
+      if (!parsed.success || pending.length >= 128) {
+        dropped++;
+        return;
+      }
+      pending.push(parsed.data);
+      schedule();
+      if (operation === "desktop.start") onStartup?.(parsed.data);
+    }
+    return { ...link, end };
+  }
+
+  function observe() {
+    return observeDesktopResponses((operation, outcome, ms) =>
+      begin(operation).end(outcome, ms),
+    );
+  }
+  return { begin, flush, observe };
+}

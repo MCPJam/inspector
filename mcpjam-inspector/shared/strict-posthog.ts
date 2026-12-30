@@ -4,6 +4,7 @@ import {
   CONNECT_FAILURE_ORIGINS,
   CONNECT_FAILURE_STEPS,
   CONNECT_OUTCOMES,
+  SIGN_IN_REASONS,
   httpStatus,
 } from "./connect-failure";
 import type { ClientAnalyticsEventName } from "./analytics-events";
@@ -34,6 +35,9 @@ import {
 /** A closed catalog, not a sanitizer: unlisted events and properties do not leave. */
 type Rule = readonly string[] | "count" | "boolean" | "http_status";
 const PLATFORMS = ["web", "npm", "docker", "mac", "win", "electron"] as const;
+const TOOL_REQUEST_LOCATIONS = ["tools_tab", "ui_playground"] as const;
+const PLAYGROUND_INVOCATIONS = ["manual", "command", "auth_replay"] as const;
+export type PlaygroundInvocation = (typeof PLAYGROUND_INVOCATIONS)[number];
 const CHAT_REQUEST_LOCATIONS = ["chat_tab", "ui_playground"] as const;
 export type ChatRequestLocation = (typeof CHAT_REQUEST_LOCATIONS)[number];
 const GITHUB_STAR_PROMPT = {
@@ -52,6 +56,7 @@ const STARTUP_BLOCK_FIELDS = {
   deployment: ["hosted", "self_hosted"],
   stage: APP_LOAD_STALL_CODES,
   trigger: ["failure", "deadline"],
+  guest_failure: ["manual", "transient"],
   elapsed_ms: "count",
 } as const satisfies Record<string, Rule>;
 
@@ -102,6 +107,12 @@ const CATALOG: Readonly<
     platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
   },
+  app_startup_ready: {
+    location: ["app"],
+    platform: PLATFORMS,
+    deployment: ["hosted", "self_hosted"],
+    elapsed_ms: "count",
+  },
   app_startup_blocked: {
     ...STARTUP_BLOCK_FIELDS,
     auth_wait: ["provider_loading", "convex_loading", "unresolved"],
@@ -126,13 +137,14 @@ const CATALOG: Readonly<
     duration_ms: "count",
     error_slug: CONNECT_ERROR_SLUGS,
     failure_step: CONNECT_FAILURE_STEPS,
+    sign_in_reason: SIGN_IN_REASONS,
     failure_origin: CONNECT_FAILURE_ORIGINS,
     error_type: CONNECT_ERROR_TYPES,
     http_status: "http_status",
     inspector_http_status: "http_status",
   },
   chat_request_started: { location: CHAT_REQUEST_LOCATIONS, platform: PLATFORMS },
-  tool_request_started: { location: ["tools_tab"], platform: PLATFORMS },
+  tool_request_started: { location: TOOL_REQUEST_LOCATIONS, platform: PLATFORMS },
   chat_request_outcome: {
     location: CHAT_REQUEST_LOCATIONS,
     platform: PLATFORMS,
@@ -143,7 +155,7 @@ const CATALOG: Readonly<
   },
   tool_request_outcome: {
     http_status: "http_status",
-    location: ["tools_tab"],
+    location: TOOL_REQUEST_LOCATIONS,
     platform: PLATFORMS,
     outcome: ["finished", "pending", "failed", "stopped"],
     reason: ["none", "cancelled", "exception", "task", "elicitation", "sign_in", "tool_error", "request_error"],
@@ -312,12 +324,34 @@ export function rebuildStrictPostHogEvent(
       properties[key] = candidate;
     }
   }
+  // Older and current Tools-tab requests carry only their original location.
+  // Playground traffic must identify who dispatched it, on both paired events.
+  if (
+    (event.event === "tool_request_started" || event.event === "tool_request_outcome") &&
+    properties.location === "ui_playground"
+  ) {
+    const invocation = PLAYGROUND_INVOCATIONS.find((value) => value === source.invocation);
+    if (!invocation) return null;
+    properties.invocation = invocation;
+  }
   if (
     event.event === "app_startup_blocked" &&
     (properties.stage !== "app_load/auth_pending" || properties.trigger !== "deadline")
   ) {
     delete properties.auth_wait;
     delete properties.deadline_at_tracker;
+  }
+  if (
+    properties.stage !== "app_load/guest_session_failed" ||
+    properties.trigger !== "failure"
+  ) {
+    delete properties.guest_failure;
+  }
+  if (
+    properties.failure_step !== "sign_in" ||
+    (properties.outcome !== "failure" && properties.outcome !== "timeout")
+  ) {
+    delete properties.sign_in_reason;
   }
   // Background failures can lack a transport, and only timed attempts have
   // durations. Require just the dimensions that define each count.

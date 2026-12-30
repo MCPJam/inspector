@@ -1,5 +1,19 @@
 # `@mcpjam/sdk` changelog
 
+## 12.12.2
+
+### Patch Changes
+
+- [#9822](https://github.com/MCPJam/inspector/pull/9822) [`09dcfe0`](https://github.com/MCPJam/inspector/commit/09dcfe031f71af32c5bc6135640c64f389b55ebf) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Skip invalid Sentry trace and span IDs in strict telemetry and retain valid spans from the same batch.
+
+- [#9828](https://github.com/MCPJam/inspector/pull/9828) [`a28fd20`](https://github.com/MCPJam/inspector/commit/a28fd202c70239af9a70c1eb114a658f92cbaacb) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Restrict desktop default session permissions, gate OAuth popups to the main frame, and remove allow-popups-to-escape-sandbox from default widget iframe sandboxes.
+
+- [#9806](https://github.com/MCPJam/inspector/pull/9806) [`d3270d5`](https://github.com/MCPJam/inspector/commit/d3270d5fa00a022ff77edbea7b7f04798495d599) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Choose what each client's model can do with MCP resources in the Playground. The MCP Protocol section of a client has four new switches: Lists resources, Lists UI resources, Lists resource templates and Reads resources. The SDK keeps the setting (`mcpProfile.modelResources`) when it saves or exports a client.
+
+- [#9826](https://github.com/MCPJam/inspector/pull/9826) [`145cd68`](https://github.com/MCPJam/inspector/commit/145cd68f661a6fb54bc66b598cde6b3040ce722a) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Update Claude Web, Claude Desktop, Claude Code Desktop and ChatGPT Web templates with measured resource access and widget behavior. The three Claude clients allow widget calls to model-only tools. Claude Desktop keeps widgets inline when they request fullscreen, advertises file downloads and denies microphone and clipboard access. Unconfirmed app tools and WebMCP start off in these four templates. The public comparison still shows those results as untested.
+
+- [#9816](https://github.com/MCPJam/inspector/pull/9816) [`4301f7b`](https://github.com/MCPJam/inspector/commit/4301f7b653eb88710ca69f24dac8c18bca14c62a) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Keep approved trace names, parent links, HTTP status and all supplied child spans in strict Sentry telemetry. Inspector server transactions omit actor identity.
+
 ## 12.12.1
 
 ### Patch Changes

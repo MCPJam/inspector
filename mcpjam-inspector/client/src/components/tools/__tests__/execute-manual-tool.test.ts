@@ -6,7 +6,7 @@ import { setApiContext } from "@/lib/apis/web/context";
 import { CLIENT_CONFIG_SYNC_PENDING_ERROR_MESSAGE } from "@/lib/client-config";
 import { HOSTED_MRTR_VERSION } from "@/shared/mrtr-continuation";
 import { useHostedMrtrStore } from "@/stores/hosted-mrtr-store";
-import { executeManualTool } from "../execute-manual-tool";
+import { executeTrackedTool } from "@/lib/execute-tracked-tool";
 
 const { mode, track, authorize } = vi.hoisted(() => ({
   mode: { hosted: true },
@@ -28,6 +28,7 @@ vi.mock("@/lib/local-mcp-bearer", () => ({
   localMcpAuthorizationHeader: authorize,
 }));
 
+const executeManualTool = executeTrackedTool.bind(null, "tools_tab");
 const context = { projectId: "prj_1", serverIdsByName: { server: "srv_1" } };
 const completed = { status: "completed", result: { content: [] } };
 const start = ["tool_request_started", { location: "tools_tab" }];
@@ -171,6 +172,10 @@ it("separates user withdrawal from terminal MRTR failures without changing the r
   const { saw } = await checkProperty(
     async (draw) => {
       track.mockClear();
+      const source = draw.pick(["tools_tab", "command"] as const);
+      const origin = source === "tools_tab"
+        ? { location: "tools_tab" }
+        : { location: "ui_playground", invocation: source };
       const end = draw.pick([
         "withdraw",
         "cancelled",
@@ -195,7 +200,7 @@ it("separates user withdrawal from terminal MRTR failures without changing the r
           Response.json({ ok: true, outcome: end, reason: "private" }),
         );
       vi.stubGlobal("fetch", post);
-      const reply = executeManualTool("server", "tool", {});
+      const reply = executeTrackedTool(source, "server", "tool", {});
       await vi.waitFor(() =>
         expect(useHostedMrtrStore.getState().rounds).toHaveLength(1),
       );
@@ -221,11 +226,11 @@ it("separates user withdrawal from terminal MRTR failures without changing the r
         })?.properties,
       ).toMatchObject(fields);
       expect(track.mock.calls).toEqual([
-        start,
+        ["tool_request_started", origin],
         [
           "tool_request_outcome",
           {
-            location: "tools_tab",
+            ...origin,
             duration_ms: expect.any(Number),
             outcome: stopped ? "stopped" : "failed",
             reason: stopped ? "cancelled" : "request_error",
@@ -233,7 +238,7 @@ it("separates user withdrawal from terminal MRTR failures without changing the r
         ],
       ]);
     },
-    { everyCase: true, maxCases: 5 },
+    { everyCase: true, maxCases: 10, maxMs: 3000 },
   );
-  expect(saw).toMatchObject({ stopped: 2, failed: 3 });
+  expect(saw).toMatchObject({ stopped: 4, failed: 6 });
 });

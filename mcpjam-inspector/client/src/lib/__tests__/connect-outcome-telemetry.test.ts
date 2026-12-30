@@ -543,3 +543,92 @@ describe("connection failure diagnostics", () => {
     });
   });
 });
+
+it("retains terminal sign-in evidence through the strict relay without sending callback details", async () => {
+  const { rebuildStrictPostHogEvent } = await import("@/shared/strict-posthog");
+  const result = await checkProperty(
+    (draw) => {
+      const reason = draw.pick([
+        "expired",
+        "consent_required",
+        "authorize",
+        "access_denied",
+        "callback",
+        "start",
+        "configuration",
+      ] as const);
+      const step = draw.pick(["setup", "sign_in"] as const);
+      const { dispatch } = setup();
+      trackMock.mockClear();
+      dispatch({ type: "RECONNECT_REQUEST", name: "private", config });
+      dispatch({
+        type: "CONNECT_FAILURE",
+        name: "private",
+        failureStep: step,
+        signInReason: reason,
+        error: "private",
+      });
+      const expired = step === "sign_in" && reason === "expired";
+      draw.saw(expired ? "expired" : "other");
+      const props = lastProps();
+      expect(trackMock).toHaveBeenCalledTimes(1);
+      expect(props.outcome).toBe(expired ? "timeout" : "failure");
+      expect(props.sign_in_reason).toBe(
+        step === "sign_in" ? reason : undefined,
+      );
+      const project = (value: string) =>
+        rebuildStrictPostHogEvent({
+          event: "server_connect_outcome",
+          properties: { ...props, sign_in_reason: value },
+        })?.properties;
+      expect(project(reason)?.sign_in_reason).toBe(
+        step === "sign_in" ? reason : undefined,
+      );
+      expect(project("private")?.sign_in_reason).toBeUndefined();
+      expect(JSON.stringify(props)).not.toContain("private");
+    },
+    { everyCase: true, maxCases: 14 },
+  );
+  expect(result).toMatchObject({ cases: 14, saw: { expired: 1, other: 13 } });
+});
+
+it("distinguishes a declined prompt from identical provider text", async () => {
+  const { rebuildStrictPostHogEvent } = await import("@/shared/strict-posthog");
+  const { cases, saw } = await checkProperty(
+    (draw) => {
+      const signInReason = draw.pick([
+        undefined,
+        "access_denied",
+        "callback",
+        "consent_required",
+      ] as const);
+      const back = draw.pick([true, false]);
+      const { dispatch } = setup();
+      trackMock.mockClear();
+      dispatch({
+        type: "CONNECT_FAILURE",
+        failureStep: "sign_in",
+        name: "private",
+        error: back
+          ? OAUTH_AUTHORIZATION_CANCELLED_MESSAGE
+          : "access_denied: private requires authorization. Reconnect to sign in with OAuth.",
+        signInReason,
+      });
+      const cancelled = back || !signInReason;
+      draw.saw(cancelled ? "cancelled" : "retained");
+      const props = lastProps();
+      const strict = rebuildStrictPostHogEvent({
+        event: "server_connect_outcome",
+        properties: props,
+      })?.properties;
+      for (const event of [props, strict]) {
+        expect(event?.outcome).toBe(cancelled ? "cancelled" : "failure");
+        expect(event?.sign_in_reason).toBe(cancelled ? undefined : signInReason);
+        expect(JSON.stringify(event)).not.toContain("private");
+      }
+    },
+    { everyCase: true, maxCases: 8 },
+  );
+  expect(cases).toBe(8);
+  expect(saw).toEqual({ cancelled: 5, retained: 3 });
+});
