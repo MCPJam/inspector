@@ -60,8 +60,6 @@ async function replayAfter(
   await catchUp(ctx, again, finished, () => returned().filter(Boolean).length);
   return {
     ...leg,
-    // A lost POST may come again after minutes, so an event is only left out
-    // once the server is done with it.
     answered: finished() || (await again.settled?.()) === true,
     returned: returned(),
     truncated: again.truncated(),
