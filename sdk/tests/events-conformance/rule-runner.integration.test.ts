@@ -8,6 +8,8 @@ import {
   LOGIN_NEEDED_MESSAGE,
   LOGIN_REJECTED_MESSAGE,
 } from "../../src/conformance-login.js";
+import { missingInputMessage } from "../../src/conformance-input.js";
+import { createEventsConformanceReport } from "../../src/conformance-report-events.js";
 import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
 import { requestRule } from "../../src/events-conformance/rules/context.js";
 import {
@@ -385,6 +387,83 @@ describe("a run that lacks setup", () => {
     );
     expect(only.message).toBe("refused with -32602");
     expect(status).toBe("Warning");
+  });
+
+  /** Polls once with `more`, and judges nothing. */
+  const polling = (more: Record<string, unknown> = {}) =>
+    check(async (ctx) => {
+      const reply = await ctx.request("events/poll", { ...ctx.target, ...more });
+      throw new RuleCouldNotRun(
+        reply.ok ? "accepted" : `refused with ${reply.code}`
+      );
+    });
+  const requiresWorkspace = { events: { requiresWorkspace: true } };
+  const withWorkspace = {
+    checkInputs: {
+      "events-1": {
+        eventName: FIXTURE_EVENT_NAME,
+        arguments: { workspace: "main" },
+      },
+    },
+  };
+
+  it("names the event fields the run left out", async () => {
+    const { result, status, only } = await statusOf(
+      polling(),
+      requiresWorkspace
+    );
+    expect(only.message).toBe("refused with -32602");
+    expect(status).toBe("Skip");
+    expect(only.details?.missingInput).toBe("eventsEvent");
+    expect(missingInputMessage(only)).toBe(
+      `The event ${FIXTURE_EVENT_NAME} needs workspace. Add it in setup, then run again.`
+    );
+    expect(result.outcome).toBe("incomplete");
+  });
+
+  it.each([
+    [
+      "every required field was sent",
+      polling({ cursor: "never issued" }),
+      { ...requiresWorkspace, config: withWorkspace },
+      "refused with -32602",
+    ],
+    [
+      "the refusal has another code",
+      polling({ name: "no.such.event" }),
+      requiresWorkspace,
+      "refused with -32023",
+    ],
+    [
+      "the server took the request without the field",
+      polling(),
+      {},
+      "accepted",
+    ],
+  ])("still warns when %s", async (_why, made, options, message) => {
+    const { status, only } = await statusOf(made, options);
+    expect(only.message).toBe(message);
+    expect(status).toBe("Warning");
+  });
+
+  it("is incomplete, at no cost, when no check got a result and one needs input", async () => {
+    const result = await runRulesOnFixture({
+      ...requiresWorkspace,
+      checks: [
+        polling(),
+        {
+          ...check(async () => "ok"),
+          id: "events-2",
+          grade: () => ({ verdict: "not-applicable", message: "no replay" }),
+        },
+      ],
+    });
+    expect(result.outcome).toBe("incomplete");
+    expect(createEventsConformanceReport(result)).toMatchObject({
+      outcome: "incomplete",
+      incompleteReason: `The event ${FIXTURE_EVENT_NAME} needs workspace. Add it in setup, then run again.`,
+      score: { score: null, applicable: 0, couldNotRun: 1, notApplicable: 1 },
+    });
   });
 
   /** Only a caller with a login may send this. The fixture says -32024 to others. */

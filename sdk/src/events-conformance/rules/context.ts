@@ -30,15 +30,17 @@ import {
 import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../../mcp-client-manager/events-ext-schemas.js";
 import { normalizeHeaders } from "../../mcp-client-manager/transport-utils.js";
 import { sleepWithSignal } from "../delivery-watchers.js";
-import { isRecord } from "./reading.js";
+import { isRecord, requiredArguments } from "./reading.js";
 import {
   RuleCouldNotRun,
   type RuleContext,
+  type RuleEventType,
   type RuleRefusal,
   type RuleReply,
   type RuleStream,
   type RuleStreamEnd,
   type RuleStreamMessage,
+  type RuleTarget,
 } from "./types.js";
 import { FORBIDDEN, INVALID_PARAMS } from "./webhook-probe.js";
 
@@ -142,6 +144,34 @@ export function receiverGap(
     modes.every((mode) => mode === "webhook")
     ? needsSetupDetails("eventsWebhookReceiver")
     : undefined;
+}
+
+/**
+ * The `details` of a check whose request was refused as `InvalidParams` while
+ * it left out a field the event's `inputSchema` requires. Only the caller can
+ * know the value, so the message names the fields. With every required field
+ * sent, the refusal is not about a missing one and stays the server's.
+ */
+export function argumentsGap(
+  type: RuleEventType,
+  target: RuleTarget,
+  refusals: readonly RuleRefusal[]
+): Record<string, unknown> | undefined {
+  const missing = requiredArguments(type).filter(
+    (field) => target.arguments[field] === undefined
+  );
+  if (
+    missing.length === 0 ||
+    !refusals.some(({ code }) => code === INVALID_PARAMS)
+  )
+    return undefined;
+  const last = missing[missing.length - 1];
+  const fields =
+    missing.length === 1 ? last : `${missing.slice(0, -1).join(", ")} and ${last}`;
+  return needsSetupDetails(
+    "eventsEvent",
+    `The event ${type.name} needs ${fields}. Add ${missing.length === 1 ? "it" : "them"} in setup, then run again.`
+  );
 }
 
 /** Every field of a connection's config that can carry or renew a login. */

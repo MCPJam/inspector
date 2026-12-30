@@ -125,6 +125,8 @@ export interface FixtureEventsOptions extends FixtureWebhookOptions {
   autoEmitMs?: number;
   /** How many events are kept for replay. Default 500. */
   retainedEvents?: number;
+  /** The event type's `workspace` argument is required. */
+  requiresWorkspace?: boolean;
 }
 
 /** Where a subscription starts, and whether that is later than it asked. */
@@ -226,7 +228,10 @@ export class FixtureEvents {
       });
     }
     const parsed = eventArguments.safeParse(args ?? {});
-    if (!parsed.success) {
+    if (
+      !parsed.success ||
+      (this.options.requiresWorkspace && !parsed.data.workspace)
+    ) {
       failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
     }
     if (
@@ -300,6 +305,12 @@ export class FixtureEvents {
       events: [
         {
           ...FIXTURE_EVENT_TYPE,
+          inputSchema: {
+            ...FIXTURE_EVENT_TYPE.inputSchema,
+            ...(this.options.requiresWorkspace
+              ? { required: ["workspace"] }
+              : {}),
+          },
           payloadSchema: {
             ...payloadSchema,
             properties: {
