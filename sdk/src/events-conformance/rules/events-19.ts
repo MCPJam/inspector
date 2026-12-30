@@ -50,7 +50,9 @@ async function readPosts(ctx: RuleContext, { slotId }: Callback) {
 
 export const events19: EventsRuleCheck<Events19Observation> = {
   id: "events-19",
-  title: "Every delivery has the three webhook headers",
+  title: "Every webhook request has an ID, a timestamp and a signature",
+  description:
+    "Every request the server sends to your webhook must have three headers: webhook-id, webhook-timestamp and webhook-signature. This check doesn't test if their values are right.",
   specLines: "626",
   modes: ["webhook"],
   needsReceiver: true,
