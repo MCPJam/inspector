@@ -4,18 +4,27 @@ import { APP_LOAD_STALL_CODES } from "../../mcpjam-inspector/shared/app-load-sta
 
 const appPath =
   /^\/(?:(?:p\/[A-Za-z0-9_-]+\/)?(?:home|playground|servers|tools)\/?)?$/;
-export function selectPage(infos, port) {
-  const pages = infos.filter((info) => {
-    if (info.type !== "page" || !URL.canParse(info.url)) return false;
+function pageSelection(infos, port) {
+  const pages = infos.filter((info) => info.type === "page");
+  if (!pages.length) return { failure: "no_page" };
+  const local = pages.filter((info) => {
+    if (!URL.canParse(info.url)) return false;
     const url = new URL(info.url);
     return (
       !url.username &&
       !url.password &&
-      url.origin === "http://127.0.0.1:" + port &&
-      appPath.test(url.pathname)
+      url.origin === "http://127.0.0.1:" + port
     );
   });
-  return pages.length === 1 ? pages[0].targetId : undefined;
+  if (!local.length) return { failure: "no_app_origin" };
+  const allowed = local.filter(({ url }) => appPath.test(new URL(url).pathname));
+  if (!allowed.length) return { failure: "no_allowed_route" };
+  if (allowed.length > 1) return { failure: "ambiguous_page" };
+  return { targetId: allowed[0].targetId };
+}
+
+export function selectPage(infos, port) {
+  return pageSelection(infos, port).targetId;
 }
 
 function channel(input, output) {
@@ -69,10 +78,12 @@ function channel(input, output) {
 export function openDesktopPipe(child, port) {
   const { call, close } = channel(child.stdio[3], child.stdio[4]);
   let session;
-  async function evaluate(expression) {
+  async function evaluate(expression, diagnostic = {}) {
     if (!session) {
+      diagnostic.stage = "target_list_failed";
       const { targetInfos } = await call("Target.getTargets");
-      const targetId = selectPage(targetInfos, port);
+      const { targetId, failure } = pageSelection(targetInfos, port);
+      diagnostic.stage = failure ?? "attach_failed";
       if (!targetId) throw new Error("Packaged window not found");
       const attached = await call("Target.attachToTarget", {
         targetId,
@@ -83,6 +94,7 @@ export function openDesktopPipe(child, port) {
     }
     // The target can navigate after attachment. Recheck in the same JS task
     // as the action. Expressions are fixed test code, never workflow inputs.
+    diagnostic.stage = "evaluation_failed";
     const response = await call(
       "Runtime.evaluate",
       {
@@ -99,6 +111,7 @@ export function openDesktopPipe(child, port) {
       },
       session,
     );
+    diagnostic.stage = "invalid_response";
     if (
       response.exceptionDetails ||
       typeof response.result?.value !== "boolean"
@@ -107,25 +120,27 @@ export function openDesktopPipe(child, port) {
     return response.result.value;
   }
   async function stage() {
+    const diagnostic = { stage: "probe_unavailable" };
+    const inspect = (expression) => evaluate(expression, diagnostic);
     try {
       const card =
         "document.querySelector('[data-testid=startup-recovery-card]')";
-      if (await evaluate("!!" + card)) {
+      if (await inspect("!!" + card)) {
         for (const code of APP_LOAD_STALL_CODES) {
           if (
-            await evaluate(card + "?.dataset.stage===" + JSON.stringify(code))
+            await inspect(card + "?.dataset.stage===" + JSON.stringify(code))
           )
             return code;
         }
         return "unknown_card";
       }
-      return (await evaluate(
+      return (await inspect(
         "!!document.getElementById('root')?.childElementCount",
       ))
         ? "mounted"
         : "empty_root";
     } catch {
-      return "probe_unavailable";
+      return diagnostic.stage;
     }
   }
   return { evaluate, close, stage };

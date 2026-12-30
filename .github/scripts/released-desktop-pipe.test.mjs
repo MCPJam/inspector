@@ -95,7 +95,39 @@ test("a broken pipe terminates pending requests without exposing diagnostics", a
   const pending = probe.evaluate("true");
   output.emit("error", new Error("PRIVATE"));
   await assert.rejects(pending, /^Error: Desktop pipe unavailable$/);
-  assert.equal(await probe.stage(), "probe_unavailable");
+  assert.equal(await probe.stage(), "target_list_failed");
+  probe.close();
+});
+
+test("probe failures identify only the failed boundary, never page or protocol data", async () => {
+  const page = { type: "page", url: app + "#PRIVATE", targetId: "PRIVATE" };
+  for (const [targetInfos, expected] of [
+    [[], "no_page"],
+    [[{ ...page, url: "about:blank" }], "no_app_origin"],
+    [[{ ...page, url: app + "oauth?PRIVATE" }], "no_allowed_route"],
+    [[page, page], "ambiguous_page"],
+    [[page], "attach_failed"],
+  ]) {
+    const calls = [];
+    const { probe } = fixture(({ method }) => {
+      calls.push(method);
+      return method === "Target.getTargets" ? { targetInfos } : {};
+    });
+    assert.equal(await probe.stage(), expected);
+    assert.deepEqual(
+      calls,
+      expected === "attach_failed"
+        ? ["Target.getTargets", "Target.attachToTarget"]
+        : ["Target.getTargets"],
+    );
+    probe.close();
+  }
+  const { probe, output } = fixture(({ method }) => {
+    if (method === "Target.getTargets") return { targetInfos: [page] };
+    if (method === "Target.attachToTarget") return { sessionId: "s" };
+    output.emit("error", new Error("PRIVATE"));
+  });
+  assert.equal(await probe.stage(), "evaluation_failed");
   probe.close();
 });
 
@@ -145,7 +177,7 @@ test("startup diagnostic reports bounded stages and never follows a redirect", a
   location.pathname = "/p/abc/tools";
   assert.equal(await probe.evaluate("true"), true);
   location.pathname = "/oauth";
-  assert.equal(await probe.stage(), "probe_unavailable");
+  assert.equal(await probe.stage(), "invalid_response");
   location.href = "https://other.invalid/tools";
   await assert.rejects(probe.evaluate("true"), /Invalid desktop response/);
   probe.close();
