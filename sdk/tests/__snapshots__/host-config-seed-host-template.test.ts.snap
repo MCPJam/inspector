@@ -1388,6 +1388,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "downloadFile": {},
       "logging": {},
       "message": {},
       "openLinks": {},
@@ -1417,6 +1418,86 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "right": 0,
         "top": 0,
       },
+      "styles": {
+        "variables": {
+          "--border-radius-full": "9999px",
+          "--border-radius-lg": "7px",
+          "--border-radius-md": "5.25px",
+          "--border-radius-sm": "3.5px",
+          "--border-radius-xl": "10.5px",
+          "--border-radius-xs": "1.75px",
+          "--border-width-regular": "1px",
+          "--color-background-danger": "color(srgb 0.980392 0.258824 0.243137 / 0.16)",
+          "--color-background-disabled": "rgb(48, 48, 48)",
+          "--color-background-ghost": "transparent",
+          "--color-background-info": "rgb(19, 52, 99)",
+          "--color-background-inverse": "rgb(237, 237, 237)",
+          "--color-background-primary": "rgb(0, 0, 0)",
+          "--color-background-secondary": "rgb(27, 27, 27)",
+          "--color-background-success": "color-mix(in srgb, rgb(0, 207, 153) 12%, rgb(33, 33, 33))",
+          "--color-background-tertiary": "rgb(0, 0, 0)",
+          "--color-background-warning": "color-mix(in srgb, rgb(226, 85, 7) 12%, rgb(33, 33, 33))",
+          "--color-border-danger": "rgb(255, 103, 100)",
+          "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
+          "--color-border-ghost": "transparent",
+          "--color-border-info": "rgb(2, 133, 255)",
+          "--color-border-inverse": "rgb(237, 237, 237)",
+          "--color-border-primary": "rgba(255, 255, 255, 0.2)",
+          "--color-border-secondary": "rgba(255, 255, 255, 0.15)",
+          "--color-border-success": "rgb(0, 207, 153)",
+          "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
+          "--color-border-warning": "rgb(226, 85, 7)",
+          "--color-ring-danger": "rgb(255, 103, 100)",
+          "--color-ring-info": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-success": "rgb(0, 207, 153)",
+          "--color-ring-warning": "rgb(226, 85, 7)",
+          "--color-text-danger": "rgb(255, 103, 100)",
+          "--color-text-disabled": "rgb(175, 175, 175)",
+          "--color-text-ghost": "rgb(175, 175, 175)",
+          "--color-text-info": "rgb(51, 156, 255)",
+          "--color-text-inverse": "rgb(13, 13, 13)",
+          "--color-text-primary": "rgb(237, 237, 237)",
+          "--color-text-secondary": "rgb(205, 205, 205)",
+          "--color-text-success": "rgb(0, 207, 153)",
+          "--color-text-tertiary": "rgb(175, 175, 175)",
+          "--color-text-warning": "rgb(226, 85, 7)",
+          "--font-heading-2xl-line-height": "1",
+          "--font-heading-2xl-size": "30px",
+          "--font-heading-3xl-line-height": "1",
+          "--font-heading-3xl-size": "36px",
+          "--font-heading-lg-line-height": "1.2",
+          "--font-heading-lg-size": "20px",
+          "--font-heading-md-line-height": "1.2",
+          "--font-heading-md-size": "24px",
+          "--font-heading-sm-line-height": "1.33",
+          "--font-heading-sm-size": "20px",
+          "--font-heading-xl-line-height": "1",
+          "--font-heading-xl-size": "24px",
+          "--font-heading-xs-line-height": "1.33",
+          "--font-heading-xs-size": "18px",
+          "--font-mono": "ui-monospace, SFMono-Regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace",
+          "--font-sans": "-apple-system-body, ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol"",
+          "--font-text-lg-line-height": "calc(1.75 / 1.125)",
+          "--font-text-lg-size": "18px",
+          "--font-text-md-line-height": "calc(1.5 / 1)",
+          "--font-text-md-size": "16px",
+          "--font-text-sm-line-height": "calc(1.25 / .875)",
+          "--font-text-sm-size": "14px",
+          "--font-text-xs-line-height": "calc(1 / .75)",
+          "--font-text-xs-size": "12px",
+          "--font-weight-bold": "700",
+          "--font-weight-medium": "500",
+          "--font-weight-normal": "400",
+          "--font-weight-semibold": "600",
+          "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
+          "--shadow-lg": "rgba(0, 0, 0, 0.1) 0px 4px 8px -2px",
+          "--shadow-md": "rgba(0, 0, 0, 0.08) 0px 2px 4px -1px",
+          "--shadow-sm": "rgba(0, 0, 0, 0.08) 0px 1px 2px -1px",
+        },
+      },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
       "userAgent": "chatgpt",
@@ -1424,6 +1505,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostStyle": "chatgpt",
     "mcpProfile": {
       "apps": {
+        "appTools": {
+          "mcpApps": false,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": true,
         "compatRuntime": {
           "openaiApps": true,
           "openaiAppsOverrides": {
@@ -1435,6 +1521,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "inline",
             "fullscreen",
           ],
+          "contextDelivery": true,
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
             "fetch": true,
@@ -1449,7 +1536,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
+          "downloadFile": true,
           "safeAreaInsets": true,
+          "sandboxPermissions": true,
+          "serverResourcesList": false,
           "toolInfo": false,
           "toolResult": {
             "content": {
@@ -1461,6 +1551,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             },
             "structuredContent": true,
           },
+          "widgetDisplayModeRequests": "accept",
         },
         "modelContextPolicy": {
           "maxBlocks": 256,
@@ -1533,12 +1624,19 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": false,
+        "omitUiFromLists": true,
+        "read": false,
+        "templates": false,
+      },
       "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
       },
       "toolResultAuthChallenge": "prompt",
+      "webmcp": false,
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
@@ -1583,6 +1681,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "downloadFile": {},
       "logging": {},
       "message": {},
       "openLinks": {},
@@ -1612,6 +1711,78 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "right": 0,
         "top": 0,
       },
+      "styles": {
+        "variables": {
+          "--border-radius-full": "9999px",
+          "--border-radius-lg": ".625rem",
+          "--border-radius-md": ".5rem",
+          "--border-radius-sm": ".375rem",
+          "--border-radius-xl": ".75rem",
+          "--border-radius-xs": ".25rem",
+          "--border-width-regular": ".5px",
+          "--color-background-disabled": "color-mix(in oklab,#0d0d0d 5.0%,transparent)",
+          "--color-background-ghost": "color-mix(in oklab,#0d0d0d 0.0%,transparent)",
+          "--color-background-inverse": "#181818",
+          "--color-background-primary": "#fff",
+          "--color-background-secondary": "#f9f9f9",
+          "--color-background-tertiary": "#f3f3f3",
+          "--color-border-disabled": "color-mix(in oklab,#0d0d0d 6.0%,transparent)",
+          "--color-border-ghost": "color-mix(in oklab,#0d0d0d 0.0%,transparent)",
+          "--color-border-inverse": "#fff",
+          "--color-border-primary": "color-mix(in oklab,#0d0d0d 10.0%,transparent)",
+          "--color-border-secondary": "color-mix(in oklab,#0d0d0d 5.0%,transparent)",
+          "--color-border-tertiary": "color-mix(in oklab,#0d0d0d 15%,transparent)",
+          "--color-ring-danger": "#ff8583",
+          "--color-ring-info": "#2c67c5",
+          "--color-ring-inverse": "#2c67c5",
+          "--color-ring-primary": "#2c67c5",
+          "--color-ring-secondary": "#2c67c5",
+          "--color-ring-success": "#2c67c5",
+          "--color-ring-warning": "#2c67c5",
+          "--color-text-danger": "#fa423e",
+          "--color-text-disabled": "#8f8f8f",
+          "--color-text-ghost": "#0d0d0d",
+          "--color-text-info": "#3a83f7",
+          "--color-text-inverse": "#fff",
+          "--color-text-primary": "#0d0d0d",
+          "--color-text-secondary": "#5d5d5d",
+          "--color-text-success": "#2c6732",
+          "--color-text-tertiary": "#8f8f8f",
+          "--color-text-warning": "#87401d",
+          "--font-heading-2xl-line-height": "2.625rem",
+          "--font-heading-2xl-size": "2.25rem",
+          "--font-heading-3xl-line-height": "3rem",
+          "--font-heading-3xl-size": "3rem",
+          "--font-heading-lg-line-height": "1.75rem",
+          "--font-heading-lg-size": "1.5rem",
+          "--font-heading-md-line-height": "1.625rem",
+          "--font-heading-md-size": "1.25rem",
+          "--font-heading-sm-line-height": "1.625rem",
+          "--font-heading-sm-size": "1.125rem",
+          "--font-heading-xl-line-height": "2.375rem",
+          "--font-heading-xl-size": "2rem",
+          "--font-heading-xs-line-height": "1.5rem",
+          "--font-heading-xs-size": "1rem",
+          "--font-mono": ""ui-monospace", "SFMono-Regular", "SF Mono", "Menlo", "Consolas", "Liberation Mono", "monospace"",
+          "--font-sans": ""ui-sans-serif", "-apple-system", "system-ui", "Segoe UI", "Helvetica", "Apple Color Emoji", "Arial", "sans-serif", "Segoe UI Emoji", "Segoe UI Symbol"",
+          "--font-text-lg-line-height": "1.8125rem",
+          "--font-text-lg-size": "1.125rem",
+          "--font-text-md-line-height": "1.5rem",
+          "--font-text-md-size": "1rem",
+          "--font-text-sm-line-height": "1.25rem",
+          "--font-text-sm-size": ".875rem",
+          "--font-text-xs-line-height": "1.125rem",
+          "--font-text-xs-size": ".75rem",
+          "--font-weight-bold": "700",
+          "--font-weight-medium": "500",
+          "--font-weight-normal": "400",
+          "--font-weight-semibold": "600",
+          "--shadow-hairline": "0 0 0 .5px #0000001a",
+          "--shadow-lg": "0 4px 8px -2px rgb(0 0 0 / .1)",
+          "--shadow-md": "0 2px 4px -1px rgb(0 0 0 / .08)",
+          "--shadow-sm": "0 1px 2px -1px rgb(0 0 0 / .08)",
+        },
+      },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
       "userAgent": "chatgpt",
@@ -1619,6 +1790,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostStyle": "chatgpt",
     "mcpProfile": {
       "apps": {
+        "appTools": {
+          "mcpApps": false,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": true,
         "compatRuntime": {
           "openaiApps": true,
           "openaiAppsOverrides": {
@@ -1630,6 +1806,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "inline",
             "fullscreen",
           ],
+          "contextDelivery": true,
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
             "fetch": true,
@@ -1644,7 +1821,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
+          "downloadFile": true,
           "safeAreaInsets": true,
+          "sandboxPermissions": true,
+          "serverResourcesList": false,
           "toolInfo": false,
           "toolResult": {
             "content": {
@@ -1656,6 +1836,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             },
             "structuredContent": true,
           },
+          "widgetDisplayModeRequests": "accept",
         },
         "modelContextPolicy": {
           "maxBlocks": 256,
@@ -1728,12 +1909,19 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": false,
+        "omitUiFromLists": true,
+        "read": false,
+        "templates": false,
+      },
       "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
       },
       "toolResultAuthChallenge": "prompt",
+      "webmcp": false,
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
@@ -2456,71 +2644,118 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "locale": "en-US",
       "platform": "desktop",
       "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
+        "bottom": 12,
+        "left": 12,
+        "right": 12,
+        "top": 12,
       },
       "styles": {
         "css": {
           "fonts": "
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");
   font-weight: 500;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");
   font-weight: 600;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-}
-",
+  font-feature-settings: "dlig" 0;
+}",
         },
         "variables": {
           "--border-radius-full": "9999px",
@@ -2581,8 +2816,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--font-heading-xl-size": "24px",
           "--font-heading-xs-line-height": "1.4",
           "--font-heading-xs-size": "12px",
-          "--font-mono": "ui-monospace, monospace",
-          "--font-sans": "Anthropic Sans, sans-serif",
+          "--font-mono": ""anthropic-mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace",
+          "--font-sans": "ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif",
           "--font-text-lg-line-height": "1.25",
           "--font-text-lg-size": "20px",
           "--font-text-md-line-height": "1.4",
@@ -2603,12 +2838,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/3.6556.2 Chrome/152.0.7977.167 Electron/44.9.3 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36",
     },
     "hostStyle": "claude-code-desktop",
     "mcpProfile": {
       "apps": {
-        "blockModelOnlyCalls": true,
+        "appTools": {
+          "mcpApps": false,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
@@ -2634,6 +2873,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "logging": true,
           "message": true,
           "openLinks": true,
+          "resourcePrefersBorder": true,
           "safeAreaInsets": true,
           "sandboxPermissions": false,
           "serverResources": true,
@@ -2721,6 +2961,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "claude-ai",
@@ -2733,8 +2979,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": false,
+        "omitUiFromLists": true,
+        "read": true,
+        "templates": false,
+      },
+      "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -2805,71 +3059,118 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "locale": "en-US",
       "platform": "desktop",
       "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
+        "bottom": 12,
+        "left": 12,
+        "right": 12,
+        "top": 12,
       },
       "styles": {
         "css": {
           "fonts": "
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");
   font-weight: 500;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");
   font-weight: 600;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-}
-",
+  font-feature-settings: "dlig" 0;
+}",
         },
         "variables": {
           "--border-radius-full": "9999px",
@@ -2930,8 +3231,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--font-heading-xl-size": "24px",
           "--font-heading-xs-line-height": "1.4",
           "--font-heading-xs-size": "12px",
-          "--font-mono": "ui-monospace, monospace",
-          "--font-sans": "Anthropic Sans, sans-serif",
+          "--font-mono": ""anthropic-mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace",
+          "--font-sans": "ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif",
           "--font-text-lg-line-height": "1.25",
           "--font-text-lg-size": "20px",
           "--font-text-md-line-height": "1.4",
@@ -2952,12 +3253,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/3.6556.2 Chrome/152.0.7977.167 Electron/44.9.3 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36",
     },
     "hostStyle": "claude-code-desktop",
     "mcpProfile": {
       "apps": {
-        "blockModelOnlyCalls": true,
+        "appTools": {
+          "mcpApps": false,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
@@ -2983,6 +3288,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "logging": true,
           "message": true,
           "openLinks": true,
+          "resourcePrefersBorder": true,
           "safeAreaInsets": true,
           "sandboxPermissions": false,
           "serverResources": true,
@@ -3070,6 +3376,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "claude-ai",
@@ -3082,8 +3394,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": false,
+        "omitUiFromLists": true,
+        "read": true,
+        "templates": false,
+      },
+      "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -3796,6 +4116,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "claude-code",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "description": "Anthropic's agentic coding tool",
@@ -3854,6 +4180,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "claude-code",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "description": "Anthropic's agentic coding tool",
@@ -3908,6 +4240,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "downloadFile": {},
       "logging": {},
       "message": {
         "text": {},
@@ -3950,62 +4283,109 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "css": {
           "fonts": "
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");
   font-weight: 500;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");
   font-weight: 600;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-}
-",
+  font-feature-settings: "dlig" 0;
+}",
         },
         "variables": {
           "--border-radius-full": "9999px",
@@ -4016,41 +4396,41 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--border-radius-xs": "4px",
           "--border-width-regular": "0.5px",
           "--color-background-danger": "light-dark(rgba(247, 236, 236, 1), rgba(96, 42, 40, 1))",
-          "--color-background-disabled": "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
-          "--color-background-ghost": "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+          "--color-background-disabled": "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
+          "--color-background-ghost": "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
           "--color-background-info": "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
-          "--color-background-inverse": "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
-          "--color-background-primary": "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
-          "--color-background-secondary": "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+          "--color-background-inverse": "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
+          "--color-background-primary": "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
+          "--color-background-secondary": "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
           "--color-background-success": "light-dark(rgba(233, 241, 220, 1), rgba(27, 70, 20, 1))",
-          "--color-background-tertiary": "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+          "--color-background-tertiary": "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
           "--color-background-warning": "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
           "--color-border-danger": "light-dark(rgba(167, 61, 57, 1), rgba(205, 92, 88, 1))",
-          "--color-border-disabled": "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
-          "--color-border-ghost": "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+          "--color-border-disabled": "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
+          "--color-border-ghost": "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
           "--color-border-info": "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
-          "--color-border-inverse": "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
-          "--color-border-primary": "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
-          "--color-border-secondary": "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+          "--color-border-inverse": "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
+          "--color-border-primary": "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
+          "--color-border-secondary": "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
           "--color-border-success": "light-dark(rgba(67, 116, 38, 1), rgba(89, 145, 48, 1))",
-          "--color-border-tertiary": "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+          "--color-border-tertiary": "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
           "--color-border-warning": "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
           "--color-ring-danger": "light-dark(rgba(167, 61, 57, 0.5), rgba(205, 92, 88, 0.5))",
           "--color-ring-info": "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
-          "--color-ring-inverse": "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
-          "--color-ring-primary": "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
-          "--color-ring-secondary": "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+          "--color-ring-inverse": "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
+          "--color-ring-primary": "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
+          "--color-ring-secondary": "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
           "--color-ring-success": "light-dark(rgba(67, 116, 38, 0.5), rgba(89, 145, 48, 0.5))",
           "--color-ring-warning": "light-dark(rgba(128, 92, 31, 0.5), rgba(168, 120, 41, 0.5))",
           "--color-text-danger": "light-dark(rgba(127, 44, 40, 1), rgba(238, 136, 132, 1))",
-          "--color-text-disabled": "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
-          "--color-text-ghost": "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+          "--color-text-disabled": "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
+          "--color-text-ghost": "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
           "--color-text-info": "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
-          "--color-text-inverse": "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
-          "--color-text-primary": "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
-          "--color-text-secondary": "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+          "--color-text-inverse": "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
+          "--color-text-primary": "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
+          "--color-text-secondary": "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
           "--color-text-success": "light-dark(rgba(38, 91, 25, 1), rgba(122, 185, 72, 1))",
-          "--color-text-tertiary": "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+          "--color-text-tertiary": "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
           "--color-text-warning": "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
           "--font-heading-2xl-line-height": "1.1",
           "--font-heading-2xl-size": "28px",
@@ -4066,8 +4446,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--font-heading-xl-size": "24px",
           "--font-heading-xs-line-height": "1.4",
           "--font-heading-xs-size": "12px",
-          "--font-mono": "ui-monospace, monospace",
-          "--font-sans": "Anthropic Sans, sans-serif",
+          "--font-mono": ""anthropic-mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace",
+          "--font-sans": "ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif",
           "--font-text-lg-line-height": "1.25",
           "--font-text-lg-size": "20px",
           "--font-text-md-line-height": "1.4",
@@ -4088,16 +4468,22 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/5.1231.2 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36",
     },
     "hostStyle": "claude-desktop",
     "mcpProfile": {
       "apps": {
+        "appTools": {
+          "mcpApps": true,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
             "fullscreen",
           ],
+          "contextDelivery": false,
           "cspBaseUriDomains": false,
           "cspConnectDomains": {
             "fetch": true,
@@ -4112,7 +4498,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -4122,8 +4508,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourcePrefersBorder": true,
           "resourceTeardown": true,
           "safeAreaInsets": true,
-          "sandboxPermissions": true,
+          "sandboxPermissions": false,
           "serverResources": true,
+          "serverResourcesList": true,
           "serverTools": true,
           "toolInfo": true,
           "toolResult": {
@@ -4137,7 +4524,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "structuredContent": true,
           },
           "updateModelContext": true,
-          "widgetDisplayModeRequests": "accept",
+          "widgetDisplayModeRequests": "decline",
         },
         "sandbox": {
           "allowFeatures": {
@@ -4218,6 +4605,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": true,
+        "omitUiFromLists": true,
+        "read": true,
+        "templates": false,
+      },
       "mrtrModes": {
         "elicitation": false,
         "requestState": false,
@@ -4225,6 +4618,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -4256,6 +4650,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "downloadFile": {},
       "logging": {},
       "message": {
         "text": {},
@@ -4298,62 +4693,109 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "css": {
           "fonts": "
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");
   font-weight: 500;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");
   font-weight: 600;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-}
-",
+  font-feature-settings: "dlig" 0;
+}",
         },
         "variables": {
           "--border-radius-full": "9999px",
@@ -4364,41 +4806,41 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--border-radius-xs": "4px",
           "--border-width-regular": "0.5px",
           "--color-background-danger": "light-dark(rgba(247, 236, 236, 1), rgba(96, 42, 40, 1))",
-          "--color-background-disabled": "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 46, 0.5))",
-          "--color-background-ghost": "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 46, 0))",
+          "--color-background-disabled": "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
+          "--color-background-ghost": "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
           "--color-background-info": "light-dark(rgba(214, 228, 246, 1), rgba(37, 62, 95, 1))",
-          "--color-background-inverse": "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
-          "--color-background-primary": "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 46, 1))",
-          "--color-background-secondary": "light-dark(rgba(245, 244, 237, 1), rgba(38, 38, 36, 1))",
+          "--color-background-inverse": "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
+          "--color-background-primary": "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
+          "--color-background-secondary": "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
           "--color-background-success": "light-dark(rgba(233, 241, 220, 1), rgba(27, 70, 20, 1))",
-          "--color-background-tertiary": "light-dark(rgba(250, 249, 245, 1), rgba(20, 20, 19, 1))",
+          "--color-background-tertiary": "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
           "--color-background-warning": "light-dark(rgba(246, 238, 223, 1), rgba(72, 58, 15, 1))",
           "--color-border-danger": "light-dark(rgba(167, 61, 57, 1), rgba(205, 92, 88, 1))",
-          "--color-border-disabled": "light-dark(rgba(31, 30, 29, 0.1), rgba(222, 220, 209, 0.1))",
-          "--color-border-ghost": "light-dark(rgba(31, 30, 29, 0), rgba(222, 220, 209, 0))",
+          "--color-border-disabled": "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
+          "--color-border-ghost": "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
           "--color-border-info": "light-dark(rgba(70, 130, 213, 1), rgba(70, 130, 213, 1))",
-          "--color-border-inverse": "light-dark(rgba(255, 255, 255, 0.3), rgba(20, 20, 19, 0.15))",
-          "--color-border-primary": "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
-          "--color-border-secondary": "light-dark(rgba(31, 30, 29, 0.3), rgba(222, 220, 209, 0.3))",
+          "--color-border-inverse": "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
+          "--color-border-primary": "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
+          "--color-border-secondary": "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
           "--color-border-success": "light-dark(rgba(67, 116, 38, 1), rgba(89, 145, 48, 1))",
-          "--color-border-tertiary": "light-dark(rgba(31, 30, 29, 0.15), rgba(222, 220, 209, 0.15))",
+          "--color-border-tertiary": "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
           "--color-border-warning": "light-dark(rgba(128, 92, 31, 1), rgba(168, 120, 41, 1))",
           "--color-ring-danger": "light-dark(rgba(167, 61, 57, 0.5), rgba(205, 92, 88, 0.5))",
           "--color-ring-info": "light-dark(rgba(50, 102, 173, 0.5), rgba(128, 170, 221, 0.5))",
-          "--color-ring-inverse": "light-dark(rgba(255, 255, 255, 0.7), rgba(20, 20, 19, 0.7))",
-          "--color-ring-primary": "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))",
-          "--color-ring-secondary": "light-dark(rgba(61, 61, 58, 0.7), rgba(194, 192, 182, 0.7))",
+          "--color-ring-inverse": "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
+          "--color-ring-primary": "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
+          "--color-ring-secondary": "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
           "--color-ring-success": "light-dark(rgba(67, 116, 38, 0.5), rgba(89, 145, 48, 0.5))",
           "--color-ring-warning": "light-dark(rgba(128, 92, 31, 0.5), rgba(168, 120, 41, 0.5))",
           "--color-text-danger": "light-dark(rgba(127, 44, 40, 1), rgba(238, 136, 132, 1))",
-          "--color-text-disabled": "light-dark(rgba(20, 20, 19, 0.5), rgba(250, 249, 245, 0.5))",
-          "--color-text-ghost": "light-dark(rgba(115, 114, 108, 0.5), rgba(156, 154, 146, 0.5))",
+          "--color-text-disabled": "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
+          "--color-text-ghost": "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
           "--color-text-info": "light-dark(rgba(50, 102, 173, 1), rgba(128, 170, 221, 1))",
-          "--color-text-inverse": "light-dark(rgba(255, 255, 255, 1), rgba(20, 20, 19, 1))",
-          "--color-text-primary": "light-dark(rgba(20, 20, 19, 1), rgba(250, 249, 245, 1))",
-          "--color-text-secondary": "light-dark(rgba(61, 61, 58, 1), rgba(194, 192, 182, 1))",
+          "--color-text-inverse": "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
+          "--color-text-primary": "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
+          "--color-text-secondary": "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
           "--color-text-success": "light-dark(rgba(38, 91, 25, 1), rgba(122, 185, 72, 1))",
-          "--color-text-tertiary": "light-dark(rgba(115, 114, 108, 1), rgba(156, 154, 146, 1))",
+          "--color-text-tertiary": "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
           "--color-text-warning": "light-dark(rgba(90, 72, 21, 1), rgba(209, 160, 65, 1))",
           "--font-heading-2xl-line-height": "1.1",
           "--font-heading-2xl-size": "28px",
@@ -4414,8 +4856,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--font-heading-xl-size": "24px",
           "--font-heading-xs-line-height": "1.4",
           "--font-heading-xs-size": "12px",
-          "--font-mono": "ui-monospace, monospace",
-          "--font-sans": "Anthropic Sans, sans-serif",
+          "--font-mono": ""anthropic-mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace",
+          "--font-sans": "ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif",
           "--font-text-lg-line-height": "1.25",
           "--font-text-lg-size": "20px",
           "--font-text-md-line-height": "1.4",
@@ -4436,16 +4878,22 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/5.1231.2 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/20.3155.2 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36",
     },
     "hostStyle": "claude-desktop",
     "mcpProfile": {
       "apps": {
+        "appTools": {
+          "mcpApps": true,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
             "fullscreen",
           ],
+          "contextDelivery": false,
           "cspBaseUriDomains": false,
           "cspConnectDomains": {
             "fetch": true,
@@ -4460,7 +4908,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -4470,8 +4918,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourcePrefersBorder": true,
           "resourceTeardown": true,
           "safeAreaInsets": true,
-          "sandboxPermissions": true,
+          "sandboxPermissions": false,
           "serverResources": true,
+          "serverResourcesList": true,
           "serverTools": true,
           "toolInfo": true,
           "toolResult": {
@@ -4485,7 +4934,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "structuredContent": true,
           },
           "updateModelContext": true,
-          "widgetDisplayModeRequests": "accept",
+          "widgetDisplayModeRequests": "decline",
         },
         "sandbox": {
           "allowFeatures": {
@@ -4566,6 +5015,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": true,
+        "omitUiFromLists": true,
+        "read": true,
+        "templates": false,
+      },
       "mrtrModes": {
         "elicitation": false,
         "requestState": false,
@@ -4573,6 +5028,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -5291,62 +5747,109 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "css": {
           "fonts": "
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");
   font-weight: 500;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");
   font-weight: 600;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-}
-",
+  font-feature-settings: "dlig" 0;
+}",
         },
         "variables": {
           "--border-radius-full": "9999px",
@@ -5407,8 +5910,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--font-heading-xl-size": "24px",
           "--font-heading-xs-line-height": "1.4",
           "--font-heading-xs-size": "12px",
-          "--font-mono": "ui-monospace, monospace",
-          "--font-sans": "Anthropic Sans, sans-serif",
+          "--font-mono": ""anthropic-mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace",
+          "--font-sans": ""anthropic-sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif",
           "--font-text-lg-line-height": "1.25",
           "--font-text-lg-size": "20px",
           "--font-text-md-line-height": "1.4",
@@ -5429,12 +5932,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
     },
     "hostStyle": "claude",
     "mcpProfile": {
       "apps": {
-        "blockModelOnlyCalls": true,
+        "appTools": {
+          "mcpApps": true,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
@@ -5564,6 +6071,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": true,
+        "omitUiFromLists": true,
+        "read": true,
+        "templates": false,
+      },
       "mrtrModes": {
         "elicitation": false,
         "requestState": false,
@@ -5571,6 +6084,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -5645,62 +6159,109 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "css": {
           "fonts": "
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Regular-Static.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-RegularItalic-Static.otf") format("opentype");
   font-weight: 400;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Medium-Static.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-MediumItalic-Static.otf") format("opentype");
   font-weight: 500;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Semibold-Static.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-SemiboldItalic-Static.otf") format("opentype");
   font-weight: 600;
   font-style: italic;
   font-display: swap;
+  font-feature-settings: "dlig" 0;
 }
 @font-face {
-  font-family: "Anthropic Sans";
-  src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cb48c413e-yAna2Le1.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
+  unicode-range: U+0-5B, U+5D-A0, U+A2-A3, U+A5-316, U+318-3C8, U+3CA-DFFF, U+E140-10FFFF;
 }
 @font-face {
-  font-family: "Anthropic Sans";
+  font-family: "anthropic-sans";
+  src: url("https://assets.claude.ai/claude-ai/v2/assets/v1/cc27851ad-DDVos-BJ.woff2") format("woff2"), url("https://assets.claude.ai/Fonts/AnthropicSans-Text-Bold-Static.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  font-feature-settings: "dlig" 0;
+  unicode-range: U+5C, U+A1, U+A4, U+E000-E13F;
+}
+@font-face {
+  font-family: "anthropic-sans";
   src: url("https://assets.claude.ai/Fonts/AnthropicSans-Text-BoldItalic-Static.otf") format("opentype");
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-}
-",
+  font-feature-settings: "dlig" 0;
+}",
         },
         "variables": {
           "--border-radius-full": "9999px",
@@ -5761,8 +6322,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "--font-heading-xl-size": "24px",
           "--font-heading-xs-line-height": "1.4",
           "--font-heading-xs-size": "12px",
-          "--font-mono": "ui-monospace, monospace",
-          "--font-sans": "Anthropic Sans, sans-serif",
+          "--font-mono": ""anthropic-mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace",
+          "--font-sans": ""anthropic-sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif",
           "--font-text-lg-line-height": "1.25",
           "--font-text-lg-size": "20px",
           "--font-text-md-line-height": "1.4",
@@ -5783,12 +6344,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
     },
     "hostStyle": "claude",
     "mcpProfile": {
       "apps": {
-        "blockModelOnlyCalls": true,
+        "appTools": {
+          "mcpApps": true,
+          "webmcp": false,
+        },
+        "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
@@ -5918,6 +6483,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         ],
       },
       "mcpProtocolVersion": "auto",
+      "modelResources": {
+        "list": true,
+        "omitUiFromLists": true,
+        "read": true,
+        "templates": false,
+      },
       "mrtrModes": {
         "elicitation": false,
         "requestState": false,
@@ -5925,6 +6496,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -9957,6 +10529,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "opencode",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "opencode",
@@ -9994,6 +10571,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "opencode",
     "mcpProfile": {
+      "extensions": {
+        "com.mcpjam/events": {
+          "push": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "opencode",

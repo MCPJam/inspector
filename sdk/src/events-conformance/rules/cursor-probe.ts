@@ -13,10 +13,10 @@ import {
   type SeenEvent,
 } from "./reading.js";
 import { RuleCouldNotRun, type RuleContext, type RuleReply } from "./types.js";
-import { openCallback, subscribe } from "./webhook-probe.js";
+import { openCallback, subscribe, unsubscribe } from "./webhook-probe.js";
 
-/** `cursor: null`, or no `cursor` at all. */
-type CursorParam = { cursor: null } | Record<string, never>;
+/** A saved cursor, `cursor: null`, or no `cursor` at all. */
+type CursorParam = { cursor: string | null } | Record<string, never>;
 const CONTROL: CursorParam = { cursor: null };
 const PROBE: CursorParam = {};
 
@@ -54,13 +54,31 @@ function answered(reply: RuleReply, events: CursorCall["events"]): CursorCall {
   return reply.ok ? accepted(reply.result.cursor, events) : refusal(reply.code);
 }
 
-async function subscribeWith(
+export interface WebhookSubscription {
+  reply: RuleReply;
+  /** The events delivered so far, in the order they arrived. */
+  events(): Promise<SeenEvent[]>;
+  /** Unsubscribe now. It happens after the check in any case, and only once. */
+  stop(): Promise<void>;
+}
+
+/** Subscribe a new receiver URL, and keep it subscribed while it is read. */
+export async function subscribeWith(
   ctx: RuleContext,
   cursor: CursorParam
-): Promise<CursorCall> {
+): Promise<WebhookSubscription> {
   const callback = await openCallback(ctx);
-  const reply = await subscribe(ctx, callback, { rest: cursor });
-  return answered(reply, async () => {
+  let renewAt = Infinity;
+  const ask = async () => {
+    const answer = await subscribe(ctx, callback, { rest: cursor });
+    const until = Date.parse(String(answer.ok && answer.result.refreshBefore));
+    renewAt = until > Date.now() ? (Date.now() + until) / 2 : Infinity;
+    return answer;
+  };
+  const reply = await ask();
+  const events = async () => {
+    // It ends at `refreshBefore` unless the client asks for it again.
+    if (callback.open.size > 0 && Date.now() >= renewAt) await ask();
     const received =
       (await ctx.receiver?.getObservations(callback.slotId)) ?? [];
     return seenEvents(
@@ -71,7 +89,8 @@ async function subscribeWith(
           timestamp: eventTimestamp,
         }))
     );
-  });
+  };
+  return { reply, events, stop: () => unsubscribe(ctx, callback) };
 }
 
 /** Make one call that starts a subscription in `mode`. */
@@ -80,7 +99,10 @@ async function call(
   mode: DeliveryMode,
   cursor: CursorParam
 ): Promise<CursorCall> {
-  if (mode === "webhook") return subscribeWith(ctx, cursor);
+  if (mode === "webhook") {
+    const { reply, events } = await subscribeWith(ctx, cursor);
+    return answered(reply, events);
+  }
   const params = { ...ctx.target, ...cursor };
   if (mode === "poll") {
     const reply = await ctx.request("events/poll", params);
@@ -104,11 +126,6 @@ export function comparableModes(ctx: RuleContext): DeliveryMode[] {
     );
   }
   return modes;
-}
-
-/** MCPJam's normal request, for an event to compare with when only webhook is offered. */
-export function subscribeFromNow(ctx: RuleContext): Promise<CursorCall> {
-  return call(ctx, "webhook", CONTROL);
 }
 
 /**

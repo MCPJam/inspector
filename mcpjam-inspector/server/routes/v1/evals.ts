@@ -185,6 +185,7 @@ import { checkEvalHarnessStaticAdmission, harnessOfHostConfig } from "../../serv
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources.js";
 import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
@@ -10136,6 +10137,7 @@ evals.post(
     // createAuthorizedManager only accepts Convex IDs.
     let serverIds = body.servers;
     let serverNames: string[] | undefined;
+    let hostId: string | undefined;
     if (environmentId) {
       let launch: ResolvedEnvironmentForLaunch;
       try {
@@ -10149,6 +10151,7 @@ evals.post(
       }
       serverIds = environmentServerIds(launch);
       serverNames = environmentServerNames(launch);
+      hostId = launch.hostId;
     } else if (!serverIds || serverIds.length === 0) {
       const selection = await fetchSuiteRunServerSelection(
         token,
@@ -10182,6 +10185,7 @@ evals.post(
       suiteId,
       serverIds: serverIds ?? [],
       serverNames,
+      hostId,
       startFailureMessage: "Could not start generation.",
       job: {
         source: "generation",
@@ -10251,6 +10255,7 @@ evals.post(
 
     let serverIds = body.servers;
     let serverNames: string[] | undefined;
+    let hostId: string | undefined;
     if (environmentId) {
       let launch: ResolvedEnvironmentForLaunch;
       try {
@@ -10268,6 +10273,7 @@ evals.post(
       }
       serverIds = environmentServerIds(launch);
       serverNames = environmentServerNames(launch);
+      hostId = launch.hostId;
     } else if (!serverIds || serverIds.length === 0) {
       const selection = await fetchSuiteRunServerSelection(
         token,
@@ -10303,6 +10309,7 @@ evals.post(
       suiteId,
       serverIds: serverIds ?? [],
       serverNames,
+      hostId,
       startFailureMessage: "Could not start the import.",
       job: {
         source: "import",
@@ -10458,6 +10465,8 @@ async function startAuthoringJobAndAwait(
     serverIds: string[];
     suiteId: string;
     serverNames: string[] | undefined;
+    /** The environment's client; the suite's own when there is none. */
+    hostId: string | undefined;
     requestKey: string;
     /** Source-specific fields: `source`, the document or instructions, options. */
     job: Record<string, unknown>;
@@ -10485,6 +10494,12 @@ async function startAuthoringJobAndAwait(
       manager,
       args.serverIds,
     ));
+    toolSnapshot = await addResourcesForGeneration(
+      toolSnapshot,
+      manager,
+      () => loadSuiteHostConfig(args.readClient, args.suiteId, args.hostId),
+      args.job.source === "import" ? "import" : "generate",
+    );
   } finally {
     await manager.disconnectAllServers();
   }

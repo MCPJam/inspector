@@ -36,7 +36,7 @@ import type {
   EvalTraceSpanCategory,
 } from "@/shared/eval-trace";
 import { mcpErrorCodeLabel } from "@/shared/eval-trace";
-import { mockAnswerOf } from "@/shared/mock-answer-span";
+import { MOCK_ANSWER_SPAN_PREFIX, mockAnswerOf } from "@/shared/mock-answer-span";
 import { isExchangeSpan } from "@/shared/eval-input-exchange";
 import {
   BrowserStepDetail,
@@ -1184,12 +1184,24 @@ function CategoryGlyph({
   }
 }
 
+/**
+ * A `step` span with no row of its own: a step of the model's loop, whose
+ * children stand for it, or a mock's mark, which its call's details show.
+ * What a case's own step did (an action an agent step took, a client's answer
+ * to an approval) is `step`-category too, but has no `stepIndex`.
+ */
+function isRowlessStep(span: EvalTraceSpan): boolean {
+  return (
+    span.category === "step" &&
+    !isExchangeSpan(span) &&
+    (typeof span.stepIndex === "number" ||
+      span.name.startsWith(MOCK_ANSWER_SPAN_PREFIX))
+  );
+}
+
 /** A span that stands for a model call: an llm span, or the step holding one. */
 function isModelCallSpan(span: EvalTraceSpan): boolean {
-  return (
-    span.category === "llm" ||
-    (span.category === "step" && !isExchangeSpan(span))
-  );
+  return span.category === "llm" || isRowlessStep(span);
 }
 
 function findStepLlmTokenStats(
@@ -1311,7 +1323,7 @@ function deriveSpanLabel(
     : undefined;
   const rawName = span.name?.trim() ?? "";
 
-  if (span.category === "step" && !isExchangeSpan(span)) {
+  if (isRowlessStep(span)) {
     const stepNumber =
       typeof span.stepIndex === "number" ? span.stepIndex + 1 : undefined;
     const defaultTitle =
@@ -2178,10 +2190,7 @@ export function TraceTimeline({
       hasVisibleContent: boolean;
       rows: TimelineRow[];
     } {
-      // A question a server asked is `step`-category, but it is a record of
-      // the call above it and keeps its own row.
-      const isStep =
-        node.span.category === "step" && !isExchangeSpan(node.span);
+      const isStep = isRowlessStep(node.span);
       // Steps are hidden — their children inherit the step's depth level
       const childDepth = isStep ? depth : depth + 1;
       const childResults = node.children.map((child) =>

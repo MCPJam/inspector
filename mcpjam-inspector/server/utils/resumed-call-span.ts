@@ -220,6 +220,7 @@ export function traceResumedCall(
         paused: (reported) => {
           pause ??= reported;
         },
+        call: sink.call,
       });
       try {
         if (pause?.reason === "question") {
