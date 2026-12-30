@@ -21,4 +21,10 @@ export const eventsModeTargetSchema = z.object({
   ]).optional(),
 }).strict();
 
-export const eventsCheckInputsSchema = z.partialRecord(z.enum(EVENTS_CHECK_IDS), eventsModeTargetSchema);
+/** An original check id, or the shape of a rule check id (`events-1` …). */
+export const eventsCheckIdSchema = z.union([
+  z.enum(EVENTS_CHECK_IDS),
+  z.templateLiteral(["events-", z.number().int()]),
+]);
+
+export const eventsCheckInputsSchema = z.partialRecord(eventsCheckIdSchema, eventsModeTargetSchema);

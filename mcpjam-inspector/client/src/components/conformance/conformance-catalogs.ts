@@ -105,7 +105,8 @@ export const useTasksUpdateCheckEnabled = () =>
 
 /**
  * Inspector Events conformance stays behind `conformance-events-enabled` (off
- * by default). SDK and CLI access is unaffected.
+ * by default) and shows only the rule checks. The SDK and CLI read their own
+ * switch, `MCPJAM_CONFORMANCE_EVENTS_ENABLED`.
  */
 export const useEventsConformanceEnabled = () =>
   useFeatureFlagEnabled("conformance-events-enabled") === true;

@@ -116,6 +116,23 @@ export async function sendEventsRequest(
   }
 }
 
+/**
+ * One `events/*` request with exactly `params`, and no check of the result
+ * beyond "a JSON object". Conformance probes read the result themselves.
+ */
+export async function sendEventsProbe(
+  client: ManagedMcpClient,
+  method: EventsRequestMethod,
+  params: Record<string, unknown>,
+  options?: ClientRequestOptions
+): Promise<Record<string, unknown>> {
+  return client.requestWithSchema(
+    { method, params },
+    EVENTS_WIRE_RESULT_SCHEMA,
+    { ...options, allowInputRequired: true }
+  );
+}
+
 /** `events/list` — one page. */
 export async function listEventsExt(
   ctx: EventsCallContext,

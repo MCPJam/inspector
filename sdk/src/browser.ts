@@ -1445,6 +1445,10 @@ export {
 export * from "./server-features/index.js";
 
 export { EVENTS_CHECK_CATALOG, planEventsChecks } from "./events-conformance/catalog.js";
+export {
+  EVENTS_RULE_CHECK_CATALOG,
+  type EventsRuleCheckId,
+} from "./events-conformance/rule-checks.js";
 // Pure Events conformance action preview & auto-selection (browser-safe).
 export {
   previewEventsConformanceActions,

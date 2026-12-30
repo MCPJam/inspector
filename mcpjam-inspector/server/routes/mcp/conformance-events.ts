@@ -5,6 +5,7 @@ import {
   normalizeEventsProfile,
   resolveSelectedCheckIds,
   requiresInbox,
+  runsRuleChecks,
   type EventsConformanceBody,
 } from "../shared/conformance-events.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
@@ -70,6 +71,7 @@ export async function executeLocalEventsConformance(
         manager,
         serverId,
         profile: normalizeEventsProfile(args.body.profile),
+        ruleChecks: runsRuleChecks(resolvedCheckIds),
         ...(receiver ? { receiver } : {}),
         ...(args.body.checkInputs
           ? { checkInputs: args.body.checkInputs }

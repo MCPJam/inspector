@@ -1,0 +1,136 @@
+/**
+ * What a rule check is made of. Each check (`events-1` …) reads the server in
+ * `observe` and judges what it read in `grade`. `grade` is a pure function of
+ * the observation: the Lean model of the same rule
+ * (`sdk/verification/Conformance/Events*.lean`) grades the same observations,
+ * and `sdk/tests/verification` fails when the two disagree.
+ */
+import type { DeliveryMode } from "../../events/profiles.js";
+import type { EventsRequestMethod } from "../../mcp-client-manager/events-ext.js";
+import type { EventsConformanceReceiverPort } from "../receiver.js";
+import type { EventsConformanceModeTarget } from "../types.js";
+
+export type EventsRuleCheckId = `events-${number}`;
+
+/** A verdict, spelled as `Verdict.wire` in `sdk/verification/Conformance/Verdict.lean`. */
+export type RuleVerdict =
+  "passed" | "failed" | "could-not-run" | "not-applicable";
+
+export interface RuleGrade {
+  verdict: RuleVerdict;
+  /** What was observed, in one sentence. Never contains a secret. */
+  message: string;
+}
+
+/** How `events/list` answered before any check ran. */
+export type RuleListOutcome =
+  | { kind: "ok" }
+  | { kind: "error"; code: number | null }
+  | { kind: "not-called" };
+
+/** What every rule check depends on: the connection and the event catalog. */
+export interface RuleSetup {
+  /** The negotiated MCP revision, or null when the connection reported none. */
+  protocolVersion: string | null;
+  /** The server declared `io.modelcontextprotocol/events`. */
+  declared: boolean;
+  list: RuleListOutcome;
+  /** An event type offers a delivery mode the check can use. */
+  modeOffered: boolean;
+}
+
+/** A JSON-RPC answer to one probe: the result as sent, or the error. */
+export type RuleReply =
+  | { ok: true; result: Record<string, unknown> }
+  | { ok: false; code: number | null; message: string; data?: unknown };
+
+export interface RuleEventType {
+  name: string;
+  delivery: readonly string[];
+  /** The descriptor as `events/list` sent it. */
+  descriptor: Record<string, unknown>;
+}
+
+/** A type alias, not an interface, so it spreads and passes as request params. */
+export type RuleTarget = {
+  name: string;
+  arguments: Record<string, unknown>;
+};
+
+export interface RuleStreamMessage {
+  /** `notifications/events/…` */
+  method: string;
+  params: Record<string, unknown>;
+  /** `Date.now()` on arrival. */
+  at: number;
+}
+
+export type RuleStreamEnd =
+  | { kind: "result"; result: Record<string, unknown> }
+  | { kind: "error"; code: number | null; message: string }
+  | { kind: "closed" };
+
+/** One open `events/stream` request and everything it has delivered. */
+export interface RuleStream {
+  readonly openedAt: number;
+  readonly messages: readonly RuleStreamMessage[];
+  /** Set once the request ends by itself or `close` ends it. */
+  readonly end: RuleStreamEnd | undefined;
+  /** The first message from `from` on that matches, or undefined after `timeoutMs`. */
+  waitFor(
+    matches: (message: RuleStreamMessage) => boolean,
+    timeoutMs: number,
+    from?: number
+  ): Promise<RuleStreamMessage | undefined>;
+  /** Resolves when the request ends by itself, or undefined after `timeoutMs`. */
+  waitForEnd(timeoutMs: number): Promise<RuleStreamEnd | undefined>;
+  close(): Promise<void>;
+}
+
+export interface RuleContext {
+  /** The event type this check probes, chosen for the modes it can use. */
+  target: RuleTarget;
+  /** The check's delivery modes that this event type offers. Never empty. */
+  modes: readonly DeliveryMode[];
+  eventTypes: readonly RuleEventType[];
+  /** This check's own event and trigger, when the run names them. */
+  input?: EventsConformanceModeTarget;
+  /** Where webhook deliveries land, when the run has a receiver. */
+  receiver?: EventsConformanceReceiverPort;
+  /** How long to wait for one event before giving up, in ms. */
+  eventWaitMs: number;
+  signal: AbortSignal;
+  /** One `events/*` request that carries exactly `params`. */
+  request(
+    method: EventsRequestMethod,
+    params: Record<string, unknown>
+  ): Promise<RuleReply>;
+  /** Open `events/stream` with exactly `params` and record what arrives. */
+  openStream(params: Record<string, unknown>): RuleStream;
+  /** Run the trigger the run names, if any, to make the server publish an event. */
+  trigger(): Promise<void>;
+  /** Wait `ms`, or less when the run is cancelled. */
+  sleep(ms: number): Promise<void>;
+  /** Runs after the check, whatever its verdict. */
+  addCleanup(run: () => Promise<void>): void;
+}
+
+export interface EventsRuleCheck<Observation = unknown> {
+  id: EventsRuleCheckId;
+  title: string;
+  /** Lines of `specification/beta/events/events.mdx` that state the rule. */
+  specLines: string;
+  /** The delivery modes the check can use. It runs when an event type offers one. */
+  modes: readonly DeliveryMode[];
+  /** The check cannot judge anything without a webhook receiver. */
+  needsReceiver?: boolean;
+  /** The check judges webhook delivery too when the run has a receiver. */
+  usesReceiver?: boolean;
+  /** The check waits for a fresh event, so the run's trigger helps it. */
+  usesTrigger?: boolean;
+  observe(ctx: RuleContext): Promise<Observation>;
+  grade(observation: Observation): RuleGrade;
+}
+
+/** Thrown by `observe` when the run showed nothing about the rule. */
+export class RuleCouldNotRun extends Error {}

@@ -186,6 +186,12 @@ export {
   EVENTS_POLL_CHECK_IDS,
   EVENTS_PUSH_CHECK_IDS,
   EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
+  CONFORMANCE_EVENTS_ENV,
+  conformanceEventsEnabled,
+  EVENTS_RULE_CHECK_CATALOG,
+  EVENTS_RULE_CHECK_IDS,
+  EVENTS_RULE_CHECK_TITLES,
+  eventsConformanceCheckIds,
 } from "./events-conformance/index.js";
 export type {
   EventsConformanceConfig,

@@ -1,70 +1,59 @@
-import { describe, expect, it } from "vitest";
-import { EVENTS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import { eventsCheckSelection } from "../events-check-selection";
+import { describe, expect, it, vi } from "vitest";
+import type { EventsRuleCheckId } from "@mcpjam/sdk/browser";
 import {
-  buildEventsModeTargets,
-  initialModesFromInput,
-} from "../events-conformance-draft";
+  eventsCheckSelection,
+  eventsTriggerActions,
+} from "../events-check-selection";
 
-const all = new Set(EVENTS_CHECK_CATALOG.map(({ id }) => id));
+vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
+  EVENTS_RULE_CHECK_CATALOG: (await import("@/test/mocks/events-rule-checks"))
+    .eventsRuleCatalog,
+}));
+
+const all = new Set<EventsRuleCheckId>([
+  "events-1",
+  "events-2",
+  "events-3",
+  "events-4",
+  "events-5",
+]);
 
 describe("Events picker", () => {
-  it("lists all 26 SDK checks and excludes incompatible ones from hosted Beta", () => {
-    const selection = eventsCheckSelection(
-      "beta",
-      true,
-      ["webhook", "poll"],
-      all,
-    );
-    expect(selection.catalog).toHaveLength(26);
-    expect(all.size).toBe(26);
-    expect(selection.checkIds).toContain("events-webhook-message-id");
-    expect(selection.checkIds).not.toContain(
-      "events-webhook-id-equals-event-id",
-    );
-    expect(selection.checkIds).not.toContain("events-push-delivery");
-    expect(selection.checkIds).not.toContain("events-push-heartbeat");
-    expect(selection.checkIds.some((id) => id.startsWith("chatgpt-"))).toBe(
-      false,
-    );
-    expect(selection.triggerModes).toEqual(["webhook", "poll"]);
+  it("lists only the rule checks, and keeps push-only ones local", () => {
+    const hosted = eventsCheckSelection(true, ["webhook", "poll"], all);
+    expect(hosted.catalog.map(({ id }) => id)).toEqual([...all]);
+    expect(hosted.disabled).toEqual(new Map([["events-1", "Local only"]]));
+    expect(hosted.checkIds).toEqual([
+      "events-2",
+      "events-3",
+      "events-4",
+      "events-5",
+    ]);
   });
 
-  it("keeps readiness checks for ChatGPT and respects advertised modes", () => {
-    const chat = eventsCheckSelection("chatgpt", true, ["webhook"], all);
+  it("offers a check when the server has any of its delivery modes", () => {
+    const { disabled, checkIds } = eventsCheckSelection(false, ["poll"], all);
+    expect(checkIds).toEqual(["events-2", "events-3"]);
+    expect(disabled.get("events-1")).toBe("Push unavailable");
+    expect(disabled.get("events-4")).toBe("Webhook unavailable");
+  });
+
+  it("previews a trigger only for a picked check that fires one", () => {
+    const target = {
+      eventName: "order",
+      trigger: { kind: "tool" as const, toolName: "create" },
+    };
+    const inputs = {
+      "events-3": target,
+      "events-4": target,
+      "events-5": target,
+    };
     expect(
-      chat.checkIds.filter((id) => id.startsWith("chatgpt-")),
-    ).toHaveLength(3);
-    expect(chat.checkIds).not.toContain("events-webhook-message-id");
-    expect(chat.checkIds).not.toContain("events-poll-delivery");
-    expect(chat.selectedModes).toEqual(["webhook"]);
-    const local = eventsCheckSelection("draft", false, ["push"], all);
-    expect(local.checkIds).toContain("events-push-heartbeat");
-    expect(local.triggerModes).toEqual(["push"]);
-    expect(local.checkIds).not.toContain("events-delivery-signature");
-  });
-
-  it("does not validate or send a saved trigger for a static check", () => {
-    const selection = eventsCheckSelection(
-      "draft",
-      false,
-      ["poll", "webhook"],
-      new Set(["events-poll-null-cursor"]),
-    );
-    expect(selection.selectedModes).toEqual(["poll"]);
-    expect(selection.triggerModes).toEqual([]);
-    const modes = initialModesFromInput(false, undefined);
-    modes.poll.triggerKind = "url";
-    modes.poll.triggerUrl = "not a URL";
-    const built = buildEventsModeTargets({
-      activeModes: selection.selectedModes,
-      triggerModes: selection.triggerModes,
-      modes,
-    });
-    expect(built).toMatchObject({
-      ok: true,
-      targets: { poll: { eventName: "" } },
-    });
-    if (built.ok) expect(built.targets.poll).not.toHaveProperty("trigger");
+      eventsTriggerActions(["events-3", "events-5"], inputs).map(
+        ({ groupId, sendsRequest }) => [groupId, sendsRequest],
+      ),
+    ).toEqual([["events-3", true]]);
+    expect(eventsTriggerActions(["events-3"], {})).toEqual([]);
   });
 });

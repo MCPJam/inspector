@@ -1,7 +1,8 @@
 /**
  * Rollout gate for Inspector Events conformance (`conformance-events-enabled`,
  * off by default) on both hosted (`/api/web/conformance/events`) and local
- * (`/api/mcp/conformance/events`) routes. SDK and CLI access is unaffected.
+ * (`/api/mcp/conformance/events`) routes. The SDK and CLI read their own
+ * switch, `MCPJAM_CONFORMANCE_EVENTS_ENABLED`.
  */
 import { CONFORMANCE_EVENTS_FLAG } from "../../shared/client-feature-flags.js";
 import { HOSTED_MODE } from "../config.js";

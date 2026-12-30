@@ -9,14 +9,13 @@ import {
 } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import {
-  EVENTS_CHECK_CATALOG,
+  EVENTS_RULE_CHECK_CATALOG,
   isMissingInputCheck,
   missingInputMessage,
-  planEventsChecks,
-  type EventsConformanceModeTarget,
+  type EventsRuleCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
-import type { EventsCheckId, EventsConformanceResult } from "@mcpjam/sdk";
+import type { EventsConformanceResult } from "@mcpjam/sdk";
 import { Button } from "@mcpjam/design-system/button";
 import { CallbackField } from "../events/CallbackField";
 import {
@@ -67,7 +66,11 @@ import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts
 import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
-import { eventsCheckSelection } from "./events-check-selection";
+import {
+  eventsCheckSelection,
+  eventsTriggerActions,
+  type EventsCheckInputs,
+} from "./events-check-selection";
 
 export interface EventsRunHandle {
   run: (otherSuites?: BrowserSuite[], timeout?: number) => Promise<EventsLaunch | undefined>;
@@ -112,8 +115,13 @@ function EventsSection({
   const serverName = server.name;
   const hosted = isHostedMode();
 
-  const [picked, setPicked] = useState<Set<EventsCheckId>>(
-    () => new Set(initialResult?.checks.map((check) => check.id) ?? []),
+  const [picked, setPicked] = useState<Set<EventsRuleCheckId>>(
+    () =>
+      new Set(
+        EVENTS_RULE_CHECK_CATALOG.map(({ id }) => id).filter((id) =>
+          initialResult?.checks.some((check) => check.id === id),
+        ),
+      ),
   );
   const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
     null,
@@ -151,6 +159,10 @@ function EventsSection({
   const [result, setResult] = useState<EventsConformanceResult | null>(
     initialResult ?? null,
   );
+  // A check that could not run shows as a warning, not as a skip.
+  const couldNotRun =
+    result?.checks.filter((check) => check.skipReason === "could-not-run")
+      .length ?? 0;
   const abortRef = useRef<AbortController | null>(null);
   const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
@@ -234,12 +246,12 @@ function EventsSection({
   );
 
   const { catalog, disabled, checkIds } = useMemo(
-    () => eventsCheckSelection(profile, hosted, compatibleModes, picked),
-    [profile, hosted, compatibleModes, picked],
+    () => eventsCheckSelection(hosted, compatibleModes, picked),
+    [hosted, compatibleModes, picked],
   );
-  const configured = checkIds.filter((id) => draftFor(id).eventName.trim());
-  const needsReceiver = needsEventsReceiver(configured);
-  const localReceiver = !hosted && needsReceiver;
+  const usesReceiver =
+    compatibleModes.includes("webhook") && needsEventsReceiver(checkIds);
+  const localReceiver = !hosted && usesReceiver;
   const callback = useCallbackForm(
     persist?.projectId,
     localReceiver ? serverName : undefined,
@@ -258,20 +270,19 @@ function EventsSection({
     onSelectionChange?.(hasChecks);
   }, [hasChecks, onSelectionChange]);
 
-  const checkInputs: Partial<
-    Record<EventsCheckId, EventsConformanceModeTarget>
-  > = {};
-  const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {
-    ...savedInput?.checkInputs,
-  };
+  const checkInputs: EventsCheckInputs = {};
+  const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {};
   let inputError: string | undefined;
-  for (const { id, mode, title, requiresDelivery } of EVENTS_CHECK_CATALOG) {
+  for (const check of EVENTS_RULE_CHECK_CATALOG) {
+    const { id, title, usesTrigger } = check;
+    // One mode carries the input: a check subscribes the same way in all of them.
+    const [mode] = check.modes;
     if (!mode) continue;
     const draft = draftFor(id);
     const enabled = checkIds.includes(id);
-    if (drafts[id] || savedChecks[id] || enabled) {
+    if (drafts[id] || savedInput?.checkInputs?.[id] || enabled) {
       savedChecks[id] = savedCheckDraft(mode, { ...draft, enabled });
-      if (!requiresDelivery || (!hosted && draft.triggerKind === "url")) {
+      if (!usesTrigger || (!hosted && draft.triggerKind === "url")) {
         delete savedChecks[id].trigger;
       }
     }
@@ -279,7 +290,9 @@ function EventsSection({
     if (
       catalogEvents.length &&
       !catalogEvents.some(
-        (e) => e.name === draft.eventName && e.delivery.includes(mode),
+        (e) =>
+          e.name === draft.eventName &&
+          check.modes.some((offered) => e.delivery.includes(offered)),
       )
     ) {
       inputError ??= `${title} needs a compatible event.`;
@@ -292,7 +305,7 @@ function EventsSection({
     const built = buildEventsModeTargets({
       activeModes: [mode],
       triggerModes:
-        requiresDelivery && !(mode === "webhook" && blocked) ? [mode] : [],
+        usesTrigger && !(check.needsReceiver && blocked) ? [mode] : [],
       modes: { ...initialModesFromInput(hosted, undefined), [mode]: masked },
     });
     if (!built.ok) {
@@ -301,14 +314,8 @@ function EventsSection({
     }
     checkInputs[id] = built.targets[mode];
   }
-  const actions = planEventsChecks(checkIds, checkInputs).flatMap(
-    ({ mode, action }) =>
-      action && !(blocked && mode === "webhook") ? [action] : [],
-  );
-  const actionPreview = {
-    actions,
-    outgoingCallCount: actions.filter((a) => a.sendsRequest).length,
-  };
+  const actions = eventsTriggerActions(checkIds, checkInputs);
+  const triggering = actions.filter((action) => action.sendsRequest).length;
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
   }, []);
@@ -443,7 +450,7 @@ function EventsSection({
           handleOpen(open);
         }}
         onSuiteChange={(enabled) => {
-          // Discovery may still change which webhook ID check applies.
+          // Discovery may still change which checks the server's modes allow.
           // Selection filters unavailable IDs before preview and execution.
           setPicked(new Set(enabled ? catalog.map(({ id }) => id) : []));
         }}
@@ -451,7 +458,7 @@ function EventsSection({
         isDisabled={(id) => disabled.has(id)}
         notApplicableReason={({ id }) => disabled.get(id)}
         onCheckChange={(id, value) => {
-          const check = EVENTS_CHECK_CATALOG.find((entry) => entry.id === id);
+          const check = catalog.find((entry) => entry.id === id);
           if (!check || disabled.has(id)) return;
           setPicked((current) => {
             const next = new Set(current);
@@ -461,24 +468,24 @@ function EventsSection({
           });
         }}
         renderTag={({ id }) => {
-          const entry = EVENTS_CHECK_CATALOG.find((check) => check.id === id);
-          if (!entry?.mode || disabled.has(id)) return null;
-          const event = draftFor(id).eventName.trim();
+          if (disabled.has(id)) return null;
           return (
             <span className="text-xs text-muted-foreground">
-              {event || (picked.has(entry.id) ? "Needs input" : "")}
+              {draftFor(id).eventName.trim()}
             </span>
           );
         }}
         renderExtra={({ id }, opened) => {
-          const entry = EVENTS_CHECK_CATALOG.find((check) => check.id === id);
-          if (!entry?.mode || disabled.has(id)) return null;
+          const entry = EVENTS_RULE_CHECK_CATALOG.find(
+            (check) => check.id === id,
+          );
+          if (!entry || disabled.has(id)) return null;
           // Keep the row expandable without mounting a hidden copy of every form.
           if (!opened) return <></>;
           const draft = draftFor(id);
           return (
             <EventsModeCheckCard
-              mode={entry.mode}
+              modes={entry.modes}
               draft={draft}
               post={posts && {
                 loading: !posts.saved,
@@ -494,7 +501,7 @@ function EventsSection({
                   }
                 },
               }}
-              showTrigger={entry.requiresDelivery}
+              showTrigger={entry.usesTrigger}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
               serverTools={serverTools}
@@ -509,7 +516,7 @@ function EventsSection({
           );
         }}
         suiteExtra={
-          needsReceiver && (
+          usesReceiver && (
             <div
               className="space-y-2 py-3 pl-7 text-xs"
               id={receiverSetupId}
@@ -532,8 +539,8 @@ function EventsSection({
                   />
                   {blocked && !running && (
                     <p className="text-muted-foreground">
-                      Checks that need a receiver will show “Needs setup” and
-                      won’t affect your score. Other checks can still run.
+                      Without a receiver, webhook delivery is not checked.
+                      Checks that need it show a warning.
                     </p>
                   )}
                 </>
@@ -575,24 +582,23 @@ function EventsSection({
                   {hosted && "Runs in the background · "}
                   {checkIds.length} check
                   {checkIds.length === 1 ? "" : "s"} selected
-                  {actionPreview.outgoingCallCount === 0
+                  {triggering === 0
                     ? ", 0 trigger requests"
-                    : `, ${actionPreview.outgoingCallCount} trigger action${actionPreview.outgoingCallCount === 1 ? "" : "s"}`}
+                    : `, ${triggering} will fire ${triggering === 1 ? "its" : "their"} trigger, maybe more than once`}
                 </span>
               </div>
 
-              {actionPreview.actions.length > 0 && (
+              {actions.length > 0 && (
                 <div
                   className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
                   data-testid="conformance-events-action-list"
                 >
-                  {actionPreview.actions.map((action) => (
+                  {actions.map((action) => (
                     <span
                       key={action.groupId}
                       className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
                     >
-                      {action.groupId} ·{" "}
-                      {action.modes.map((m) => MODE_LABELS[m]).join(" + ")}:{" "}
+                      {action.groupId}:{" "}
                       <span className="font-mono text-foreground">
                         {action.eventName}
                       </span>
@@ -633,8 +639,8 @@ function EventsSection({
                   )}
                   <span>
                     {result.summary.passed} passed, {result.summary.failed}{" "}
-                    failed, {result.summary.warned} warned,{" "}
-                    {result.summary.skipped} skipped
+                    failed, {result.summary.warned + couldNotRun} warned,{" "}
+                    {result.summary.skipped - couldNotRun} skipped
                   </span>
                 </div>
 
@@ -675,7 +681,8 @@ function EventsSection({
                         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
                       ) : check.status === "failed" ? (
                         <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-                      ) : check.status === "warned" ? (
+                      ) : check.status === "warned" ||
+                        check.skipReason === "could-not-run" ? (
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                       ) : (
                         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -689,13 +696,6 @@ function EventsSection({
                             {check.id}
                           </span>
                         </div>
-                        {result.byCheck?.[check.id] && (
-                          <p className="text-muted-foreground">
-                            {result.byCheck[check.id]?.eventName}{" "}
-                            {result.byCheck[check.id]?.trigger?.status}{" "}
-                            {result.byCheck[check.id]?.delivery?.eventId}
-                          </p>
-                        )}
                         {isMissingInputCheck(check) ? (
                           <p className="text-muted-foreground">
                             <span className="font-medium text-foreground">

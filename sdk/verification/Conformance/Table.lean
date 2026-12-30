@@ -77,6 +77,13 @@ def coreSpec (path lines excerptSha256 : String) : SpecSource :=
     commit := "8c5d07c80753556fa05e3f0445da224241a0c094",
     path, lines, excerptSha256 }
 
+/-- The Events extension spec at the commit `sources.lock.json` pins. -/
+def eventsSpec (lines excerptSha256 : String) : SpecSource :=
+  { repo := "modelcontextprotocol/ext-events",
+    commit := "537c03d0815f422ce2b347651185164d53abbd32",
+    path := "specification/beta/events/events.mdx",
+    lines, excerptSha256 }
+
 /-- One exported table: its file under `fixtures/` and its JSON. -/
 structure RuleTable where
   file : String

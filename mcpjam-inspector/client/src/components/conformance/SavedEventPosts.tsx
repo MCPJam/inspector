@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { savedPostUrl } from "@/shared/conformance-events-input";
-import type { EventsConformanceModeTarget } from "@mcpjam/sdk/browser";
-import type { EventsCheckId } from "@mcpjam/sdk";
+import type { EventsRuleCheckId } from "@mcpjam/sdk/browser";
+import type { EventsCheckInputs } from "./events-check-selection";
 import type { ModeDraft } from "./events-conformance-draft";
 
 type Target = { projectId: string; serverId: string };
@@ -48,18 +48,17 @@ export function SavedEventPosts({
   });
 }
 
-type Inputs = Partial<Record<EventsCheckId, EventsConformanceModeTarget>>;
 export async function preparePosts(
   store: PostStore,
-  inputs: Inputs,
+  inputs: EventsCheckInputs,
   drafts: Record<string, ModeDraft>,
-  onSaved: (id: EventsCheckId) => void,
+  onSaved: (id: EventsRuleCheckId) => void,
 ) {
   const prepared = { ...inputs };
   for (const [key, target] of Object.entries(inputs)) {
-    const id = key as EventsCheckId;
+    const id = key as EventsRuleCheckId;
     const trigger = target?.trigger;
-    if (trigger?.kind !== "url") continue;
+    if (!target || trigger?.kind !== "url") continue;
     const saved = store.saved?.find((row) => row.checkId === id);
     const previous = drafts[id]?.replacingPost;
     if (saved && !previous && trigger.url === savedPostUrl(id, saved.version))

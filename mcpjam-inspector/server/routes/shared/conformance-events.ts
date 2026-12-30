@@ -3,6 +3,8 @@ import { z } from "zod";
 import { needsEventsReceiver } from "@/shared/conformance-events-input";
 import {
   EVENTS_CHECK_IDS,
+  EVENTS_RULE_CHECK_CATALOG,
+  EVENTS_RULE_CHECK_IDS,
   eventsCheckInputsSchema,
   MCPClientManager,
   MCP_PROTOCOL_VERSIONS,
@@ -42,51 +44,27 @@ export function normalizeEventsProfile(
   return profile;
 }
 
-const POLL_MODE_CHECKS = new Set<string>([
-  "events-poll-null-cursor",
-  "events-poll-delivery",
-]);
-const PUSH_MODE_CHECKS = new Set<string>([
-  "events-push-delivery",
-  "events-push-heartbeat",
-]);
-const WEBHOOK_MODE_CHECKS = new Set<string>([
-  "events-subscribe-rejects-http-callback",
-  "events-subscribe-rejects-invalid-secret",
-  "events-subscribe-result-shape",
-  "events-subscribe-idempotent",
-  "events-granted-lifetime",
-  "events-no-expiry-only-when-requested",
-  "events-receiver-consent",
-  "events-consent-failure-blocks-delivery",
-  "events-no-redirect-follow",
-  "events-private-callback-rejected",
-  "events-delivery-signature",
-  "events-webhook-id-equals-event-id",
-  "events-webhook-message-id",
-  "events-subscription-id-header",
-  "events-delivery-content-type",
-  "events-delivery-body-size",
-  "events-unsubscribe-twice",
-]);
+const ORIGINAL_CHECK_IDS = new Set<string>(EVENTS_CHECK_IDS);
+
+/**
+ * The Inspector's Events flag shows only the rule checks, so a run gets those
+ * unless it names the original ids, as a page loaded before the switch does.
+ */
+export function runsRuleChecks(
+  checkIds: EventsConformanceBody["checkIds"],
+): boolean {
+  return !checkIds?.some((id) => ORIGINAL_CHECK_IDS.has(id));
+}
 
 export function resolveSelectedCheckIds(
   body: EventsConformanceBody,
-): (typeof EVENTS_CHECK_IDS)[number][] | undefined {
+): NonNullable<EventsConformanceBody["checkIds"]> | undefined {
   if (body.checkIds) return body.checkIds;
   if (!body.modes) return undefined;
-  const enabled = new Set(body.modes);
-  const incompatibleCheck = normalizeEventsProfile(body.profile) === BETA_PROFILE_ID
-    ? "events-webhook-id-equals-event-id"
-    : "events-webhook-message-id";
-  return EVENTS_CHECK_IDS.filter((id) => {
-    if (id === incompatibleCheck) return false;
-    if (id === "events-push-heartbeat") return false;
-    if (POLL_MODE_CHECKS.has(id)) return enabled.has("poll");
-    if (PUSH_MODE_CHECKS.has(id)) return enabled.has("push");
-    if (WEBHOOK_MODE_CHECKS.has(id)) return enabled.has("webhook");
-    return true;
-  });
+  const enabled = body.modes;
+  return EVENTS_RULE_CHECK_CATALOG.filter(({ modes }) =>
+    modes.some((mode) => enabled.includes(mode)),
+  ).map(({ id }) => id);
 }
 
 const triggerSchema = z.discriminatedUnion("kind", [
@@ -136,7 +114,9 @@ export const eventsConformanceBodySchema = z.object({
   eventArguments: z
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional(),
-  checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
+  checkIds: z
+    .array(z.enum([...EVENTS_CHECK_IDS, ...EVENTS_RULE_CHECK_IDS]))
+    .optional(),
   waitForEventMs: z.number().int().positive().max(300_000).optional(),
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
@@ -148,9 +128,33 @@ export const eventsConformanceBodySchema = z.object({
 
 export type EventsConformanceBody = z.infer<typeof eventsConformanceBodySchema>;
 
-export function requiresInbox(body: EventsConformanceBody, ids = resolveSelectedCheckIds(body)) {
-  return needsEventsReceiver((ids ?? EVENTS_CHECK_IDS).filter(id =>
-    !body.checkInputs || body.checkInputs[id]?.eventName.trim()));
+/** An original check without an event never runs. A rule check picks one itself. */
+export function requiresInbox(
+  body: EventsConformanceBody,
+  ids = resolveSelectedCheckIds(body),
+) {
+  return needsEventsReceiver(
+    runsRuleChecks(ids)
+      ? (ids ?? EVENTS_RULE_CHECK_IDS)
+      : (ids ?? []).filter(
+          (id) => !body.checkInputs || body.checkInputs[id]?.eventName.trim(),
+        ),
+  );
+}
+
+/** The hosted app cannot hold a push stream open, so a run there leaves it out. */
+const HOSTED_DELIVERY_MODES = ["poll", "webhook"] as const;
+
+/** Checks that only read a push stream. */
+export function pushOnlyChecks(ids: readonly string[] = []): string[] {
+  return ids.filter(
+    (id) =>
+      id.startsWith("events-push-") ||
+      EVENTS_RULE_CHECK_CATALOG.some(
+        (check) =>
+          check.id === id && check.modes.every((mode) => mode === "push"),
+      ),
+  );
 }
 
 export interface ExecuteHostedEventsConformanceArgs {
@@ -193,6 +197,8 @@ export async function executeHostedEventsConformance(
       manager,
       serverId,
       profile: normalizeEventsProfile(args.body.profile),
+      ruleChecks: runsRuleChecks(resolvedCheckIds),
+      deliveryModes: HOSTED_DELIVERY_MODES,
       ...(receiver ? { receiver } : {}),
       ...(args.body.checkInputs ? {checkInputs:args.body.checkInputs} : {}),
       ...(args.body.targets
