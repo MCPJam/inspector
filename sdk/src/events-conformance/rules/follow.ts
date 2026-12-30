@@ -10,7 +10,7 @@ import {
   streamedEvents,
   type SeenEvent,
 } from "./reading.js";
-import type { RuleContext } from "./types.js";
+import type { RuleContext, RuleReply } from "./types.js";
 
 /** The bounds put on a server's `nextPollMs`, so one page cannot eat the wait. */
 const MIN_POLL_MS = 50;
@@ -32,6 +32,8 @@ export interface Follower {
   truncated(): boolean | null;
   /** The server says there is nothing more for now. Only a poll can tell. */
   drained(): boolean;
+  /** Webhook only: the server is done with every event up to now. */
+  settled?(): Promise<boolean>;
   /** How long to wait before the next `look`, in ms. */
   waitMs(): number;
   look(): Promise<void>;
@@ -40,6 +42,8 @@ export interface Follower {
 
 const cursorOf = (value: unknown) => (typeof value === "string" ? value : null);
 const flagOf = (value: unknown) => (typeof value === "boolean" ? value : null);
+const cursorIn = (reply: RuleReply) =>
+  reply.ok ? cursorOf(reply.result.cursor) : null;
 
 async function followByPoll(
   ctx: RuleContext,
@@ -108,16 +112,27 @@ async function followByWebhook(
   if (!subscription.reply.ok) return undefined;
   const { cursor, truncated } = subscription.reply.result;
   let events: SeenEvent[] = [];
+  const look = async () => {
+    // POSTs can overtake each other, so arrival order is only the tie-break.
+    events = (await subscription.events()).sort((a, b) => a.at - b.at || 0);
+  };
   return {
     cursor: cursorOf(cursor),
     events: () => events,
     truncated: () => flagOf(truncated),
     drained: () => false,
-    waitMs: () => receiverPollMs(ctx),
-    async look() {
-      // POSTs can overtake each other, so arrival order is only the tie-break.
-      events = (await subscription.events()).sort((a, b) => a.at - b.at || 0);
+    async settled() {
+      if (truncated === true) return events.length > 0;
+      // A lost POST may come again after minutes. A URL from now is past every
+      // old event: once this one has the same cursor, none is on its way.
+      const now = await subscribeWith(ctx, { cursor: null });
+      const here = cursorIn(await subscription.refresh());
+      const there = cursorIn(await now.refresh());
+      await look();
+      return events.length > 0 && here !== null && here === there;
     },
+    waitMs: () => receiverPollMs(ctx),
+    look,
     stop: subscription.stop,
   };
 }
