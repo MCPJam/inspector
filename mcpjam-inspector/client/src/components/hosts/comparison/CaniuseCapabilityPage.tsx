@@ -293,7 +293,7 @@ export function CaniuseCapabilityPage({
                 <Button asChild variant="outline" size="sm" className="h-9">
                   <a
                     href={`https://app.mcpjam.com${
-                      capability.field.id === "eventsDeliveryModes"
+                      capability.field.id === extensionFieldId("events")
                         ? `${routePaths.events}?fallback=playground`
                         : routePaths.playground
                     }`}

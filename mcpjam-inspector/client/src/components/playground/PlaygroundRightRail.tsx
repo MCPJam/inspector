@@ -15,12 +15,10 @@ import { Button } from "@mcpjam/design-system/button";
 import { useExtensionWorkspaceState } from "@/components/host-workspace/ExtensionWorkspaceProvider";
 import { useExtensionRail } from "@/components/host-workspace/use-extension-rail";
 import { AppTabButton, ClientPanelMenu } from "@/components/client-workspace/ClientPanelMenu";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
-import { LoggerView } from "@/components/logger-view";
 import { ComputerStatusChip } from "@/components/computer/ComputerStatusChip";
-import { ComputerTerminal } from "@/components/computer/ComputerTerminal";
-import { ComputerTerminalPane } from "@/components/computer/ComputerTerminalPane";
 import { PaneMessage } from "@/components/computer/PaneMessage";
 import { useComputerTerminal } from "@/components/computer/useComputerTerminal";
 import {
@@ -78,6 +76,8 @@ export function PlaygroundRightRail({
 }) {
   const computersEnabled = useComputersEnabledState();
   const browsersEnabled = useBrowserEnabledState();
+  // Logs and Shell come only from the Playground's devtools handle.
+  const LoggerView = useClientPageDevtools()?.view("logs");
   // With plugin extensions on, the rail is always the tabbed side panel: App
   // tabs live beside Logs, and their container must never be swapped out.
   const extensionsEnabled =
@@ -87,7 +87,7 @@ export function PlaygroundRightRail({
     browsersEnabled !== true &&
     !extensionsEnabled
   ) {
-    return <LoggerView onClose={onClose} />;
+    return LoggerView ? <LoggerView onClose={onClose} /> : null;
   }
   return (
     <RightRailTabbed
@@ -131,6 +131,8 @@ function RightRailTabbed({
 }) {
   const [activeTab, setActiveTab] = useState<RightRailTab>("logs");
   const leftBrowserForLogs = useRef(false);
+  const devtools = useClientPageDevtools();
+  const LoggerView = devtools?.view("logs");
   // Plugin App tabs (this chat's thread, file and quick-action Apps, and open
   // settings) share the header with the built-in panes. An App tab, when one
   // is selected, wins over `activeTab`; choosing a built-in pane deselects it
@@ -144,7 +146,10 @@ function RightRailTabbed({
   // No Shell for a harness client: it runs on a throwaway per-conversation box,
   // not the personal computer this tab would open.
   const shellAvailable =
-    computersEnabled === true && !!hostConfig?.computer && !hostConfig?.harness;
+    computersEnabled === true &&
+    !!hostConfig?.computer &&
+    !hostConfig?.harness &&
+    devtools?.view("shell") !== undefined;
   // Which engine serves this project's computer work. The rail is an INDICATOR
   // only — switching lives on the Computer tab, which owns the consent gate.
   //
@@ -288,7 +293,7 @@ function RightRailTabbed({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
-          <LoggerView onClose={onClose} />
+          {LoggerView ? <LoggerView onClose={onClose} /> : null}
         </div>
         {browserActivity}
       </div>
@@ -372,7 +377,7 @@ function RightRailTabbed({
         )}
       >
         <div className="min-h-0 flex-1">
-          <LoggerView isCollapsable={false} />
+          {LoggerView ? <LoggerView isCollapsable={false} /> : null}
         </div>
         {browserActivity}
       </div>
@@ -496,6 +501,8 @@ function LocalShellBody({
   projectId: string | null;
 }) {
   const { consent, localTerminalAvailable } = engine;
+  const ComputerTerminal =
+    useClientPageDevtools()?.view("shell")?.ComputerTerminal;
   const themeMode = usePreferencesStore((state) => state.themeMode);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -549,7 +556,7 @@ function LocalShellBody({
               allow agent commands here.
             </span>
           </PaneMessage>
-        ) : showTerminal ? (
+        ) : showTerminal && ComputerTerminal ? (
           // `uploadEnabled={false}` for the same reason as the Computer tab's
           // local pane: the drag-and-drop upload posts to the CLOUD box's
           // upload route, and writing dropped files onto the user's real
@@ -601,6 +608,8 @@ function CloudShellBody({
   // One controller for the rail so the terminal session survives Logs ⇄ Shell
   // toggles (both bodies stay mounted; we only show/hide).
   const ct = useComputerTerminal({ projectId, isAuthenticated });
+  const ComputerTerminalPane =
+    useClientPageDevtools()?.view("shell")?.ComputerTerminalPane;
   // Open the terminal in the harness session workdir — but only for harness
   // hosts (plain computer hosts have no such dir → home).
   const isHarnessHost = !!hostConfig?.harness;
@@ -673,12 +682,14 @@ function CloudShellBody({
           the pane on it reconnects the terminal there as soon as the dir is
           known or a new harness session moves it. Within a conversation the
           dir is stable, so an open terminal is not disturbed between turns. */}
-      <ComputerTerminalPane
-        key={harnessCwd ?? ""}
-        controller={ct}
-        className="px-3 pb-3"
-        {...(harnessCwd ? { cwd: harnessCwd } : {})}
-      />
+      {ComputerTerminalPane ? (
+        <ComputerTerminalPane
+          key={harnessCwd ?? ""}
+          controller={ct}
+          className="px-3 pb-3"
+          {...(harnessCwd ? { cwd: harnessCwd } : {})}
+        />
+      ) : null}
     </>
   );
 }

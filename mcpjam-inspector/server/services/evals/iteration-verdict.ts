@@ -64,6 +64,8 @@ export interface EvalIterationVerdictInput {
    * byte-identical matching (no exemption), so skill-free suites are unaffected.
    */
   skillToolsActive?: boolean;
+  /** MCPJam's own MCP resource tools on offer; their calls are exempt too. */
+  mcpResourceToolNames?: readonly string[];
 
   // ── per-turn check results (computed by the caller / step facts) ──
   /** Scope-tagged per-turn results, OR `[]` (hosted skips per-turn checks). */
@@ -161,6 +163,7 @@ export function buildEvalIterationVerdict(
     input.matchOptions,
     {
       skillToolsActive: input.skillToolsActive === true,
+      mcpResourceToolNames: input.mcpResourceToolNames,
       // The failures the `failOnToolError` gate reads: a failed call followed
       // by an identical one is then graded as a retry, not as an extra.
       toolErrors: extractToolErrors(input.trace),

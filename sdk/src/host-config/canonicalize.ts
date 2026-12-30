@@ -34,6 +34,7 @@ import {
   OAUTH_PROFILE_EVIDENCE_STATUSES,
   OAUTH_SCOPE_REQUEST_MODES,
   OAUTH_TOKEN_ENDPOINT_AUTH_METHODS,
+  MODEL_RESOURCES_KEYS,
   MRTR_SUPPORT_MODES,
   PAGINATION_TRAVERSAL_MODES,
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
@@ -1080,6 +1081,18 @@ function canonicalizeMcpProfile(
       throw new Error("hostConfigV2: mcpProfile.webmcp must be a boolean");
     }
     out.webmcp = webmcp;
+  }
+
+  // Model access to resources. Explicit `true` and `false` are both kept.
+  if (input.modelResources !== undefined) {
+    const modelResources = canonicalBooleanCapabilityRecord(
+      "mcpProfile.modelResources",
+      input.modelResources,
+      MODEL_RESOURCES_KEYS
+    );
+    if (Object.keys(modelResources).length > 0) {
+      out.modelResources = modelResources;
+    }
   }
 
   // A legacy pin must be one of the versions accepted by initialize. Derive a
