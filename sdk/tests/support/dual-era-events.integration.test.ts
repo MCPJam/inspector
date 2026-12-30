@@ -54,6 +54,7 @@ describe("dual-era fixture Events surface", () => {
   }
 
   afterEach(async () => {
+    vi.useRealTimers();
     await close?.();
     close = undefined;
   });
@@ -239,13 +240,15 @@ describe("dual-era fixture Events surface", () => {
   });
 
   it("starts no earlier than maxAgeMs allows, and ignores it without a cursor", async () => {
+    // Only the test moves the clock, so a slow machine makes no event too old.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const manager = await connect("2026-07-28");
     const start = await manager.pollServerEvents("fixture", {
       ...subscription,
       cursor: null,
     });
     await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note: "old" });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    vi.setSystemTime(Date.now() + 300);
     await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note: "new" });
     const bounded = await manager.pollServerEvents("fixture", {
       ...subscription,
