@@ -21,7 +21,7 @@ export const events16: EventsRuleCheck<Events16Observation> = {
   id: "events-16",
   title: "An event answered with a redirect is not sent to the new URL",
   description:
-    "If your webhook answers an event with a redirect (302 or 307), the server must not call the new URL.",
+    "If the webhook answers an event with a redirect (302 or 307), the server must not call the new URL.",
   specLines: "605",
   modes: ["webhook"],
   needsReceiver: true,
