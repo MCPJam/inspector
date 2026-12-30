@@ -6,7 +6,17 @@ import {
   isJSONRPCErrorResponse,
   SdkHttpError,
 } from "@modelcontextprotocol/client";
-import type { MCPClientManager } from "../../mcp-client-manager/index.js";
+import { isAuthorizationRefusal } from "../../conformance-authorization.js";
+import {
+  credentialsFromServerConfig,
+  loginRequiredDetails,
+  sentCredentials,
+} from "../../conformance-login.js";
+import { isUnauthorized401 } from "../../mcp-client-manager/errors.js";
+import type {
+  HttpServerConfig,
+  MCPClientManager,
+} from "../../mcp-client-manager/index.js";
 import {
   EventsActiveNotificationMethod,
   EventsErrorNotificationMethod,
@@ -17,14 +27,19 @@ import {
   type EventsRequestMethod,
 } from "../../mcp-client-manager/events-ext.js";
 import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../../mcp-client-manager/events-ext-schemas.js";
+import { normalizeHeaders } from "../../mcp-client-manager/transport-utils.js";
 import { sleepWithSignal } from "../delivery-watchers.js";
 import { isRecord } from "./reading.js";
-import type {
-  RuleReply,
-  RuleStream,
-  RuleStreamEnd,
-  RuleStreamMessage,
+import {
+  RuleCouldNotRun,
+  type RuleContext,
+  type RuleRefusal,
+  type RuleReply,
+  type RuleStream,
+  type RuleStreamEnd,
+  type RuleStreamMessage,
 } from "./types.js";
+import { FORBIDDEN } from "./webhook-probe.js";
 
 const STREAM_METHODS = [
   EventsActiveNotificationMethod,
@@ -56,7 +71,7 @@ function httpReply(error: unknown): (RuleReply & { ok: false }) | undefined {
 }
 
 /** The JSON-RPC error inside whatever the client threw, when there is one. */
-function failedReply(error: unknown): RuleReply & { ok: false } {
+function rpcReply(error: unknown): RuleReply & { ok: false } {
   const overHttp = httpReply(error);
   if (overHttp) return overHttp;
   const direct = isRecord(error) ? error : {};
@@ -71,6 +86,100 @@ function failedReply(error: unknown): RuleReply & { ok: false } {
         ...(source.data !== undefined ? { data: source.data } : {}),
       }
     : { ok: false, code: null, message };
+}
+
+/** What the client threw, as the reply a check reads. */
+function failedReply(error: unknown): RuleReply & { ok: false } {
+  const reply = rpcReply(error);
+  return isAuthorizationRefusal(error) || isUnauthorized401(error)
+    ? { ...reply, unauthorized: true }
+    : reply;
+}
+
+/**
+ * The `details` of a check that `refusals` stopped, when what the server wants
+ * is a login. An HTTP 401 always says so. `Forbidden` says so only to a run
+ * with no login: "Servers MUST reject calls without an authorized principal
+ * with `Forbidden`" (events.mdx:477). With one, it is about permissions.
+ */
+export function loginGap(
+  manager: MCPClientManager,
+  serverId: string,
+  refusals: readonly RuleRefusal[]
+): Record<string, unknown> | undefined {
+  const config = manager.getServerConfig(serverId);
+  const source = credentialsFromServerConfig(config);
+  // As in `withoutLogin`, any custom header may be a login.
+  const noLogin =
+    config?.url !== undefined &&
+    config.credentialSource === undefined &&
+    !sentCredentials(source) &&
+    Object.keys(normalizeHeaders(config.requestInit?.headers)).length === 0;
+  return refusals.some(
+    ({ code, unauthorized }) => unauthorized || (noLogin && code === FORBIDDEN)
+  )
+    ? loginRequiredDetails(undefined, source)
+    : undefined;
+}
+
+/** Every field of a connection's config that can carry or renew a login. */
+const NO_LOGIN = {
+  accessToken: undefined,
+  authProvider: undefined,
+  refreshToken: undefined,
+  clientId: undefined,
+  clientSecret: undefined,
+  onTokensRotated: undefined,
+  onUnauthorized: undefined,
+  sessionId: undefined,
+} satisfies Partial<HttpServerConfig>;
+
+/**
+ * Open a second connection to the server with every login left out, custom
+ * headers included, since any of them may be one. The URL stays as it is. It
+ * goes through the run's own manager, so that a hosted run keeps its rules on
+ * which addresses it may reach.
+ */
+export async function withoutLogin<T>(
+  manager: MCPClientManager,
+  serverId: string,
+  signal: AbortSignal,
+  use: (request: RuleContext["request"]) => Promise<T>
+): Promise<T> {
+  const config = manager.getServerConfig(serverId);
+  if (!config?.url) {
+    throw new RuleCouldNotRun("only an HTTP connection can have a login");
+  }
+  const anonymousId = `${serverId} (no login)`;
+  try {
+    try {
+      await manager.connectToServer(
+        anonymousId,
+        {
+          ...config,
+          ...NO_LOGIN,
+          requestInit: { ...config.requestInit, headers: undefined },
+        },
+        { signal }
+      );
+    } catch (error) {
+      const { message } = failedReply(error);
+      throw new RuleCouldNotRun(
+        `the server does not let a caller with no login connect: ${message}`
+      );
+    }
+    const support = await manager.ensureEventsSupport(anonymousId);
+    if (support.beta !== true) {
+      throw new RuleCouldNotRun(
+        "the server does not declare Events to a caller with no login"
+      );
+    }
+    return await use((method, params) =>
+      requestRule(manager, anonymousId, method, params, signal)
+    );
+  } finally {
+    await manager.removeServer(anonymousId);
+  }
 }
 
 export async function requestRule(
@@ -146,8 +255,13 @@ export function openRuleStream(
       (result): RuleStreamEnd => ({ kind: "result", result }),
       (error): RuleStreamEnd => {
         if (controller.signal.aborted) return { kind: "closed" };
-        const reply = failedReply(error);
-        return { kind: "error", code: reply.code, message: reply.message };
+        const { code, message, unauthorized } = failedReply(error);
+        return {
+          kind: "error",
+          code,
+          message,
+          ...(unauthorized ? { unauthorized } : {}),
+        };
       }
     )
     .then((outcome) => {

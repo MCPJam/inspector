@@ -20,6 +20,7 @@ import {
   EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
   isMissingInputCheck,
+  missingInputMessage,
   runEventsConformance,
   startEventsConformanceReceiver,
   type EventsCheckId,
@@ -304,10 +305,29 @@ const STATUS_LABEL: Record<EventsCheckResult["status"], string> = {
 
 /**
  * A rule check (`events-1` …) that could not run is a warning: the rule applies
- * and nothing was learned about it. One that does not apply is a skip.
+ * and nothing was learned about it. It is a skip when the rule does not apply,
+ * or when the run only lacks setup, like a login or a webhook receiver.
  */
 function isRuleWarning(check: EventsCheckResult): boolean {
-  return /^events-\d+$/.test(check.id) && check.skipReason === "could-not-run";
+  return (
+    /^events-\d+$/.test(check.id) &&
+    check.skipReason === "could-not-run" &&
+    !isMissingInputCheck(check)
+  );
+}
+
+/**
+ * A passed row needs no message, unless the check asks for what is off limits:
+ * any refusal passes it, and only the server's error tells a missing permission
+ * from a wrong name.
+ */
+function showsMessage(check: EventsCheckResult): boolean {
+  return (
+    check.status !== "passed" ||
+    EVENTS_RULE_CHECK_CATALOG.some(
+      ({ id, namesOffLimits }) => id === check.id && namesOffLimits,
+    )
+  );
 }
 
 /** The human table for stderr. Never contains secrets. */
@@ -321,13 +341,12 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
   for (const check of result.checks) {
     if (isMissingInputCheck(check)) {
       const label = check.details?.missingInput === "eventsEvent" ? "NEEDS INPUT" : "NEEDS SETUP";
-      lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${check.message}`);
+      lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${missingInputMessage(check)}`);
       continue;
     }
-    const note =
-      check.status === "passed"
-        ? ""
-        : ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`;
+    const note = showsMessage(check)
+      ? ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`
+      : "";
     lines.push(
       `  ${isRuleWarning(check) ? "WARN" : STATUS_LABEL[check.status]}  ${check.strength.padEnd(6)}  ${check.id.padEnd(idWidth)}  ${check.title}${note}`,
     );

@@ -14,6 +14,7 @@ const plain = {
   needsReceiver: false,
   usesReceiver: false,
   usesTrigger: false,
+  namesOffLimits: false,
   takesReplayLimit: false,
 };
 
@@ -49,5 +50,12 @@ export const eventsRuleCatalog: typeof EVENTS_RULE_CHECK_CATALOG = [
     id: "events-5",
     title: "Sends a bad subscription",
     modes: ["webhook"],
+  },
+  {
+    ...plain,
+    id: "events-6",
+    title: "Asks for what is off limits",
+    modes: ["webhook"],
+    namesOffLimits: true,
   },
 ];

@@ -37,6 +37,31 @@ export const LeanCursorProbes = z
   )
   .length(3);
 
+/** `Reply.json` in `sdk/verification/Conformance/EventsWebhookProbe.lean`. */
+export const LeanProbeReply = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("accepted") }),
+  z.strictObject({ kind: z.literal("refused"), code: z.number() }),
+  z.strictObject({ kind: z.literal("unclear") }),
+]);
+
+/** `probesField` there: every request a check sends, in order. */
+export const LeanWebhookProbes = z
+  .array(
+    z.strictObject({
+      method: z.enum(["events/subscribe", "events/unsubscribe"]),
+      login: z.boolean(),
+      scheme: z.enum(["https", "http"]),
+      secret: z
+        .strictObject({
+          hasPrefix: z.boolean(),
+          isBase64: z.boolean(),
+          bytes: z.number(),
+        })
+        .nullable(),
+    })
+  )
+  .min(2);
+
 /** One comparison of the two requests, with the answers a table grades. */
 export const leanCursorLegs = <T extends z.ZodType>(answer: T) =>
   z.strictObject({

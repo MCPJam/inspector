@@ -133,7 +133,7 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
 
   it("events-5 W2: a trigger that publishes nothing is a Warning", async () => {
     const result = await runRulesOnFixture({
-      query: "?eventsReplay=capped",
+      query: "?eventsCaller=trusted&eventsReplay=capped",
       events: { autoEmitMs: 0 },
       config: {
         checkIds: ["events-5"],
@@ -233,6 +233,26 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
       result.checks.map(() => "Skip")
     );
   });
+
+  it.each([
+    ["login", {}],
+    [
+      "webhook receiver",
+      { query: "?eventsCaller=trusted", withoutReceiver: true },
+    ],
+  ])(
+    "events-3, events-4: is a Skip for webhook delivery to a run with no %s",
+    async (_what, options) => {
+      const { checks } = await runRulesOnFixture({
+        ...options,
+        config: {
+          checkIds: ["events-3", "events-4"],
+          deliveryModes: ["webhook"],
+        },
+      });
+      expect(checks.map(rubricStatus)).toEqual(["Skip", "Skip"]);
+    }
+  );
 
   it("runs the whole batch against one URL", async () => {
     const result = await runRulesOnFixture({

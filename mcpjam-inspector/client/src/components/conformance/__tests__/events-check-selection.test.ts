@@ -17,6 +17,7 @@ const all = new Set<EventsRuleCheckId>([
   "events-3",
   "events-4",
   "events-5",
+  "events-6",
 ]);
 
 describe("Events picker", () => {
@@ -29,6 +30,7 @@ describe("Events picker", () => {
       "events-3",
       "events-4",
       "events-5",
+      "events-6",
     ]);
   });
 

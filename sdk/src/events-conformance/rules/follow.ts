@@ -3,7 +3,7 @@
  * a wanted number of events has followed it, or again from an old cursor.
  */
 import type { DeliveryMode } from "../../events/profiles.js";
-import { subscribe } from "./cursor-probe.js";
+import { subscribeWith } from "./cursor-probe.js";
 import {
   openStream,
   polledEvents,
@@ -42,8 +42,8 @@ export interface Follower {
 
 const cursorOf = (value: unknown) => (typeof value === "string" ? value : null);
 const flagOf = (value: unknown) => (typeof value === "boolean" ? value : null);
-const cursorIn = (reply?: RuleReply) =>
-  reply?.ok ? cursorOf(reply.result.cursor) : null;
+const cursorIn = (reply: RuleReply) =>
+  reply.ok ? cursorOf(reply.result.cursor) : null;
 
 async function followByPoll(
   ctx: RuleContext,
@@ -108,8 +108,8 @@ async function followByWebhook(
   ctx: RuleContext,
   from: string | null
 ): Promise<Follower | undefined> {
-  const subscription = await subscribe(ctx, { cursor: from });
-  if (!subscription?.reply.ok) return undefined;
+  const subscription = await subscribeWith(ctx, { cursor: from });
+  if (!subscription.reply.ok) return undefined;
   const { cursor, truncated } = subscription.reply.result;
   let events: SeenEvent[] = [];
   const look = async () => {
@@ -125,9 +125,9 @@ async function followByWebhook(
       if (truncated === true) return events.length > 0;
       // A lost POST may come again after minutes. A URL from now is past every
       // old event: once this one has the same cursor, none is on its way.
-      const now = await subscribe(ctx, { cursor: null });
+      const now = await subscribeWith(ctx, { cursor: null });
       const here = cursorIn(await subscription.refresh());
-      const there = cursorIn(await now?.refresh());
+      const there = cursorIn(await now.refresh());
       await look();
       return events.length > 0 && here !== null && here === there;
     },
