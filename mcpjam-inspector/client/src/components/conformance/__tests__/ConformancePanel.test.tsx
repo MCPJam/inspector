@@ -573,7 +573,9 @@ describe("ConformanceTab", () => {
       const section = within(screen.getByTestId("conformance-events-section"));
       const toggle = section.getByLabelText("Run Events");
       fireEvent.click(toggle);
-      expect(section.getByLabelText("Run Polls for an event")).toBeChecked();
+      expect(section.getByLabelText("Run Reads every mode")).toBeChecked();
+      // It still needs a replay limit.
+      expect(section.getByLabelText("Run Polls for an event")).not.toBeChecked();
       fireEvent.click(toggle);
       fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));

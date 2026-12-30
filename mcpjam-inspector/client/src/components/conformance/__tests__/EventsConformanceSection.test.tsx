@@ -250,7 +250,12 @@ describe("Events checks that still need input", () => {
   const expectWaiting = async (label: string) => {
     await eventsListed();
     expect(screen.getByText(/check needs input/)).toBeVisible();
-    expect(screen.getByText("Needs input")).toBeVisible();
+    // Unpicked rows have the tag too, so look at this check's own row.
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`^${label.replace("Run ", "")}`),
+      }),
+    ).toHaveTextContent("Needs input");
     expect(screen.getByLabelText(label)).not.toBeChecked();
     expect(
       screen.getByTestId("conformance-events-trigger-preview"),
