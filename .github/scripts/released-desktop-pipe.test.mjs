@@ -161,7 +161,9 @@ test("only fixed diagnostic outcomes escape a private channel", async (t) => {
       const input = new PassThrough(),
         output = new PassThrough();
       const probe = openDesktopPipe({ stdio: [, , , input, output] }, 6543);
+      let calls = 0;
       input.on("data", (bytes) => {
+        calls++;
         const req = JSON.parse(bytes.toString().slice(0, -1));
         const reply = (body) =>
           output.write(
@@ -194,6 +196,9 @@ test("only fixed diagnostic outcomes escape a private channel", async (t) => {
         });
       });
       assert.equal(await probe.stage(), step + "_" + reason);
+      assert.equal(await probe.stage(), step + "_" + reason);
+      await assert.rejects(probe.evaluate("true"));
+      assert.equal(calls, steps.indexOf(step) + 1);
       draw.saw(reason);
       probe.close();
     },
@@ -246,4 +251,42 @@ test("synchronous write errors never reach workflow output", async () => {
     probe.evaluate("true"),
     /^Error: Desktop pipe unavailable$/,
   );
+});
+
+test("the workflow snapshot preserves a tool probe rejection even if a new page would be mounted", async () => {
+  const { exerciseTools } = await import("./released-desktop-tools.mjs");
+  const input = new PassThrough(),
+    output = new PassThrough();
+  const probe = openDesktopPipe({ stdio: [, , , input, output] }, 6543);
+  const calls = [];
+  input.on("data", (bytes) => {
+    const { id, sessionId, method, params } = JSON.parse(
+      bytes.toString().slice(0, -1),
+    );
+    calls.push(method);
+    const reply = (body) =>
+      output.write(JSON.stringify({ id, sessionId, ...body }) + "\0");
+    if (calls.length === 1) return reply({ error: { message: "PRIVATE" } });
+    if (method === "Target.getTargets")
+      return reply({
+        result: { targetInfos: [{ type: "page", url: app, targetId: "new" }] },
+      });
+    if (method === "Target.attachToTarget")
+      return reply({ result: { sessionId: "new" } });
+    return reply({
+      result: {
+        result: { value: !params.expression.includes("startup-recovery-card") },
+      },
+    });
+  });
+  await assert.rejects(exerciseTools(probe), {
+    message: "Desktop tools probe failed at tools",
+  });
+  assert.equal(await probe.stage(), "targets_rejected");
+  await assert.rejects(
+    probe.evaluate("true"),
+    /^Error: Desktop pipe unavailable$/,
+  );
+  assert.deepEqual(calls, ["Target.getTargets"]);
+  probe.close();
 });

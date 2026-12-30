@@ -104,7 +104,23 @@ function channel(input, output) {
 export function openDesktopPipe(child, port) {
   const { call, close } = channel(child.stdio[3], child.stdio[4]);
   let session;
+  let failure;
+  // exerciseTools replaces exceptions with a fixed tool stage. The workflow
+  // then asks for a snapshot, which must never attach to a replacement page.
   async function evaluate(expression) {
+    if (failure) throw failure;
+    try {
+      return await evaluateOnce(expression);
+    } catch (error) {
+      failure ??=
+        error instanceof ProbeFailure
+          ? error
+          : new ProbeFailure("probe_unavailable");
+      close();
+      throw failure;
+    }
+  }
+  async function evaluateOnce(expression) {
     if (!session) {
       const { targetInfos } = await call("targets", "Target.getTargets");
       const { id: targetId, stage } = pageSelection(targetInfos, port);
