@@ -41,7 +41,7 @@ vi.mock("../PersistEventsConformanceRun", () => ({
 
 const webhook = "Run Waits for a webhook";
 const poll = "Run Polls for an event";
-const consent = /Allow plain HTTP/;
+const httpNote = "Some servers require HTTPS.";
 const key = (project: string, server: string) =>
   `mcpjam-events-callback:${JSON.stringify([project, server])}`;
 const setup = (projectId = "project", name = "Shop") => (
@@ -385,27 +385,32 @@ describe("Events receiver setup", () => {
     );
     const view = open();
     expect(await screen.findByText(/Using Playground/)).toBeVisible();
-    expect(screen.queryByLabelText(consent)).toBeNull();
+    expect(screen.queryByText(httpNote)).toBeNull();
     expect(screen.queryByPlaceholderText("Port")).toBeNull();
     const options = await submit();
     expect(options.publicOrigin).toBe("https://tunnel.example/prefix");
     expect(options).not.toHaveProperty("listenPort");
     expect(options).not.toHaveProperty("insecureLocalReceiver");
     view.rerender(setup("other"));
-    expect(await screen.findByLabelText(consent)).not.toBeChecked();
+    expect(
+      await screen.findByRole("radio", { name: "This machine" }),
+    ).toBeChecked();
     view.rerender(setup("project", "Other"));
-    expect(screen.getByLabelText(consent)).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "This machine" })).toBeChecked();
   });
 
-  it("requires fresh HTTP consent and warns about a check that could not run", async () => {
+  it("uses this machine over plain HTTP by default", async () => {
+    open();
+    expect(screen.getByText(httpNote)).toBeVisible();
+    const options = await submit();
+    expect(options).toMatchObject({ insecureLocalReceiver: true });
+    expect(options).not.toHaveProperty("publicOrigin");
+  });
+
+  it("runs on a saved HTTP URL and warns about a check that could not run", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();
-    const allow = await screen.findByLabelText(consent);
-    expect(allow).not.toBeChecked();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("0 trigger requests");
-    fireEvent.click(allow);
+    expect(await screen.findByText(httpNote)).toBeVisible();
     expect(
       screen.getByTestId("conformance-events-trigger-preview"),
     ).toHaveTextContent("1 will fire its trigger");
@@ -413,7 +418,6 @@ describe("Events receiver setup", () => {
       insecureLocalReceiver: true,
       publicOrigin: "http://local.example/prefix",
     });
-    expect(screen.getByLabelText(consent)).not.toBeChecked();
     expect(
       screen.getByText("0 passed, 0 failed, 1 warned, 0 skipped"),
     ).toBeVisible();
@@ -431,8 +435,10 @@ describe("Events receiver setup", () => {
     );
   });
 
-  it("keeps polling active when no HTTP consent is given", async () => {
+  it("keeps polling active while the webhook URL is missing", async () => {
     open();
+    fireEvent.click(screen.getByRole("radio", { name: "Custom URL" }));
+    expect(screen.getByText(/Checks that need a receiver/)).toBeVisible();
     fireEvent.click(
       screen.getByLabelText(poll),
     );
@@ -496,7 +502,7 @@ describe("Events receiver setup", () => {
 
   it("checks HTTPS rejection without a receiver", async () => {
     open("Run Sends a bad subscription");
-    expect(screen.queryByLabelText(consent)).toBeNull();
+    expect(screen.queryByRole("radio", { name: "This machine" })).toBeNull();
     const options = await submit();
     expect(options).not.toHaveProperty("publicOrigin");
     expect(options).not.toHaveProperty("insecureLocalReceiver");

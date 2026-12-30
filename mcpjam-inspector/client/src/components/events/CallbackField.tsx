@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import { Copy } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -31,7 +30,7 @@ export function CallbackField({
     ? `${base}/* → ${localCallbackBase}/*`
     : null;
   const customFlag = custom && base ? ` --public-url '${base.replaceAll("'", "'\\''")}'` : "";
-  const cliFlags = `--mode webhook${customFlag}${form.needsAcknowledgement ? " --insecure-local-receiver" : ""}`;
+  const cliFlags = `--mode webhook${customFlag}${form.plainHttp ? " --insecure-local-receiver" : ""}`;
 
   return (
     <fieldset className="space-y-2 pt-2">
@@ -87,17 +86,8 @@ export function CallbackField({
           </FieldError>
         </div>
       ) : null}
-      {form.needsAcknowledgement ? (
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id={`${id}-http`}
-            checked={form.acknowledged}
-            onCheckedChange={(checked) => form.setAcknowledged(checked === true)}
-          />
-          <Label htmlFor={`${id}-http`} className="text-xs">
-            Allow plain HTTP for local development. Some servers require HTTPS.
-          </Label>
-        </div>
+      {form.plainHttp ? (
+        <p className="text-[11px] text-muted-foreground">Some servers require HTTPS.</p>
       ) : null}
       {rule ? (
         <div className="space-y-1 rounded-md border border-border p-2 text-[11px]">

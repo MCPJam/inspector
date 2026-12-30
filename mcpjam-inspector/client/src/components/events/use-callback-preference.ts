@@ -38,15 +38,13 @@ export function useCallbackPreference(
   // The preference as saved for this server, which edits to the draft don't move.
   const [saved, setSaved] = useState(draft);
   // Reset before committing a new project or server so a run can never pick
-  // the previous server's URL or consent, even for a single render.
+  // the previous server's URL, even for a single render.
   const [scope, setScope] = useState(key);
-  const [acknowledged, setAcknowledged] = useState(false);
   if (scope !== key) {
     const stored = readPreference(key);
     setScope(key);
     setDraft(stored);
     setSaved(stored);
-    setAcknowledged(false);
   }
 
   const remember = (value: ReceiverChoice) => {
@@ -67,12 +65,12 @@ export function useCallbackPreference(
     }
   };
 
-  return { draft, setDraft, saved, remember, acknowledged, setAcknowledged };
+  return { draft, setDraft, saved, remember };
 }
 
 /**
- * The `https` receiver saved for a local server, if one is. A plain-`http`
- * receiver needs the user's consent for each subscription, so it doesn't count.
+ * The `https` receiver saved for a local server, if one is. A conformant server
+ * refuses a plain-`http` receiver, so that one doesn't count.
  */
 export function savedHttpsReceiver(
   projectId: string | null | undefined,
@@ -95,20 +93,20 @@ export interface CallbackForm {
   setCustomCallbackUrl: (value: string) => void;
   callbackUrl?: string;
   callbackUrlError: string | null;
-  /** HTTP callbacks need explicit consent for each subscription. */
-  needsAcknowledgement: boolean;
-  acknowledged: boolean;
-  setAcknowledged: (value: boolean) => void;
+  /** The receiver is plain `http`, which a conformant server refuses. */
+  plainHttp: boolean;
 }
 
-/** Shared callback validation and per-use HTTP consent for local webhooks. */
+/** Shared callback choice and validation for local webhooks. */
 export function useCallbackForm(
   projectId: string | null | undefined,
   serverId: string | undefined,
   rememberChoice = true,
 ) {
-  const { draft, setDraft, saved, remember, acknowledged, setAcknowledged } =
-    useCallbackPreference(projectId, serverId);
+  const { draft, setDraft, saved, remember } = useCallbackPreference(
+    projectId,
+    serverId,
+  );
   const custom = draft.kind === "custom";
   const checked = custom ? checkCallbackUrl(draft.url) : undefined;
   const receiver: ReceiverChoice | undefined = custom
@@ -129,19 +127,13 @@ export function useCallbackForm(
             : { kind, baseUrl: previous.ok ? previous.url.href : "" },
         );
       }
-      setAcknowledged(false);
     },
     customCallbackUrl: draft.url,
-    setCustomCallbackUrl: (url) => {
-      setDraft({ ...draft, url });
-      setAcknowledged(false);
-    },
+    setCustomCallbackUrl: (url) => setDraft({ ...draft, url }),
     callbackUrl: checked?.ok ? checked.url.href : undefined,
     callbackUrlError:
       draft.url.trim() && checked && !checked.ok ? checked.reason : null,
-    needsAcknowledgement: !custom || (checked?.ok === true && checked.insecure),
-    acknowledged,
-    setAcknowledged,
+    plainHttp: !custom || (checked?.ok === true && checked.insecure),
   };
 
   return { fields, receiver, saved, remember };

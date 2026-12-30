@@ -264,12 +264,8 @@ function EventsSection({
     false,
   );
   const savedHttps = httpsReceiverOf(callback.saved);
-  const { needsAcknowledgement, acknowledged, setAcknowledged } =
-    callback.fields;
-  const receiver =
-    localReceiver && (!needsAcknowledgement || acknowledged)
-      ? callback.receiver
-      : undefined;
+  const { plainHttp } = callback.fields;
+  const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
   const hasChecks = checkIds.length > 0;
   useEffect(() => {
@@ -341,7 +337,7 @@ function EventsSection({
       return;
     }
 
-    if (receiver?.kind === "custom" && !needsAcknowledgement && !savedHttps) {
+    if (receiver?.kind === "custom" && !plainHttp && !savedHttps) {
       callback.remember(receiver);
     }
     const controller = new AbortController();
@@ -383,9 +379,7 @@ function EventsSection({
         ...(receiver?.kind === "custom"
           ? { publicOrigin: receiver.baseUrl }
           : {}),
-        ...(receiver && needsAcknowledgement
-          ? { insecureLocalReceiver: true }
-          : {}),
+        ...(receiver && plainHttp ? { insecureLocalReceiver: true } : {}),
         signal: controller.signal,
       });
       if ("runId" in response) {
@@ -419,8 +413,6 @@ function EventsSection({
         }
       }
     } finally {
-      // Keep the trigger preview stable until the run finishes.
-      setAcknowledged(false);
       setRunning(false);
       onRunningChange?.(false);
       abortRef.current = null;
