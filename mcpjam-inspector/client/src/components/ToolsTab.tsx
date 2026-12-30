@@ -97,7 +97,7 @@ import type { MCPServerConfig, TaskMode } from "@mcpjam/sdk/browser";
 import { isNormalizedError } from "@mcpjam/sdk/browser";
 import { WebApiError } from "@/lib/apis/web/base";
 import { track } from "@/lib/analytics";
-import { executeManualTool } from "./tools/execute-manual-tool";
+import { executeTrackedTool } from "@/lib/execute-tracked-tool";
 import { useQuery } from "convex/react";
 import { stripConvexReservedKeys } from "@/lib/convex-args";
 import { useToolQualityEnabled } from "@/hooks/useToolQualityEnabled";
@@ -1355,7 +1355,8 @@ export function ToolsTab({
         ? { ttl: taskTtl > 0 ? taskTtl : undefined }
         : undefined;
 
-      const response = await executeManualTool(
+      const response = await executeTrackedTool(
+        "tools_tab",
         serverName,
         selectedTool,
         params,

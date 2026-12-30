@@ -1,5 +1,5 @@
 import { STRICT_COUNT_MAX } from "@/shared/posthog-project";
-import type { ChatRequestLocation } from "@/shared/strict-posthog";
+import type { ChatRequestLocation, PlaygroundInvocation } from "@/shared/strict-posthog";
 import { track } from "./analytics";
 
 type Finish = {
@@ -73,15 +73,21 @@ function toolReason(reply?: ToolReply) {
   return reply.result?.isError ? "tool_error" : "none";
 }
 
-export function startToolRequest() {
+export type ToolRequestSource = "tools_tab" | PlaygroundInvocation;
+
+export function startToolRequest(invocation: ToolRequestSource = "tools_tab") {
+  const source =
+    invocation === "tools_tab"
+      ? { location: "tools_tab" }
+      : { location: "ui_playground", invocation };
   const duration = timer();
-  track("tool_request_started", { location: "tools_tab" });
+  track("tool_request_started", source);
   return (reply?: ToolReply) => {
     const duration_ms = duration();
     if (duration_ms === undefined) return;
     const reason = toolReason(reply);
     track("tool_request_outcome", {
-      location: "tools_tab",
+      ...source,
       outcome:
         reason === "cancelled"
           ? "stopped"
