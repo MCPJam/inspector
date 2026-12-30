@@ -5,12 +5,18 @@ import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@mcpjam/design-system/tooltip";
 import { cn } from "@mcpjam/design-system/cn";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
   { kind: "local", label: "This machine", detail: "For servers that can reach this machine over HTTP." },
+  { kind: "hosted", label: "MCPJam URL", detail: "MCPJam's public HTTPS inbox. No tunnel needed." },
   { kind: "custom", label: "Custom URL", detail: "Use your own reverse proxy or tunnel." },
 ] as const;
 
@@ -36,7 +42,9 @@ export function CallbackField({
   return (
     <fieldset className="space-y-2 pt-2">
       <legend className="text-xs font-medium">Callback</legend>
-      {choices.map(({ kind, label, detail }) => (
+      {choices.map(({ kind, label, detail }) => {
+        const disabled = kind === "hosted" && !form.hostedAvailable;
+        const choice = (
         <label
           key={kind}
           className={cn(
@@ -44,12 +52,14 @@ export function CallbackField({
             form.receiverKind === kind
               ? "border-primary bg-primary/10 text-foreground"
               : "border-border text-muted-foreground hover:bg-accent",
+            disabled && "cursor-not-allowed opacity-50",
           )}
         >
           <input
             type="radio"
             name={`${id}-receiver`}
             checked={form.receiverKind === kind}
+            disabled={disabled}
             aria-label={label}
             aria-describedby={`${id}-${kind}-hint`}
             onChange={() => {
@@ -65,7 +75,14 @@ export function CallbackField({
             </span>
           </span>
         </label>
-      ))}
+        );
+        return disabled ? (
+          <Tooltip key={kind}>
+            <TooltipTrigger asChild>{choice}</TooltipTrigger>
+            <TooltipContent>MCPJam URLs need a project in your MCPJam account.</TooltipContent>
+          </Tooltip>
+        ) : choice;
+      })}
       {custom ? (
         <div className="space-y-1">
           <Label htmlFor={`${id}-url`} className="text-xs">Callback URL</Label>
@@ -123,7 +140,7 @@ export function CallbackField({
           </FieldError>
         </div>
       ) : null}
-      {showWatchFlags && (!custom || base) ? (
+      {showWatchFlags && (form.receiverKind === "local" || base) ? (
         <div className="space-y-0.5 text-[11px] text-muted-foreground">
           <p>CLI flags</p>
           <code className="break-all text-foreground">{cliFlags}</code>

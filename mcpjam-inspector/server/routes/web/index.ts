@@ -27,6 +27,7 @@ import tools from "./tools.js";
 import resources from "./resources.js";
 import tasksWeb from "./tasks.js";
 import eventsWeb from "./events.js";
+import eventsRelay from "./events-relay.js";
 import prompts from "./prompts.js";
 import chatV2 from "./chat-v2.js";
 import chatPrepare from "./chat-prepare.js";
@@ -95,6 +96,10 @@ web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // simulate and slot-state re-check project Events access with the caller's
 // bearer before touching the inbox with the admin token.
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+// The local app's way to an MCPJam webhook URL. Outside `/events/*` because
+// the per-server budget there meters calls to the caller's MCP server, and
+// these never reach one; the router limits what it does spend.
+web.use("/events-relay/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/scenarios/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // Swarm (journey-execution) launch route — member-gated. The runner-control
@@ -321,6 +326,7 @@ web.route("/tools", tools);
 web.route("/resources", resources);
 web.route("/tasks", tasksWeb);
 web.route("/events", eventsWeb);
+web.route("/events-relay", eventsRelay);
 web.route("/prompts", prompts);
 web.route("/scenarios", scenarios);
 web.route("/swarm", swarmRuns);

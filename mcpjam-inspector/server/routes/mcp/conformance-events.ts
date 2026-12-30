@@ -18,7 +18,11 @@ import {
   type MCPClientManager,
 } from "@mcpjam/sdk";
 import { withLocalEventsVersion } from "./events-version.js";
+import { requestBearer } from "../../utils/latest-local-bearer.js";
 import { logger } from "../../utils/logger.js";
+import { createHostedEventsConformanceReceiver } from "../../services/events/conformance-receiver.js";
+import { relayInboxEndpoint } from "../../services/events/hosted-relay.js";
+import { randomInboxId } from "../../services/events/inbox-id.js";
 import { openLocalConformanceReceiver } from "../../services/events/local-conformance-receiver.js";
 import {
   localEventsCallbackBase,
@@ -31,6 +35,8 @@ interface ExecuteLocalEventsConformanceArgs {
   manager: MCPClientManager;
   serverId: string;
   body: EventsConformanceBody;
+  /** Receive webhooks at an MCPJam URL, made with this person's login. */
+  hostedReceiver?: { projectId: string; bearer: string };
   signal?: AbortSignal;
 }
 
@@ -40,7 +46,15 @@ export async function executeLocalEventsConformance(
   const { publicOrigin, insecureLocalReceiver } = args.body;
   const resolvedCheckIds = resolveSelectedCheckIds(args.body);
   let receiver: EventsConformanceReceiverPort | undefined;
-  if (
+  if (args.hostedReceiver && requiresInbox(args.body, resolvedCheckIds)) {
+    receiver = createHostedEventsConformanceReceiver({
+      endpoint: relayInboxEndpoint({
+        scope: "run",
+        sessionId: randomInboxId(),
+        ...args.hostedReceiver,
+      }),
+    });
+  } else if (
     (publicOrigin || insecureLocalReceiver) &&
     requiresInbox(args.body, resolvedCheckIds)
   ) {
@@ -110,6 +124,8 @@ export async function executeLocalEventsConformance(
 
 const localEventsSchema = eventsConformanceBodySchema.safeExtend({
   serverId: z.string().min(1),
+  /** Use an MCPJam URL, made in this project. Replaces `publicOrigin`. */
+  hostedReceiver: z.object({ projectId: z.string().min(1) }).optional(),
 });
 
 const eventsConformanceLocal = new Hono();
@@ -140,10 +156,18 @@ eventsConformanceLocal.post("/", async (c) => {
         400,
       );
     }
+    const { serverId, hostedReceiver } = parsed.data;
+    const bearer = requestBearer(c);
+    if (hostedReceiver && !bearer) {
+      throw new InvalidEventsReceiverError("Sign in to MCPJam to use an MCPJam URL.");
+    }
     const result = await executeLocalEventsConformance({
       manager: c.mcpClientManager,
-      serverId: parsed.data.serverId,
+      serverId,
       body: parsed.data,
+      ...(hostedReceiver && bearer
+        ? { hostedReceiver: { ...hostedReceiver, bearer } }
+        : {}),
       signal: c.req.raw.signal,
     });
     return c.json({ success: true, result });

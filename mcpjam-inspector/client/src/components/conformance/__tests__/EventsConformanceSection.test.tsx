@@ -305,6 +305,19 @@ describe("Events receiver setup", () => {
     expect(screen.getByLabelText(consent)).not.toBeChecked();
   });
 
+  it("runs at an MCPJam URL in this project, and still offers the other choices", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: "MCPJam URL" }));
+    expect(screen.queryByLabelText(consent)).toBeNull();
+    const options = await submit();
+    expect(options.hostedReceiver).toEqual({ projectId: "project" });
+    expect(options).not.toHaveProperty("publicOrigin");
+    expect(options).not.toHaveProperty("insecureLocalReceiver");
+    expect(localStorage.getItem(key("project", "Shop"))).toBe("hosted");
+    expect(screen.getByRole("radio", { name: "MCPJam URL" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "This machine" })).toBeEnabled();
+  });
+
   it("requires fresh HTTP consent and warns about a check that had no receiver", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();

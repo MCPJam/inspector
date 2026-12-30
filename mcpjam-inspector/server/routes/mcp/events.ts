@@ -14,6 +14,7 @@
  *   POST subscriptions               EventsCreateSubscriptionRequest (+ projectId?) → {subscription}
  *   POST subscriptions/:id/state     {desiredState} → {subscription}
  *   POST subscriptions/:id/rotate    → {subscription}
+ *   GET  subscriptions/:id/slot-state  → EventsSlotStateResponse (MCPJam URL only)
  *   POST simulate                    EventsSimulateRequest → {entry}
  *   GET  feed?after=&limit=&projectId=  → {entries, nextAfter}
  *   GET  stream?after=&projectId=       SSE of EventsStreamFrame
@@ -52,6 +53,7 @@ import {
 import { parseReceiverChoice } from "../../services/events/receivers.js";
 import { classifyEventsRouteError } from "../../services/events/route-errors.js";
 import { streamEventCatalogChanges } from "../../services/events/catalog-changes.js";
+import { requestBearer } from "../../utils/latest-local-bearer.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 
 export interface LocalEventsRouterOptions {
@@ -338,7 +340,7 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     }
     const receiver = parseReceiverChoice(body.receiver);
     if (!receiver || (body.receiver !== undefined && mode !== "webhook")) {
-      return eventsError(c, 400, "EVENTS_UNAVAILABLE", "Choose This machine or Custom URL for webhook delivery.");
+      return eventsError(c, 400, "EVENTS_UNAVAILABLE", "Choose This machine, MCPJam URL or Custom URL for webhook delivery.");
     }
     const projectId = projectIdOf(body.projectId);
     const request: EventsCreateSubscriptionRequest = {
@@ -374,7 +376,7 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
           { handshakeObserved: support.handshakeObserved },
         );
       }
-      const subscription = runtimeFor(manager).create(request);
+      const subscription = runtimeFor(manager).create(request, requestBearer(c));
       return c.json({ subscription });
     } catch (error) {
       return respondWithError(c, "events/subscribe", error, "mcp.events.subscriptions.create");
@@ -404,6 +406,14 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
       return c.json({ subscription });
     } catch (error) {
       return respondWithError(c, "events/subscribe", error, "mcp.events.subscriptions.rotate");
+    }
+  });
+
+  router.get("/subscriptions/:id/slot-state", async (c) => {
+    try {
+      return c.json(await runtimeFor(c.mcpClientManager).hostedSlotState(c.req.param("id")));
+    } catch (error) {
+      return respondWithError(c, "events/subscribe", error, "mcp.events.subscriptions.slot-state");
     }
   });
 

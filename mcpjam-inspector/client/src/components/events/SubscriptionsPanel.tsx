@@ -150,6 +150,8 @@ export function SubscriptionCard({
     Boolean(deliveryStatus?.lastError);
   const isWebhook = subscription.mode === "webhook";
   const localWebhook = isWebhook && !hosted;
+  const hostedInbox =
+    isWebhook && (hosted || subscription.receiverKind === "hosted");
   const pausing = isPausing(subscription);
   const desiredDiffers =
     !pausing &&
@@ -405,7 +407,7 @@ export function SubscriptionCard({
               Reauthorize
             </Button>
           ) : null}
-          {hosted && isWebhook ? (
+          {hostedInbox ? (
             <Button
               type="button"
               variant="ghost"

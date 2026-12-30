@@ -1,8 +1,5 @@
 import { useRef, useState } from "react";
-import {
-  DEFAULT_LOCAL_WEBHOOK_TTL_MS,
-  type ReceiverChoice,
-} from "@mcpjam/sdk/browser";
+import { DEFAULT_LOCAL_WEBHOOK_TTL_MS } from "@mcpjam/sdk/browser";
 import {
   httpsReceiverOf,
   useCallbackForm,
@@ -17,6 +14,7 @@ import {
 import type {
   EventDescriptorView,
   EventsDeliveryModeView,
+  EventsReceiverChoice,
 } from "@/shared/events-api";
 
 export interface SubscribeFormValue {
@@ -27,7 +25,7 @@ export interface SubscribeFormValue {
   ttlMs?: number | null;
   /** Local webhook only: the user acknowledged the development receiver. */
   insecureLocalReceiver?: boolean;
-  receiver?: ReceiverChoice;
+  receiver?: EventsReceiverChoice;
 }
 
 export interface SubscribeForm extends CallbackForm {
@@ -145,7 +143,7 @@ export function useSubscribeForm({
       : (preferredDeliveryModes(modes, {
           runtime: hosted ? "hosted" : "local",
           serverSignedIn,
-          httpsReceiver: !hosted && httpsReceiverOf(saved) !== undefined,
+          httpsReceiver: !hosted && httpsReceiverOf(saved, projectId) !== undefined,
         })[0] ?? null);
 
   const localWebhook = !hosted && mode === "webhook";

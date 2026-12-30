@@ -75,6 +75,25 @@ export async function startInboxAdminStub(options: {
       return;
     }
 
+    // The viewer feed (`GET /i/{inboxId}/stream`): the backlog, then new entries.
+    if (/^\/i\/[^/]+\/stream$/.test(url.pathname)) {
+      if (!req.headers.authorization) {
+        res.writeHead(401).end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("retry: 5000\n\n");
+      let after = Number(url.searchParams.get("after") ?? 0);
+      const timer = setInterval(() => {
+        for (const entry of memory.read(after, 1000).entries) {
+          after = entry.seq;
+          res.write(`id: ${entry.seq}\ndata: ${JSON.stringify(entry)}\n\n`);
+        }
+      }, 10);
+      res.on("close", () => clearInterval(timer));
+      return;
+    }
+
     const raw = rawBytes.toString("utf8");
     const body = raw ? (JSON.parse(raw) as Record<string, any>) : {};
     const token = req.headers["x-events-inbox-admin-token"];
@@ -159,6 +178,7 @@ export async function startInboxAdminStub(options: {
             return send(200, {
               slotId,
               ...memory.slotState(slotId),
+              lastVerificationAt: memory.slotState(slotId)?.verifiedAt ?? null,
               counts: { deliveries: 0 },
               rejections: memory.rejections.filter((r) => r.slotId === slotId),
             });

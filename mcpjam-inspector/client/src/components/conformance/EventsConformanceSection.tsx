@@ -257,7 +257,8 @@ function EventsSection({
     localReceiver ? serverName : undefined,
     false,
   );
-  const savedHttps = httpsReceiverOf(callback.saved);
+  const savedHttps =
+    httpsReceiverOf(callback.saved, persist?.projectId)?.kind === "custom";
   const { needsAcknowledgement, acknowledged, setAcknowledged } =
     callback.fields;
   const receiver =
@@ -331,7 +332,12 @@ function EventsSection({
       return;
     }
 
-    if (receiver?.kind === "custom" && !needsAcknowledgement && !savedHttps) {
+    if (
+      receiver &&
+      receiver.kind !== "local" &&
+      !needsAcknowledgement &&
+      !savedHttps
+    ) {
       callback.remember(receiver);
     }
     const controller = new AbortController();
@@ -372,6 +378,9 @@ function EventsSection({
         } : {}),
         ...(receiver?.kind === "custom"
           ? { publicOrigin: receiver.baseUrl }
+          : {}),
+        ...(receiver?.kind === "hosted" && persist?.projectId
+          ? { hostedReceiver: { projectId: persist.projectId } }
           : {}),
         ...(receiver && needsAcknowledgement
           ? { insecureLocalReceiver: true }

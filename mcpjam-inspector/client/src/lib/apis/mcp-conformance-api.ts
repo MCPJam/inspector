@@ -21,6 +21,8 @@ import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import { webPost } from "@/lib/apis/web/base";
 import { localPost } from "@/lib/apis/local-post";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
+import { keepLocalLoginFresh } from "@/lib/keep-local-login-fresh";
 import {
   protocolProbeFields,
   type ConformanceProbe,
@@ -302,6 +304,8 @@ export interface RunEventsConformanceInput {
   publicOrigin?: string;
   modes?: Array<"webhook" | "poll" | "push">;
   insecureLocalReceiver?: boolean;
+  /** Local runs: receive webhooks at an MCPJam URL made in this project. */
+  hostedReceiver?: { projectId: string };
   signal?: AbortSignal;
 }
 
@@ -330,17 +334,27 @@ export async function runEventsConformanceApi(
       : {}),
   };
   return runByMode({
-    local: () =>
-      localPost(
-        "/api/mcp/conformance/events",
-        {
-          serverId: serverNameOrId,
-          ...payload,
-          ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
-          ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
-        },
-        ...(options?.signal ? [{ signal: options.signal }] : []),
-      ),
+    local: async () => {
+      const { hostedReceiver, signal } = options ?? {};
+      const authorization = hostedReceiver ? await getApiAuthorizationHeader() : null;
+      const runId = `conformance:${crypto.randomUUID()}`;
+      if (hostedReceiver) keepLocalLoginFresh(runId, true);
+      try {
+        return await localPost(
+          "/api/mcp/conformance/events",
+          {
+            serverId: serverNameOrId,
+            ...payload,
+            ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+            ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
+            ...(hostedReceiver ? { hostedReceiver } : {}),
+          },
+          ...(signal || authorization ? [{ signal, authorization }] : []),
+        );
+      } finally {
+        keepLocalLoginFresh(runId, false);
+      }
+    },
     hosted: () => {
       const request = buildServerRequest(serverNameOrId);
       return webPost(
