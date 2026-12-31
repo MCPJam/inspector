@@ -10,8 +10,8 @@
 
 import { eventsCheckInputsSchema, eventsModeTargetSchema, replayLimitSchema } from "./check-inputs.js";
 import { needsSetupDetails } from "../conformance-input.js";
-import { EVENTS_CHECK_TITLES as TITLES, planEventsChecks } from "./catalog.js";
-import { CONFORMANCE_EVENTS_ENV, conformanceEventsEnabled } from "./flag.js";
+import { EVENTS_CHECK_TITLES as TITLES, originalCheckIds, planEventsChecks } from "./catalog.js";
+import { conformanceEventsEnabled } from "./flag.js";
 import type { EventsRuleCheckId } from "./rule-checks.js";
 import { runEventsRuleConformance } from "./rule-runner.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
@@ -36,7 +36,6 @@ import {
 } from "./delivery-groups.js";
 import {
   preparePollListener,
-  runBoundedCleanup,
   type PreparedPollListener,
 } from "./delivery-watchers.js";
 import type { EventsConformanceReceiverPort } from "./receiver.js";
@@ -53,7 +52,6 @@ import {
   EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
   type EventsCheckId,
   type EventsCheckResult,
-  type EventsCheckStrength,
   type EventsConformanceDeliveryEvidence,
   type EventsConformanceProgressEvent,
   type EventsConformanceResult,
@@ -66,6 +64,11 @@ import {
   type MainWebhookState,
   type WebhookProbeContext,
 } from "./webhook-checks.js";
+
+import { createEventsCleanup } from "./cleanup.js";
+import { createEventsDeadline } from "./deadline.js";
+import { interruptedEventsResult, strengthFor } from "./interrupted.js";
+import { orderedCheckpoints, scheduleEventsChecks } from "./schedule.js";
 
 export interface EventsConformanceConfig {
   manager: MCPClientManager;
@@ -80,8 +83,12 @@ export interface EventsConformanceConfig {
   /** Legacy subscription arguments per event name (used when `targets` omits a mode). */
   eventArguments?: Record<string, Record<string, unknown>>;
   /** Legacy trigger callback (used when `targets` omits a mode's trigger). */
-  triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
-  /** How long to wait for deliveries after triggering. Default 5 s. */
+  triggerEvent?: (eventName: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+  /** Total budget for this run, including setup, in seconds. Defaults to 300. */
+  runTimeoutSeconds?: number;
+  /** A parent run may already have spent part of the budget. */
+  remainingRunTimeoutMs?: number;
+  /** @deprecated Ignored. Event delivery uses the run deadline. */
   waitForEventMs?: number;
   /**
    * How many missed events the server replays at most, from 1 to 1000.
@@ -114,6 +121,10 @@ export interface EventsConformanceConfig {
   cleanupTimeoutMs?: number;
   /** Injectable fetch for URL triggers (hosted Inspector injects SSRF-guarded fetch). */
   triggerFetch?: typeof fetch;
+  /** @internal Tell the host which checks are active if its own watchdog expires. */
+  onCheckStart?: (id: string) => void;
+  /** Redacted journal snapshots include in-flight attempts at the run deadline. */
+  onTriggerUpdate?: (journal: EventsConformanceTriggerJournalEntry[]) => void;
   /** @internal Persist the check before the next side effect and recheck ownership after delays. */
   onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
   beforeTrigger?: () => Promise<void>;
@@ -126,18 +137,6 @@ export interface EventsConformanceConfig {
 const DEFAULT_CHECKS = EVENTS_CHECK_IDS.filter((id) => id !== "events-push-heartbeat");
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
 
-function strengthFor(id: EventsCheckId, profile: EventsProfileId): EventsCheckStrength {
-  switch (id) {
-    case "events-granted-lifetime":
-    case "events-private-callback-rejected":
-      return "SHOULD";
-    case "events-delivery-body-size":
-      return getEventsProfile(profile).maxBodyBytes.value.strength;
-    default:
-      return "MUST";
-  }
-}
-
 function requiredMissing(
   descriptor: EventDescriptorWire,
   args: Record<string, unknown> | undefined
@@ -147,22 +146,6 @@ function requiredMissing(
   return required.filter(
     (key): key is string => typeof key === "string" && (args === undefined || !(key in args))
   );
-}
-
-/** The ids of a run of the original checks. A rule check id belongs to the other set. */
-function originalCheckIds(
-  ids: readonly (EventsCheckId | EventsRuleCheckId)[] | undefined
-): EventsCheckId[] | undefined {
-  const isOriginal = (id: string): id is EventsCheckId =>
-    EVENTS_CHECK_IDS.some((known) => known === id);
-  const other = ids?.filter((id) => !isOriginal(id)) ?? [];
-  if (other.length > 0) {
-    throw new Error(
-      `${other.join(", ")} ${other.length === 1 ? "is a rule check" : "are rule checks"}. ` +
-        `Set ${CONFORMANCE_EVENTS_ENV}=1 to run the rule checks.`
-    );
-  }
-  return ids?.filter(isOriginal);
 }
 
 export async function runEventsConformance(
@@ -182,6 +165,14 @@ export async function runEventsConformance(
   if (config.ruleChecks ?? conformanceEventsEnabled()) {
     return runEventsRuleConformance(config);
   }
+  return runOriginalChecks(config, new Map());
+}
+
+/** Per-check listeners share only the delivery IDs already used in this run. */
+async function runOriginalChecks(
+  config: EventsConformanceConfig,
+  deliveredIds: Map<string, Set<string>>
+): Promise<EventsConformanceResult> {
   const started = Date.now();
   const requested = originalCheckIds(config.checkIds);
   const selected = new Set(requested ?? DEFAULT_CHECKS);
@@ -200,7 +191,11 @@ export async function runEventsConformance(
   selected.delete(otherDeliveryCheck);
 
   const results = new Map<EventsCheckId, EventsCheckResult>();
-  const { manager, serverId, profile, receiver, signal } = config;
+  const { manager, serverId, profile, receiver } = config;
+  const deadline = createEventsDeadline(config);
+  const { signal } = deadline;
+  const startedIds = new Set<string>();
+  const save = orderedCheckpoints(config.onCheckComplete, deadline);
   const profileDef = getEventsProfile(profile);
   const profileModes = new Set<DeliveryMode>(profileDef.deliveryModes.value);
   const overrides: EventsConformanceResult["overrides"] =
@@ -208,11 +203,11 @@ export async function runEventsConformance(
   const selectedTargets: Partial<Record<DeliveryMode, { eventName: string }>> = {};
   const triggerJournal: EventsConformanceTriggerJournalEntry[] = [];
   const deliveries: Partial<Record<DeliveryMode, EventsConformanceDeliveryEvidence>> = {};
-  const cleanupTasks: Array<{ label: string; run: () => Promise<void> }> = [];
+  const cleanup = createEventsCleanup(config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS);
   const cleanupErrors: string[] = [];
 
   const record: WebhookProbeContext["record"] = (id, status, message, extras = {}) => {
-    if (!selected.has(id)) return;
+    if (!selected.has(id) || signal.aborted) return;
     const strength = strengthFor(id, profile);
     const resolved =
       status === "violation" ? (strength === "MUST" ? "failed" : "warned") : status;
@@ -243,90 +238,134 @@ export async function runEventsConformance(
   let protocolVersion: string | undefined;
   let httpCallbackAccepted = false;
   const byCheck: NonNullable<EventsConformanceResult["byCheck"]> = {};
-  if (config.checkInputs !== undefined) {
+  try {
+    deadline.check();
+    if (config.checkInputs !== undefined) return await runPerCheck();
+    try {
+      await deadline.run(runOriginal);
+    } finally {
+      const errors = await cleanup.close();
+      cleanupErrors.push(...errors);
+    }
+    deadline.check();
+    return finish();
+  } catch (error) {
+    if (!signal.aborted) {
+      // A failed checkpoint must also stop checks running in parallel.
+      deadline.stop(error);
+      throw error;
+    }
+    return interruptedEventsResult({
+      partial: finish(true), checkIds: [...selected], target: serverId, profile,
+      durationMs: Date.now() - started, timedOut: deadline.timedOut(), startedIds,
+    });
+  } finally {
+    deadline.dispose();
+  }
+
+  async function runPerCheck() {
     if (config.targets || config.triggerEvent || config.eventArguments) {
       throw new Error("checkInputs cannot be combined with targets, eventArguments or triggerEvent");
     }
     const inputs = eventsCheckInputsSchema.parse(config.checkInputs);
     const plan = planEventsChecks([...selected], inputs);
-    for (const {id, mode, target} of plan) {
-      if (signal?.aborted) {
-        skipAll([...selected], "run cancelled", "could-not-run");
-        break;
-      }
-      if (mode && !target) {
-        record(id, "skipped", "Choose an event for this check.", {
-          skipReason: "could-not-run", details: needsSetupDetails("eventsEvent"),
-        });
-        await config.onCheckComplete?.(finish(true));
-        continue;
-      }
-      const part = await runEventsConformance({
-        ...config, __suppressTelemetry: true, checkInputs: undefined,
-        onProgress: (event) => config.onProgress?.(
-          "groupId" in event ? { ...event, groupId: id } : event
-        ),
-        checkIds: [id], targets: mode && target ? { [mode]: target } : undefined,
-      });
-      protocolVersion ??= part.protocolVersion;
-      httpCallbackAccepted ||= Boolean(part.httpCallbackAccepted);
-      cleanupErrors.push(...(part.cleanupErrors ?? []));
-      const check = part.checks[0]!;
-      if (mode && target) {
-        const attempt = part.triggers?.[0];
-        const trigger = attempt && { ...attempt, groupId: id };
-        if (trigger) triggerJournal.push(trigger);
-        const delivery = part.deliveries?.[mode];
-        const evidence = { mode, eventName: target.eventName, ...(trigger && {trigger}), ...(delivery && {delivery}) };
-        byCheck[id] = evidence;
-        check.details = { ...check.details, ...evidence };
-      }
-      results.set(id, check);
-      const https = "events-subscribe-rejects-http-callback";
-      if (httpCallbackAccepted && results.has(https) && results.get(https)?.status !== "failed") {
-        record(https, "violation", "the server accepted a local HTTP callback");
-      }
-      await config.onCheckComplete?.(finish(true));
-    }
+    await scheduleEventsChecks(plan, ({ target }) => !!target?.trigger && target.trigger.kind !== "wait",
+      async ({ id, mode, target }) => {
+        deadline.check();
+        startedIds.add(id);
+        config.onCheckStart?.(id);
+        if (mode && (!target || cleanupErrors.length)) {
+          const message = target ? "Previous cleanup failed" : "Choose an event for this check.";
+          record(id, "skipped", message, {
+            skipReason: "could-not-run",
+            ...(!target && { details: needsSetupDetails("eventsEvent") }),
+          });
+          await save(finish(true));
+          return;
+        }
+        const part = await runOriginalChecks({
+          ...config, checkInputs: undefined, signal, onCheckStart: undefined,
+          remainingRunTimeoutMs: deadline.remainingMs(),
+          onCheckComplete: undefined,
+          onTriggerUpdate: ([entry]) => {
+            if (!entry || signal.aborted) return;
+            const existing = triggerJournal.find(item => item.groupId === id);
+            const attempt = { ...entry, groupId: id };
+            if (existing) Object.assign(existing, attempt);
+            else triggerJournal.push(attempt);
+            config.onTriggerUpdate?.(triggerJournal.map(item => ({ ...item })));
+          },
+          onProgress: (event) => config.onProgress?.(
+            "groupId" in event ? { ...event, groupId: id } : event
+          ),
+          checkIds: [id], targets: mode && target ? { [mode]: target } : undefined,
+        }, deliveredIds);
+        deadline.check();
+        protocolVersion ??= part.protocolVersion;
+        httpCallbackAccepted ||= Boolean(part.httpCallbackAccepted);
+        cleanupErrors.push(...(part.cleanupErrors ?? []));
+        const check = part.checks[0]!;
+        if (mode && target) {
+          const attempt = part.triggers?.[0];
+          const trigger = attempt && { ...attempt, groupId: id };
+          const delivery = part.deliveries?.[mode];
+          const evidence = { mode, eventName: target.eventName, ...(trigger && {trigger}), ...(delivery && {delivery}) };
+          byCheck[id] = evidence;
+          check.details = { ...check.details, ...evidence };
+        }
+        results.set(id, check);
+        const https = "events-subscribe-rejects-http-callback";
+        if (httpCallbackAccepted && results.has(https) && results.get(https)?.status !== "failed") {
+          record(https, "violation", "the server accepted a local HTTP callback");
+        }
+        await save(finish(true));
+    }, deadline);
+    deadline.check();
     return finish();
   }
-  const webhookCtx: WebhookProbeContext = {
-    onHttpAccepted: () => { httpCallbackAccepted = true; },
-    manager,
-    serverId,
-    beta,
-    profileDef,
-    deliveryIdCheck,
-    webhookDeliveryChecks,
-    selected,
-    signal,
-    record,
-    skipAll,
-    addCleanup: (label, run) => cleanupTasks.push({ label, run }),
-    onProgress: config.onProgress,
-  };
 
-  const gradePollNullCursor = (listener: PreparedPollListener) => {
-    record(
-      "events-poll-null-cursor",
-      listener.nullCursorEvents.length === 0 ? "passed" : "violation",
-      listener.nullCursorEvents.length === 0
-        ? "no history replayed for cursor:null"
-        : `cursor:null replayed ${listener.nullCursorEvents.length} historical event(s)`,
-      {
-        startedAt: listener.startedAt,
-        details: { mode: "poll", eventName: listener.descriptor.name },
-      }
-    );
-  };
+  async function runOriginal() {
+    const start = (id: EventsCheckId) => {
+      if (!selected.has(id) || startedIds.has(id)) return;
+      startedIds.add(id);
+      config.onCheckStart?.(id);
+    };
+    start("events-capability-declared");
+    const webhookCtx: WebhookProbeContext = {
+      onHttpAccepted: () => { httpCallbackAccepted = true; },
+      manager,
+      serverId,
+      beta,
+      profileDef,
+      deliveryIdCheck,
+      webhookDeliveryChecks,
+      selected,
+      signal,
+      record,
+      skipAll,
+      addCleanup: cleanup.add,
+      onProgress: config.onProgress,
+    };
 
+    const gradePollNullCursor = (listener: PreparedPollListener) => {
+      record(
+        "events-poll-null-cursor",
+        listener.nullCursorEvents.length === 0 ? "passed" : "violation",
+        listener.nullCursorEvents.length === 0
+          ? "no history replayed for cursor:null"
+          : `cursor:null replayed ${listener.nullCursorEvents.length} historical event(s)`,
+        {
+          startedAt: listener.startedAt,
+          details: { mode: "poll", eventName: listener.descriptor.name },
+        }
+      );
+    };
 
-  let mainWebhookState: MainWebhookState | undefined;
+    let mainWebhookState: MainWebhookState | undefined;
 
-  try {
-    run: {
     // ---- 1. Capability + discovery -------------------------------------------
     const support = await manager.ensureEventsSupport(serverId);
+    deadline.check();
     protocolVersion = manager.getNegotiatedProtocolVersion(serverId);
     const declared = hasEventsProfileCapability(support, profile);
     const placement = profileDef.capabilityPlacement.value;
@@ -383,11 +422,11 @@ export async function runEventsConformance(
 
     if (!declared) {
       skipAll([...selected], "the server does not declare events", "not-applicable");
-      break run;
+      return;
     }
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
-      break run;
+      return;
     }
 
     const needsList =
@@ -399,6 +438,7 @@ export async function runEventsConformance(
 
     let descriptors: EventDescriptorWire[] = [];
     if (needsList) {
+      start("events-list-shape");
       const listStarted = Date.now();
       const listing = await readServerEventTypes(manager, serverId);
       descriptors = listing.events;
@@ -427,12 +467,12 @@ export async function runEventsConformance(
           "events/list failed; dependent checks could not run",
           "could-not-run"
         );
-        break run;
+        return;
       }
 
       if (signal?.aborted) {
         skipAll([...selected], "run cancelled", "could-not-run");
-        break run;
+        return;
       }
 
       if (isChatgptProfileId(profile)) {
@@ -510,9 +550,7 @@ export async function runEventsConformance(
             descriptor,
             arguments: args,
             trigger,
-            ...(explicit.waitForEventMs !== undefined
-              ? { waitForEventMs: explicit.waitForEventMs }
-              : {}),
+
           },
         };
       }
@@ -588,6 +626,7 @@ export async function runEventsConformance(
 
     // ---- 3. Webhook setup & static probes ------------------------------------
     if (webhookTarget) {
+      EVENTS_WEBHOOK_CHECK_IDS.filter(id => !webhookDeliveryChecks.includes(id)).forEach(start);
       mainWebhookState = await runWebhookSetupAndStaticProbes(
         webhookCtx,
         webhookTarget,
@@ -597,10 +636,13 @@ export async function runEventsConformance(
 
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
-      break run;
+      return;
     }
 
     // ---- 4. Shared-trigger delivery phase ------------------------------------
+    webhookDeliveryChecks.forEach(start);
+    EVENTS_POLL_CHECK_IDS.forEach(start);
+    start("events-push-delivery");
     const { pollNullCursorGraded } = await runDeliveryGroups({
       manager,
       serverId,
@@ -611,14 +653,16 @@ export async function runEventsConformance(
       webhookCtx,
       selected,
       webhookDeliveryChecks,
-      waitForEventMs: config.waitForEventMs ?? 5_000,
+      remainingMs: deadline.remainingMs,
       cleanupTimeoutMs: config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS,
       signal,
       beforeTrigger: config.beforeTrigger,
       triggerFetch: config.triggerFetch,
       onProgress: config.onProgress,
       triggerJournal,
+      onTriggerUpdate: config.onTriggerUpdate,
       deliveries,
+      deliveredIds,
       cleanupErrors,
       gradePollNullCursor,
       record,
@@ -627,7 +671,7 @@ export async function runEventsConformance(
 
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
-      break run;
+      return;
     }
 
     // ---- 5. Standalone poll null-cursor check --------------------------------
@@ -690,6 +734,7 @@ export async function runEventsConformance(
 
     // ---- 7. Optional push heartbeat check ------------------------------------
     if (pushTarget && selected.has("events-push-heartbeat") && !signal?.aborted) {
+      start("events-push-heartbeat");
       await runPushHeartbeatCheck({
         manager,
         serverId,
@@ -703,19 +748,7 @@ export async function runEventsConformance(
       });
     }
 
-    if (signal?.aborted) {
-      skipAll([...selected], "run cancelled", "could-not-run");
-    }
-    }
-  } finally {
-    const errs = await runBoundedCleanup(
-      cleanupTasks,
-      config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS
-    );
-    cleanupErrors.push(...errs);
   }
-
-  return finish();
 
   function finish(checkpoint = false): EventsConformanceResult {
     // Unfinished checks are still waiting, so they have no verdict to save.
@@ -749,16 +782,16 @@ export async function runEventsConformance(
       outcome,
       passed: outcome === "passed",
       overrides,
-      ...(config.checkInputs !== undefined ? {byCheck} : {}),
+      ...(config.checkInputs !== undefined ? {byCheck: { ...byCheck }} : {}),
       ...(httpCallbackAccepted ? {httpCallbackAccepted} : {}),
       checks,
       summary,
       target: serverId,
       durationMs: Date.now() - started,
       ...(Object.keys(selectedTargets).length > 0 ? { selectedTargets } : {}),
-      ...(triggerJournal.length > 0 ? { triggers: triggerJournal } : {}),
-      ...(Object.keys(deliveries).length > 0 ? { deliveries } : {}),
-      ...(cleanupErrors.length > 0 ? { cleanupErrors } : {}),
+      ...(triggerJournal.length > 0 ? { triggers: triggerJournal.map(entry => ({...entry})) } : {}),
+      ...(Object.keys(deliveries).length > 0 ? { deliveries: {...deliveries} } : {}),
+      ...(cleanupErrors.length > 0 ? { cleanupErrors: [...cleanupErrors] } : {}),
       ...(signal?.aborted ? { cancelled: true } : {}),
     };
   }

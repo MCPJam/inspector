@@ -5,6 +5,7 @@ import type { EventBinding } from "../../events/identity.js";
 import type { MemoryInboxOptions } from "../../events/memory-inbox.js";
 import type { EventsCoordinatorOptions } from "../../events/coordinator-policy.js";
 import type { EventsPushRuntimeOptions } from "../../events/push.js";
+import { MAX_TIMER_MS } from "../../events/push.js";
 import type { SubscriptionRecord } from "../../events/types.js";
 import type { EventsConformanceConfig } from "../../events-conformance/runner.js";
 import { eventsCheckIdSchema } from "../../events-conformance/check-inputs.js";
@@ -333,6 +334,8 @@ const conformanceTargets = z
   .strict()
   .meta({ id: "EventsConformanceTargets" });
 
+export const runTimeoutSeconds = z.number().int().positive().max(Math.floor(MAX_TIMER_MS / 1_000));
+
 const eventsConformanceConfig = z
   .object({
     /** A handle from `MCPClientManager.new`. */
@@ -346,6 +349,7 @@ const eventsConformanceConfig = z
     eventArguments: z.record(z.string(), record).optional(),
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
+    runTimeoutSeconds: runTimeoutSeconds.optional(),
     waitForEventMs: z.number().int().positive().max(300_000).optional(),
     replayLimit: z.number().int().min(1).max(1_000).optional(),
     checkIds: z.array(eventsCheckIdSchema).optional(),
@@ -354,6 +358,11 @@ const eventsConformanceConfig = z
   })
   .strict()
   .meta({ id: "EventsConformanceConfig" });
+
+/** The composite runner owns the connection and can infer the profile. */
+export const eventsRunOptions = eventsConformanceConfig
+  .omit({ manager: true, serverId: true })
+  .partial({ profile: true });
 
 /**
  * Not carried: JS-only runtime hooks, internal telemetry suppression, and
@@ -365,7 +374,7 @@ type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushAndShoulds" | "deliveryModes"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckStart" | "onTriggerUpdate" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushAndShoulds" | "deliveryModes" | "remainingRunTimeoutMs"
   >
 >;
 

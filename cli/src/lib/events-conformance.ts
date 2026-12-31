@@ -19,6 +19,7 @@ import {
   CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
   conformanceEventsEnabled,
   conformanceEventsPushAndShouldsEnabled,
+  createEventsDeadline,
   EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
   isMissingInputCheck,
@@ -232,8 +233,9 @@ export interface RunEventsConformanceForCliArgs {
   checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
   targets?: EventsConformanceTargets;
   eventArguments?: Record<string, Record<string, unknown>>;
-  triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
-  waitForEventMs?: number;
+  triggerEvent?: (eventName: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+  runTimeoutSeconds?: number;
+  setupDeadline?: ReturnType<typeof createEventsDeadline>;
   replayLimit?: number;
   checkIds?: EventsCheckId[];
   pushHeartbeatWaitMs?: number;
@@ -257,6 +259,7 @@ export async function runEventsConformanceForCli(
   args: RunEventsConformanceForCliArgs,
 ): Promise<EventsConformanceResult> {
   let receiver: EventsConformanceReceiver | undefined;
+  const deadline = args.setupDeadline ?? createEventsDeadline(args);
   try {
     if (args.receiverPlan) {
       receiver = await startEventsConformanceReceiver({
@@ -273,6 +276,10 @@ export async function runEventsConformanceForCli(
         "Checks that need webhook delivery require --tls-cert/--tls-key or --public-url.",
       );
     }
+    // Hand the remaining budget to the SDK. Its cleanup must still have
+    // access to the connection after an interrupted check.
+    deadline.check();
+    deadline.dispose();
     return await runEventsConformance({
       // The CLI counts the run itself, under its own opt-outs.
       __suppressTelemetry: true,
@@ -284,7 +291,8 @@ export async function runEventsConformanceForCli(
       ...(args.targets ? { targets: args.targets } : {}),
       ...(args.eventArguments ? { eventArguments: args.eventArguments } : {}),
       ...(args.triggerEvent ? { triggerEvent: args.triggerEvent } : {}),
-      ...(args.waitForEventMs !== undefined ? { waitForEventMs: args.waitForEventMs } : {}),
+      runTimeoutSeconds: args.runTimeoutSeconds,
+      remainingRunTimeoutMs: deadline.remainingMs(),
       ...(args.replayLimit !== undefined ? { replayLimit: args.replayLimit } : {}),
       ...(args.checkIds ? { checkIds: args.checkIds } : {}),
       ...(args.pushHeartbeatWaitMs !== undefined
@@ -312,6 +320,7 @@ export async function runEventsConformanceForCli(
         : {}),
     });
   } finally {
+    deadline.dispose();
     await receiver?.close();
   }
 }

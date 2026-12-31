@@ -41,7 +41,6 @@ export interface DeliveryGroupTarget {
   descriptor: EventDescriptorWire;
   arguments: Record<string, unknown>;
   trigger?: ResolvedConformanceTrigger;
-  waitForEventMs?: number;
 }
 
 export interface RunDeliveryGroupsParams {
@@ -54,14 +53,16 @@ export interface RunDeliveryGroupsParams {
   webhookCtx: WebhookProbeContext;
   selected: ReadonlySet<EventsCheckId>;
   webhookDeliveryChecks: readonly EventsCheckId[];
-  waitForEventMs: number;
+  remainingMs: () => number;
   cleanupTimeoutMs: number;
   signal?: AbortSignal;
   beforeTrigger?: () => Promise<void>;
   triggerFetch?: typeof fetch;
   onProgress?: (event: EventsConformanceProgressEvent) => void;
   triggerJournal: EventsConformanceTriggerJournalEntry[];
+  onTriggerUpdate?: (journal: EventsConformanceTriggerJournalEntry[]) => void;
   deliveries: Partial<Record<DeliveryMode, EventsConformanceDeliveryEvidence>>;
+  deliveredIds: Map<string, Set<string>>;
   cleanupErrors: string[];
   gradePollNullCursor: (listener: PreparedPollListener) => void;
   record: WebhookProbeContext["record"];
@@ -81,7 +82,7 @@ export async function runDeliveryGroups(
     webhookCtx,
     selected,
     webhookDeliveryChecks,
-    waitForEventMs,
+    remainingMs,
     cleanupTimeoutMs,
     signal,
     triggerFetch,
@@ -180,7 +181,10 @@ export async function runDeliveryGroups(
     }
   }
 
-  for (const group of planTriggerGroups(deliveryInputs)) {
+  const groups = planTriggerGroups(deliveryInputs);
+  groups.sort((a, b) => Number(a.trigger.kind === "wait") - Number(b.trigger.kind === "wait"));
+  for (const group of groups) {
+    const previousIds = params.deliveredIds.get(group.eventName) ?? new Set<string>();
     const entry: EventsConformanceTriggerJournalEntry = {
       groupId: group.groupId,
       modes: [...group.modes],
@@ -189,7 +193,9 @@ export async function runDeliveryGroups(
       label: group.label,
       status: "pending",
     };
+    const publish = () => params.onTriggerUpdate?.(triggerJournal.map(item => ({ ...item })));
     triggerJournal.push(entry);
+    publish();
 
     if (signal?.aborted) {
       entry.status = "cancelled";
@@ -239,19 +245,13 @@ export async function runDeliveryGroups(
     }
 
     if (group.modes.includes("push") && pushTarget) {
-      const groupDelayMs =
-        (group.trigger.kind === "tool" || group.trigger.kind === "url") &&
-        typeof group.trigger.delayMs === "number" &&
-        group.trigger.delayMs > 0
-          ? group.trigger.delayMs
-          : 0;
-      const pushWaitMs = pushTarget.waitForEventMs ?? waitForEventMs;
       pushListener = await preparePushListener({
         manager,
         serverId,
+        previousIds,
         descriptor: pushTarget.descriptor,
         arguments: pushTarget.arguments,
-        maxLifetimeMs: pushWaitMs + groupDelayMs + 15_000,
+        maxLifetimeMs: remainingMs(),
         signal,
       });
       const streamErr = pushListener.getStreamError();
@@ -305,6 +305,8 @@ export async function runDeliveryGroups(
       }
 
       await executeConformanceTrigger({
+        remainingMs,
+        onStarted: publish,
         group,
         entry,
         manager,
@@ -314,6 +316,7 @@ export async function runDeliveryGroups(
         signal,
       });
 
+      publish();
       if (entry.status === "completed" || entry.status === "uncertain") {
         onProgress?.({
           phase: "trigger_finished",
@@ -331,13 +334,7 @@ export async function runDeliveryGroups(
         continue;
       }
 
-      const watchStartMs = Date.now();
-      const webhookDeadlineMs =
-        watchStartMs + (mainWebhookState?.target.waitForEventMs ?? waitForEventMs);
-      const pollDeadlineMs =
-        watchStartMs + (pollTarget?.waitForEventMs ?? waitForEventMs);
-      const pushDeadlineMs =
-        watchStartMs + (pushTarget?.waitForEventMs ?? waitForEventMs);
+      const deadlineMs = Date.now() + remainingMs();
       const triggerDetails: Record<string, unknown> = {
         triggerStatus: entry.status,
         ...(entry.status === "uncertain" ? { triggerUncertain: true } : {}),
@@ -349,12 +346,13 @@ export async function runDeliveryGroups(
           if (!readyModes.includes("webhook") || !mainWebhookState || !receiver) return;
           const watched = await watchWebhookDelivery({
             receiver,
+            previousIds,
             slotId: mainWebhookState.slotId,
             eventName: mainWebhookState.target.descriptor.name,
             ...(baselineSequence !== undefined ? { baselineSequence } : {}),
             baselineObservationCount: webhookBaselineObs,
             baselineRejectionCount: webhookBaselineRej,
-            deadlineMs: webhookDeadlineMs,
+            deadlineMs,
             signal,
           });
           const refreshed = await stopRefresh?.();
@@ -374,8 +372,9 @@ export async function runDeliveryGroups(
           const watched = await watchPollDelivery({
             manager,
             serverId,
+            previousIds,
             listener: pollListener,
-            deadlineMs: pollDeadlineMs,
+            deadlineMs,
             signal,
           });
           if (watched.status === "delivered" && watched.evidence) {
@@ -423,7 +422,7 @@ export async function runDeliveryGroups(
         })(),
         (async () => {
           if (!readyModes.includes("push") || !pushListener) return;
-          const watched = await pushListener.waitForDelivery(pushDeadlineMs, signal);
+          const watched = await pushListener.waitForDelivery(deadlineMs, signal);
           if (watched.status === "delivered" && watched.evidence) {
             deliveries.push = watched.evidence;
             onProgress?.({
@@ -471,6 +470,13 @@ export async function runDeliveryGroups(
           }
         })(),
       ]);
+      // The modes of a shared trigger can all report the same occurrence.
+      // Exclude it only once the whole group finishes.
+      for (const mode of readyModes) {
+        const id = deliveries[mode]?.eventId;
+        if (id) previousIds.add(id);
+      }
+      params.deliveredIds.set(group.eventName, previousIds);
     } finally {
       await stopRefresh?.();
       if (pushListener) {

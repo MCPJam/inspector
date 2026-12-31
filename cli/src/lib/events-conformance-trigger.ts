@@ -7,8 +7,7 @@
  *   - `--trigger-url`: POST to a URL. For servers that publish events from
  *     upstream (an order placed, a webhook received) and have no tool for it.
  *
- * Either way a failed trigger warns and returns; the runner then reports the
- * delivery checks as could-not-run instead of the CLI crashing.
+ * A failed trigger warns and rejects so the SDK records an uncertain outcome.
  *
  * The flags are parsed once, before connecting ({@link parseConformanceTrigger}),
  * because `-` (stdin) can be read only once per process. The result is bound to
@@ -37,7 +36,11 @@ export interface ConformanceTriggerContext {
   warn: (message: string) => void;
 }
 
-export type ConformanceTriggerFn = (eventName: string) => Promise<void>;
+export type ConformanceTriggerFn = (
+  eventName: string,
+  args?: Record<string, unknown>,
+  signal?: AbortSignal,
+) => Promise<void>;
 
 /** The trigger flags after validation and JSON parsing. */
 export type ConformanceTriggerPlan =
@@ -220,31 +223,37 @@ export function buildConformanceTrigger(
   connection: { manager: MCPClientManager; serverId: string },
   settings: ConformanceTriggerSettings = {},
 ): ConformanceTriggerFn | undefined {
+  const failed = (message: string): never => {
+    ctx.warn(`Warning: ${message}`);
+    throw new Error(message);
+  };
   if (plan?.kind === "tool") {
     const { name: tool, args } = plan;
     const { manager, serverId } = connection;
-    return async (eventName) => {
+    return async (eventName, _args, signal) => {
       ctx.status(`Triggering ${eventName} with tool ${tool}...`);
+      let outcome;
       try {
-        const outcome = (await manager.executeTool(serverId, tool, args as never)) as {
-          isError?: unknown;
-        };
-        if (outcome?.isError === true) {
-          ctx.warn(`Warning: --trigger-tool ${tool} returned isError: true.`);
-        }
+        outcome = await manager.executeTool(serverId, tool, args, {
+          request: { signal },
+          respectCancellationPolicy: true,
+        });
       } catch (error) {
-        ctx.warn(`Warning: --trigger-tool ${tool} failed: ${errorMessage(error)}`);
+        signal?.throwIfAborted();
+        return failed(`--trigger-tool ${tool} failed: ${errorMessage(error)}`);
       }
+      if (outcome?.isError === true) return failed(`--trigger-tool ${tool} returned isError: true.`);
     };
   }
   if (plan?.kind === "url") {
     const { url, body, headers } = plan;
     const label = describeUrl(url);
     const timeoutMs = settings.timeoutMs ?? TRIGGER_URL_TIMEOUT_MS;
-    return async (eventName) => {
+    return async (eventName, _args, signal) => {
       ctx.status(`Triggering ${eventName} with POST ${label}...`);
       let response: Response;
       try {
+        const timeout = AbortSignal.timeout(timeoutMs);
         response = await fetch(url, {
           method: "POST",
           headers,
@@ -253,26 +262,23 @@ export function buildConformanceTrigger(
           // 302, 303) or re-send the body to another URL (307, 308), and either
           // would look like a successful trigger.
           redirect: "manual",
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (error) {
-        ctx.warn(`Warning: --trigger-url ${label} failed: ${describeFetchFailure(error, timeoutMs)}`);
-        return;
+        signal?.throwIfAborted();
+        return failed(`--trigger-url ${label} failed: ${describeFetchFailure(error, timeoutMs)}`);
       }
-      if (response.status >= 300 && response.status < 400) {
-        ctx.warn(
-          `Warning: --trigger-url ${label} returned HTTP ${response.status}. The trigger does not follow redirects; pass the final URL.`,
-        );
-      } else if (!response.ok) {
-        ctx.warn(`Warning: --trigger-url ${label} returned HTTP ${response.status}.`);
-      }
-      // Release the connection without reading the body (it can carry
-      // secrets). The outcome is already reported above, so a failed cancel
-      // cannot turn a successful trigger into a failed one.
+      // Release the connection without reading the possibly sensitive body.
       try {
         await response.body?.cancel();
       } catch (error) {
         ctx.status(`Could not release the --trigger-url response: ${describeFetchFailure(error, timeoutMs)}`);
+      }
+      if (!response.ok) {
+        const hint = response.status >= 300 && response.status < 400
+          ? " The trigger does not follow redirects. Pass the final URL."
+          : "";
+        return failed(`--trigger-url ${label} returned HTTP ${response.status}.${hint}`);
       }
     };
   }

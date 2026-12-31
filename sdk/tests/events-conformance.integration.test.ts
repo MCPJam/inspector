@@ -94,7 +94,7 @@ async function run(options: {
     receiver: options.omitReceiver ? undefined : receiver,
     checkIds: options.checkIds,
     eventArguments: { "comment.created": { document_id: "doc_c" } },
-    waitForEventMs: options.noDelivery ? 100 : 5000,
+    runTimeoutSeconds: options.noDelivery ? 1 : 15,
     triggerEvent: async (name, args) => {
       if (options.noDelivery) return;
       await fixture.emit(name, { ...args, comment_id: "c1", text: "conformance" });
