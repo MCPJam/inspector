@@ -330,6 +330,13 @@ describe("Events checks that still need input", () => {
     await expectReady(webhook);
     remote.unmount();
 
+    const network = render(
+      <Form url="http://192.168.1.5:3000/mcp" savedInput={saved("events-4")} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(webhook);
+    network.unmount();
+
     render(
       <Form url="http://localhost:3000/mcp" savedInput={saved("events-4")} />,
     );
