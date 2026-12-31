@@ -147,7 +147,7 @@ function gradeLeg({ mode, control, probe }: CursorLeg<CursorStart>): RuleGrade {
 
 export const events3: EventsRuleCheck<Events3Observation> = {
   id: "events-3",
-  title: "A request with no cursor delivers only new events",
+  title: "No Replay Without a Cursor",
   description:
     "Subscribing with no cursor must send only new events, never old ones. The event must happen at least twice during the check.",
   specLines: "680",

@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,23 +22,22 @@ import { useCallbackForm } from "../events/use-callback-preference";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
-import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
+import {
+  canDiscoverPushDefaults,
+  defaultEventsPicks,
+  discoverEvents,
+  eventsProfile,
+} from "./events-defaults";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import {
   needsEventsReceiver,
-  savedPostOrigin,
   type EventsConformanceInput,
-  type EventsConformanceProfileInput,
 } from "@/shared/conformance-events-input";
-import type {
-  EventDescriptorView,
-  EventsSupportView,
-} from "@/shared/events-api";
+import type { EventDescriptorView } from "@/shared/events-api";
 import { runsOnThisMachine } from "@/shared/local-only-mcp";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   savedCheckDraft,
-  extractServerDeliveryModes,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
   type ModeDraft,
@@ -51,7 +51,6 @@ import {
   eventsCheckSelection,
   eventsInputNeeds,
   eventsMissingInput,
-  eventsTriggerActions,
 } from "./events-check-selection";
 import {
   eventsCheckInputs,
@@ -85,7 +84,7 @@ type SectionProps = {
   server: ServerWithName;
   formRef?: React.Ref<EventsFormHandle>;
   protocolVersion?: McpProtocolVersion;
-  onSelectionChange?: (selected: boolean) => void;
+  onSelectionChange?: (selected: boolean | undefined) => void;
   persist?: ConformancePersistConfig;
   savedInput?: EventsConformanceInput;
 };
@@ -113,7 +112,9 @@ function EventsSection({
   const serverName = server.name;
   const hosted = isHostedMode();
 
-  const [picked, setPicked] = useState(() => savedEventsPicks(savedInput));
+  const [explicitPicks, setPicked] = useState(() =>
+    savedInput?.checkInputs ? savedEventsPicks(savedInput) : undefined,
+  );
   const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
     null,
   );
@@ -123,13 +124,7 @@ function EventsSection({
   const [catalogEvents, setCatalogEvents] = useState<EventDescriptorView[]>([]);
   const [serverTools, setServerTools] = useState<Tool[]>([]);
   const [serverBeta, setServerBeta] = useState<boolean>();
-  const profile: EventsConformanceProfileInput = serverBeta
-    ? "beta"
-    : savedInput?.profile === "chatgpt"
-      ? "chatgpt"
-      : serverBeta === false
-        ? "draft"
-        : (savedInput?.profile ?? "draft");
+  const profile = eventsProfile(savedInput?.profile, serverBeta);
   const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
   const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
   const draftFor = (id: string): ModeDraft =>
@@ -147,37 +142,20 @@ function EventsSection({
       setServerBeta(undefined);
       setLocalCallbackBase(undefined);
       setCatalogEvents([]);
-      void (async () => {
-        const allEvents: EventDescriptorView[] = [];
-        let support: EventsSupportView | undefined;
-        let cursor: string | undefined;
-        const seenCursors = new Set<string>();
-        for (let page = 0; page < 20; page += 1) {
-          const catalog = await loadEventsCatalog(serverName, cursor, protocolVersion);
-          if (catalogLoadedForRef.current !== catalogKey) return;
-          if (!support) {
-            support = catalog.support;
-            setLocalCallbackBase(catalog.localCallbackBase);
-            if (support?.declared || support?.beta)
-              setServerBeta(Boolean(support.beta));
-          }
-          if (Array.isArray(catalog.events)) {
-            allEvents.push(...catalog.events);
-          }
-          if (!catalog.nextCursor || seenCursors.has(catalog.nextCursor)) {
-            break;
-          }
-          seenCursors.add(catalog.nextCursor);
-          cursor = catalog.nextCursor;
-        }
-        setCatalogEvents(allEvents);
+      void discoverEvents(
+        serverName,
+        protocolVersion,
+        () => catalogLoadedForRef.current === catalogKey,
+        (beta, callbackBase) => {
+          setServerBeta(beta);
+          setLocalCallbackBase(callbackBase);
+        },
+      ).then((catalog) => {
+        if (!catalog || catalogLoadedForRef.current !== catalogKey) return;
+        setCatalogEvents(catalog.events);
         setCatalogStatus("ready");
-        const advertised = extractServerDeliveryModes({
-          events: allEvents,
-          support,
-        });
-        setServerModes(advertised.length > 0 ? advertised : null);
-      })().catch((err: unknown) => {
+        setServerModes(catalog.modes);
+      }).catch((err: unknown) => {
         // Fall back to runtime/profile modes if catalog discovery fails.
         void err;
         if (catalogLoadedForRef.current === catalogKey) {
@@ -203,12 +181,20 @@ function EventsSection({
     }
   }, [catalogKey, protocolVersion, serverName]);
 
-  // Saved picks can run without opening the list, so what the server offers is
-  // read at once for them.
-  const [startsPicked] = useState(picked.size > 0);
+  // Discover support even with the picker closed. Both defaults need Push.
+  const pushAndShoulds = useEventsPushAndShouldsEnabled();
+  const allowDefaults = canDiscoverPushDefaults(hosted, pushAndShoulds);
+  const discover = explicitPicks ? explicitPicks.size > 0 : allowDefaults;
   useEffect(() => {
-    if (startsPicked || catalogLoadedForRef.current) handleOpen(true);
-  }, [startsPicked, handleOpen]);
+    if (discover || catalogLoadedForRef.current) handleOpen(true);
+  }, [discover, handleOpen]);
+
+  const picked = useMemo(
+    () =>
+      explicitPicks ??
+      defaultEventsPicks(profile, allowDefaults ? serverModes : null),
+    [explicitPicks, profile, allowDefaults, serverModes],
+  );
 
   const compatibleModes = useMemo(
     () =>
@@ -220,7 +206,6 @@ function EventsSection({
     [hosted, profile, serverModes],
   );
 
-  const pushAndShoulds = useEventsPushAndShouldsEnabled();
   const { catalog, disabled, checkIds } = useMemo(
     () => eventsCheckSelection(hosted, compatibleModes, picked, pushAndShoulds),
     [hosted, compatibleModes, picked, pushAndShoulds],
@@ -244,9 +229,11 @@ function EventsSection({
         Boolean(server.config) &&
         !runsOnThisMachine(server.config)));
   const hasChecks = checkIds.length > 0;
-  useEffect(() => {
-    onSelectionChange?.(hasChecks);
-  }, [hasChecks, onSelectionChange]);
+  const pendingDefaults =
+    !explicitPicks && allowDefaults && catalogStatus === "loading";
+  useLayoutEffect(() => {
+    onSelectionChange?.(pendingDefaults ? undefined : hasChecks);
+  }, [pendingDefaults, hasChecks, onSelectionChange]);
 
   const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {};
   for (const { id, modes, usesTrigger } of EVENTS_RULE_CHECK_CATALOG) {
@@ -284,18 +271,15 @@ function EventsSection({
     if (hint && !disabled.has(check.id)) missingInput.set(check.id, hint);
   }
   const needsInputCount = checkIds.filter((id) => missingInput.has(id)).length;
-  const readyCount = checkIds.length - needsInputCount;
-  const actions = eventsTriggerActions(checkIds, checkInputs);
-  const triggering = actions.filter((action) => action.sendsRequest).length;
-
   const launch = useHostedEventsLaunch();
   const collect: EventsFormHandle["collect"] = async (
     otherSuites,
     runTimeoutSeconds,
   ) => {
+    if (pendingDefaults) return undefined;
     setError(null);
     const input =
-      hasChecks || savedInput?.checkInputs
+      hasChecks || explicitPicks !== undefined
         ? { profile, checkInputs: savedChecks }
         : undefined;
     if (!hasChecks) return { input };
@@ -356,7 +340,7 @@ function EventsSection({
         }}
         onSuiteChange={(enabled) => {
           // Discovery may still change which checks the server's modes allow.
-          // Selection filters unavailable IDs before preview and execution.
+          // Selection filters unavailable IDs before execution.
           setPicked(new Set(enabled ? catalog.map(({ id }) => id) : []));
         }}
         isPicked={(id) => checkIds.some((check) => check === id)}
@@ -370,7 +354,7 @@ function EventsSection({
           const check = catalog.find((entry) => entry.id === id);
           if (!check || disabled.has(id)) return;
           setPicked((current) => {
-            const next = new Set(current);
+            const next = new Set(current ?? picked);
             if (value) next.add(check.id);
             else next.delete(check.id);
             return next;
@@ -425,7 +409,7 @@ function EventsSection({
                   ...prev,
                   [id]: { ...draft, ...patch },
                 }));
-                setPicked((prev) => new Set(prev).add(entry.id));
+                setPicked((prev) => new Set(prev ?? picked).add(entry.id));
               }}
             />
           );
@@ -454,41 +438,6 @@ function EventsSection({
               )}
             </div>
           )
-        }
-        footer={
-          <div className="space-y-2 py-3 pl-7">
-            <p
-              className="text-xs text-muted-foreground"
-              data-testid="conformance-events-trigger-preview"
-            >
-              {hosted && "Runs in the background · "}
-              {readyCount} check
-              {readyCount === 1 ? "" : "s"} selected
-              {triggering === 0
-                ? ", 0 trigger requests"
-                : `, ${triggering} will fire ${triggering === 1 ? "its" : "their"} trigger, maybe more than once`}
-            </p>
-
-            {actions.length > 0 && (
-              <div
-                className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
-                data-testid="conformance-events-action-list"
-              >
-                {actions.map((action) => (
-                  <span
-                    key={action.groupId}
-                    className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
-                  >
-                    {action.title}:{" "}
-                    <span className="font-mono text-foreground">
-                      {action.eventName}
-                    </span>
-                    , {action.label.replace(savedPostOrigin, "saved trigger")}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
         }
       />
       {/* Outside the list, which can be closed when Run is clicked. */}

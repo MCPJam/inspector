@@ -40,6 +40,7 @@ import {
   eventsInputNeeds,
   type EventsCheckInputs,
 } from "./events-check-selection";
+import { defaultEventsPicks, eventsProfile, type discoverEvents } from "./events-defaults";
 import type { SavedEventPost } from "./SavedEventPosts";
 
 /** The checks a saved input has ticked. */
@@ -174,24 +175,28 @@ export function savedEventsRequest({
   input,
   posts,
   pushAndShoulds,
+  discovered,
 }: {
   projectId: string | null | undefined;
   serverName: string;
   input: EventsConformanceInput | undefined;
   posts?: readonly SavedEventPost[];
   pushAndShoulds: boolean;
+  discovered?: Awaited<ReturnType<typeof discoverEvents>>;
 }): EventsRunRequest | undefined {
   const hosted = isHostedMode();
-  const profile = input?.profile ?? "draft";
+  const profile = eventsProfile(input?.profile, discovered?.beta);
   const modes = resolveCompatibleDeliveryModes({
     hosted,
     profile,
-    serverModes: null,
+    serverModes: discovered?.modes ?? null,
   });
   const { checkIds } = eventsCheckSelection(
     hosted,
     modes,
-    savedEventsPicks(input),
+    input?.checkInputs
+      ? savedEventsPicks(input)
+      : defaultEventsPicks(profile, discovered?.modes),
     pushAndShoulds,
   );
   if (!checkIds.length) return undefined;

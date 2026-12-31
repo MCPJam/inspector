@@ -37,7 +37,7 @@ export interface Events17Observation {
 
 export const events17: EventsRuleCheck<Events17Observation> = {
   id: "events-17",
-  title: "Server gets the webhook URL's consent before sending events",
+  title: "Webhook Consent Required",
   description:
     "Before sending events, the server asks the webhook URL to confirm with a one-time code. If the URL sends back the wrong code, the server must send it no events.",
   specLines: "607",
