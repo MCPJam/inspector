@@ -48,6 +48,7 @@ function initialize(
           flush: async () => true,
         },
         (_type, payload) => payload,
+        "hosted",
       ),
   });
   const client = Sentry.getClient();

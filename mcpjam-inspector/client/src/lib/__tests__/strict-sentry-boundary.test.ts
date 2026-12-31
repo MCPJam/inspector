@@ -16,7 +16,7 @@ const spanId = () => (++sequence).toString(16).padStart(16, "0");
 function sender() {
   const send = vi.fn(async (_envelope: Envelope) => ({}));
   const full = vi.fn((_type: string, payload: Record<string, unknown>) => payload);
-  const transport = withStrictSentryTransport({ send, flush: vi.fn(async () => true) }, full);
+  const transport = withStrictSentryTransport({ send, flush: vi.fn(async () => true) }, full, "hosted");
   const deliver = (type: string, payload: object) => transport.send([{}, [[{ type }, payload]]] as never);
   return { send, full, deliver, transport };
 }
@@ -176,7 +176,7 @@ it("reports denied recordings and reconstructs client counters and full-event he
   policy.strict = false;
   const send = vi.fn(async (_value: Envelope) => ({}));
   const drop = vi.fn();
-  const transport = withStrictSentryTransport({ send, flush: async () => true }, (_type, payload) => payload, () => false, drop);
+  const transport = withStrictSentryTransport({ send, flush: async () => true }, (_type, payload) => payload, "hosted", () => false, drop);
   const event = { event_id: eventId(), message: "full" };
   stampSentryEvent(event);
   await transport.send([{ trace: "SENTINEL" }, [
@@ -225,6 +225,7 @@ it("skips invalid strict trace records without consuming the event slot", async 
   const transport = withStrictSentryTransport(
     { send, flush: async () => true },
     () => null,
+    "hosted",
     () => false,
     drop,
   );
