@@ -113,10 +113,7 @@ export function eventsReceiverOptions(
   receiver: EventsReceiverChoice | undefined,
   plainHttp: boolean,
   projectId: string | null | undefined,
-): Pick<
-  EventsRunRequest,
-  "publicOrigin" | "insecureLocalReceiver" | "hostedReceiver"
-> {
+): EventsRunRequest {
   return {
     ...(receiver?.kind === "custom" ? { publicOrigin: receiver.baseUrl } : {}),
     ...(receiver?.kind === "hosted" && projectId

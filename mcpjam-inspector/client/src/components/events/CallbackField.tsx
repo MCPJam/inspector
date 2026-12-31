@@ -4,11 +4,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@mcpjam/design-system/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mcpjam/design-system/tooltip";
 import { cn } from "@mcpjam/design-system/cn";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { CallbackForm } from "./use-callback-preference";

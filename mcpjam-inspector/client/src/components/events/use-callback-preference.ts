@@ -76,10 +76,8 @@ export function savedHttpsReceiver(
   projectId: string | null | undefined,
   serverId: string,
 ): EventsReceiverChoice | undefined {
-  return httpsReceiverOf(
-    readPreference(preferenceKey(projectId, serverId)),
-    projectId,
-  );
+  const saved = readPreference(preferenceKey(projectId, serverId));
+  return httpsReceiverOf(saved, projectId);
 }
 
 /** The draft's receiver when it is a usable `https` one. */
@@ -92,10 +90,7 @@ export function httpsReceiverOf(
 }
 
 /** The receiver a draft names, and whether it is plain `http`. */
-function receiverOf(
-  draft: Draft,
-  projectId: string | null | undefined,
-): {
+function receiverOf(draft: Draft, projectId: string | null | undefined): {
   /** Absent while the choice can't be used yet. */
   receiver?: EventsReceiverChoice;
   plainHttp: boolean;
@@ -104,10 +99,9 @@ function receiverOf(
     return { receiver: { kind: "local" }, plainHttp: true };
   // An MCPJam URL is made in a project.
   if (draft.kind === "hosted")
-    return {
-      receiver: projectId ? { kind: "hosted" } : undefined,
-      plainHttp: false,
-    };
+    return projectId
+      ? { receiver: { kind: "hosted" }, plainHttp: false }
+      : { plainHttp: false };
   const checked = checkCallbackUrl(draft.url);
   return checked.ok
     ? {
