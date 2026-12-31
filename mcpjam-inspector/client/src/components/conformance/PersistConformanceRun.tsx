@@ -248,10 +248,11 @@ export function PersistConformanceRun({
   const isExecuting = isRunning || awaitingAuthorization;
   // Setup can consume the entire deadline before React renders a running
   // state. Save those results too, without persisting idle resets.
-  const interrupted = !!events.result?.cancelled ||
-    (!!backgroundRunId && [protocol, apps, tasks, oauth].some((suite) =>
-      suite.status === "error" && suite.verdict === "incomplete",
-    ));
+  const interrupted =
+    !!events.result?.cancelled ||
+    [protocol, apps, tasks, oauth, events].some(
+      (suite) => suite.status === "error" && suite.verdict === "incomplete",
+    );
 
   useEffect(() => {
     snapshot.taskRecovery?.bind({ load, save });

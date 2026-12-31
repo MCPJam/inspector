@@ -39,6 +39,7 @@ export function interruptedEventsResult(input: {
   profile: EventsProfileId;
   durationMs: number;
   timedOut: boolean;
+  streamFailed?: boolean;
   startedIds?: ReadonlySet<string>;
 }): EventsConformanceResult {
   const { partial, profile, timedOut, startedIds, durationMs, target } = input;
@@ -61,13 +62,16 @@ export function interruptedEventsResult(input: {
       strength: strengthFor(id, profile),
     })),
   ];
-  const reason = timedOut ? "Run timed out" : "Run cancelled";
+  const streamFailed = !timedOut && input.streamFailed;
+  const reason = streamFailed
+    ? "Events result stream interrupted"
+    : timedOut ? "Run timed out" : "Run cancelled";
   const triggers = (input.triggers ?? partial?.triggers)?.map((entry) => {
     if (entry.status !== "started" && entry.status !== "pending")
       return { ...entry };
     return {
       ...entry,
-      status: "cancelled" as const,
+      status: streamFailed ? "uncertain" as const : "cancelled" as const,
       note:
         entry.status === "started"
           ? `${reason} during trigger, outcome unknown`
@@ -118,7 +122,7 @@ export function interruptedEventsResult(input: {
     ...(triggers && { triggers }),
     outcome: "incomplete",
     passed: false,
-    cancelled: true,
+    ...(streamFailed ? { streamFailed: true } : { cancelled: true }),
     ...(timedOut && { timedOut: true }),
   };
 }

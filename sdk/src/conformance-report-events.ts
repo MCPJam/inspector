@@ -83,6 +83,7 @@ export function createEventsConformanceReport(
     ...(result.outcome === "incomplete"
       ? {
           incompleteReason: result.timedOut ? "Events run timed out."
+            : result.streamFailed ? "Events result stream interrupted."
             : result.cancelled ? "Events run cancelled."
             : onlyNeedsInput(result.checks)
             ? fixes.size === 1
