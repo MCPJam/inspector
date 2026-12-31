@@ -82,7 +82,9 @@ export function createEventsConformanceReport(
     outcome: result.outcome,
     ...(result.outcome === "incomplete"
       ? {
-          incompleteReason: onlyNeedsInput(result.checks)
+          incompleteReason: result.timedOut ? "Events run timed out."
+            : result.cancelled ? "Events run cancelled."
+            : onlyNeedsInput(result.checks)
             ? fixes.size === 1
               ? [...fixes][0]!
               : "Choose missing events and set up the webhook receiver."

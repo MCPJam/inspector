@@ -8,6 +8,16 @@
  *   /mcp?error=events/list      Events declared, `events/list` fails
  *   /mcp?eventsCaller=trusted   every caller is one signed-in test user
  *
+ * Tool controls (all turn off background events):
+ *
+ *   ?eventsTool=manual          publish only when the tool is called
+ *   ?eventsTool=missing         acknowledge the tool without publishing
+ *   ?eventsTool=stall           hold the tool for 15 seconds or until cancelled
+ *   ?eventsDelayMs=7000         acknowledge now, publish 7 seconds later
+ *   ?eventsDuplicateMs=1000     repeat the same event 1 second after publishing
+ *   ?webhook=ignore-challenge&eventsForbiddenDelayMs=500
+ *                               delay only the unconfirmed delivery
+ *
  * Streams and cursors:
  *
  *   ?eventsSchema=add-field             the event type gains an optional field
@@ -78,6 +88,7 @@ export const FIXTURE_SWITCHES = {
   off: ["events"],
   error: ["events/list"],
   eventsCaller: ["trusted"],
+  eventsTool: ["manual", "missing", "stall"],
   eventsSchema: ["add-field", "add-field-terminate"],
   eventsStream: ["no-heartbeat", "comment-heartbeat"],
   eventsCursor: ["absent-replays", "absent-rejected"],
@@ -121,11 +132,18 @@ export const FIXTURE_SWITCHES = {
   ],
 } as const;
 
+export const FIXTURE_TIMINGS = [
+  "eventsDelayMs",
+  "eventsDuplicateMs",
+  "eventsForbiddenDelayMs",
+] as const;
+
+type Timing = (typeof FIXTURE_TIMINGS)[number];
 export type FixtureSwitchKey = keyof typeof FIXTURE_SWITCHES;
 
 export type FixtureSwitches = {
   readonly [K in FixtureSwitchKey]?: (typeof FIXTURE_SWITCHES)[K][number];
-};
+} & Partial<Record<Timing, number>>;
 
 export type ParsedFixtureSwitches =
   { switches: FixtureSwitches; key: string } | { error: string };
@@ -134,12 +152,24 @@ function isSwitchKey(key: string): key is FixtureSwitchKey {
   return Object.hasOwn(FIXTURE_SWITCHES, key);
 }
 
+function isTiming(key: string): key is Timing {
+  return FIXTURE_TIMINGS.some((timing) => timing === key);
+}
+
 /** The switches a request URL names, and the key of the state they select. */
 export function parseFixtureSwitches(url: string): ParsedFixtureSwitches {
-  const chosen = new Map<FixtureSwitchKey, string>();
+  const chosen = new Map<FixtureSwitchKey | Timing, string | number>();
   for (const [key, value] of new URL(url).searchParams) {
-    if (!isSwitchKey(key)) return { error: `unknown switch "${key}"` };
+    if (!isSwitchKey(key) && !isTiming(key))
+      return { error: `unknown switch "${key}"` };
     if (chosen.has(key)) return { error: `switch "${key}" is given twice` };
+    if (isTiming(key)) {
+      if (!/^[1-9]\d{0,5}$/.test(value) || Number(value) > 600_000) {
+        return { error: `switch "${key}" takes 1 to 600000 milliseconds` };
+      }
+      chosen.set(key, Number(value));
+      continue;
+    }
     const allowed: readonly string[] = FIXTURE_SWITCHES[key];
     if (!allowed.includes(value)) {
       return {
@@ -147,6 +177,22 @@ export function parseFixtureSwitches(url: string): ParsedFixtureSwitches {
       };
     }
     chosen.set(key, value);
+  }
+  if (
+    chosen.has("eventsForbiddenDelayMs") &&
+    chosen.get("webhook") !== "ignore-challenge"
+  ) {
+    return {
+      error: "eventsForbiddenDelayMs requires webhook=ignore-challenge",
+    };
+  }
+  if (
+    ["missing", "stall"].includes(String(chosen.get("eventsTool"))) &&
+    FIXTURE_TIMINGS.some((timing) => chosen.has(timing))
+  ) {
+    return {
+      error: "A missing event or stalled tool cannot schedule a delivery",
+    };
   }
   const sorted = [...chosen].sort(([a], [b]) => a.localeCompare(b));
   return {
