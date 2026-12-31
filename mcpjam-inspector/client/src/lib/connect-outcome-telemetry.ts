@@ -148,13 +148,12 @@ function resolveTelemetryError(action: Failure) {
   const status = httpStatus(normalized?.rawCode) ?? upstreamStatus;
   let slug = knownSlug(normalized?.slug) ?? knownSlug(info?.causeSlug);
   let derivedStatus: number | undefined;
-  // Inspector can throttle before contacting an upstream. A bare 429 or
-  // 5xx proves only the Inspector status, even if the message suggests a cause.
+  // An Inspector-only 429 can be a throttle or a pending credential
+  // refresh. Like a bare 5xx, it cannot establish an upstream cause.
   if (
-    !info &&
     normalized?.inspectorOnly &&
     inspectorStatus !== undefined &&
-    (inspectorStatus === 429 || inspectorStatus >= 500)
+    (inspectorStatus === 429 || (!info && inspectorStatus >= 500))
   ) {
     slug = "inspector/http_error";
   }

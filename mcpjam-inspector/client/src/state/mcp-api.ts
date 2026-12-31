@@ -2,7 +2,11 @@ import { inheritConnectionOrigin, stampConnectionOrigin } from "@/lib/connection
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
-import { addConnectDiagnostics, connectErrorType } from "@/shared/connect-failure";
+import {
+  addConnectDiagnostics,
+  connectErrorType,
+  type ConnectFailureError,
+} from "@/shared/connect-failure";
 import { describeError } from "@mcpjam/sdk/browser";
 import type {
   HttpServerConfig,
@@ -82,8 +86,28 @@ function hostedValidationDiagnostics(
   flow: "connect" | "reconnect",
 ) {
   if (error instanceof WebApiError) {
-    if (error.normalized)
-      return { ...error.normalized, inspectorStatus: error.status };
+    if (error.normalized) {
+      const normalized: ConnectFailureError = {
+        ...error.normalized,
+        inspectorStatus: error.status,
+      };
+      // Another request is refreshing the token. The route's 429 reached
+      // the error card as a quota refusal before any upstream connection.
+      const info = normalized.connectFailure;
+      if (
+        error.status === 429 &&
+        error.code === "RATE_LIMITED" &&
+        error.details?.oauthUnavailableReason === "refresh_in_progress" &&
+        normalized.slug === "provider/quota" &&
+        info?.step === "setup" &&
+        !info.primaryAttempt &&
+        !info.causeSlug &&
+        info.upstreamStatus === undefined
+      ) {
+        normalized.inspectorOnly = true;
+      }
+      return normalized;
+    }
     return readCredentialRefusal(error.details)
       ? undefined
       : inheritConnectionOrigin(error, bareInspectorError(message, error.status));
