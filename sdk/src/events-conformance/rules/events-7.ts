@@ -51,7 +51,9 @@ function gradeGrant(request: string, grant: Grant): RuleGrade {
 
 export const events7: EventsRuleCheck<Events7Observation> = {
   id: "events-7",
-  title: "A subscription expires unless the client asked for no expiry",
+  title: "Subscriptions Expire by Default",
+  description:
+    "The server must give the subscription an expiry date unless the client explicitly asks for no expiry with `ttlMs: null`.",
   specLines: "461",
   modes: ["webhook"],
   needsReceiver: true,

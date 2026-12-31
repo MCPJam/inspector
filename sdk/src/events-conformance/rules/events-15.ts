@@ -11,9 +11,9 @@ import type { EventsRuleCheck } from "./types.js";
 
 export const events15: EventsRuleCheck<RefusedEvent> = {
   id: "events-15",
-  title: "An event answered with 413 (too big) is not retried",
+  title: "No Retry After 413",
   description:
-    "If your server retries failed events, it must not retry one that your webhook answered with 413.",
+    "If your webhook answers 413 because an event is too large, the server must not retry that event.",
   specLines: "646",
   modes: ["webhook"],
   needsReceiver: true,

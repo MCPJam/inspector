@@ -24,7 +24,9 @@ export interface Events9Observation {
 
 export const events9: EventsRuleCheck<Events9Observation> = {
   id: "events-9",
-  title: "A plain HTTP webhook URL is refused",
+  title: "HTTP Webhook URL Rejected",
+  description:
+    "The server must reject a subscription if the webhook URL uses plain HTTP instead of HTTPS.",
   specLines: "622",
   modes: ["webhook"],
   needsReceiver: true,

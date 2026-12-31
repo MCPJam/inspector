@@ -96,7 +96,7 @@ function gradeAttempts({ attempts }: Events14Observation): RuleGrade {
 
 export const events14: EventsRuleCheck<Events14Observation> = {
   id: "events-14",
-  title: "Webhook retries get a new timestamp and signature",
+  title: "Fresh Retry Timestamp and Signature",
   description:
     "When a webhook delivery fails and the server sends the event again, the retry has a new timestamp and a signature that matches it.",
   specLines: "630",

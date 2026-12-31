@@ -52,7 +52,7 @@ function gradeLeg({
 
 export const events18: EventsRuleCheck<{ legs: ChallengeLeg[] }> = {
   id: "events-18",
-  title: "The consent check does not follow redirects",
+  title: "Consent Redirects Ignored",
   description:
     "The server asks the webhook for consent to send events. If it answers with a redirect (302 or 307), the server must not call the new URL.",
   specLines: "618",

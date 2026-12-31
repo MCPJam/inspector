@@ -1382,7 +1382,7 @@ describe("ConformanceTab", () => {
     // The insufficient scope check waits on its tool and scope: unchecked
     // and locked, so the suite's box shows a dash.
     const scopeCheck = within(oauthRow).getByRole("checkbox", {
-      name: "Run OAuth Check: Insufficient Scope Returns 403",
+      name: "Run Insufficient Scope Returns 403",
     });
     expect(scopeCheck).toBeDisabled();
     expect(scopeCheck).toHaveAttribute("data-state", "unchecked");
@@ -2528,7 +2528,7 @@ describe("ConformanceTab", () => {
 
   it("scores the required OAuth checks except those the user unchecks", async () => {
     const left = oauthCatalog()[0]!;
-    const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
+    const httpsTitle = "Authorization Server Endpoints Use HTTPS";
     const code = oauthCatalog().find((entry) =>
       entry.id === "oauth_authorization_response_single_code"
     )!;
@@ -3478,7 +3478,7 @@ describe("ConformanceTab", () => {
       ).toBeInTheDocument();
       fireEvent.click(header);
       const box = screen.getByRole("checkbox", {
-        name: "Run OAuth Check: Insufficient Scope Returns 403",
+        name: "Run Insufficient Scope Returns 403",
       });
       expect(box).not.toBeChecked();
       expect(box).toBeDisabled();
@@ -6050,7 +6050,7 @@ describe("ConformanceTab", () => {
         steps: [
           {
             step: "oauth_invalid_client",
-            title: "OAuth Check: Invalid Client",
+            title: "Invalid Client",
             summary: "Reject an invalid client during token exchange.",
             status: "passed",
             durationMs: 12,
@@ -6062,7 +6062,7 @@ describe("ConformanceTab", () => {
           },
           {
             step: "oauth_invalid_redirect",
-            title: "OAuth Check: Invalid Redirect URI",
+            title: "Invalid Redirect URI",
             summary: "Reject mismatched redirect URIs at the token endpoint.",
             status: "failed",
             durationMs: 14,
@@ -6078,7 +6078,7 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     fireEvent.click(suiteHeader("oauth"));
 
-    clickRow("OAuth Check: Invalid Client");
+    clickRow("Invalid Client");
     expect(
       isCollapsed(
         screen.getByText("Reject an invalid client during token exchange."),
@@ -6092,7 +6092,7 @@ describe("ConformanceTab", () => {
       ),
     ).toBe(false);
 
-    clickRow("OAuth Check: Invalid Redirect URI");
+    clickRow("Invalid Redirect URI");
     expect(
       isCollapsed(
         screen.getByText(
@@ -6111,7 +6111,7 @@ describe("ConformanceTab", () => {
         steps: [
           {
             step: "oauth_stale_session_rejection",
-            title: "OAuth Check: Stale Session Rejection",
+            title: "Stale Session Rejection",
             summary: "Reject unknown session ids with a 4xx.",
             status: "passed",
             durationMs: 9,
@@ -6129,7 +6129,7 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     fireEvent.click(suiteHeader("oauth"));
 
-    clickRow("OAuth Check: Stale Session Rejection");
+    clickRow("Stale Session Rejection");
     const warning = screen.getByText(
       "Rejected with HTTP 400 (the transport spec prefers 404)",
     );

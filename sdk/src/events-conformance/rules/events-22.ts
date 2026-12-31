@@ -47,7 +47,9 @@ function readGrant(reply: RuleReply): GrantedTime {
 
 export const events22: EventsRuleCheck<Events22Observation> = {
   id: "events-22",
-  title: "A subscription lasts no longer than the client suggested",
+  title: "Requested Subscription TTL Respected",
+  description:
+    "The subscription should expire within the time the client requested in `ttlMs`.",
   specLines: "460",
   strength: "SHOULD",
   modes: ["webhook"],

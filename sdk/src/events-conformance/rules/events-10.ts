@@ -50,7 +50,9 @@ function sameTarget(a: RuleTarget, b: RuleTarget): boolean {
 
 export const events10: EventsRuleCheck<Events10Observation> = {
   id: "events-10",
-  title: "A user cannot subscribe to events they have no permission for",
+  title: "Unauthorized Subscription Rejected",
+  description:
+    "The server must check that the caller has permission to subscribe to the requested event with the given arguments.",
   specLines: "841",
   modes: ["webhook"],
   needsReceiver: true,

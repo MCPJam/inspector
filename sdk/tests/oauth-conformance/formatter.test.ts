@@ -158,7 +158,7 @@ describe("OAuth conformance human formatter", () => {
     const result = createPassingResult({ passed: false });
     result.steps.push({
       step: "oauth_authorization_response_single_code",
-      title: "OAuth Check: One Authorization Code",
+      title: "One Authorization Code",
       summary: "Check for duplicate code parameters.",
       status: "failed",
       durationMs: 0,
@@ -259,7 +259,7 @@ describe("OAuth conformance human formatter", () => {
       steps: [
         {
           step: "oauth_dcr_http_redirect_uri",
-          title: "OAuth Check: DCR Redirect URI Policy",
+          title: "DCR Redirect URI Policy",
           summary:
             "Attempt dynamic client registration with a non-loopback http redirect URI and confirm the authorization server rejects it.",
           status: "failed",
@@ -294,7 +294,7 @@ describe("OAuth conformance human formatter", () => {
       steps: [
         {
           step: "oauth_invalid_redirect",
-          title: "OAuth Check: Invalid Redirect",
+          title: "Invalid Redirect",
           summary: "Verify redirect URI validation.",
           status: "failed",
           durationMs: 12,
@@ -452,7 +452,7 @@ describe("OAuth conformance suite human formatter", () => {
     const flow = createPassingResult({ passed: false });
     flow.steps.push({
       step: "oauth_authorization_response_single_code",
-      title: "OAuth Check: One Authorization Code",
+      title: "One Authorization Code",
       summary:
         "Check that the OAuth callback does not repeat the code parameter.",
       status: "failed",

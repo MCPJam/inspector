@@ -26,8 +26,7 @@ export interface Events11Observation extends RefusedEvent {
 
 export const events11: EventsRuleCheck<Events11Observation> = {
   id: "events-11",
-  title:
-    "A delivery answered with 410 is not retried, and new events still arrive",
+  title: "No Retry After 410",
   description:
     "After your webhook answers 410, the server must not resend that event, but must still send new ones.",
   specLines: "524",

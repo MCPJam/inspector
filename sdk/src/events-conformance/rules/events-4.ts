@@ -47,7 +47,9 @@ function gradeLeg({
 
 export const events4: EventsRuleCheck<Events4Observation> = {
   id: "events-4",
-  title: "A request with no cursor is accepted",
+  title: "Missing Cursor Accepted",
+  description:
+    "If the server accepts a request with `cursor: null`, it must also accept the same request without the `cursor` field.",
   specLines: "680",
   modes: ["poll", "push", "webhook"],
   usesReceiver: true,

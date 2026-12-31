@@ -66,7 +66,7 @@ function identified(events: readonly ReceiverObservation[]): DeliveredEvent[] {
 
 export const events20: EventsRuleCheck<Events20Observation> = {
   id: "events-20",
-  title: "Each webhook gets its own webhook-id for the same event",
+  title: "Distinct IDs per Webhook",
   description:
     "When one event goes to two webhooks, each delivery must have a different webhook-id. The server must not make it from the eventId, which is the same for both.",
   specLines: "626",
