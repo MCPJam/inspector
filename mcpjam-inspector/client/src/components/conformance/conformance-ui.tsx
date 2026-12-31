@@ -670,9 +670,9 @@ export function ConformanceRunNotices({
         </div>
       ) : timedOut ? (
         <div className={notice}>
-          The server did not answer some checks in time. A timeout does not
-          count as a failure, but those checks are untested, so the score is
-          incomplete. Run the checks again once the server is responding.
+          Some checks timed out and remain untested. The score is incomplete.
+          Timeouts do not count as failures. Run the checks again when the
+          server responds.
         </div>
       ) : null}
     </>
