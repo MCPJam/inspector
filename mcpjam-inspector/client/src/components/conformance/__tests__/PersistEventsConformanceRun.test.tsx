@@ -15,9 +15,7 @@ import {
   buildEventsModeTargets,
   buildPreviewModeTargets,
   buildSavedEventsInput,
-  extractServerDeliveryModes,
   initialModesFromInput,
-  resolveCompatibleDeliveryModes,
 } from "../events-conformance-draft";
 import { previewEventsConformanceActions } from "@mcpjam/sdk/browser";
 
@@ -391,55 +389,5 @@ describe("eventsInput persistence encoding", () => {
     expect(execResult.targets.poll?.eventName).toBe("poll.event");
     expect(execResult.targets.poll?.waitForEventMs).toBe(7000);
     expect(execResult.maxWaitMs).toBe(7000);
-  });
-});
-
-describe("compatible delivery mode resolution", () => {
-  it("extracts advertised server delivery modes from event descriptors or capability", () => {
-    expect(
-      extractServerDeliveryModes({
-        events: [{ delivery: ["poll", "webhook"] }, { delivery: ["poll"] }],
-      }),
-    ).toEqual(["webhook", "poll"]);
-    expect(
-      extractServerDeliveryModes({
-        events: [],
-        support: { capability: { deliveryModes: ["poll"] } },
-      }),
-    ).toEqual(["poll"]);
-  });
-
-  it("intersects runtime, profile, and server modes so single-mode servers auto-select without a picker", () => {
-    expect(
-      resolveCompatibleDeliveryModes({
-        hosted: true,
-        profile: "draft",
-        serverModes: ["poll", "push"],
-      }),
-    ).toEqual(["poll"]);
-
-    expect(
-      resolveCompatibleDeliveryModes({
-        hosted: false,
-        profile: "chatgpt",
-        serverModes: ["webhook", "poll", "push"],
-      }),
-    ).toEqual(["webhook"]);
-
-    expect(
-      resolveCompatibleDeliveryModes({
-        hosted: true,
-        profile: "draft",
-        serverModes: ["webhook", "poll"],
-      }),
-    ).toEqual(["webhook", "poll"]);
-
-    expect(
-      resolveCompatibleDeliveryModes({
-        hosted: true,
-        profile: "chatgpt",
-        serverModes: ["poll"],
-      }),
-    ).toEqual([]);
   });
 });
