@@ -658,9 +658,8 @@ export function ConformanceRunNotices({
     <>
       {needsAuthorization && (
         <div className={notice}>
-          This server requires sign-in, and this run had no valid session, so
-          the checks that need it could not run. Reconnect the server with
-          OAuth from the server menu, or update its access token, then run again.
+          Some checks could not run without sign-in. Reconnect the server with
+          OAuth from the server menu or update its access token, then run again.
         </div>
       )}
       {eventsTimedOut ? (

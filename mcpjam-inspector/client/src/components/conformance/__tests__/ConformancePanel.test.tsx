@@ -6305,9 +6305,7 @@ describe("ConformanceTab", () => {
     expect(within(header).getByText("INCOMPLETE")).toBeDefined();
     expect(within(header).queryByText("FAILED")).toBeNull();
     expect(
-      screen.getByText(
-        /This server requires sign-in.*the checks that need it could not\s+run/s,
-      ),
+      screen.getByText(/Some checks could not run without sign-in/),
     ).toBeDefined();
     // The headline names the sign-in rather than judging the server.
     expect(
@@ -6374,7 +6372,7 @@ describe("ConformanceTab", () => {
     render(<ConformanceTab server={createHttpServer()} />);
     await runToCompletion();
 
-    expect(screen.queryByText(/This server requires sign-in/)).toBeNull();
+    expect(screen.queryByText(/Some checks could not run without sign-in/)).toBeNull();
   });
 
   it("badges a finished-but-failing suite as failed, not passed", async () => {
