@@ -11,7 +11,6 @@ const draft = defaultModeDraft(
   true,
   { enabled: true, trigger: { kind: "url" } },
   undefined,
-  undefined,
 );
 it("shows only masks and offers replacement and deletion", () => {
   const onChange = vi.fn();
@@ -25,6 +24,10 @@ it("shows only masks and offers replacement and deletion", () => {
       post={{ saved, loading: false, remove }}
     />,
   );
+  expect(screen.queryByText("Event timeout")).toBeNull();
+  fireEvent.click(screen.getByText("Timing"));
+  fireEvent.change(screen.getByLabelText("Poll trigger delay (ms)"), { target: { value: "120" } });
+  expect(onChange).toHaveBeenCalledWith({ triggerDelayMs: "120" });
   expect(screen.getByLabelText("Saved URL")).toHaveTextContent("••••••••");
   expect(screen.getByLabelText("Saved body")).toHaveTextContent("••••••••");
   fireEvent.click(screen.getByText("Replace"));

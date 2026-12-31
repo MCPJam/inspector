@@ -35,7 +35,6 @@ export interface ModeDraft {
   triggerUrlBodyJson: string;
   triggerHeaders: HeaderDraft[];
   triggerDelayMs: string;
-  waitForEventMs: string;
   replayLimit: string;
 }
 
@@ -147,22 +146,6 @@ export function parseOptionalDelayMs(
   return { ok: true, value: parsed > 0 ? parsed : undefined };
 }
 
-export function parseOptionalWaitMs(
-  raw: string,
-  fieldLabel: string,
-): { ok: true; value: number | undefined } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { ok: true, value: undefined };
-  const parsed = Number(trimmed);
-  if (!Number.isInteger(parsed) || parsed < 100 || parsed > 300_000) {
-    return {
-      ok: false,
-      error: `${fieldLabel} must be a whole number from 100 to 300000 ms. Update it before starting.`,
-    };
-  }
-  return { ok: true, value: parsed };
-}
-
 export function parseOptionalReplayLimit(
   raw: string,
 ): { ok: true; value: number | undefined } | { ok: false; error: string } {
@@ -221,14 +204,9 @@ export function defaultModeDraft(
   enabled: boolean,
   savedMode: EventsConformanceModeInput | undefined,
   legacyTrigger: EventsConformanceTriggerInput | undefined,
-  legacyWaitMs: number | undefined,
 ): ModeDraft {
   const trigger = savedMode?.trigger ?? legacyTrigger;
   const triggerKind: TriggerKind = trigger?.kind ?? "wait";
-  const waitMs =
-    savedMode?.waitForEventMs ??
-    legacyWaitMs ??
-    (triggerKind === "wait" ? 60_000 : 5_000);
   return {
     enabled: savedMode?.enabled ?? enabled,
     eventName: savedMode?.eventName ?? "",
@@ -241,7 +219,6 @@ export function defaultModeDraft(
     triggerHeaders: [],
     triggerDelayMs:
       trigger?.delayMs && trigger.delayMs > 0 ? String(trigger.delayMs) : "",
-    waitForEventMs: String(waitMs),
     replayLimit:
       savedMode?.replayLimit === undefined ? "" : String(savedMode.replayLimit),
   };
@@ -256,19 +233,16 @@ export function initialModesFromInput(
       true,
       savedInput?.modes?.webhook,
       savedInput?.trigger,
-      savedInput?.waitForEventMs,
     ),
     poll: defaultModeDraft(
       true,
       savedInput?.modes?.poll,
       savedInput?.trigger,
-      savedInput?.waitForEventMs,
     ),
     push: defaultModeDraft(
       !hosted,
       savedInput?.modes?.push,
       savedInput?.trigger,
-      savedInput?.waitForEventMs,
     ),
   };
 }
@@ -361,10 +335,9 @@ export function buildEventsModeTargets({
   modes: Record<DeliveryModeKey, ModeDraft>;
   catalog?: readonly EventsCatalogEntryLike[];
 }):
-  | { ok: true; targets: EventsConformanceTargets; maxWaitMs: number }
+  | { ok: true; targets: EventsConformanceTargets }
   | { ok: false; error: string } {
   const targets: EventsConformanceTargets = {};
-  let maxWaitMs = 5_000;
 
   for (const mode of activeModes) {
     const draft = modes[mode];
@@ -391,12 +364,6 @@ export function buildEventsModeTargets({
     const triggerResult = buildModeTriggerStrict(mode, draft);
     if (!triggerResult.ok) return triggerResult;
 
-    const waitResult = parseOptionalWaitMs(
-      draft.waitForEventMs,
-      `${label} event wait timeout`,
-    );
-    if (!waitResult.ok) return waitResult;
-
     const trimmedName = draft.eventName.trim();
     const resolvedName =
       trimmedName ||
@@ -408,18 +375,12 @@ export function buildEventsModeTargets({
       eventName: resolvedName,
       ...(parsedArgs.value ? { arguments: parsedArgs.value } : {}),
       trigger: triggerResult.trigger,
-      ...(waitResult.value !== undefined
-        ? { waitForEventMs: waitResult.value }
-        : {}),
       ...replayLimit,
     };
     targets[mode] = target;
-    if (waitResult.value !== undefined && waitResult.value > maxWaitMs) {
-      maxWaitMs = waitResult.value;
-    }
   }
 
-  return { ok: true, targets, maxWaitMs };
+  return { ok: true, targets };
 }
 
 /**
@@ -525,10 +486,6 @@ export function savedCheckDraft(
     modeDraft.triggerDelayMs,
     `${MODE_LABELS[mode]} trigger delay`,
   );
-  const parsedWait = parseOptionalWaitMs(
-    modeDraft.waitForEventMs,
-    `${MODE_LABELS[mode]} event wait timeout`,
-  );
   const parsedLimit = parseOptionalReplayLimit(modeDraft.replayLimit);
   return {
     enabled: modeDraft.enabled,
@@ -550,9 +507,6 @@ export function savedCheckDraft(
         ? { delayMs: parsedDelay.value }
         : {}),
     },
-    ...(parsedWait.ok && parsedWait.value !== undefined
-      ? { waitForEventMs: parsedWait.value }
-      : {}),
     ...(parsedLimit.ok && parsedLimit.value !== undefined
       ? { replayLimit: parsedLimit.value }
       : {}),

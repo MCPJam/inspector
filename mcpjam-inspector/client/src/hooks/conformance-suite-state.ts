@@ -67,6 +67,8 @@ export interface TasksSuiteState extends SuiteState {
 }
 
 export interface EventsSuiteState extends SuiteState {
+  startedIds?: ReadonlySet<string>;
+  triggers?: EventsConformanceResult["triggers"];
   result?: EventsConformanceResult;
 }
 

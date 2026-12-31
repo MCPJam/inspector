@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConformanceRunBudget } from "@/lib/apis/mcp-conformance-api";
 
 /** Owns one deadline across the concurrent suites and interactive OAuth wait. */
-export function useConformanceDeadline(onExpire: (message: string) => void) {
+export function useConformanceDeadline(onExpire: (message: string, seconds: number) => void) {
   const expireRef = useRef(onExpire);
   expireRef.current = onExpire;
   const current = useRef<{
@@ -40,7 +40,7 @@ export function useConformanceDeadline(onExpire: (message: string) => void) {
       const controller = new AbortController();
       const timer = setTimeout(() => {
         const message = `Run timed out after ${seconds} seconds`;
-        expireRef.current(message);
+        expireRef.current(message, seconds);
         controller.abort(new Error(message));
         current.current = null;
       }, Math.max(0, endsAt-Date.now()));
@@ -59,7 +59,7 @@ export function useConformanceDeadline(onExpire: (message: string) => void) {
     clearTimeout(run.timer);
     current.current = null;
     const message = `Run timed out after ${run.seconds} seconds`;
-    expireRef.current(message);
+    expireRef.current(message, run.seconds);
     run.controller.abort(new Error(message));
     return true;
   }, []);

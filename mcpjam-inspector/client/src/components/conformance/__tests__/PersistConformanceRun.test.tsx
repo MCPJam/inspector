@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { interruptedEventsResult, DRAFT_PROFILE_ID } from "@mcpjam/sdk/browser";
 import { render, waitFor } from "@testing-library/react";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { useConformanceRun } from "@/hooks/use-conformance-run";
@@ -268,6 +269,48 @@ describe("PersistConformanceRun", () => {
         expect.objectContaining({ suiteKind: "oauth", status: "completed" }),
       ),
     );
+  });
+
+  it.each([true, false])("saves interrupted checks and prior evidence even before a running render (timedOut=%s)", async (timedOut) => {
+    const result = interruptedEventsResult({
+      timedOut,
+      target: "server",
+      durationMs: 1_000,
+      profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-3", "events-4", "events-5"],
+      startedIds: new Set(["events-3", "events-4"]),
+      partial: {
+        profile: DRAFT_PROFILE_ID, target: "server", outcome: "passed",
+        passed: true, overrides: [], durationMs: 100,
+        summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+        checks: [{
+          id: "events-3", title: "Poll", strength: "MUST",
+          status: "passed", message: "Verified", durationMs: 100,
+        }],
+      },
+    });
+    const skipped = { status: "unavailable" as const, notSelected: true };
+    renderPersist(snapshot({
+      runVersion: 2, runTimeoutSeconds: 1,
+      apps: skipped, tasks: skipped, protocol: skipped, oauth: skipped,
+      events: { status: "done", verdict: "incomplete", result },
+    }));
+    await waitFor(() => expect(finalizeRun).toHaveBeenCalledWith({ runId: "run_1" }));
+    expect(startRun).toHaveBeenCalledWith(expect.objectContaining({
+      requestedSuites: ["events"], runTimeoutSeconds: 1,
+    }));
+    expect(upsertReport.mock.calls[0][0]).toMatchObject({
+      suiteKind: "events", status: "completed",
+      report: {
+        outcome: "incomplete", passed: false,
+        incompleteReason: timedOut ? "Events run timed out." : "Events run cancelled.",
+        groups: [{ cases: [
+          { id: "events-3", status: "passed" },
+          { id: "events-4", status: "skipped", details: { interruption: "interrupted" } },
+          { id: "events-5", status: "skipped", details: { interruption: "not started" } },
+        ] }],
+      },
+    });
   });
 
   it("saves Events in the same run as the other suites", async () => {

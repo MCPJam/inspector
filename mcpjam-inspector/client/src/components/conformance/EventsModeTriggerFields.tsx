@@ -66,16 +66,6 @@ export function EventsModeTriggerFields({
         ? CUSTOM_TOOL_VALUE
         : "";
 
-  const handleTriggerKindChange = (kind: TriggerKind) => {
-    const nextWait =
-      kind === "wait" && draft.waitForEventMs === "5000"
-        ? "60000"
-        : kind !== "wait" && draft.waitForEventMs === "60000"
-          ? "5000"
-          : draft.waitForEventMs;
-    onChange({ triggerKind: kind, waitForEventMs: nextWait });
-  };
-
   return (
     <div className="space-y-4 border-t border-border pt-4">
       <div className="space-y-1">
@@ -84,7 +74,7 @@ export function EventsModeTriggerFields({
         </span>
         <Select
           value={draft.triggerKind}
-          onValueChange={(v) => handleTriggerKindChange(v as TriggerKind)}
+          onValueChange={(v) => onChange({ triggerKind: v as TriggerKind })}
         >
           <SelectTrigger
             className="h-8 w-full text-xs"
@@ -353,109 +343,40 @@ export function EventsModeTriggerFields({
           </div>
         </div>
       )}
-      <TriggerTiming
-        label={label}
-        draft={draft}
-        showDelay={canWait && draft.triggerKind !== "wait"}
-        onChange={onChange}
-      />
-    </div>
-  );
-}
-
-function TriggerTiming({
-  label,
-  draft,
-  showDelay,
-  onChange,
-}: {
-  label: string;
-  draft: ModeDraft;
-  showDelay: boolean;
-  onChange: (patch: Partial<ModeDraft>) => void;
-}) {
-  const wait = draft.waitForEventMs;
-  const delay = draft.triggerDelayMs || "0";
-  const timeout = !wait
-    ? "Default"
-    : Number(wait) >= 1000
-      ? `${Number(wait) / 1000} s`
-      : `${wait} ms`;
-
-  return (
-    <details className="group/timing @container border-t border-border pt-3">
-      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
-        <ChevronRight className="size-3.5 group-open/timing:rotate-90" />
-        Timing
-        <span className="ml-auto text-muted-foreground group-open/timing:hidden">
-          {showDelay && `${delay} ms delay · `}
-          {timeout} timeout
-        </span>
-      </summary>
-      <div className={showDelay ? "mt-3 grid gap-3 @sm:grid-cols-2" : "mt-3"}>
-        {showDelay && (
-          <TimingField
-            title="Trigger delay"
-            label={`${label} trigger delay (ms)`}
-            hint={
-              draft.triggerKind === "tool"
+      {canWait && draft.triggerKind !== "wait" && (
+        <details className="group/timing border-t border-border pt-3">
+          <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
+            <ChevronRight className="size-3.5 group-open/timing:rotate-90" />
+            Timing
+            <span className="ml-auto text-muted-foreground group-open/timing:hidden">
+              {draft.triggerDelayMs || "0"} ms delay
+            </span>
+          </summary>
+          <label className="mt-3 block space-y-1 font-medium">
+            Trigger delay
+            <span className="relative block">
+              <Input
+                type="number"
+                min={0}
+                max={300000}
+                placeholder="0"
+                aria-label={`${label} trigger delay (ms)`}
+                value={draft.triggerDelayMs}
+                onChange={(e) => onChange({ triggerDelayMs: e.target.value })}
+                className="h-8 pr-9 text-xs"
+              />
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-muted-foreground">
+                ms
+              </span>
+            </span>
+            <span className="block text-[11px] font-normal text-muted-foreground">
+              {draft.triggerKind === "tool"
                 ? "Wait before calling the tool."
-                : "Wait before sending the request."
-            }
-            min={0}
-            value={draft.triggerDelayMs}
-            onChange={(triggerDelayMs) => onChange({ triggerDelayMs })}
-          />
-        )}
-        <TimingField
-          title="Event timeout"
-          label={`${label} wait for event (ms)`}
-          hint="How long to wait for the event."
-          min={100}
-          value={wait}
-          onChange={(waitForEventMs) => onChange({ waitForEventMs })}
-        />
-      </div>
-    </details>
-  );
-}
-
-function TimingField({
-  title,
-  label,
-  hint,
-  min,
-  value,
-  onChange,
-}: {
-  title: string;
-  label: string;
-  hint: string;
-  min: number;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="block space-y-1 font-medium">
-      {title}
-      <span className="relative block">
-        <Input
-          type="number"
-          min={min}
-          max={300000}
-          placeholder={min === 0 ? "0" : "Default"}
-          aria-label={label}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-8 pr-9 text-xs"
-        />
-        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-muted-foreground">
-          ms
-        </span>
-      </span>
-      <span className="block text-[11px] font-normal text-muted-foreground">
-        {hint}
-      </span>
-    </label>
+                : "Wait before sending the request."}
+            </span>
+          </label>
+        </details>
+      )}
+    </div>
   );
 }
