@@ -2,9 +2,10 @@ name: MCP dogfood evals
 
 # Evaluate our own MCP server with our own product.
 #
-# The suite is `.mcpjam/evals/mcpjam-mcp.yaml`, which owns a CI-owned hosted
-# suite (see docs/contributing/dogfood-evals.md). Every case is read-only, so a
-# run is safe against a live server.
+# The staging gate and production monitor each own a read-only hosted suite.
+# Both use the pinned CLI. An organization with a separate dogfood key can
+# set it without rotating the release smoke key. Select by presence only.
+# Access failures must stop the run without trying another identity.
 #
 # The server is reached over OAuth, through the project's consented connection —
 # the same way a customer's server is reached. The only secret here is an MCPJam
@@ -18,11 +19,6 @@ name: MCP dogfood evals
 #   schedule      — a nightly monitor against production. A monitor is not a
 #                   gate: it says prod drifted, which is worth knowing and is
 #                   not the same as stopping a bad promotion.
-#
-# The nightly lane deliberately uses the PUBLISHED action rather than the CLI,
-# so the thing customers copy gets exercised on a schedule. Its release smoke
-# has never run: release.yml skips it whenever EVALS_SMOKE_PROJECT /
-# EVALS_SMOKE_SUITE are unset, and moves `evals-v1` anyway.
 
 on:
   workflow_call:
@@ -108,10 +104,10 @@ jobs:
 
       - name: Require the API key
         env:
-          MCPJAM_API_KEY: ${{ secrets.MCPJAM_API_KEY }}
+          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY || secrets.MCPJAM_API_KEY }}
         run: |
           if [ -z "$MCPJAM_API_KEY" ]; then
-            echo "::error::MCPJAM_API_KEY is not set. It must be a key from the organization that owns the '$MCPJAM_PROJECT' project."
+            echo "::error::Set MCPJAM_DOGFOOD_API_KEY or MCPJAM_API_KEY for the organization that owns the dogfood project."
             exit 1
           fi
 
@@ -126,7 +122,7 @@ jobs:
         id: run
         working-directory: ${{ runner.temp }}
         env:
-          MCPJAM_API_KEY: ${{ secrets.MCPJAM_API_KEY }}
+          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY || secrets.MCPJAM_API_KEY }}
           SUITE_FILE: ${{ inputs.suite_file }}
           CASE: ${{ inputs.case }}
           ITERATIONS: ${{ inputs.iterations }}
@@ -161,16 +157,46 @@ jobs:
           # stale verdict after an infrastructure fix. Key on the attempt.
           args+=(--idempotency-key "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(printf '%s' "$file" | tr -c 'a-zA-Z0-9' -)")
 
-          npx -y "@mcpjam/cli@$CLI_VERSION" "${args[@]}" > "$RUNNER_TEMP/eval-result.json"
+          npx -y "@mcpjam/cli@$CLI_VERSION" "${args[@]}" > "$RUNNER_TEMP/eval-result.json" 2> "$RUNNER_TEMP/eval-stderr"
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Run exited $code"
 
           # `launch.targets[].runId` is present even when a wait times out and
           # `runs` comes back empty, so it is the reliable handle.
-          run_id="$(jq -r '.launch.targets[0].runId // empty' "$RUNNER_TEMP/eval-result.json" 2>/dev/null)"
+          # Validate before shell substitution can strip trailing newlines.
+          run_id="$(jq -sr '
+            select(length == 1) | .[0].launch.targets[0].runId |
+            strings | select(test("^[a-zA-Z0-9_-]{1,128}\\z"))
+          ' "$RUNNER_TEMP/eval-result.json" 2>/dev/null)"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          cat "$RUNNER_TEMP/eval-result.json" || true
+          # The pinned CLI puts project names in its stderr envelope. Keep
+          # the names out of logs and publish only fixed diagnostic labels.
+          reason=""
+          if [ -z "$run_id" ] && [ "$code" -le 1 ]; then
+            reason=missing-id
+          elif [ "$code" -gt 1 ]; then
+            reason="$(jq -Rr --arg project "$MCPJAM_PROJECT" '
+              fromjson? | .error? | select(type == "object") |
+              if .code == "NOT_FOUND" and
+                (.message == "No accessible MCPJam projects were found." or
+                 (.message // "" | startswith("Project \"\($project)\" was not found. Available projects: ")))
+              then "project"
+              elif .details.reason == "PLATFORM_FEE_REQUIRED" or
+                (.code == "INTERNAL_ERROR" and
+                 (.message // "" | startswith("This work requires platform credits. Add credits or contact your organization administrator.")))
+              then "credits"
+              else empty end
+            ' "$RUNNER_TEMP/eval-stderr" 2>/dev/null | head -n 1)"
+            if [ "$code" = 5 ] && [ -n "$run_id" ] &&
+              jq -e --arg id "$run_id" 'any(.runs[]?;
+                .id == $id and .result == "inconclusive" and
+                (.notes // "" | endswith("Out of MCPJam credits. Completed results are saved; remaining iterations were skipped.")))' \
+                "$RUNNER_TEMP/eval-result.json" > /dev/null 2>&1; then
+              reason=credits
+            fi
+          fi
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
 
       # Always: the gate carries the policy and writes the JUnit report, and it
       # is most worth having when the run above already failed.
@@ -180,7 +206,7 @@ jobs:
         # Outside the checkout, for the same reason as the run step.
         working-directory: ${{ runner.temp }}
         env:
-          MCPJAM_API_KEY: ${{ secrets.MCPJAM_API_KEY }}
+          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY || secrets.MCPJAM_API_KEY }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
         run: |
           set +e
@@ -190,7 +216,7 @@ jobs:
             --wait \
             --min-pass-rate-percent 80 \
             --reporter junit-xml \
-            --out "$RUNNER_TEMP/gate.xml"
+            --out "$RUNNER_TEMP/gate.xml" > /dev/null 2>&1
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Gate exited $code"
@@ -202,7 +228,6 @@ jobs:
           name: mcp-dogfood-evals-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/eval-report.json
-            ${{ runner.temp }}/eval-result.json
             ${{ runner.temp }}/gate.xml
           if-no-files-found: warn
 
@@ -215,23 +240,20 @@ jobs:
         id: verdict
         if: ${{ always() }}
         env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
           RUN_CODE: ${{ steps.run.outputs.code }}
           GATE_CODE: ${{ steps.gate.outputs.code }}
         run: |
-          case "$RUN_CODE" in
-            0) verdict=pass ;;
-            1) verdict=fail ;;
-            "") verdict=not-run ;;
-            *) verdict=no-verdict ;;
-          esac
-          # A measured failure the gate's policy forgives is still a pass; the
-          # gate is where the threshold and any waiver live.
-          if [ "$verdict" = "fail" ] && [ "$GATE_CODE" = "0" ]; then
-            verdict=pass
-          fi
-          # A gate that itself failed its policy overrides a green run.
-          if [ "$verdict" = "pass" ] && [ "$GATE_CODE" = "1" ]; then
-            verdict=fail
+          # Only the gate can approve a measured run, including a waiver.
+          # Missing evidence or an incomplete gate must block promotion.
+          verdict=no-verdict
+          if [ -z "$RUN_CODE" ]; then
+            verdict=not-run
+          elif [ -n "$RUN_ID" ]; then
+            case "$RUN_CODE:$GATE_CODE" in
+              0:0|1:0) verdict=pass ;;
+              0:1|1:1) verdict=fail ;;
+            esac
           fi
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
           echo "Verdict: $verdict"
@@ -246,6 +268,7 @@ jobs:
           RUN_CODE: ${{ steps.run.outputs.code }}
           GATE_CODE: ${{ steps.gate.outputs.code }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
+          REASON: ${{ steps.run.outputs.reason }}
           VERDICT: ${{ steps.verdict.outputs.verdict }}
           SUITE_FILE: ${{ inputs.suite_file }}
         run: |
@@ -260,14 +283,18 @@ jobs:
             if [ -n "$RUN_ID" ]; then
               echo "Run \`$RUN_ID\`, in the **$MCPJAM_PROJECT** project — open it from Evaluate → Runs."
             else
-              echo "No run was started."
+              echo "No valid run ID was returned."
             fi
             echo
-            case "$RUN_CODE" in
+            case "${REASON:-$RUN_CODE}" in
+              "") echo "- Run: the eval did not start. Check the setup steps." ;;
+              missing-id) echo "- Run: unable to verify the result. Check CLI setup and the eval report before retrying." ;;
+              project) echo "- Run: the dogfood project is unavailable. Check project access for MCPJAM_DOGFOOD_API_KEY if configured, otherwise MCPJAM_API_KEY." ;;
+              credits) echo "- Run: insufficient platform credits. Check the dogfood organization’s credit balance before retrying." ;;
               0) echo "- Run: passed." ;;
               1) echo "- Run: **a measured eval failure**. The server's behaviour changed." ;;
               2) echo "- Run: usage error, an invalid suite file, or the organization's AI-key policy refused the model. Not a server problem." ;;
-              3) echo "- Run: authentication failed. Check \`MCPJAM_API_KEY\` and its organization." ;;
+              3) echo "- Run: authentication failed. Check MCPJAM_DOGFOOD_API_KEY if configured, otherwise MCPJAM_API_KEY." ;;
               4) echo "- Run: connection or setup failure, or a local write failure. Infrastructure, not a verdict." ;;
               5) echo "- Run: no valid verdict — inconclusive, non-terminal, or the wait timed out. Nothing was decided." ;;
               *) echo "- Run: exit $RUN_CODE." ;;
