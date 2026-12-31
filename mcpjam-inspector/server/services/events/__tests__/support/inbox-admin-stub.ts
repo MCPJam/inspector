@@ -92,7 +92,11 @@ export async function startInboxAdminStub(options: {
       res.write("retry: 5000\n\n");
       let after = Number(url.searchParams.get("after") ?? 0);
       const timer = setInterval(() => {
-        if (handle.feedDown) res.end();
+        if (handle.feedDown) {
+          clearInterval(timer);
+          res.end();
+          return;
+        }
         for (const entry of memory.read(after, 1000).entries) {
           after = entry.seq;
           res.write(`id: ${entry.seq}\ndata: ${JSON.stringify(entry)}\n\n`);
