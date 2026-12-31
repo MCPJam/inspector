@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 
 import {
   gateCodes,
+  launch,
+  run,
   runCodes,
   runIds,
   runVerdict,
@@ -16,18 +15,18 @@ import {
   workflow,
 } from "./mcp-dogfood-fixture.mjs";
 
-const launch = "Sync the suite file and run it";
 const requireKey = "Require the API key";
 const gate = "Gate the run and write JUnit";
 
-test("only the dogfood credential reaches both the launch and the gate", () => {
+test("the optional dogfood key takes priority at setup, launch and gate", () => {
   for (const name of [requireKey, launch, gate]) {
     assert.match(
       step(name),
-      /MCPJAM_API_KEY: \$\{\{ secrets\.MCPJAM_DOGFOOD_API_KEY \}\}$/m,
+      /MCPJAM_API_KEY: \$\{\{ secrets\.MCPJAM_DOGFOOD_API_KEY \|\| secrets\.MCPJAM_API_KEY \}\}$/m,
     );
   }
-  assert.doesNotMatch(source, /secrets\.MCPJAM_API_KEY/);
+  assert.equal(source.match(/secrets\./g)?.length, 6);
+  assert.match(source, /^  MCPJAM_PROJECT: v9792k32kvw1s9h2xxrqcyjk958ft6k3$/m);
   assert.match(
     workflow("evals-action-smoke"),
     /api-key: \$\{\{ secrets\.MCPJAM_API_KEY \}\}/,
@@ -38,92 +37,14 @@ test("only the dogfood credential reaches both the launch and the gate", () => {
   });
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /MCPJAM_DOGFOOD_API_KEY/);
+  assert.match(missing.stdout, /MCPJAM_API_KEY/);
+  const ready = spawnSync("bash", ["-ec", script(requireKey)], {
+    env: { MCPJAM_API_KEY: "synthetic-credential" },
+    encoding: "utf8",
+  });
+  assert.equal(ready.status, 0);
+  assert.doesNotMatch(ready.stdout + ready.stderr, /synthetic-credential/);
 });
-
-// Run the workflow's shell against a local CLI double. Never inherit CI secrets.
-function run({
-  event = "schedule",
-  suite = "",
-  code,
-  error,
-  result,
-  stderr,
-  stdout,
-}) {
-  const dir = mkdtempSync(join(tmpdir(), "dogfood-"));
-  try {
-    const output = join(dir, "output");
-    const shell = spawnSync(
-      "bash",
-      [
-        "-ec",
-        `
-      npx() {
-        echo "args=$*" >> "$GITHUB_OUTPUT"
-        echo "$ERROR_JSON" >&2
-        echo "$RESULT_JSON"
-        return "$EXIT_CODE"
-      }
-      ${script(launch)}
-    `,
-      ],
-      {
-        cwd: dir,
-        encoding: "utf8",
-        env: {
-          PATH: process.env.PATH,
-          RUNNER_TEMP: dir,
-          GITHUB_OUTPUT: output,
-          GITHUB_WORKSPACE: dir,
-          GITHUB_EVENT_NAME: event,
-          SUITE_FILE: suite,
-          MCPJAM_PROJECT: "chosen",
-          PRODUCTION_SUITE_FILE: source.match(
-            /PRODUCTION_SUITE_FILE: (\S+)/,
-          )[1],
-          CLI_VERSION: source.match(/CLI_VERSION: (\S+)/)[1],
-          ERROR_JSON: stderr ?? JSON.stringify(error ? { error } : {}),
-          RESULT_JSON: stdout ?? JSON.stringify(result ?? {}),
-          EXIT_CODE: String(code),
-        },
-      },
-    );
-    assert.equal(shell.status, 0, shell.stderr);
-    const outputs = readFileSync(output, "utf8");
-    assert.match(outputs, new RegExp(`^code=${code}$`, "m"));
-    const reason = outputs.match(/^reason=(.*)$/m)?.[1] ?? "";
-    const summary = spawnSync(
-      "bash",
-      [
-        "-ec",
-        script("Decide the verdict") +
-          '\nVERDICT="$verdict"\n' +
-          script("Summarize"),
-      ],
-      {
-        env: {
-          RUN_CODE: String(code),
-          REASON: reason,
-          RUN_ID: outputs.match(/^run_id=(.*)$/m)?.[1] ?? "",
-          GITHUB_OUTPUT: output,
-          GITHUB_STEP_SUMMARY: join(dir, "summary"),
-        },
-        encoding: "utf8",
-      },
-    );
-    assert.equal(summary.status, 0, summary.stderr);
-    const verdict = readFileSync(output, "utf8").match(/^verdict=(.+)$/m)[1];
-    // This helper exercises launch and summary without a gate result.
-    assert.equal(verdict, "no-verdict");
-    return {
-      outputs,
-      logs: shell.stdout + shell.stderr,
-      summary: readFileSync(join(dir, "summary"), "utf8"),
-    };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 test("a nightly project miss hides other projects and preserves the exit code", () => {
   const { outputs, logs, summary } = run({
@@ -139,7 +60,8 @@ test("a nightly project miss hides other projects and preserves the exit code", 
   );
   assert.match(outputs, /^reason=project$/m);
   assert.doesNotMatch(logs + outputs + summary, /unrelated/);
-  assert.match(summary, /project access for MCPJAM_DOGFOOD_API_KEY/);
+  assert.match(summary, /project access/);
+  assert.match(summary, /MCPJAM_DOGFOOD_API_KEY.*MCPJAM_API_KEY/);
 });
 
 test("the promotion gate inherits secrets and runs staging with the same CLI", () => {
@@ -323,4 +245,21 @@ test("an npx exit without a valid run ID has no measured result", () => {
     const { summary } = run({ code, stderr: "npx setup" });
     assert.doesNotMatch(summary, /measured eval failure|Run: passed/);
   }
+});
+
+test("a setup stop has no launch exit code to report", () => {
+  const summary = spawnSync(
+    "bash",
+    [
+      "-ec",
+      `GITHUB_STEP_SUMMARY=$(mktemp)
+      trap 'rm -f "$GITHUB_STEP_SUMMARY"' EXIT
+      ${script("Summarize")}
+      cat "$GITHUB_STEP_SUMMARY"`,
+    ],
+    { env: { VERDICT: "not-run" }, encoding: "utf8" },
+  );
+  assert.equal(summary.status, 0);
+  assert.match(summary.stdout, /did not start/);
+  assert.doesNotMatch(summary.stdout, /Run: exit/);
 });

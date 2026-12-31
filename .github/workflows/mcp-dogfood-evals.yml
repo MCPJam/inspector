@@ -3,8 +3,9 @@ name: MCP dogfood evals
 # Evaluate our own MCP server with our own product.
 #
 # The staging gate and production monitor each own a read-only hosted suite.
-# Both use the pinned CLI. Keep the dogfood key separate from the release
-# smoke key because each credential is scoped to its own organization.
+# Both use the pinned CLI. An organization with a separate dogfood key can
+# set it without rotating the release smoke key. Select by presence only.
+# Access failures must stop the run without trying another identity.
 #
 # The server is reached over OAuth, through the project's consented connection —
 # the same way a customer's server is reached. The only secret here is an MCPJam
@@ -103,10 +104,10 @@ jobs:
 
       - name: Require the API key
         env:
-          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY }}
+          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY || secrets.MCPJAM_API_KEY }}
         run: |
           if [ -z "$MCPJAM_API_KEY" ]; then
-            echo "::error::Set MCPJAM_DOGFOOD_API_KEY to a key from the organization that owns the dogfood project."
+            echo "::error::Set MCPJAM_DOGFOOD_API_KEY or MCPJAM_API_KEY for the organization that owns the dogfood project."
             exit 1
           fi
 
@@ -121,7 +122,7 @@ jobs:
         id: run
         working-directory: ${{ runner.temp }}
         env:
-          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY }}
+          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY || secrets.MCPJAM_API_KEY }}
           SUITE_FILE: ${{ inputs.suite_file }}
           CASE: ${{ inputs.case }}
           ITERATIONS: ${{ inputs.iterations }}
@@ -205,7 +206,7 @@ jobs:
         # Outside the checkout, for the same reason as the run step.
         working-directory: ${{ runner.temp }}
         env:
-          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY }}
+          MCPJAM_API_KEY: ${{ secrets.MCPJAM_DOGFOOD_API_KEY || secrets.MCPJAM_API_KEY }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
         run: |
           set +e
@@ -286,13 +287,14 @@ jobs:
             fi
             echo
             case "${REASON:-$RUN_CODE}" in
+              "") echo "- Run: the eval did not start. Check the setup steps." ;;
               missing-id) echo "- Run: unable to verify the result. Check CLI setup and the eval report before retrying." ;;
-              project) echo "- Run: the dogfood project is unavailable. Check the organization and project access for MCPJAM_DOGFOOD_API_KEY." ;;
+              project) echo "- Run: the dogfood project is unavailable. Check project access for MCPJAM_DOGFOOD_API_KEY if configured, otherwise MCPJAM_API_KEY." ;;
               credits) echo "- Run: insufficient platform credits. Check the dogfood organization’s credit balance before retrying." ;;
               0) echo "- Run: passed." ;;
               1) echo "- Run: **a measured eval failure**. The server's behaviour changed." ;;
               2) echo "- Run: usage error, an invalid suite file, or the organization's AI-key policy refused the model. Not a server problem." ;;
-              3) echo "- Run: authentication failed. Check MCPJAM_DOGFOOD_API_KEY and its organization." ;;
+              3) echo "- Run: authentication failed. Check MCPJAM_DOGFOOD_API_KEY if configured, otherwise MCPJAM_API_KEY." ;;
               4) echo "- Run: connection or setup failure, or a local write failure. Infrastructure, not a verdict." ;;
               5) echo "- Run: no valid verdict — inconclusive, non-terminal, or the wait timed out. Nothing was decided." ;;
               *) echo "- Run: exit $RUN_CODE." ;;
