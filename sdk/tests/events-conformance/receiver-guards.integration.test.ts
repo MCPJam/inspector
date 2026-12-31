@@ -159,3 +159,17 @@ it("events-13 names only what the receiver could mark", async () => {
     "lastError holds nothing of the endpoint's body or header",
   ]);
 }, 30_000);
+
+it("says so when the server cannot reach the webhook URL", async () => {
+  const { status, message } = await runWith("events-21", (receiver) => ({
+    allocateSlot: async (args) => ({
+      ...(await receiver.allocateSlot(args)),
+      // Nothing listens on port 1.
+      callbackUrl: "https://127.0.0.1:1/i/a/s/b",
+    }),
+  }));
+  expect(status).toBe("Warning");
+  expect(message).toBe(
+    "a normal events/subscribe was refused with -32027. The server could not reach the webhook URL, or could not verify it"
+  );
+}, 30_000);

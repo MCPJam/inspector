@@ -18,10 +18,7 @@ import {
 import type { EventsConformanceResult } from "@mcpjam/sdk";
 import { Button } from "@mcpjam/design-system/button";
 import { CallbackField } from "../events/CallbackField";
-import {
-  httpsReceiverOf,
-  useCallbackForm,
-} from "../events/use-callback-preference";
+import { useCallbackForm } from "../events/use-callback-preference";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -263,7 +260,6 @@ function EventsSection({
     localReceiver ? serverName : undefined,
     false,
   );
-  const savedHttps = httpsReceiverOf(callback.saved);
   const { plainHttp } = callback.fields;
   const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
@@ -337,7 +333,7 @@ function EventsSection({
       return;
     }
 
-    if (receiver?.kind === "custom" && !plainHttp && !savedHttps) {
+    if (receiver?.kind === "custom" && !plainHttp) {
       callback.remember(receiver);
     }
     const controller = new AbortController();
@@ -530,10 +526,6 @@ function EventsSection({
                 <p className="text-muted-foreground">
                   Automatic isolated HTTPS inbox
                 </p>
-              ) : savedHttps ? (
-                <p className="text-muted-foreground">
-                  Using Playground’s saved HTTPS receiver.
-                </p>
               ) : (
                 <>
                   <CallbackField
@@ -702,9 +694,7 @@ function EventsSection({
                                 : "Needs setup"}
                             </span>{" "}
                             {check.details?.missingInput ===
-                              "eventsWebhookReceiver" &&
-                            localReceiver &&
-                            !savedHttps ? (
+                              "eventsWebhookReceiver" && localReceiver ? (
                               <a
                                 className="underline underline-offset-2"
                                 href={`#${receiverSetupId}`}
