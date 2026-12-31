@@ -144,7 +144,9 @@ describe("sdk sentry wrapper", () => {
     ]);
     expect(cli.status).toBe("keptLocal");
     expect(getAuth).toHaveBeenCalled();
-    const reports = captureScopes.flatMap((scope) => scope.captureException.mock.calls);
+    const reports = captureScopes.flatMap(
+      (scope) => scope.captureException.mock.calls
+    );
     expect(reports).toHaveLength(1);
     expect(reports[0][0]).toBe(standalone);
   });
