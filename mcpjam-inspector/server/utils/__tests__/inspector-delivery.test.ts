@@ -1,0 +1,354 @@
+import { createHmac } from "node:crypto";
+import { checkProperty } from "@mcpjam/testing/property";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { RequestLogContext } from "../log-events.js";
+
+const mocks = vi.hoisted(() => ({ hosted: true, ingest: vi.fn() }));
+vi.mock("../../config.js", () => ({
+  get HOSTED_MODE() {
+    return mocks.hosted;
+  },
+}));
+vi.mock("@axiomhq/js", () => ({
+  Axiom: class {
+    ingest = mocks.ingest;
+    flush = async () => undefined;
+  },
+}));
+vi.mock("@sentry/node", () => ({ captureException: vi.fn() }));
+
+const key = "ab".repeat(32);
+const send = vi.fn<typeof fetch>();
+const context: RequestLogContext = {
+  event: "http.request.completed",
+  timestamp: "2026-01-01T00:00:00.000Z",
+  environment: "prod",
+  release: null,
+  component: "http",
+  requestId: "ab5fb35f-4604-4d5b-8724-fd2e69539cbe",
+  route: "/api/web/*",
+  method: "GET",
+  authType: "unknown",
+};
+const desktop = {
+  trace_schema_version: 1,
+  trace_id: context.requestId.replaceAll("-", ""),
+  span_id: "8abcdef123456789",
+  desktop_release: "3.39.0",
+  durationMs: 0,
+  operation: "embedded.connect",
+  os: "win32",
+  outcome: "ok",
+};
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  mocks.hosted = true;
+  mocks.ingest.mockReset();
+  send.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", send);
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("ENVIRONMENT", "prod");
+  vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "production");
+  vi.stubEnv("AXIOM_TOKEN", "test-token");
+  vi.stubEnv("DO_NOT_TRACK", "");
+  vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
+  vi.stubEnv("JAMOS_INSPECTOR_KEY", key);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+function snapshot(index: number) {
+  const [url, init] = send.mock.calls[index];
+  expect(url).toBe("https://jamos.mcpjam.com/telemetry/inspector-v1");
+  expect(init).toMatchObject({ method: "POST", redirect: "error" });
+  expect(new Headers(init?.headers).get("content-type")).toBe(
+    "application/json",
+  );
+  expect(JSON.stringify(init)).not.toContain(key);
+  const records = z
+    .array(z.object({ payload: z.string(), signature: z.string() }).strict())
+    .length(12)
+    .parse(JSON.parse(String(init?.body)));
+  const rows = records.map(({ payload, signature }) => {
+    expect(signature).toBe(
+      createHmac("sha256", key).update(payload).digest("hex"),
+    );
+    return z
+      .object({
+        event: z.literal("inspector_delivery_v1"),
+        at: z.string().datetime(),
+        boot: z.string().uuid(),
+        component: z.enum([
+          "inspector",
+          "desktop_darwin",
+          "desktop_win32",
+          "desktop_linux",
+        ]),
+        counter: z.enum(["completed_total", "failed_total", "refused_total"]),
+        value: z.number().int().nonnegative(),
+      })
+      .strict()
+      .parse(JSON.parse(payload));
+  });
+  expect(new Set(rows.map((row) => row.at)).size).toBe(1);
+  expect(new Set(rows.map((row) => row.boot)).size).toBe(1);
+  const counts = Object.fromEntries(
+    rows.map((row) => [row.component + "." + row.counter, row.value]),
+  );
+  expect(Object.keys(counts)).toHaveLength(12);
+  return { counts, boot: rows[0].boot, at: rows[0].at };
+}
+
+it("retains totals across lost acknowledgements and HTTP errors even when Axiom stalls or throws", async () => {
+  const { logger, startInspectorDelivery, queueDesktopOperations } =
+    await import("../logger.js");
+  startInspectorDelivery();
+  startInspectorDelivery();
+  send
+    .mockRejectedValueOnce(new Error("ack lost"))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const initial = snapshot(0);
+  expect(Object.values(initial.counts).every((n) => n === 0)).toBe(true);
+  const rejection = Promise.reject(new Error("ingest rejected"));
+  const checkRejection = expect(rejection).rejects.toThrow("ingest rejected");
+  mocks.ingest
+    .mockImplementationOnce(() => {
+      throw new Error("offline");
+    })
+    .mockReturnValueOnce(rejection)
+    .mockReturnValue(new Promise(() => {}));
+  expect(() =>
+    logger.event("http.request.completed", context, { statusCode: 424 }),
+  ).toThrow("offline");
+  logger.event("http.request.failed", context, {
+    statusCode: 503,
+    errorCode: "unknown",
+    errorMessage: "private",
+  });
+  await checkRejection;
+  logger.event("http.request.completed", context, { statusCode: 401 });
+  logger.event("http.stream.opened", context, { statusCode: 200 });
+  for (const outcome of ["aborted", "errored", "completed"] as const) {
+    logger.event("http.stream.closed", context, {
+      statusCode: 200,
+      durationMs: 1,
+      outcome,
+    });
+  }
+  expect(queueDesktopOperations([{ ...desktop, os: "other" }])).toBe(400);
+  expect(queueDesktopOperations([{ ...desktop, raw: "private" }])).toBe(400);
+  expect(
+    queueDesktopOperations([
+      desktop,
+      { ...desktop, os: "darwin", outcome: "timeout" },
+      { ...desktop, os: "linux", outcome: "cancelled" },
+    ]),
+  ).toBe(202);
+  await vi.advanceTimersByTimeAsync(30000);
+  const second = snapshot(1);
+  expect(second.boot).toBe(initial.boot);
+  expect(Date.parse(second.at) - Date.parse(initial.at)).toBe(30000);
+  expect(second.counts).toEqual({
+    ...initial.counts,
+    "inspector.completed_total": 1,
+    "inspector.failed_total": 3,
+    "inspector.refused_total": 2,
+    "desktop_win32.completed_total": 1,
+    "desktop_darwin.failed_total": 1,
+    "desktop_linux.refused_total": 1,
+  });
+  logger.event("http.request.completed", context, { statusCode: 200 });
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(snapshot(2).counts).toEqual({
+    ...second.counts,
+    "inspector.completed_total": 2,
+  });
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(snapshot(3).counts).toEqual(snapshot(2).counts);
+  expect(send).toHaveBeenCalledTimes(4);
+  expect(mocks.ingest).toHaveBeenCalledTimes(9);
+  await logger.flush();
+  const calls = send.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(send).toHaveBeenCalledTimes(calls);
+});
+
+it("requires an explicit production server, exact literal key and active tracking", async () => {
+  const {
+    startInspectorDelivery,
+    logger,
+    silenceLoggerForEmbeddedUse,
+    queueDesktopOperations,
+  } = await import("../logger.js");
+  for (const [name, value] of [
+    ["NODE_ENV", "test"],
+    ["ENVIRONMENT", "staging"],
+    ["ENVIRONMENT", ""],
+    ["RAILWAY_ENVIRONMENT_NAME", "preview"],
+    ["JAMOS_INSPECTOR_KEY", ""],
+    ["JAMOS_INSPECTOR_KEY", key.toUpperCase()],
+    ["JAMOS_INSPECTOR_KEY", key + "\n"],
+    ["JAMOS_INSPECTOR_KEY", key.slice(1)],
+    ["DO_NOT_TRACK", "1"],
+    ["MCPJAM_TELEMETRY_DISABLED", "true"],
+  ]) {
+    const old = process.env[name];
+    vi.stubEnv(name, value);
+    startInspectorDelivery();
+    vi.stubEnv(name, old);
+  }
+  mocks.hosted = false;
+  startInspectorDelivery();
+  mocks.hosted = true;
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(send).not.toHaveBeenCalled();
+  startInspectorDelivery();
+  vi.stubEnv("DO_NOT_TRACK", "1");
+  expect(queueDesktopOperations([desktop])).toBe(403);
+  logger.event("http.request.completed", context, { statusCode: 200 });
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(send).toHaveBeenCalledTimes(1);
+  vi.stubEnv("DO_NOT_TRACK", "");
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(snapshot(1).counts).toEqual(snapshot(0).counts);
+  silenceLoggerForEmbeddedUse();
+  await logger.flush();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("counts actual Hono terminals exactly once without Axiom, and never counts open or health probes", async () => {
+  vi.stubEnv("AXIOM_TOKEN", "");
+  const { startInspectorDelivery, queueDesktopOperations, logger } =
+    await import("../logger.js");
+  const { requestLogContextMiddleware } =
+    await import("../../middleware/request-log-context.js");
+  const app = new Hono();
+  app.use("/api/*", requestLogContextMiddleware);
+  app.get("/api/health", (c) => c.text("ok"));
+  app.get("/api/dependency", (c) => c.text("unavailable", 424));
+  app.get("/api/error", (c) => c.text("error", 502));
+  app.get("/api/denied", (c) => c.text("denied", 403));
+  app.get("/api/stream/:mode", (c) => {
+    const mode = c.req.param("mode");
+    return c.body(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (mode === "error") controller.error(new Error("producer stopped"));
+          else if (mode === "ok") controller.close();
+        },
+      }),
+      200,
+      { "Content-Type": "text/event-stream" },
+    );
+  });
+  startInspectorDelivery();
+  for (const path of ["health", "dependency", "error", "denied", "stream/ok"])
+    await (await app.request("/api/" + path)).text();
+  await expect((await app.request("/api/stream/error")).text()).rejects.toThrow(
+    "producer stopped",
+  );
+  await (await app.request("/api/stream/abort")).body?.cancel();
+  expect(queueDesktopOperations([desktop])).toBe(503);
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(snapshot(1).counts).toEqual({
+    ...snapshot(0).counts,
+    "inspector.completed_total": 1,
+    "inspector.failed_total": 3,
+    "inspector.refused_total": 2,
+    "desktop_win32.completed_total": 1,
+  });
+  expect(mocks.ingest).not.toHaveBeenCalled();
+  await logger.flush();
+});
+
+it("aborts a stalled transport, resumes and flushes on shutdown", async () => {
+  const { startInspectorDelivery, logger } = await import("../logger.js");
+  send.mockImplementationOnce(
+    (_url, init) =>
+      new Promise((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("timeout")),
+        ),
+      ),
+  );
+  startInspectorDelivery();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(send.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(29000);
+  expect(send).toHaveBeenCalledTimes(2);
+  logger.event("http.request.completed", context, { statusCode: 204 });
+  await vi.advanceTimersByTimeAsync(100);
+  await logger.flush();
+  await logger.flush();
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(snapshot(2).counts["inspector.completed_total"]).toBe(1);
+});
+
+it("partitions each validated desktop operation on every supported OS", async () => {
+  const { createInspectorDelivery } = await import("../inspector-delivery.js");
+  const { desktopBatch } = await import("../../../shared/desktop-operation.js");
+  const startup = {
+    operation: "renderer.startup",
+    parent_span_id: "9abcdef123456789",
+  };
+  const blocked = {
+    ...startup,
+    startup_trigger: "failure",
+    startup_stage: "app_load/guest_session_failed",
+  };
+  const report = await checkProperty(
+    async (draw) => {
+      const os = draw.pick(["win32", "darwin", "linux"]);
+      const [fields, expected] = draw.pick([
+        [{ outcome: "ok" }, "completed"],
+        [{ outcome: "timeout" }, "failed"],
+        [{ outcome: "cancelled" }, "refused"],
+        [{ outcome: "server_error" }, "failed"],
+        [{ outcome: "client_error" }, "refused"],
+        [{ outcome: "failed" }, "failed"],
+        [{ outcome: "started", operation: "desktop.start.begin" }, "completed"],
+        [{ ...startup, outcome: "ready" }, "completed"],
+        [{ ...blocked, outcome: "recovered" }, "completed"],
+        [{ ...blocked, outcome: "blocked" }, "failed"],
+        [
+          {
+            ...blocked,
+            outcome: "blocked",
+            startup_stage: "app_load/guest_session_refused",
+          },
+          "refused",
+        ],
+      ] as const);
+      send.mockClear();
+      const delivery = createInspectorDelivery(() => false);
+      delivery?.desktop(desktopBatch.parse([{ ...desktop, os, ...fields }]));
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(snapshot(1).counts).toEqual({
+        ...snapshot(0).counts,
+        ["desktop_" + os + "." + expected + "_total"]: 1,
+      });
+      await delivery?.stop();
+      draw.saw(expected);
+      draw.saw(os);
+    },
+    { everyCase: true, maxCases: 33 },
+  );
+  expect(report.saw).toEqual({
+    win32: 11,
+    darwin: 11,
+    linux: 11,
+    completed: 12,
+    failed: 12,
+    refused: 9,
+  });
+});
