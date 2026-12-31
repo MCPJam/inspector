@@ -2,7 +2,7 @@
 import { firstDelivery, subscribeFailing } from "./failed-delivery.js";
 import { isRecord, readUntil } from "./reading.js";
 import { RuleCouldNotRun, type RuleContext } from "./types.js";
-import { subscribe, type Callback } from "./webhook-probe.js";
+import { subscribe } from "./webhook-probe.js";
 
 /** How often to refresh while the server has not noted the failure yet. */
 const REFRESH_EVERY_MS = 500;
@@ -35,8 +35,7 @@ function readStatus(result: Record<string, unknown>): DeliveryStatus {
 
 /** Answer every event with a 500 that carries the markers, then refresh. */
 export async function statusAfterFailure(
-  ctx: RuleContext,
-  ownCallback?: Callback
+  ctx: RuleContext
 ): Promise<DeliveryStatus> {
   const endpoint = await subscribeFailing(
     ctx,
@@ -46,8 +45,7 @@ export async function statusAfterFailure(
       headers: { "x-marker": markerOf("header") },
       body: { error: markerOf("body") },
     },
-    "every-event",
-    ownCallback
+    "every-event"
   );
   await firstDelivery(ctx, endpoint);
   let { cursor } = endpoint.subscribed;
