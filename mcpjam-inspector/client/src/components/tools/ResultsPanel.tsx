@@ -265,7 +265,7 @@ export function ResultsPanel({
               )}
             </>
           ) : (
-            <div className="flex-1 min-h-0 max-h-[60px] md:max-h-none overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-hidden">
               <JsonEditor
                 value={displayValue}
                 readOnly
