@@ -3283,6 +3283,7 @@ internal/report-plugin:reportResult	app-internal
 internal/telemetry:MCP_CLIENT_FAMILIES	app-internal
 internal/telemetry:TunnelAttempt	app-internal
 internal/telemetry:mcpClientFamily	app-internal
+internal/telemetry:rebuildNegotiationFailure	app-internal
 internal/telemetry:rebuildSentryBreadcrumb	app-internal
 internal/telemetry:rebuildSentryClientReport	app-internal
 internal/telemetry:rebuildSentryEvent	app-internal

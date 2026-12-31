@@ -462,7 +462,6 @@ export function ConformanceCheckPicker({
 export function SuiteChecks({
   onOpenChange,
   isDisabled,
-  footer,
   title,
   description,
   catalog,
@@ -484,7 +483,6 @@ export function SuiteChecks({
 }: {
   onOpenChange?: (open: boolean) => void;
   isDisabled?: (id: string) => boolean;
-  footer?: ReactNode;
   title: string;
   description: string;
   catalog: CatalogEntry[];
@@ -651,7 +649,6 @@ export function SuiteChecks({
               />
             </div>
           ) : null}
-          {footer}
         </div>
       </Collapse>
     </div>

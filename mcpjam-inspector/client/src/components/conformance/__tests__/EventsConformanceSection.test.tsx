@@ -1,3 +1,4 @@
+import { deferred } from "@mcpjam/testing/unit";
 import { createRef, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -168,6 +169,102 @@ describe("What Run takes from the Events form", () => {
     ),
   });
 
+  it("defaults to checks 1 and 2 on Push and remembers clearing both", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    vi.mocked(loadEventsCatalog).mockResolvedValue({
+      ...catalog,
+      events: [{ name: "order", delivery: ["push"] }],
+    });
+    const onSelectionChange = vi.fn();
+    const view = render(<Form onSelectionChange={onSelectionChange} />);
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(true));
+    expect((await collect())?.events).toMatchObject({
+      checkIds: ["events-1", "events-2"],
+    });
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Reads a stream"));
+    expect((await collect())?.events).toMatchObject({ checkIds: ["events-2"] });
+    fireEvent.click(screen.getByLabelText("Run Reads every mode"));
+    const cleared = await collect();
+    expect(cleared?.input?.checkInputs).toEqual({});
+    view.unmount();
+    vi.mocked(loadEventsCatalog).mockClear();
+    render(<Form savedInput={cleared?.input} />);
+    expect(loadEventsCatalog).not.toHaveBeenCalled();
+    expect((await collect())?.events).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    "discovers support before applying a saved ChatGPT profile (beta=%s)",
+    async (beta) => {
+      flags.add("conformance-events-push-and-shoulds");
+      const pending = deferred<Awaited<ReturnType<typeof loadEventsCatalog>>>();
+      vi.mocked(loadEventsCatalog).mockReturnValueOnce(pending.promise);
+      render(<Form savedInput={{ profile: "chatgpt" }} />);
+      expect(loadEventsCatalog).toHaveBeenCalledOnce();
+      expect(await collect()).toBeUndefined();
+      await act(async () => pending.resolve({
+        ...catalog,
+        support: { ...catalog.support, beta },
+        events: [{ name: "order", delivery: ["push", "webhook"] }],
+      }));
+      const result = await collect();
+      if (beta) {
+        expect(result?.events).toMatchObject({
+          profile: "beta",
+          checkIds: ["events-1", "events-2"],
+        });
+      } else {
+        expect(result?.events).toBeUndefined();
+      }
+    },
+  );
+
+  it("keeps only the saved check on a Push server", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    vi.mocked(loadEventsCatalog).mockResolvedValue({
+      ...catalog,
+      events: [{ name: "order", delivery: ["push"] }],
+    });
+    render(<Form savedInput={picked("events-1")} />);
+    await waitFor(() => expect(loadEventsCatalog).toHaveBeenCalledOnce());
+    expect((await collect())?.events).toMatchObject({ checkIds: ["events-1"] });
+  });
+
+  it("does not default to stream checks without Push", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    const pending = deferred<Awaited<ReturnType<typeof loadEventsCatalog>>>();
+    vi.mocked(loadEventsCatalog).mockReturnValueOnce(pending.promise);
+    render(<Form />);
+    expect(loadEventsCatalog).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve(catalog));
+    expect(await collect()).toEqual({ input: undefined });
+  });
+
+  it("keeps the beta profile but skips Push defaults when page two fails", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    vi.mocked(loadEventsCatalog)
+      .mockResolvedValueOnce({
+        ...catalog,
+        events: [{ name: "order", delivery: ["push"] }],
+        support: { ...catalog.support, beta: true },
+        nextCursor: "next",
+      })
+      .mockRejectedValueOnce(new Error("Page two unavailable"));
+    const onSelectionChange = vi.fn();
+    render(<Form onSelectionChange={onSelectionChange} />);
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(false));
+    expect(loadEventsCatalog).toHaveBeenCalledTimes(2);
+    expect(await collect()).toEqual({ input: undefined });
+
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Reads a stream"));
+    expect(await collect()).toMatchObject({
+      input: { profile: "beta" },
+      events: { profile: "beta", checkIds: ["events-1"] },
+    });
+  });
+
   it("starts with the saved picks ticked, and saves them back", async () => {
     const onSelectionChange = vi.fn();
     render(
@@ -260,17 +357,11 @@ describe("Events checks that still need input", () => {
       }),
     ).toHaveTextContent("Needs input");
     expect(screen.getByLabelText(label)).not.toBeChecked();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("0 checks selected");
   };
   const expectReady = async (label: string) => {
     await eventsListed();
     expect(screen.getByLabelText(label)).toBeChecked();
     expect(screen.queryByText(/check needs input/)).toBeNull();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 check selected");
   };
 
   it("unticks a check until its event has the arguments it requires", async () => {
@@ -498,7 +589,7 @@ describe("Events receiver setup", () => {
     });
   });
 
-  it("previews identical check actions separately and removes deselected actions", async () => {
+  it("only submits the remaining trigger when two checks share a tool", async () => {
     hosted.mockReturnValue(true);
     const target = {
       enabled: true,
@@ -517,15 +608,9 @@ describe("Events receiver setup", () => {
       />,
     );
     fireEvent.click(screen.getByText("Events"));
-    const content = screen.getByLabelText(poll);
-    const preview = screen.getByTestId("conformance-events-trigger-preview");
-    expect(preview).toHaveTextContent("2 will fire their trigger");
-    const list = screen.getByTestId("conformance-events-action-list");
-    expect(list).toHaveTextContent("Polls for an event: order");
-    expect(list).toHaveTextContent("Waits for a webhook: order");
-    expect(list).not.toHaveTextContent(/events-\d/);
-    fireEvent.click(content);
-    expect(preview).toHaveTextContent("1 will fire its trigger");
+    expect(screen.queryByText(/will fire their trigger/)).toBeNull();
+    expect(screen.queryByText(/Tool create/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(poll));
     expect(Object.keys((await submit()).checkInputs)).toEqual([
       "events-4",
     ]);
@@ -604,9 +689,6 @@ describe("Events receiver setup", () => {
     expect(
       await screen.findByRole("radio", { name: "Custom URL" }),
     ).toBeChecked();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 will fire its trigger");
     expect(await submit()).toMatchObject({
       insecureLocalReceiver: true,
       publicOrigin: "http://local.example/prefix",
@@ -632,9 +714,6 @@ describe("Events receiver setup", () => {
     fireEvent.click(
       screen.getByLabelText(poll),
     );
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 will fire its trigger");
     const options = await submit();
     expect(options).not.toHaveProperty("insecureLocalReceiver");
     expect(options).not.toHaveProperty("publicOrigin");

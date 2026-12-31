@@ -1,3 +1,4 @@
+import { negotiationDiagnostics } from "./negotiation-diagnostics.js";
 import { requireCompleteDiscovery } from "../discovery-result.js";
 import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
@@ -158,8 +159,6 @@ import {
   isAuthError,
   isUnauthorized401,
   isInsufficientScopeError,
-  unwrapEraNegotiationCause,
-  classifyNegotiationFailureClass,
   readModernVersionRefusal,
   readUnsupportedVersionFailure,
 } from "./errors.js";
@@ -1275,7 +1274,7 @@ export class MCPClientManager {
       this.emitNegotiationOutcome(serverId, config, "connected", undefined);
       return client;
     } catch (error) {
-      this.emitNegotiationOutcome(serverId, config, "failed", error);
+      this.emitNegotiationOutcome(serverId, config, "failed", error, signal);
       throw error;
     } finally {
       cleanup();
@@ -1299,7 +1298,8 @@ export class MCPClientManager {
     serverId: string,
     config: MCPServerConfig,
     outcome: "connected" | "failed",
-    error: unknown
+    error: unknown,
+    signal?: AbortSignal
   ): void {
     const logger = this.negotiationOutcomeLogger;
     if (!logger) {
@@ -1327,18 +1327,10 @@ export class MCPClientManager {
 
       let negotiatedEra: "legacy" | "modern" | undefined;
       let negotiatedProtocolVersion: string | undefined;
-      let failureClass: string | undefined;
       if (outcome === "connected") {
         negotiatedProtocolVersion =
           this.getInitializationInfo(serverId)?.protocolVersion;
         negotiatedEra = this.getManagedClient(serverId)?.getProtocolEra?.();
-      } else {
-        // Unwrap an auto-probe `SdkError(EraNegotiationFailed)` so the class
-        // reported is the real transport error (e.g. `UnauthorizedError`),
-        // not the opaque negotiation wrapper.
-        failureClass = classifyNegotiationFailureClass(
-          unwrapEraNegotiationCause(error)
-        );
       }
 
       logger({
@@ -1350,7 +1342,7 @@ export class MCPClientManager {
         ...(negotiatedProtocolVersion !== undefined
           ? { negotiatedProtocolVersion }
           : {}),
-        ...(failureClass !== undefined ? { failureClass } : {}),
+        ...(outcome === "failed" ? negotiationDiagnostics(error, signal) : {}),
       });
     } catch {
       // Telemetry must never disturb connection control flow.
@@ -4428,7 +4420,7 @@ export class MCPClientManager {
       }
     } catch (error) {
       if (config) {
-        this.emitNegotiationOutcome(serverId, config, "failed", error);
+        this.emitNegotiationOutcome(serverId, config, "failed", error, signal);
       }
       throw error;
     }

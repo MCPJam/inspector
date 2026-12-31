@@ -41,7 +41,9 @@ function gradeCall(
 
 export const events8: EventsRuleCheck<Events8Observation> = {
   id: "events-8",
-  title: "A caller with no login cannot subscribe or unsubscribe",
+  title: "Subscription Changes Require Login",
+  description:
+    "If the caller is not signed in, the server must reject both `events/subscribe` and `events/unsubscribe` with `Forbidden`.",
   specLines: "477",
   modes: ["webhook"],
   needsReceiver: true,

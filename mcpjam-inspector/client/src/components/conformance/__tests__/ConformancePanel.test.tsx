@@ -18,6 +18,7 @@ import type {
   MCPTasksConformanceResult,
   ConformanceResult as OAuthConformanceResult,
 } from "@mcpjam/sdk";
+import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
 import type { ServerWithName } from "@/hooks/use-app-state";
 
 const { enabledFlags, mode } = vi.hoisted(() => ({
@@ -488,6 +489,36 @@ describe("ConformanceTab", () => {
     },
   );
 
+  it.each(["push", "error"])("waits for Events discovery before Run (%s)", async outcome => {
+    enabledFlags.add("conformance-events-enabled");
+    enabledFlags.add("conformance-events-push-and-shoulds");
+    setupSuccessfulRunMocks();
+    mockRunEvents.mockResolvedValue({ success: true, result: createEventsResult() });
+    const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+    const pending = deferred<Awaited<ReturnType<typeof loadEventsCatalog>>>();
+    vi.mocked(loadEventsCatalog).mockReturnValueOnce(pending.promise);
+    const server = createHttpServer();
+    render(<ConformanceTab server={server} servers={[server]} onSelectServer={vi.fn()} />);
+    fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await continueSetup();
+    const run = screen.getByRole("button", { name: RUN_LABEL });
+    expect(run).toBeDisabled();
+    await act(async () => {
+      if (outcome === "error") pending.reject(new Error("Discovery failed"));
+      else pending.resolve({
+        events: [{ name: "order", delivery: ["push"] }],
+        support: { declared: true, handshakeObserved: true, listChanged: false },
+      });
+    });
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledOnce());
+    if (outcome === "error") expect(mockRunEvents).not.toHaveBeenCalled();
+    else await waitFor(() => expect(mockRunEvents).toHaveBeenCalledWith(
+      server.name, expect.objectContaining({ checkIds: ["events-1", "events-2"] }),
+    ));
+  });
+
   it("lists every Events check with conformance-events-push-and-shoulds", async () => {
     enabledFlags.add("conformance-events-enabled");
     enabledFlags.add("conformance-events-push-and-shoulds");
@@ -714,7 +745,7 @@ describe("ConformanceTab", () => {
         },
       },
     };
-    const open = () => {
+    const open = (settings: ConformanceDefaults = defaults) => {
       const alpha = createHttpServer({ name: "alpha" });
       window.history.replaceState(null, "", "/conformance?run=alpha");
       return render(
@@ -722,10 +753,54 @@ describe("ConformanceTab", () => {
           server={alpha}
           servers={[alpha]}
           onSelectServer={vi.fn()}
-          onLoadServerDefaults={vi.fn(async () => defaults)}
+          onLoadServerDefaults={vi.fn(async () => settings)}
         />,
       );
     };
+
+    it.each([undefined, "chatgpt"] as const)("discovers Push on later pages for a pinned run (profile=%s)", async (profile) => {
+      enabledFlags.add("conformance-events-enabled");
+      enabledFlags.add("conformance-events-push-and-shoulds");
+      setupSuccessfulRunMocks();
+      mockRunEvents.mockResolvedValue({ success: true, result: createEventsResult() });
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      const support = { declared: true, beta: true, handshakeObserved: true, listChanged: false };
+      vi.mocked(loadEventsCatalog)
+        .mockResolvedValueOnce({ events: [], nextCursor: "next", support })
+        .mockResolvedValueOnce({ events: [{ name: "order", delivery: ["push"] }], support });
+      open({
+        selection: defaults.selection,
+        inputs: profile ? { eventsInput: { profile } } : {},
+      });
+      await waitFor(() => expect(mockRunEvents).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({ profile: "beta", checkIds: ["events-1", "events-2"] }),
+      ));
+      expect(loadEventsCatalog).toHaveBeenLastCalledWith("alpha", "next", undefined);
+    });
+
+    it("runs the other suites if Events discovery fails on Run again", async () => {
+      enabledFlags.add("conformance-events-enabled");
+      enabledFlags.add("conformance-events-push-and-shoulds");
+      setupSuccessfulRunMocks();
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      vi.mocked(loadEventsCatalog).mockRejectedValueOnce(new Error("Unavailable"));
+      open({ selection: defaults.selection, inputs: {} });
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledOnce());
+      expect(loadEventsCatalog).toHaveBeenCalledOnce();
+      expect(mockRunEvents).not.toHaveBeenCalled();
+    });
+
+    it("respects cleared Events picks on a pinned run", async () => {
+      enabledFlags.add("conformance-events-enabled");
+      enabledFlags.add("conformance-events-push-and-shoulds");
+      setupSuccessfulRunMocks();
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      open({ selection: defaults.selection, inputs: { eventsInput: { checkInputs: {} } } });
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledOnce());
+      expect(loadEventsCatalog).not.toHaveBeenCalled();
+      expect(mockRunEvents).not.toHaveBeenCalled();
+    });
 
     it.each([true, false])(
       "sends the saved Events checks only when the flag is on (%s)",
@@ -1386,7 +1461,7 @@ describe("ConformanceTab", () => {
     // The insufficient scope check waits on its tool and scope: unchecked
     // and locked, so the suite's box shows a dash.
     const scopeCheck = within(oauthRow).getByRole("checkbox", {
-      name: "Run OAuth Check: Insufficient Scope Returns 403",
+      name: "Run Insufficient Scope Returns 403",
     });
     expect(scopeCheck).toBeDisabled();
     expect(scopeCheck).toHaveAttribute("data-state", "unchecked");
@@ -2532,7 +2607,7 @@ describe("ConformanceTab", () => {
 
   it("scores the required OAuth checks except those the user unchecks", async () => {
     const left = oauthCatalog()[0]!;
-    const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
+    const httpsTitle = "Authorization Server Endpoints Use HTTPS";
     const code = oauthCatalog().find((entry) =>
       entry.id === "oauth_authorization_response_single_code"
     )!;
@@ -3482,7 +3557,7 @@ describe("ConformanceTab", () => {
       ).toBeInTheDocument();
       fireEvent.click(header);
       const box = screen.getByRole("checkbox", {
-        name: "Run OAuth Check: Insufficient Scope Returns 403",
+        name: "Run Insufficient Scope Returns 403",
       });
       expect(box).not.toBeChecked();
       expect(box).toBeDisabled();
@@ -6054,7 +6129,7 @@ describe("ConformanceTab", () => {
         steps: [
           {
             step: "oauth_invalid_client",
-            title: "OAuth Check: Invalid Client",
+            title: "Invalid Client",
             summary: "Reject an invalid client during token exchange.",
             status: "passed",
             durationMs: 12,
@@ -6066,7 +6141,7 @@ describe("ConformanceTab", () => {
           },
           {
             step: "oauth_invalid_redirect",
-            title: "OAuth Check: Invalid Redirect URI",
+            title: "Invalid Redirect URI",
             summary: "Reject mismatched redirect URIs at the token endpoint.",
             status: "failed",
             durationMs: 14,
@@ -6082,7 +6157,7 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     fireEvent.click(suiteHeader("oauth"));
 
-    clickRow("OAuth Check: Invalid Client");
+    clickRow("Invalid Client");
     expect(
       isCollapsed(
         screen.getByText("Reject an invalid client during token exchange."),
@@ -6096,7 +6171,7 @@ describe("ConformanceTab", () => {
       ),
     ).toBe(false);
 
-    clickRow("OAuth Check: Invalid Redirect URI");
+    clickRow("Invalid Redirect URI");
     expect(
       isCollapsed(
         screen.getByText(
@@ -6115,7 +6190,7 @@ describe("ConformanceTab", () => {
         steps: [
           {
             step: "oauth_stale_session_rejection",
-            title: "OAuth Check: Stale Session Rejection",
+            title: "Stale Session Rejection",
             summary: "Reject unknown session ids with a 4xx.",
             status: "passed",
             durationMs: 9,
@@ -6133,7 +6208,7 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     fireEvent.click(suiteHeader("oauth"));
 
-    clickRow("OAuth Check: Stale Session Rejection");
+    clickRow("Stale Session Rejection");
     const warning = screen.getByText(
       "Rejected with HTTP 400 (the transport spec prefers 404)",
     );

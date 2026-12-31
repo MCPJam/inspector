@@ -1,3 +1,4 @@
+export { rebuildNegotiationFailure } from "./negotiation-evidence.js";
 import { sentryEnvelopeHeaders, sentryEventId, sentryProtocolMetadata, rebuildSentryClientReport, sentryDropCategory, type SentryBuildMetadata, type SentryDropCounter } from "./sentry-protocol.js";
 import { toolNameTags } from "./tool-name-rejection.js";
 export { reportToolNameRejection, toolNameRejectionTags } from "./tool-name-rejection.js";
