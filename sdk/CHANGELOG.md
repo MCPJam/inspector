@@ -1,5 +1,38 @@
 # `@mcpjam/sdk` changelog
 
+## 12.13.1
+
+### Patch Changes
+
+- [#9879](https://github.com/MCPJam/inspector/pull/9879) [`1a38a43`](https://github.com/MCPJam/inspector/commit/1a38a43c1ccf82f7ab623fc0b7ccf88e0c3b870b) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The Events check `events-12` no longer shows a `lastError` that is not one of the six listed words. The server wrote that text, so it could hold a secret, such as a login token. The message now says that the value is hidden.
+
+- [#9814](https://github.com/MCPJam/inspector/pull/9814) [`d10e785`](https://github.com/MCPJam/inspector/commit/d10e7854e011aa950c6366e860dc6b3a4c2b4d57) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The setup card of `events-5` says what it still needs. The event, the replay limit and the trigger each show a red text until they are filled in, and the check shows "Needs input". The check makes the events itself, with a tool or a URL, so it no longer offers to wait for a real event. In the Events checks, an event or tool that takes no arguments no longer shows an arguments box.
+
+- [#9871](https://github.com/MCPJam/inspector/pull/9871) [`aed31a8`](https://github.com/MCPJam/inspector/commit/aed31a8cd6396200d7c4e1ff370bc65b6d633104) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The Events rule checks no longer give a wrong verdict in these cases:
+  
+  - A stream that the server drops with no final answer counts as closed. `events-2` no longer fails the server for the silence after that.
+  - An event list of more than 20 pages is a "could not run" when the check found no event in it. Before, the check said that the server offers none.
+  - `events-1` also sees a change of a required field that is not among the properties.
+  - `events-3` also makes an event when only the subscription with no `cursor` is refused, so it can fail that server.
+  - `events-10` compares nested arguments in any order.
+  - `events-11` no longer fails a server for an event from before its own subscription.
+  
+  A webhook subscription is renewed again after a renewal that failed. A run that is already cancelled opens no connection and no stream. A check's message never shows a webhook secret that the server quotes. `probeServerEvents` keeps the `_meta` that the caller gives.
+
+- [#9865](https://github.com/MCPJam/inspector/pull/9865) [`416d454`](https://github.com/MCPJam/inspector/commit/416d4542993a86d6839f7dd440f35ac7549e81f1) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Events conformance checks work better behind your own proxy or tunnel. The Inspector keeps the Custom URL on screen after a run, so you can change it. It also sees a server that follows a 302 through a tunnel, and the checks that read an event larger than 256 KiB can run. With `--public-url`, `events-13` no longer says that it checked the status line, because a proxy may change it. When a server can't reach your webhook URL, the result now says so.
+
+- [#9864](https://github.com/MCPJam/inspector/pull/9864) [`dac013e`](https://github.com/MCPJam/inspector/commit/dac013e6a846dddffd7e518f712be80c372d5462) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The Events checks for webhooks no longer fail or cost points when the server refuses the run's own webhook URL because it starts with `http://`. The spec tells a server to do that. Such a check now shows "Needs setup" and asks for an HTTPS receiver, as in a run with no receiver. The checks that `mcpjam events conformance` runs did this only when the server's error text named HTTPS. A server that accepts the URL, or refuses it with another code than `-32602`, is judged as before.
+
+- [#9869](https://github.com/MCPJam/inspector/pull/9869) [`52ffa22`](https://github.com/MCPJam/inspector/commit/52ffa22f43db9bd0e56679cc67b6a1be8ecbc3f1) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - An Events conformance check that the server refuses because a required event field is missing now shows "Needs input", names the field, and costs no points. An Events run where no check got a result and at least one needs input is now incomplete, not passed.
+
+- [#9864](https://github.com/MCPJam/inspector/pull/9864) [`dac013e`](https://github.com/MCPJam/inspector/commit/dac013e6a846dddffd7e518f712be80c372d5462) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The Events screens say "Webhook URL" for the address that receives the events, instead of "Callback" and "Callback URL". Their help and error texts, the check "A plain HTTP webhook URL is refused" and the results of the Events rule checks use the same words. The CLI shows the same error texts for a wrong URL.
+
+- [#9886](https://github.com/MCPJam/inspector/pull/9886) [`54378a1`](https://github.com/MCPJam/inspector/commit/54378a10610b795168f992b44b2e4b686cb6a5f0) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - The CLI and Node SDK now pass telemetry opt-outs to MCPJam Cloud during commands, eval setup, reporting and model lease requests. Required run starts and usage accounting still work. Upload settings and requests to self-hosted servers stay unchanged.
+
+- [#9880](https://github.com/MCPJam/inspector/pull/9880) [`65a97c7`](https://github.com/MCPJam/inspector/commit/65a97c78528a04dc73a474d1757de3c6d9a6064b) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - The CLI now honors `DO_NOT_TRACK=true` and `MCPJAM_TELEMETRY_DISABLED=true` as well as `1`. If saved telemetry settings are damaged or unreadable, the CLI pauses telemetry until it can read them again or you explicitly reset them with `mcpjam telemetry enable` or `mcpjam telemetry disable`.
+  
+  The CLI also applies its telemetry settings to SDK diagnostics, including failed eval uploads. Standalone SDK calls keep their own settings.
+
 ## 12.13.0
 
 ### Minor Changes
