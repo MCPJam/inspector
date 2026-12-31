@@ -13,6 +13,7 @@ import { recordDesktopResponse } from "../../shared/desktop-response.js";
 import { createRequestTrace } from "../utils/request-trace.js";
 import { getRequestLogger } from "../utils/request-logger.js";
 import { logger } from "../utils/logger.js";
+import { withRequestAnalytics } from "../utils/request-analytics.js";
 import { legacyLogContext } from "../utils/legacy-log-context.js";
 import { classifyError } from "../utils/error-classify.js";
 import { describeError } from "@mcpjam/sdk";
@@ -175,7 +176,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
       .find((route) => !route.path.endsWith("*"))?.path;
     await legacyLogContext.run(
       { route: pattern ?? "unmatched", method: c.req.method, requestId },
-      next,
+      () => withRequestAnalytics(c, next),
     );
   } catch (err) {
     thrown = err;

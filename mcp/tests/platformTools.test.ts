@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
@@ -2081,6 +2082,43 @@ describe("runPlatformOperation", () => {
 });
 
 describe("the permalink envelope", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps successful tool results and logs only catalog names when links fail", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const name = draw.pick([listProjectsOperation.name, "PRIVATE_OPERATION"]);
+        const detail = draw.pick([new Error("PRIVATE_PAYLOAD"), "PRIVATE_URL"]);
+        stubPlatformFetch({ "/projects": { items: [] } });
+        errors.mockClear();
+        const result = await runPlatformOperation(
+          fakeToolContext({ bearerToken: "jwt" }),
+          {
+            ...listProjectsOperation,
+            name,
+            permalink: {
+              kind: "derive",
+              resources() {
+                throw detail;
+              },
+            },
+          },
+          {},
+        );
+        expect(result.structuredContent).toMatchObject({ items: [], permalinks: [] });
+        const label = name === listProjectsOperation.name ? name : "unknown";
+        expect(errors.mock.calls).toEqual([
+          [`[platform-tools] could not build a permalink for ${label}`],
+        ]);
+        draw.saw(label);
+      },
+      { everyCase: true, maxCases: 4, maxMs: 1000 },
+    );
+    expect(cases).toBe(4);
+    expect(saw).toEqual({ list_projects: 2, unknown: 2 });
+  });
+
   it("returns one permalink per row, scoped to the project the op resolved", async () => {
     // The reproduction, inverted: the caller names the project by NAME, so the
     // id exists only after the operation resolves it. Before the resolved-scope

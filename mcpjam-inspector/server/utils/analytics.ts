@@ -1,5 +1,6 @@
 import { POSTHOG_PROJECT_KEY } from "../../shared/posthog-project.js";
 import { PostHog } from "posthog-node";
+import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { analyticsTransport } from "./analytics-transport.js";
 import type { Context } from "hono";
 import { randomUUID } from "crypto";
@@ -148,6 +149,7 @@ export function captureServerEvent(
   event: ServerAnalyticsEventName,
   properties: Record<string, unknown> = {},
 ): void {
+  if (requestOptsOutOfAnalytics(c)) return;
   const ctx = c.var.requestLogContext as RequestLogContext | undefined;
   const distinctId =
     ctx?.userExternalId ?? ctx?.guestExternalId ?? c.get("guestId") ?? null;
@@ -194,6 +196,7 @@ export function captureServerEventForActor(
   options: { batched?: boolean } = {},
 ): void {
   try {
+    if (requestOptsOutOfAnalytics()) return;
     const posthog = options.batched ? getBatchedClient() : getClient();
     if (!posthog) return;
     posthog.capture({
