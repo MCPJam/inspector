@@ -10,8 +10,9 @@ import Conformance.EventsDeliveryStatus
 > endpoint, so that it cannot serve as a response oracle for attacker-chosen
 > URLs.
 
-**What is proved here.** The value passes only when it holds none of the three
-markers (`passed_iff`). Which word it is does not matter here: that is events-12.
+**What is proved here.** The grade passes exactly when the observed list of
+leaked parts is empty (`passed_iff`). Detecting markers and raw HTTP status
+lines is the observer's job. The error vocabulary belongs to events-12.
 -/
 
 namespace Conformance.Events13
