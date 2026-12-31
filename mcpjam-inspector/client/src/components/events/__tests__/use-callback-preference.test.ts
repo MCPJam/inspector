@@ -48,16 +48,16 @@ describe("useCallbackPreference", () => {
 describe("useCallbackForm", () => {
   afterEach(() => window.localStorage.clear());
 
-  it("starts on This machine, and an MCPJam URL needs no HTTP consent", () => {
+  it("starts on This machine, and an MCPJam URL is not plain HTTP", () => {
     const { result, unmount } = renderHook(() =>
       useCallbackForm("project", "Flights"),
     );
     expect(result.current.receiver).toEqual({ kind: "local" });
-    expect(result.current.fields.needsAcknowledgement).toBe(true);
+    expect(result.current.fields.plainHttp).toBe(true);
 
     act(() => result.current.fields.setReceiverKind("hosted"));
     expect(result.current.receiver).toEqual({ kind: "hosted" });
-    expect(result.current.fields.needsAcknowledgement).toBe(false);
+    expect(result.current.fields.plainHttp).toBe(false);
 
     // The next subscription on this server starts from the same choice.
     unmount();

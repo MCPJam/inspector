@@ -7,11 +7,17 @@ import type { EventsCheckInputs } from "./events-check-selection";
 import type { ModeDraft } from "./events-conformance-draft";
 
 type Target = { projectId: string; serverId: string };
-type Saved = { checkId: string; version: string; hasBody: boolean };
+export type SavedEventPost = {
+  checkId: string;
+  version: string;
+  hasBody: boolean;
+};
 type Change = Target & { checkId: string; previous: string };
-const list = makeFunctionReference<"query", Target, Saved[]>(
-  "conformancePosts:list",
-);
+const savedEventPostsQuery = makeFunctionReference<
+  "query",
+  Target,
+  SavedEventPost[]
+>("conformancePosts:list");
 type Write = {
   checkId: string;
   previous: string | null;
@@ -26,7 +32,7 @@ const remove = makeFunctionReference<"mutation", Change, null>(
 );
 
 export type PostStore = {
-  saved: Saved[] | undefined;
+  saved: SavedEventPost[] | undefined;
   save: (args: Write) => Promise<string>;
   remove: (checkId: string, previous: string) => Promise<null>;
 };
@@ -38,7 +44,7 @@ export function SavedEventPosts({
   target: Target;
   children: (store: PostStore) => ReactNode;
 }) {
-  const saved = useQuery(list, target);
+  const saved = useQuery(savedEventPostsQuery, target);
   const write = useAction(save);
   const erase = useMutation(remove);
   return children({

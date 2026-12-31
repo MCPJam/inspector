@@ -63,7 +63,7 @@ export const events23: EventsRuleCheck<Events23Observation> = {
     if (tooLarge || (largest ?? 0) > MAX_BODY_BYTES) {
       return {
         verdict: "failed",
-        message: `a request to the callback has more than ${MAX_BODY_BYTES} bytes`,
+        message: `a request to the webhook URL has more than ${MAX_BODY_BYTES} bytes`,
       };
     }
     const problem = controlProblem(reply);

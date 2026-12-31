@@ -37,6 +37,7 @@ import { listTools } from "@/lib/apis/mcp-tools-api";
 import { runEventsConformanceApi } from "@/lib/apis/mcp-conformance-api";
 import {
   needsEventsReceiver,
+  savedPostOrigin,
   type EventsConformanceInput,
 } from "@/shared/conformance-events-input";
 import type {
@@ -49,26 +50,26 @@ import {
   type EventsRunPersister,
 } from "./PersistEventsConformanceRun";
 import {
-  buildEventsModeTargets,
-  defaultModeDraft,
   savedCheckDraft,
   extractServerDeliveryModes,
-  initialModesFromInput,
   MODE_LABELS,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
 import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
-import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
 import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
   eventsTriggerActions,
-  type EventsCheckInputs,
 } from "./events-check-selection";
+import {
+  eventsCheckInputs,
+  eventsReceiverOptions,
+  savedEventsDraft,
+} from "./events-request";
 
 export interface EventsRunHandle {
   run: (otherSuites?: BrowserSuite[], timeout?: number) => Promise<EventsLaunch | undefined>;
@@ -146,16 +147,8 @@ function EventsSection({
         : (savedInput?.profile ?? "draft");
   const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
   const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
-  const draftFor = (id: string): ModeDraft => {
-    if (drafts[id]) return drafts[id];
-    const saved = savedInput?.checkInputs?.[id];
-    // Local defaults never contain a POST URL. Only hosted runs can
-    // restore it through a separately encrypted reference.
-    const input = !hosted && saved?.trigger?.kind === "url"
-      ? { ...saved, trigger: undefined }
-      : saved;
-    return defaultModeDraft(true, input, undefined, undefined);
-  };
+  const draftFor = (id: string): ModeDraft =>
+    drafts[id] ?? savedEventsDraft(savedInput?.checkInputs?.[id], hosted);
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
   const receiverSetupId = useId();
 
@@ -260,66 +253,34 @@ function EventsSection({
     localReceiver ? serverName : undefined,
     false,
   );
-  const { needsAcknowledgement, acknowledged, setAcknowledged } =
-    callback.fields;
-  const receiver =
-    localReceiver && (!needsAcknowledgement || acknowledged)
-      ? callback.receiver
-      : undefined;
+  const { plainHttp } = callback.fields;
+  const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
   const hasChecks = checkIds.length > 0;
   useEffect(() => {
     onSelectionChange?.(hasChecks);
   }, [hasChecks, onSelectionChange]);
 
-  const checkInputs: EventsCheckInputs = {};
   const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {};
-  let inputError: string | undefined;
-  for (const check of EVENTS_RULE_CHECK_CATALOG) {
-    const { id, title, usesTrigger, takesReplayLimit } = check;
-    // One mode carries the input: a check subscribes the same way in all of them.
-    const [mode] = check.modes;
-    if (!mode) continue;
-    const draft = draftFor(id);
+  for (const { id, modes, usesTrigger } of EVENTS_RULE_CHECK_CATALOG) {
+    const [mode] = modes;
     const enabled = checkIds.includes(id);
-    if (drafts[id] || savedInput?.checkInputs?.[id] || enabled) {
-      savedChecks[id] = savedCheckDraft(mode, { ...draft, enabled });
-      if (!usesTrigger || (!hosted && draft.triggerKind === "url")) {
-        delete savedChecks[id].trigger;
-      }
-    }
-    // A replay limit reaches the check even while it picks its own event.
-    const named = Boolean(draft.eventName.trim());
-    if (!enabled || !(named || (takesReplayLimit && draft.replayLimit.trim())))
+    if (!mode || !(drafts[id] || savedInput?.checkInputs?.[id] || enabled))
       continue;
-    if (
-      named &&
-      catalogEvents.length &&
-      !catalogEvents.some(
-        (e) =>
-          e.name === draft.eventName &&
-          check.modes.some((offered) => e.delivery.includes(offered)),
-      )
-    ) {
-      inputError ??= `${title} needs a compatible event.`;
-      continue;
+    const draft = draftFor(id);
+    savedChecks[id] = savedCheckDraft(mode, { ...draft, enabled });
+    // A POST URL is saved apart, for hosted runs only.
+    if (!usesTrigger || (!hosted && draft.triggerKind === "url")) {
+      delete savedChecks[id].trigger;
     }
-    const stored = savedFor(id);
-    const masked = stored && !draft.replacingPost && draft.triggerKind === "url"
-      ? { ...draft, triggerUrl: savedPostUrl(id, stored.version), triggerUrlBodyJson: "" }
-      : draft;
-    const built = buildEventsModeTargets({
-      activeModes: [mode],
-      triggerModes:
-        named && usesTrigger && !(check.needsReceiver && blocked) ? [mode] : [],
-      modes: { ...initialModesFromInput(hosted, undefined), [mode]: masked },
-    });
-    if (!built.ok) {
-      inputError ??= `${title}. ${built.error}`;
-      continue;
-    }
-    checkInputs[id] = built.targets[mode];
   }
+  const { checkInputs, error: inputError } = eventsCheckInputs({
+    checkIds,
+    draftFor,
+    posts: posts?.saved,
+    noReceiver: blocked,
+    events: catalogEvents,
+  });
   const actions = eventsTriggerActions(checkIds, checkInputs);
   const triggering = actions.filter((action) => action.sendsRequest).length;
   const handleStop = useCallback(() => {
@@ -337,7 +298,7 @@ function EventsSection({
       return;
     }
 
-    if (receiver && receiver.kind !== "local" && !needsAcknowledgement) {
+    if (receiver && !plainHttp) {
       callback.remember(receiver);
     }
     const controller = new AbortController();
@@ -376,15 +337,7 @@ function EventsSection({
           otherSuites,
           runTimeoutSeconds: timeout ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
         } : {}),
-        ...(receiver?.kind === "custom"
-          ? { publicOrigin: receiver.baseUrl }
-          : {}),
-        ...(receiver?.kind === "hosted" && persist?.projectId
-          ? { hostedReceiver: { projectId: persist.projectId } }
-          : {}),
-        ...(receiver && needsAcknowledgement
-          ? { insecureLocalReceiver: true }
-          : {}),
+        ...eventsReceiverOptions(receiver, plainHttp, persist?.projectId),
         signal: controller.signal,
       });
       if ("runId" in response) {
@@ -418,8 +371,6 @@ function EventsSection({
         }
       }
     } finally {
-      // Keep the trigger preview stable until the run finishes.
-      setAcknowledged(false);
       setRunning(false);
       onRunningChange?.(false);
       abortRef.current = null;

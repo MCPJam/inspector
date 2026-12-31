@@ -41,15 +41,13 @@ export function useCallbackPreference(
   // The preference as saved for this server, which edits to the draft don't move.
   const [saved, setSaved] = useState(draft);
   // Reset before committing a new project or server so a run can never pick
-  // the previous server's URL or consent, even for a single render.
+  // the previous server's URL, even for a single render.
   const [scope, setScope] = useState(key);
-  const [acknowledged, setAcknowledged] = useState(false);
   if (scope !== key) {
     const stored = readPreference(key);
     setScope(key);
     setDraft(stored);
     setSaved(stored);
-    setAcknowledged(false);
   }
 
   const remember = (value: EventsReceiverChoice) => {
@@ -67,12 +65,12 @@ export function useCallbackPreference(
     }
   };
 
-  return { draft, setDraft, saved, remember, acknowledged, setAcknowledged };
+  return { draft, setDraft, saved, remember };
 }
 
 /**
- * The `https` receiver saved for a local server, if one is. A plain-`http`
- * receiver needs the user's consent for each subscription, so it doesn't count.
+ * The `https` receiver saved for a local server, if one is. A conformant server
+ * refuses a plain-`http` receiver, so that one doesn't count.
  */
 export function savedHttpsReceiver(
   projectId: string | null | undefined,
@@ -89,13 +87,34 @@ export function httpsReceiverOf(
   draft: Draft,
   projectId: string | null | undefined,
 ): EventsReceiverChoice | undefined {
+  const { receiver, plainHttp } = receiverOf(draft, projectId);
+  return plainHttp ? undefined : receiver;
+}
+
+/** The receiver a draft names, and whether it is plain `http`. */
+function receiverOf(
+  draft: Draft,
+  projectId: string | null | undefined,
+): {
+  /** Absent while the choice can't be used yet. */
+  receiver?: EventsReceiverChoice;
+  plainHttp: boolean;
+} {
+  if (draft.kind === "local")
+    return { receiver: { kind: "local" }, plainHttp: true };
   // An MCPJam URL is made in a project.
-  if (draft.kind === "hosted") return projectId ? { kind: "hosted" } : undefined;
-  if (draft.kind !== "custom") return undefined;
+  if (draft.kind === "hosted")
+    return {
+      receiver: projectId ? { kind: "hosted" } : undefined,
+      plainHttp: false,
+    };
   const checked = checkCallbackUrl(draft.url);
-  return checked.ok && !checked.insecure
-    ? { kind: "custom", baseUrl: checked.url.href }
-    : undefined;
+  return checked.ok
+    ? {
+        receiver: { kind: "custom", baseUrl: checked.url.href },
+        plainHttp: checked.insecure,
+      }
+    : { plainHttp: false };
 }
 
 export interface CallbackForm {
@@ -107,26 +126,23 @@ export interface CallbackForm {
   setCustomCallbackUrl: (value: string) => void;
   callbackUrl?: string;
   callbackUrlError: string | null;
-  /** HTTP callbacks need explicit consent for each subscription. */
-  needsAcknowledgement: boolean;
-  acknowledged: boolean;
-  setAcknowledged: (value: boolean) => void;
+  /** The receiver is plain `http`, which a conformant server refuses. */
+  plainHttp: boolean;
 }
 
-/** Shared callback validation and per-use HTTP consent for local webhooks. */
+/** Shared callback choice and validation for local webhooks. */
 export function useCallbackForm(
   projectId: string | null | undefined,
   serverId: string | undefined,
   rememberChoice = true,
 ) {
-  const { draft, setDraft, saved, remember, acknowledged, setAcknowledged } =
-    useCallbackPreference(projectId, serverId);
-  const custom = draft.kind === "custom";
-  const checked = custom ? checkCallbackUrl(draft.url) : undefined;
-  let receiver: EventsReceiverChoice | undefined;
-  if (draft.kind === "local") receiver = { kind: "local" };
-  else if (draft.kind === "hosted") receiver = httpsReceiverOf(draft, projectId);
-  else if (checked?.ok) receiver = { kind: "custom", baseUrl: checked.url.href };
+  const { draft, setDraft, saved, remember } = useCallbackPreference(
+    projectId,
+    serverId,
+  );
+  const checked =
+    draft.kind === "custom" ? checkCallbackUrl(draft.url) : undefined;
+  const { receiver, plainHttp } = receiverOf(draft, projectId);
 
   const fields: CallbackForm = {
     receiverKind: draft.kind,
@@ -140,21 +156,14 @@ export function useCallbackForm(
             : { kind },
         );
       }
-      setAcknowledged(false);
     },
     hostedAvailable: Boolean(projectId),
     customCallbackUrl: draft.url,
-    setCustomCallbackUrl: (url) => {
-      setDraft({ ...draft, url });
-      setAcknowledged(false);
-    },
+    setCustomCallbackUrl: (url) => setDraft({ ...draft, url }),
     callbackUrl: checked?.ok ? checked.url.href : undefined,
     callbackUrlError:
       draft.url.trim() && checked && !checked.ok ? checked.reason : null,
-    needsAcknowledgement:
-      draft.kind === "local" || (checked?.ok === true && checked.insecure),
-    acknowledged,
-    setAcknowledged,
+    plainHttp,
   };
 
   return { fields, receiver, saved, remember };

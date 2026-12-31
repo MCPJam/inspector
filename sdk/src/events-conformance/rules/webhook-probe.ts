@@ -168,7 +168,7 @@ export function requireAnswer(
 const REFUSAL_HINTS = new Map([
   [
     INVALID_PARAMS,
-    "The server may only take an https callback URL, or need other arguments",
+    "The server may only take an https webhook URL, or need other arguments",
   ],
   [
     CALLBACK_ENDPOINT_ERROR,

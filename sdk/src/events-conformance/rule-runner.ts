@@ -6,12 +6,16 @@
  * A verdict maps onto that shape like this: `passed` and `failed` as they are,
  * `not-applicable` and `could-not-run` as a skipped check with that skip
  * reason. The Inspector and the CLI show `could-not-run` as a warning, unless
- * the run's own setup is why: no login, no webhook receiver, or an off-limits
- * request that no caller could make. The `details` then name what is missing,
- * and the check is a skip that costs no points.
+ * the run's own setup is why: no login, no webhook receiver, one whose
+ * `http://` URL the server refuses, a required event argument the run does not
+ * name, or an off-limits request that no caller could make. The `details` then
+ * name what is missing, and the check is a skip that costs no points.
  */
 import { needsSetupDetails } from "../conformance-input.js";
-import { decideConformanceOutcome } from "../conformance-outcome.js";
+import {
+  decideConformanceOutcome,
+  onlyNeedsInput,
+} from "../conformance-outcome.js";
 import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
@@ -22,8 +26,10 @@ import {
 } from "./flag.js";
 import { EVENTS_RULE_CHECKS, eventsRuleChecks } from "./rule-checks.js";
 import {
+  argumentsGap,
   loginGap,
   openRuleStream,
+  receiverGap,
   requestRule,
   withoutLogin,
 } from "./rules/context.js";
@@ -37,6 +43,7 @@ import {
   type RuleGrade,
   type RuleListOutcome,
   type RuleRefusal,
+  type RuleReply,
   type RuleSetup,
   type RuleStream,
   type RuleTarget,
@@ -256,12 +263,15 @@ export async function runEventsRuleConformance(
   const finish = (): EventsConformanceResult => {
     const summary = { passed: 0, failed: 0, warned: 0, skipped: 0 };
     for (const check of checks) summary[check.status] += 1;
-    const { outcome } = decideConformanceOutcome(
-      checks.map((check) => ({
-        ...check,
-        status: check.status === "warned" ? "passed" : check.status,
-      }))
-    );
+    // Checks that do not apply must not turn "needs input" into a pass.
+    const outcome = onlyNeedsInput(checks)
+      ? "incomplete"
+      : decideConformanceOutcome(
+          checks.map((check) => ({
+            ...check,
+            status: check.status === "warned" ? "passed" : check.status,
+          }))
+        ).outcome;
     return {
       profile: config.profile,
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
@@ -344,7 +354,16 @@ export async function runEventsRuleConformance(
     if (!grade && chosen) {
       const cleanups: Array<{ label: string; run: () => Promise<void> }> = [];
       const refusals: RuleRefusal[] = [];
+      const subscribes: RuleReply[] = [];
       const streams: RuleStream[] = [];
+      /** `request`, with a note of how each `events/subscribe` was answered. */
+      const noted =
+        (request: RuleContext["request"]): RuleContext["request"] =>
+        async (method, params) => {
+          const reply = await request(method, params);
+          if (method === "events/subscribe") subscribes.push(reply);
+          return reply;
+        };
       const target = {
         name: chosen.name,
         arguments:
@@ -370,7 +389,7 @@ export async function runEventsRuleConformance(
           config.waitForEventMs ??
           DEFAULT_EVENT_WAIT_MS,
         signal,
-        request: async (method, params) => {
+        request: noted(async (method, params) => {
           const reply = await requestRule(
             manager,
             serverId,
@@ -380,8 +399,11 @@ export async function runEventsRuleConformance(
           );
           if (!reply.ok) refusals.push(reply);
           return reply;
-        },
-        withoutLogin: (use) => withoutLogin(manager, serverId, signal, use),
+        }),
+        withoutLogin: (use) =>
+          withoutLogin(manager, serverId, signal, (request) =>
+            use(noted(request))
+          ),
         openStream: (params) => {
           const stream = openRuleStream(manager, serverId, params, signal);
           streams.push(stream);
@@ -412,7 +434,10 @@ export async function runEventsRuleConformance(
       for (const { end } of streams) {
         if (end?.kind === "error") refusals.push(end);
       }
-      setupGap ??= loginGap(manager, serverId, refusals);
+      setupGap ??=
+        loginGap(manager, serverId, refusals) ??
+        receiverGap(ctx, subscribes) ??
+        argumentsGap(chosen, target, refusals);
       cleanupErrors.push(
         ...(await runBoundedCleanup(
           cleanups.reverse(),

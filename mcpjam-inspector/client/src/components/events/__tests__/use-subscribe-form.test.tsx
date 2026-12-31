@@ -176,7 +176,7 @@ describe("useSubscribeForm", () => {
       expect(result.current).toMatchObject({
         mode: "webhook",
         receiverKind: "hosted",
-        needsAcknowledgement: false,
+        plainHttp: false,
         canSubmit: true,
       });
     });

@@ -14,24 +14,21 @@ function Picker({ projectId }: { projectId: string | null }) {
 }
 
 const choice = (name: string) => screen.getByRole("radio", { name });
-const consent = () => screen.queryByLabelText(/Allow plain HTTP/);
 
 afterEach(() => window.localStorage.clear());
 
-it("offers the MCPJam URL beside the other two, with nothing to accept", () => {
+it("offers the MCPJam URL beside the other two", () => {
   render(<Picker projectId="project" />);
   expect(choice("This machine")).toBeChecked();
-  expect(consent()).toBeVisible();
   expect(screen.getByText(/--insecure-local-receiver/)).toBeVisible();
 
   fireEvent.click(choice("MCPJam URL"));
   expect(choice("MCPJam URL")).toBeChecked();
-  expect(consent()).toBeNull();
   // `events watch` has no flag for it.
   expect(screen.queryByText("CLI flags")).toBeNull();
 
   fireEvent.click(choice("Custom URL"));
-  expect(screen.getByLabelText("Callback URL")).toBeVisible();
+  expect(screen.getByLabelText("Webhook URL")).toBeVisible();
 });
 
 it("disables only the MCPJam URL without a project, and tells a keyboard user why", async () => {
