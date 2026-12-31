@@ -227,7 +227,7 @@ async function webPostAttempt<TRequest, TResponse>(
       details,
       requestId,
     );
-    stampConnectionOrigin(path, response, normalized ?? error);
+    stampConnectionOrigin(path, response, normalized ?? error, errBody?.code);
     const retryAfter = response.headers?.get?.("Retry-After");
     if (retryAfter) {
       const seconds = Number(retryAfter);

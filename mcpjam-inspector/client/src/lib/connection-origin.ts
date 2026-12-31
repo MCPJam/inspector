@@ -3,9 +3,16 @@ import type {
   ConnectFailureOrigin,
 } from "@/shared/connect-failure";
 
-// Only the Inspector response readers can stamp this. Object spread in the
-// hosted error mapper preserves it, but JSON cannot supply or serialize it.
+// Only the Inspector response readers can stamp these. The hosted error
+// mapper preserves them on spread, but JSON cannot supply or serialize them.
 const verifiedOrigin = Symbol("connection failure origin");
+const verifiedTransport = Symbol("MCP transport response");
+
+export function hasMcpTransportResponse(
+  error?: ConnectFailureError & { [verifiedTransport]?: true },
+): boolean {
+  return error?.[verifiedTransport] === true;
+}
 
 export function connectionOrigin(
   error?: ConnectFailureError & { [verifiedOrigin]?: ConnectFailureOrigin },
@@ -17,6 +24,7 @@ export function stampConnectionOrigin(
   path: string,
   response: Response,
   error: ConnectFailureError | Error,
+  routeCode?: unknown,
 ): void {
   if (response.ok || response.redirected) return;
   const hosted = path === "/api/web/servers/validate";
@@ -34,6 +42,11 @@ export function stampConnectionOrigin(
     return;
   }
   if (error instanceof Error) return;
+  // mapTargetServerError reserves this code for an HTTP answer from the
+  // MCP transport. A 424 alone can also mean a different dependency failed.
+  if (hosted && response.status === 424 && routeCode === "UPSTREAM_HTTP_ERROR") {
+    Object.assign(error, { [verifiedTransport]: true });
+  }
   const origin = error.connectFailure?.origin;
   if (origin === "network" || origin === "user_server") {
     Object.assign(error, { [verifiedOrigin]: origin });

@@ -19,7 +19,7 @@ import {
   isNormalizedError,
   type MCPServerConfig,
 } from "@mcpjam/sdk/browser";
-import { connectionOrigin } from "./connection-origin";
+import { connectionOrigin, hasMcpTransportResponse } from "./connection-origin";
 import { track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
@@ -147,6 +147,16 @@ function resolveTelemetryError(action: Failure) {
   }
   const status = httpStatus(normalized?.rawCode) ?? upstreamStatus;
   let slug = knownSlug(normalized?.slug) ?? knownSlug(info?.causeSlug);
+  if (
+    slug === "provider/quota" &&
+    hasMcpTransportResponse(normalized) &&
+    (step === "connect" || step === "list_tools") &&
+    status === 429 &&
+    upstreamStatus === 429 &&
+    !info?.causeSlug
+  ) {
+    slug = "server/rate_limited";
+  }
   let derivedStatus: number | undefined;
   // An Inspector-only 429 can be a throttle or a pending credential
   // refresh. Like a bare 5xx, it cannot establish an upstream cause.
