@@ -16,7 +16,7 @@ export type Events13Observation =
   | { kind: "no-status" | "no-error" }
   | {
       kind: "error";
-      /** The parts of the endpoint's answer whose marker is in `lastError`. */
+      /** The parts of the endpoint's answer found in `lastError`. */
       holds: AnswerPart[];
       /** The status line had its marker too. Only the message needs this. */
       markedStatusLine?: boolean;
@@ -36,9 +36,18 @@ export const events13: EventsRuleCheck<Events13Observation> = {
     const status = await statusAfterFailure(ctx);
     if (status.kind !== "error") return status;
     const text = JSON.stringify(status.lastError);
+    // Hosted receivers cannot set a reason phrase. A server may still copy
+    // the HTTP status line for our 500, including an empty reason phrase.
+    const copiedStatusLine =
+      typeof status.lastError === "string" &&
+      /^HTTP\/1\.[01] 500(?: [^\r\n]*)?$/m.test(status.lastError);
     return {
       kind: "error",
-      holds: ANSWER_PARTS.filter((part) => text.includes(markerOf(part))),
+      holds: ANSWER_PARTS.filter(
+        (part) =>
+          text.includes(markerOf(part)) ||
+          (part === "status line" && copiedStatusLine)
+      ),
       markedStatusLine: ctx.receiver?.sendsStatusText === true,
     };
   },
