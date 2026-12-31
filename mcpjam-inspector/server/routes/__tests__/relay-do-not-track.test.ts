@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { gunzipSync } from "node:zlib";
 import { Hono } from "hono";
 vi.mock("../../utils/request-logger.js", () => ({
   getSystemLogger: () => ({ event: vi.fn() }),
@@ -15,7 +16,10 @@ function connectOutcome() {
         event: "server_connect_outcome",
         properties: {
           token,
-          distinct_id: "fixture",
+          distinct_id: "PRIVATE_ACTOR",
+          $session_id: "PRIVATE_SESSION",
+          server_name: "PRIVATE_SERVER",
+          error_message: "PRIVATE_ERROR",
           outcome: "failure",
           flow: "reconnect",
           error_slug: "inspector/http_error",
@@ -96,5 +100,34 @@ describe("the relay under DO_NOT_TRACK", () => {
     });
     expect(event.status).toBe(200);
     expect(upstream).toHaveBeenCalledTimes(2);
+    const [url, init] = vi.mocked(fetch).mock.calls[1];
+    if (!(init?.body instanceof Uint8Array)) {
+      throw new Error("Expected a compressed capture batch");
+    }
+    const body = gunzipSync(init.body).toString("utf8");
+    expect(body + url).not.toContain("PRIVATE_");
+    expect(JSON.parse(body)).toEqual({
+      api_key: token,
+      batch: [
+        {
+          event: "server_connect_outcome",
+          uuid: expect.any(String),
+          timestamp: expect.any(String),
+          properties: {
+            token,
+            app_version: expect.any(String),
+            distinct_id: "strict",
+            $process_person_profile: false,
+            $geoip_disable: true,
+            outcome: "failure",
+            flow: "reconnect",
+            error_slug: "inspector/http_error",
+            inspector_http_status: 429,
+            failure_step: "setup",
+            failure_origin: "unknown",
+          },
+        },
+      ],
+    });
   });
 });
