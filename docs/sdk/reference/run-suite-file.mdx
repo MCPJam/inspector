@@ -14,11 +14,13 @@ Pass server bindings and any provider keys you need. The SDK resolves your MCPJa
 
 ## Usage telemetry
 
-By default, the SDK makes one best-effort attempt to send an anonymous `sdk_run_completed` event to PostHog per `runSuiteFile` call. [`mcpjam test`](/cli/local-evals) uses [CLI telemetry](/cli/telemetry) and skips this event.
+By default, the SDK makes one best-effort attempt to send a `sdk_run_completed` event to PostHog per `runSuiteFile` call. [`mcpjam test`](/cli/local-evals) uses [CLI telemetry](/cli/telemetry) and skips this event.
 
 The event records a coarse outcome. A cancelled run reports `aborted`, and other exceptions, including validation errors, report `errored`. Of the remaining runs, only a passing verdict reports `passed`. The `failed` outcome includes `inconclusive` and `notEstablished`. Use the [returned verdict](#result) for CI decisions.
 
 The event also includes a timestamp, duration, entry point (`suite_file`), SDK language and version, CI detection flag, random event ID and shared ID `anonymous`. It excludes case details, prompts, result content, server URLs, tool names and error messages.
+
+PostHog receives the source IP address of the request and can store it with the event. The address may belong to a shared network, proxy or CI runner. The SDK asks PostHog to skip location enrichment. [IP storage and location enrichment](https://posthog.com/docs/privacy/data-collection) are separate settings.
 
 The Node SDK can separately send a diagnostic to Sentry if a result upload fails or a model provider rejects a tool name.
 

@@ -665,7 +665,7 @@ matchToolArgumentWith("add", "a", (v) => v > 0, calls); // predicate
 
 ## Telemetry
 
-The SDK sends three types of anonymous usage events to PostHog on a best-effort basis. Each uses the shared ID `anonymous`, a random event ID, and the SDK language and version.
+The SDK sends three types of usage events to PostHog on a best-effort basis. Each uses the shared ID `anonymous`, a random event ID, and the SDK language and version.
 
 - `eval_test_run_triggered`, when an eval test runs, with its iteration and concurrency counts.
 - `conformance_run_triggered`, once per conformance run (a test, a suite, `runConformance` or `runEventsConformance`), with `run_source: "sdk"`, the suite family, and whether it was a single test or a suite. It is sent in CI too.
@@ -674,6 +674,8 @@ The SDK sends three types of anonymous usage events to PostHog on a best-effort 
 `runSuiteFile` attempts one completion event per call, even on validation failure or cancellation. The CLI counts `mcpjam test` separately and skips the SDK event. A cancelled run reports `aborted`. For other runs, the `failed` outcome includes `inconclusive` and `notEstablished` verdicts. Use the returned verdict for CI decisions.
 
 These events exclude server URLs, tool names, prompts, case details, result content and error messages. The Node SDK can separately send a diagnostic to Sentry if a result upload fails or a model provider rejects a tool name.
+
+PostHog receives the source IP address of the request and can store it with the event. The address may belong to a shared network, proxy or CI runner. The SDK asks PostHog to skip location enrichment.
 
 To disable SDK analytics and diagnostics, set either variable to `1` or `true`. The required eval run-start request and your result upload settings stay in effect.
 
