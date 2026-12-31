@@ -27,7 +27,7 @@ export function discover(inspectorRoot,backendRoot) {
     ...sourceFiles(path.join(inspectorRoot, 'mcpjam-inspector/client/src')),
     ...sourceFiles(path.join(inspectorRoot, 'mcpjam-inspector/src')),
     ...sourceFiles(path.join(inspectorRoot, 'mcpjam-inspector/shared')),
-    ...['cli', 'sdk', 'mcp', 'slack-app', 'discord-app', 'soundcheck', 'widget-react', 'surface-core', 'evaluators', 'design-system', 'chat-ui', 'vitest'].flatMap(p => sourceFiles(path.join(inspectorRoot, p))),
+    ...['cli', 'sdk', 'mcp', 'slack-app', 'discord-app', 'widget-react', 'surface-core', 'evaluators', 'design-system', 'chat-ui', 'vitest'].flatMap(p => sourceFiles(path.join(inspectorRoot, p))),
     ...sourceFiles(path.join(backendRoot, 'convex')),
   ];
  for(const file of candidates) modules.set(file,collectModule(file,inspectorRoot,backendRoot,add));

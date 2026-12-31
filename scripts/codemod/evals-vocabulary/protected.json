@@ -217,7 +217,6 @@
     "sdk/src/server-doctor.ts",
     "sdk/src/contract/decision-summary.ts",
     "sdk/tests/fixtures/",
-    "soundcheck/",
     "internal-docs/unreleased/github-checks.mdx"
   ],
   "pathSuffixes": [

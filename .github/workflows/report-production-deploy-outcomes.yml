@@ -8,7 +8,6 @@ on:
       - Deploy MCP Production
       - Deploy Slack app
       - Deploy Discord app
-      - Deploy Soundcheck
     types:
       - completed
     branches:

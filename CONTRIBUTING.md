@@ -48,7 +48,6 @@ This is an **npm workspaces monorepo**. The main packages are:
 | `sdk/`              | `@mcpjam/sdk`           | MCP SDK for testing and evals            |
 | `cli/`              | `@mcpjam/cli`           | CLI tool                                 |
 | `design-system/`    | `@mcpjam/design-system` | Shared UI components                     |
-| `soundcheck/`       | `@mcpjam/soundcheck`    | Soundcheck app                           |
 | `mcp/`              | `@mcpjam/mcp`           | MCP worker                               |
 
 Most contributions target the `mcpjam-inspector/` workspace.

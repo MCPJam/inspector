@@ -77,14 +77,6 @@ const PRODUCTION_WORKFLOWS = new Map([
       jobs: [{ name: "Deploy to Railway", requiredStep: "Deploy" }],
     },
   ],
-  [
-    ".github/workflows/deploy-soundcheck.yml",
-    {
-      name: "Deploy Soundcheck",
-      events: ["push", "workflow_dispatch"],
-      jobs: [{ name: "Deploy to Railway" }],
-    },
-  ],
 ]);
 
 const PRODUCTION_WORKFLOWS_BY_NAME = new Map(

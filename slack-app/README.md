@@ -163,8 +163,7 @@ Tests are `node:test` with no network: the API client takes an injectable
 ## Deployment
 
 Hosted on Railway in its own project, `mcpjam-slack-app`, deployed by
-`.github/workflows/deploy-slack-app.yml` on pushes that touch `slack-app/**`
-(mirroring `deploy-soundcheck.yml`).
+`.github/workflows/deploy-slack-app.yml` on pushes that touch `slack-app/**`.
 
 In OAuth mode the service **serves HTTP on `$PORT`** — Bolt's HTTP receiver
 owns `/slack/events`, `/slack/install`, and `/slack/oauth_redirect` — so it

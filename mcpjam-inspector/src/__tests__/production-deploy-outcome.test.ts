@@ -52,12 +52,6 @@ const workflowCases = [
     event: "push",
     job: "Deploy to Railway",
   },
-  {
-    name: "Deploy Soundcheck",
-    path: ".github/workflows/deploy-soundcheck.yml",
-    event: "push",
-    job: "Deploy to Railway",
-  },
 ];
 
 function workflowRun(

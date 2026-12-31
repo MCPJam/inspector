@@ -33,7 +33,7 @@ test("lists public packages whose version the registry does not have", () => {
 
 test("never asks the registry about private workspaces", () => {
   const readJson = tree({
-    soundcheck: { name: "@mcpjam/soundcheck", version: "0.0.0", private: true },
+    testing: { name: "@mcpjam/testing", version: "0.0.0", private: true },
   });
   const run = () => assert.fail("private package reached the registry");
   assert.deepEqual(unpublishedVersions(readJson, run), []);
