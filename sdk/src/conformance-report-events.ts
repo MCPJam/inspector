@@ -4,6 +4,7 @@ import type {
   ConformanceReportCase,
 } from "./conformance-reporting.js";
 import { isMissingInputCheck, missingInputMessage } from "./conformance-input.js";
+import { onlyNeedsInput } from "./conformance-outcome.js";
 import { scoreFromEventsResult } from "./conformance-score.js";
 import type { EventsConformanceResult } from "./events-conformance/types.js";
 
@@ -61,6 +62,9 @@ export function createEventsConformanceReport(
     });
   }
 
+  const fixes = new Set(
+    result.checks.filter(isMissingInputCheck).map(missingInputMessage),
+  );
   const score = scoreFromEventsResult(result);
   const summaryParts = [
     `${result.summary.passed} passed`,
@@ -78,12 +82,11 @@ export function createEventsConformanceReport(
     outcome: result.outcome,
     ...(result.outcome === "incomplete"
       ? {
-          incompleteReason:
-            result.checks.length > 0 && result.checks.every(isMissingInputCheck)
-              ? new Set(result.checks.map(missingInputMessage)).size === 1
-                ? missingInputMessage(result.checks[0]!)!
-                : "Choose missing events and set up the webhook receiver."
-              : "One or more Events checks could not run.",
+          incompleteReason: onlyNeedsInput(result.checks)
+            ? fixes.size === 1
+              ? [...fixes][0]!
+              : "Choose missing events and set up the webhook receiver."
+            : "One or more Events checks could not run.",
         }
       : {}),
     score,

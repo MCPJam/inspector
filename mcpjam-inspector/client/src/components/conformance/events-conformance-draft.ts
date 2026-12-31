@@ -319,7 +319,7 @@ function buildModeTriggerStrict(
   if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) {
     return {
       ok: false,
-      error: `${label} trigger needs an HTTP POST URL. Enter a URL or switch trigger mode.`,
+      error: `${label} trigger needs a POST URL. Enter a URL or switch trigger mode.`,
     };
   }
   const parsedBody = parseJsonObject(

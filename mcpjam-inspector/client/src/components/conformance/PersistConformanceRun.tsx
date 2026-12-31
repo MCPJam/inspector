@@ -30,6 +30,7 @@ export type ConformancePersistConfig = {
 };
 
 type RunSnapshot = ReturnType<typeof useConformanceRun>;
+type SuiteKind = "protocol" | "apps" | "tasks" | "events" | "oauth";
 
 const cancelRunMutation = makeFunctionReference<
   "mutation",
@@ -48,7 +49,7 @@ function cancelRunQuietly(
 }
 
 function suiteReport(
-  kind: "protocol" | "apps" | "tasks" | "oauth",
+  kind: SuiteKind,
   state: {
     status: string;
     error?: string;
@@ -88,6 +89,8 @@ function suiteReport(
       ? "apps-conformance"
       : kind === "tasks"
       ? "tasks-conformance"
+      : kind === "events"
+      ? "events-conformance"
       : "oauth-conformance";
   const error = state.error ?? `${kind} suite did not produce a report`;
   return {
@@ -136,10 +139,11 @@ function suiteReport(
 }
 
 function requestedSuitesFor(server: ServerWithName, snapshot: RunSnapshot) {
-  const suites: Array<"protocol" | "apps" | "tasks" | "oauth"> = [];
+  const suites: SuiteKind[] = [];
   if (snapshot.protocol.status !== "unavailable") suites.push("protocol");
   if (snapshot.apps.status !== "unavailable") suites.push("apps");
   if (snapshot.tasks.status !== "unavailable") suites.push("tasks");
+  if (snapshot.events.status !== "unavailable") suites.push("events");
   if (isHttpServer(server) && snapshot.oauth.status !== "unavailable") {
     suites.push("oauth");
   }
@@ -230,7 +234,8 @@ export function PersistConformanceRun({
   const finalizationScheduledRef = useRef(false);
   const disposedRef = useRef(false);
 
-  const { protocol, apps, tasks, oauth, isRunning, runVersion } = snapshot;
+  const { protocol, apps, tasks, events, oauth, isRunning, runVersion } =
+    snapshot;
 
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -358,7 +363,7 @@ export function PersistConformanceRun({
     };
 
     const maybeUpload = (
-      kind: "protocol" | "apps" | "tasks" | "oauth",
+      kind: SuiteKind,
       state: {
         status: string;
         waitingForAuth?: boolean;
@@ -421,8 +426,9 @@ export function PersistConformanceRun({
     maybeUpload("protocol", protocol);
     maybeUpload("apps", apps);
     maybeUpload("tasks", tasks);
+    maybeUpload("events", events);
     maybeUpload("oauth", oauth);
-  }, [apps, oauth, protocol, tasks, upsertReport, runId]);
+  }, [apps, events, oauth, protocol, tasks, upsertReport, runId]);
 
   useConformanceHeartbeat(isExecuting ? runId : null);
 

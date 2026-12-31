@@ -79,7 +79,7 @@ export const events21: EventsRuleCheck<Events21Observation> = {
     if (has("missing")) {
       return {
         verdict: "failed",
-        message: "a request to the callback has no X-MCP-Subscription-Id",
+        message: "a request to the webhook URL has no X-MCP-Subscription-Id",
       };
     }
     if (has("other")) {
@@ -101,7 +101,7 @@ export const events21: EventsRuleCheck<Events21Observation> = {
       ? {
           verdict: "passed",
           message:
-            "every request to the callback has the subscription's id in X-MCP-Subscription-Id",
+            "every request to the webhook URL has the subscription's id in X-MCP-Subscription-Id",
         }
       : { verdict: "could-not-run", message: "no event was delivered in time" };
   },

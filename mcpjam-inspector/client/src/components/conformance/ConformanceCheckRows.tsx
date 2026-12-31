@@ -254,20 +254,20 @@ export function NeedsInputTag({
   status,
   picked = true,
   advice = false,
-  title,
+  hint,
 }: {
   status: "missing" | "set";
   picked?: boolean;
   /** On an advice row, which is left out, not "could not run", without one. */
   advice?: boolean;
-  /** What to fill in, for a check that needs more than a tool. */
-  title?: string;
+  /** What to fill in, when it is not a tool. */
+  hint?: string;
 }) {
   const missing = status === "missing";
   return (
     <span
       title={
-        title ??
+        hint ??
         (advice
           ? missing
             ? "Select a tool and fill in its required arguments before running this check."

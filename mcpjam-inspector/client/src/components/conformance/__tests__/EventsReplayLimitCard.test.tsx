@@ -1,14 +1,22 @@
+import { createRef } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ServerWithName } from "@/hooks/use-app-state";
-import type {
-  EventsConformanceInput,
-  EventsConformanceModeInput,
-} from "@/shared/conformance-events-input";
-import { EventsConformanceSection } from "../EventsConformanceSection";
+import type { EventsConformanceModeInput } from "@/shared/conformance-events-input";
+import {
+  EventsConformanceSection,
+  type EventsFormHandle,
+  type EventsFormResult,
+} from "../EventsConformanceSection";
+import { savedEventsRequest } from "../events-request";
 
-const { run, hosted, listTools, listEvents, savedPosts } = vi.hoisted(() => ({
-  run: vi.fn(),
+const { hosted, listTools, listEvents, savedPosts } = vi.hoisted(() => ({
   hosted: vi.fn(),
   listTools: vi.fn(),
   listEvents: vi.fn(),
@@ -30,18 +38,12 @@ vi.mock("convex/react", async (importOriginal) => ({
   useAction: () => vi.fn(),
   useMutation: () => vi.fn(),
 }));
-vi.mock("@/lib/apis/mcp-conformance-api", () => ({
-  runEventsConformanceApi: run,
-}));
 vi.mock("@/lib/apis/mcp-tools-api", () => ({ listTools }));
 vi.mock("@/lib/apis/mcp-events-api", () => ({
   loadEventsCatalog: async () => ({
     events: listEvents(),
     support: { declared: true, handshakeObserved: true, listChanged: false },
   }),
-}));
-vi.mock("../PersistEventsConformanceRun", () => ({
-  PersistEventsConformanceRun: () => null,
 }));
 
 const id = "events-3";
@@ -52,17 +54,16 @@ const noTool = "Choose a tool that makes this event.";
 const noUrl = "Enter a URL that makes this event.";
 const publish = { kind: "tool" as const, toolName: "publish" };
 
-/** Open the check's card, with these inputs saved for it. */
-async function open(
-  saved: Partial<EventsConformanceModeInput> = {},
-  onSaveInput?: (input: EventsConformanceInput) => void,
-) {
+const formRef = createRef<EventsFormHandle>();
+
+/** Open the check's card, with these inputs saved for it, not ticked yet. */
+async function open(saved: Partial<EventsConformanceModeInput> = {}) {
   const view = render(
     <EventsConformanceSection
+      formRef={formRef}
       server={{ name: "Shop" } as ServerWithName}
       persist={{ projectId: "project", serverId: "server" }}
-      savedInput={{ checkInputs: { [id]: { enabled: true, ...saved } } }}
-      onSaveInput={onSaveInput}
+      savedInput={{ checkInputs: { [id]: { ...saved, enabled: false } } }}
     />,
   );
   fireEvent.click(screen.getByText("Events"));
@@ -74,20 +75,26 @@ async function open(
   );
   return view;
 }
-const tick = () => fireEvent.click(screen.getByLabelText(`Run ${title}`));
+const box = () => screen.getByLabelText(`Run ${title}`);
+const tick = () => fireEvent.click(box());
 const redTexts = () =>
   screen.queryAllByRole("alert").map((text) => text.textContent);
-const type = (box: HTMLElement, value: string) =>
-  fireEvent.change(box, { target: { value } });
+const type = (field: HTMLElement, value: string) =>
+  fireEvent.change(field, { target: { value } });
 const limit = () => screen.getByLabelText("Replay limit");
-const pressRun = () =>
-  fireEvent.click(
-    screen.getByRole("button", { name: "Run Events conformance" }),
-  );
+/** What Run takes from the form. */
+async function collect() {
+  let collected: EventsFormResult | undefined;
+  await act(async () => {
+    collected = await formRef.current!.collect([]);
+  });
+  return collected;
+}
 async function sent() {
-  pressRun();
-  await waitFor(() => expect(run).toHaveBeenCalledOnce());
-  return run.mock.calls[0]![1].checkInputs;
+  const events = (await collect())?.events;
+  if (!events || !("checkIds" in events)) throw new Error("No Events run");
+  expect(events.checkIds).toEqual([id]);
+  return events.checkInputs!;
 }
 
 beforeEach(() => {
@@ -97,29 +104,20 @@ beforeEach(() => {
     { name: "order", delivery: ["poll"], inputSchema: { type: "object" } },
   ]);
   savedPosts.mockReset();
-  run.mockReset().mockResolvedValue({
-    result: {
-      outcome: "incomplete",
-      summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
-      checks: [],
-    },
-  });
 });
 
 it("says at each box what is missing, until it is filled in", async () => {
   await open();
   // Nothing is asked for while the check will not run.
   expect(redTexts()).toEqual([]);
-  expect(screen.getByText("Needs input")).toHaveClass("text-muted-foreground");
+  expect(screen.getByText("Needs input")).toBeVisible();
   expect(screen.queryByText(/check needs input/)).toBeNull();
 
   tick();
   expect(redTexts()).toEqual([noEvent, noLimit, noTool]);
-  expect(screen.getByText("Needs input")).toHaveClass(
-    "text-warning-foreground",
-  );
   expect(screen.getByText(/check needs input/)).toBeVisible();
-  expect(screen.getByText("1/5 checks selected")).toBeVisible();
+  expect(box()).not.toBeChecked();
+  expect(screen.getByText("0/5 checks selected")).toBeVisible();
 
   const event = screen.getByRole("combobox", { name: "Event" });
   expect(event).toHaveTextContent("Choose an event");
@@ -138,6 +136,8 @@ it("says at each box what is missing, until it is filled in", async () => {
   expect(redTexts()).toEqual([]);
   expect(screen.getByText("Tool arguments")).toBeVisible();
   expect(screen.queryByText(/needs input/i)).toBeNull();
+  expect(box()).toBeChecked();
+  expect(screen.getByText("1/5 checks selected")).toBeVisible();
   expect(await sent()).toEqual({
     [id]: {
       eventName: "order",
@@ -163,8 +163,8 @@ it("makes the events itself, also when a wait was saved", async () => {
     key: "Enter",
   });
   const kinds = screen.getAllByRole("option").map((kind) => kind.textContent);
-  expect(kinds).toEqual(["Call MCP tool", "HTTP POST URL"]);
-  fireEvent.click(screen.getByRole("option", { name: "HTTP POST URL" }));
+  expect(kinds).toEqual(["Call MCP tool", "POST URL"]);
+  fireEvent.click(screen.getByRole("option", { name: "POST URL" }));
   expect(redTexts()).toEqual([noEvent, noLimit, noUrl]);
 });
 
@@ -195,29 +195,24 @@ it.each([
   await open({ eventName: "order", replayLimit: 2 });
   tick();
   expect(redTexts()).toEqual([]);
-  expect(screen.queryByText(/needs input/i)).toBeNull();
+  expect(box()).toBeChecked();
   // The result says why the check does not apply.
   expect(await sent()).toEqual({});
 });
 
 it("saves the limit, and stops a run on one that is out of range", async () => {
-  const onSaveInput = vi.fn();
-  const view = await open(
-    { eventName: "order", trigger: publish },
-    onSaveInput,
-  );
+  const view = await open({ eventName: "order", trigger: publish });
   type(limit(), "1001");
   expect(redTexts()).toEqual([noLimit]);
-  pressRun();
+  expect(await collect()).toBeUndefined();
   expect(
-    await screen.findByText(/must be a whole number from 1 to 1000/),
+    screen.getByText(/must be a whole number from 1 to 1000/),
   ).toBeVisible();
-  expect(run).not.toHaveBeenCalled();
 
   type(limit(), "1000");
-  expect((await sent())[id].replayLimit).toBe(1000);
-  const saved = onSaveInput.mock.calls[0]![0].checkInputs[id];
-  expect(saved.replayLimit).toBe(1000);
+  expect((await sent())[id]?.replayLimit).toBe(1000);
+  const saved = (await collect())?.input?.checkInputs?.[id];
+  expect(saved?.replayLimit).toBe(1000);
   view.unmount();
   await open(saved);
   expect(limit()).toHaveValue(1000);
@@ -227,7 +222,25 @@ it("drops a saved delay, which the card has no box for", async () => {
   const trigger = { ...publish, delayMs: 500 };
   await open({ eventName: "order", replayLimit: 2, trigger });
   tick();
-  expect((await sent())[id].trigger).toEqual(publish);
+  expect((await sent())[id]?.trigger).toEqual(publish);
+});
+
+it.each([
+  ["a tool, without its delay", { ...publish, delayMs: 500 }, publish],
+  ["no wait, which makes no events", { kind: "wait" as const }, undefined],
+])("sends %s, when the saved picks run again", (_, trigger, sentTrigger) => {
+  const input = { enabled: true, eventName: "order", replayLimit: 2, trigger };
+  const again = savedEventsRequest({
+    projectId: "project",
+    serverName: "Shop",
+    input: { checkInputs: { [id]: input } },
+    pushAndShoulds: false,
+  });
+  expect(again?.checkInputs?.[id]).toMatchObject({
+    eventName: "order",
+    replayLimit: 2,
+  });
+  expect(again?.checkInputs?.[id]?.trigger).toEqual(sentTrigger);
 });
 
 it("does not ask for a saved URL while it is still loading", async () => {

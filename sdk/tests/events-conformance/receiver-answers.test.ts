@@ -142,6 +142,17 @@ describe("a receiver slot with a scripted answer", () => {
     }
   );
 
+  it("says that it sends its own words only when nothing forwards to it", async () => {
+    for (const [options, expected] of [
+      [{}, true],
+      [{ publicOrigin: "https://proxy.example" }, false],
+    ] as const) {
+      const receiver = await startEventsConformanceReceiver(options);
+      expect(receiver.sendsStatusText).toBe(expected);
+      await receiver.close();
+    }
+  });
+
   it("sends its own words in the status line over HTTP", async () => {
     const receiver = await startEventsConformanceReceiver({});
     try {
