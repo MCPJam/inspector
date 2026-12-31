@@ -19,8 +19,25 @@ describe("shared conformance deadline", () => {
     act(() => vi.advanceTimersByTime(200_000));
     expect(expire).toHaveBeenCalledExactlyOnceWith(
       "Run timed out after 300 seconds",
+      300,
     );
     expect(first.signal?.aborted).toBe(true);
+  });
+  it("reports the selected limit when setup spent part of it", () => {
+    vi.useFakeTimers();
+    const expire = vi.fn();
+    const { result } = renderHook(() => useConformanceDeadline(expire));
+    act(() => result.current.start(10, Date.now() + 2_000));
+    const budget = result.current.budget();
+    expect(budget.remainingRunTimeoutMs).toBe(2_000);
+    act(() => vi.setSystemTime(Date.now() + 2_000));
+    expect(result.current.isExpired()).toBe(true);
+    expect(budget.signal?.aborted).toBe(true);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(expire).toHaveBeenCalledExactlyOnceWith(
+      "Run timed out after 10 seconds",
+      10,
+    );
   });
   it("cleans up an early completion and unmount", () => {
     vi.useFakeTimers();
@@ -49,7 +66,10 @@ describe("shared conformance deadline", () => {
     expect(result.current.budget()).toMatchObject({ runTimeoutSeconds: 300, remainingRunTimeoutMs: 300_000 });
     expect(result.current.runTimeoutSeconds).toBe(300);
     act(() => vi.advanceTimersByTime(300_000));
-    expect(expire).toHaveBeenCalledExactlyOnceWith("Run timed out after 300 seconds");
+    expect(expire).toHaveBeenCalledExactlyOnceWith(
+      "Run timed out after 300 seconds",
+      300,
+    );
   });
   it.each([0, 301, 1.5, NaN])("rejects invalid timeout %s", (seconds) => {
     const { result } = renderHook(() => useConformanceDeadline(vi.fn()));
