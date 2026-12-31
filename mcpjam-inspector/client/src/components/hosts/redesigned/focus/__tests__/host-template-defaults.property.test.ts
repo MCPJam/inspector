@@ -52,9 +52,18 @@ const BEHAVIOUR_EDITS: ((
   }),
 ];
 
+/** What the backend stores, model selection aside. */
+function stored(draft: HostConfigInputV2) {
+  return canonicalizeHostConfigV2({
+    ...draft,
+    modelSelection: undefined,
+    chatUiOverride: draft.chatUiOverride && { ...draft.chatUiOverride },
+  });
+}
+
 function saveAndReload(draft: HostConfigInputV2): HostConfigInputV2 {
   return hostConfigDtoToInput({
-    ...cloneHostTemplateInput(canonicalizeHostConfigV2(draft)),
+    ...cloneHostTemplateInput(stored(draft)),
     id: "saved-config",
     schemaVersion: 2,
   });
@@ -96,18 +105,28 @@ describe("applyHostTemplate", () => {
         else draw.saw("behaviour untouched");
 
         const saved = saveAndReload(edited);
+        if (draw.choice(1) === 1) {
+          draw.saw("legacy model");
+          saved.modelSelection = { source: "legacy", modelId: saved.modelId };
+        }
         const updated = applyHostTemplate(template, saved);
 
         // `mine` is the catalog entry with only the user's own edits on it.
-        const savedForm = (draft: HostConfigInputV2) =>
-          stableStringifyJson(canonicalizeHostConfigV2(draft));
-        if (savedForm(updated) !== savedForm(mine))
+        if (
+          stableStringifyJson(stored(updated)) !==
+          stableStringifyJson(stored(mine))
+        )
           return "the update is not the catalog entry plus the user's edits";
+        if (updated.modelSelection?.source !== saved.modelSelection?.source)
+          return "the update changed the model selection";
 
         if (savesAsSameClient(saved, updated) !== (behaviourEdits.length === 0))
           return "the button does not show whether there is something to update";
 
-        const reloaded = saveAndReload(updated);
+        const reloaded = {
+          ...saveAndReload(updated),
+          modelSelection: updated.modelSelection,
+        };
         if (!savesAsSameClient(reloaded, applyHostTemplate(template, reloaded)))
           return "the button stays active after its own update";
       },
@@ -116,5 +135,6 @@ describe("applyHostTemplate", () => {
     expect(report.saw["user edit"]).toBeGreaterThan(0);
     expect(report.saw["behaviour edit"]).toBeGreaterThan(0);
     expect(report.saw["behaviour untouched"]).toBeGreaterThan(0);
+    expect(report.saw["legacy model"]).toBeGreaterThan(0);
   });
 });

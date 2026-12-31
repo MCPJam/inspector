@@ -122,9 +122,20 @@ export function applyHostTemplate(
 }
 
 /** The bytes a draft is saved as, or undefined when it cannot be saved. */
-function savedForm(draft: HostConfigInputV2): string | undefined {
+function savedForm({
+  // Kept as is: an older client can hold a legacy selection, which loads fine
+  // but which the canonicalizer refuses.
+  modelSelection,
+  ...draft
+}: HostConfigInputV2): string | undefined {
   try {
-    return stableStringifyJson(canonicalizeHostConfigV2(draft));
+    return stableStringifyJson({
+      ...canonicalizeHostConfigV2({
+        ...draft,
+        chatUiOverride: draft.chatUiOverride && { ...draft.chatUiOverride },
+      }),
+      modelSelection,
+    });
   } catch {
     // A half-edited draft, or a catalog value newer than this build.
     return undefined;
