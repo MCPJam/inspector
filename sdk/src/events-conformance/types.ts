@@ -116,7 +116,7 @@ export interface EventsConformanceModeTarget {
   eventName: string;
   arguments?: Record<string, unknown>;
   trigger?: EventsConformanceTrigger;
-  /** Optional per-mode wait timeout in ms after triggering; falls back to config.waitForEventMs. */
+  /** @deprecated Configure the timeout on the run instead of individual targets. */
   waitForEventMs?: number;
   /** How many missed events the server replays at most (1 to 1000), for the check that tests it. */
   replayLimit?: number;
@@ -252,4 +252,6 @@ export interface EventsConformanceResult {
   cleanupErrors?: string[];
   /** True when the run was stopped via its AbortSignal. */
   cancelled?: boolean;
+  /** The run deadline was reached before the checks finished. */
+  timedOut?: boolean;
 }

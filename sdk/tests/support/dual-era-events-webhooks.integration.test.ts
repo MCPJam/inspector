@@ -6,6 +6,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
+  FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
   FixtureEventsHub,
   type FixtureEventsOptions,
@@ -261,6 +262,78 @@ describe("dual-era fixture Events switches and webhooks", () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(events().length).toBeLessThanOrEqual(settled + 1);
   }, 20_000);
+
+  it.each(["replay", "cached challenge"])(
+    "delays forbidden delivery after a %s",
+    async (scenario) => {
+      const attempts: number[] = [];
+      let challenges = 0;
+      await serve({
+        deliveryFetch: async (_, init) => {
+          const body = JSON.parse(String(init?.body));
+          if (body.type === "verification") challenges++;
+          else attempts.push(Date.now());
+          return Response.json({});
+        },
+      });
+      const manager = await connect(
+        "?eventsCaller=trusted&webhook=ignore-challenge&eventsForbiddenDelayMs=500"
+      );
+      const delivery = { url: "https://example.com/hook", secret };
+      const emit = () => manager.executeTool("fixture", FIXTURE_EMIT_TOOL, {});
+      if (scenario === "replay") {
+        await emit();
+      } else {
+        await manager.subscribeServerEvents("fixture", {
+          ...target, delivery, cursor: null,
+        });
+        await manager.subscribeServerEvents("fixture", {
+          ...target, arguments: { workspace: "other" }, delivery, cursor: null,
+        });
+      }
+      const start = Date.now();
+      if (scenario === "replay") {
+        await manager.subscribeServerEvents("fixture", {
+          ...target, delivery, cursor: "fx:0",
+        });
+      } else {
+        await emit();
+      }
+      expect(challenges).toBe(1);
+      await vi.waitFor(
+        () => expect(attempts).toHaveLength(scenario === "replay" ? 1 : 2),
+        patience
+      );
+      expect(Math.min(...attempts) - start).toBeGreaterThanOrEqual(495);
+    }
+  );
+
+  it("repeats a successful delivery to the original and a later subscriber", async () => {
+    await serve();
+    const manager = await connect(
+      "?eventsCaller=trusted&eventsDuplicateMs=700"
+    );
+    const first = await scriptedEndpoint([]);
+    const second = await scriptedEndpoint([]);
+    const subscribe = (url: string) =>
+      manager.subscribeServerEvents("fixture", {
+        ...target,
+        delivery: { url, secret },
+        cursor: null,
+      });
+    await subscribe(first.url);
+    await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, {});
+    await vi.waitFor(() => expect(first.posts).toHaveLength(1), patience);
+    await subscribe(second.url);
+    await vi.waitFor(() => {
+      expect(first.posts).toHaveLength(2);
+      expect(second.posts).toHaveLength(1);
+    }, patience);
+    expect(first.posts[1]).toEqual(first.posts[0]);
+    expect(first.posts[0]?.status).toBe(200);
+    expect(second.posts[0]?.eventId).toEqual(first.posts[0]?.eventId);
+    expect(second.posts[0]?.webhookId).not.toEqual(first.posts[0]?.webhookId);
+  });
 
   it("retries a 503 with the same webhook-id, and never retries a 410", async () => {
     await serve();

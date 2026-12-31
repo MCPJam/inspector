@@ -1,3 +1,5 @@
+import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
+import type { EventsRuleCheckId } from "./rule-checks.js";
 import { previewEventsConformanceActions } from "./triggers.js";
 import type { EventsConformanceModeTarget } from "./types.js";
 import type { DeliveryMode } from "../events/profiles.js";
@@ -73,4 +75,20 @@ export function planEventsChecks(
       : undefined;
     return { ...check, target, action: action && { ...action, groupId: check.id } };
   });
+}
+
+/** The ids of a run of the original checks. A rule check id belongs to the other set. */
+export function originalCheckIds(
+  ids: readonly (EventsCheckId | EventsRuleCheckId)[] | undefined
+): EventsCheckId[] | undefined {
+  const isOriginal = (id: string): id is EventsCheckId =>
+    EVENTS_CHECK_IDS.some((known) => known === id);
+  const other = ids?.filter((id) => !isOriginal(id)) ?? [];
+  if (other.length > 0) {
+    throw new Error(
+      `${other.join(", ")} ${other.length === 1 ? "is a rule check" : "are rule checks"}. ` +
+        `Set ${CONFORMANCE_EVENTS_ENV}=1 to run the rule checks.`
+    );
+  }
+  return ids?.filter(isOriginal);
 }

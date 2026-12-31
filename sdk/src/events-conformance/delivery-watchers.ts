@@ -8,6 +8,7 @@
  */
 
 import { withDeadline } from "../conformance-timeout.js";
+import { MAX_TIMER_MS } from "../events/push.js";
 import { assertEventOccurrence } from "../mcp-client-manager/events-ext-guards.js";
 import {
   EVENTS_SUBSCRIPTION_ID_META_KEY,
@@ -117,6 +118,7 @@ export async function watchPollDelivery(args: {
   manager: MCPClientManager;
   serverId: string;
   listener: PreparedPollListener;
+  previousIds?: ReadonlySet<string>;
   deadlineMs: number;
   signal?: AbortSignal;
 }): Promise<PollDeliveryWatchResult> {
@@ -157,7 +159,10 @@ export async function watchPollDelivery(args: {
       if (page.cursor !== undefined) cursor = page.cursor;
       if (page.nextPollMs !== undefined) nextPollMs = page.nextPollMs;
       const fresh = page.events.find(
-        (evt) => evt.name === listener.descriptor.name && !baseline.has(evt.eventId)
+        (evt) =>
+          evt.name === listener.descriptor.name &&
+          !baseline.has(evt.eventId) &&
+          !args.previousIds?.has(evt.eventId)
       );
       if (fresh) {
         return {
@@ -214,6 +219,7 @@ export async function preparePushListener(args: {
   descriptor: EventDescriptorWire;
   arguments: Record<string, unknown>;
   maxLifetimeMs: number;
+  previousIds?: ReadonlySet<string>;
   signal?: AbortSignal;
 }): Promise<PreparedPushListener> {
   const { manager, serverId, descriptor, arguments: eventArgs, maxLifetimeMs, signal } = args;
@@ -263,7 +269,7 @@ export async function preparePushListener(args: {
     } catch {
       return;
     }
-    if (occurrence.name !== descriptor.name) return;
+    if (occurrence.name !== descriptor.name || args.previousIds?.has(occurrence.eventId)) return;
     if (!delivery) {
       delivery = {
         mode: "push",
@@ -318,7 +324,7 @@ export async function preparePushListener(args: {
         { name: descriptor.name, arguments: eventArgs, cursor: null },
         {
           signal: controller.signal,
-          timeout: maxLifetimeMs + 30_000,
+          timeout: Math.min(maxLifetimeMs + 30_000, MAX_TIMER_MS),
           onRequestId: (id) => {
             requestId = id;
           },
@@ -336,10 +342,12 @@ export async function preparePushListener(args: {
 
   // Wait until the server confirms stream activation (`notifications/events/active`,
   // or first frame) before allowing a one-shot trigger to fire.
+  const activation = new AbortController();
   await Promise.race([
     ready,
-    sleepWithSignal(2_000, signal),
+    sleepWithSignal(2_000, AbortSignal.any([activation.signal, controller.signal])),
   ]);
+  activation.abort();
 
   let closed = false;
   const close = async () => {
@@ -389,16 +397,14 @@ export async function preparePushListener(args: {
       const remaining = deadlineMs - Date.now();
       if (remaining > 0) {
         await new Promise<void>((resolve) => {
-          resolveDelivery = resolve;
-          const onAbort = () => {
+          const finish = () => {
             clearTimeout(timer);
+            waitSignal?.removeEventListener("abort", finish);
             resolve();
           };
-          const timer = setTimeout(() => {
-            waitSignal?.removeEventListener("abort", onAbort);
-            resolve();
-          }, remaining);
-          waitSignal?.addEventListener("abort", onAbort, { once: true });
+          const timer = setTimeout(finish, remaining);
+          resolveDelivery = finish;
+          waitSignal?.addEventListener("abort", finish, { once: true });
         });
         resolveDelivery = undefined;
       }
@@ -437,6 +443,7 @@ export async function watchWebhookDelivery(args: {
   baselineSequence?: number;
   baselineObservationCount: number;
   baselineRejectionCount: number;
+  previousIds?: ReadonlySet<string>;
   deadlineMs: number;
   signal?: AbortSignal;
 }): Promise<WebhookDeliveryWatchResult> {
@@ -456,8 +463,12 @@ export async function watchWebhookDelivery(args: {
       ? all.slice(baselineObservationCount)
       : all.filter((o) => (o.seq ?? 0) > (after ?? 0));
     after = all.at(-1)?.seq ?? after;
-    return fresh.find((o) => o.bodyKind === "event" &&
-      (args.eventName === undefined || o.eventName === args.eventName));
+    return fresh.find(
+      (o) =>
+        o.bodyKind === "event" &&
+        (args.eventName === undefined || o.eventName === args.eventName) &&
+        (!o.eventId || !args.previousIds?.has(o.eventId))
+    );
   };
 
   const intervalMs = receiver.observationPollIntervalMs ?? 50;

@@ -30,6 +30,7 @@ import {
   FIXTURE_ERROR_CODES,
 } from "./dual-era-events-errors.js";
 import type { FixtureSwitches } from "./dual-era-events-switches.js";
+import { FixtureControls } from "./dual-era-events-controls.js";
 import {
   FixtureWebhooks,
   type FixtureWebhookOptions,
@@ -141,7 +142,11 @@ export class FixtureEvents {
   /** Events published so far, including the ones no longer kept. */
   private head = 0;
   /** One per open stream: called when an event is published. */
-  private readonly wakeStreams = new Set<() => void>();
+  private readonly wakeStreams = new Set<
+    (repeat?: FixtureEventOccurrence) => void
+  >();
+  private repeatForPoll?: StoredFixtureEvent;
+  readonly controls: FixtureControls;
   private autoEmit: ReturnType<typeof setInterval> | undefined;
   private lastRequestAt = 0;
   private sequence = 0;
@@ -153,6 +158,7 @@ export class FixtureEvents {
     readonly switches: FixtureSwitches = {},
     private readonly options: FixtureEventsOptions = {}
   ) {
+    this.controls = new FixtureControls(switches);
     this.webhooks = new FixtureWebhooks(this, options);
   }
 
@@ -174,6 +180,7 @@ export class FixtureEvents {
 
   /** Note a request, and publish test events while requests keep coming. */
   touch(): void {
+    if (this.controls.manual || this.controls.signal.aborted) return;
     this.lastRequestAt = Date.now();
     const every = this.options.autoEmitMs ?? DEFAULT_AUTO_EMIT_MS;
     if (every <= 0 || this.autoEmit) return;
@@ -191,6 +198,21 @@ export class FixtureEvents {
     this.autoEmit = undefined;
   }
 
+  snapshot() {
+    return {
+      ...this.controls.snapshot(),
+      subscriptions: this.webhooks.activeIds(),
+      streams: this.wakeStreams.size,
+      published: this.head,
+    };
+  }
+
+  close(): void {
+    this.controls.close();
+    this.stop();
+    this.webhooks.close();
+  }
+
   /** Publish one `fixture.changed` event. */
   emit(data: Record<string, unknown> = {}): FixtureEventOccurrence {
     this.head += 1;
@@ -205,9 +227,20 @@ export class FixtureEvents {
     if (this.log.length > (this.options.retainedEvents ?? RETAINED_EVENTS)) {
       this.log.shift();
     }
+    const { position: _position, ...occurrence } = event;
+    this.controls.record("published", { eventId: event.eventId });
     for (const wake of this.wakeStreams) wake();
     this.webhooks.publish(event);
-    const { position: _position, ...occurrence } = event;
+    const repeatAfter = this.switches.eventsDuplicateMs;
+    if (repeatAfter) {
+      this.controls.after(repeatAfter, () => {
+        this.controls.record("duplicate", { eventId: event.eventId });
+        // Repeat on the wire, including to a new listener. Keep one replay entry.
+        this.repeatForPoll = event;
+        for (const wake of this.wakeStreams) wake(occurrence);
+        this.webhooks.publish(event, true);
+      });
+    }
     return occurrence;
   }
 
@@ -343,6 +376,30 @@ export class FixtureEvents {
     } = this.read(this.pollParams(raw));
     const pending = this.eventsAfter(from);
     const page = pending.slice(0, maxEvents);
+    if (
+      raw &&
+      typeof raw === "object" &&
+      "cursor" in raw &&
+      raw.cursor != null &&
+      this.repeatForPoll &&
+      this.repeatForPoll.position <= from &&
+      !page.length
+    ) {
+      const { position: _position, ...repeat } = this.repeatForPoll;
+      this.repeatForPoll = undefined;
+      this.controls.record("poll-duplicate", { eventId: repeat.eventId });
+      return {
+        resultType: "complete",
+        events: [repeat],
+        cursor: this.cursorAt(from),
+        truncated,
+        hasMore: false,
+        nextPollMs: NEXT_POLL_MS,
+      };
+    }
+    this.controls.record("poll-open");
+    for (const event of page)
+      this.controls.record("poll", { eventId: event.eventId });
     return {
       resultType: "complete",
       events: page.map(({ position: _position, ...occurrence }) => occurrence),
@@ -376,8 +433,9 @@ export class FixtureEvents {
     const ended = new Promise<void>((resolve) => {
       end = resolve;
     });
-    if (request.signal.aborted) end();
-    else request.signal.addEventListener("abort", end, { once: true });
+    const signal = AbortSignal.any([request.signal, this.controls.signal]);
+    if (signal.aborted) end();
+    else signal.addEventListener("abort", end, { once: true });
 
     // One writer at a time, so an event and a heartbeat never interleave. A
     // write that fails means the client is gone, which ends the stream.
@@ -385,6 +443,9 @@ export class FixtureEvents {
       queue = queue.then(() => (open ? step() : undefined)).catch(end);
     };
     const send = async (kind: string, params: Record<string, unknown>) => {
+      if (typeof params.eventId === "string") {
+        this.controls.record("push", { eventId: params.eventId });
+      }
       // The heartbeat is due once `heartbeatMs` passes with nothing else sent.
       clearTimeout(quiet);
       if (!eventsStream) {
@@ -405,7 +466,12 @@ export class FixtureEvents {
         await send("event", { ...occurrence, cursor: this.cursorAt(position) });
       }
     };
-    const wake = (): void => enqueue(deliver);
+    const wake = (repeat?: FixtureEventOccurrence): void =>
+      enqueue(
+        repeat
+          ? () => send("event", { ...repeat, cursor: this.cursorAt(sent) })
+          : deliver
+      );
 
     enqueue(() =>
       send("active", {
@@ -416,6 +482,7 @@ export class FixtureEvents {
     );
     wake();
     this.wakeStreams.add(wake);
+    this.controls.record("stream-open");
     const schemaChange = setTimeout(() => {
       if (!eventsSchema) return;
       this.addedFields += 1;
@@ -436,6 +503,7 @@ export class FixtureEvents {
     clearTimeout(quiet);
     clearTimeout(schemaChange);
     this.wakeStreams.delete(wake);
+    this.controls.record("stream-close");
     await queue;
     return { resultType: "complete", _meta: meta };
   }
@@ -457,12 +525,14 @@ export class FixtureEventsHub {
     return state;
   }
 
+  reset(key: string) {
+    this.states.get(key)?.close();
+    this.states.delete(key);
+  }
+
   /** Stop every timer and drop every subscription. */
   close(): void {
-    for (const state of this.states.values()) {
-      state.stop();
-      state.webhooks.close();
-    }
+    for (const state of this.states.values()) state.close();
     this.states.clear();
   }
 }
@@ -518,12 +588,13 @@ export function registerFixtureEvents(
       description: `Publishes one ${FIXTURE_EVENT_NAME} test event.`,
       inputSchema: { note: z.string().optional() },
     },
-    async (args) => {
-      const event = events.emit(
-        args.note === undefined ? {} : { note: args.note }
+    async (args, ctx) => {
+      const text = await events.controls.trigger(
+        () => events.emit(args.note === undefined ? {} : { note: args.note }),
+        ctx.mcpReq.signal
       );
       return {
-        content: [{ type: "text" as const, text: `emitted ${event.eventId}` }],
+        content: [{ type: "text" as const, text }],
       };
     }
   );
