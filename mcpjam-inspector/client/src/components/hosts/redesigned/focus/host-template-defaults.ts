@@ -69,3 +69,51 @@ export function addHostTemplateDefaults(
       : {}),
   };
 }
+
+/**
+ * "Update to latest": the client behaves the way the catalog says, even where
+ * it saved another value. Only what the user brought to the client stays: its
+ * model and instructions, tool approval, servers, tools, computer and look.
+ */
+export function applyHostTemplate(
+  template: unknown,
+  previous: HostConfigInputV2,
+): HostConfigInputV2 {
+  const latest = cloneHostTemplateInput(template);
+  const saved = structuredClone(previous);
+  return {
+    ...latest,
+    hostStyle: saved.hostStyle,
+    modelId: saved.modelId,
+    modelSelection: saved.modelSelection,
+    systemPrompt: saved.systemPrompt,
+    systemPromptDefault: saved.systemPromptDefault,
+    temperature: saved.temperature,
+    requireToolApproval: saved.requireToolApproval,
+    serverIds: saved.serverIds,
+    optionalServerIds: saved.optionalServerIds,
+    serverConnectionOverrides: saved.serverConnectionOverrides,
+    builtInToolIds: saved.builtInToolIds,
+    computer: saved.computer,
+    browserProfileId: saved.browserProfileId,
+    localBrowserEnabled: saved.localBrowserEnabled,
+    harness: saved.harness,
+    agentLoop: saved.agentLoop,
+    chatUiOverride: saved.chatUiOverride,
+    connectionDefaults: {
+      ...latest.connectionDefaults,
+      // Custom headers can carry the user's credentials.
+      headers: {
+        ...latest.connectionDefaults.headers,
+        ...saved.connectionDefaults.headers,
+      },
+    },
+    hostContext: {
+      ...latest.hostContext,
+      // The theme follows the app, not the catalog.
+      ...(saved.hostContext.theme === undefined
+        ? {}
+        : { theme: saved.hostContext.theme }),
+    },
+  };
+}
