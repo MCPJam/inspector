@@ -300,6 +300,8 @@ function boundedOutput(reader) {
       ["ENAMETOOLONG", "path_too_long"],
       ["errSecInteractionNotAllowed", "keychain_interaction_denied"],
       ["SecKeychainFindGenericPassword failed", "keychain_lookup_failed"],
+      ["Keychain lookup failed", "keychain_lookup_failed"],
+      ["Keychain add failed", "keychain_add_failed"],
       ["SENSITIVE", ""],
     ]);
     const chunkSize = draw.pick([1, 2, 7, 128]);
@@ -320,11 +322,11 @@ function boundedOutput(reader) {
   };
 }
 test("only fixed hints survive arbitrary chunking, unrelated text and repeated secrets", async () => {
-  const options = { everyCase: true, maxCases: 64 };
+  const options = { everyCase: true, maxCases: 80 };
   const pass = await checkProperty(boundedOutput(stageReader), options);
-  assert.equal(pass.cases, 64);
+  assert.equal(pass.cases, 80);
   assert.equal(pass.skipped, 0);
-  assert.deepEqual({ ...pass.saw }, { recognized: 56, ignored: 8 });
+  assert.deepEqual({ ...pass.saw }, { recognized: 72, ignored: 8 });
   for (const broken of [() => () => [], () => () => ["SENSITIVE"]]) {
     const failure = await checkProperty(boundedOutput(broken), options).catch(
       (e) => e,

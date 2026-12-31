@@ -10,10 +10,11 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -216,11 +217,74 @@ export function launchOptions(profile, mac, diagnose) {
   return { args, stdio };
 }
 
-async function observe(binary, home, version) {
+// Chromium 150's asynchronous cookie key provider honors --use-mock-keychain.
+// Check the signed package itself. Recheck that behavior before adding versions.
+function frameworkVersion(binary) {
+  const plist = join(
+    dirname(binary),
+    "../Frameworks/Electron Framework.framework/Resources/Info.plist",
+  );
+  return execFileSync(
+    "/usr/bin/plutil",
+    ["-extract", "CFBundleVersion", "raw", plist],
+    {
+      encoding: "utf8",
+      env: {},
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2500,
+    },
+  ).trim();
+}
+
+// The first child has exited and released its pipes before the comparison.
+// Always propagate the original error, even when the second child connects.
+export async function verifyLaunch(
+  { platform, env, dir },
+  launch,
+  readFrameworkVersion,
+  report,
+) {
+  assertHostedRunner(env);
+  const mac = platform === "darwin";
+  const diagnose = env.INSPECT_RENDERER === "true";
+  function options(comparison) {
+    const home = join(dir, comparison ? "comparison" : "home");
+    const { args, stdio } = launchOptions(join(home, "profile"), mac, diagnose);
+    if (comparison) args.push("--use-mock-keychain");
+    return { home, args, stdio, mac, diagnose, comparison };
+  }
+  let blank = false;
+  try {
+    return await launch(options(false), () => {
+      blank = true;
+    });
+  } catch (error) {
+    if (mac && diagnose && blank) {
+      let supported = false;
+      let result = "unsupported";
+      try {
+        supported = readFrameworkVersion() === "43.8.3";
+        if (supported) {
+          await launch(options(true));
+          result = "subscribed";
+        }
+      } catch {
+        result = supported ? "not_confirmed" : "unsupported";
+      }
+      try {
+        await report({ event: "mac_mock_keychain_comparison", result });
+      } catch {
+        throw error;
+      }
+    }
+    throw error;
+  }
+}
+
+async function observe(binary, version, options, onBlank) {
+  const { home, args, stdio, mac, diagnose, comparison } = options;
+  mkdirSync(home, { mode: 0o700 });
   const port = await freePort();
-  const mac = process.platform === "darwin";
-  const diagnose = process.env.INSPECT_RENDERER === "true";
-  const { args, stdio } = launchOptions(join(home, "profile"), mac, diagnose);
   const start = performance.now();
   const child = spawn(binary, args, {
     env: desktopEnvironment(process.env, home, port),
@@ -231,10 +295,14 @@ async function observe(binary, home, version) {
   const output = mac ? stageReader(child.stdout) : null;
   const errors = mac ? stageReader(child.stderr) : null;
   await once(child, "spawn");
-  const exited = once(child, "exit");
+  // An early child error can arrive before we await teardown.
+  const exited = once(child, "exit").then(
+    () => true,
+    () => false,
+  );
   let started = false;
   let subscription = "no_valid_health_sample";
-  try {
+  async function run() {
     const timings = await waitForRenderer(
       port,
       version,
@@ -246,19 +314,25 @@ async function observe(binary, home, version) {
       },
     );
     started = true;
-    if (!probe) return timings;
+    if (comparison || !probe) return timings;
     return { ...timings, ...(await exerciseTools(probe)) };
-  } catch (error) {
+  }
+  async function diagnoseFailure() {
+    if (comparison) return false;
     const stage = await probe?.stage();
+    const blank =
+      mac && !started && shouldInspectBlankStartup(stage, subscription, child);
     if (probe)
-      process.stderr.write(
+      writeSync(
+        2,
         JSON.stringify({
           event: "renderer_probe_failed",
           stage,
         }) + "\n",
       );
     if (mac && !started)
-      process.stderr.write(
+      writeSync(
+        2,
         JSON.stringify({
           event: "mac_startup_failed",
           subscription,
@@ -267,7 +341,7 @@ async function observe(binary, home, version) {
           profilePathBytes: directorySize(join(home, "profile")),
           stdoutHints: output(),
           stderrHints: errors(),
-          ...(shouldInspectBlankStartup(stage, subscription, child)
+          ...(blank
             ? {
                 networkHelper: networkHelperAtFailure(child),
                 ...(await macStartupHints(port, home)),
@@ -275,22 +349,68 @@ async function observe(binary, home, version) {
             : {}),
         }) + "\n",
       );
-    throw error;
-  } finally {
+    return blank;
+  }
+  return watchLaunch({ child, probe, exited }, run, diagnoseFailure, onBlank);
+}
+
+async function closeDesktop({ child, probe, exited }) {
+  let timer;
+  try {
     probe?.close();
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    if (child.exitCode === null && child.signalCode === null && !child.kill())
+      throw new Error("Desktop termination failed");
+    const forceQuit = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        try {
+          if (!child.kill("SIGKILL")) throw new Error("Desktop termination failed");
+          timer = setTimeout(
+            () => reject(new Error("Desktop exit unconfirmed")),
+            5000,
+          );
+        } catch (error) {
+          reject(error);
+        }
+      }, 5000);
+    });
+    if (!(await Promise.race([exited, forceQuit])))
+      throw new Error("Desktop exit unconfirmed");
+  } finally {
+    clearTimeout(timer);
+    // A surviving helper may still own the other end of an inherited pipe.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    child.stdio[3]?.destroy();
+    child.stdio[4]?.destroy();
+  }
+}
+
+// A blank document alone never permits another launch. The first child must
+// have exited and released every pipe, even if writing its diagnostics failed.
+export async function watchLaunch(desktop, run, diagnose, onBlank) {
+  let timings;
+  let failure;
+  try {
+    timings = await run();
+  } catch (error) {
+    failure = { error, blank: false };
     try {
-      await exited;
-    } finally {
-      clearTimeout(timer);
-      // A surviving helper may still own the other end of an inherited pipe.
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      child.stdio[3]?.destroy();
-      child.stdio[4]?.destroy();
+      failure.blank = await diagnose();
+    } catch {
+      // Preserve the startup error and skip the comparison on incomplete evidence.
+      failure.blank = false;
     }
   }
+  try {
+    await closeDesktop(desktop);
+  } catch (error) {
+    throw failure ? failure.error : error;
+  }
+  if (failure) {
+    if (failure.blank) onBlank();
+    throw failure.error;
+  }
+  return timings;
 }
 
 if (import.meta.main) {
@@ -324,9 +444,12 @@ if (import.meta.main) {
       platform,
       dir,
     );
-    const home = join(dir, "home");
-    mkdirSync(home);
-    const timings = await observe(binary, home, version);
+    const timings = await verifyLaunch(
+      { platform, env: process.env, dir },
+      (options, onBlank) => observe(binary, version, options, onBlank),
+      () => frameworkVersion(binary),
+      (report) => writeSync(2, JSON.stringify(report) + "\n"),
+    );
     process.stdout.write(
       JSON.stringify({
         platform,

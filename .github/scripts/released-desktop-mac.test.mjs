@@ -194,3 +194,229 @@ test("only a live blank target after healthy but inactive startup requests hints
   assert.equal(result.cases, 48);
   assert.deepEqual({ ...result.saw }, { enabled: 1, disabled: 47 });
 });
+
+const hosted = {
+  GITHUB_ACTIONS: "true",
+  RUNNER_ENVIRONMENT: "github-hosted",
+  GITHUB_REPOSITORY: "MCPJam/inspector",
+  GITHUB_REF: "refs/heads/main",
+  GITHUB_EVENT_NAME: "workflow_dispatch",
+};
+
+function compareCases(verify) {
+  return async (draw) => {
+    const platform = draw.pick(["darwin", "win32"]);
+    const inspect = draw.pick(["true", "false", undefined]);
+    const first = draw.pick(["subscribed", "blank", "failed"]);
+    const framework = draw.pick(["43.8.3", "43.8.2", "unreadable"]);
+    const second = draw.pick(["subscribed", "failed"]);
+    const env = { ...hosted, INSPECT_RENDERER: inspect, HOME: "PRIVATE" };
+    const attempts = [];
+    const reports = [];
+    const error = new Error("original");
+    let reads = 0;
+    const run = () =>
+      verify(
+        { platform, env, dir: "/disposable" },
+        async (options, blank) => {
+          attempts.push(options);
+          if (attempts.length === 1) {
+            if (first === "subscribed") return "real";
+            if (first === "blank") blank();
+            throw error;
+          }
+          if (second === "failed") throw new Error("PRIVATE");
+          return "PRIVATE";
+        },
+        () => {
+          reads++;
+          if (framework === "unreadable") throw new Error("PRIVATE");
+          return framework;
+        },
+        (report) => reports.push(report),
+      );
+    if (first === "subscribed") assert.equal(await run(), "real");
+    else await assert.rejects(run, (observed) => observed === error);
+    const eligible =
+      platform === "darwin" && inspect === "true" && first === "blank";
+    const retry = eligible && framework === "43.8.3";
+    assert.equal(reads, Number(eligible));
+    assert.equal(attempts.length, retry ? 2 : 1);
+    assert.equal(attempts[0].home, "/disposable/home");
+    assert.deepEqual(attempts[0].args, [
+      "--user-data-dir=/disposable/home/profile",
+      ...(inspect === "true" ? ["--remote-debugging-pipe"] : []),
+    ]);
+    if (retry) {
+      assert.equal(attempts[1].home, "/disposable/comparison");
+      assert.deepEqual(attempts[1].args, [
+        "--user-data-dir=/disposable/comparison/profile",
+        "--remote-debugging-pipe",
+        "--use-mock-keychain",
+      ]);
+      assert.equal(attempts[1].comparison, true);
+      assert.deepEqual(attempts[1].stdio, attempts[0].stdio);
+    }
+    const result = retry
+      ? second === "subscribed"
+        ? "subscribed"
+        : "not_confirmed"
+      : "unsupported";
+    assert.deepEqual(
+      reports,
+      eligible ? [{ event: "mac_mock_keychain_comparison", result }] : [],
+    );
+    draw.saw(eligible ? result : "skipped");
+  };
+}
+
+test("only an opted-in blank Mac failure gets one isolated comparison and still fails", async () => {
+  const { verifyLaunch } = await import("./released-desktop.mjs");
+  const opts = { everyCase: true, maxCases: 108 };
+  const pass = await checkProperty(compareCases(verifyLaunch), opts);
+  assert.equal(pass.cases, 108);
+  assert.deepEqual(
+    { ...pass.saw },
+    {
+      subscribed: 1,
+      not_confirmed: 1,
+      unsupported: 4,
+      skipped: 102,
+    },
+  );
+  for (const broken of [
+    (config, launch, version, report) =>
+      verifyLaunch({ ...config, platform: "win32" }, launch, version, report),
+    (config, launch, version, report) =>
+      verifyLaunch(config, launch, version, report).catch(() => "real"),
+  ]) {
+    const fail = await checkProperty(compareCases(broken), opts).catch(
+      (error) => error,
+    );
+    assert.ok(fail instanceof PropertyFailure);
+    const replay = { replay: fail.replay };
+    await assert.rejects(
+      checkProperty(compareCases(broken), replay),
+      PropertyFailure,
+    );
+    await checkProperty(compareCases(verifyLaunch), replay);
+  }
+});
+
+test("a non-hosted comparison request cannot launch a process", async () => {
+  const { verifyLaunch } = await import("./released-desktop.mjs");
+  const env = {
+    ...hosted,
+    INSPECT_RENDERER: "true",
+    RUNNER_ENVIRONMENT: "self-hosted",
+  };
+  await assert.rejects(
+    verifyLaunch({ platform: "darwin", env, dir: "/disposable" }, () =>
+      assert.fail(),
+    ),
+    /disposable hosted workflow/,
+  );
+});
+
+test("a failing comparison reporter cannot replace the original startup error", async () => {
+  const { verifyLaunch } = await import("./released-desktop.mjs");
+  const env = { ...hosted, INSPECT_RENDERER: "true" };
+  for (const report of [
+    () => {
+      throw new Error("private write error");
+    },
+    async () => {
+      throw new Error("private rejection");
+    },
+  ]) {
+    const original = new Error("startup");
+    await assert.rejects(
+      verifyLaunch(
+        { platform: "darwin", env, dir: "/disposable" },
+        async ({ comparison }, blank) => {
+          if (comparison) return;
+          blank();
+          throw original;
+        },
+        () => "43.8.3",
+        report,
+      ),
+      (error) => error === original,
+    );
+  }
+});
+
+test("a comparison requires successful diagnostics and complete teardown", async () => {
+  const { watchLaunch } = await import("./released-desktop.mjs");
+  const pass = await checkProperty(
+    async (draw) => {
+      const teardown = draw.pick([
+        "kill",
+        "refused",
+        "exit",
+        "unconfirmed",
+        "destroy",
+        "clean",
+      ]);
+      const status = draw.pick(["success", "blank", "report_failed", "other"]);
+      const original = new Error("startup");
+      const cleanupError = new Error("teardown");
+      const events = [];
+      function step(name) {
+        events.push(name);
+        if (name === teardown) throw cleanupError;
+      }
+      const child = {
+        exitCode: null,
+        signalCode: null,
+        kill: () => {
+          step("kill");
+          return teardown !== "refused";
+        },
+        stdio: [null, null, null, null, { destroy: () => step("destroy") }],
+      };
+      const run = () =>
+        watchLaunch(
+          {
+            child,
+            exited: {
+              then(resolve) {
+                step("exit");
+                resolve(teardown !== "unconfirmed");
+              },
+            },
+          },
+          async () => {
+            if (status === "success") return "timings";
+            throw original;
+          },
+          async () => {
+            if (status === "report_failed") throw new Error("PRIVATE");
+            return status === "blank";
+          },
+          () => events.push("compare"),
+        );
+      if (status === "success" && teardown === "clean") {
+        assert.equal(await run(), "timings");
+      } else {
+        await assert.rejects(run, (error) => {
+          if (status !== "success") return error === original;
+          if (teardown === "refused")
+            return error.message === "Desktop termination failed";
+          if (teardown === "unconfirmed")
+            return error.message === "Desktop exit unconfirmed";
+          return error === cleanupError;
+        });
+      }
+      const compare = status === "blank" && teardown === "clean";
+      if (compare)
+        assert.deepEqual(events, ["kill", "exit", "destroy", "compare"]);
+      else assert.ok(!events.includes("compare"));
+      assert.ok(events.includes("destroy"));
+      draw.saw(compare ? "compare" : "skip");
+    },
+    { everyCase: true, maxCases: 24 },
+  );
+  assert.equal(pass.cases, 24);
+  assert.deepEqual({ ...pass.saw }, { compare: 1, skip: 23 });
+});

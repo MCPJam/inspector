@@ -13,6 +13,8 @@ const markers = [
   ["ERR_CONNECTION_REFUSED", "connection_refused"],
   ["errSecInteractionNotAllowed", "keychain_interaction_denied"],
   ["SecKeychainFindGenericPassword failed", "keychain_lookup_failed"],
+  ["Keychain lookup failed", "keychain_lookup_failed"],
+  ["Keychain add failed", "keychain_add_failed"],
   ["SingletonSocket", "singleton_socket"],
   ["ENAMETOOLONG", "path_too_long"],
   ["Address too long", "address_too_long"],
