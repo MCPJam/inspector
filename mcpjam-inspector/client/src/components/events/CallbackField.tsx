@@ -16,7 +16,7 @@ import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
   { kind: "local", label: "This machine", detail: "For servers that can reach this machine over HTTP." },
-  { kind: "hosted", label: "MCPJam URL", detail: "Events pass through MCPJam's public HTTPS inbox. No tunnel needed." },
+  { kind: "hosted", label: "MCPJam URL", detail: "Events pass through MCPJam's public HTTPS inbox. No setup needed." },
   { kind: "custom", label: "Custom URL", detail: "Use your own reverse proxy or tunnel." },
 ] as const;
 
