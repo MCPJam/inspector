@@ -11,6 +11,7 @@ import {
   type SentryDropCounter,
   type SentryBoundaryOptions,
 } from "../../../shared/strict-sentry";
+import type { RecordingSurface } from "./session-privacy/level";
 import { sentryCapturePolicy } from "./sentry-capture-policy";
 import { filterRecordingEnvelope } from "./sentry-recording-filter";
 import {
@@ -90,6 +91,7 @@ interface Transport {
 export function withStrictSentryTransport<T extends Transport>(
   transport: T,
   fullEvent: (type: string, payload: Record<string, unknown>, names: boolean) => object | null,
+  surface: RecordingSurface,
   disabled: () => boolean | Promise<boolean> = () => false,
   onDrop?: SentryDropCounter,
 ): T {
@@ -108,6 +110,12 @@ export function withStrictSentryTransport<T extends Transport>(
       let hasEvent = false;
       for (const [header, payload] of ready[1]) {
         const type = String(header.type);
+        // Direct SDK sends bypass beforeSend. Keep eligible traces in the envelope.
+        if (type === "event" && surface === "off") continue;
+        if (
+          surface !== "hosted" &&
+          (type === "replay_event" || type === "replay_recording")
+        ) continue;
         if (type === "client_report" && payload && typeof payload === "object" && !Array.isArray(payload)) {
           const report = rebuildSentryClientReport(payload as Record<string, unknown>);
           if (report) items.push([{ type }, report]);

@@ -9,7 +9,7 @@ import {
 } from "../../../../shared/credential-urls";
 import type { TelemetryRecording } from "../../../../shared/telemetry-privacy";
 import { HOSTED_MODE } from "../config";
-import { getRuntimeDoNotTrack } from "../runtime-config";
+import { browserDoNotTrack } from "../runtime-config";
 import { liveTelemetryContentPolicy } from "../telemetry-transport-policy";
 
 export type PrivacyLevel = "off" | "masked" | "full";
@@ -84,7 +84,7 @@ export function recordingSurface(): RecordingSurface {
   if (
     !isErrorCaptureSurface() ||
     import.meta.env.VITE_DISABLE_POSTHOG_LOCAL === "true" ||
-    getRuntimeDoNotTrack()
+    browserDoNotTrack()
   ) {
     return "off";
   }
