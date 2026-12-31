@@ -301,17 +301,11 @@ describe("Events checks that still need input", () => {
       }),
     ).toHaveTextContent("Needs input");
     expect(screen.getByLabelText(label)).not.toBeChecked();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("0 checks selected");
   };
   const expectReady = async (label: string) => {
     await eventsListed();
     expect(screen.getByLabelText(label)).toBeChecked();
     expect(screen.queryByText(/check needs input/)).toBeNull();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 check selected");
   };
 
   it("unticks a check until its event has the arguments it requires", async () => {
@@ -532,7 +526,7 @@ describe("Events receiver setup", () => {
     });
   });
 
-  it("previews identical check actions separately and removes deselected actions", async () => {
+  it("only submits the remaining trigger when two checks share a tool", async () => {
     hosted.mockReturnValue(true);
     const target = {
       enabled: true,
@@ -551,15 +545,9 @@ describe("Events receiver setup", () => {
       />,
     );
     fireEvent.click(screen.getByText("Events"));
-    const content = screen.getByLabelText(poll);
-    const preview = screen.getByTestId("conformance-events-trigger-preview");
-    expect(preview).toHaveTextContent("2 will fire their trigger");
-    const list = screen.getByTestId("conformance-events-action-list");
-    expect(list).toHaveTextContent("Polls for an event: order");
-    expect(list).toHaveTextContent("Waits for a webhook: order");
-    expect(list).not.toHaveTextContent(/events-\d/);
-    fireEvent.click(content);
-    expect(preview).toHaveTextContent("1 will fire its trigger");
+    expect(screen.queryByText(/will fire their trigger/)).toBeNull();
+    expect(screen.queryByText(/Tool create/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(poll));
     expect(Object.keys((await submit()).checkInputs)).toEqual([
       "events-4",
     ]);
@@ -638,9 +626,6 @@ describe("Events receiver setup", () => {
     expect(
       await screen.findByRole("radio", { name: "Custom URL" }),
     ).toBeChecked();
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 will fire its trigger");
     expect(await submit()).toMatchObject({
       insecureLocalReceiver: true,
       publicOrigin: "http://local.example/prefix",
@@ -666,9 +651,6 @@ describe("Events receiver setup", () => {
     fireEvent.click(
       screen.getByLabelText(poll),
     );
-    expect(
-      screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 will fire its trigger");
     const options = await submit();
     expect(options).not.toHaveProperty("insecureLocalReceiver");
     expect(options).not.toHaveProperty("publicOrigin");

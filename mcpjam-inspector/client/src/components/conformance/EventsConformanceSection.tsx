@@ -26,7 +26,6 @@ import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import {
   needsEventsReceiver,
-  savedPostOrigin,
   type EventsConformanceInput,
   type EventsConformanceProfileInput,
 } from "@/shared/conformance-events-input";
@@ -52,7 +51,6 @@ import {
   eventsCheckSelection,
   eventsInputNeeds,
   eventsMissingInput,
-  eventsTriggerActions,
 } from "./events-check-selection";
 import {
   eventsCheckInputs,
@@ -298,10 +296,6 @@ function EventsSection({
     if (hint && !disabled.has(check.id)) missingInput.set(check.id, hint);
   }
   const needsInputCount = checkIds.filter((id) => missingInput.has(id)).length;
-  const readyCount = checkIds.length - needsInputCount;
-  const actions = eventsTriggerActions(checkIds, checkInputs);
-  const triggering = actions.filter((action) => action.sendsRequest).length;
-
   const launch = useHostedEventsLaunch();
   const collect: EventsFormHandle["collect"] = async (
     otherSuites,
@@ -370,7 +364,7 @@ function EventsSection({
         }}
         onSuiteChange={(enabled) => {
           // Discovery may still change which checks the server's modes allow.
-          // Selection filters unavailable IDs before preview and execution.
+          // Selection filters unavailable IDs before execution.
           setPicked(new Set(enabled ? catalog.map(({ id }) => id) : []));
         }}
         isPicked={(id) => checkIds.some((check) => check === id)}
@@ -468,41 +462,6 @@ function EventsSection({
               )}
             </div>
           )
-        }
-        footer={
-          <div className="space-y-2 py-3 pl-7">
-            <p
-              className="text-xs text-muted-foreground"
-              data-testid="conformance-events-trigger-preview"
-            >
-              {hosted && "Runs in the background · "}
-              {readyCount} check
-              {readyCount === 1 ? "" : "s"} selected
-              {triggering === 0
-                ? ", 0 trigger requests"
-                : `, ${triggering} will fire ${triggering === 1 ? "its" : "their"} trigger, maybe more than once`}
-            </p>
-
-            {actions.length > 0 && (
-              <div
-                className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
-                data-testid="conformance-events-action-list"
-              >
-                {actions.map((action) => (
-                  <span
-                    key={action.groupId}
-                    className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
-                  >
-                    {action.title}:{" "}
-                    <span className="font-mono text-foreground">
-                      {action.eventName}
-                    </span>
-                    , {action.label.replace(savedPostOrigin, "saved trigger")}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
         }
       />
       {/* Outside the list, which can be closed when Run is clicked. */}

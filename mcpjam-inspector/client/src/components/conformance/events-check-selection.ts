@@ -1,7 +1,5 @@
 import {
   EVENTS_RULE_CHECK_CATALOG,
-  previewEventsConformanceActions,
-  type EventsConformanceActionPreview,
   type EventsConformanceModeTarget,
   type EventsRuleCheckId,
 } from "@mcpjam/sdk/browser";
@@ -139,21 +137,4 @@ export function eventsMissingInput(
   return offered.length > 0 && offered.every(lacksArguments)
     ? "Choose an event and fill in its required arguments before this check can run."
     : undefined;
-}
-
-/** The trigger each picked check fires, with the title of the check that owns it. */
-export function eventsTriggerActions(
-  checkIds: readonly EventsRuleCheckId[],
-  inputs: EventsCheckInputs,
-): Array<EventsConformanceActionPreview & { title: string }> {
-  return EVENTS_RULE_CHECK_CATALOG.flatMap(
-    ({ id, title, modes, usesTrigger }) => {
-      const target = inputs[id];
-      if (!usesTrigger || !target?.trigger || !checkIds.includes(id)) return [];
-      // One mode carries the trigger: a check fires the same one for all of them.
-      return previewEventsConformanceActions({
-        [modes[0] ?? "poll"]: target,
-      }).actions.map((action) => ({ ...action, groupId: id, title }));
-    },
-  );
 }
