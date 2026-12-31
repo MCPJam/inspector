@@ -166,6 +166,49 @@ describe("What Run takes from the Events form", () => {
     ),
   });
 
+  it("defaults to checks 1 and 2 on Push and remembers clearing both", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    vi.mocked(loadEventsCatalog).mockResolvedValue({
+      ...catalog,
+      events: [{ name: "order", delivery: ["push"] }],
+    });
+    const onSelectionChange = vi.fn();
+    const view = render(<Form onSelectionChange={onSelectionChange} />);
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(true));
+    expect((await collect())?.events).toMatchObject({
+      checkIds: ["events-1", "events-2"],
+    });
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Reads a stream"));
+    expect((await collect())?.events).toMatchObject({ checkIds: ["events-2"] });
+    fireEvent.click(screen.getByLabelText("Run Reads every mode"));
+    const cleared = await collect();
+    expect(cleared?.input?.checkInputs).toEqual({});
+    view.unmount();
+    vi.mocked(loadEventsCatalog).mockClear();
+    render(<Form savedInput={cleared?.input} />);
+    expect(loadEventsCatalog).not.toHaveBeenCalled();
+    expect((await collect())?.events).toBeUndefined();
+  });
+
+  it("keeps only the saved check on a Push server", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    vi.mocked(loadEventsCatalog).mockResolvedValue({
+      ...catalog,
+      events: [{ name: "order", delivery: ["push"] }],
+    });
+    render(<Form savedInput={picked("events-1")} />);
+    await waitFor(() => expect(loadEventsCatalog).toHaveBeenCalledOnce());
+    expect((await collect())?.events).toMatchObject({ checkIds: ["events-1"] });
+  });
+
+  it("does not default to stream checks without Push", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    render(<Form />);
+    expect(await collect()).toEqual({ input: undefined });
+    expect(loadEventsCatalog).toHaveBeenCalledOnce();
+  });
+
   it("starts with the saved picks ticked, and saves them back", async () => {
     const onSelectionChange = vi.fn();
     render(

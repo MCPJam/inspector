@@ -14,6 +14,7 @@ import {
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   EVENTS_RULE_CHECK_CATALOG,
+  type EventsRuleCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import { CallbackField } from "../events/CallbackField";
@@ -113,7 +114,9 @@ function EventsSection({
   const serverName = server.name;
   const hosted = isHostedMode();
 
-  const [picked, setPicked] = useState(() => savedEventsPicks(savedInput));
+  const [explicitPicks, setPicked] = useState(() =>
+    savedInput?.checkInputs ? savedEventsPicks(savedInput) : undefined,
+  );
   const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
     null,
   );
@@ -203,12 +206,24 @@ function EventsSection({
     }
   }, [catalogKey, protocolVersion, serverName]);
 
-  // Saved picks can run without opening the list, so what the server offers is
-  // read at once for them.
-  const [startsPicked] = useState(picked.size > 0);
+  // Discover support even with the picker closed. Both defaults need Push.
+  const pushAndShoulds = useEventsPushAndShouldsEnabled();
+  const allowDefaults = !hosted && pushAndShoulds && profile !== "chatgpt";
+  const discover = explicitPicks ? explicitPicks.size > 0 : allowDefaults;
   useEffect(() => {
-    if (startsPicked || catalogLoadedForRef.current) handleOpen(true);
-  }, [startsPicked, handleOpen]);
+    if (discover || catalogLoadedForRef.current) handleOpen(true);
+  }, [discover, handleOpen]);
+
+  const picked = useMemo(
+    () =>
+      explicitPicks ??
+      new Set<EventsRuleCheckId>(
+        allowDefaults && serverModes?.includes("push")
+          ? ["events-1", "events-2"]
+          : [],
+      ),
+    [explicitPicks, allowDefaults, serverModes],
+  );
 
   const compatibleModes = useMemo(
     () =>
@@ -220,7 +235,6 @@ function EventsSection({
     [hosted, profile, serverModes],
   );
 
-  const pushAndShoulds = useEventsPushAndShouldsEnabled();
   const { catalog, disabled, checkIds } = useMemo(
     () => eventsCheckSelection(hosted, compatibleModes, picked, pushAndShoulds),
     [hosted, compatibleModes, picked, pushAndShoulds],
@@ -295,7 +309,7 @@ function EventsSection({
   ) => {
     setError(null);
     const input =
-      hasChecks || savedInput?.checkInputs
+      hasChecks || explicitPicks !== undefined
         ? { profile, checkInputs: savedChecks }
         : undefined;
     if (!hasChecks) return { input };
@@ -370,7 +384,7 @@ function EventsSection({
           const check = catalog.find((entry) => entry.id === id);
           if (!check || disabled.has(id)) return;
           setPicked((current) => {
-            const next = new Set(current);
+            const next = new Set(current ?? picked);
             if (value) next.add(check.id);
             else next.delete(check.id);
             return next;
@@ -425,7 +439,7 @@ function EventsSection({
                   ...prev,
                   [id]: { ...draft, ...patch },
                 }));
-                setPicked((prev) => new Set(prev).add(entry.id));
+                setPicked((prev) => new Set(prev ?? picked).add(entry.id));
               }}
             />
           );
