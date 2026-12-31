@@ -92,6 +92,16 @@ test("telemetry opt-outs prevent client creation and state creation", async () =
       argv: ["node", "mcpjam", "server", "probe", "--url", "not-a-url"],
       env: cleanTelemetryEnv({ MCPJAM_TELEMETRY_DISABLED: "1" }),
     },
+    {
+      name: "DO_NOT_TRACK=true",
+      argv: ["node", "mcpjam", "server", "probe", "--url", "not-a-url"],
+      env: cleanTelemetryEnv({ DO_NOT_TRACK: "true" }),
+    },
+    {
+      name: "MCPJAM_TELEMETRY_DISABLED=true",
+      argv: ["node", "mcpjam", "server", "probe", "--url", "not-a-url"],
+      env: cleanTelemetryEnv({ MCPJAM_TELEMETRY_DISABLED: "true" }),
+    },
   ]) {
     const statePath = await createStatePath();
     let clientCreated = false;
@@ -545,6 +555,18 @@ test("conformance telemetry follows every CLI opt-out", async () => {
         name: "MCPJAM_TELEMETRY_DISABLED",
         argv: CONFORMANCE_ARGV,
         env: cleanTelemetryEnv({ MCPJAM_TELEMETRY_DISABLED: "1" }),
+        disable: false,
+      },
+      {
+        name: "DO_NOT_TRACK=true",
+        argv: CONFORMANCE_ARGV,
+        env: cleanTelemetryEnv({ DO_NOT_TRACK: "true" }),
+        disable: false,
+      },
+      {
+        name: "MCPJAM_TELEMETRY_DISABLED=true",
+        argv: CONFORMANCE_ARGV,
+        env: cleanTelemetryEnv({ MCPJAM_TELEMETRY_DISABLED: "true" }),
         disable: false,
       },
       {
