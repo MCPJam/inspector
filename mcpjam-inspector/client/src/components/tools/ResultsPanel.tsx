@@ -270,7 +270,7 @@ export function ResultsPanel({
                 value={displayValue}
                 readOnly
                 showToolbar={false}
-                height="100%"
+                height={400}
               />
             </div>
           )}
