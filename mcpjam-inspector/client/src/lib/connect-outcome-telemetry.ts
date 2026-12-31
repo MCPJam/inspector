@@ -148,10 +148,16 @@ function resolveTelemetryError(action: Failure) {
   const status = httpStatus(normalized?.rawCode) ?? upstreamStatus;
   let slug = knownSlug(normalized?.slug) ?? knownSlug(info?.causeSlug);
   let derivedStatus: number | undefined;
-  // A bare 5xx proves only the Inspector HTTP result. Its fallback text
-  // cannot establish an MCP status or a transport cause.
-  if (!info && normalized?.inspectorOnly && inspectorStatus && inspectorStatus >= 500)
+  // Inspector can throttle before contacting an upstream. A bare 429 or
+  // 5xx proves only the Inspector status, even if the message suggests a cause.
+  if (
+    !info &&
+    normalized?.inspectorOnly &&
+    inspectorStatus !== undefined &&
+    (inspectorStatus === 429 || inspectorStatus >= 500)
+  ) {
     slug = "inspector/http_error";
+  }
   // An unclassified wrapper can hide a specific cause or a client deadline.
   // A hosted internal error includes only a reference ID. Its digits are
   // never evidence of an upstream response.

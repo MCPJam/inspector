@@ -173,3 +173,78 @@ it("distinguishes a bare Inspector 502 without guessing origin from its status o
   expect(cases).toBe(24);
   expect(saw).toEqual({ mcpjam: 4, unknown: 20 });
 });
+
+it("keeps a bare Inspector 429 separate from reported provider and MCP server limits", async () => {
+  const { describeError } = await import("@mcpjam/sdk/browser");
+  const { rebuildStrictPostHogEvent } = await import("@/shared/strict-posthog");
+  const { cases, saw } = await checkProperty(
+    async (draw) => {
+      const flow = draw.pick(["reconnect", "connect"]);
+      const source = draw.pick(["limiter", "html", "provider", "server"]);
+      const upstream = source === "provider" || source === "server";
+      const normalized = upstream
+        ? describeError(new Error("HTTP 429"), {
+            surface: source === "server" ? "mcpServer" : "provider",
+          })
+        : undefined;
+      const body = {
+        code: "RATE_LIMITED",
+        message: "Too many requests. Slow down and retry.",
+        origin: "user_server",
+        normalized,
+      };
+      const name = "private.invalid";
+      const response = new Response(
+        source === "html" ? name : JSON.stringify(body),
+        { status: 429, headers: { "Retry-After": "60" } },
+      );
+      authFetch.mockResolvedValueOnce(response);
+      const result =
+        flow === "connect"
+          ? await testConnection(config, "server-id", options)
+          : await reconnectServer("server-id", config, options);
+      const card =
+        source === "server" ? "server/rate_limited" : "provider/quota";
+      expect(result.normalized?.slug).toBe(card);
+      track.mockClear();
+      const tracker = createConnectOutcomeTracker(() => 0);
+      tracker.observe({
+        type: flow === "connect" ? "CONNECT_REQUEST" : "RECONNECT_REQUEST",
+        config,
+        name,
+      });
+      tracker.observe({
+        type: "CONNECT_FAILURE",
+        name,
+        normalized: result.normalized,
+        error: result.error ?? "",
+      });
+      const props = {
+        outcome: "failure",
+        flow,
+        hosted: true,
+        transport: "http",
+        duration_ms: 0,
+        error_slug: upstream ? card : "inspector/http_error",
+        error_type: "http",
+        failure_step: "connect",
+        failure_origin: "unknown",
+        inspector_http_status: 429,
+        ...(upstream ? { http_status: 429 } : {}),
+      };
+      expect(track.mock.calls).toEqual([["server_connect_outcome", props]]);
+      const projected = rebuildStrictPostHogEvent({
+        event: "server_connect_outcome",
+        properties: { ...props, $session_id: name },
+      });
+      expect(projected?.properties).toMatchObject(props);
+      if (!upstream)
+        expect(projected?.properties).not.toHaveProperty("http_status");
+      expect(JSON.stringify(projected)).not.toContain(name);
+      draw.saw(source);
+    },
+    { everyCase: true, maxCases: 8, maxMs: 1000 },
+  );
+  expect(cases).toBe(8);
+  expect(saw).toEqual({ limiter: 2, html: 2, provider: 2, server: 2 });
+});
