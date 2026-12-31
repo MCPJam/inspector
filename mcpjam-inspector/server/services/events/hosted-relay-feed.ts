@@ -8,7 +8,7 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
-import { computeBackoffMs } from "@mcpjam/sdk/events";
+import { computeBackoffMs, InboxBackpressureError } from "@mcpjam/sdk/events";
 import { z } from "zod";
 import { logger } from "../../utils/logger.js";
 import type { RelayInboxClient } from "./hosted-relay.js";
@@ -42,8 +42,10 @@ const feedEntrySchema = z.object({
 export type HostedFeedEntry = z.infer<typeof feedEntrySchema>;
 
 export interface HostedRelayFeedOptions {
-  inbox: Pick<RelayInboxClient, "feedAccess">;
+  inbox: Pick<RelayInboxClient, "feedAccess" | "problem">;
   onEntry: (entry: HostedFeedEntry) => Promise<void>;
+  /** `failure` changed: deliveries wait in the inbox until the feed opens. */
+  onDown: () => void;
   /** The feed opened again after failing, so the relay works again too. */
   onRecovered: () => void;
 }
@@ -51,6 +53,8 @@ export interface HostedRelayFeedOptions {
 export class HostedRelayFeed {
   private after = 0;
   private following: AbortController | undefined;
+  /** Set from the second failure in a row: one dropped connection is normal. */
+  failure: { kind: string; at: number } | undefined;
 
   constructor(private readonly options: HostedRelayFeedOptions) {}
 
@@ -58,6 +62,7 @@ export class HostedRelayFeed {
   follow(wanted: boolean): void {
     if (wanted === Boolean(this.following)) return;
     this.following?.abort();
+    this.failure = undefined;
     this.following = wanted ? new AbortController() : undefined;
     if (this.following) void this.run(this.following.signal);
   }
@@ -68,6 +73,7 @@ export class HostedRelayFeed {
       let pauseMs = RECONNECT_MS;
       try {
         await this.read(signal, () => {
+          this.failure = undefined;
           if (failures > 0) this.options.onRecovered();
           failures = 0;
         });
@@ -75,6 +81,7 @@ export class HostedRelayFeed {
         if (signal.aborted) return;
         failures += 1;
         pauseMs = computeBackoffMs(failures, MAX_BACKOFF_MS);
+        if (failures > 1) this.fail(error);
         logger.debug("[events-relay] feed interrupted", {
           failures,
           error: error instanceof Error ? error.message : String(error),
@@ -86,6 +93,16 @@ export class HostedRelayFeed {
         return; // Only `follow(false)` ends the wait early.
       }
     }
+  }
+
+  private fail(error: unknown): void {
+    const { inbox, onDown } = this.options;
+    const kind = error instanceof InboxBackpressureError
+      ? "inbox_backpressure"
+      : (inbox.problem ?? "callback_mcpjam_unavailable");
+    if (this.failure?.kind === kind) return;
+    this.failure = { kind, at: Date.now() };
+    onDown();
   }
 
   private async read(signal: AbortSignal, onOpen: () => void): Promise<void> {
@@ -108,17 +125,21 @@ export class HostedRelayFeed {
         throw new Error(`The event feed answered HTTP ${response.status}`);
       }
       onOpen();
+      const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      for await (const chunk of response.body) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
         silence.refresh();
-        buffer += decoder.decode(chunk, { stream: true });
+        buffer += decoder.decode(value, { stream: true });
         const frames = buffer.split("\n\n");
         buffer = frames.pop() ?? "";
         for (const frame of frames) await this.take(frame);
       }
     } finally {
       clearTimeout(silence);
+      silent.abort(); // Also closes a stream that an unreadable frame left open.
     }
   }
 

@@ -18,7 +18,6 @@ import {
   parseGap,
 } from "@/lib/apis/mcp-events-api";
 import { errorMessage } from "./event-utils";
-import { keepLocalLoginFresh } from "@/lib/keep-local-login-fresh";
 import { observeLocalWebhookSubscription } from "./local-webhook-telemetry";
 
 /** Entries kept in memory for the feed view (newest win). */
@@ -63,17 +62,6 @@ export interface EventsFeed {
   /** Feed an entry the caller already has (a local simulation's response). */
   ingestEntries: (entries: EventsFeedEntryView[]) => void;
   refreshToken: () => void;
-}
-
-function observeLocalSubscription(subscription: EventsSubscriptionView): void {
-  observeLocalWebhookSubscription(subscription);
-  const { id, receiverKind, observedState } = subscription;
-  if (receiverKind !== "hosted") return;
-  // The local server stops using an MCPJam URL in these two states.
-  keepLocalLoginFresh(
-    `subscription:${id}`,
-    observedState !== "removed" && observedState !== "paused",
-  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -207,7 +195,7 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
       switch (frame.type) {
         case "snapshot":
           if (Array.isArray(frame.subscriptions)) {
-            frame.subscriptions.forEach(observeLocalSubscription);
+            frame.subscriptions.forEach(observeLocalWebhookSubscription);
             callbacksRef.current.onSubscriptionsSnapshot?.(frame.subscriptions);
           }
           return;
@@ -218,7 +206,7 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
         }
         case "subscription":
           if (isRecord(frame.subscription)) {
-            observeLocalSubscription(frame.subscription);
+            observeLocalWebhookSubscription(frame.subscription);
             callbacksRef.current.onSubscription?.(frame.subscription);
           }
           return;

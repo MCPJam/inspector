@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "@mcpjam/design-system/tooltip";
 import { CallbackField } from "../CallbackField";
 import { useCallbackForm } from "../use-callback-preference";
@@ -34,9 +34,13 @@ it("offers the MCPJam URL beside the other two, with nothing to accept", () => {
   expect(screen.getByLabelText("Callback URL")).toBeVisible();
 });
 
-it("disables only the MCPJam URL without a project", () => {
+it("disables only the MCPJam URL without a project, and tells a keyboard user why", async () => {
   render(<Picker projectId={null} />);
   expect(choice("MCPJam URL")).toBeDisabled();
   expect(choice("This machine")).toBeEnabled();
   expect(choice("Custom URL")).toBeEnabled();
+  act(() => choice("MCPJam URL").closest("label")!.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    "MCPJam URLs need a project",
+  );
 });

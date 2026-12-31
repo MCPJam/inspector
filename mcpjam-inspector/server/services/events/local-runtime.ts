@@ -280,7 +280,7 @@ export class LocalEventsRuntime {
   }
 
   private view(local: LocalSubscription): EventsSubscriptionView {
-    return subscriptionView(local.record, {
+    return subscriptionView({ ...local.record, lastError: this.hosted.errorOf(local) }, {
       locality: "local",
       receiverKind: local.receiver?.kind,
       callbackVerifiedAt: this.callbackVerifiedAt(local),

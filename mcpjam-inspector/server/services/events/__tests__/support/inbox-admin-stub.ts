@@ -22,6 +22,8 @@ export interface InboxAdminStub {
   /** Requests seen, without bodies. */
   requests: Array<{ method: string; path: string; body?: unknown; adminToken?: string }>;
   viewerEpoch: number;
+  /** End the open viewer feeds and refuse new ones. */
+  feedDown: boolean;
   close(): Promise<void>;
 }
 
@@ -41,6 +43,7 @@ export async function startInboxAdminStub(options: {
     memory: undefined as unknown as MemoryEventInbox,
     requests,
     viewerEpoch: 1,
+    feedDown: false,
     applyBackpressure(times, retryAfterSeconds = 5) {
       backpressure = times;
       retryAfter = retryAfterSeconds;
@@ -81,10 +84,15 @@ export async function startInboxAdminStub(options: {
         res.writeHead(401).end();
         return;
       }
+      if (handle.feedDown) {
+        res.writeHead(503).end();
+        return;
+      }
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write("retry: 5000\n\n");
       let after = Number(url.searchParams.get("after") ?? 0);
       const timer = setInterval(() => {
+        if (handle.feedDown) res.end();
         for (const entry of memory.read(after, 1000).entries) {
           after = entry.seq;
           res.write(`id: ${entry.seq}\ndata: ${JSON.stringify(entry)}\n\n`);

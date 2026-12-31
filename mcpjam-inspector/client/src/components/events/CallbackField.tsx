@@ -47,6 +47,8 @@ export function CallbackField({
         const choice = (
           <label
             key={kind}
+            // The disabled radio takes no focus, so its reason opens from here.
+            tabIndex={disabled ? 0 : undefined}
             className={cn(
               "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
               form.receiverKind === kind

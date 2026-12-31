@@ -1,9 +1,21 @@
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import { isAuthError } from "@mcpjam/sdk";
+import { checkProperty } from "@mcpjam/testing/property";
 import { HostedRelayFeed, type HostedFeedEntry } from "../hosted-relay-feed.js";
 import { RelayInboxClient, relayInboxEndpoint } from "../hosted-relay.js";
 import { randomInboxId } from "../inbox-id.js";
 import { InboxHttpError } from "../inbox-client.js";
+
+// Reconnect at once, but still stop when the feed is no longer wanted.
+vi.mock("node:timers/promises", async (original) => {
+  const actual = await original<typeof import("node:timers/promises")>();
+  return {
+    ...actual,
+    setTimeout: (_ms: number, value: unknown, options: object) =>
+      actual.setTimeout(0, value, options),
+  };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -18,38 +30,91 @@ const access = {
   streamUrl: "https://inbox.test/i/x/stream",
 };
 
-const entry = (seq: number) =>
-  `id: ${seq}\ndata: ${JSON.stringify({
-    seq,
-    kind: "event",
-    slotId: "s",
-    logicalSubscriptionId: "sub",
-    receivedAt: 1,
-  })}\n\n`;
+const entryOf = (seq: number, data?: unknown): HostedFeedEntry => ({
+  seq,
+  kind: "event",
+  slotId: "s",
+  logicalSubscriptionId: "sub",
+  receivedAt: 1,
+  data,
+});
+const frame = (entry: HostedFeedEntry) =>
+  `id: ${entry.seq}\ndata: ${JSON.stringify(entry)}\n\n`;
+const entry = (seq: number) => frame(entryOf(seq));
 
-function stream(...chunks: string[]): Response {
+function stream(...chunks: (string | Uint8Array)[]): Response {
   return new Response(
     new ReadableStream({
       start(controller) {
-        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+        for (const chunk of chunks) {
+          controller.enqueue(
+            typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk,
+          );
+        }
         controller.close();
       },
     }),
   );
 }
 
-it("reads entries cut anywhere, skips other frames, and resumes after the last", async () => {
+it("reads the same entries wherever the stream is cut", async () => {
+  const others = [
+    ": keepalive\n\n",
+    "retry: 5000\n\n",
+    'event: dispatch\ndata: {"seq":99}\n\n',
+  ];
+  const report = await checkProperty(
+    async (draw) => {
+      let text = "";
+      const sent = draw.list(4, (index) => {
+        if (draw.choice(1)) text += draw.pick(others);
+        const each = entryOf(index + 1, draw.pick(["a", "é", "日本", "🙂\n\ndata: {}"]));
+        text += frame(each);
+        return each;
+      });
+      const bytes = new TextEncoder().encode(text);
+      const inCharacter = (at: number) => (bytes[at]! & 0xc0) === 0x80;
+      const inFrameEnd = (at: number) => bytes[at] === 10 && bytes[at - 1] === 10;
+      const tricky = [...bytes.keys()].filter((at) => inCharacter(at) || inFrameEnd(at));
+      const cuts = draw.list(6, () => {
+        const cut = tricky.length && draw.choice(1) ? draw.pick(tricky) : draw.choice(bytes.length);
+        if (inCharacter(cut)) draw.saw("inside a character");
+        if (inFrameEnd(cut)) draw.saw("inside a frame end");
+        return cut;
+      });
+      const edges = [0, ...cuts.sort((a, b) => a - b), bytes.length];
+      const chunks = edges.slice(1).map((end, at) => bytes.slice(edges[at], end));
+
+      const seen: HostedFeedEntry[] = [];
+      let resumedAfter: string | null = null;
+      let calls = 0;
+      vi.stubGlobal("fetch", async (url: URL) => {
+        if (++calls === 1) return stream(...chunks);
+        resumedAfter ??= url.searchParams.get("after");
+        return stream();
+      });
+      const feed = new HostedRelayFeed({
+        inbox: { feedAccess: async () => access, problem: undefined },
+        onEntry: async (each) => void seen.push(each),
+        onDown: () => {},
+        onRecovered: () => {},
+      });
+      feed.follow(true);
+      await vi.waitFor(() => expect(calls).toBeGreaterThan(1), { interval: 1 });
+      feed.follow(false);
+      if (!isDeepStrictEqual(seen, sent)) return "every entry arrives once, unchanged";
+      if (resumedAfter !== String(sent.length)) return "it resumes after the last one";
+    },
+    { runs: 300, seed: 9872, maxMs: 2_000 },
+  );
+  expect(report.saw["inside a character"]).toBeGreaterThan(50);
+  expect(report.saw["inside a frame end"]).toBeGreaterThan(50);
+}, 30_000);
+
+it("skips an unreadable entry, reconnects after a failure, and stops when told", async () => {
   const asked: string[] = [];
   const replies = [
-    // One entry split across chunks, a keepalive, a named event, a bad entry.
-    () => {
-      const [one, two] = [entry(1), entry(2)];
-      return stream(
-        `retry: 5000\n\n${one.slice(0, 20)}`,
-        `${one.slice(20)}: keepalive\n\n`,
-        `event: dispatch\ndata: {"seq":9}\n\ndata: {"seq":"x"}\n\n${two}`,
-      );
-    },
+    () => stream(entry(1), 'data: {"seq":"x"}\n\n', entry(2)),
     () => new Response(null, { status: 503 }),
     () => stream(entry(3)),
   ];
@@ -59,22 +124,26 @@ it("reads entries cut anywhere, skips other frames, and resumes after the last",
     return (replies.shift() ?? (() => stream()))();
   });
   const seen: number[] = [];
+  const onDown = vi.fn();
   const onRecovered = vi.fn();
   const feed = new HostedRelayFeed({
-    inbox: { feedAccess: async () => access },
+    inbox: { feedAccess: async () => access, problem: undefined },
     onEntry: async ({ seq }: HostedFeedEntry) => void seen.push(seq),
+    onDown,
     onRecovered,
   });
   feed.follow(true);
   feed.follow(true);
-  await vi.waitFor(() => expect(seen).toEqual([1, 2, 3]), { timeout: 8_000 });
+  await vi.waitFor(() => expect(seen).toEqual([1, 2, 3]));
   feed.follow(false);
   expect(asked.slice(0, 3)).toEqual(["0", "2", "2"]);
   expect(onRecovered).toHaveBeenCalledTimes(1);
+  // One dropped connection is not worth telling.
+  expect(onDown).not.toHaveBeenCalled();
   const count = asked.length;
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  await new Promise((resolve) => setTimeout(resolve, 50));
   expect(asked).toHaveLength(count);
-}, 15_000);
+});
 
 it("never words a refusal like the MCP server's own sign-in failure", () => {
   vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.test");

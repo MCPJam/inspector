@@ -22,7 +22,6 @@ import { buildServerRequest } from "@/lib/apis/web/context";
 import { webPost } from "@/lib/apis/web/base";
 import { localPost } from "@/lib/apis/local-post";
 import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
-import { keepLocalLoginFresh } from "@/lib/keep-local-login-fresh";
 import {
   protocolProbeFields,
   type ConformanceProbe,
@@ -337,9 +336,7 @@ export async function runEventsConformanceApi(
     local: async () => {
       const { hostedReceiver, signal } = options ?? {};
       const authorization = hostedReceiver ? await getApiAuthorizationHeader() : null;
-      const runId = `conformance:${crypto.randomUUID()}`;
-      if (hostedReceiver) keepLocalLoginFresh(runId, true);
-      return localPost(
+      return localPost<{ success: boolean; result: EventsConformanceResult }>(
         "/api/mcp/conformance/events",
         {
           serverId: serverNameOrId,
@@ -349,7 +346,7 @@ export async function runEventsConformanceApi(
           ...(hostedReceiver ? { hostedReceiver } : {}),
         },
         ...(signal || authorization ? [{ signal, authorization }] : []),
-      ).finally(() => keepLocalLoginFresh(runId, false));
+      );
     },
     hosted: () => {
       const request = buildServerRequest(serverNameOrId);

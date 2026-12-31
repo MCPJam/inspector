@@ -29,6 +29,15 @@ import eventsRelay from "../../web/events-relay.js";
 import conformanceEvents from "../conformance-events.js";
 import { createLocalEventsRouter } from "../events.js";
 
+// The feed waits seconds between tries.
+vi.mock("node:timers/promises", async (original) => {
+  const actual = await original<typeof import("node:timers/promises")>();
+  return {
+    ...actual,
+    setTimeout: (ms: number, value: unknown, options: object) =>
+      actual.setTimeout(Math.min(ms, 20), value, options),
+  };
+});
 vi.mock("../../../utils/conformance-events-rollout.js", () => ({
   resolveConformanceEventsRollout: async () => true,
 }));
@@ -239,6 +248,24 @@ it("uses the newer login once the one it has expires", async () => {
   await call("events/subscriptions", undefined, login("cy"));
   await waitFor(async () => {
     expect((await current(id)).observedState).toBe("active");
+  });
+  await call(`events/subscriptions/${id}/state`, { desiredState: "removed" });
+});
+
+it("tells when the inbox's feed can't be read, until it can again", async () => {
+  const created = await call("events/subscriptions", request("feed"), login("dee"));
+  const { id } = created.body.subscription;
+  const expectRow = (row: object) =>
+    waitFor(async () => expect(await current(id)).toMatchObject(row));
+  await expectRow({ observedState: "active" });
+  inbox.feedDown = true;
+  await expectRow({
+    observedState: "active",
+    lastError: { kind: "callback_mcpjam_unavailable", retryable: true },
+  });
+  inbox.feedDown = false;
+  await waitFor(async () => {
+    expect(await current(id)).not.toHaveProperty("lastError");
   });
   await call(`events/subscriptions/${id}/state`, { desiredState: "removed" });
 });

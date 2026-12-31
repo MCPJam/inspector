@@ -54,6 +54,9 @@ function journalEntryOf(entry: HostedFeedEntry): InboxAppendEntry | undefined {
   return undefined;
 }
 
+const expectsDeliveries = ({ observedState }: SubscriptionRecord) =>
+  observedState !== "paused" && observedState !== "removed";
+
 export class HostedReceivers<S extends HostedReceiverSubscription> {
   /** One inbox per person and project, for this session of the local app. */
   private readonly relays = new Map<string, HostedRelay>();
@@ -76,6 +79,7 @@ export class HostedReceivers<S extends HostedReceiverSubscription> {
         feed: new HostedRelayFeed({
           inbox,
           onEntry: (entry) => this.onEntry(opened, entry),
+          onDown: () => this.using(opened).forEach(this.options.publish),
           onRecovered: () => this.onRecovered(opened),
         }),
       };
@@ -100,12 +104,17 @@ export class HostedReceivers<S extends HostedReceiverSubscription> {
   follow(relay: HostedRelay): void {
     relay.feed.follow(
       !this.closed &&
-        this.using(relay).some(
-          ({ record }) =>
-            record.observedState !== "paused" &&
-            record.observedState !== "removed",
-        ),
+        this.using(relay).some(({ record }) => expectsDeliveries(record)),
     );
+  }
+
+  /** The subscription's own error, or that its deliveries can't be read now. */
+  errorOf({ receiver, record }: S): SubscriptionRecord["lastError"] {
+    const failure = receiver?.kind === "hosted" && receiver.relay.feed.failure;
+    if (record.lastError || !failure || !expectsDeliveries(record)) {
+      return record.lastError;
+    }
+    return { ...failure, message: "Couldn't read webhook events.", retryable: true };
   }
 
   private async onEntry(
@@ -147,6 +156,7 @@ export class HostedReceivers<S extends HostedReceiverSubscription> {
   /** The relay works again: don't leave its subscriptions to a long backoff. */
   private onRecovered(relay: HostedRelay): void {
     for (const subscription of this.using(relay)) {
+      this.options.publish(subscription);
       if (subscription.record.lastError?.retryable) {
         this.options.retry(subscription);
       }
