@@ -17,10 +17,7 @@ import {
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import { CallbackField } from "../events/CallbackField";
-import {
-  httpsReceiverOf,
-  useCallbackForm,
-} from "../events/use-callback-preference";
+import { useCallbackForm } from "../events/use-callback-preference";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
@@ -235,7 +232,6 @@ function EventsSection({
     hosted ? undefined : serverName,
     false,
   );
-  const savedHttps = httpsReceiverOf(callback.saved);
   const { plainHttp } = callback.fields;
   const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
@@ -302,7 +298,7 @@ function EventsSection({
       setError(inputError);
       return undefined;
     }
-    if (receiver?.kind === "custom" && !plainHttp && !savedHttps) {
+    if (receiver?.kind === "custom" && !plainHttp) {
       callback.remember(receiver);
     }
     const request = {
@@ -434,10 +430,6 @@ function EventsSection({
               {hosted ? (
                 <p className="text-muted-foreground">
                   Automatic isolated HTTPS inbox
-                </p>
-              ) : savedHttps ? (
-                <p className="text-muted-foreground">
-                  Using Playground’s saved HTTPS receiver.
                 </p>
               ) : (
                 <>

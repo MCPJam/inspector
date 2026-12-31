@@ -344,7 +344,8 @@ export async function startEventsConformanceReceiver(options: {
   receiver = mounted;
   return {
     ...mounted,
-    sendsStatusText: true,
+    // Whatever forwards `publicOrigin` here may send its own words.
+    sendsStatusText: options.publicOrigin === undefined,
     async close() {
       receiver = undefined;
       await new Promise<void>((resolve) => {

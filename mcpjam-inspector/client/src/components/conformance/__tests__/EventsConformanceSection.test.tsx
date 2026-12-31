@@ -528,14 +528,15 @@ describe("Events receiver setup", () => {
     ]);
   });
 
-  it("uses only the saved HTTPS receiver for this project and server", async () => {
+  it("starts from the HTTPS URL saved for this project and server", async () => {
     localStorage.setItem(
       key("project", "Shop"),
       "https://tunnel.example/prefix",
     );
     const view = open();
-    expect(await screen.findByText(/Using Playground/)).toBeVisible();
-    expect(screen.queryByRole("radio", { name: "This machine" })).toBeNull();
+    expect(await screen.findByLabelText("Webhook URL")).toHaveValue(
+      "https://tunnel.example/prefix",
+    );
     expect(screen.queryByPlaceholderText("Port")).toBeNull();
     const options = await submit();
     expect(options.publicOrigin).toBe("https://tunnel.example/prefix");
@@ -555,6 +556,23 @@ describe("Events receiver setup", () => {
     const options = await submit();
     expect(options).toMatchObject({ insecureLocalReceiver: true });
     expect(options).not.toHaveProperty("publicOrigin");
+  });
+
+  it("keeps the URL on screen after a run, so the next run can use another one", async () => {
+    const urls = ["https://one.example/hooks", "https://two.example/hooks"];
+    const view = open();
+    fireEvent.click(await screen.findByRole("radio", { name: "Custom URL" }));
+    for (const url of urls) {
+      fireEvent.change(screen.getByLabelText("Webhook URL"), {
+        target: { value: url },
+      });
+      expect((await submit()).publicOrigin).toBe(url);
+      expect(screen.getByLabelText("Webhook URL")).toHaveValue(url);
+      expect(localStorage.getItem(key("project", "Shop"))).toBe(url);
+    }
+    view.unmount();
+    open();
+    expect(await screen.findByLabelText("Webhook URL")).toHaveValue(urls[1]);
   });
 
   it("runs on a saved HTTP URL, then on the HTTPS one that replaces it", async () => {
