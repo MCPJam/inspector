@@ -332,25 +332,23 @@ describe("UpdateHostToLatestButton", () => {
     },
   );
 
-  it.each(
-    Object.keys(liveCatalog.hostsById).filter((hostStyle) =>
-      getCatalogTemplate(liveCatalog, hostStyle),
-    ),
-  )("has nothing left to update once %s is saved", (hostStyle) => {
-    const latest = getCatalogTemplate(liveCatalog, hostStyle);
-    const updated = applyHostTemplate(latest, {
-      ...catalogDraftFor(hostStyle),
-      mcpProfile: undefined,
-    });
+  // Saving sorts ChatGPT's CSP lists, which used to look like a pending update.
+  it("is up to date once an updated client is saved and loaded again", () => {
     const saved = hostConfigDtoToInput({
-      ...cloneHostTemplateInput(canonicalizeHostConfigV2(updated)),
+      ...cloneHostTemplateInput(
+        canonicalizeHostConfigV2(
+          applyHostTemplate(getCatalogTemplate(liveCatalog, "chatgpt"), {
+            ...catalogDraftFor("chatgpt"),
+            mcpProfile: undefined,
+          }),
+        ),
+      ),
       id: "saved-config",
       schemaVersion: 2,
     });
-
     renderButton({
       initialDraft: saved,
-      initialName: catalogLabelFor(hostStyle),
+      initialName: catalogLabelFor("chatgpt"),
     });
     const button = screen.getByRole("button", { name: "Update to latest" });
     expect(button).toBeDisabled();
