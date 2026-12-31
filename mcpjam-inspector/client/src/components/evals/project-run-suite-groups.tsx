@@ -311,24 +311,21 @@ export function GroupSummaryRow({
     const origin = resolveRunOrigin(row) ?? "ui";
     if (!platformRows.has(origin)) platformRows.set(origin, row);
   }
-  const gitRows = rows.map((row) => {
-    const origin = resolveRunOrigin(row);
-    return origin === "github_check" || origin === "github_action"
-      ? readRunGitMetadata(row.ciMetadata)
-      : null;
-  });
+  const gitRows = rows.map((row) =>
+    row.ciMetadata ? readRunGitMetadata(row.ciMetadata) : null,
+  );
   const firstGit = gitRows[0] ?? null;
-  const allGithub = gitRows.length > 0 && gitRows.every(Boolean);
+  const allHaveGit = gitRows.length > 0 && gitRows.every(Boolean);
   const sharedPair = (
     value: keyof RunGitMetadataValue,
     url: keyof RunGitMetadataValue,
   ) =>
     !suite &&
-    allGithub &&
-    firstGit?.[value] &&
-    firstGit?.[url] &&
+    allHaveGit &&
+    Boolean(firstGit?.[value]) &&
     gitRows.every(
-      (git) => git?.[value] === firstGit[value] && git?.[url] === firstGit[url],
+      (git) =>
+        git?.[value] === firstGit?.[value] && git?.[url] === firstGit?.[url],
     );
   const sharedGit: RunGitMetadataValue | null = firstGit
     ? {

@@ -103,6 +103,34 @@ describe("run Git metadata", () => {
     expect(readRunGitMetadata({ branch: "main" }).repository).toBeNull();
   });
 
+  it("shows short commit SHA and branch as plain text when no repository URL is available", () => {
+    const git = readRunGitMetadata({
+      commitSha: "abcdef1234567890",
+      branch: "feat/laptop-run",
+    });
+    expect(git.commitUrl).toBeNull();
+    expect(git.branchUrl).toBeNull();
+    render(
+      <>
+        <RunCommitCell git={git} />
+        <RunPullRequestCell git={git} />
+        <RunBranchCell git={git} />
+      </>,
+    );
+    expect(screen.getByText("abcdef1")).toBeVisible();
+    expect(screen.getByText("abcdef1")).toHaveAttribute(
+      "title",
+      "abcdef1234567890",
+    );
+    expect(screen.getByText("feat/laptop-run")).toBeVisible();
+    expect(screen.getByText("feat/laptop-run")).toHaveAttribute(
+      "title",
+      "feat/laptop-run",
+    );
+    expect(screen.getByText("—")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("withholds unsafe URLs and clearly marks missing metadata", () => {
     for (const runUrl of [
       "javascript:alert(1)",

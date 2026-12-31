@@ -246,6 +246,7 @@ import {
   writeReporterResult,
 } from "../lib/reporting.js";
 import { preflightCloudCredentials } from "../lib/cloud-context.js";
+import { resolveEvalLaunchCiMetadata } from "../lib/platform-client.js";
 import {
   addProjectOption,
   platformOptionsOf,
@@ -3716,6 +3717,7 @@ export function registerEvalCommands(program: Command): void {
             ? { ...options, case: fileRunCases }
             : options;
         let result: RunEvalSuiteResult;
+        const launchCi = await resolveEvalLaunchCiMetadata();
         try {
           result = await runPlatformCommand(
             platformOptionsOf(command),
@@ -3901,7 +3903,7 @@ export function registerEvalCommands(program: Command): void {
                 )
               );
             },
-            { projectScope: resolved.projectScope }
+            { projectScope: resolved.projectScope, ci: launchCi }
           );
         } catch (error) {
           // A credit refusal that names a person-must-act step (anything but

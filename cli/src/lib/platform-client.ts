@@ -5,9 +5,10 @@ import {
   platformRefusalHint,
   RUN_LAUNCH_HEADERS,
   type PlatformApiError,
+  type PlatformCiMetadataOption,
   type PlatformRunLauncherOption,
 } from "@mcpjam/sdk/platform";
-import { detectCiMetadata } from "@mcpjam/sdk";
+import { detectCiMetadata, detectEvalGitMetadata } from "@mcpjam/sdk";
 import {
   backendFetch,
   isMcpjamDeploymentError,
@@ -37,6 +38,61 @@ export interface PlatformClientOptions {
   timeoutMs?: number;
   /** Who launches runs through this client; every command but `mcpjam mcp` is the CLI. */
   launcher?: PlatformRunLauncherOption;
+  /** Pre-resolved CI/git metadata (when present, overrides default CI-only detection). */
+  ci?: PlatformCiMetadataOption;
+}
+
+function isAutodetectDisabled(value: string | undefined): boolean {
+  return value === "0" || value === "false";
+}
+
+function detectPlatformCiMetadata(
+  env: NodeJS.ProcessEnv,
+): PlatformCiMetadataOption | undefined {
+  const githubEvent = readGithubEvent(env);
+  return detectCiMetadata(
+    githubEvent ? { ...env, MCPJAM_GITHUB_EVENT_PAYLOAD: githubEvent } : env,
+  );
+}
+
+/**
+ * Resolve CI and local git metadata for `cloud eval run` launches.
+ * Honors `MCPJAM_CI_AUTODETECT` and `MCPJAM_GIT_AUTODETECT`; CI env wins over
+ * local git on overlapping fields, and `dirty` is intentionally omitted.
+ */
+export async function resolveEvalLaunchCiMetadata(
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    signal?: AbortSignal;
+    detectGit?: typeof detectEvalGitMetadata;
+  } = {},
+): Promise<PlatformCiMetadataOption | undefined> {
+  const env = options.env ?? process.env;
+  if (isAutodetectDisabled(env.MCPJAM_CI_AUTODETECT)) {
+    return undefined;
+  }
+  const ci = detectPlatformCiMetadata(env);
+  let git: PlatformCiMetadataOption | undefined;
+  if (!isAutodetectDisabled(env.MCPJAM_GIT_AUTODETECT)) {
+    const detectGit = options.detectGit ?? detectEvalGitMetadata;
+    const detected = await detectGit({
+      cwd: options.cwd,
+      signal: options.signal,
+    });
+    const localGit: PlatformCiMetadataOption = {
+      ...(detected.branch ? { branch: detected.branch } : {}),
+      ...(detected.commitSha ? { commitSha: detected.commitSha } : {}),
+    };
+    if (Object.keys(localGit).length > 0) {
+      git = localGit;
+    }
+  }
+  const merged: PlatformCiMetadataOption = {
+    ...git,
+    ...ci,
+  };
+  return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
 function readGithubEvent(env: NodeJS.ProcessEnv): string | undefined {
@@ -217,12 +273,7 @@ export function buildPlatformClient(
       version: packageJson.version,
     },
     ...(() => {
-      const githubEvent = readGithubEvent(env);
-      const ci = detectCiMetadata(
-        githubEvent
-          ? { ...env, MCPJAM_GITHUB_EVENT_PAYLOAD: githubEvent }
-          : env,
-      );
+      const ci = "ci" in options ? options.ci : detectPlatformCiMetadata(env);
       return ci ? { ci } : {};
     })(),
     ...(extraHeaders ? { extraHeaders } : {}),

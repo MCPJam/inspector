@@ -1967,6 +1967,73 @@ describe("GitHub run context", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("shows plain-text commit and branch for non-GitHub runs in grouped rows", () => {
+    render(
+      <table>
+        <tbody>
+          <GroupSummaryRow
+            rows={[
+              makeRow({
+                source: "sdk",
+                ciMetadata: {
+                  commitSha: "abcdef1234567890",
+                  branch: "feat/laptop-run",
+                },
+              }),
+              makeRow({
+                _id: "run_bbbbbbbbbbbb",
+                source: "sdk",
+                ciMetadata: {
+                  commitSha: "abcdef1234567890",
+                  branch: "feat/laptop-run",
+                },
+              }),
+            ]}
+            details={new Map()}
+            historyRows={new Map()}
+            showGitContext
+            label="#1"
+          />
+        </tbody>
+      </table>,
+    );
+
+    expect(screen.getByText("abcdef1")).toBeVisible();
+    expect(screen.getByText("feat/laptop-run")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("shows plain-text commit and branch for non-GitHub runs in the table when Git columns are visible", async () => {
+    const user = userEvent.setup();
+    setRows([
+      makeRow({
+        _id: "run_sdk_laptop",
+        source: "sdk",
+        ciMetadata: {
+          commitSha: "deadbeef12345678",
+          branch: "feat/local-sdk",
+        },
+      }),
+    ]);
+    render(
+      <ProjectRunsTable projectId="proj_1" onSelectRun={vi.fn()} />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Filter by platform" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "GitHub" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "SDK" }),
+    );
+    await user.keyboard("{Escape}");
+
+    expect(inTable().getByText("deadbee")).toBeVisible();
+    expect(inTable().getByText("feat/local-sdk")).toBeVisible();
+    expect(inTable().queryByRole("link", { name: "deadbee" })).toBeNull();
+  });
+
   it.each([false, true])(
     "shows a PR link in its own column (metrics: %s) without opening the eval run",
     async (historyMetricsEnabled) => {

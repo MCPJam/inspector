@@ -42,11 +42,13 @@ import {
   Play,
   Square,
   Download,
+  GitCommitHorizontal,
   MoreHorizontal,
   TrendingUp,
   Info,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
+import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
@@ -59,6 +61,11 @@ import {
   DropdownMenuItem,
 } from "@mcpjam/design-system/dropdown-menu";
 import { formatRunId } from "../evals/helpers";
+import {
+  RunBranchCell,
+  RunCommitCell,
+  readRunGitMetadata,
+} from "../evals/run-git-metadata";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -269,6 +276,7 @@ export function EvaluateRunPage({
   const canCompare = comparisonRuns.length >= 1;
   const accounts = useEvalAccountSelectionEnabled() && launchAccounts(targets);
   const stacked = accounts && runsUsedSeveralAccounts(targets);
+  const git = readRunGitMetadata(run.ciMetadata);
 
   if (blindPreview && !reviewTab) {
     if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
@@ -314,6 +322,20 @@ export function EvaluateRunPage({
                   accounts={accounts ? accounts.accounts : undefined}
                 />
                 {suiteTitle && <RunFact icon={CirclePlay}>{runLabel}</RunFact>}
+                {(git.commitSha || git.branch) && (
+                  <Badge
+                    variant="outline"
+                    className="max-w-full gap-1.5 px-2.5 py-1 text-[13px] [&>svg]:size-3.5"
+                    data-testid="evaluate-run-git"
+                  >
+                    <GitCommitHorizontal
+                      className="shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                    {git.commitSha ? <RunCommitCell git={git} /> : null}
+                    {git.branch ? <RunBranchCell git={git} /> : null}
+                  </Badge>
+                )}
                 {scope && (
                   <span className="contents" data-testid="evaluate-run-scope">
                     {scope.cases > 0 && (
