@@ -313,7 +313,7 @@ export default {
 
       if (host === "reports") {
         if (!authInfo) return new Response("Sign in to use Reports.", { status: 401 });
-        return withMcpCors(await handleHostedReports(request, env, authInfo, caller.clientName));
+        return withMcpCors(await handleHostedReports(request, env, authInfo, caller));
       }
 
       // No `parsedBody`: the analytics read above used a clone, so the handler

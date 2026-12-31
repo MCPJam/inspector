@@ -327,6 +327,7 @@ import {
   tagPlatformWidgetPayload,
   type PlatformWidgetView,
 } from "../shared/platform-widgets.js";
+import { platformPrivacyOptions } from "../platformPrivacy.js";
 import type { PlatformToolContext } from "../server.js";
 import type { SessionToolRegistrar } from "./sessionToolRegistrar.js";
 import {
@@ -1055,6 +1056,7 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
 
   const client = new PlatformApiClient({
     baseUrl: context.runtimeEnv.PLATFORM_API_URL,
+    ...platformPrivacyOptions(context.telemetryOptedOut),
     getAuth: () => token,
     userAgent: "mcpjam-mcp-worker/0.2.0",
     // Declared on every eval-run launch this call may make, so a run started

@@ -81,12 +81,16 @@ function harness() {
   return { captured, ctx, settle };
 }
 
-async function authkitToken(expiresAt: string | number = "1h"): Promise<string> {
+async function authkitToken(
+  expiresAt: string | number = "1h",
+  origin = ORIGIN,
+  subject = "user_123"
+): Promise<string> {
   return new SignJWT({})
     .setProtectedHeader({ alg: "RS256", kid: "authkit" })
     .setIssuer(AUTHKIT_ISSUER)
-    .setAudience(`${ORIGIN}/mcp`)
-    .setSubject("user_123")
+    .setAudience(`${origin}/mcp`)
+    .setSubject(subject)
     .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
     .setExpirationTime(expiresAt)
     .sign(authkitKey);
@@ -95,10 +99,11 @@ async function authkitToken(expiresAt: string | number = "1h"): Promise<string> 
 function mcpRequest(
   method: string,
   params: Record<string, unknown>,
-  bearer?: string
+  bearer?: string,
+  origin = ORIGIN
 ): Request {
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
-  return new Request(`${ORIGIN}/mcp`, {
+  return new Request(`${origin}/mcp`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -139,6 +144,9 @@ describe("worker usage events", () => {
           ["", "", true, false, true],
           ["", "", false, true, true],
           ["", "", false, false, false],
+          ["", "", 1, 0, true],
+          ["", "", 0, 1, true],
+          ["", "", 0, 0, false],
           ["0", "0", "0", "false", false],
           ["", "", "", "", false],
         ] as const);
@@ -161,15 +169,114 @@ describe("worker usage events", () => {
         draw.saw(optedOut ? "off" : "on");
         draw.saw(event);
       },
-      { everyCase: true, maxCases: 36, maxMs: 2000 }
+      { everyCase: true, maxCases: 45, maxMs: 2000 }
     );
-    expect(cases).toBe(36);
+    expect(cases).toBe(45);
     expect(saw).toEqual({
-      off: 27,
-      on: 9,
-      mcp_session_started: 12,
-      mcp_skill_read: 12,
-      mcp_request_rejected: 12,
+      off: 33,
+      on: 12,
+      mcp_session_started: 15,
+      mcp_skill_read: 15,
+      mcp_request_rejected: 15,
+    });
+  });
+
+  it("sends only the opt-out bit to the Platform API across concurrent calls", async () => {
+    const reportsOrigin = "https://reports-staging.mcpjam.com";
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const reports = draw.pick([false, true]);
+        const signal = draw.pick(["DNT", "Sec-GPC", "deployment", "disabled"]);
+        const firstOff = draw.pick([true, false]);
+        const api = draw.pick([
+          "https://staging.mcpjam.com/api/v1",
+          "http://localhost:6274/api/v1",
+        ] as const);
+        const origin = reports ? reportsOrigin : ORIGIN;
+        const { ctx } = harness();
+        const outbound: Array<{ url: string; headers: Headers; redirect?: string }> = [];
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+          outbound.push({ url, headers, redirect: init?.redirect });
+          if (url === AUTHKIT_JWKS_URL) return Response.json(authkitJwks);
+          if (url === `${api}/report-event-status`) return Response.json({ webhook: false });
+          if (url === `${api}/me/features`) {
+            return Response.json({ enabled: [], organizations: [] });
+          }
+          if (url === `${api}/projects`) {
+            return Response.json({ items: [{ id: "p", name: "Research" }] });
+          }
+          throw new Error("Unexpected outbound request");
+        });
+        const calls = await Promise.all([firstOff, !firstOff].map(async (off) => {
+          // Reports caches the webhook probe by token. A fresh actor keeps each
+          // draw independent, including the runner’s shrinking attempts.
+          const token = await authkitToken("1h", origin, `user_${crypto.randomUUID()}`);
+          const request = mcpRequest("tools/call", {
+            name: reports ? "open_report" : "list_projects",
+            arguments: {},
+          }, token, origin);
+          request.headers.set("DNT", off && signal === "DNT" ? "0, 1" : "0");
+          request.headers.set("Sec-GPC", off && signal === "Sec-GPC" ? "YES" : "0");
+          request.headers.set("X-Private", "PRIVATE_MARKER");
+          const env = {
+            ...makeEnv(false),
+            PLATFORM_API_URL: api,
+            REPORTS_ORIGIN: reportsOrigin,
+            DO_NOT_TRACK: off && signal === "deployment" ? 1 : 0,
+            MCPJAM_TELEMETRY_DISABLED: off && signal === "disabled",
+          };
+          return { request, env, token, off };
+        }));
+        const responses = await Promise.all(
+          calls.map(({ request, env }) => worker.fetch(request, env, ctx))
+        );
+        for (const response of responses) {
+          expect(response.status).toBe(200);
+          expect(await response.text()).toContain("Research");
+        }
+        expect(outbound.filter(({ url }) => url.startsWith(api))).toHaveLength(4);
+        for (const { url, headers } of outbound) {
+          expect(headers.has("X-Private")).toBe(false);
+          expect(headers.has("Sec-GPC")).toBe(false);
+          if (url === AUTHKIT_JWKS_URL) expect(headers.has("DNT")).toBe(false);
+          else expect(url.startsWith(`${api}/`)).toBe(true);
+        }
+        for (const { off, token } of calls) {
+          const requests = outbound.filter(({ headers }) =>
+            headers.get("Authorization") === `Bearer ${token}`
+          );
+          expect(requests.map(({ url }) => url)).toEqual(
+            [reports ? `${api}/report-event-status` : `${api}/me/features`, `${api}/projects`]
+          );
+          for (const { url, headers, redirect } of requests) {
+            expect(headers.get("DNT")).toBe(off ? "1" : null);
+            expect(redirect).toBe(off ? "error" : undefined);
+            if (url.endsWith("/projects")) {
+              expect(JSON.parse(headers.get("x-mcpjam-client") ?? "null")).toMatchObject({ kind: "mcp" });
+            }
+            const path = url.endsWith("/projects") ? "projects" : reports ? "webhooks" : "features";
+            draw.saw(`${path}_${off ? "off" : "on"}`);
+          }
+        }
+        draw.saw(reports ? "reports" : "general");
+        draw.saw(api.startsWith("http:") ? "local" : "hosted");
+      },
+      { everyCase: true, maxCases: 32, maxMs: 6000 }
+    );
+    expect(cases).toBe(32);
+    expect(saw).toEqual({
+      projects_off: 32,
+      projects_on: 32,
+      features_off: 16,
+      features_on: 16,
+      webhooks_off: 16,
+      webhooks_on: 16,
+      reports: 16,
+      general: 16,
+      local: 16,
+      hosted: 16,
     });
   });
 

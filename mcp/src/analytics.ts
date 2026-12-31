@@ -146,6 +146,7 @@ export async function readMcpRequestFacts(
 type Properties = Record<string, string | boolean>;
 
 export interface WorkerAnalytics {
+  readonly telemetryOptedOut: boolean;
   capture(
     event: WorkerEvent,
     distinctId: string | undefined,
@@ -172,8 +173,10 @@ function optedOut(env: Env, headers: Headers): boolean {
     "DO_NOT_TRACK" in env && env.DO_NOT_TRACK,
     "MCPJAM_TELEMETRY_DISABLED" in env && env.MCPJAM_TELEMETRY_DISABLED,
   ];
-  // Worker vars may be JSON booleans as well as strings.
-  if (switches.some((value) => value === true || value === "1" || value === "true")) {
+  // Worker vars may be JSON numbers or booleans as well as strings.
+  if (switches.some((value) =>
+    value === true || value === 1 || value === "1" || value === "true"
+  )) {
     return true;
   }
   // Match Inspector's browser signals even when repeated headers were joined.
@@ -190,7 +193,10 @@ export function createWorkerAnalytics(
   request: Request
 ): WorkerAnalytics {
   const key = env.POSTHOG_PROJECT_KEY;
-  if (!key || optedOut(env, request.headers)) return { capture: () => {} };
+  // The Platform API still needs the caller's decision when the worker
+  // has no local analytics key.
+  const telemetryOptedOut = optedOut(env, request.headers);
+  if (!key || telemetryOptedOut) return { telemetryOptedOut, capture: () => {} };
   // Unlike the app URL shared by preview and staging, this binding is
   // unique to each deployed worker. Never trust the incoming hostname.
   const environment =
@@ -198,6 +204,7 @@ export function createWorkerAnalytics(
     env.REPORTS_ORIGIN === "https://reports-staging.mcpjam.com" ? "staging" :
     undefined;
   return {
+    telemetryOptedOut,
     capture(event, distinctId, properties) {
       const body = JSON.stringify({
         api_key: key,
@@ -235,6 +242,7 @@ export function createWorkerAnalytics(
 
 /** What the MCP server needs from this request's analytics. */
 export type McpCaller = {
+  telemetryOptedOut: boolean;
   /** The agent's own name, for the launcher label on what it starts. */
   clientName?: string;
   onGuestMintFailed(): void;
@@ -267,6 +275,7 @@ export function recordMcpRequest(
     });
   }
   return {
+    telemetryOptedOut: analytics.telemetryOptedOut,
     ...(facts.clientName ? { clientName: facts.clientName } : {}),
     onGuestMintFailed: () =>
       analytics.capture("mcp_request_rejected", distinctId, {
