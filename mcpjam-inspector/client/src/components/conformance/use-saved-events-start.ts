@@ -74,13 +74,18 @@ export function useSavedEventsStart(
     const discover =
       !input?.checkInputs &&
       canDiscoverPushDefaults(isHostedMode(), pushAndShoulds);
-    // Failed discovery leaves the other suites runnable, just as in setup.
-    const discovered = discover
-      ? await discoverEvents(
+    let discovered: Awaited<ReturnType<typeof discoverEvents>>;
+    if (discover) {
+      try {
+        discovered = await discoverEvents(
           serverName,
           version === "auto" ? undefined : version,
-        ).catch(() => undefined)
-      : undefined;
+        );
+      } catch {
+        // Without confirmed Push support, skip Events and run the other suites.
+        return undefined;
+      }
+    }
     const request = savedEventsRequest({
       projectId,
       serverName,
