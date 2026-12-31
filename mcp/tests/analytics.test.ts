@@ -3,6 +3,7 @@
  * a skill read, and a request the worker refuses. Driven through the real
  * `worker.fetch` with real RS256 tokens, plus the body reader on its own.
  */
+import { checkProperty } from "@mcpjam/testing/property";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.js";
@@ -118,6 +119,92 @@ const INITIALIZE = {
 };
 
 describe("worker usage events", () => {
+  it("honors each opt-out without changing successful requests or auth refusals", async () => {
+    const token = await authkitToken();
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const event = draw.pick([
+          "mcp_session_started",
+          "mcp_skill_read",
+          "mcp_request_rejected",
+        ]);
+        const [dnt, gpc, disable, disabled, optedOut] = draw.pick([
+          ["1", "", "", "", true],
+          ["yes", "0", "", "", true],
+          ["true", "", "", "", true],
+          ["0, 1", "", "", "", true],
+          ["0", "1", "", "", true],
+          ["", "", "1", "", true],
+          ["", "", "", "true", true],
+          ["0", "0", "0", "false", false],
+          ["", "", "", "", false],
+        ] as const);
+        const { captured, ctx, settle } = harness();
+        const rejected = event === "mcp_request_rejected";
+        const request = event === "mcp_skill_read"
+          ? mcpRequest("skills/get", { uri: SKILLS_BUNDLE_ENTRIES[0]!.uri }, token)
+          : mcpRequest("initialize", INITIALIZE, rejected ? "not-a-jwt" : token);
+        if (dnt) request.headers.set("DNT", dnt);
+        if (gpc) request.headers.set("Sec-GPC", gpc);
+        const env = {
+          ...makeEnv(),
+          DO_NOT_TRACK: disable,
+          MCPJAM_TELEMETRY_DISABLED: disabled,
+        };
+        const response = await worker.fetch(request, env, ctx);
+        expect(response.status).toBe(rejected ? 401 : 200);
+        await settle();
+        expect(captured.map((body) => body.event)).toEqual(optedOut ? [] : [event]);
+        draw.saw(optedOut ? "off" : "on");
+        draw.saw(event);
+      },
+      { everyCase: true, maxCases: 27, maxMs: 2000 }
+    );
+    expect(cases).toBe(27);
+    expect(saw).toEqual({
+      off: 21,
+      on: 6,
+      mcp_session_started: 9,
+      mcp_skill_read: 9,
+      mcp_request_rejected: 9,
+    });
+  });
+
+  it("labels only known deployments, ignoring client-supplied origins", async () => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const [binding, expected] = draw.pick([
+          ["https://reports.mcpjam.com", "prod"],
+          ["https://reports-staging.mcpjam.com", "staging"],
+          ["http://localhost:8789", undefined],
+          [undefined, undefined],
+        ] as const);
+        const { captured, ctx, settle } = harness();
+        const request = mcpRequest("initialize", INITIALIZE, "not-a-jwt");
+        request.headers.set("Origin", "https://reports.mcpjam.com");
+        request.headers.set("X-Forwarded-Host", "private.invalid");
+        const response = await worker.fetch(request, { ...makeEnv(), REPORTS_ORIGIN: binding }, ctx);
+        expect(response.status).toBe(401);
+        await settle();
+        expect(captured).toHaveLength(1);
+        expect(captured[0]!.properties).toEqual({
+          mcp_client: "claude-code",
+          protocol_version: INITIALIZE.protocolVersion,
+          reason: "invalid_token",
+          source: "mcp_worker",
+          $geoip_disable: true,
+          $insert_id: expect.any(String),
+          $process_person_profile: false,
+          ...(expected ? { environment: expected } : {}),
+        });
+        draw.saw(expected ?? "unlabeled");
+      },
+      { everyCase: true, maxCases: 4, maxMs: 2000 }
+    );
+    expect(cases).toBe(4);
+    expect(saw).toEqual({ prod: 1, staging: 1, unlabeled: 2 });
+  });
+
   it("counts an agent identifying itself, and still serves the request", async () => {
     const { captured, ctx, settle } = harness();
     const response = await worker.fetch(
@@ -235,7 +322,7 @@ describe("worker usage events", () => {
     const { ctx, settle } = harness();
     const served = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (target, init) => {
-      if (String(target) === CAPTURE_URL) throw new Error("PostHog down");
+      if (String(target) === CAPTURE_URL) throw new Error("private.invalid?token=secret");
       return served(target, init);
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -246,23 +333,27 @@ describe("worker usage events", () => {
     );
     expect(response.status).toBe(200);
     await expect(settle()).resolves.toBeGreaterThan(0);
-    expect(warn).toHaveBeenCalledWith(
-      "[mcp] analytics capture failed",
-      "Error: PostHog down"
-    );
+    expect(warn.mock.calls).toEqual([["[mcp] analytics capture failed"]]);
   });
 
-  it("counts a failed guest mint against the guest", async () => {
+  it.each([false, true])("respects guest opt-out on deferred mint failure (%s)", async (optedOut) => {
     const { captured, ctx, settle } = harness();
+    const request = mcpRequest("tools/call", {});
+    if (optedOut) request.headers.set("DNT", "1");
     const caller = recordMcpRequest(
-      createWorkerAnalytics(makeEnv(), ctx),
+      createWorkerAnalytics(makeEnv(), ctx, request),
       { startsSession: false, clientName: "claude-code" },
-      mcpRequest("tools/call", {}),
+      request,
       { sub: "guest_abc", iss: GUEST_ISSUER },
       GUEST_ISSUER
     );
+    expect(caller.clientName).toBe("claude-code");
     caller.onGuestMintFailed();
     await settle();
+    if (optedOut) {
+      expect(captured).toEqual([]);
+      return;
+    }
     expect(captured).toHaveLength(1);
     expect(captured[0]).toMatchObject({
       event: "mcp_request_rejected",
@@ -329,16 +420,27 @@ describe("readMcpRequestFacts", () => {
     expect((await oversized.text()).length).toBeGreaterThan(70_000);
   });
 
+  it("does not log why the oversized clone failed to cancel", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const request = new Request(ORIGIN, { method: "POST", body: "x".repeat(70_000) });
+    vi.spyOn(ReadableStreamDefaultReader.prototype, "cancel")
+      .mockRejectedValueOnce(new Error("private.invalid?token=secret"));
+    expect(await readMcpRequestFacts(request)).toEqual({ startsSession: false });
+    expect(debug.mock.calls).toEqual([["[mcp] analytics could not cancel a body read"]]);
+    expect((await request.text()).length).toBe(70_000);
+  });
+
   it("leaves the body for the handler, and shrugs at non-JSON", async () => {
     const request = new Request(`${ORIGIN}/mcp`, {
       method: "POST",
       headers: { "content-length": "8" },
       body: "not json",
     });
-    vi.spyOn(console, "debug").mockImplementation(() => {});
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     expect(await readMcpRequestFacts(request)).toEqual({
       startsSession: false,
     });
     expect(await request.text()).toBe("not json");
+    expect(debug.mock.calls).toEqual([["[mcp] analytics skipped an unreadable body"]]);
   });
 });

@@ -6,7 +6,7 @@
  *
  * Sent straight to PostHog's capture endpoint inside `ctx.waitUntil`, so a
  * request never waits on it and a PostHog outage cannot fail one. Off unless
- * `POSTHOG_PROJECT_KEY` is set (staging and production only).
+ * `POSTHOG_PROJECT_KEY` is set and neither deployment nor caller opts out.
  *
  * Privacy: no tool arguments, results or request bodies; the agent is reduced
  * to a known family (`mcpClientFamily`) and a skill to its name in this
@@ -80,8 +80,8 @@ async function readBoundedBody(request: Request): Promise<string | undefined> {
     if (size > MAX_INSPECTED_BODY_BYTES) {
       // Not awaited: cancelling one branch of a tee settles only once the
       // handler has read the other, which happens after this returns.
-      reader.cancel().catch((error: unknown) => {
-        console.debug("[mcp] analytics could not cancel a body read", String(error));
+      reader.cancel().catch(() => {
+        console.debug("[mcp] analytics could not cancel a body read");
       });
       return undefined;
     }
@@ -111,9 +111,9 @@ export async function readMcpRequestFacts(
     const body = await readBoundedBody(request);
     if (body === undefined) return none;
     message = telemetryRecord(JSON.parse(body));
-  } catch (error) {
-    // The handler answers a body it cannot read; there is nothing to count.
-    console.debug("[mcp] analytics skipped an unreadable body", String(error));
+  } catch {
+    // JSON parse errors can contain the caller's input.
+    console.debug("[mcp] analytics skipped an unreadable body");
     return none;
   }
 
@@ -167,12 +167,33 @@ export function clientProperties(
   };
 }
 
+function optedOut(env: Env, headers: Headers): boolean {
+  const switches = [
+    "DO_NOT_TRACK" in env && env.DO_NOT_TRACK,
+    "MCPJAM_TELEMETRY_DISABLED" in env && env.MCPJAM_TELEMETRY_DISABLED,
+  ];
+  if (switches.some((value) => value === "1" || value === "true")) return true;
+  // Match Inspector's browser signals even when repeated headers were joined.
+  return ["DNT", "Sec-GPC"].some((name) =>
+    headers.get(name)?.split(",").some((value) =>
+      ["1", "true", "yes"].includes(value.trim().toLowerCase())
+    )
+  );
+}
+
 export function createWorkerAnalytics(
   env: Env,
-  ctx: Pick<ExecutionContext, "waitUntil">
+  ctx: Pick<ExecutionContext, "waitUntil">,
+  request: Request
 ): WorkerAnalytics {
   const key = env.POSTHOG_PROJECT_KEY;
-  if (!key) return { capture: () => {} };
+  if (!key || optedOut(env, request.headers)) return { capture: () => {} };
+  // Unlike the app URL shared by preview and staging, this binding is
+  // unique to each deployed worker. Never trust the incoming hostname.
+  const environment =
+    env.REPORTS_ORIGIN === "https://reports.mcpjam.com" ? "prod" :
+    env.REPORTS_ORIGIN === "https://reports-staging.mcpjam.com" ? "staging" :
+    undefined;
   return {
     capture(event, distinctId, properties) {
       const body = JSON.stringify({
@@ -183,6 +204,7 @@ export function createWorkerAnalytics(
         properties: {
           ...properties,
           source: "mcp_worker",
+          ...(environment ? { environment } : {}),
           $insert_id: crypto.randomUUID(),
           $geoip_disable: true,
           ...(distinctId ? {} : { $process_person_profile: false }),
@@ -199,8 +221,8 @@ export function createWorkerAnalytics(
               console.warn(`[mcp] analytics capture got ${response.status}`);
             }
           },
-          (error: unknown) => {
-            console.warn("[mcp] analytics capture failed", String(error));
+          () => {
+            console.warn("[mcp] analytics capture failed");
           }
         )
       );
