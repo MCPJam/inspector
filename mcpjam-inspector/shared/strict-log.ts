@@ -1,3 +1,4 @@
+import { rebuildNegotiationFailure } from "@mcpjam/sdk/internal/telemetry";
 import { admissionReasons } from "./admission-reasons.js";
 import { sha256Hex } from "@mcpjam/sdk/contract";
 import { INTERNAL_TO_V1_CODE, V1_ERROR_CODES } from "@mcpjam/sdk/public-api";
@@ -21,6 +22,13 @@ const ERROR_CLASSES = [
   "AbortError",
   ...catalog.errors,
 ];
+// Entry points are fixed by the manager's construction site. The shared
+// hosted manager also serves workers, so its label says nothing about users.
+const NEGOTIATION_SURFACES = [
+  "local-inspector", "hosted-direct", "hosted-chat", "evals",
+] as const;
+export type NegotiationSurface = (typeof NEGOTIATION_SURFACES)[number];
+
 const ENUMS: Record<string, readonly string[]> = {
   admissionReason: admissionReasons,
   environment: ["prod", "staging", "preview", "dev", "local", "test"],
@@ -145,6 +153,19 @@ export function buildStrictLogRow(
   const row: Fields = { event, timestamp: new Date().toISOString() };
   copySafeLogContext(row, context, payload);
   copyOnboardingTrace(row, event, payload);
+  if (event === "mcp.connection.negotiated") {
+    // Other events use "surface" for unrelated values. Do not expand the
+    // global catalog or accept a generic status on a system log.
+    delete row.surface;
+    const surface = approved(payload.surface, NEGOTIATION_SURFACES);
+    if (surface) row.surface = surface;
+    if (row.outcome === "failed") {
+      delete row.negotiatedEra;
+      const failure = rebuildNegotiationFailure(payload.failure, row.transport === "http");
+      row.negotiationCause = failure.cause;
+      if (failure.status !== undefined) row.negotiationStatus = failure.status;
+    }
+  }
   if (event === "model_catalog.refresh.failed") {
     row.level = "warn";
     delete row.reason;
