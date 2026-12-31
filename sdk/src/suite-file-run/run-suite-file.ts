@@ -33,7 +33,7 @@ import { EvalBillingError } from "../eval-iteration-payment.js";
  *      lease, remove every listener — in `finally`, bounded.
  *
  * No model generation and no `tools/call` happens before every selected case
- * has passed preflight, and nothing is ever uploaded.
+ * has passed preflight. Uploading results requires explicit opt-in.
  */
 
 import type { ToolSet } from "ai";
@@ -196,9 +196,13 @@ export function createSuiteFileRunner(runtime: SuiteFileRunnerRuntime = {}): {
  * that cannot be set up — before any model or tool call — and, after the
  * cases ran, for a report that fails its own contract (`REPORT_INVALID`).
  * Returns evidence for everything else after execution began, including an
- * interrupted run (with an explicit `termination`). Never uploads anything.
- * Sends one anonymous `sdk_run_completed` per call, except for the CLI, which
- * counts `mcpjam test` itself.
+ * interrupted run (with an explicit `termination`). Results stay local by
+ * default. The required run-start request is separate from usage telemetry.
+ *
+ * Attempts one anonymous `sdk_run_completed` per call unless telemetry is
+ * off or the CLI counts the run itself. Use the returned verdict for CI.
+ * The event groups non-aborted `inconclusive` and `notEstablished` runs under
+ * `failed`. Set `DO_NOT_TRACK=1` or `MCPJAM_TELEMETRY_DISABLED=1` to opt out.
  */
 export async function runSuiteFile(
   sourceText: string,
