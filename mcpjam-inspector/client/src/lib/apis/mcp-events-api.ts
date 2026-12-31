@@ -524,7 +524,7 @@ export async function fetchEventsSlotState(options: {
       localEventsRequest<EventsSlotStateResponse>(
         `/api/mcp/events/subscriptions/${encodeURIComponent(subscriptionId)}/slot-state`,
         { method: "GET" },
-        "Could not check the inbox. Try again.",
+        "Couldn't check the inbox. Try again.",
       ),
     hosted: () =>
       webPost<Record<string, unknown>, EventsSlotStateResponse>(
