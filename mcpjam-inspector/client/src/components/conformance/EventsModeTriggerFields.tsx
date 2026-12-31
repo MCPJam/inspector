@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { type ModeDraft, type TriggerKind } from "./events-conformance-draft";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
@@ -77,72 +77,34 @@ export function EventsModeTriggerFields({
   };
 
   return (
-    <div className="space-y-2 rounded-md border border-border/70 bg-muted/20 p-2.5">
-      <div
-        className={`grid grid-cols-1 gap-2 ${canWait ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
-      >
-        <div className="space-y-1">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            Trigger
-          </span>
-          <Select
-            value={draft.triggerKind}
-            onValueChange={(v) => handleTriggerKindChange(v as TriggerKind)}
+    <div className="space-y-4 border-t border-border pt-4">
+      <div className="space-y-1">
+        <span className="text-xs font-medium text-card-foreground">
+          Trigger
+        </span>
+        <Select
+          value={draft.triggerKind}
+          onValueChange={(v) => handleTriggerKindChange(v as TriggerKind)}
+        >
+          <SelectTrigger
+            className="h-8 w-full text-xs"
+            aria-label={`${label} trigger`}
           >
-            <SelectTrigger
-              className="h-7 text-xs"
-              aria-label={`${label} trigger`}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {canWait && (
-                <SelectItem value="wait">Wait for real event</SelectItem>
-              )}
-              <SelectItem value="tool">Call MCP tool</SelectItem>
-              <SelectItem value="url">POST URL</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {canWait && draft.triggerKind !== "wait" && (
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              Delay before trigger (ms)
-            </span>
-            <Input
-              type="number"
-              min={0}
-              max={300000}
-              placeholder="0"
-              aria-label={`${label} trigger delay (ms)`}
-              value={draft.triggerDelayMs}
-              onChange={(e) => onChange({ triggerDelayMs: e.target.value })}
-              className="h-7 text-xs"
-            />
-          </div>
-        )}
-
-        <div className="space-y-1">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            Wait for event (ms)
-          </span>
-          <Input
-            type="number"
-            min={100}
-            max={300000}
-            aria-label={`${label} wait for event (ms)`}
-            value={draft.waitForEventMs}
-            onChange={(e) => onChange({ waitForEventMs: e.target.value })}
-            className="h-7 text-xs"
-          />
-        </div>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {canWait && (
+              <SelectItem value="wait">Wait for real event</SelectItem>
+            )}
+            <SelectItem value="tool">Call MCP tool</SelectItem>
+            <SelectItem value="url">POST URL</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
-
       {draft.triggerKind === "tool" && (
-        <div className="space-y-2 pt-1">
+        <div className="space-y-3">
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-card-foreground">
               MCP tool
             </span>
             {serverTools.length > 0 ? (
@@ -167,7 +129,8 @@ export function EventsModeTriggerFields({
                   }}
                 >
                   <SelectTrigger
-                    className="h-7 text-xs"
+                    className="h-8 w-full text-xs"
+                    aria-label={`${label} MCP tool`}
                     {...(toolSelectValue ? {} : invalid)}
                   >
                     <SelectValue placeholder="Choose a tool" />
@@ -191,7 +154,7 @@ export function EventsModeTriggerFields({
                     onChange={(e) =>
                       onChange({ triggerToolName: e.target.value })
                     }
-                    className="h-7 text-xs"
+                    className="h-8 w-full text-xs"
                   />
                 )}
               </div>
@@ -201,7 +164,7 @@ export function EventsModeTriggerFields({
                 {...invalid}
                 value={draft.triggerToolName}
                 onChange={(e) => onChange({ triggerToolName: e.target.value })}
-                className="h-7 text-xs"
+                className="h-8 w-full text-xs"
               />
             )}
             <FieldError id={needId} className="text-xs">
@@ -211,6 +174,7 @@ export function EventsModeTriggerFields({
 
           {draft.triggerToolName.trim() && (
             <SchemaOrJsonArgsField
+              key={selectedTool?.name}
               label="Tool arguments"
               schema={
                 selectedTool?.inputSchema as Record<string, unknown> | undefined
@@ -225,7 +189,7 @@ export function EventsModeTriggerFields({
       )}
 
       {draft.triggerKind === "url" && (
-        <div className="space-y-2 pt-1">
+        <div className="space-y-3">
           {post?.loading ? (
             <p className="text-xs">Loading saved trigger…</p>
           ) : post?.saved && !draft.replacingPost ? (
@@ -297,7 +261,7 @@ export function EventsModeTriggerFields({
                 {...invalid}
                 value={draft.triggerUrl}
                 onChange={(e) => onChange({ triggerUrl: e.target.value })}
-                className="h-7 text-xs"
+                className="h-8 w-full text-xs"
               />
               <FieldError id={needId} className="text-xs">
                 {need}
@@ -389,6 +353,109 @@ export function EventsModeTriggerFields({
           </div>
         </div>
       )}
+      <TriggerTiming
+        label={label}
+        draft={draft}
+        showDelay={canWait && draft.triggerKind !== "wait"}
+        onChange={onChange}
+      />
     </div>
+  );
+}
+
+function TriggerTiming({
+  label,
+  draft,
+  showDelay,
+  onChange,
+}: {
+  label: string;
+  draft: ModeDraft;
+  showDelay: boolean;
+  onChange: (patch: Partial<ModeDraft>) => void;
+}) {
+  const wait = draft.waitForEventMs;
+  const delay = draft.triggerDelayMs || "0";
+  const timeout = !wait
+    ? "Default"
+    : Number(wait) >= 1000
+      ? `${Number(wait) / 1000} s`
+      : `${wait} ms`;
+
+  return (
+    <details className="group/timing @container border-t border-border pt-3">
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
+        <ChevronRight className="size-3.5 group-open/timing:rotate-90" />
+        Timing
+        <span className="ml-auto text-muted-foreground group-open/timing:hidden">
+          {showDelay && `${delay} ms delay · `}
+          {timeout} timeout
+        </span>
+      </summary>
+      <div className={showDelay ? "mt-3 grid gap-3 @sm:grid-cols-2" : "mt-3"}>
+        {showDelay && (
+          <TimingField
+            title="Trigger delay"
+            label={`${label} trigger delay (ms)`}
+            hint={
+              draft.triggerKind === "tool"
+                ? "Wait before calling the tool."
+                : "Wait before sending the request."
+            }
+            min={0}
+            value={draft.triggerDelayMs}
+            onChange={(triggerDelayMs) => onChange({ triggerDelayMs })}
+          />
+        )}
+        <TimingField
+          title="Event timeout"
+          label={`${label} wait for event (ms)`}
+          hint="How long to wait for the event."
+          min={100}
+          value={wait}
+          onChange={(waitForEventMs) => onChange({ waitForEventMs })}
+        />
+      </div>
+    </details>
+  );
+}
+
+function TimingField({
+  title,
+  label,
+  hint,
+  min,
+  value,
+  onChange,
+}: {
+  title: string;
+  label: string;
+  hint: string;
+  min: number;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block space-y-1 font-medium">
+      {title}
+      <span className="relative block">
+        <Input
+          type="number"
+          min={min}
+          max={300000}
+          placeholder={min === 0 ? "0" : "Default"}
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-8 pr-9 text-xs"
+        />
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-muted-foreground">
+          ms
+        </span>
+      </span>
+      <span className="block text-[11px] font-normal text-muted-foreground">
+        {hint}
+      </span>
+    </label>
   );
 }

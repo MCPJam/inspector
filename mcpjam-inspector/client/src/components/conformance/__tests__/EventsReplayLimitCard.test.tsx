@@ -154,10 +154,11 @@ it("makes the events itself, also when a wait was saved", async () => {
   });
   await open({ trigger: { kind: "wait" }, waitForEventMs: 60000 });
   expect(await screen.findByText("Choose a tool")).toBeVisible();
+  fireEvent.click(screen.getByText("Timing"));
   expect(screen.getByLabelText("Polling wait for event (ms)")).toHaveValue(
     5000,
   );
-  expect(screen.queryByText(/Delay before trigger/)).toBeNull();
+  expect(screen.queryByText("Trigger delay")).toBeNull();
 
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Polling trigger" }), {
     key: "Enter",
