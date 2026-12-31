@@ -47,7 +47,7 @@ npx @mcpjam/inspector@latest
 
 ### Requirements
 
-[![Node.js](https://img.shields.io/badge/Node.js-22.22.0%2B-green.svg?style=for-the-badge&logo=node.js)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-22-green.svg?style=for-the-badge&logo=node.js)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5+-blue.svg?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 
 The `@mcpjam/inspector` package declares Node.js `>=22.0.0`. Its current `posthog-node` dependency requires Node.js `>=22.22.0`, so use Node.js `>=22.22.0` for terminal `npx` installs. Other transitive dependency runtime requirements have not been independently audited. The packaged desktop apps include their own runtime.
