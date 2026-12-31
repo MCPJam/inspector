@@ -7,6 +7,7 @@ import {
   type DesktopOperation,
 } from "../shared/desktop-operation.js";
 import { observeDesktopResponses } from "../shared/desktop-response.js";
+import { observeDesktopToolDispatches } from "../shared/desktop-tool-dispatch.js";
 import { telemetryOptedOut } from "../shared/sentry-identity.js";
 
 type Link = Pick<DesktopOperation, "trace_id" | "span_id">;
@@ -177,7 +178,12 @@ export function createDesktopOperations(
       publish("desktop.start.begin", "started", 0);
       void flush();
     }
-    return { ...link, end, attempt };
+    // Same trace and span as the terminal row, so a begin without one reads as
+    // an unknown outcome.
+    function dispatched() {
+      publish("embedded.tool.begin", "started", 0);
+    }
+    return { ...link, end, attempt, dispatched };
   }
 
   let rendererClaimed = false;
@@ -236,9 +242,22 @@ export function createDesktopOperations(
   }
 
   function observe() {
-    return observeDesktopResponses((operation, outcome, ms) =>
+    const stopResponses = observeDesktopResponses((operation, outcome, ms) =>
       begin(operation).end(outcome, ms),
     );
+    // Windows only until the macOS owner opts in.
+    const stopDispatches =
+      os === "win32"
+        ? observeDesktopToolDispatches(() => {
+            const call = begin("embedded.tool.dispatch");
+            call.dispatched();
+            return (outcome) => void call.end(outcome);
+          })
+        : undefined;
+    return () => {
+      stopResponses();
+      stopDispatches?.();
+    };
   }
   return { begin, flush, observe, firstRenderer };
 }

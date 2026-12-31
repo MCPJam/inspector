@@ -53,6 +53,8 @@ export const desktopSurfaces = {
   "embedded.tools.list": "embedded",
   "embedded.tools.execute": "embedded",
   "embedded.chat": "embedded",
+  "embedded.tool.begin": "embedded",
+  "embedded.tool.dispatch": "embedded",
 } as const;
 const spanId = z
   .string()
@@ -78,6 +80,8 @@ export const desktopOperation = z
       "embedded.tools.list",
       "embedded.tools.execute",
       "embedded.chat",
+      "embedded.tool.begin",
+      "embedded.tool.dispatch",
     ]),
     desktop_release: z
       .string()
@@ -117,7 +121,10 @@ export const desktopOperation = z
       );
     }
     if (withStage || withTrigger) return false;
-    if (row.operation === "desktop.start.begin")
+    if (
+      row.operation === "desktop.start.begin" ||
+      row.operation === "embedded.tool.begin"
+    )
       return (
         !row.parent_span_id && row.durationMs === 0 && row.outcome === "started"
       );
