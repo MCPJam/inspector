@@ -8,6 +8,7 @@
  */
 
 import { withDeadline } from "../conformance-timeout.js";
+import { MAX_TIMER_MS } from "../events/push.js";
 import { assertEventOccurrence } from "../mcp-client-manager/events-ext-guards.js";
 import {
   EVENTS_SUBSCRIPTION_ID_META_KEY,
@@ -318,7 +319,7 @@ export async function preparePushListener(args: {
         { name: descriptor.name, arguments: eventArgs, cursor: null },
         {
           signal: controller.signal,
-          timeout: maxLifetimeMs + 30_000,
+          timeout: Math.min(maxLifetimeMs + 30_000, MAX_TIMER_MS),
           onRequestId: (id) => {
             requestId = id;
           },
@@ -336,10 +337,12 @@ export async function preparePushListener(args: {
 
   // Wait until the server confirms stream activation (`notifications/events/active`,
   // or first frame) before allowing a one-shot trigger to fire.
+  const activation = new AbortController();
   await Promise.race([
     ready,
-    sleepWithSignal(2_000, signal),
+    sleepWithSignal(2_000, AbortSignal.any([activation.signal, controller.signal])),
   ]);
+  activation.abort();
 
   let closed = false;
   const close = async () => {
@@ -389,16 +392,14 @@ export async function preparePushListener(args: {
       const remaining = deadlineMs - Date.now();
       if (remaining > 0) {
         await new Promise<void>((resolve) => {
-          resolveDelivery = resolve;
-          const onAbort = () => {
+          const finish = () => {
             clearTimeout(timer);
+            waitSignal?.removeEventListener("abort", finish);
             resolve();
           };
-          const timer = setTimeout(() => {
-            waitSignal?.removeEventListener("abort", onAbort);
-            resolve();
-          }, remaining);
-          waitSignal?.addEventListener("abort", onAbort, { once: true });
+          const timer = setTimeout(finish, remaining);
+          resolveDelivery = finish;
+          waitSignal?.addEventListener("abort", finish, { once: true });
         });
         resolveDelivery = undefined;
       }

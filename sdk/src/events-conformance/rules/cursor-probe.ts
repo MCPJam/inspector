@@ -113,7 +113,9 @@ async function call(
   if (mode === "poll") {
     const reply = await ctx.request("events/poll", params);
     // events-4 only inspects the reply and must not claim another check's IDs.
-    return answered(reply, () => reply.ok ? polledEvents(ctx, reply.result) : []);
+    return answered(reply, () =>
+      reply.ok ? polledEvents(ctx, reply.result) : []
+    );
   }
   const { stream, active } = await openStream(ctx, params);
   if (active) {

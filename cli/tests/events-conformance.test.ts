@@ -44,12 +44,13 @@ test("the run deadline covers a stalled connection and reports every requested c
   try {
     const run = await runCli([
       "events", "conformance", "--checks", "events-poll-delivery",
-      "--run-timeout-seconds", "1", ...httpTarget(`http://127.0.0.1:${port}/mcp`),
+      "--run-timeout-seconds", "1", ...httpTarget(`http://127.0.0.1:${port}/mcp?token=private-value`),
     ], undefined, { timeoutMs: 10_000 });
     assert.equal(run.exitCode, 3, run.stderr);
     const result = jsonOf(run);
     assert.equal(result.timedOut, true);
     assert.equal(result.outcome, "incomplete");
+    assert.doesNotMatch(run.stdout, /private-value/);
     assert.match(run.stderr, /events-poll-delivery.*not started/);
   } finally {
     server.closeAllConnections();
@@ -89,13 +90,14 @@ test("old waits warn once on stderr and cannot cut a 10-second run short", async
 });
 
 test("a tool blocked past the run deadline never appears as completed", async () => {
-  const stalled = Promise.withResolvers<void>();
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => { release = resolve; });
   let calls = 0;
   const fixture = await startEventsFixture({
     exposePublishEventTool: true,
     onToolCall: () => {
       calls++;
-      return stalled.promise;
+      return stalled;
     },
   });
   try {
@@ -112,7 +114,7 @@ test("a tool blocked past the run deadline never appears as completed", async ()
     assert.match(JSON.stringify(jsonOf(run).triggers), /outcome unknown/);
     assert.doesNotMatch(JSON.stringify(jsonOf(run).triggers), /completed/);
   } finally {
-    stalled.resolve();
+    release();
     await fixture.close();
   }
 });

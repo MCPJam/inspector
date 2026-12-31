@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, type Dispatch, type SetStateAction } from "react";
 import {
   BETA_PROFILE_ID,
   CHATGPT_PROFILE_ID,
@@ -27,6 +27,8 @@ export function expireEvents(
   const profiles = { beta: BETA_PROFILE_ID, chatgpt: CHATGPT_PROFILE_ID, draft: DRAFT_PROFILE_ID };
   const result = interruptedEventsResult({
     partial: state.result,
+    startedIds: state.startedIds ?? new Set(),
+    triggers: state.triggers,
     target,
     profile: profiles[request?.profile ?? "draft"],
     checkIds: request?.checkIds ?? [],
@@ -44,7 +46,7 @@ export function useEventsConformance({
 }: {
   isRunActive: (token: number, name: string) => boolean;
   runBudget: () => ConformanceRunBudget;
-  setEvents: (state: EventsSuiteState) => void;
+  setEvents: Dispatch<SetStateAction<EventsSuiteState>>;
 }) {
   return useCallback(
     async (
@@ -58,8 +60,17 @@ export function useEventsConformance({
         const response = await runEventsConformanceApi(serverName, {
           ...options,
           ...runBudget(),
+          onCheckStart: (id) => {
+            if (!isRunActive(runToken, serverName)) return;
+            setEvents((state) => ({ ...state, startedIds: new Set(state.startedIds).add(id) }));
+          },
+          onTriggerUpdate: (triggers) => {
+            if (!isRunActive(runToken, serverName)) return;
+            setEvents((state) => ({ ...state, triggers }));
+          },
           onCheckComplete: (result) => {
-            if (isRunActive(runToken, serverName)) setEvents({ status: "running", result });
+            if (!isRunActive(runToken, serverName)) return;
+            setEvents((state) => ({ ...state, result }));
           },
         });
         if (!isRunActive(runToken, serverName)) return;

@@ -51,7 +51,11 @@ export const events2: EventsRuleCheck<Events2Observation> = {
     let silentMs = 0;
     for (;;) {
       const left = Math.min(last + quietMs, deadline) - Date.now();
-      const next = await stream.waitFor(() => true, Math.min(left, ctx.eventWaitMs), index);
+      const next = await stream.waitFor(
+        () => true,
+        Math.min(left, ctx.eventWaitMs),
+        index
+      );
       checkRun(ctx);
       silentMs = Math.max(silentMs, (next?.at ?? Date.now()) - last);
       if (next && isKind("heartbeat")(next)) {

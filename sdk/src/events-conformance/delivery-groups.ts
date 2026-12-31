@@ -60,6 +60,7 @@ export interface RunDeliveryGroupsParams {
   triggerFetch?: typeof fetch;
   onProgress?: (event: EventsConformanceProgressEvent) => void;
   triggerJournal: EventsConformanceTriggerJournalEntry[];
+  onTriggerUpdate?: (journal: EventsConformanceTriggerJournalEntry[]) => void;
   deliveries: Partial<Record<DeliveryMode, EventsConformanceDeliveryEvidence>>;
   cleanupErrors: string[];
   gradePollNullCursor: (listener: PreparedPollListener) => void;
@@ -190,7 +191,9 @@ export async function runDeliveryGroups(
       label: group.label,
       status: "pending",
     };
+    const publish = () => params.onTriggerUpdate?.(triggerJournal.map(item => ({ ...item })));
     triggerJournal.push(entry);
+    publish();
 
     if (signal?.aborted) {
       entry.status = "cancelled";
@@ -300,6 +303,7 @@ export async function runDeliveryGroups(
 
       await executeConformanceTrigger({
         remainingMs,
+        onStarted: publish,
         group,
         entry,
         manager,
@@ -309,6 +313,7 @@ export async function runDeliveryGroups(
         signal,
       });
 
+      publish();
       if (entry.status === "completed" || entry.status === "uncertain") {
         onProgress?.({
           phase: "trigger_finished",

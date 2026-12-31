@@ -10,7 +10,7 @@ import {
   controlProblem,
   openCallback,
   probeReply,
-  subscribe,
+  subscribeForDelivery,
   type Callback,
   type ProbeReply,
 } from "./webhook-probe.js";
@@ -33,10 +33,10 @@ export interface Events19Observation {
 }
 
 /** Every receiver refuses a POST that misses one of the three headers. */
-async function readPosts(ctx: RuleContext, { slotId }: Callback) {
+async function readPosts(ctx: RuleContext, callback: Callback) {
   // In this order: a refusal is written down before the POST it is about.
-  const seen = await observationsFor(ctx, slotId);
-  const refused = (await ctx.receiver?.getRejections(slotId)) ?? [];
+  const seen = await observationsFor(ctx, callback);
+  const refused = (await ctx.receiver?.getRejections(callback.slotId)) ?? [];
   return {
     delivered: seen.some(({ bodyKind }) => bodyKind === "event"),
     missing: HEADERS.filter((name) =>
@@ -60,7 +60,7 @@ export const events19: EventsRuleCheck<Events19Observation> = {
 
   async observe(ctx) {
     const callback = await openCallback(ctx);
-    const reply = probeReply(await subscribe(ctx, callback));
+    const reply = probeReply(await subscribeForDelivery(ctx, callback));
     if (reply.kind === "accepted") await ctx.trigger();
     const posts = await readUntil(
       ctx,

@@ -74,12 +74,13 @@ describe("Events QA server", () => {
         ({ kind, at }: { kind: string; at: number }) => [kind, at]
       )
     );
-    expect(
-      times.get("published")! - times.get("reply")!
-    ).toBeGreaterThanOrEqual(140);
-    expect(
-      times.get("duplicate")! - times.get("published")!
-    ).toBeGreaterThanOrEqual(290);
+    const at = (kind: string) => {
+      const time = times.get(kind);
+      if (time === undefined) throw new Error(`No record for ${kind}`);
+      return time;
+    };
+    expect(at("published") - at("reply")).toBeGreaterThanOrEqual(140);
+    expect(at("duplicate") - at("published")).toBeGreaterThanOrEqual(290);
   });
 
   it("acknowledges a missing event without falling back to background publishing", async () => {
@@ -99,16 +100,13 @@ describe("Events QA server", () => {
     const query = "?eventsTool=stall";
     const other = "?eventsDuplicateMs=5000";
     await connect(query);
-    const pending = publish().then(
-      () => "completed",
-      () => "cancelled"
-    );
+    const pending = publish();
     await admin("/emit" + other);
     await vi.waitFor(async () =>
       expect(await state(query)).toMatchObject({ pendingTools: 1 })
     );
     await admin("/reset" + query);
-    await pending;
+    await expect(pending).resolves.toMatchObject({ isError: true });
     expect(await state(query)).toMatchObject({ published: 0, pendingTools: 0 });
     expect(await state(other)).toMatchObject({
       published: 1,

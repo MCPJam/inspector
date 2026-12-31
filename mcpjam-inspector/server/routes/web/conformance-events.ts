@@ -114,9 +114,13 @@ async function runBackground(
     });
   }
   try {
-    await save("running");
     const result = await runEventsWithinDeadline(
-      { ...args, signal: life.signal, onCheckComplete: (partial) => save("running", partial) },
+      {
+        ...args,
+        signal: life.signal,
+        beforeRun: () => save("running"),
+        onCheckComplete: (partial) => save("running", partial),
+      },
       "hosted-events-conformance",
       requestStartedAt,
       (run) => executeHostedEventsConformance({

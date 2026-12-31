@@ -1,5 +1,6 @@
 /** Reading helpers the rule checks share. Pure, or built only on `RuleContext`. */
 import type { DeliveryMode } from "../../events/profiles.js";
+import type { Callback } from "./webhook-probe.js";
 import type { ReceiverObservation } from "../receiver.js";
 import { RuleCouldNotRun } from "./types.js";
 import type {
@@ -93,7 +94,10 @@ export async function readUntil<T>(
     const left = deadline - Date.now();
     if (left <= 0) continue;
     // A hosted receiver may poll every 500 ms. Leave time for one last read.
-    const next = ctx.eventWaitMs < 2 * everyMs ? Math.min(LOOK_AGAIN_MS, everyMs) : everyMs;
+    const next =
+      ctx.eventWaitMs < 2 * everyMs
+        ? Math.min(LOOK_AGAIN_MS, everyMs)
+        : everyMs;
     await ctx.sleep(Math.min(next, left, ctx.eventWaitMs));
   }
 }
@@ -101,8 +105,9 @@ export async function readUntil<T>(
 /** Keep challenges and retries, excluding deliveries from earlier checks. */
 export async function observationsFor(
   ctx: RuleContext,
-  slotId: string
+  { slotId, lease }: Callback
 ): Promise<ReceiverObservation[]> {
+  lease?.check();
   const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
   return seen.filter(
     ({ bodyKind, eventId }) =>
@@ -132,7 +137,10 @@ export interface SeenEvent {
 }
 
 /** The occurrences in a list of events or event params, without repeats. */
-export function seenEvents(ctx: RuleContext, values: readonly unknown[]): SeenEvent[] {
+export function seenEvents(
+  ctx: RuleContext,
+  values: readonly unknown[]
+): SeenEvent[] {
   const seen = new Map<string, SeenEvent>();
   for (const value of values) {
     if (!isRecord(value) || typeof value.eventId !== "string") continue;
@@ -149,12 +157,18 @@ export function seenEvents(ctx: RuleContext, values: readonly unknown[]): SeenEv
 }
 
 /** The events of a poll result. */
-export function polledEvents(ctx: RuleContext, result: Record<string, unknown>): SeenEvent[] {
+export function polledEvents(
+  ctx: RuleContext,
+  result: Record<string, unknown>
+): SeenEvent[] {
   return seenEvents(ctx, Array.isArray(result.events) ? result.events : []);
 }
 
 /** The events a stream has delivered so far. */
-export function streamedEvents(ctx: RuleContext, stream: RuleStream): SeenEvent[] {
+export function streamedEvents(
+  ctx: RuleContext,
+  stream: RuleStream
+): SeenEvent[] {
   return seenEvents(
     ctx,
     stream.messages.filter(isKind("event")).map((message) => message.params)

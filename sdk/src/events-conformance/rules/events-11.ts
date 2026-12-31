@@ -73,7 +73,10 @@ export const events11: EventsRuleCheck<Events11Observation> = {
     );
     if (next !== "only-elsewhere") return { ...outcome, next };
     const here = await deliveriesWhen(
-      ctx, endpoint, (events) => newOnes(events).length > 0, LATE_MS
+      ctx,
+      endpoint,
+      (events) => newOnes(events).length > 0,
+      LATE_MS
     );
     return {
       ...outcome,

@@ -2,7 +2,6 @@ import {
   CONFORMANCE_EVENTS_ENV,
   conformanceEventsEnabled,
   createEventsDeadline,
-  eventsConformanceCheckIds,
   eventsCheckInputsSchema,
   interruptedEventsResult,
   MAX_REPLAY_LIMIT,
@@ -520,8 +519,8 @@ function registerConformance(events: Command): void {
       if (!deadline.timedOut()) throw error;
       return interruptedEventsResult({
         profile: ctx.profile.id,
-        target: ctx.target,
-        checkIds: checkIds ?? eventsConformanceCheckIds().filter(id => id !== "events-push-heartbeat"),
+        target: "__cli__",
+        checkIds,
         durationMs: Date.now() - startedAt,
         timedOut: true,
         startedIds: new Set(),

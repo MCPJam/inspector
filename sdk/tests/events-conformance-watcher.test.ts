@@ -2,11 +2,40 @@ import { afterEach, expect, it, vi } from "vitest";
 import { MCPClientManager } from "../src/mcp-client-manager/MCPClientManager.js";
 import { executeConformanceTrigger, planTriggerGroups } from "../src/events-conformance/triggers.js";
 import type { EventsConformanceTriggerJournalEntry } from "../src/events-conformance/types.js";
-import { watchWebhookDelivery } from "../src/events-conformance/delivery-watchers.js";
+import { preparePushListener, watchWebhookDelivery } from "../src/events-conformance/delivery-watchers.js";
+import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../src/mcp-client-manager/events-ext-schemas.js";
 import { createEventsConformanceInbox } from "../src/events-conformance/receiver.js";
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("releases both activation and delivery timers as soon as a push arrives", async () => {
+  vi.useFakeTimers();
+  const manager = new MCPClientManager();
+  const add = vi.spyOn(manager, "addNotificationHandler");
+  vi.spyOn(manager, "openEventsStream").mockImplementation(async (_, __, options) => {
+    options.onRequestId(1);
+    await new Promise<void>(resolve => options.signal.addEventListener("abort", () => resolve()));
+  });
+  const notify = (method: string, params: Record<string, unknown>) => {
+    const handler = add.mock.calls.find(([, name]) => name === method)?.[2];
+    if (!handler) throw new Error(`Missing handler for ${method}`);
+    handler({ method, params: { ...params, _meta: { [EVENTS_SUBSCRIPTION_ID_META_KEY]: 1 } } });
+  };
+  const opening = preparePushListener({
+    manager, serverId: "test", descriptor: { name: "change", delivery: ["push"] },
+    arguments: {}, maxLifetimeMs: 300_000,
+  });
+  notify("notifications/events/active", { cursor: null });
+  const listener = await opening;
+  const delivery = listener.waitForDelivery(Date.now() + 300_000);
+  notify("notifications/events/event", {
+    name: "change", eventId: "1", timestamp: new Date().toISOString(), data: {}, cursor: null,
+  });
+  expect((await delivery).status).toBe("delivered");
+  await listener.close();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("trims only trailing slashes from a mounted webhook origin", () => {

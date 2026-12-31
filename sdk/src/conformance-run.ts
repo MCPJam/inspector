@@ -27,7 +27,6 @@ import {
 } from "./events-conformance/runner.js";
 import { createEventsDeadline, withEventsSignal, type EventsDeadline } from "./events-conformance/deadline.js";
 import { interruptedEventsResult } from "./events-conformance/interrupted.js";
-import { eventsConformanceCheckIds } from "./events-conformance/rule-checks.js";
 import { BETA_PROFILE_ID, DRAFT_PROFILE_ID } from "./events/profiles.js";
 import { MCPConformanceTest } from "./mcp-conformance/runner.js";
 import type { MCPConformanceConfig } from "./mcp-conformance/types.js";
@@ -434,9 +433,9 @@ async function runSuites(
     }
   };
   const beforeEvents = () => toConformanceReport(interruptedEventsResult({
-    checkIds: config.events?.checkIds ?? eventsConformanceCheckIds(
-      config.events?.ruleChecks, config.events?.pushAndShoulds
-    ).filter(id => id !== "events-push-heartbeat"),
+    checkIds: config.events?.checkIds,
+    ruleChecks: config.events?.ruleChecks,
+    pushAndShoulds: config.events?.pushAndShoulds,
     target: "events-conformance-target",
     profile: config.events?.profile ?? DRAFT_PROFILE_ID,
     startedIds: new Set(),

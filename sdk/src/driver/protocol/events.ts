@@ -374,7 +374,7 @@ type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushAndShoulds" | "deliveryModes" | "remainingRunTimeoutMs"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckStart" | "onTriggerUpdate" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushAndShoulds" | "deliveryModes" | "remainingRunTimeoutMs"
   >
 >;
 

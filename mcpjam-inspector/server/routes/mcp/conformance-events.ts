@@ -3,6 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
   eventsConformanceBodySchema,
+  eventsRunContext,
   normalizeEventsProfile,
   PUSH_AND_SHOULDS_OFF_MESSAGE,
   pushOrShouldChecks,
@@ -10,7 +11,8 @@ import {
   requiresInbox,
   runsRuleChecks,
   runEventsWithinDeadline,
-  type EventsConformanceBody,
+  type EventsProgress,
+  type EventsRunOptions,
 } from "../shared/conformance-events.js";
 import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "../../../shared/client-feature-flags.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
@@ -36,16 +38,11 @@ import {
 
 class InvalidEventsReceiverError extends Error {}
 
-interface ExecuteLocalEventsConformanceArgs {
+interface ExecuteLocalEventsConformanceArgs extends EventsRunOptions {
   manager: MCPClientManager;
   serverId: string;
-  body: EventsConformanceBody;
   /** Receive webhooks at an MCPJam URL, made with this person's login. */
   hostedReceiver?: { projectId: string; bearer: string };
-  /** `conformance-events-push-and-shoulds`. Off unless the route says so. */
-  pushAndShoulds?: boolean;
-  signal?: AbortSignal;
-  onCheckComplete?: (result: EventsConformanceResult) => Promise<void>;
 }
 
 export async function executeLocalEventsConformance(
@@ -90,7 +87,6 @@ export async function executeLocalEventsConformance(
   }
   try {
     const run = (manager: MCPClientManager, serverId: string) => {
-      args.signal?.throwIfAborted();
       return runEventsConformance({
         __suppressTelemetry: true,
         manager,
@@ -109,18 +105,13 @@ export async function executeLocalEventsConformance(
           ? { eventArguments: args.body.eventArguments }
           : {}),
         ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
-        onCheckComplete: args.onCheckComplete,
-        runTimeoutSeconds: args.body.runTimeoutSeconds,
-        remainingRunTimeoutMs: args.body.remainingRunTimeoutMs === undefined
-          ? undefined
-          : Math.max(1, args.body.remainingRunTimeoutMs - (Date.now() - start)),
+        ...eventsRunContext(args, start),
         ...(args.body.pushHeartbeatWaitMs !== undefined
           ? { pushHeartbeatWaitMs: args.body.pushHeartbeatWaitMs }
           : {}),
         ...(args.body.cleanupTimeoutMs !== undefined
           ? { cleanupTimeoutMs: args.body.cleanupTimeoutMs }
           : {}),
-        ...(args.signal ? { signal: args.signal } : {}),
       });
     };
     return await withLocalEventsVersion(
@@ -192,9 +183,9 @@ eventsConformanceLocal.post("/", async (c) => {
     }
     const run = (
       signal: AbortSignal,
-      onCheckComplete?: ExecuteLocalEventsConformanceArgs["onCheckComplete"],
+      progress?: EventsProgress,
     ) => runEventsWithinDeadline(
-      { body: parsed.data, signal, pushAndShoulds, onCheckComplete },
+      { body: parsed.data, signal, pushAndShoulds, ...progress },
       serverId,
       requestStartedAt,
       (options) => executeLocalEventsConformance({
@@ -213,10 +204,24 @@ eventsConformanceLocal.post("/", async (c) => {
         const cancel = new AbortController();
         stream.onAbort(() => cancel.abort());
         const signal = AbortSignal.any([c.req.raw.signal, cancel.signal]);
+        // A replay can fire 1,000 triggers. Send each state change just once.
+        const sentStatuses = new Map<string, string>();
         try {
-          const result = await run(signal, (partial) =>
-            stream.writeSSE({ data: JSON.stringify({ partial }) }),
-          );
+          const result = await run(signal, {
+            onCheckStart: (started) => {
+              void stream.writeSSE({ data: JSON.stringify({ started }) });
+            },
+            onTriggerUpdate: (journal) => {
+              const triggers = journal.filter(({ groupId, status }) => {
+                if (sentStatuses.get(groupId) === status) return false;
+                sentStatuses.set(groupId, status);
+                return true;
+              });
+              if (triggers.length) void stream.writeSSE({ data: JSON.stringify({ triggers }) });
+            },
+            onCheckComplete: (partial) =>
+              stream.writeSSE({ data: JSON.stringify({ partial }) }),
+          });
           await stream.writeSSE({ data: JSON.stringify({ result }) });
         } catch (error) {
           if (signal.aborted) return;

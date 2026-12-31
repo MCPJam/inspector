@@ -99,9 +99,12 @@ def refuse_running_loop() -> None:
 
 #: Calls the engine stops when the Python call is cancelled.
 _CONFORMANCE_RUNS = frozenset({"functions.runConformance", "functions.runEventsConformance"})
-_CANCELLABLE = frozenset(
-    {"HostExecutor.run", "EvalTest.run", "EvalSuite.run", "EvalSuite.runWithClient", "functions.runSuiteFile"}
-) | _CONFORMANCE_RUNS
+_CANCELLABLE = (
+    frozenset(
+        {"HostExecutor.run", "EvalTest.run", "EvalSuite.run", "EvalSuite.runWithClient", "functions.runSuiteFile"}
+    )
+    | _CONFORMANCE_RUNS
+)
 
 
 class Driver:

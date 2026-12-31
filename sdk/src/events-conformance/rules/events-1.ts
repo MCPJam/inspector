@@ -2,7 +2,14 @@
  * events-1: "Purely additive changes MUST NOT terminate subscriptions."
  * Lean model: `sdk/verification/Conformance/Events1.lean`.
  */
-import { checkRun, isKind, isRecord, openStream, readEventTypes, streamedEvents } from "./reading.js";
+import {
+  checkRun,
+  isKind,
+  isRecord,
+  openStream,
+  readEventTypes,
+  streamedEvents,
+} from "./reading.js";
 import { descriptorChange, type SchemaChange } from "./schema-change.js";
 import {
   RuleCouldNotRun,
@@ -76,7 +83,8 @@ export const events1: EventsRuleCheck<Events1Observation> = {
     for (;;) {
       // Read before listing, so a termination is judged by a later list.
       checkRun(ctx);
-      const over = terminated() !== undefined || !!stream.end || Date.now() >= deadline;
+      const over =
+        terminated() !== undefined || !!stream.end || Date.now() >= deadline;
       const now = await readDescriptor(ctx);
       if (now !== null) {
         change = now ? descriptorChange(before, now) : "other";
@@ -87,7 +95,9 @@ export const events1: EventsRuleCheck<Events1Observation> = {
       const waitMs = Math.min(LIST_AGAIN_MS, deadline - Date.now());
       await stream.waitFor(isKind("terminated"), waitMs);
     }
-    const beforeChange = new Set(streamedEvents(ctx, stream).map(({id}) => id));
+    const beforeChange = new Set(
+      streamedEvents(ctx, stream).map(({ id }) => id)
+    );
     const from = stream.messages.length;
     const isNewEvent = (message: RuleStreamMessage) =>
       isKind("event")(message) &&

@@ -4,14 +4,26 @@ import type { EventsDeadline } from "./deadline.js";
 // All other checks, including unknown ones and heartbeat observers, share the
 // server's event stream. A different filter or receiver does not isolate them.
 const independent = new Set([
-  "events-4", "events-6", "events-7", "events-8", "events-9", "events-10",
-  "events-18", "events-22",
-  "events-capability-declared", "events-list-shape",
-  "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret",
-  "events-subscribe-result-shape", "events-subscribe-idempotent",
-  "events-granted-lifetime", "events-no-expiry-only-when-requested",
-  "events-unsubscribe-twice", "chatgpt-readiness-webhook-listed",
-  "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport",
+  "events-4",
+  "events-6",
+  "events-7",
+  "events-8",
+  "events-9",
+  "events-10",
+  "events-18",
+  "events-22",
+  "events-capability-declared",
+  "events-list-shape",
+  "events-subscribe-rejects-http-callback",
+  "events-subscribe-rejects-invalid-secret",
+  "events-subscribe-result-shape",
+  "events-subscribe-idempotent",
+  "events-granted-lifetime",
+  "events-no-expiry-only-when-requested",
+  "events-unsubscribe-twice",
+  "chatgpt-readiness-webhook-listed",
+  "chatgpt-readiness-protocol-version",
+  "chatgpt-readiness-transport",
 ]);
 
 export async function scheduleEventsChecks<T extends { id: string }>(
@@ -34,14 +46,25 @@ export async function scheduleEventsChecks<T extends { id: string }>(
       await execute(check);
     }
   };
-  await Promise.all([serial(), ...parallel.map(execute)]);
+  const running = [serial(), ...parallel.map(execute)];
+  try {
+    await Promise.all(running);
+  } catch (error) {
+    // Each interrupted check gets its bounded cleanup window before the
+    // caller disconnects the shared transport.
+    if (deadline.signal.aborted) await Promise.allSettled(running);
+    throw error;
+  }
 }
 
 /** A slow checkpoint must never overwrite a newer one. */
-export function orderedCheckpoints<T>(save?: (snapshot: T) => Promise<void>) {
+export function orderedCheckpoints<T>(
+  save: ((snapshot: T) => Promise<void>) | undefined,
+  deadline: EventsDeadline
+) {
   let pending = Promise.resolve();
   return (snapshot: T) => {
-    if (save) pending = pending.then(() => save(snapshot));
+    if (save) pending = pending.then(() => deadline.run(() => save(snapshot)));
     return pending;
   };
 }

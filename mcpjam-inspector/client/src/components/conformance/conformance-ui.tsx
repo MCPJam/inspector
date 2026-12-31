@@ -643,3 +643,38 @@ export function OverallScoreCard({
     </div>
   );
 }
+
+export function ConformanceRunNotices({
+  needsAuthorization,
+  timedOut,
+  eventsTimedOut,
+}: {
+  needsAuthorization: boolean;
+  timedOut: boolean;
+  eventsTimedOut?: boolean;
+}) {
+  const notice = "mt-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-relaxed";
+  return (
+    <>
+      {needsAuthorization && (
+        <div className={notice}>
+          This server requires sign-in, and this run had no valid session, so
+          the checks that need it could not run. Reconnect the server with
+          OAuth from the server menu, or update its access token, then run again.
+        </div>
+      )}
+      {eventsTimedOut ? (
+        <div className={notice}>
+          The run timed out. Completed checks kept their results. Run the
+          unfinished checks again.
+        </div>
+      ) : timedOut ? (
+        <div className={notice}>
+          The server did not answer some checks in time. A timeout does not
+          count as a failure, but those checks are untested, so the score is
+          incomplete. Run the checks again once the server is responding.
+        </div>
+      ) : null}
+    </>
+  );
+}

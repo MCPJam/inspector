@@ -295,7 +295,7 @@ export type EventsRunRequest = Pick<
   | "hostedReceiver"
 >;
 /** The Events part of a run: what to send, or on hosted the run it started. */
-export type EventsStart = EventsRunRequest | (HostedEventsReceipt & {
+export type EventsStart = (EventsRunRequest & { runTimeoutSeconds?: number }) | (HostedEventsReceipt & {
   /** A mixed run starts when hosted Events launches, before its receipt arrives. */
   endsAt: number;
   runTimeoutSeconds: number;
@@ -318,14 +318,20 @@ export interface RunEventsConformanceInput extends ConformanceRunBudget {
   insecureLocalReceiver?: boolean;
   /** Local runs: receive webhooks at an MCPJam URL made in this project. */
   hostedReceiver?: { projectId: string };
+  onCheckStart?: (id: string) => void;
+  onTriggerUpdate?: (triggers: NonNullable<EventsConformanceResult["triggers"]>) => void;
   onCheckComplete?: (partial: EventsConformanceResult) => void;
 }
 
 async function readEventsStream(
   stream: ReadableStream<Uint8Array>,
-  onCheckComplete: (partial: EventsConformanceResult) => void,
+  options: RunEventsConformanceInput,
 ) {
+  type Trigger = NonNullable<EventsConformanceResult["triggers"]>[number];
+  const journal = new Map<string, Trigger>();
   type Update =
+    | { started: string }
+    | { triggers: Trigger[] }
     | { partial: EventsConformanceResult }
     | { result: EventsConformanceResult }
     | { error: string };
@@ -333,7 +339,11 @@ async function readEventsStream(
     if (update === "[DONE]") break;
     if ("error" in update) throw new Error(update.error);
     if ("result" in update) return { success: true, result: update.result };
-    onCheckComplete(update.partial);
+    if ("started" in update) options.onCheckStart?.(update.started);
+    else if ("triggers" in update) {
+      for (const trigger of update.triggers) journal.set(trigger.groupId, trigger);
+      options.onTriggerUpdate?.([...journal.values()]);
+    } else options.onCheckComplete?.(update.partial);
   }
   throw new Error("The Events run ended without a result.");
 }
@@ -362,7 +372,7 @@ export async function runEventsConformanceApi(
   };
   return runByMode({
     local: async () => {
-      const { hostedReceiver, signal, onCheckComplete } = options ?? {};
+      const { hostedReceiver, signal } = options ?? {};
       const authorization = hostedReceiver ? await getApiAuthorizationHeader() : null;
       return localPost<{ success: boolean; result: EventsConformanceResult }>(
         "/api/mcp/conformance/events",
@@ -373,10 +383,13 @@ export async function runEventsConformanceApi(
           ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
           ...(hostedReceiver ? { hostedReceiver } : {}),
         },
-        ...(onCheckComplete
-          ? [{ signal, authorization, readStream: (stream: ReadableStream<Uint8Array>) =>
-              readEventsStream(stream, onCheckComplete) }]
-          : signal || authorization ? [{ signal, authorization }] : []),
+        {
+          signal,
+          authorization,
+          readStream: options?.onCheckStart || options?.onCheckComplete || options?.onTriggerUpdate
+            ? (stream) => readEventsStream(stream, options)
+            : undefined,
+        },
       );
     },
     hosted: () => {

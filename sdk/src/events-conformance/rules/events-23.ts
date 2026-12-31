@@ -8,7 +8,7 @@ import {
   controlProblem,
   openCallback,
   probeReply,
-  subscribe,
+  subscribeForDelivery,
   type Callback,
   type ProbeReply,
 } from "./webhook-probe.js";
@@ -25,9 +25,9 @@ export interface Events23Observation {
 }
 
 /** A receiver either lists a body with its size or refuses it as too large. */
-async function readSizes(ctx: RuleContext, { slotId }: Callback) {
-  const seen = await observationsFor(ctx, slotId);
-  const refused = (await ctx.receiver?.getRejections(slotId)) ?? [];
+async function readSizes(ctx: RuleContext, callback: Callback) {
+  const seen = await observationsFor(ctx, callback);
+  const refused = (await ctx.receiver?.getRejections(callback.slotId)) ?? [];
   const sizes = seen
     .filter(({ bodyKind }) => bodyKind === "event")
     .map(({ bodyBytes }) => bodyBytes);
@@ -48,7 +48,7 @@ export const events23: EventsRuleCheck<Events23Observation> = {
 
   async observe(ctx) {
     const callback = await openCallback(ctx);
-    const reply = probeReply(await subscribe(ctx, callback));
+    const reply = probeReply(await subscribeForDelivery(ctx, callback));
     if (reply.kind === "accepted") await ctx.trigger();
     const sizes = await readUntil(
       ctx,

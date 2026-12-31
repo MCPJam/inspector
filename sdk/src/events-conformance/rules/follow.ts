@@ -213,8 +213,10 @@ export async function gather(
           const count = one.events().length;
           // A poll may have hit a lower limit than the one supplied. Missing
           // events from a truncated and drained page will not arrive later.
-          return count >= enough ||
-            (count > from && one.truncated() === true && one.drained());
+          return (
+            count >= enough ||
+            (count > from && one.truncated() === true && one.drained())
+          );
         });
       })
     );

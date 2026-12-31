@@ -312,6 +312,7 @@ function describeFetchError(error: unknown, timeoutMs: number): string {
 export async function executeConformanceTrigger(args: {
   group: PlannedTriggerGroup;
   entry: EventsConformanceTriggerJournalEntry;
+  onStarted?: () => void;
   manager: MCPClientManager;
   serverId: string;
   beforeTrigger?: () => Promise<void>;
@@ -353,6 +354,7 @@ export async function executeConformanceTrigger(args: {
   }
   entry.startedAt = Date.now();
   entry.status = "started";
+  args.onStarted?.();
 
   try {
     if (group.trigger.kind === "callback") {

@@ -9,7 +9,7 @@ import {
   controlProblem,
   openCallback,
   probeReply,
-  subscribe,
+  subscribeForDelivery,
   type Callback,
   type ProbeReply,
 } from "./webhook-probe.js";
@@ -35,10 +35,10 @@ function compareHeader(
 
 async function readPosts(
   ctx: RuleContext,
-  { slotId }: Callback,
+  callback: Callback,
   id: string | undefined
 ): Promise<Events21Observation["posts"]> {
-  const seen = await observationsFor(ctx, slotId);
+  const seen = await observationsFor(ctx, callback);
   return seen.map(({ bodyKind, subscriptionIdHeader }) => ({
     event: bodyKind === "event",
     header: compareHeader(subscriptionIdHeader, id),
@@ -57,7 +57,7 @@ export const events21: EventsRuleCheck<Events21Observation> = {
 
   async observe(ctx) {
     const callback = await openCallback(ctx);
-    const answer = await subscribe(ctx, callback);
+    const answer = await subscribeForDelivery(ctx, callback);
     const reply = probeReply(answer);
     const id =
       answer.ok && typeof answer.result.id === "string"

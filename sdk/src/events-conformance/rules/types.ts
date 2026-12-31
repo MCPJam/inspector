@@ -131,7 +131,8 @@ export interface RuleContext {
   /** One `events/*` request that carries exactly `params`. */
   request(
     method: EventsRequestMethod,
-    params: Record<string, unknown>
+    params: Record<string, unknown>,
+    signal?: AbortSignal
   ): Promise<RuleReply>;
   /**
    * Give `use` the `request` of a second connection to the same server, one

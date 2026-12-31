@@ -151,9 +151,10 @@ it.each([
       summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
       checks: [{ id: "events-3", title: "First", strength: "MUST", status: "passed", message: "Passed", durationMs: 10 }],
     });
+    job.onCheckStart!("events-4");
     return new Promise(() => {});
   });
-  expect((await request(undefined, { checkIds: ["events-3", "events-4"], otherSuites, runTimeoutSeconds })).status).toBe(200);
+  expect((await request(undefined, { checkIds: ["events-3", "events-4", "events-5"], otherSuites, runTimeoutSeconds })).status).toBe(200);
   expect(mutation.mock.calls[0][1].runTimeoutSeconds).toBe(seconds);
   await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
   const job = execute.mock.calls[0][0];
@@ -167,8 +168,36 @@ it.each([
   const cases = final.report.groups.flatMap((group: { cases: unknown[] }) => group.cases);
   expect(cases).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: "events-3", status: "passed" }),
-    expect.objectContaining({ id: "events-4", status: "skipped", skipReason: "could-not-run" }),
+    expect.objectContaining({ id: "events-4", status: "skipped", skipReason: "could-not-run",
+      details: expect.objectContaining({ interruption: "interrupted" }) }),
+    expect.objectContaining({ id: "events-5", status: "skipped", skipReason: "could-not-run",
+      details: expect.objectContaining({ interruption: "not started" }) }),
   ]));
+});
+
+it("includes hosted setup in the 10 second budget and never starts a late trigger", async () => {
+  const { request } = setup();
+  action.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 3_000)));
+  const send = vi.fn();
+  execute.mockImplementationOnce(async (job) => {
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    await job.beforeTrigger!();
+    send();
+    return new Promise(() => {});
+  });
+  const controller = new AbortController();
+  expect((await request(controller.signal, { runTimeoutSeconds: 10 })).status).toBe(200);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(3_000);
+  const job = execute.mock.calls[0][0];
+  expect(job.body.remainingRunTimeoutMs).toBe(7_000);
+  await vi.advanceTimersByTimeAsync(7_000);
+  expect(job.signal?.aborted).toBe(true);
+  const saved = action.mock.lastCall?.[1];
+  expect(saved.report.outcome).toBe("incomplete");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(send).not.toHaveBeenCalled();
+  expect(action.mock.lastCall?.[1]).toBe(saved);
 });
 
 it("returns an authorized replay even when the new-run budget is exhausted", async () => {

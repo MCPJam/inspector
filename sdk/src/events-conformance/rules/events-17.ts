@@ -4,7 +4,11 @@
  * `sdk/verification/Conformance/Events17.lean`.
  */
 import type { ReceiverObservation } from "../receiver.js";
-import { deliveriesAt, deliveriesWhen, isSameEvent } from "./failed-delivery.js";
+import {
+  deliveriesAt,
+  deliveriesWhen,
+  isSameEvent,
+} from "./failed-delivery.js";
 import { readUntil } from "./reading.js";
 import { RuleCouldNotRun, type EventsRuleCheck } from "./types.js";
 import {
@@ -12,6 +16,7 @@ import {
   openCallback,
   probeReply,
   subscribe,
+  subscribeForDelivery,
   wasChallenged,
   type ProbeReply,
 } from "./webhook-probe.js";
@@ -44,12 +49,16 @@ export const events17: EventsRuleCheck<Events17Observation> = {
     const confirmed = { callback: await openCallback(ctx) };
     const refused = { callback: await openCallback(ctx) };
     const control = controlProblem(
-      probeReply(await subscribe(ctx, confirmed.callback))
+      probeReply(await subscribeForDelivery(ctx, confirmed.callback))
     );
     if (control) throw new RuleCouldNotRun(control.message);
 
     await ctx.receiver?.refuseChallenge(refused.callback.slotId);
-    const reply = probeReply(await subscribe(ctx, refused.callback));
+    const reply = probeReply(
+      await subscribe(ctx, refused.callback, {
+        rest: { cursor: null, ttlMs: Math.ceil(ctx.eventWaitMs) },
+      })
+    );
     const challenged = await wasChallenged(ctx, refused.callback);
     if (!challenged) {
       return { reply, challenged, delivered: false, published: false };

@@ -91,7 +91,6 @@ export type {
 export interface UseConformanceRunOptions {
   taskTarget?: {projectId:string;serverId:string};
   runTimeoutSeconds?: number;
-  runEndsAt?: number;
   server: ServerWithName;
   /** Where runs start from, for analytics. Defaults to the Conformance tab. */
   analyticsLocation?: ConformanceRunAnalyticsLocation;
@@ -121,7 +120,7 @@ export interface UseConformanceRunResult {
   setVersionPin: (pin: ProtocolVersionPin) => void;
   /** Bumped on every fresh run — a render key for per-suite disclosure state. */
   runVersion: number;
-  runAll: () => Promise<void>;
+  runAll: (endsAt?: number) => Promise<void>;
   /** Open the parked OAuth authorization popup. No-op unless parked. */
   authorizeOAuth: () => void;
   /**
@@ -155,7 +154,7 @@ export function useConformanceRun({
   selection,
   probes,
   events: eventsRequest,
-  runTimeoutSeconds, runEndsAt,
+  runTimeoutSeconds,
 }: UseConformanceRunOptions): UseConformanceRunResult {
   const httpServer = isHttpServer(server);
   const serverConfigKey = conformanceTargetKey(server);
@@ -603,10 +602,10 @@ export function useConformanceRun({
     });
   }, [clearOAuthListeners, cancelSession]);
 
-  const runAll = useCallback(async () => {
+  const runAll = useCallback(async (endsAt?: number) => {
     const runToken = beginRun();
     taskRecovery.start();
-    deadline.start(runTimeoutSeconds, runEndsAt);
+    deadline.start(runTimeoutSeconds, endsAt);
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
 
@@ -731,7 +730,7 @@ export function useConformanceRun({
     beginRun,
     taskRecovery,
     deadline.start,
-    runTimeoutSeconds, runEndsAt,
+    runTimeoutSeconds,
     isRunActive,
     resolveVersion, runBudget,
     runApps,

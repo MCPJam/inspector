@@ -11,7 +11,7 @@ import {
   controlProblem,
   openCallback,
   probeReply,
-  subscribe,
+  subscribeForDelivery,
 } from "./webhook-probe.js";
 
 /** A shorter `eventId` can be inside a random `webhook-id` by chance. */
@@ -79,7 +79,7 @@ export const events20: EventsRuleCheck<Events20Observation> = {
     const second = { callback: await openCallback(ctx) };
     for (const { callback } of [first, second]) {
       const problem = controlProblem(
-        probeReply(await subscribe(ctx, callback))
+        probeReply(await subscribeForDelivery(ctx, callback))
       );
       if (problem) throw new RuleCouldNotRun(problem.message);
     }

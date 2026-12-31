@@ -188,17 +188,36 @@ export function pushOnlyChecks(ids: readonly string[] = []): string[] {
   );
 }
 
-interface EventsRunOptions {
+export interface EventsProgress {
+  onCheckStart?: (id: string) => void;
+  onTriggerUpdate?: (triggers: NonNullable<EventsConformanceResult["triggers"]>) => void;
+  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
+}
+
+export interface EventsRunOptions extends EventsProgress {
   body: EventsConformanceBody;
   signal?: AbortSignal;
   pushAndShoulds?: boolean;
-  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
+}
+
+/** Pass only the time left after connecting to the SDK. */
+export function eventsRunContext(options: EventsRunOptions, startedAt: number) {
+  const { body, signal, onCheckStart, onCheckComplete, onTriggerUpdate } = options;
+  const runTimeoutSeconds = body.runTimeoutSeconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS;
+  const budget = Math.min(runTimeoutSeconds * 1000, body.remainingRunTimeoutMs ?? Infinity);
+  const remainingRunTimeoutMs = budget - (Date.now() - startedAt);
+  signal?.throwIfAborted();
+  if (remainingRunTimeoutMs <= 0) throw new ConformanceDeadlineError();
+  return {
+    signal, onCheckStart, onCheckComplete, onTriggerUpdate,
+    runTimeoutSeconds, remainingRunTimeoutMs,
+  };
 }
 
 /** Include connection setup and teardown in the same deadline as the checks.
  * If either stalls, the host still has the last completed checks to report. */
 export async function runEventsWithinDeadline(
-  options: EventsRunOptions,
+  options: EventsRunOptions & { beforeRun?: () => Promise<void> },
   target: string,
   requestStartedAt: number,
   execute: (args: EventsRunOptions) => Promise<EventsConformanceResult>,
@@ -207,31 +226,58 @@ export async function runEventsWithinDeadline(
   const runTimeoutSeconds = body.runTimeoutSeconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS;
   const budget = Math.min(runTimeoutSeconds * 1000, body.remainingRunTimeoutMs ?? Infinity);
   const remaining = () => budget - (Date.now() - requestStartedAt);
+  const startedIds = new Set<string>();
   let partial: EventsConformanceResult | undefined;
+  let triggers: EventsConformanceResult["triggers"];
+  let timedOut = true;
   try {
     const result = await runWithinConformanceDeadline(
       { signal, runTimeoutSeconds, remainingRunTimeoutMs: budget, requestStartedAt },
-      (runSignal) => execute({
-        signal: runSignal,
-        body: { ...body, runTimeoutSeconds, remainingRunTimeoutMs: Math.max(1, remaining()) },
-        pushAndShoulds,
-        onCheckComplete: async (result) => {
+      async (runSignal) => {
+        const checkDeadline = () => {
           runSignal.throwIfAborted();
           if (remaining() <= 0) throw new ConformanceDeadlineError();
-          partial = result;
-          await options.onCheckComplete?.(result);
-        },
-      }),
+        };
+        await options.beforeRun?.();
+        checkDeadline();
+        return execute({
+          signal: runSignal,
+          body: { ...body, runTimeoutSeconds, remainingRunTimeoutMs: remaining() },
+          pushAndShoulds,
+          onCheckStart: (id) => {
+            checkDeadline();
+            startedIds.add(id);
+            options.onCheckStart?.(id);
+          },
+          onTriggerUpdate: (entries) => {
+            if (runSignal.aborted || remaining() <= 0) return;
+            triggers = entries.map((entry) => ({ ...entry }));
+            options.onTriggerUpdate?.(triggers);
+          },
+          onCheckComplete: async (result) => {
+            checkDeadline();
+            partial = result;
+            await options.onCheckComplete?.(result);
+          },
+        });
+      },
     );
-    if (remaining() > 0 || result?.timedOut) return result;
+    if (remaining() > 0 || result?.cancelled) return result;
   } catch (error) {
-    if (!(error instanceof ConformanceDeadlineError)) throw error;
+    if (signal?.aborted && error === signal.reason) {
+      timedOut = signal.reason?.name === "TimeoutError" ||
+        /timed out/i.test(signal.reason?.message ?? "");
+    } else if (!(error instanceof ConformanceDeadlineError)) {
+      throw error;
+    }
   }
   return interruptedEventsResult({
     target,
     partial,
-    timedOut: true,
-    durationMs: budget,
+    timedOut,
+    startedIds,
+    triggers,
+    durationMs: Math.min(budget, Date.now() - requestStartedAt),
     profile: normalizeEventsProfile(body.profile),
     checkIds: resolveSelectedCheckIds(body, pushAndShoulds) ??
       EVENTS_RULE_CHECK_CATALOG.filter((check) => pushAndShoulds || !check.pushOrShould).map(({ id }) => id),
@@ -296,20 +342,15 @@ export async function executeHostedEventsConformance(
         ? { eventArguments: args.body.eventArguments }
         : {}),
       ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
-      runTimeoutSeconds: args.body.runTimeoutSeconds,
-      remainingRunTimeoutMs: args.body.remainingRunTimeoutMs === undefined
-        ? undefined
-        : Math.max(1, args.body.remainingRunTimeoutMs - (Date.now() - start)),
+      ...eventsRunContext(args, start),
       ...(args.body.pushHeartbeatWaitMs !== undefined
         ? { pushHeartbeatWaitMs: args.body.pushHeartbeatWaitMs }
         : {}),
       ...(args.body.cleanupTimeoutMs !== undefined
         ? { cleanupTimeoutMs: args.body.cleanupTimeoutMs }
         : {}),
-      ...(args.signal ? { signal: args.signal } : {}),
       triggerFetch: args.triggerFetch,
       beforeTrigger: args.beforeTrigger,
-      onCheckComplete: args.onCheckComplete,
     });
   } finally {
     await manager.disconnectAllServers().catch((error) => {

@@ -20,8 +20,6 @@ import {
 export const RETRY_WATCH_MS = 15_000;
 /** Time for what the server already sent, or was about to send, to arrive. */
 export const SETTLE_MS = 500;
-/** Longer than any of these checks takes, so no subscription expires in one. */
-const TTL_MS = 10 * 60_000;
 
 export interface FailingEndpoint {
   callback: Callback;
@@ -46,8 +44,9 @@ export async function subscribeFailing(
   }
   // Before the subscription, so that the very first delivery gets the answer.
   await ctx.receiver.answerEvents(callback.slotId, answer, scope);
+  // Renewing after a 410 could recreate a subscription the server dropped.
   const reply = await subscribe(ctx, callback, {
-    rest: { cursor: null, ttlMs: TTL_MS },
+    rest: { cursor: null, ttlMs: Math.ceil(ctx.eventWaitMs) },
   });
   if (!reply.ok) {
     const problem = controlProblem(probeReply(reply));
@@ -61,7 +60,7 @@ export async function deliveriesAt(
   ctx: RuleContext,
   { callback }: Pick<FailingEndpoint, "callback">
 ): Promise<ReceiverObservation[]> {
-  const seen = await observationsFor(ctx, callback.slotId);
+  const seen = await observationsFor(ctx, callback);
   return seen.filter(({ bodyKind }) => bodyKind === "event");
 }
 
@@ -88,9 +87,7 @@ export async function firstDelivery(
     ctx.eventWaitMs
   );
   if (!first) {
-    throw new RuleCouldNotRun(
-      "no event was delivered before the run ended"
-    );
+    throw new RuleCouldNotRun("no event was delivered before the run ended");
   }
   requireAnswer(ctx, "an event", first, endpoint.status);
   return first;
@@ -173,7 +170,12 @@ export async function refuseOneEvent(ctx: RuleContext, status: 410 | 413) {
         );
   const [failed, retry] = control;
   if (resent) {
-    return { endpoint, other, refused, outcome: { resent, retriesOthers: !!retry } };
+    return {
+      endpoint,
+      other,
+      refused,
+      outcome: { resent, retriesOthers: !!retry },
+    };
   }
   const retryDelay = failed && retry ? retry.at - failed.at : 0;
   const events = await deliveriesWhen(

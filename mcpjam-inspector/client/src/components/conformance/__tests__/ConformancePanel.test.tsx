@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
+import { useConformanceRunStart } from "../use-conformance-run-start";
 import type {
   EventsConformanceResult,
   MCPConformanceResult,
@@ -603,8 +604,9 @@ describe("ConformanceTab", () => {
       fireEvent.click(again);
       await waitFor(() => expect(mockRunEvents).toHaveBeenCalledTimes(2));
       const [first, second] = mockRunEvents.mock.calls.map(
-        ([, { signal: _signal, remainingRunTimeoutMs: _left, ...sent }]) =>
-          sent,
+        ([, { signal: _signal, remainingRunTimeoutMs: _left,
+          onCheckStart: _start, onCheckComplete: _complete, onTriggerUpdate: _update,
+          ...sent }]) => sent,
       );
       expect(first).toMatchObject({
         checkIds: ["events-3"],
@@ -745,6 +747,7 @@ describe("ConformanceTab", () => {
             "alpha",
             expect.objectContaining({
               ...request,
+              runTimeoutSeconds: 12,
               protocolVersion: "2025-11-25",
             }),
           ),
@@ -7471,12 +7474,13 @@ it("keeps streamed Events checks at the deadline and ignores a late completion",
     let finish: () => void = () => {};
     mockRunEvents.mockImplementationOnce((_name, options) => {
       options.onCheckComplete(partial);
+      options.onCheckStart("events-4");
       return new Promise((resolve) => {
         finish = () => resolve({ success: true, result: partial });
       });
     });
     const { result } = renderHook(() => useConformanceRun({
-      server, runTimeoutSeconds: 1, events: { checkIds: ["events-3", "events-4"] },
+      server, runTimeoutSeconds: 1, events: { checkIds: ["events-3", "events-4", "events-5"] },
     }));
     await act(async () => { void result.current.runAll(); });
     expect(result.current.events).toMatchObject({ status: "running", result: partial });
@@ -7486,7 +7490,11 @@ it("keeps streamed Events checks at the deadline and ignores a late completion",
       status: "done", verdict: "incomplete",
       result: {
         outcome: "incomplete", passed: false, timedOut: true,
-        checks: [partial.checks[0], { id: "events-4", status: "skipped", skipReason: "could-not-run" }],
+        checks: [
+          partial.checks[0],
+          { id: "events-4", status: "skipped", skipReason: "could-not-run", details: { interruption: "interrupted" } },
+          { id: "events-5", status: "skipped", skipReason: "could-not-run", details: { interruption: "not started" } },
+        ],
       },
     });
   } finally {
@@ -7499,14 +7507,50 @@ it("counts time waiting for hosted Events to start against the browser suites", 
   try {
     setupSuccessfulRunMocks();
     const server = createHttpServer();
-    const runEndsAt = Date.now() + 250;
+    vi.setSystemTime(0);
+    const runEndsAt = 250;
     const { result } = renderHook(() => useConformanceRun({
-      server, runTimeoutSeconds: 5, runEndsAt,
+      server, runTimeoutSeconds: 5,
     }));
-    await act(async () => { await result.current.runAll(); });
+    await act(async () => { await result.current.runAll(runEndsAt); });
     expect(mockRunProtocol.mock.calls[0][1]).toMatchObject({
       runTimeoutSeconds: 5, remainingRunTimeoutMs: 250,
     });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("finishes an Events run at its original deadline even if reconnect is still pending", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(0);
+    let finish!: () => void;
+    const server = createHttpServer({ connectionStatus: "disconnected" });
+    const onConnectServer = () => new Promise<"ready">((resolve) => {
+      finish = () => resolve("ready");
+    });
+    const { result } = renderHook(() => {
+      const run = useConformanceRun({
+        server, runTimeoutSeconds: 1, events: { checkIds: ["events-3"] },
+      });
+      const start = useConformanceRunStart({
+        server, runAll: run.runAll, canRun: true, onConnectServer,
+        onViewChange: vi.fn(), runTimeoutSeconds: 1,
+      });
+      return { run, start };
+    });
+    act(() => result.current.start.handleRun());
+    expect(result.current.start.isConnecting).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(result.current.start.isConnecting).toBe(false);
+    expect(result.current.run.events).toMatchObject({
+      verdict: "incomplete",
+      result: { timedOut: true, checks: [{ details: { interruption: "not started" } }] },
+    });
+    await act(async () => finish());
+    expect(mockRunEvents).not.toHaveBeenCalled();
+    expect(checkConformanceConnection).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
