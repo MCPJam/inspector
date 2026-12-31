@@ -24,8 +24,10 @@ import {
   PUSH_AND_SHOULDS_OFF_MESSAGE,
   pushOnlyChecks,
   pushOrShouldChecks,
+  runEventsWithinDeadline,
 } from "../shared/conformance-events.js";
 import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "../../../shared/client-feature-flags.js";
+import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "../../../shared/conformance-timeout.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
 
 import { z } from "zod";
@@ -50,7 +52,6 @@ const launchSchema = projectServerSchema.extend({
     .array(z.enum(["protocol", "apps", "tasks", "oauth"]))
     .max(4)
     .default([]),
-  runTimeoutSeconds: z.number().int().positive().max(300).optional(),
 });
 const findLaunch = makeFunctionReference<
   "query",
@@ -80,11 +81,24 @@ async function runBackground(
   client: () => Promise<ReturnType<typeof createConvexClient>>,
   args: Parameters<typeof executeHostedEventsConformance>[0],
   refresh: () => Promise<void>,
+  requestStartedAt: number,
 ) {
   const pulse = async () =>
     (await client()).mutation(heartbeat, { runId, events: true });
+  // A tool or event wait can span the entire run. The ordinary 20 s lease
+  // heartbeat would leave a cancelled 10 s run connected until its deadline.
+  let polling = false;
   const life = startConformanceRunLifecycle({
-    heartbeat: pulse,
+    intervalMs: 1_000,
+    heartbeat: async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        return await pulse();
+      } finally {
+        polling = false;
+      }
+    },
     onHeartbeatError: (error) => reportRouteFailure("Events heartbeat failed", error, {
       source: "web.events.heartbeat", hop: "mcpjam_internal", context: { runId },
     }),
@@ -112,16 +126,26 @@ async function runBackground(
     });
   }
   try {
-    await save("running");
-    const result = await executeHostedEventsConformance({
-      ...args,
-      signal: life.signal,
-      beforeTrigger: async () => {
-        await refresh();
-        await checkActive();
+    const result = await runEventsWithinDeadline(
+      {
+        ...args,
+        signal: life.signal,
+        beforeRun: () => save("running"),
+        onCheckComplete: (partial) => save("running", partial),
       },
-      onCheckComplete: (partial) => save("running", partial),
-    });
+      "hosted-events-conformance",
+      requestStartedAt,
+      (run) => executeHostedEventsConformance({
+        ...args,
+        ...run,
+        beforeTrigger: async () => {
+          run.signal?.throwIfAborted();
+          await refresh();
+          run.signal?.throwIfAborted();
+          await checkActive();
+        },
+      }),
+    );
     await save("completed", result);
   } catch {
     if (!life.cancelled()) {
@@ -142,6 +166,7 @@ export function createEventsConformanceWebRoute(
   const route = new Hono();
   route.post("/", async (c) =>
     handleRoute(c, async () => {
+      const requestStartedAt = Date.now();
       const bearer = assertBearerToken(c);
       if (!(await resolveConformanceEventsRollout(bearer))) {
         throw new WebRouteError(
@@ -182,8 +207,7 @@ export function createEventsConformanceWebRoute(
         );
       }
       const launch = parseWithSchema(launchSchema, raw);
-      const { projectId, serverId, launchId, otherSuites, runTimeoutSeconds } =
-        launch;
+      const { projectId, serverId, launchId, otherSuites } = launch;
       let account: string | null = null;
       const config = await deps.resolveHostedServerConfig(
         c,
@@ -222,9 +246,7 @@ export function createEventsConformanceWebRoute(
         externalRunId,
         backgroundEvents: true,
         requestedSuites,
-        ...(otherSuites.length && runTimeoutSeconds
-          ? { runTimeoutSeconds }
-          : {}),
+        runTimeoutSeconds: body.runTimeoutSeconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
       });
       if (!started.reused) {
         // Renew before sending, never replay a side-effecting request on 401.
@@ -260,6 +282,7 @@ export function createEventsConformanceWebRoute(
           createConformanceFetch("Events target server");
         const mcpFetch: typeof fetch = async (input, init) => {
           if (Date.now() - authorizedAt >= 30_000) await refresh();
+          init?.signal?.throwIfAborted();
           if (!token || !("url" in config)) return transport(input, init);
           const destination = new URL(
             input instanceof Request ? input.url : String(input),
@@ -294,6 +317,7 @@ export function createEventsConformanceWebRoute(
             mcpFetch,
           },
           refresh,
+          requestStartedAt,
         ).catch((error) =>
           reportRouteFailure("Could not record Events interruption", error, {
             source: "web.events.interrupt", hop: "mcpjam_internal",

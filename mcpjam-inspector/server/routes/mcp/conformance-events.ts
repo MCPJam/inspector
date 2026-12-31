@@ -1,14 +1,18 @@
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
   eventsConformanceBodySchema,
+  eventsRunContext,
   normalizeEventsProfile,
   PUSH_AND_SHOULDS_OFF_MESSAGE,
   pushOrShouldChecks,
   resolveSelectedCheckIds,
   requiresInbox,
   runsRuleChecks,
-  type EventsConformanceBody,
+  runEventsWithinDeadline,
+  type EventsProgress,
+  type EventsRunOptions,
 } from "../shared/conformance-events.js";
 import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "../../../shared/client-feature-flags.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
@@ -34,20 +38,17 @@ import {
 
 class InvalidEventsReceiverError extends Error {}
 
-interface ExecuteLocalEventsConformanceArgs {
+interface ExecuteLocalEventsConformanceArgs extends EventsRunOptions {
   manager: MCPClientManager;
   serverId: string;
-  body: EventsConformanceBody;
   /** Receive webhooks at an MCPJam URL, made with this person's login. */
   hostedReceiver?: { projectId: string; bearer: string };
-  /** `conformance-events-push-and-shoulds`. Off unless the route says so. */
-  pushAndShoulds?: boolean;
-  signal?: AbortSignal;
 }
 
 export async function executeLocalEventsConformance(
   args: ExecuteLocalEventsConformanceArgs,
 ): Promise<EventsConformanceResult> {
+  const start = Date.now();
   const { publicOrigin, insecureLocalReceiver } = args.body;
   const pushAndShoulds = args.pushAndShoulds === true;
   const resolvedCheckIds = resolveSelectedCheckIds(args.body, pushAndShoulds);
@@ -85,8 +86,8 @@ export async function executeLocalEventsConformance(
     );
   }
   try {
-    const run = (manager: MCPClientManager, serverId: string) =>
-      runEventsConformance({
+    const run = (manager: MCPClientManager, serverId: string) => {
+      return runEventsConformance({
         __suppressTelemetry: true,
         manager,
         serverId,
@@ -104,17 +105,15 @@ export async function executeLocalEventsConformance(
           ? { eventArguments: args.body.eventArguments }
           : {}),
         ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
-        ...(args.body.waitForEventMs !== undefined
-          ? { waitForEventMs: args.body.waitForEventMs }
-          : {}),
+        ...eventsRunContext(args, start),
         ...(args.body.pushHeartbeatWaitMs !== undefined
           ? { pushHeartbeatWaitMs: args.body.pushHeartbeatWaitMs }
           : {}),
         ...(args.body.cleanupTimeoutMs !== undefined
           ? { cleanupTimeoutMs: args.body.cleanupTimeoutMs }
           : {}),
-        ...(args.signal ? { signal: args.signal } : {}),
       });
+    };
     return await withLocalEventsVersion(
       args.manager, args.serverId, args.body.protocolVersion, run, args.signal,
     );
@@ -138,6 +137,7 @@ const localEventsSchema = eventsConformanceBodySchema.safeExtend({
 const eventsConformanceLocal = new Hono();
 
 eventsConformanceLocal.post("/", async (c) => {
+  const requestStartedAt = Date.now();
   try {
     const enabled = await resolveConformanceEventsRollout(
       c.req.header("authorization"),
@@ -181,25 +181,66 @@ eventsConformanceLocal.post("/", async (c) => {
         403,
       );
     }
-    const result = await executeLocalEventsConformance({
-      manager: c.mcpClientManager,
+    const run = (
+      signal: AbortSignal,
+      progress?: EventsProgress,
+    ) => runEventsWithinDeadline(
+      { body: parsed.data, signal, pushAndShoulds, ...progress },
       serverId,
-      body: parsed.data,
-      ...(hostedReceiver && bearer
-        ? { hostedReceiver: { ...hostedReceiver, bearer } }
-        : {}),
-      pushAndShoulds,
-      signal: c.req.raw.signal,
-    });
+      requestStartedAt,
+      (options) => executeLocalEventsConformance({
+        ...options,
+        manager: c.mcpClientManager,
+        serverId,
+        ...(hostedReceiver && bearer
+          ? { hostedReceiver: { ...hostedReceiver, bearer } }
+          : {}),
+      }),
+    );
+    // The browser owns the whole run. Send completed checks before it aborts
+    // this request so it can still save them when a later check times out.
+    if (c.req.header("accept") === "text/event-stream") {
+      return streamSSE(c, async (stream) => {
+        const cancel = new AbortController();
+        stream.onAbort(() => cancel.abort());
+        const signal = AbortSignal.any([c.req.raw.signal, cancel.signal]);
+        // A replay can fire 1,000 triggers. Send each state change just once.
+        const sentStatuses = new Map<string, string>();
+        try {
+          const result = await run(signal, {
+            onCheckStart: (started) => {
+              void stream.writeSSE({ data: JSON.stringify({ started }) });
+            },
+            onTriggerUpdate: (journal) => {
+              const triggers = journal.filter(({ groupId, status }) => {
+                if (sentStatuses.get(groupId) === status) return false;
+                sentStatuses.set(groupId, status);
+                return true;
+              });
+              if (triggers.length) void stream.writeSSE({ data: JSON.stringify({ triggers }) });
+            },
+            onCheckComplete: (partial) =>
+              stream.writeSSE({ data: JSON.stringify({ partial }) }),
+          });
+          await stream.writeSSE({ data: JSON.stringify({ result }) });
+        } catch (error) {
+          if (signal.aborted) return;
+          if (!(error instanceof InvalidEventsReceiverError)) reportFailure(error);
+          await stream.writeSSE({
+            data: JSON.stringify({
+              error: error instanceof Error ? error.message : "Unknown error",
+            }),
+          });
+        }
+      });
+    }
+    const result = await run(c.req.raw.signal);
     return c.json({ success: true, result });
   } catch (error) {
     if (error instanceof InvalidEventsReceiverError) {
       return c.json({ success: false, error: error.message }, 400);
     }
-    reportRouteFailure("[Conformance Events]", error, {
-      source: "mcp.conformance.events",
-      hop: "user_server_hop",
-    });
+    reportFailure(error);
     return c.json(
       {
         success: false,
@@ -209,5 +250,12 @@ eventsConformanceLocal.post("/", async (c) => {
     );
   }
 });
+
+function reportFailure(error: unknown) {
+  reportRouteFailure("[Conformance Events]", error, {
+    source: "mcp.conformance.events",
+    hop: "user_server_hop",
+  });
+}
 
 export default eventsConformanceLocal;

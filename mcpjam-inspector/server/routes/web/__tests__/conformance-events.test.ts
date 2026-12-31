@@ -94,7 +94,7 @@ function setup(baseFetch?: typeof fetch) {
   };
 }
 
-it("returns a shared receipt, survives disconnect beyond five minutes, and deduplicates replay", async () => {
+it("returns a shared receipt, survives disconnect within its budget, and deduplicates replay", async () => {
   const { request, stop } = setup();
   execute.mockImplementationOnce(
     ({ signal }) =>
@@ -113,14 +113,14 @@ it("returns a shared receipt, survives disconnect beyond five minutes, and dedup
     runId: "shared",
     reused: true,
   });
-  await vi.advanceTimersByTimeAsync(321000);
+  await vi.advanceTimersByTimeAsync(299999);
   expect(execute).toHaveBeenCalledTimes(1);
   expect(mutation.mock.calls[0][1]).toMatchObject({
     requestedSuites: ["protocol", "events"],
     backgroundEvents: true,
   });
   expect(mutation.mock.calls.filter(([, args]) => args.events)).toHaveLength(
-    16,
+    299,
   );
   const job = execute.mock.calls[0][0];
   expect(job.signal?.aborted).toBe(false);
@@ -135,6 +135,88 @@ it("returns a shared receipt, survives disconnect beyond five minutes, and dedup
   stop();
   await expect(job.beforeTrigger!()).rejects.toThrow();
   expect(job.signal?.aborted).toBe(true);
+});
+
+it("aborts in-flight work on backend cancellation before a short deadline", async () => {
+  const { request, stop } = setup();
+  execute.mockImplementationOnce(
+    ({ signal }) => new Promise((_, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    }),
+  );
+  await request(undefined, { runTimeoutSeconds: 10, otherSuites: [] });
+  await vi.advanceTimersByTimeAsync(250);
+  const job = execute.mock.calls[0][0];
+  expect(job.signal?.aborted).toBe(false);
+  stop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(job.signal?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(mutation.mock.calls.filter(([, args]) => args.events)).toHaveLength(1);
+  expect(action.mock.calls.map(([, args]) => args.status)).toEqual(["running"]);
+});
+
+it.each([
+  { otherSuites: [], runTimeoutSeconds: 1 },
+  { otherSuites: ["protocol"], runTimeoutSeconds: 1 },
+  { otherSuites: [], runTimeoutSeconds: undefined },
+])("stops Events at the run deadline and keeps earlier checks ($otherSuites, $runTimeoutSeconds)", async ({ otherSuites, runTimeoutSeconds }) => {
+  const { request } = setup();
+  const seconds = runTimeoutSeconds ?? 300;
+  execute.mockImplementationOnce(async (job) => {
+    await job.onCheckComplete!({
+      profile: DRAFT_PROFILE_ID, target: "server", overrides: [],
+      outcome: "passed", passed: true, durationMs: 10,
+      summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+      checks: [{ id: "events-3", title: "First", strength: "MUST", status: "passed", message: "Passed", durationMs: 10 }],
+    });
+    job.onCheckStart!("events-4");
+    return new Promise(() => {});
+  });
+  expect((await request(undefined, { checkIds: ["events-3", "events-4", "events-5"], otherSuites, runTimeoutSeconds })).status).toBe(200);
+  expect(mutation.mock.calls[0][1].runTimeoutSeconds).toBe(seconds);
+  await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+  const job = execute.mock.calls[0][0];
+  expect(job.signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(job.signal?.aborted).toBe(true);
+  await expect(job.beforeTrigger!()).rejects.toThrow(/timed out/i);
+  expect(authorized).not.toHaveBeenCalled();
+  const final = action.mock.lastCall?.[1];
+  expect(final).toMatchObject({ status: "completed", report: { passed: false, outcome: "incomplete" } });
+  const cases = final.report.groups.flatMap((group: { cases: unknown[] }) => group.cases);
+  expect(cases).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "events-3", status: "passed" }),
+    expect.objectContaining({ id: "events-4", status: "skipped", skipReason: "could-not-run",
+      details: expect.objectContaining({ interruption: "interrupted" }) }),
+    expect.objectContaining({ id: "events-5", status: "skipped", skipReason: "could-not-run",
+      details: expect.objectContaining({ interruption: "not started" }) }),
+  ]));
+});
+
+it("includes hosted setup in the 10 second budget and never starts a late trigger", async () => {
+  const { request } = setup();
+  action.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 3_000)));
+  const send = vi.fn();
+  execute.mockImplementationOnce(async (job) => {
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    await job.beforeTrigger!();
+    send();
+    return new Promise(() => {});
+  });
+  const controller = new AbortController();
+  expect((await request(controller.signal, { runTimeoutSeconds: 10 })).status).toBe(200);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(3_000);
+  const job = execute.mock.calls[0][0];
+  expect(job.body.remainingRunTimeoutMs).toBe(7_000);
+  await vi.advanceTimersByTimeAsync(7_000);
+  expect(job.signal?.aborted).toBe(true);
+  const saved = action.mock.lastCall?.[1];
+  expect(saved.report.outcome).toBe("incomplete");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(send).not.toHaveBeenCalled();
+  expect(action.mock.lastCall?.[1]).toBe(saved);
 });
 
 it("returns an authorized replay even when the new-run budget is exhausted", async () => {
