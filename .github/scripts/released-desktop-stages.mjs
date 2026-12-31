@@ -106,8 +106,13 @@ export function directorySize(directory) {
   return "96_or_more";
 }
 
-export function shouldInspectBlankStartup(stage, subscription, child) {
+// A transport timeout or malformed response can follow valid inactive samples.
+// Only the poller's own deadline warrants the additional Mac diagnostics.
+export class RendererSubscriptionTimeout extends Error {}
+
+export function shouldInspectBlankStartup(stage, subscription, child, error) {
   return (
+    error instanceof RendererSubscriptionTimeout &&
     stage === "scope_blank" &&
     subscription === "never_active" &&
     child.exitCode === null &&

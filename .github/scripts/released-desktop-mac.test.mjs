@@ -177,10 +177,12 @@ test("only a live blank target after healthy but inactive startup requests hints
         [1, null],
         [null, "SIGTERM"],
       ]);
-      const enabled = stages.shouldInspectBlankStartup(stage, subscription, {
-        exitCode,
-        signalCode,
-      });
+      const enabled = stages.shouldInspectBlankStartup(
+        stage,
+        subscription,
+        { exitCode, signalCode },
+        new stages.RendererSubscriptionTimeout(),
+      );
       const expected =
         stage === "scope_blank" &&
         subscription === "never_active" &&

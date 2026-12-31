@@ -390,3 +390,101 @@ test("renderer presence uses an output-free parent-scoped process check", () => 
     );
   }
 });
+
+test("an earlier inactive sample cannot turn a health error into a blank startup timeout", async (t) => {
+  const { watchLaunch } = await import("./released-desktop.mjs");
+  const { shouldInspectBlankStartup } =
+    await import("./released-desktop-stages.mjs");
+  let now;
+  let next;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(globalThis, "fetch", () => next());
+  const pass = await checkProperty(
+    async (draw) => {
+      const outcome = draw.pick([
+        "timeout",
+        "late_timeout",
+        "bad_body",
+        "bad_status",
+        "deadline",
+        "fractional",
+      ]);
+      const expired = outcome === "deadline" || outcome === "fractional";
+      now = 0;
+      let requests = 0;
+      let subscription;
+      const healthError = new Error(
+        "Renderer never held an active subscription",
+      );
+      next = async () => {
+        requests++;
+        if (requests > 1) {
+          if (outcome === "late_timeout") now = 90_000;
+          if (outcome === "timeout" || outcome === "late_timeout")
+            throw healthError;
+          if (outcome === "bad_status") return { status: 502 };
+        }
+        return {
+          status: 200,
+          async json() {
+            if (requests > 1 && outcome === "bad_body") throw healthError;
+            return { status: "ok", version: "3.39.0", hasActiveClient: false };
+          },
+        };
+      };
+      const child = {
+        exitCode: null,
+        signalCode: null,
+        kill: () => true,
+        stdio: [],
+      };
+      const probes = [];
+      const run = () =>
+        watchLaunch(
+          { child, exited: Promise.resolve(true) },
+          () =>
+            waitForRenderer(
+              1234,
+              "3.39.0",
+              child,
+              0,
+              async (ms) => {
+                now += ms;
+                if (outcome === "fractional" && now === 1000) now = 89_999.5;
+              },
+              (state) => {
+                subscription = state;
+              },
+            ),
+          async (error) => {
+            const blank = shouldInspectBlankStartup(
+              "scope_blank",
+              subscription,
+              child,
+              error,
+            );
+            if (blank) probes.push("hints");
+            return blank;
+          },
+          () => probes.push("compare"),
+        );
+      await assert.rejects(run, (error) => {
+        if (expired)
+          return error !== healthError && error.message === healthError.message;
+        if (outcome === "bad_status") return error.code === "ERR_ASSERTION";
+        return error === healthError;
+      });
+      assert.equal(subscription, "never_active");
+      if (expired) assert.equal(now, 90_000);
+      assert.equal(
+        requests,
+        outcome === "deadline" ? 179 : outcome === "fractional" ? 1 : 2,
+      );
+      assert.deepEqual(probes, expired ? ["hints", "compare"] : []);
+      draw.saw(probes.length ? "eligible" : "skipped");
+    },
+    { everyCase: true, maxCases: 6 },
+  );
+  assert.equal(pass.cases, 6);
+  assert.deepEqual({ ...pass.saw }, { eligible: 2, skipped: 4 });
+});

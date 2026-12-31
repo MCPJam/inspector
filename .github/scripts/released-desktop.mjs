@@ -23,6 +23,7 @@ import {
   rendererAtFailure,
   macStartupHints,
   networkHelperAtFailure,
+  RendererSubscriptionTimeout,
   shouldInspectBlankStartup,
 } from "./released-desktop-stages.mjs";
 
@@ -166,7 +167,9 @@ export async function waitForRenderer(
     );
     await pause(Math.min(500, deadline - performance.now()));
     const remaining = Math.floor(deadline - performance.now());
-    if (remaining <= 0) break;
+    // A fractional millisecond cannot fit a request. Recheck the deadline
+    // instead of declaring a subscription timeout before it actually expires.
+    if (remaining <= 0) continue;
     let response;
     try {
       response = await fetch("http://127.0.0.1:" + port + "/health", {
@@ -194,10 +197,9 @@ export async function waitForRenderer(
       onPending?.("active_too_briefly");
     } else onPending?.(seenClient ? "disconnected" : "never_active");
   }
-  throw new Error(
-    !seenServer
-      ? "Embedded server never became healthy"
-      : "Renderer never held an active subscription",
+  if (!seenServer) throw new Error("Embedded server never became healthy");
+  throw new RendererSubscriptionTimeout(
+    "Renderer never held an active subscription",
   );
 }
 
@@ -317,11 +319,13 @@ async function observe(binary, version, options, onBlank) {
     if (comparison || !probe) return timings;
     return { ...timings, ...(await exerciseTools(probe)) };
   }
-  async function diagnoseFailure() {
+  async function diagnoseFailure(error) {
     if (comparison) return false;
     const stage = await probe?.stage();
     const blank =
-      mac && !started && shouldInspectBlankStartup(stage, subscription, child);
+      mac &&
+      !started &&
+      shouldInspectBlankStartup(stage, subscription, child, error);
     if (probe)
       writeSync(
         2,
@@ -395,7 +399,7 @@ export async function watchLaunch(desktop, run, diagnose, onBlank) {
   } catch (error) {
     failure = { error, blank: false };
     try {
-      failure.blank = await diagnose();
+      failure.blank = await diagnose(error);
     } catch {
       // Preserve the startup error and skip the comparison on incomplete evidence.
       failure.blank = false;
