@@ -398,3 +398,123 @@ it.each(["503", "timeout"])(
     await logger.flush();
   },
 );
+
+it("moves exactly the counter an HTTP terminal earns, and none for excluded events", async () => {
+  const { createInspectorDelivery } = await import("../inspector-delivery.js");
+
+  const report = await checkProperty(
+    async (draw) => {
+      const [statusCode, byStatus] = draw.pick([
+        [undefined, "excluded"],
+        ["200", "excluded"],
+        [200.5, "excluded"],
+        [99, "excluded"],
+        [600, "excluded"],
+        [100, "completed"],
+        [399, "completed"],
+        [400, "refused"],
+        [423, "refused"],
+        [424, "failed"],
+        [425, "refused"],
+        [498, "refused"],
+        [499, "refused"],
+        [500, "failed"],
+        [599, "failed"],
+      ] as const);
+      const [event, outcome] = draw.pick([
+        ["http.request.completed", undefined],
+        ["http.request.failed", undefined],
+        ["http.stream.closed", "completed"],
+        ["http.stream.closed", "aborted"],
+        ["http.stream.closed", "errored"],
+        ["http.stream.closed", undefined],
+        ["http.stream.opened", undefined],
+      ] as const);
+      let kind: "completed" | "failed" | "refused" | "excluded" = byStatus;
+      if (event === "http.stream.opened") kind = "excluded";
+      else if (event === "http.stream.closed" && byStatus !== "excluded") {
+        if (outcome === "aborted") kind = "refused";
+        else if (outcome === "errored" && statusCode !== 499) kind = "failed";
+        // Without a known ending, only the status can still show a problem.
+        else if (!outcome && byStatus !== "failed" && statusCode !== 499)
+          kind = "excluded";
+      }
+      send.mockClear();
+      const delivery = createInspectorDelivery(() => false);
+      delivery?.http({ event, statusCode, outcome });
+      await vi.advanceTimersByTimeAsync(30000);
+      const counters = snapshot(0).counts;
+      if (kind !== "excluded") counters[`inspector.${kind}_total`] = 1;
+      expect(snapshot(1).counts).toEqual(counters);
+      await delivery?.stop();
+      draw.saw(kind);
+    },
+    { everyCase: true, maxCases: 105 },
+  );
+  expect(report.saw).toEqual({
+    completed: 6,
+    failed: 21,
+    refused: 27,
+    excluded: 51,
+  });
+});
+
+it("leaves every counter unchanged while the configuration is disabled", async () => {
+  const { createInspectorDelivery } = await import("../inspector-delivery.js");
+
+  const report = await checkProperty(
+    async (draw) => {
+      const [name, value] = draw.pick([
+        [undefined, undefined],
+        ["opt-out callback", undefined],
+        ["hosted mode", undefined],
+        ["NODE_ENV", "test"],
+        ["ENVIRONMENT", "staging"],
+        ["ENVIRONMENT", undefined],
+        ["RAILWAY_ENVIRONMENT_NAME", "preview"],
+        ["DO_NOT_TRACK", "1"],
+        ["MCPJAM_TELEMETRY_DISABLED", "true"],
+      ] as const);
+      const afterStart = draw.pick([true, false]);
+      let silenced = false;
+      const toggle = (off: boolean) => {
+        if (name === "opt-out callback") silenced = off;
+        else if (name === "hosted mode") mocks.hosted = !off;
+        else if (name && off) vi.stubEnv(name, value);
+      };
+      const restore = () => {
+        silenced = false;
+        mocks.hosted = true;
+        vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("ENVIRONMENT", "prod");
+        vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "production");
+        vi.stubEnv("DO_NOT_TRACK", "");
+        vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
+      };
+      send.mockClear();
+      toggle(!afterStart);
+      const delivery = createInspectorDelivery(() => silenced);
+      toggle(afterStart);
+      delivery?.http({ event: "http.request.completed", statusCode: 200 });
+      delivery?.desktop(desktopBatch.parse([desktop]));
+      restore();
+      await vi.advanceTimersByTimeAsync(30000);
+      if (name && !afterStart) {
+        expect(delivery).toBeUndefined();
+        expect(send).not.toHaveBeenCalled();
+        draw.saw("never started");
+      } else {
+        const counters = snapshot(0).counts;
+        if (!name) {
+          counters["inspector.completed_total"] = 1;
+          counters["desktop_win32.completed_total"] = 1;
+        }
+        expect(snapshot(1).counts).toEqual(counters);
+        draw.saw(name ? "ignored" : "counted");
+      }
+      await delivery?.stop();
+    },
+    { everyCase: true, maxCases: 18 },
+  );
+  expect(report.saw).toEqual({ "never started": 8, ignored: 8, counted: 2 });
+});
