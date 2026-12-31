@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gunzipSync } from "node:zlib";
+import { checkProperty } from "@mcpjam/testing/property";
 import { Hono } from "hono";
 vi.mock("../../utils/request-logger.js", () => ({
   getSystemLogger: () => ({ event: vi.fn() }),
@@ -47,6 +48,45 @@ afterEach(() => {
 });
 
 describe("the relay under DO_NOT_TRACK", () => {
+  it("honors the browser's most restrictive header on both mounts without disabling the next request", async () => {
+    vi.stubEnv("DO_NOT_TRACK", "0");
+    const upstream = vi.fn(async () => new Response("ok"));
+    vi.stubGlobal("fetch", upstream);
+    const app = relayApp();
+    const report = await checkProperty(
+      async (draw) => {
+        const prefix = draw.pick([...RELAY_MOUNT_PREFIXES]);
+        const header = draw.pick(["DNT", "Sec-GPC"]);
+        const value = draw.pick(["1", "0, TRUE", "yes, 0", "0"]);
+        const suppressed = value !== "0";
+        const send = (signal: string) =>
+          app.request(`${prefix}/e/`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              DNT: "0",
+              "Sec-GPC": "0",
+              [header]: signal,
+            },
+            body: connectOutcome(),
+          });
+        upstream.mockClear();
+        const response = await send(value);
+        expect(response.status).toBe(suppressed ? 403 : 200);
+        expect(upstream).toHaveBeenCalledTimes(suppressed ? 0 : 1);
+        if (suppressed)
+          expect(await response.json()).toEqual({
+            error: "telemetry_disabled",
+          });
+        expect((await send("0")).status).toBe(200);
+        expect(upstream).toHaveBeenCalledTimes(suppressed ? 1 : 2);
+        draw.saw(suppressed ? "suppressed" : "enabled");
+      },
+      { everyCase: true, maxCases: 16, maxMs: 1000 },
+    );
+    expect(report.saw).toEqual({ suppressed: 12, enabled: 4 });
+  });
+
   it.each(["1", "true"])(
     "forwards nothing on either mount when DO_NOT_TRACK=%s",
     async (value) => {

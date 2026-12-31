@@ -181,7 +181,14 @@ export function useTelemetryPrivacyContext(
   }
   const answered = !(raw instanceof Error) && isTelemetryPolicy(raw);
   const policy = answered
-    ? { recording: raw.recording, identity: raw.identity, content: raw.content }
+    ? {
+        recording: raw.recording,
+        identity: raw.identity,
+        content: raw.content,
+        ...(raw.suppressClientLocation
+          ? { suppressClientLocation: true as const }
+          : {}),
+      }
     : { ...CONSERVATIVE_TELEMETRY_POLICY };
   lastIdentityRef.current = { key: subscriptionKey, identity: policy.identity };
   return {
