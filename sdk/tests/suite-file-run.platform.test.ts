@@ -8,6 +8,7 @@
  * called, with which credentials and headers, and that nothing ever reached
  * an eval-results or artifact-ingestion endpoint.
  */
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runSuiteFile } from "../src/suite-file-run/run-suite-file.js";
 import * as telemetry from "../src/telemetry.js";
@@ -19,6 +20,16 @@ import {
 
 const PLATFORM = "https://platform.example.com";
 const PROXY = "https://proxy.example.com/web/harness/model-proxy/anthropic";
+
+const proxy = new URL(PROXY);
+function isProxyRequest(url: string): boolean {
+  const target = new URL(url);
+  return (
+    target.origin === proxy.origin &&
+    (target.pathname === proxy.pathname ||
+      target.pathname.startsWith(proxy.pathname + "/"))
+  );
+}
 
 let fixture: PolicyTargetFixture;
 const realFetch = globalThis.fetch;
@@ -50,7 +61,8 @@ function stubPlatform(
           : input instanceof URL
             ? input.href
             : input.url;
-      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      if (new URL(url).origin === new URL(fixture.url).origin)
+        return realFetch(input, init);
       const headers: Record<string, string> = {};
       new Headers(init?.headers ?? request?.headers).forEach((value, key) => {
         headers[key] = value;
@@ -84,7 +96,7 @@ function stubPlatform(
       }
       if (url.endsWith("/model-leases/revoke"))
         return Response.json({ ok: true, revoked: 1 });
-      if (url.startsWith(PROXY)) {
+      if (isProxyRequest(url)) {
         generations += 1;
         if (options.refuseGeneration) {
           return Response.json(options.refuseGeneration.body, {
@@ -187,6 +199,117 @@ describe("MCPJam-hosted inference", () => {
     start.mockRestore();
   });
 
+  it("sends only the anonymous suite outcome unless opted out or counted by the CLI", async () => {
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const result = draw.pick([
+          "passed",
+          "failed",
+          "errored",
+          "aborted",
+          "inconclusive",
+          "notEstablished",
+        ]);
+        const outcome =
+          result === "inconclusive" || result === "notEstablished"
+            ? "failed"
+            : result;
+        const cli = draw.pick([false, true]);
+        const [dnt, disabled] = draw.pick([
+          [undefined, undefined],
+          ["1", undefined],
+          ["true", undefined],
+          [undefined, "1"],
+          [undefined, "true"],
+        ] as const);
+        const sent = stubPlatform({
+          refuseGeneration:
+            result === "inconclusive" || result === "notEstablished"
+              ? {
+                  status: result === "inconclusive" ? 400 : 402,
+                  body: { error: "PRIVATE_SENTINEL" },
+                }
+              : undefined,
+        });
+        vi.stubEnv("DO_NOT_TRACK", dnt);
+        vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", disabled);
+        vi.stubEnv("MCPJAM_CI_AUTODETECT", "true");
+        vi.stubEnv("GITHUB_ACTIONS", "true");
+        vi.stubEnv("GITHUB_REPOSITORY", "PRIVATE_SENTINEL/repo");
+        const source =
+          outcome === "errored"
+            ? "PRIVATE_SENTINEL: ["
+            : result === "failed"
+              ? SUITE.replace("toolCalledAtLeastOnce", "toolNeverCalled")
+              : SUITE;
+        const run = runSuiteFile(source, {
+          surface: cli ? "cli" : undefined,
+          signal: outcome === "aborted" ? AbortSignal.abort() : undefined,
+          servers: { notes: { config: { url: fixture.url } } },
+          inference: {
+            resolveMcpjam: async () => ({
+              baseUrl: PLATFORM,
+              projectId: "proj_123",
+              getAuth: async () => "PRIVATE_SENTINEL",
+            }),
+          },
+        });
+        if (outcome === "errored" || outcome === "aborted") {
+          await expect(run).rejects.toMatchObject({
+            code: outcome === "errored" ? "SUITE_FILE_INVALID" : "CANCELLED",
+          });
+        } else {
+          expect((await run).verdict).toBe(result);
+        }
+
+        const external = sent.filter(
+          ({ url }) => new URL(url).origin !== PLATFORM && !isProxyRequest(url)
+        );
+        if (cli || dnt || disabled) {
+          expect(external.length).toBe(0);
+          draw.saw("suppressed");
+          return;
+        }
+        expect(external.length).toBe(1);
+        const [request] = external;
+        expect(request.url).toBe("https://us.i.posthog.com/batch/");
+        expect(request.method).toBe("POST");
+        expect(request.headers).toEqual({ "content-type": "application/json" });
+        const payload = JSON.parse(request.body);
+        expect(Object.keys(payload).sort()).toEqual(["api_key", "batch"]);
+        expect(typeof payload.api_key).toBe("string");
+        expect(payload.batch).toEqual([
+          {
+            event: "sdk_run_completed",
+            distinct_id: "anonymous",
+            timestamp: expect.stringMatching(/^\d{4}-.*Z$/),
+            properties: {
+              entry_point: "suite_file",
+              outcome,
+              duration_ms: expect.any(Number),
+              is_ci: true,
+              sdk_version: expect.stringMatching(/^\d+\.\d+\.\d+/),
+              sdk_language: "typescript",
+              $insert_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
+              $geoip_disable: true,
+              $process_person_profile: false,
+            },
+          },
+        ]);
+        expect(request.body.includes("PRIVATE_SENTINEL")).toBe(false);
+        draw.saw(outcome);
+      },
+      { everyCase: true, maxCases: 60 }
+    );
+    expect(saw).toEqual({
+      passed: 1,
+      failed: 3,
+      errored: 1,
+      aborted: 1,
+      suppressed: 54,
+    });
+  }, 30_000);
+
   it("pre-mints one lease, sends the refreshed bearer and headers to the platform only, and revokes", async () => {
     const sent = stubPlatform();
     let reads = 0;
@@ -214,7 +337,7 @@ describe("MCPJam-hosted inference", () => {
     expect(mints[0]!.headers.authorization).toMatch(/^Bearer tok_\d+$/);
     expect(mints[0]!.headers["x-mcpjam-client"]).toBe("cli-test");
 
-    const proxied = sent.filter((entry) => entry.url.startsWith(PROXY));
+    const proxied = sent.filter((entry) => isProxyRequest(entry.url));
     expect(proxied.length).toBeGreaterThanOrEqual(4);
     for (const request of proxied) {
       expect(request.headers["x-mcpjam-harness-lease"]).toBe("lease_1");
@@ -228,7 +351,7 @@ describe("MCPJam-hosted inference", () => {
     // Only the lease API and the proxy: nothing else left the process.
     for (const entry of sent) {
       expect(
-        entry.url.startsWith(PROXY) ||
+        isProxyRequest(entry.url) ||
           entry.url === `${PLATFORM}/api/v1/projects/proj_123/model-leases` ||
           entry.url ===
             `${PLATFORM}/api/v1/projects/proj_123/model-leases/revoke`
@@ -268,7 +391,7 @@ describe("MCPJam-hosted inference", () => {
     // The second iteration was never run against a proxy that keeps refusing.
     expect(rest!.status).not.toBe("failed");
     expect(
-      sent.filter((entry) => entry.url.startsWith(PROXY)).length
+      sent.filter((entry) => isProxyRequest(entry.url)).length
     ).toBeLessThanOrEqual(1);
   });
 
@@ -301,7 +424,7 @@ describe("MCPJam-hosted inference", () => {
       phase: "setup",
     });
     expect(fixture.calls.read_note).toBe(0);
-    expect(sent.some((entry) => entry.url.startsWith(PROXY))).toBe(false);
+    expect(sent.some((entry) => isProxyRequest(entry.url))).toBe(false);
   });
 
   it("refuses the organization's own-keys policy at mint as unsupported, never as credentials", async () => {
@@ -338,7 +461,7 @@ describe("MCPJam-hosted inference", () => {
       /requires its own provider keys[\s\S]*Choose a model from an organization provider/
     );
     expect(fixture.calls.read_note).toBe(0);
-    expect(sent.some((entry) => entry.url.startsWith(PROXY))).toBe(false);
+    expect(sent.some((entry) => isProxyRequest(entry.url))).toBe(false);
   });
 
   it("stops on the proxy's 409 policy refusal as orgPolicy", async () => {
