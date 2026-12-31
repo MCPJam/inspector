@@ -5105,6 +5105,7 @@ export default function App() {
       },
       telemetryPrivacy.actor,
       telemetryPrivacy.answered ? telemetryPrivacy.policy?.content : undefined,
+      telemetryPrivacy.policy?.suppressClientLocation,
     );
   });
   // Identity answers belong to this actor; missing answers stay id-only.

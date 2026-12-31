@@ -1,6 +1,6 @@
 import { browserDoNotTrack } from "./runtime-config";
 import {
-  liveTelemetryContentPolicy,
+  liveTelemetryTransportPolicy,
   postHogOptedOut,
 } from "./telemetry-transport-policy";
 import { TELEMETRY_POLICY_HEADER } from "../../../shared/posthog-project";
@@ -23,7 +23,7 @@ export function installTelemetryTransport(): () => void {
       /^\/(tlm|relay)(\/|$)/.test(url.pathname)
     );
   };
-  const livePolicy = liveTelemetryContentPolicy;
+  const livePolicy = liveTelemetryTransportPolicy;
   const originalFetch = window.fetch;
   const originalGlobalFetch = globalThis.fetch;
   const wrapped: typeof fetch = (input, init) => {

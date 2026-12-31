@@ -6,6 +6,7 @@ import { Hono, type Context, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { CANIUSE_LANDING_HOSTS, HOSTED_MODE } from "../config.js";
 import { POSTHOG_PROJECT_KEY } from "../utils/analytics.js";
+import { requestOptsOutOfAnalytics } from "../utils/request-analytics.js";
 import { telemetryOptedOut } from "../../shared/sentry-identity.js";
 import { createFixedWindowMap } from "../middleware/passthrough-rate-limit.js";
 import {
@@ -21,6 +22,8 @@ import { resolveTelemetryPolicy } from "../services/telemetry-privacy-policy.js"
 import {
   applyEventPolicy,
   disableEventGeoip,
+  isLocationField,
+  stripLocationFields,
   restrictPoliciesAtSend,
   decideEventPolicies,
   isRestricted,
@@ -1306,10 +1309,14 @@ async function readCaptureJson(
   return await parseByLayout(json, layout);
 }
 
-async function serializeCapture(payload: CapturePayload): Promise<string> {
+async function serializeCapture(
+  payload: CapturePayload,
+  restricted: boolean,
+): Promise<string> {
   const parts: string[] = [];
   let pending = 0;
   for (const event of payload.events) {
+    if (restricted) disableEventGeoip(event);
     const json = JSON.stringify(event);
     parts.push(json);
     pending += json.length;
@@ -1335,6 +1342,21 @@ function queryTokens(subpath: string, url: URL): unknown[] {
   const configToken = /^\/array\/([^/]+)\/config(?:\.js)?$/.exec(subpath)?.[1];
   if (configToken !== undefined) tokens.push(configToken);
   return tokens;
+}
+
+function removeLocationParams(params: URLSearchParams): void {
+  for (const key of [...params.keys()]) {
+    if (key.toLowerCase() === "ip" || isLocationField(key)) params.delete(key);
+  }
+}
+
+// Edge providers add address and location headers under different names.
+function keepDiagnosticHeaders(headers: Headers): void {
+  const remove: string[] = [];
+  headers.forEach((_, key) => {
+    if (key !== "user-agent" && key !== "x-request-id") remove.push(key);
+  });
+  for (const key of remove) headers.delete(key);
 }
 
 // Project pinning for everything that is not a capture payload.
@@ -1445,7 +1467,6 @@ async function rewriteCapture(
   const events: Record<string, unknown>[] = [];
   const replay = new ReplayCredentialInspector(scanJsonStrings);
   let dropped = 0;
-  let credentialDropped = 0;
   let envelope: Record<string, unknown>;
   try {
     envelope = decision.policies.some((policy) => policy.content === "strict")
@@ -1467,7 +1488,6 @@ async function rewriteCapture(
       const verdict = await replay.inspect(event);
       if (verdict === "clean") events.push(event as Record<string, unknown>);
       else {
-        credentialDropped++;
         if (verdict === "credential") stats.replayCredentialDrops++;
         else stats.replayUndecodableDrops++;
       }
@@ -1480,13 +1500,19 @@ async function rewriteCapture(
     }
     if (i > 0 && i % 64 === 0) await yieldToEventLoop();
   }
-  if (events.length === 0 && dropped + credentialDropped > 0) {
+  if (events.length === 0) {
     return { kind: "restricted" };
   }
-  if (decision.policies.some(isRestricted)) events.forEach(disableEventGeoip);
-  const serialized = await serializeCapture({ ...payload, envelope, events });
+  const restricted = decision.policies.some(isRestricted);
+  if (restricted) stripLocationFields(envelope);
+  const serialized = await serializeCapture(
+    { ...payload, envelope, events },
+    restricted,
+  );
   const isGet = method === "GET" || method === "HEAD";
-  const params = new URLSearchParams(decision.policies.some((policy) => policy.content === "strict") ? "" : url.search);
+  const strict = decision.policies.some((policy) => policy.content === "strict");
+  const params = new URLSearchParams(strict ? "" : url.search);
+  if (restricted) removeLocationParams(params);
   if (isGet) {
     params.delete("compression");
     params.set("data", serialized);
@@ -1504,7 +1530,7 @@ async function rewriteCapture(
       ? undefined
       : new Uint8Array(await gzipAsync(Buffer.from(serialized))),
     search: query ? `?${query}` : "",
-    restricted: decision.policies.some(isRestricted),
+    restricted,
     unresolved: decision.unresolved > 0,
   };
 }
@@ -1589,11 +1615,14 @@ function caniuseRelayHost(c: Context, url: URL): string | undefined {
 
 const relayRoutes = new Hono();
 
-// DO_NOT_TRACK: the relay forwards nothing, whatever a page sends it. The
-// browser learns the opt-out from its runtime config and sends nothing; this
-// holds for a page that did not. A 4xx, which posthog-js does not retry.
+// A stale client can still send captures after the browser has opted out.
+// Reject before reading the capture or asking about its contexts. A 4xx
+// stops posthog-js retrying it.
 relayRoutes.use("*", async (c, next) => {
-  if (telemetryOptedOut(process.env.DO_NOT_TRACK)) {
+  if (
+    telemetryOptedOut(process.env.DO_NOT_TRACK) ||
+    requestOptsOutOfAnalytics(c)
+  ) {
     return c.json({ error: "telemetry_disabled" }, 403);
   }
   await next();
@@ -1706,8 +1735,7 @@ relayRoutes.all("*", async (c) => {
       body = read;
     }
 
-    // Preserve the subpath verbatim (trailing slashes matter to PostHog) and
-    // the query string (ver, ip flags); a capture request's is rewritten.
+    // Preserve the subpath verbatim. Trailing slashes matter to PostHog.
     let search = url.search;
     if (isCapturePath(subpath)) {
       const capture = await processCapture(
@@ -1751,7 +1779,10 @@ relayRoutes.all("*", async (c) => {
           status,
         );
       }
-      if (capture.restricted) stats.privacyMasked++;
+      if (capture.restricted) {
+        stats.privacyMasked++;
+        keepDiagnosticHeaders(headers);
+      }
       if (capture.unresolved) stats.privacyUnresolved++;
       stats.privacyReplayDropped += capture.dropped;
       body = capture.body;
@@ -1785,6 +1816,10 @@ relayRoutes.all("*", async (c) => {
           status,
         );
       }
+      // SDK reads have no event stamp or trusted policy permitting location.
+      keepDiagnosticHeaders(headers);
+      removeLocationParams(url.searchParams);
+      search = url.search;
     }
 
     // Only /static/* goes to the assets host. Everything else — including
