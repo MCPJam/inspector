@@ -1,3 +1,4 @@
+import { createInspectorDelivery } from "./inspector-delivery.js";
 import { buildLegacyLogRow, buildStrictLogRow } from "../../shared/strict-log.js";
 import * as Sentry from "@sentry/node";
 import { readAxiomRequestTrace } from "./request-trace.js";
@@ -132,6 +133,13 @@ function getAxiom(): Axiom | null {
   return axiomClient;
 }
 
+let delivery: ReturnType<typeof createInspectorDelivery>;
+
+// Run once after loadInspectorEnv, independently of Axiom availability.
+export function startInspectorDelivery() {
+  delivery ??= createInspectorDelivery(isTrackingDisabled);
+}
+
 // Anonymous desktop reports have no authority over the hosted request's
 // trace. Keep provenance explicit and never merge a report into a server log.
 export function queueDesktopOperations(input: unknown) {
@@ -139,6 +147,7 @@ export function queueDesktopOperations(input: unknown) {
   if (telemetryOptedOut(process.env.DO_NOT_TRACK, process.env.MCPJAM_TELEMETRY_DISABLED)) return 403;
   const batch = desktopBatch.safeParse(input);
   if (!batch.success) return 400;
+  delivery?.desktop(batch.data);
   const axiom = getAxiom();
   if (!axiom) return 503;
   axiom.ingest(dataset(), batch.data.map(row => ({
@@ -354,10 +363,10 @@ export const logger = {
   },
 
   /**
-   * Flush pending Axiom events. Call before process exit.
+   * Flush pending Axiom events and stop the counter timer on exit.
    */
   async flush() {
-    await getAxiom()?.flush();
+    await Promise.all([delivery?.stop(), getAxiom()?.flush()]);
   },
 
   event<E extends keyof RequestEventMap>(
@@ -393,6 +402,7 @@ function emit(
     options?.error,
   );
 
+  if (base.environment === "prod") delivery?.http(fullPayload);
   const axiom = getAxiom();
   if (axiom) {
     const trace = readAxiomRequestTrace(base, eventName);
