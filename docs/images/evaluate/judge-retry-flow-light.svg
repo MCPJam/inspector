@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 285" width="760" height="285" role="img" aria-label="Swarm and Goal judge structured output, correction call, and backup judge flow">
+<style>
+text{fill:#1f1e1d;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px}
+.sm{font-size:11px}
+.h{font-weight:600}
+.i{font-style:italic;fill:#5e5d59}
+.b{fill:#faf9f5;stroke:#1f1e1d;stroke-width:1.4}
+.s{fill:#efede6;stroke:#1f1e1d;stroke-width:1.2}
+.dash{stroke-dasharray:5 4}
+.ln{stroke:#1f1e1d;stroke-width:1.4;fill:none;marker-end:url(#ah)}
+.ahp{fill:#1f1e1d}
+</style>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker></defs>
+<rect width="760" height="285" fill="#faf9f5"/>
+
+<rect x="20" y="30" width="195" height="92" rx="4" class="s"/>
+<text x="117" y="54" class="h" text-anchor="middle">Primary judge (call 1)</text>
+<text x="117" y="74" class="sm" text-anchor="middle">Enforced JSON schema</text>
+<text x="117" y="90" class="sm i" text-anchor="middle">Retries brief 429 / 5xx</text>
+<text x="117" y="106" class="sm i" text-anchor="middle">16,384 tokens if thinking</text>
+
+<line x1="215" y1="76" x2="262" y2="76" class="ln"/>
+<text x="238" y="68" class="sm" text-anchor="middle">invalid</text>
+
+<rect x="264" y="30" width="210" height="92" rx="4" class="b"/>
+<text x="369" y="54" class="h" text-anchor="middle">Correction call (call 2)</text>
+<text x="369" y="74" class="sm" text-anchor="middle">Same model told what to fix</text>
+<text x="369" y="90" class="sm i" text-anchor="middle">Requires available budget</text>
+<text x="369" y="106" class="sm i" text-anchor="middle">Skipped on flat-fee / capped runs</text>
+
+<line x1="474" y1="76" x2="523" y2="76" class="ln"/>
+<text x="498" y="68" class="sm" text-anchor="middle">valid</text>
+
+<rect x="525" y="48" width="215" height="56" rx="4" class="s"/>
+<text x="632" y="72" class="h" text-anchor="middle">Saved goal grade</text>
+<text x="632" y="90" class="sm i" text-anchor="middle">Verdict &amp; judge reasoning</text>
+
+<line x1="369" y1="122" x2="369" y2="164" class="ln"/>
+<text x="382" y="148" class="sm i" text-anchor="start">still invalid (unsponsored Swarm default judge)</text>
+
+<rect x="130" y="166" width="480" height="96" rx="4" class="b dash"/>
+<text x="370" y="190" class="h" text-anchor="middle">Backup judge (calls 3–4 · Swarm default judge only)</text>
+<text x="370" y="212" class="sm" text-anchor="middle">Runs on judge_context_limit, judge_model_limits_unknown, or judge_output_invalid</text>
+<text x="370" y="230" class="sm i" text-anchor="middle">Also gets up to 1 correction call when budget allows → up to 4 judge calls total</text>
+<text x="370" y="248" class="sm i" text-anchor="middle">Never runs for picked judges, org keys, or sponsored grades</text>
+</svg>
