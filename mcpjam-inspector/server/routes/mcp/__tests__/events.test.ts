@@ -808,7 +808,7 @@ describe("local events routes", () => {
       receiver: { kind: "custom", baseUrl: "https://user:pass@example.com/hooks" },
     });
     expect(invalid.status).toBe(400);
-    expect(invalid.body.message).toBe("Remove the credentials from the callback URL.");
+    expect(invalid.body.message).toBe("Remove the credentials from the webhook URL.");
 
     const custom = {
       kind: "custom",

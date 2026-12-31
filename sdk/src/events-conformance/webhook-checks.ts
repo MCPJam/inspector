@@ -290,10 +290,11 @@ export async function runWebhookSetupAndStaticProbes(
       error instanceof Error ? error.message : String(error), [main.secret]
     );
     if (accepted) await quietUnsubscribe(ctx, descriptor, args, main.callbackUrl);
-    if (!accepted && rx.insecure && errorCode(error) === -32602 &&
-        /\b(?:must (?:start|begin) with|must (?:use|be)|requires?)\s+https:\/\/|\bhttps\b(?!:\/\/)|\bhttp (?:is )?(?:forbidden|not allowed|not supported)/i.test(message)) {
+    // The spec tells a server to refuse an `http://` URL with this code, but sets
+    // no text for it, so the text can't decide.
+    if (!accepted && rx.insecure && errorCode(error) === -32602) {
       if (!acceptedHttp) {
-        ctx.record("events-subscribe-rejects-http-callback", "passed", "the server required HTTPS");
+        ctx.record("events-subscribe-rejects-http-callback", "passed", "rejected with -32602");
       }
       markReceiverSetup(ctx, receiverChecks);
       return;

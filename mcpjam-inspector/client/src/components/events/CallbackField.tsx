@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import { Copy } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -10,8 +9,8 @@ import { copyToClipboard } from "@/lib/clipboard";
 import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
-  { kind: "local", label: "This machine", detail: "For servers that can reach this machine over HTTP." },
-  { kind: "custom", label: "Custom URL", detail: "Use your own reverse proxy or tunnel." },
+  { kind: "local", label: "This machine", detail: "For local testing only. It uses HTTP (the spec requires HTTPS)." },
+  { kind: "custom", label: "Custom URL", detail: "Your own HTTPS tunnel or proxy that forwards to MCPJam." },
 ] as const;
 
 export function CallbackField({
@@ -31,11 +30,11 @@ export function CallbackField({
     ? `${base}/* → ${localCallbackBase}/*`
     : null;
   const customFlag = custom && base ? ` --public-url '${base.replaceAll("'", "'\\''")}'` : "";
-  const cliFlags = `--mode webhook${customFlag}${form.needsAcknowledgement ? " --insecure-local-receiver" : ""}`;
+  const cliFlags = `--mode webhook${customFlag}${form.plainHttp ? " --insecure-local-receiver" : ""}`;
 
   return (
     <fieldset className="space-y-2 pt-2">
-      <legend className="text-xs font-medium">Callback</legend>
+      <legend className="text-xs font-medium">Webhook URL</legend>
       {choices.map(({ kind, label, detail }) => (
         <label
           key={kind}
@@ -68,7 +67,7 @@ export function CallbackField({
       ))}
       {custom ? (
         <div className="space-y-1">
-          <Label htmlFor={`${id}-url`} className="text-xs">Callback URL</Label>
+          <Label htmlFor={`${id}-url`} className="text-xs">Webhook URL</Label>
           <Input
             id={`${id}-url`}
             value={form.customCallbackUrl}
@@ -85,18 +84,6 @@ export function CallbackField({
           <FieldError id={`${id}-url-error`} className="text-xs">
             {form.callbackUrlError}
           </FieldError>
-        </div>
-      ) : null}
-      {form.needsAcknowledgement ? (
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id={`${id}-http`}
-            checked={form.acknowledged}
-            onCheckedChange={(checked) => form.setAcknowledged(checked === true)}
-          />
-          <Label htmlFor={`${id}-http`} className="text-xs">
-            Allow plain HTTP for local development. Some servers require HTTPS.
-          </Label>
         </div>
       ) : null}
       {rule ? (
