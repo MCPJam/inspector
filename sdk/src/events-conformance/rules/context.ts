@@ -52,8 +52,6 @@ const STREAM_METHODS = [
   EventsTerminatedNotificationMethod,
 ] as const;
 
-/** A stream a check forgot to close ends by itself after this long. */
-const STREAM_MAX_MS = 10 * 60_000;
 const FINAL_FRAME_GRACE_MS = 50;
 
 /** A server may send its JSON-RPC error with an HTTP error status. */
@@ -239,13 +237,15 @@ export async function requestRule(
   serverId: string,
   method: EventsRequestMethod,
   params: Record<string, unknown>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  timeout?: number
 ): Promise<RuleReply> {
   try {
     return {
       ok: true,
       result: await manager.probeServerEvents(serverId, method, params, {
         signal,
+        timeout,
       }),
     };
   } catch (error) {
@@ -257,7 +257,8 @@ export function openRuleStream(
   manager: MCPClientManager,
   serverId: string,
   params: Record<string, unknown>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  timeout?: number
 ): RuleStream {
   const controller = new AbortController();
   const onAbort = () => controller.abort();
@@ -295,7 +296,7 @@ export function openRuleStream(
   const request = manager
     .probeServerEvents(serverId, EventsStreamMethod, params, {
       signal: controller.signal,
-      timeout: STREAM_MAX_MS,
+      timeout,
       stream: {
         onRequestId: (id) => {
           requestId = id;
@@ -373,11 +374,11 @@ export function openRuleStream(
     waitForEnd: (timeoutMs) => until(() => end, timeoutMs),
     async close() {
       controller.abort();
-      await request;
       signal.removeEventListener("abort", onAbort);
       for (const { method, handler } of handlers) {
         manager.removeNotificationHandler(serverId, method, handler);
       }
+      await request;
     },
   };
 }

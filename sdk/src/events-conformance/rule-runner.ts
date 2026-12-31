@@ -19,7 +19,8 @@ import {
 import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { redactWebhookSecretsInText } from "../mcp-client-manager/rpc-log-redaction.js";
-import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
+import { createEventsCleanup } from "./cleanup.js";
+import { sleepWithSignal } from "./delivery-watchers.js";
 import {
   CONFORMANCE_EVENTS_ENV,
   CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
@@ -66,7 +67,10 @@ import type {
   EventsConformanceTriggerJournalEntry,
 } from "./types.js";
 
-const DEFAULT_EVENT_WAIT_MS = 5_000;
+import { createEventsDeadline, type EventsDeadline } from "./deadline.js";
+import { interruptedEventsResult } from "./interrupted.js";
+import { orderedCheckpoints, scheduleEventsChecks } from "./schedule.js";
+
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
 
 function selectChecks(
@@ -114,11 +118,18 @@ interface RuleCatalog {
 /** Every event type `events/list` offers, or how the listing failed. */
 async function readCatalog(
   config: EventsConformanceConfig,
-  signal: AbortSignal
+  deadline: EventsDeadline
 ): Promise<RuleCatalog> {
   const { manager, serverId } = config;
   const { eventTypes, refused, unfinished } = await readEventTypes((params) =>
-    requestRule(manager, serverId, "events/list", params, signal)
+    requestRule(
+      manager,
+      serverId,
+      "events/list",
+      params,
+      deadline.signal,
+      deadline.remainingMs()
+    )
   );
   return refused
     ? {
@@ -198,6 +209,7 @@ async function fireTrigger(
   check: EventsRuleCheck,
   target: RuleContext["target"],
   trigger: ResolvedConformanceTrigger | undefined,
+  deadline: EventsDeadline,
   journal: EventsConformanceTriggerJournalEntry[]
 ): Promise<void> {
   const [group] = planTriggerGroups([
@@ -217,16 +229,22 @@ async function fireTrigger(
     label: group.label,
     status: "pending",
   };
+  const publish = () =>
+    config.onTriggerUpdate?.(journal.map((item) => ({ ...item })));
   journal.push(entry);
+  publish();
   await executeConformanceTrigger({
     group,
     entry,
+    onStarted: publish,
     manager: config.manager,
     serverId: config.serverId,
     ...(config.beforeTrigger ? { beforeTrigger: config.beforeTrigger } : {}),
     ...(config.triggerFetch ? { triggerFetch: config.triggerFetch } : {}),
-    ...(config.signal ? { signal: config.signal } : {}),
+    signal: deadline.signal,
+    remainingMs: deadline.remainingMs,
   });
+  publish();
 }
 
 function toResult(
@@ -262,13 +280,19 @@ export async function runEventsRuleConformance(
   const started = Date.now();
   const selected = selectChecks(config, registered);
   const { manager, serverId } = config;
-  const signal = config.signal ?? new AbortController().signal;
-  const checks: EventsCheckResult[] = [];
+  const deadline = createEventsDeadline(config);
+  const { signal } = deadline;
+  const startedIds = new Set<string>();
+  let unsafeToSubscribe = false;
+  const owners = new Map<string, string>();
+  const results = new Map<string, EventsCheckResult>();
+  const save = orderedCheckpoints(config.onCheckComplete, deadline);
   const cleanupErrors: string[] = [];
   const triggers: EventsConformanceTriggerJournalEntry[] = [];
   let protocolVersion: string | undefined;
 
   const finish = (): EventsConformanceResult => {
+    const checks = selected.flatMap(({ id }) => results.get(id) ?? []);
     const summary = { passed: 0, failed: 0, warned: 0, skipped: 0 };
     for (const check of checks) summary[check.status] += 1;
     // Checks that do not apply must not turn "needs input" into a pass.
@@ -290,27 +314,92 @@ export async function runEventsRuleConformance(
       summary,
       target: serverId,
       durationMs: Date.now() - started,
-      ...(triggers.length > 0 ? { triggers: [...triggers] } : {}),
-      ...(cleanupErrors.length > 0 ? { cleanupErrors } : {}),
+      ...(triggers.length > 0
+        ? { triggers: triggers.map((entry) => ({ ...entry })) }
+        : {}),
+      ...(cleanupErrors.length > 0
+        ? { cleanupErrors: [...cleanupErrors] }
+        : {}),
       ...(signal.aborted ? { cancelled: true } : {}),
     };
   };
-  if (selected.length === 0) return finish();
+  try {
+    if (selected.length > 0) await run();
+    deadline.check();
+    return finish();
+  } catch (error) {
+    if (!signal.aborted) {
+      // A failed checkpoint must also stop checks running in parallel.
+      deadline.stop(error);
+      throw error;
+    }
+    return interruptedEventsResult({
+      partial: finish(),
+      checkIds: selected.map((check) => check.id),
+      startedIds,
+      target: serverId,
+      profile: config.profile,
+      durationMs: Date.now() - started,
+      timedOut: deadline.timedOut(),
+    });
+  } finally {
+    deadline.dispose();
+  }
 
-  const support = await manager.ensureEventsSupport(serverId);
-  protocolVersion = manager.getNegotiatedProtocolVersion(serverId);
-  const base = {
-    protocolVersion: protocolVersion ?? null,
-    declared: support.beta === true,
-  };
-  // A server that did not declare Events is never sent `events/*`.
-  const catalog: RuleCatalog =
-    gateRuleSetup({ ...base, list: { kind: "ok" }, modeOffered: true }) ===
-    undefined
-      ? await readCatalog(config, signal)
-      : { list: { kind: "not-called" }, eventTypes: [] };
+  async function run() {
+    const support = await deadline.run(() =>
+      manager.ensureEventsSupport(serverId)
+    );
+    protocolVersion = manager.getNegotiatedProtocolVersion(serverId);
+    const base = {
+      protocolVersion: protocolVersion ?? null,
+      declared: support.beta === true,
+    };
+    // A server that did not declare Events is never sent `events/*`.
+    const catalog: RuleCatalog =
+      gateRuleSetup({ ...base, list: { kind: "ok" }, modeOffered: true }) ===
+      undefined
+        ? await deadline.run(() => readCatalog(config, deadline))
+        : { list: { kind: "not-called" }, eventTypes: [] };
 
-  for (const check of selected) {
+    await scheduleEventsChecks(
+      selected,
+      (check) => {
+        const trigger = inputFor(config, check)?.trigger;
+        return (
+          !!check.usesTrigger &&
+          (trigger ? trigger.kind !== "wait" : !!config.triggerEvent)
+        );
+      },
+      (check) => perform(check, base, catalog),
+      deadline
+    );
+  }
+
+  async function perform(
+    check: EventsRuleCheck,
+    base: Pick<RuleSetup, "protocolVersion" | "declared">,
+    catalog: RuleCatalog
+  ) {
+    deadline.check();
+    if (unsafeToSubscribe) {
+      results.set(
+        check.id,
+        toResult(
+          check,
+          {
+            verdict: "could-not-run",
+            message: "Previous subscription cleanup failed",
+          },
+          Date.now(),
+          undefined
+        )
+      );
+      await save(finish());
+      return;
+    }
+    startedIds.add(check.id);
+    config.onCheckStart?.(check.id);
     const startedAt = Date.now();
     const input = inputFor(config, check);
     const named = input?.eventName.trim();
@@ -366,15 +455,14 @@ export async function runEventsRuleConformance(
       setupGap = needsSetupDetails("eventsEvent", problem);
     }
     if (!grade && chosen) {
-      const cleanups: Array<{ label: string; run: () => Promise<void> }> = [];
       const refusals: RuleRefusal[] = [];
       const subscribes: RuleReply[] = [];
       const streams: RuleStream[] = [];
       /** `request`, with a note of how each `events/subscribe` was answered. */
       const noted =
         (request: RuleContext["request"]): RuleContext["request"] =>
-        async (method, params) => {
-          const reply = await request(method, params);
+        async (method, params, requestSignal) => {
+          const reply = await request(method, params, requestSignal);
           if (method === "events/subscribe") subscribes.push(reply);
           return reply;
         };
@@ -389,6 +477,8 @@ export async function runEventsRuleConformance(
           ? { kind: "callback" as const, fn: config.triggerEvent }
           : undefined);
       const replayLimit = input?.replayLimit ?? config.replayLimit;
+      const cleanupMs = config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS;
+      const cleanup = createEventsCleanup(cleanupMs);
       const ctx: RuleContext = {
         target,
         modes: usable.filter((mode) => chosen.delivery.includes(mode)),
@@ -398,18 +488,28 @@ export async function runEventsRuleConformance(
         ...(config.receiver ? { receiver: config.receiver } : {}),
         ...(replayLimit !== undefined ? { replayLimit } : {}),
         canTrigger: trigger !== undefined && trigger.kind !== "wait",
-        eventWaitMs:
-          input?.waitForEventMs ??
-          config.waitForEventMs ??
-          DEFAULT_EVENT_WAIT_MS,
+        get eventWaitMs() {
+          return deadline.remainingMs();
+        },
+        claimEvent(id) {
+          const key = JSON.stringify([target.name, id]);
+          if (!owners.has(key)) owners.set(key, check.id);
+          return owners.get(key) === check.id;
+        },
         signal,
-        request: noted(async (method, params) => {
+        request: noted(async (method, params, requestSignal) => {
+          const teardown =
+            method === "events/unsubscribe" && cleanup.closing
+              ? AbortSignal.timeout(cleanupMs)
+              : undefined;
+          if (!teardown) deadline.check();
           const reply = await requestRule(
             manager,
             serverId,
             method,
             params,
-            signal
+            teardown ?? requestSignal ?? signal,
+            teardown ? cleanupMs : deadline.remainingMs()
           );
           if (!reply.ok) refusals.push(reply);
           return reply;
@@ -419,19 +519,36 @@ export async function runEventsRuleConformance(
             use(noted(request))
           ),
         openStream: (params) => {
-          const stream = openRuleStream(manager, serverId, params, signal);
+          deadline.check();
+          const stream = openRuleStream(
+            manager,
+            serverId,
+            params,
+            signal,
+            deadline.remainingMs()
+          );
           streams.push(stream);
-          cleanups.push({ label: `${check.id} stream`, run: stream.close });
+          cleanup.add(`${check.id} stream`, stream.close);
           return stream;
         },
-        trigger: () => fireTrigger(config, check, target, trigger, triggers),
+        trigger: () => {
+          deadline.check();
+          return fireTrigger(
+            config,
+            check,
+            target,
+            trigger,
+            deadline,
+            triggers
+          );
+        },
         sleep: async (ms) => {
           await sleepWithSignal(ms, signal);
         },
-        addCleanup: (run) => cleanups.push({ label: check.id, run }),
+        addCleanup: (run) => cleanup.add(check.id, run),
       };
       try {
-        grade = check.grade(await check.observe(ctx));
+        grade = check.grade(await deadline.run(() => check.observe(ctx)));
       } catch (error) {
         grade = {
           verdict: "could-not-run",
@@ -452,15 +569,25 @@ export async function runEventsRuleConformance(
         loginGap(manager, serverId, refusals) ??
         receiverGap(ctx, subscribes) ??
         argumentsGap(chosen, target, refusals);
-      cleanupErrors.push(
-        ...(await runBoundedCleanup(
-          cleanups.reverse(),
-          config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS
-        ))
-      );
+      // Save the grade while teardown runs. A stalled unsubscribe must not
+      // erase a finished verdict or allow another observer to start.
+      const closing = cleanup.close();
+      try {
+        deadline.check();
+        results.set(check.id, toResult(check, grade, startedAt, setupGap));
+        await save(finish());
+        deadline.check();
+      } finally {
+        const errors = await closing;
+        cleanupErrors.push(...errors);
+        if (errors.length) unsafeToSubscribe = true;
+      }
+      deadline.check();
+      return;
     }
-    if (grade) checks.push(toResult(check, grade, startedAt, setupGap));
-    await config.onCheckComplete?.(finish());
+    deadline.check();
+    if (grade)
+      results.set(check.id, toResult(check, grade, startedAt, setupGap));
+    await save(finish());
   }
-  return finish();
 }

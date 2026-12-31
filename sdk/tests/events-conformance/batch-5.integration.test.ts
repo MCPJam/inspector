@@ -112,11 +112,11 @@ describe.concurrent("batch 5 of the Events rule checks", () => {
     const result = await runRulesOnFixture({
       query: TRUSTED,
       events: { autoEmitMs: 60_000 },
-      config: { checkIds: BATCH, waitForEventMs: 300 },
+      config: { checkIds: BATCH, runTimeoutSeconds: 1 },
     });
     expect(result.checks).toHaveLength(BATCH.length);
+    expect(result.timedOut).toBe(true);
     for (const check of result.checks) {
-      expect(check.message).toMatch(/no event was delivered/);
       expect(rubricStatus(check)).toBe("Warning");
     }
   }, 30_000);
@@ -141,7 +141,7 @@ describe.concurrent("batch 5 of the Events rule checks", () => {
             getRejections: () => [refused],
           },
           checkIds: ["events-19"],
-          waitForEventMs: 300,
+          runTimeoutSeconds: 1,
         });
         expect(result.checks.map(rubricStatus)).toEqual(["Warning"]);
       }

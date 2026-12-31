@@ -6,6 +6,8 @@ import { subscribe } from "./webhook-probe.js";
 
 /** How often to refresh while the server has not noted the failure yet. */
 const REFRESH_EVERY_MS = 500;
+/** The optional status may lag the receiver's 500 response. */
+const STATUS_WATCH_MS = 5_000;
 
 /** The parts of the endpoint's answer. Each carries a marker of its own. */
 export const ANSWER_PARTS = ["body", "header", "status line"] as const;
@@ -64,7 +66,7 @@ export async function statusAfterFailure(
       return readStatus(refresh.result);
     },
     ({ kind }) => kind === "error",
-    ctx.eventWaitMs,
+    STATUS_WATCH_MS,
     REFRESH_EVERY_MS
   );
 }

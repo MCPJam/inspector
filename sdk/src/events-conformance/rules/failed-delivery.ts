@@ -5,7 +5,7 @@
  */
 import type { ReceiveResult } from "../../events/memory-inbox.js";
 import type { ReceiverAnswerScope, ReceiverObservation } from "../receiver.js";
-import { readUntil } from "./reading.js";
+import { observationsFor, readUntil } from "./reading.js";
 import { RuleCouldNotRun, type RuleContext, type RuleGrade } from "./types.js";
 import {
   controlProblem,
@@ -16,14 +16,10 @@ import {
   type Callback,
 } from "./webhook-probe.js";
 
-/** How many event waits a server gets to send a failed delivery again. */
-const RETRY_WAITS = 3;
+/** Observe retries only once the first attempt has reached the endpoint. */
+export const RETRY_WATCH_MS = 15_000;
 /** Time for what the server already sent, or was about to send, to arrive. */
 export const SETTLE_MS = 500;
-/** Longer than any of these checks takes, so no subscription expires in one. */
-const TTL_MS = 10 * 60_000;
-
-export const retryWaitMs = (ctx: RuleContext) => ctx.eventWaitMs * RETRY_WAITS;
 
 export interface FailingEndpoint {
   callback: Callback;
@@ -48,8 +44,9 @@ export async function subscribeFailing(
   }
   // Before the subscription, so that the very first delivery gets the answer.
   await ctx.receiver.answerEvents(callback.slotId, answer, scope);
+  // Renewing after a 410 could recreate a subscription the server dropped.
   const reply = await subscribe(ctx, callback, {
-    rest: { cursor: null, ttlMs: TTL_MS },
+    rest: { cursor: null, ttlMs: Math.ceil(ctx.eventWaitMs) },
   });
   if (!reply.ok) {
     const problem = controlProblem(probeReply(reply));
@@ -58,22 +55,23 @@ export async function subscribeFailing(
   return { callback, status: answer.status, subscribed: reply.result };
 }
 
+/** The events POSTed to this endpoint so far. */
+export async function deliveriesAt(
+  ctx: RuleContext,
+  { callback }: Pick<FailingEndpoint, "callback">
+): Promise<ReceiverObservation[]> {
+  const seen = await observationsFor(ctx, callback);
+  return seen.filter(({ bodyKind }) => bodyKind === "event");
+}
+
 /** The events POSTed to this endpoint, once `enough`, or what came in time. */
 export function deliveriesWhen(
   ctx: RuleContext,
-  { callback }: Pick<FailingEndpoint, "callback">,
+  endpoint: Pick<FailingEndpoint, "callback">,
   enough: (events: readonly ReceiverObservation[]) => boolean,
   timeoutMs: number
 ): Promise<ReceiverObservation[]> {
-  return readUntil(
-    ctx,
-    async () => {
-      const seen = await ctx.receiver?.getObservations(callback.slotId);
-      return (seen ?? []).filter(({ bodyKind }) => bodyKind === "event");
-    },
-    enough,
-    timeoutMs
-  );
+  return readUntil(ctx, () => deliveriesAt(ctx, endpoint), enough, timeoutMs);
 }
 
 /** Make the server publish an event, and return the first one that arrives. */
@@ -89,9 +87,7 @@ export async function firstDelivery(
     ctx.eventWaitMs
   );
   if (!first) {
-    throw new RuleCouldNotRun(
-      `no event was delivered in ${ctx.eventWaitMs} ms`
-    );
+    throw new RuleCouldNotRun("no event was delivered before the run ended");
   }
   requireAnswer(ctx, "an event", first, endpoint.status);
   return first;
@@ -145,15 +141,42 @@ export async function refuseOneEvent(ctx: RuleContext, status: 410 | 413) {
   const seenAt = Date.now();
   const attempts = (events: readonly ReceiverObservation[]) =>
     events.filter((event) => events[0] && isSameEvent(event, events[0]));
-  const [failed, retry] = attempts(
-    await deliveriesWhen(
-      ctx,
-      other,
-      (events) => attempts(events).length > 1,
-      retryWaitMs(ctx)
-    )
+  const readAttempts = async () => {
+    const [here, there] = await Promise.all([
+      deliveriesAt(ctx, endpoint),
+      deliveriesAt(ctx, other),
+    ]);
+    return { resent: attempts(here).length > 1, control: attempts(there) };
+  };
+  // The 503 clock starts only once its endpoint got a delivery. A forbidden
+  // retry at the first endpoint is already decisive, even without a control.
+  const first = await readUntil(
+    ctx,
+    readAttempts,
+    ({ resent, control }) => resent || control.length > 0,
+    ctx.eventWaitMs
   );
-  if (failed) requireAnswer(ctx, "an event", failed, other.status);
+  if (!first.resent && first.control[0]) {
+    requireAnswer(ctx, "an event", first.control[0], other.status);
+  }
+  const { resent, control } =
+    first.resent || first.control.length > 1
+      ? first
+      : await readUntil(
+          ctx,
+          readAttempts,
+          (seen) => seen.resent || seen.control.length > 1,
+          RETRY_WATCH_MS
+        );
+  const [failed, retry] = control;
+  if (resent) {
+    return {
+      endpoint,
+      other,
+      refused,
+      outcome: { resent, retriesOthers: !!retry },
+    };
+  }
   const retryDelay = failed && retry ? retry.at - failed.at : 0;
   const events = await deliveriesWhen(
     ctx,
