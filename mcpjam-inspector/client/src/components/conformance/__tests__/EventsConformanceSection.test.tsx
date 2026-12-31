@@ -213,6 +213,30 @@ describe("What Run takes from the Events form", () => {
     expect(await collect()).toEqual({ input: undefined });
   });
 
+  it("keeps the beta profile but skips Push defaults when page two fails", async () => {
+    flags.add("conformance-events-push-and-shoulds");
+    vi.mocked(loadEventsCatalog)
+      .mockResolvedValueOnce({
+        ...catalog,
+        events: [{ name: "order", delivery: ["push"] }],
+        support: { ...catalog.support, beta: true },
+        nextCursor: "next",
+      })
+      .mockRejectedValueOnce(new Error("Page two unavailable"));
+    const onSelectionChange = vi.fn();
+    render(<Form onSelectionChange={onSelectionChange} />);
+    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith(false));
+    expect(loadEventsCatalog).toHaveBeenCalledTimes(2);
+    expect(await collect()).toEqual({ input: undefined });
+
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Reads a stream"));
+    expect(await collect()).toMatchObject({
+      input: { profile: "beta" },
+      events: { profile: "beta", checkIds: ["events-1"] },
+    });
+  });
+
   it("starts with the saved picks ticked, and saves them back", async () => {
     const onSelectionChange = vi.fn();
     render(

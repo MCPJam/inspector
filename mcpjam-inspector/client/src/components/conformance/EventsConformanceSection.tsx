@@ -146,10 +146,12 @@ function EventsSection({
         serverName,
         protocolVersion,
         () => catalogLoadedForRef.current === catalogKey,
+        (beta, callbackBase) => {
+          setServerBeta(beta);
+          setLocalCallbackBase(callbackBase);
+        },
       ).then((catalog) => {
         if (!catalog || catalogLoadedForRef.current !== catalogKey) return;
-        setLocalCallbackBase(catalog.localCallbackBase);
-        setServerBeta(catalog.beta);
         setCatalogEvents(catalog.events);
         setCatalogStatus("ready");
         setServerModes(catalog.modes);

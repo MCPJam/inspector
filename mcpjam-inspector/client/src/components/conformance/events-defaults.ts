@@ -32,15 +32,23 @@ export async function discoverEvents(
   serverName: string,
   protocolVersion?: McpProtocolVersion,
   isCurrent = () => true,
+  onFirstPage?: (beta: boolean | undefined, localCallbackBase?: string) => void,
 ) {
   const events: EventDescriptorView[] = [];
   const seen = new Set<string>();
   let first: EventsListResponse | undefined;
+  let beta: boolean | undefined;
   let cursor: string | undefined;
   for (let page = 0; page < 20; page += 1) {
     const result = await loadEventsCatalog(serverName, cursor, protocolVersion);
     if (!isCurrent()) return;
-    first ??= result;
+    if (!first) {
+      first = result;
+      const { support } = first;
+      if (support?.declared || support?.beta) beta = Boolean(support.beta);
+      // The handshake stays valid even if a later catalog page fails.
+      onFirstPage?.(beta, first.localCallbackBase);
+    }
     if (Array.isArray(result.events)) events.push(...result.events);
     cursor = result.nextCursor;
     if (!cursor || seen.has(cursor)) break;
@@ -51,7 +59,6 @@ export async function discoverEvents(
   return {
     events,
     modes: modes.length ? modes : null,
-    localCallbackBase: first?.localCallbackBase,
-    beta: support?.declared || support?.beta ? Boolean(support.beta) : undefined,
+    beta,
   };
 }
