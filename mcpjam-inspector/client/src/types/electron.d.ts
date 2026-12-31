@@ -99,6 +99,7 @@ export interface ElectronAPI {
   oauth: {
     onCallback: (callback: (url: string) => void) => void;
     removeCallback: () => void;
+    authorizePopup?: (request: { url: string; frameName: string }) => boolean;
   };
 
   // Update operations

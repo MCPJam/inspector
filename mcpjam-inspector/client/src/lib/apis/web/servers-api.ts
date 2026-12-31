@@ -1,6 +1,6 @@
 import { HOSTED_MODE } from "@/lib/config";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
-import { serverCheckQueue } from "@/lib/server-check-queue";
+import { isServerCheckQueueError, serverCheckQueue } from "@/lib/server-check-queue";
 import { tryGetHostedServerDisplayName } from "./context";
 import { webPost } from "./base";
 import { buildServerRequest } from "./context";
@@ -101,6 +101,14 @@ export async function checkHostedServerOAuthRequirement(
   );
 }
 
+// The queue shares one rejection between callers and may restart an attempt.
+// Carry dispatch with the failed attempt without mutating the original error.
+class DispatchedValidationFailure extends Error {
+  constructor(cause: unknown) {
+    super("Couldn't validate the hosted server. Try again.", { cause });
+  }
+}
+
 export async function validateHostedServer(
   serverNameOrId: string,
   oauthAccessToken?: string,
@@ -112,6 +120,7 @@ export async function validateHostedServer(
    * caller that gave up and retried would otherwise hold two open at once.
    */
   signal?: AbortSignal,
+  onDispatchedFailure?: () => void,
 ): Promise<HostedServerValidateResponse> {
   const request: Record<string, unknown> = hostedContext
     ? {
@@ -234,12 +243,21 @@ export async function validateHostedServer(
         }
       },
     );
+    let dispatched = false;
     try {
       return await webPost<typeof request, HostedServerValidateResponse>(
         "/api/web/servers/validate",
         { ...request, _serverCheck: metadata },
-        { signal: requestSignal },
+        {
+          signal: requestSignal,
+          onDispatch: () => {
+            dispatched = true;
+          },
+        },
       );
+    } catch (error) {
+      if (!dispatched || isServerCheckQueueError(error)) throw error;
+      throw new DispatchedValidationFailure(error);
     } finally {
       promotionDone.abort();
       detachPromotion();
@@ -248,22 +266,29 @@ export async function validateHostedServer(
       clearTimeout(timeout);
     }
   };
-  if (hostedContext?.queueSignal) return execute(hostedContext.queueSignal);
-  return serverCheckQueue.run(
-    {
-      projectId: String(request.projectId),
-      serverName: String(
-        request.serverName ??
-          tryGetHostedServerDisplayName(String(request.serverId)) ??
-          serverNameOrId,
-      ),
-      identity: JSON.stringify([
-        request.clientInfo,
-        request.supportedProtocolVersions,
-        request.mcpProtocolVersion,
-      ]),
-      signal,
-    },
-    execute,
-  );
+  try {
+    if (hostedContext?.queueSignal)
+      return await execute(hostedContext.queueSignal);
+    return await serverCheckQueue.run(
+      {
+        projectId: String(request.projectId),
+        serverName: String(
+          request.serverName ??
+            tryGetHostedServerDisplayName(String(request.serverId)) ??
+            serverNameOrId,
+        ),
+        identity: JSON.stringify([
+          request.clientInfo,
+          request.supportedProtocolVersions,
+          request.mcpProtocolVersion,
+        ]),
+        signal,
+      },
+      execute,
+    );
+  } catch (error) {
+    if (!(error instanceof DispatchedValidationFailure)) throw error;
+    onDispatchedFailure?.();
+    throw error.cause;
+  }
 }

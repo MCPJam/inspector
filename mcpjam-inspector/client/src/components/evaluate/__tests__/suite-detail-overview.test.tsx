@@ -1112,6 +1112,145 @@ it("lands on the drafts an import just staged", () => {
   expect(screen.getByTestId("suite-import-review")).toBeVisible();
 });
 
+it("offers Suite settings instead of Retry on the import review screen when a saved import failed due to a deleted server", () => {
+  const onEditSuite = vi.fn();
+  const onClearImportJob = vi.fn();
+  useEvalGeneration.setState({
+    suites: {
+      [evalSuiteKey({ projectId: "project-1", suiteId: "suite-1" })]: {
+        status: "failed",
+        authoringJobId: "job_deleted_1",
+        authoringSource: "import",
+        reviewRequestId: "review-3",
+        error:
+          'Server "billing" in this environment\'s server group was deleted. Pick the servers again before running.',
+        drafts: [
+          {
+            id: "draft-1",
+            revision: "r1",
+            authoring: {
+              draftId: "d1",
+              source: { fileName: "cases.md" },
+              issues: [],
+              additions: [],
+            },
+            input: {
+              suiteId: "suite-1",
+              title: "Imported billing case",
+              query: "Fetch the latest invoice.",
+              expectedOutput: "The latest invoice renders.",
+              steps: [],
+            },
+          },
+        ],
+      } as never,
+    },
+  });
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite()}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={vi.fn()}
+      onEditSuite={onEditSuite}
+      onClearImportJob={onClearImportJob}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  expect(screen.getByTestId("suite-import-review")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    'Server "billing" in this environment\'s server group was deleted.',
+  );
+  expect(
+    screen.queryByRole("button", { name: "Try the import again" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+  expect(onClearImportJob).toHaveBeenCalledOnce();
+  expect(onEditSuite).toHaveBeenCalledOnce();
+});
+
+it("keeps Run off when a server in the suite group was deleted", () => {
+  const onRerun = vi.fn();
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite({
+        environmentIds: ["env_1"],
+        environmentTargets: [
+          {
+            environmentId: "env_1",
+            hostName: "Claude",
+            serverNames: ["search"],
+            deletedServerNames: ["billing"],
+            pluginVersionCount: 0,
+          },
+        ],
+      })}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={onRerun}
+      onEditSuite={vi.fn()}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  const run = screen.getByRole("button", { name: "Run" });
+  expect(run).toBeDisabled();
+  fireEvent.click(run);
+  expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
+  expect(onRerun).not.toHaveBeenCalled();
+});
+
+it("keeps Run enabled when one environment is broken and another is healthy", () => {
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite({
+        environmentIds: ["env_healthy", "env_broken"],
+        environmentTargets: [
+          {
+            environmentId: "env_healthy",
+            hostName: "Claude",
+            serverNames: ["search"],
+            pluginVersionCount: 0,
+          },
+          {
+            environmentId: "env_broken",
+            hostName: "MCPJam",
+            serverNames: [],
+            deletedServerNames: ["billing"],
+            pluginVersionCount: 0,
+          },
+        ],
+      })}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={vi.fn()}
+      onEditSuite={vi.fn()}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  const run = screen.getByRole("button", { name: "Run" });
+  expect(run).not.toBeDisabled();
+  fireEvent.click(run);
+  expect(screen.getByRole("button", { name: "Start run" })).toBeTruthy();
+});
+
 /**
  * A suite whose configuration lives in a repository.
  *
@@ -1848,5 +1987,34 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       }),
     ).toBeVisible();
     expect(screen.getByTestId("suite-detail-test-cases")).toBeVisible();
+  });
+
+  it("labels a CLI-launched API run as CLI and prefers verified attribution over launcher", () => {
+    renderSuitePage({
+      runs: [
+        makeRun({
+          _id: "run-cli",
+          runNumber: 2,
+          source: "api",
+          launcher: { kind: "cli", client: "mcpjam-cli", version: "6.4.1" },
+          attribution: { surface: "rest", apiKeyId: "key_1234" },
+        }),
+        makeRun({
+          _id: "run-slack",
+          runNumber: 1,
+          source: "api",
+          launcher: { kind: "mcp", client: "mcpjam-slack/2.0.0" },
+          attribution: { surface: "slack", apiKeyId: "key_5678" },
+        }),
+      ],
+    });
+
+    const cliRow = screen.getByTestId("suite-run-row-run-cli");
+    expect(within(cliRow).getByText("CLI")).toBeVisible();
+    expect(within(cliRow).queryByText("API")).toBeNull();
+
+    const slackRow = screen.getByTestId("suite-run-row-run-slack");
+    expect(within(slackRow).getByText("Slack")).toBeVisible();
+    expect(within(slackRow).queryByText("MCP")).toBeNull();
   });
 });

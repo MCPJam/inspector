@@ -21,8 +21,8 @@ This page lists each capability in the MCP specification and its extensions, whe
 | --- | --- | --- |
 | Tools (`tools/list`, `tools/call`) | ✅ Supported | **Tools** tab and **Playground**. See [Tools](/inspector/tools) and [Playground](/inspector/playground). |
 | Tool output schemas and `structuredContent` | ✅ Supported | **Tools** tab checks `structuredContent` against the tool's `outputSchema`. See [Tools](/inspector/tools). |
-| Resources (`resources/list`, `resources/read`) | ✅ Supported | **Resources** tab. See [Resources](/inspector/resources). |
-| Resource templates (`resources/templates/list`) | ◐ Partial | **Resources** tab in the local inspector (Terminal, Desktop, Docker); the hosted app hides templates. See [Resources](/inspector/resources). |
+| Resources (`resources/list`, `resources/read`) | ✅ Supported | **Resources** tab and **Playground** (`list_mcp_resources`, `read_mcp_resource`). See [Resources](/inspector/resources) and [MCP resource tools](/inspector/playground/reference#mcp-resource-tools). |
+| Resource templates (`resources/templates/list`) | ◐ Partial | **Resources** tab in the local inspector (Terminal, Desktop, Docker; the hosted app hides templates) and **Playground** (`list_mcp_resource_templates`). See [Resources](/inspector/resources) and [MCP resource tools](/inspector/playground/reference#mcp-resource-tools). |
 | Resource subscriptions (`resources/subscribe`, and `subscriptions/listen` on 2026-07-28) | ◐ Partial | **Subscriptions** panel in the **Resources** tab. Local inspector only; the hosted app does not show it. See [Subscription stream panel](/inspector/resources#subscription-stream-panel). |
 | Prompts (`prompts/list`, `prompts/get`) | ✅ Supported | **Prompts** tab. See [Prompts](/inspector/prompts). |
 | Completion (`completion/complete`) | ◐ Partial | **Conformance** checks that your server answers `completion/complete`. Prompt and template arguments are not autocompleted in the UI. See [Conformance](/conformance/overview). |

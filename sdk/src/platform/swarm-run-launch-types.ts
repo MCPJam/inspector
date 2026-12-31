@@ -114,6 +114,25 @@ export interface PlatformSwarmRunPlan {
   sessionTotal: number;
   mcpTraffic?: PlatformSwarmMcpTraffic;
   funding?: PlatformSwarmRunFunding;
+  /** What the judge would spend grading these sessions, in credits. */
+  judgeSpendEstimate?: PlatformJudgeSpendEstimate;
+}
+
+/**
+ * The goal-completion judge's spend on a planned launch. `credits` is null
+ * when a goal could not be priced; `lowerBoundCredits` sums the rest.
+ */
+export interface PlatformJudgeSpendEstimate {
+  credits: number | null;
+  lowerBoundCredits: number;
+  /**
+   * Sessions the judge would grade; goals with their judge off add none.
+   * Counts only goals whose estimate answered, so it is a lower bound when
+   * `unpricedGoals` is above 0.
+   */
+  sessions: number;
+  /** Goals whose judge spend could not be priced. */
+  unpricedGoals: number;
 }
 
 /** One goal run the stop reached. */

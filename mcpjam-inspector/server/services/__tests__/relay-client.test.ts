@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -16,6 +16,7 @@ import {
 interface EdgeConn {
   ws: WebSocket;
   authHeader: string | undefined;
+  clientHeader: string | string[] | undefined;
   frames: any[];
   binary: { kind: number; id: number; payload: Buffer }[];
 }
@@ -32,6 +33,7 @@ function startFakeEdge(): Promise<{
     const conn: EdgeConn = {
       ws,
       authHeader: req.headers.authorization,
+      clientHeader: req.headers["x-mcpjam-client"],
       frames: [],
       binary: [],
     };
@@ -143,6 +145,7 @@ let activeConnections: RelayConnection[] = [];
 let activeEdges: Awaited<ReturnType<typeof startFakeEdge>>[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const c of activeConnections) c.close();
   activeConnections = [];
   for (const e of activeEdges) await e.close();
@@ -152,6 +155,7 @@ afterEach(async () => {
 
 describe("RelayConnection", () => {
   it("connects with the bearer token and resolves on hello", async () => {
+    vi.stubEnv("DO_NOT_TRACK", "0");
     const edge = await startFakeEdge();
     activeEdges.push(edge);
     const conn = makeConnection(edge.port);
@@ -160,6 +164,17 @@ describe("RelayConnection", () => {
     await conn.connect();
     expect(conn.isConnected).toBe(true);
     expect(edge.connections[0].authHeader).toBe("Bearer test-connect-token");
+    expect(edge.connections[0].clientHeader).toBe('{"kind":"ui"}');
+  });
+
+  it("omits the UI label when telemetry is disabled", async () => {
+    vi.stubEnv("DO_NOT_TRACK", "1");
+    const edge = await startFakeEdge();
+    activeEdges.push(edge);
+    const conn = makeConnection(edge.port);
+    activeConnections.push(conn);
+    await conn.connect();
+    expect(edge.connections[0].clientHeader).toBeUndefined();
   });
 
   it("replays req frames against the local server and streams the response back — URL verbatim incl. ?k=", async () => {

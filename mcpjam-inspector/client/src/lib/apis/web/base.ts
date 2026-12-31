@@ -1,5 +1,7 @@
+import { stampConnectionOrigin } from "@/lib/connection-origin";
 import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { authFetch } from "@/lib/session-token";
+import { reportServerOAuthRequired } from "@/lib/server-oauth-required";
 import { isServerRequestBudgetRefusal } from "@/shared/server-request-budget";
 import { stripHostedRpcLogs } from "./rpc-logs";
 import {
@@ -145,27 +147,31 @@ function waitBeforeRetry(
 export async function webPost<TRequest, TResponse>(
   path: string,
   payload: TRequest,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; onDispatch?: () => void },
 ): Promise<TResponse> {
   return webPostAttempt<TRequest, TResponse>(
     path,
     payload,
-    options,
+    options?.signal,
     RATE_LIMIT_MAX_RETRIES,
+    options?.onDispatch,
   );
 }
 
 async function webPostAttempt<TRequest, TResponse>(
   path: string,
   payload: TRequest,
-  options: { signal?: AbortSignal } | undefined,
+  signal: AbortSignal | undefined,
   retriesLeft: number,
+  onDispatch?: () => void,
 ): Promise<TResponse> {
+  const startedAt = Date.now();
   const response = await authFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: options?.signal,
+    signal,
+    ...(onDispatch && { onDispatch }),
   });
 
   let body: any = null;
@@ -208,9 +214,10 @@ async function webPostAttempt<TRequest, TResponse>(
     const retryMs =
       retriesLeft > 0 ? rateLimitRetryMs(response, code, details) : null;
     if (retryMs !== null) {
-      await waitBeforeRetry(retryMs, options?.signal);
-      return webPostAttempt(path, payload, options, retriesLeft - 1);
+      await waitBeforeRetry(retryMs, signal);
+      return webPostAttempt(path, payload, signal, retriesLeft - 1);
     }
+    reportServerOAuthRequired({ details, message, startedAt });
     const requestId = requestIdOfResponse(response);
     const error = new WebApiError(
       response.status,
@@ -220,6 +227,7 @@ async function webPostAttempt<TRequest, TResponse>(
       details,
       requestId,
     );
+    stampConnectionOrigin(path, response, normalized ?? error, errBody?.code);
     const retryAfter = response.headers?.get?.("Retry-After");
     if (retryAfter) {
       const seconds = Number(retryAfter);

@@ -671,6 +671,8 @@ transport and the real relay vendor fetch rather than raw first-party ingress.
 
 ## Cost
 
-Replay sampling is a PostHog project setting: a config change, not a deploy.
-Sentry's rates live in `CLIENT_REPLAY_SAMPLE_RATES` (`shared/sentry-config.ts`):
-10% of sessions, plus every session with an error.
+PostHog controls its replay sampling in project settings. Inspector sets
+Sentry's rates in `CLIENT_REPLAY_SAMPLE_RATES` (`shared/sentry-config.ts`).
+Both session and error sampling are 100% for eligible hosted sessions.
+The recorder still requires full recording permission and stops on
+credential-bearing pages. Sentry quotas can limit stored replays.

@@ -31,6 +31,7 @@ export interface ResolvedMock {
   definition: MockDefinition;
   /** Null for a mock made from nothing. */
   baseServerId: string | null;
+  baseJourneyReferenceVersion?: string;
   /**
    * The base's listing pinned when this version was saved, as far as this
    * caller may read it. It serves discovery while forwarding is blocked.
@@ -137,6 +138,9 @@ export function asResolved(body: unknown): ResolvedMock {
     contentHash: b.contentHash,
     definition: validated.definition,
     baseServerId: typeof b.baseServerId === "string" ? b.baseServerId : null,
+    ...(typeof b.baseJourneyReferenceVersion === "string" && {
+      baseJourneyReferenceVersion: b.baseJourneyReferenceVersion,
+    }),
     discovery: readPinnedDiscovery(b.discovery),
     ...readRun(b.run),
   };

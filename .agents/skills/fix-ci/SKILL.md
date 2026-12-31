@@ -12,8 +12,11 @@ description: Diagnose and fix a failing GitHub Actions check on an MCPJam PR by 
 | Build and Test (`lint.yml`): design checks | `npm run design:check && npm run design:lint`                                                         |
 | Build and Test: typecheck                  | `npm run typecheck` and `npm run typecheck:client -w @mcpjam/inspector`                               |
 | Build and Test: build / production start   | `npm run build:inspector`, then `timeout 10s npm run start -w @mcpjam/inspector` (exit 124 = started) |
-| Tests (`test.yml`): Run Tests              | `npm run test:ci:rest` (every suite except the inspector)                                             |
-| Tests: inspector shard N/6                 | `npm run build -w @mcpjam/sdk && npm run test -w @mcpjam/inspector -- --shard=N/6`                    |
+| Tests (`test.yml`): Run Tests              | Reports the package lanes and Inspector shards 7-18: open the red one                                 |
+| Tests: package lane `rest`                 | `npm run test:ci:small`                                                                               |
+| Tests: package lane `cli`                  | `npm run build:js -w @mcpjam/sdk && npm run test:fast -w @mcpjam/cli`                                 |
+| Tests: package lane `sdk-N`                | `npm run build:js -w @mcpjam/sdk && npm run test -w @mcpjam/sdk -- --shard=N/3`                       |
+| Tests: Inspector Tests N/6, or shard N/18  | `npm run build:js -w @mcpjam/sdk && npm run test -w @mcpjam/inspector -- --shard=N/18`                |
 | Tests: packaging                           | `npm run test:ci:packaging`                                                                           |
 | Tests: e2e                                 | `npm run build -w @mcpjam/inspector && npm run test:e2e -w @mcpjam/inspector`                         |
 | Tests: authoring contracts                 | Compares against the backend repo; usually needs a backend change, so report it                       |

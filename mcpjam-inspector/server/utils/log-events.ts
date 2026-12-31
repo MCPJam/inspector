@@ -29,6 +29,9 @@ export type Surface = "preview" | "share_link";
 export type ServerTransport = "stdio" | "http";
 
 interface CommonLogContext {
+  admissionReason?: import("../../shared/admission-reasons.js").AdmissionReason;
+  admissionPhase?: "recover" | "open" | "renew" | "unknown";
+  leaseState?: "expired" | "closed" | "missing";
   event: LogEventName;
   timestamp: string;
   environment: Environment;
@@ -571,6 +574,9 @@ export type SystemEventMap = {
     reason: "fetch_failed" | "invalid_catalog";
   };
   "mcp_app.resource_read.failed": import("./log-events/mcp-app-resource-read.js").McpAppResourceReadFailedEvent;
+  "caniuse_mcp.tool_call": import("./log-events/caniuse-mcp.js").CaniuseMcpToolCallEvent;
+  /** A request the MCP handler refused before a tool ran. */
+  "caniuse_mcp.request_rejected": Record<string, never>;
   "harness.timing": import("./log-events/harness-timing.js").HarnessTimingEvent;
   "harness.bootstrap": Record<string, never>;
   "harness.turn.failed": Record<string, never>;

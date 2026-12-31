@@ -115,14 +115,17 @@ export async function ownsHostedCredential(input: {
     });
     if (!response.ok) return false;
     const body = (await response.json()) as {
-      connections?: Array<{ connectionId?: unknown }>;
+      connections?: Array<{ connectionId?: unknown; access?: unknown }>;
       shared?: unknown;
     };
     return (
       body.shared !== true &&
       Array.isArray(body.connections) &&
       body.connections.some(
-        (connection) => connection?.connectionId === input.connectionId,
+        (connection) =>
+          connection?.connectionId === input.connectionId &&
+          connection.access !== "shared" &&
+          connection.access !== "project",
       )
     );
   } catch (error) {

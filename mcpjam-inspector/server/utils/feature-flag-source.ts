@@ -29,6 +29,11 @@
  * the first evaluation. A report never quotes the file.
  */
 import { readFileSync } from "node:fs";
+import {
+  CLIENT_FEATURE_FLAG_KEYS,
+  EVALS_PREVIEW_FLAG,
+  pickClientFeatureFlags,
+} from "../../shared/client-feature-flags.js";
 import { telemetryOptedOut } from "../../shared/sentry-identity.js";
 import { logger } from "./logger.js";
 
@@ -179,4 +184,16 @@ export function rolloutAnswerWithoutPostHog(key: string): boolean | undefined {
   const source = resolveFeatureFlagSource();
   if (source.kind === "posthog") return undefined;
   return source.kind === "file" && source.answers[key] === true;
+}
+
+// The app's actor-wide bootstrap survives project switches. Only the backend's
+// project query can supply Evals preview, including on Jamroom.
+export const ACTOR_CLIENT_FEATURE_FLAG_KEYS = CLIENT_FEATURE_FLAG_KEYS.filter(
+  (key) => key !== EVALS_PREVIEW_FLAG,
+);
+
+export function pickActorClientFeatureFlags(values: unknown) {
+  const flags = pickClientFeatureFlags(values);
+  delete flags[EVALS_PREVIEW_FLAG];
+  return flags;
 }

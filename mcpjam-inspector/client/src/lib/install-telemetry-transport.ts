@@ -1,5 +1,9 @@
-import { liveTelemetryContentPolicy } from "./telemetry-transport-policy";
-import { TELEMETRY_POLICY_HEADER } from "../../../shared/strict-posthog";
+import { browserDoNotTrack } from "./runtime-config";
+import {
+  liveTelemetryContentPolicy,
+  postHogOptedOut,
+} from "./telemetry-transport-policy";
+import { TELEMETRY_POLICY_HEADER } from "../../../shared/posthog-project";
 
 let restore: (() => void) | undefined;
 
@@ -25,6 +29,10 @@ export function installTelemetryTransport(): () => void {
   const wrapped: typeof fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!matches(url)) return originalFetch.call(window, input, init);
+    // Already queued batches and retries bypass SDK capture checks. A 4xx
+    // stops PostHog retrying without claiming the relay accepted anything.
+    if (browserDoNotTrack() || postHogOptedOut())
+      return Promise.resolve(new Response(null, { status: 403 }));
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
@@ -58,8 +66,10 @@ export function installTelemetryTransport(): () => void {
     return setHeader.call(this, name, value);
   };
   proto.send = function (body) {
-    if (destinations.get(this))
+    if (destinations.get(this)) {
+      if (browserDoNotTrack() || postHogOptedOut()) return this.abort();
       setHeader.call(this, TELEMETRY_POLICY_HEADER, livePolicy());
+    }
     return send.call(this, body);
   };
   restore = () => {

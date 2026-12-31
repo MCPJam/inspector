@@ -47,6 +47,7 @@ import {
   createNativeMcpRefresher,
   type NativeMcpRuntime,
 } from "./native-mcp-refresh.js";
+import type { Inventory } from "../../client-readiness.js";
 import { waitForMcpStartup, waitForNativeMcpServers } from "./native-mcp-ready.js";
 import { needsNativeMcpReload } from "../shared/native-mcp.js";
 import { createApprovalController } from "./approval-controller.js";
@@ -338,6 +339,7 @@ async function main(): Promise<void> {
     const homeInput: CodexHomeInput = {
       codexHome: join(args.sessionDataDir, "codex-home"),
       nativeMcpServers: start.nativeMcpServers,
+      waitForTools: start.waitForTools,
       // Delivered per session as the adapter's credential environment: the
       // hosted proxy's `…/openai/v1`, or the local gateway's bare origin. The
       // real lease is injected outside the process; `CODEX_API_KEY` is the
@@ -529,20 +531,36 @@ async function main(): Promise<void> {
       // A fresh thread must read the new catalog, while its fork retains the
       // previous transcript. Never silently replace a conversation with empty history.
       const resumeId = previousThreadId;
-      const thread = await openConfiguredThread(runtime, threadParams, resumeId, mustRestart);
-      threadId = thread.thread?.id ?? (mustRestart ? undefined : resumeId);
       const nativeNames = Object.keys(start.nativeMcpServers ?? {});
+      const inventory = new Map<string, Inventory>();
+      const report = () => turn.emit({
+        type: "raw", rawValue: { type: "mcpjam:inventory", servers: [...inventory.values()] },
+      });
+      const thread = await openConfiguredThread(runtime, threadParams, resumeId, mustRestart).catch(async error => {
+        if (!start.waitForTools || !String(error).includes("required MCP servers failed to initialize")) throw error;
+        await retireRuntime(runtime);
+        // The native error can contain endpoint URLs. Only return configured names.
+        for (const name of nativeNames) {
+          const status = String(error).includes(name + ":") ? "failed" : "pending";
+          inventory.set(name, { name, status, listed: false });
+        }
+        report();
+        throw new Error("Required MCP startup failed");
+      });
+      threadId = thread.thread?.id ?? (mustRestart ? undefined : resumeId);
       if (!threadId) throw new Error("MCP startup requires a thread");
       try {
         await waitForMcpStartup({
           runtime,
           threadId,
           serverNames: nativeNames,
+          inventory: start.waitForTools ? inventory : undefined,
           ...(start.warmWorkDir ? {removedServerNames: removed} : {}),
           timeoutMs: readinessTimeout,
           signal: turn.abortSignal,
         });
       } catch (error) {
+        if (start.waitForTools) report();
         await retireRuntime(runtime);
         throw error;
       }
@@ -552,10 +570,20 @@ async function main(): Promise<void> {
         ...(thread.model ? { modelId: thread.model } : {}),
       });
 
+      let prompt = start.prompt;
+      if (start.waitForTools) {
+        const id = "mcpjam:inventory";
+        const result = turn.requestToolResult(id);
+        report();
+        const { output } = await result;
+        turn.abortSignal.throwIfAborted();
+        if (output !== true && typeof output !== "string") throw new Error("MCP startup failed");
+        if (typeof output === "string") prompt = output;
+      }
       activeTurn = handoff;
       const started = await runtime.request<TurnStartResult>("turn/start", {
         threadId,
-        input: toCodexTurnStartInput(start.prompt),
+        input: toCodexTurnStartInput(prompt),
         ...(start.warmWorkDir ? { cwd: start.warmWorkDir, approvalPolicy } : {}),
         ...(start.model ? { model: start.model } : {}),
         ...(start.reasoningEffort ? { effort: start.reasoningEffort } : {}),

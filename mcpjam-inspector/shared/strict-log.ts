@@ -1,3 +1,4 @@
+import { admissionReasons } from "./admission-reasons.js";
 import { sha256Hex } from "@mcpjam/sdk/contract";
 import { INTERNAL_TO_V1_CODE, V1_ERROR_CODES } from "@mcpjam/sdk/public-api";
 import catalog from "./telemetry-catalog.generated.json";
@@ -21,6 +22,7 @@ const ERROR_CLASSES = [
   ...catalog.errors,
 ];
 const ENUMS: Record<string, readonly string[]> = {
+  admissionReason: admissionReasons,
   environment: ["prod", "staging", "preview", "dev", "local", "test"],
   authType: ["signedIn", "guest", "system", "unknown"],
   origin: ["mcpjam", "user_server", "user_config", "ambiguous"],
@@ -69,6 +71,31 @@ export function strictLogError(error: unknown): string {
   }
 }
 
+// Match static fragments in order. Never interpolate values back into the row.
+// Ambiguous matches stay unknown, and no input can trigger regex backtracking.
+function templateMessage(message: string): string | undefined {
+  let match: string | undefined;
+  for (const parts of catalog.logTemplates) {
+    const prefix = parts[0];
+    const suffix = parts[parts.length - 1];
+    if (!message.startsWith(prefix) || !message.endsWith(suffix)) continue;
+    let offset = prefix.length;
+    const end = message.length - suffix.length;
+    for (let i = 1; i < parts.length - 1; i++) {
+      const index = message.indexOf(parts[i], offset);
+      if (index === -1) {
+        offset = end + 1;
+        break;
+      }
+      offset = index + parts[i].length;
+    }
+    if (offset > end) continue;
+    if (match) return undefined;
+    match = parts.join("{}");
+  }
+  return match;
+}
+
 /** Legacy callsites keep code-owned prefixes; their free text is never emitted. */
 export function buildLegacyLogRow(
   message: string,
@@ -89,9 +116,15 @@ export function buildLegacyLogRow(
     ),
   );
   const row = buildStrictLogRow(event, untrusted, {}, error);
-  if (event === "log.unknown" && messages.has(message)) {
-    row.event = `log.${sha256Hex(message).slice(0, 16)}`;
-    row.message = message;
+  if (event !== "log.unknown") return row;
+  // Debug calls have no templates of their own. They can share a prefix
+  // with a warning, so only an exact catalog match may identify them.
+  const exact = messages.has(message);
+  if (context.level === "debug" && !exact) return row;
+  const label = exact ? message : templateMessage(message);
+  if (label) {
+    row.event = `log.${sha256Hex(label).slice(0, 16)}`;
+    row.message = label;
     row.fingerprint = `${row.event}:${row.route}:${row.errorClass ?? "none"}`;
   }
   return row;
@@ -240,17 +273,45 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     typeof context.route === "string"
       ? context.route.replace(/\/$/, "") || "/"
       : "";
-  row.route = catalog.routeEntries.some(
-    (entry) =>
-      entry.path === path &&
-      (entry.method === "ALL" || entry.method === context.method),
+  const approvedRoute = (pattern: string) =>
+    catalog.routeEntries.some(
+      (entry) =>
+        entry.path === pattern &&
+        (entry.method === "ALL" || entry.method === context.method),
+    );
+  row.route = approvedRoute(path) ? path : "unknown_route";
+  // Early middleware replies carry the mount and the intended handler.
+  // Only a registered template within that mount can replace the wildcard.
+  const target = context.targetRoute;
+  if (
+    row.route === path &&
+    path.endsWith("/*") &&
+    typeof target === "string" &&
+    target.startsWith(path.slice(0, -1)) &&
+    !target.endsWith("*") &&
+    approvedRoute(target)
   )
-    ? path
-    : "unknown_route";
+    row.route = target;
   const release = context.release;
   if (
     typeof release === "string" &&
     /^(?:\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?|[0-9a-f]{7,40})$/.test(release)
   )
     row.release = release;
+  // `environment` is whatever ENVIRONMENT the deploy carries, and a preview
+  // copied from staging carries `staging`. The Railway environment name and
+  // public host tell a preview's rows apart from staging's.
+  const name = context.deploymentName;
+  if (
+    typeof name === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)
+  )
+    row.deploymentName = name;
+  const host = context.deploymentHost;
+  if (
+    typeof host === "string" &&
+    host.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+  )
+    row.deploymentHost = host;
 }

@@ -1,5 +1,6 @@
 import { POSTHOG_PROJECT_KEY } from "../../shared/posthog-project.js";
 import { PostHog } from "posthog-node";
+import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { analyticsTransport } from "./analytics-transport.js";
 import type { Context } from "hono";
 import { randomUUID } from "crypto";
@@ -9,16 +10,14 @@ import {
   rolloutActorId,
   rolloutPersonProperties,
 } from "../../shared/strict-server-analytics.js";
-import {
-  CLIENT_FEATURE_FLAG_KEYS,
-  pickClientFeatureFlags,
-  type ClientFeatureFlagValues,
-} from "../../shared/client-feature-flags.js";
+import type { ClientFeatureFlagValues } from "../../shared/client-feature-flags.js";
 import type { RequestLogContext } from "./log-events.js";
 import { resolveEnvironment } from "./log-events.js";
 import { HOSTED_MODE } from "../config.js";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry.js";
 import {
+  ACTOR_CLIENT_FEATURE_FLAG_KEYS,
+  pickActorClientFeatureFlags,
   resolveFeatureFlagSource,
   rolloutAnswerWithoutPostHog,
 } from "./feature-flag-source.js";
@@ -68,6 +67,7 @@ export function isAnalyticsDisabled(): boolean {
 function serverPlatform(): string {
   if (HOSTED_MODE) return "web";
   if (process.env.ELECTRON_APP === "true") return "electron";
+  if (process.env.DOCKER_CONTAINER === "true") return "docker";
   return "npm";
 }
 
@@ -149,6 +149,7 @@ export function captureServerEvent(
   event: ServerAnalyticsEventName,
   properties: Record<string, unknown> = {},
 ): void {
+  if (requestOptsOutOfAnalytics(c)) return;
   const ctx = c.var.requestLogContext as RequestLogContext | undefined;
   const distinctId =
     ctx?.userExternalId ?? ctx?.guestExternalId ?? c.get("guestId") ?? null;
@@ -195,6 +196,7 @@ export function captureServerEventForActor(
   options: { batched?: boolean } = {},
 ): void {
   try {
+    if (requestOptsOutOfAnalytics()) return;
     const posthog = options.batched ? getBatchedClient() : getClient();
     if (!posthog) return;
     posthog.capture({
@@ -328,14 +330,14 @@ export async function evaluateClientFeatureFlags(
 ): Promise<ClientFeatureFlagValues> {
   if (!rolloutActorId(distinctId)) return {};
   const source = resolveFeatureFlagSource();
-  if (source.kind === "file") return pickClientFeatureFlags(source.answers);
+  if (source.kind === "file") return pickActorClientFeatureFlags(source.answers);
   if (source.kind === "off") return {};
   try {
     const values = await getClient(true)?.getAllFlags(distinctId, {
-      flagKeys: [...CLIENT_FEATURE_FLAG_KEYS],
+      flagKeys: [...ACTOR_CLIENT_FEATURE_FLAG_KEYS],
       personProperties: rolloutPersonProperties(personProperties, trustedEmail),
     });
-    return pickClientFeatureFlags(values);
+    return pickActorClientFeatureFlags(values);
   } catch {
     return {};
   }

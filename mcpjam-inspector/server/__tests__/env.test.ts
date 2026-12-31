@@ -33,6 +33,10 @@ const RUNTIME_CONFIG_ENV_KEYS = [
   "DO_NOT_TRACK",
   "MCPJAM_SANDBOX_ORIGIN",
   "MCPJAM_PLATFORM_AGENT",
+  "MCPJAM_HOSTED_ORIGIN",
+  "MCPJAM_PUBLIC_ORIGIN",
+  "MCPJAM_INSPECTOR_PUBLIC_URL",
+  "BASE_URL",
 ] as const;
 const ORIGINAL_RUNTIME_CONFIG_ENV = Object.fromEntries(
   RUNTIME_CONFIG_ENV_KEYS.map((key) => [key, process.env[key]]),
@@ -308,6 +312,62 @@ describe("env loader", () => {
 
     expect(getInspectorClientRuntimeConfig()).not.toHaveProperty("doNotTrack");
     expect(getInspectorClientRuntimeConfigScript()).toBeNull();
+  });
+
+  it("exposes publicOrigin from MCPJAM_HOSTED_ORIGIN, MCPJAM_PUBLIC_ORIGIN, or MCPJAM_INSPECTOR_PUBLIC_URL and ignores BASE_URL", () => {
+    expect(getInspectorClientRuntimeConfig()).not.toHaveProperty(
+      "publicOrigin",
+    );
+
+    process.env.BASE_URL = "http://127.0.0.1:6274";
+    expect(getInspectorClientRuntimeConfig()).not.toHaveProperty(
+      "publicOrigin",
+    );
+
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL =
+      "https://inspector.example.com/path";
+    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
+      "https://inspector.example.com",
+    );
+
+    process.env.MCPJAM_PUBLIC_ORIGIN = "https://public.example.com/";
+    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
+      "https://public.example.com",
+    );
+
+    process.env.MCPJAM_HOSTED_ORIGIN = "https://gcp.mcpjam.com/";
+    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
+      "https://gcp.mcpjam.com",
+    );
+    expect(getInspectorClientRuntimeConfigScript()).toBe(
+      '<script>window.__MCP_RUNTIME_CONFIG__={"publicOrigin":"https://gcp.mcpjam.com"};</script>',
+    );
+
+    process.env.MCPJAM_HOSTED_ORIGIN = "http://internal.example.com:6274/foo";
+    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
+      "http://internal.example.com:6274",
+    );
+  });
+
+  it.each(["javascript:alert(1)", "ftp://gcp.mcpjam.com", "not-a-url"])(
+    "ignores non-http(s) publicOrigin value %s",
+    (value) => {
+      process.env.MCPJAM_HOSTED_ORIGIN = value;
+      expect(getInspectorClientRuntimeConfig()).not.toHaveProperty(
+        "publicOrigin",
+      );
+      expect(getInspectorClientRuntimeConfigScript()).toBeNull();
+    },
+  );
+
+  it("falls back to the next valid public origin when a higher-precedence one is invalid", () => {
+    process.env.MCPJAM_HOSTED_ORIGIN = "mcpjam.corp.com";
+    process.env.MCPJAM_PUBLIC_ORIGIN = "not-a-url";
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL =
+      "https://inspector.example.com/path";
+    expect(getInspectorClientRuntimeConfig().publicOrigin).toBe(
+      "https://inspector.example.com",
+    );
   });
 });
 

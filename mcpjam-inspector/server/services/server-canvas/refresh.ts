@@ -15,6 +15,7 @@
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { logger } from "../../utils/logger.js";
 import { resolveServerCanvasRollout } from "../../utils/server-canvas-rollout.js";
+import { serverAddressOf } from "../../utils/shared-sign-in-proxy.js";
 import type { CanvasProbeHandle } from "./canvas-probes.js";
 import { captureServerFeatures } from "./capture.js";
 import { captureAccountKey, onCanvasConnect } from "./connect-hook.js";
@@ -115,8 +116,7 @@ async function refreshCanvas(
         logPrefix: "server-canvas-refresh",
       },
     );
-    const config = manager.getServerConfig(managerKey);
-    const url = config && "url" in config ? config.url : undefined;
+    const url = serverAddressOf(manager.getServerConfig(managerKey));
     const started: { probes?: CanvasProbeHandle } = {};
     await (dependencies.afterCapture ?? onCanvasConnect)(
       {
@@ -126,7 +126,7 @@ async function refreshCanvas(
         managerKey,
         manager,
         convexBearer: target.convexBearer,
-        ...(url ? { serverUrl: String(url) } : {}),
+        ...(url ? { serverUrl: url } : {}),
         capture,
       },
       {

@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
 import {
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Command } from "commander";
+import { withCliTelemetryPolicy } from "@mcpjam/sdk";
+import type { TunnelEvent } from "@mcpjam/sdk/internal/telemetry";
 import { deploymentPolicy } from "@mcpjam/sdk/internal/deployment";
+import { isV1ErrorCode } from "@mcpjam/sdk/public-api";
 import { PostHog } from "posthog-node";
 import {
   argvOptsOutOfTelemetry,
@@ -16,6 +21,7 @@ import {
   UNKNOWN_COMMAND,
   type CommandOutcome,
 } from "./command-outcome.js";
+import { isEvalRunErrorCode } from "./eval-run-telemetry.js";
 import type { McpJamToolCall } from "./mcp-tool-runner.js";
 import {
   getUpdateCacheDir,
@@ -29,7 +35,6 @@ const TELEMETRY_STATE_FILE = "telemetry.json";
 const TELEMETRY_EVENT_NAME = "cli_command";
 /** One per conformance run, the same name the SDK and the Inspector send. */
 const CONFORMANCE_EVENT_NAME = "conformance_run_triggered";
-const MCP_TOOL_EVENT_NAME = "cli_mcp_tool_called";
 const TELEMETRY_STATE_VERSION = 1;
 const DEFAULT_FLUSH_TIMEOUT_MS = 3_000;
 /** A forced quit was asked for twice, so it waits on telemetry for less. */
@@ -38,6 +43,8 @@ const INTERRUPTED_EXIT_CODE = 130;
 
 const SAFE_ERROR_CODES = new Set([
   "USAGE_ERROR",
+  "OPERATIONAL_ERROR",
+  "UNSUPPORTED",
   "TIMEOUT",
   "AUTH_FAILED",
   "TRANSPORT_ERROR",
@@ -51,6 +58,7 @@ export type TelemetryDisableReason =
   | "--no-telemetry"
   | "DO_NOT_TRACK"
   | "MCPJAM_TELEMETRY_DISABLED"
+  | "unreadable-state"
   | "state";
 
 export type TelemetryTransport = "http" | "stdio";
@@ -106,6 +114,7 @@ export interface TelemetryOptions extends CachePathOptions {
 
 export interface TelemetryController {
   flush(): Promise<void>;
+  run<T>(command: () => T): T;
 }
 
 interface TelemetryDecision {
@@ -131,23 +140,44 @@ interface ActiveTelemetryRun {
   conformanceCaptured: boolean;
   pendingCaptures: Promise<void>[];
   client?: TelemetryClient;
-  fallbackInstallId?: string;
 }
 
 let activeRun: ActiveTelemetryRun | null = null;
+
+function runDecision({ options, commandOptOut }: ActiveTelemetryRun) {
+  return resolveTelemetryDecision({ ...options, commandOptOut });
+}
+
+export function canSendTelemetry(): boolean {
+  if (!activeRun?.shouldCapture) return false;
+  try {
+    const { enabled, debugMode } = runDecision(activeRun);
+    return enabled && !debugMode;
+  } catch {
+    // A settings error must not interrupt the command or opt anyone in.
+    return false;
+  }
+}
 
 export function getTelemetryStatePath(options: TelemetryOptions = {}): string {
   return options.statePath ?? join(getUpdateCacheDir(options), TELEMETRY_STATE_FILE);
 }
 
+// Only a missing file (null) gets first-run defaults. A failed read
+// (undefined) could hide an opt-out and must never trigger a repair.
 export function readTelemetryState(
   options: TelemetryOptions = {},
-): TelemetryState | null {
+): TelemetryState | null | undefined {
   try {
-    const payload = JSON.parse(readFileSync(getTelemetryStatePath(options), "utf8"));
-    return parseTelemetryState(payload);
+    const path = getTelemetryStatePath(options);
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if (!entry) return null;
+    const target = entry.isSymbolicLink() ? statSync(path) : entry;
+    if (!target.isFile()) return undefined;
+    return parseTelemetryState(JSON.parse(readFileSync(path, "utf8"))) ?? undefined;
   } catch {
-    return null;
+    // This includes a dangling link and a parent that is no longer a directory.
+    return undefined;
   }
 }
 
@@ -173,23 +203,26 @@ export function setTelemetryEnabled(
   enabled: boolean,
   options: TelemetryOptions = {},
 ): TelemetryState {
-  const stateFile = getTelemetryStatePath(options);
-  const existing = readTelemetryState(options);
-  const now = getNow(options);
-  const createdAt = existing?.createdAt ?? now;
-  const installId = enabled
-    ? existing?.installId ?? createInstallId(options)
-    : existing?.installId;
-  const nextState: TelemetryState = {
+  const next = nextTelemetryState(enabled, options, readTelemetryState(options));
+  writeTelemetryState(getTelemetryStatePath(options), next);
+  return next;
+}
+
+function nextTelemetryState(
+  enabled: boolean,
+  options: TelemetryOptions,
+  existing?: TelemetryState | null,
+): TelemetryState {
+  const now = (options.now?.() ?? new Date()).toISOString();
+  const installId =
+    existing?.installId ?? (enabled ? options.createId?.() ?? randomUUID() : undefined);
+  return {
     version: TELEMETRY_STATE_VERSION,
     enabled,
     ...(installId ? { installId } : {}),
-    createdAt,
+    createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
-
-  writeTelemetryState(stateFile, nextState);
-  return nextState;
 }
 
 export function formatTelemetryStatusHuman(status: TelemetryStatus): string {
@@ -242,8 +275,9 @@ export function initTelemetry(
   });
 
   return {
-    flush: () =>
-      flushRun(run, options.flushTimeoutMs ?? DEFAULT_FLUSH_TIMEOUT_MS),
+    run: (command) =>
+      withCliTelemetryPolicy(() => activeRun === run && canSendTelemetry(), command),
+    flush: () => flushRun(run, options.flushTimeoutMs ?? DEFAULT_FLUSH_TIMEOUT_MS),
   };
 }
 
@@ -295,16 +329,11 @@ export function captureCommandEvent(
   run.captured = true;
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
 
-    const distinctId = resolveInstallId(run, decision.state);
     const isCiRun = isCi(run.options.env);
     const properties: Record<string, unknown> = {
       platform: "cli",
@@ -330,13 +359,13 @@ export function captureCommandEvent(
 
     const safeErrorCode =
       outcome === "error" || outcome === "usage_error"
-        ? normalizeTelemetryErrorCode(errorCode)
+        ? normalizeTelemetryErrorCode(errorCode, run.command)
         : undefined;
     if (safeErrorCode) {
       properties.error_code = safeErrorCode;
     }
 
-    sendEvent(run, decision, distinctId, TELEMETRY_EVENT_NAME, properties);
+    sendEvent(run, decision, TELEMETRY_EVENT_NAME, properties);
   } catch {
     // Telemetry is best-effort and must never affect CLI behavior.
   }
@@ -408,77 +437,65 @@ export function captureConformanceRunEvent(
   run.conformanceCaptured = true;
 
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
+    const decision = runDecision(run);
     if (!decision.enabled) {
       return;
     }
 
-    sendEvent(
-      run,
-      decision,
-      resolveInstallId(run, decision.state),
-      CONFORMANCE_EVENT_NAME,
-      { run_source: "cli", suite, mode, cli_version: run.cliVersion },
-    );
+    sendEvent(run, decision, CONFORMANCE_EVENT_NAME, {
+      run_source: "cli",
+      suite,
+      mode,
+      cli_version: run.cliVersion,
+    });
   } catch {
     // Telemetry is best-effort and must never affect CLI behavior.
   }
 }
 
-/**
- * One `cli_mcp_tool_called` per tool call that `mcpjam mcp` serves, under the
- * same opt-outs and install id as the command. The tool name is from a fixed
- * list, and nothing about arguments, results or error text is sent.
- */
-export function captureMcpToolEvent(call: McpJamToolCall): void {
+// Long-lived commands may report multiple events before command exit.
+function captureRunEvent(event: string, props: Record<string, unknown>): void {
   const run = activeRun;
-  if (!run || !run.shouldCapture || !run.command) {
-    return;
-  }
-
+  if (!run?.shouldCapture || !run.command) return;
   try {
-    const decision = resolveTelemetryDecision({
-      ...run.options,
-      commandOptOut: run.commandOptOut,
-    });
-
-    if (!decision.enabled) {
-      return;
-    }
-
-    const properties: Record<string, unknown> = {
-      tool: call.tool,
-      success: call.success,
-      duration_ms: Math.max(0, Math.round(call.durationMs)),
+    const decision = runDecision(run);
+    if (!decision.enabled) return;
+    sendEvent(run, decision, event, {
+      ...props,
       cli_version: run.cliVersion,
-    };
-    if (!call.success) {
-      properties.error_code = normalizeTelemetryErrorCode(call.errorCode);
-    }
-
-    sendEvent(
-      run,
-      decision,
-      resolveInstallId(run, decision.state),
-      MCP_TOOL_EVENT_NAME,
-      properties,
-    );
+    });
   } catch {
     // Telemetry is best-effort and must never affect CLI behavior.
   }
+}
+
+export function captureTunnelEvent(
+  event: TunnelEvent,
+  environment: "production" | "custom",
+): void {
+  captureRunEvent("tunnel_lifecycle", { ...event, environment });
+}
+
+export function captureMcpToolEvent(call: McpJamToolCall): void {
+  captureRunEvent("cli_mcp_tool_called", {
+    tool: call.tool,
+    success: call.success,
+    duration_ms: Math.max(0, Math.round(call.durationMs)),
+    ...(!call.success && {
+      error_code: normalizeTelemetryErrorCode(call.errorCode),
+    }),
+  });
 }
 
 function sendEvent(
   run: ActiveTelemetryRun,
   decision: TelemetryDecision,
-  distinctId: string,
   event: string,
   properties: Record<string, unknown>,
 ): void {
+  const distinctId =
+    decision.state?.installId ?? firstInstallId(run.options, decision.stateFile);
+  if (!distinctId) return;
   if (decision.debugMode) {
     writeDebugPayload(run.options, event, distinctId, properties);
     return;
@@ -507,7 +524,8 @@ function resolveTelemetryDecision(
 ): TelemetryDecision {
   const stateFile = getTelemetryStatePath(options);
   const state = readTelemetryState(options);
-  const envDisableReason = getEnvDisableReason(options.env);
+  const stateReason =
+    state === undefined ? "unreadable-state" : state?.enabled === false ? "state" : null;
   // An IT lock, or a settings file whose intended policy is unknown, turns
   // telemetry off whatever the user chose.
   const policy = deploymentPolicy();
@@ -516,12 +534,12 @@ function resolveTelemetryDecision(
       ? "managed-settings"
       : options.commandOptOut
         ? "--no-telemetry"
-        : envDisableReason ?? (state?.enabled === false ? "state" : null);
+        : getEnvDisableReason(options.env) ?? stateReason;
 
   return {
     enabled: disableReason === null,
     disableReason,
-    state,
+    state: state ?? null,
     stateFile,
     debugMode: isDebugMode(options.env),
   };
@@ -530,36 +548,24 @@ function resolveTelemetryDecision(
 function getEnvDisableReason(
   env: NodeJS.ProcessEnv = process.env,
 ): TelemetryDisableReason | null {
-  if (env.DO_NOT_TRACK === "1") {
-    return "DO_NOT_TRACK";
+  for (const key of ["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"] as const) {
+    if (env[key] === "1" || env[key] === "true") return key;
   }
-
-  if (env.MCPJAM_TELEMETRY_DISABLED === "1") {
-    return "MCPJAM_TELEMETRY_DISABLED";
-  }
-
   return null;
 }
 
-function resolveInstallId(
-  run: ActiveTelemetryRun,
-  state: TelemetryState | null,
-): string {
-  if (state?.installId) {
-    return state.installId;
-  }
-
+// Only explicit enable/disable may replace preferences. Another command
+// can save its choice between the initial read and ID creation.
+function firstInstallId(options: TelemetryOptions, path: string): string | undefined {
+  const state = nextTelemetryState(true, options);
   try {
-    const nextState = setTelemetryEnabled(true, run.options);
-    if (nextState.installId) {
-      return nextState.installId;
-    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+    return state.installId;
   } catch {
-    // Fall through to a per-run id if cache writes fail.
+    const winner = readTelemetryState(options);
+    return winner?.enabled ? winner.installId : undefined;
   }
-
-  run.fallbackInstallId ??= createInstallId(run.options);
-  return run.fallbackInstallId;
 }
 
 function getOrCreateClient(run: ActiveTelemetryRun): TelemetryClient {
@@ -635,8 +641,11 @@ function detectTransport(actionCommand: Command): TelemetryTransport | undefined
   return undefined;
 }
 
-function normalizeTelemetryErrorCode(value: string | undefined): string {
-  if (value && SAFE_ERROR_CODES.has(value)) {
+function normalizeTelemetryErrorCode(
+  value: string | undefined,
+  command = "",
+): string {
+  if (value && (SAFE_ERROR_CODES.has(value) || isEvalRunErrorCode(command, value))) {
     return value;
   }
 
@@ -664,7 +673,8 @@ function normalizeTelemetryErrorCode(value: string | undefined): string {
     return "SERVER_ERROR";
   }
 
-  return "UNKNOWN_ERROR";
+  // Keep the historical auth and connection buckets above for wire errors.
+  return isV1ErrorCode(value) ? value : "UNKNOWN_ERROR";
 }
 
 function isCi(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -757,14 +767,6 @@ function writeTelemetryState(stateFile: string, state: TelemetryState): void {
     mode: 0o600,
   });
   renameSync(temporaryPath, stateFile);
-}
-
-function getNow(options: TelemetryOptions): string {
-  return (options.now?.() ?? new Date()).toISOString();
-}
-
-function createInstallId(options: TelemetryOptions): string {
-  return options.createId?.() ?? randomUUID();
 }
 
 async function withTimeout<T>(

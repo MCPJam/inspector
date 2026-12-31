@@ -49,7 +49,7 @@ export function mockSignInUrls(mockId: string): MockAuthUrls | undefined {
 
 /** Settings enough for the metadata documents and the door's on-connect answer. */
 export function descriptorSettings(descriptor: Extract<MockSignInDescriptor, { signIn: true }>): MockAuthSettings {
-  const { ask, challenge, scopes, baseScopes, registration, refreshTokens } = descriptor;
+  const { ask, challenge, scopes, baseScopes, registration, refreshTokens, faults } = descriptor;
   const settings = readMockAuth({
     auth: {
       ask,
@@ -58,6 +58,7 @@ export function descriptorSettings(descriptor: Extract<MockSignInDescriptor, { s
       baseScopes,
       registration,
       tokens: { refreshTokens },
+      faults,
     },
   });
   if (!settings) throw new Error("A sign-in descriptor read as no sign-in.");

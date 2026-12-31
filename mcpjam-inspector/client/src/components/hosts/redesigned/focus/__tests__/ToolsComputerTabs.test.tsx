@@ -275,26 +275,17 @@ describe("ToolsTab", () => {
     ).toBeInTheDocument();
   });
 
-  it("lists the harness's native built-in tools (read-only) for a harness host", () => {
+  it("shows configurable system tools, not adapter metadata, for a harness host", () => {
     render(
       <ToolsTab
         draft={{ ...emptyHostConfigInputV2(), harness: "claude-code" }}
         onDraftChange={vi.fn()}
       />,
     );
-    expect(screen.getByText("Built-in agent tools")).toBeInTheDocument();
-    expect(screen.getByText("Read")).toBeInTheDocument();
-    expect(screen.getByText("Glob")).toBeInTheDocument();
-    expect(screen.getByText("Read file contents")).toBeInTheDocument();
-    // Read-only: no switch/checkbox for these (unlike the System tools rows).
-    expect(screen.queryByRole("switch", { name: "Read" })).toBeNull();
-  });
-
-  it("hides the agent built-in tools block for a non-harness (emulated) host", () => {
-    render(
-      <ToolsTab draft={emptyHostConfigInputV2()} onDraftChange={vi.fn()} />,
-    );
-    expect(screen.queryByText("Built-in agent tools")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Web Search" })).toBeEnabled();
+    expect(screen.queryByText(/always available/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Read")).not.toBeInTheDocument();
+    expect(screen.queryByText("Glob")).not.toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { captureSentryMessage } from "@/lib/sentry";
+import { captureSentryMessage } from "@/lib/sentry-message";
 
 export const CHAT_AUTH_RECOVERY_MESSAGE =
   "Could not retry the call after sign-in. Run it again.";

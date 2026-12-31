@@ -43,6 +43,11 @@ on:
         required: false
         default: false
         type: boolean
+      expected_main_sha:
+        description: "Scheduled starts must version the main commit that passed readiness checks"
+        required: false
+        default: ""
+        type: string
       requested_by:
         description: "Set by Soundcheck: who started this release"
         required: false
@@ -116,6 +121,7 @@ jobs:
       - name: Version, check and push to main
         id: push
         env:
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           DEPLOY_BACKEND_PROD: ${{ inputs.deploy_backend_prod }}
@@ -127,6 +133,11 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             git fetch --quiet origin main
+            # Never roll a scheduled start forward onto an untested merge.
+            if [ -n "$EXPECTED_MAIN_SHA" ] && [ "$(git rev-parse origin/main)" != "$EXPECTED_MAIN_SHA" ]; then
+              echo "::error::Main moved after the daily checks. No version commit was pushed."
+              exit 1
+            fi
             git reset --quiet --hard origin/main
 
             # Versioning on top of unreleased versions would skip them on npm

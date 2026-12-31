@@ -9,7 +9,8 @@ import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
 import { indexProjectServersByName } from "@/lib/project-servers-by-name";
 import { serverCheckQueue } from "@/lib/server-check-queue";
-import type { AppAction } from "@/state/app-types";
+import type { AppAction, ServerWithName } from "@/state/app-types";
+import { subscribeLostSignInSync } from "@/state/lost-sign-in-sync";
 import type { RemoteServer } from "./useProjects";
 
 interface SavedServerDisconnect {
@@ -23,7 +24,10 @@ export function useServerConnectionOperations(
   previewedHostId: string | null | undefined,
   checkWasConnectedRef: RefObject<Map<string, boolean>>,
   dispatch: Dispatch<AppAction>,
+  appServersRef: RefObject<Record<string, ServerWithName>>,
 ) {
+  const serversRef = useRef(servers);
+  serversRef.current = servers;
   const queueScope = useRef<{ projectId: string; hostId: typeof previewedHostId }>(
     null,
   );
@@ -57,6 +61,21 @@ export function useServerConnectionOperations(
     (name: string, token: number) => getOpToken(name) !== token,
     [getOpToken],
   );
+  /**
+   * Call before requesting the status list. The returned check says whether a
+   * server was mid-connect then or has been acted on since, which makes the
+   * list's answer for it out of date.
+   */
+  const watchForOps = useCallback(() => {
+    const before = new Map(tokens.current);
+    const connecting = new Set(
+      Object.values(appServersRef.current)
+        .filter((server) => server.connectionStatus === "connecting")
+        .map((server) => server.name),
+    );
+    return (name: string) =>
+      connecting.has(name) || isStaleOp(name, before.get(name) ?? 0);
+  }, [appServersRef, isStaleOp]);
 
   useEffect(() => {
     const serverTokens = tokens.current;
@@ -97,13 +116,20 @@ export function useServerConnectionOperations(
         }
       };
     }
+    // Another request (Extract cases, tools, export) found a sign-in gone.
+    const stopLostSignIn = subscribeLostSignInSync({
+      dispatch,
+      serversRef: appServersRef,
+      remoteServersRef: serversRef,
+    });
     return () => {
       unsubscribe();
+      stopLostSignIn();
       disconnectChannel.current = null;
       channel?.close();
       for (const name of serverTokens.keys()) nextOpToken(name);
     };
-  }, [checkWasConnectedRef, dispatch, nextOpToken]);
+  }, [appServersRef, checkWasConnectedRef, dispatch, nextOpToken]);
 
   useEffect(() => {
     const scope = queueScope.current;
@@ -170,6 +196,7 @@ export function useServerConnectionOperations(
     getOpToken,
     nextOpToken,
     isStaleOp,
+    watchForOps,
     requestAutoOAuthAuthorization,
     publishDisconnect,
   };

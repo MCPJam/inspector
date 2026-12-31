@@ -267,6 +267,8 @@ function defaultMutationImpl(name: string, args?: any) {
     return Promise.resolve(batchCreateResult(args));
   if (name === "testSuites:createTestCase")
     return Promise.resolve("case1xxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  if (name === "testSuites:createTestSuite")
+    return Promise.resolve({ _id: "suitenewxxxxxxxxxxxxxxxxxxxxxxxx" });
   if (name === "testSuites:updateTestCase") return Promise.resolve(CASE_DOC);
   if (name === "testSuites:updateTestSuite") return Promise.resolve(SUITE_DOC);
   return Promise.resolve(null);
@@ -1831,6 +1833,124 @@ describe("v1 eval-edit routes", () => {
     });
   });
 
+  describe("a case's source session", () => {
+    const SUITES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites";
+    const CASES = `${SUITES}/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases`;
+    const PROMPT = [{ id: "s1", kind: "prompt", prompt: "hi" }];
+    const SOURCE = {
+      chatSessionId: "cs_goal_run_1",
+      promptIndex: 0,
+      contentTransferAcknowledged: true,
+    };
+
+    it("POST /cases sends the session source to createTestCases", async () => {
+      const res = await request("POST", CASES, {
+        title: "from a session",
+        steps: PROMPT,
+        source: SOURCE,
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs().source).toEqual(SOURCE);
+    });
+
+    it("POST /cases/batch sends each case's session source", async () => {
+      const res = await request("POST", `${CASES}/batch`, {
+        cases: [
+          { title: "a", steps: PROMPT, source: { chatSessionId: "cs_a" } },
+          { title: "b", steps: PROMPT },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs(0).source).toEqual({ chatSessionId: "cs_a" });
+      expect(authoredCaseArgs(1)).not.toHaveProperty("source");
+    });
+
+    it("POST /eval-suites carries each test's session source past the run schema", async () => {
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: {
+          listServers: () => ["srv_1"],
+          disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+        },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const res = await request("POST", SUITES, {
+        name: "From a run",
+        serverIds: ["srv_1"],
+        model: "anthropic/claude-haiku-4.5",
+        tests: [
+          { title: "a", steps: PROMPT, source: SOURCE },
+          { title: "b", steps: [{ id: "s1", kind: "prompt", prompt: "b" }] },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs(0).source).toEqual(SOURCE);
+      expect(authoredCaseArgs(1)).not.toHaveProperty("source");
+    });
+
+    it("POST /eval-suites refuses tests merged into one case with different sources", async () => {
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: {
+          listServers: () => ["srv_1"],
+          disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+        },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      // Same title and steps merge into one case; the omitted source comes
+      // first, so keeping the first would drop the session's save check.
+      const res = await request("POST", SUITES, {
+        name: "From a run",
+        serverIds: ["srv_1"],
+        model: "anthropic/claude-haiku-4.5",
+        tests: [
+          { title: "a", steps: PROMPT },
+          { title: "a", steps: PROMPT, model: "openai/gpt-5-mini", source: SOURCE },
+        ],
+      });
+      expect(res.status).toBe(400);
+      expect(
+        convexMutationMock.mock.calls.some(
+          (c) => c[0] === "testSuites:createTestCases",
+        ),
+      ).toBe(false);
+    });
+
+    it("POST /eval-suites keeps the model fan-out when merged tests name the same source", async () => {
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: {
+          listServers: () => ["srv_1"],
+          disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+        },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const res = await request("POST", SUITES, {
+        name: "From a run",
+        serverIds: ["srv_1"],
+        model: "anthropic/claude-haiku-4.5",
+        tests: [
+          { title: "a", steps: PROMPT, source: SOURCE },
+          { title: "a", steps: PROMPT, model: "openai/gpt-5-mini", source: { ...SOURCE } },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs(0).source).toEqual(SOURCE);
+      expect(authoredCaseArgs(0).models).toHaveLength(2);
+      expect(authoredCaseArgs(1)).toBeUndefined();
+    });
+
+    it("POST /cases refuses a source that is neither a session nor Markdown", async () => {
+      const res = await request("POST", CASES, {
+        title: "x",
+        steps: PROMPT,
+        source: { chatSessionId: "cs_1", extra: true },
+      });
+      expect(res.status).toBe(400);
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a case's replies to a server's question", () => {
     const CASES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases";
     const CASE_URL = `${CASES}/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx`;
@@ -2423,7 +2543,7 @@ cases:
     process.env.CONVEX_HTTP_URL = "https://backend.test";
     const capture = vi
       .spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring")
-      .mockResolvedValue({ toolSnapshot: [] } as any);
+      .mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
@@ -2711,6 +2831,70 @@ cases:
     }
   });
 
+  it("generate covers the resources the environment's client lets a model read", async () => {
+    const backend = authoringBackend();
+    backend.capture.mockResolvedValue({
+      toolSnapshot: {
+        servers: [
+          {
+            serverId: "srv_env_live",
+            tools: [],
+            initialize: { capabilities: { resources: {} } },
+          },
+        ],
+      },
+    } as any);
+    const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        listResources: vi.fn().mockResolvedValue({ resources: [resource] }),
+        disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    try {
+      const res = await generateWith({
+        body: {},
+        query: (name) => {
+          if (name === "testSuites:getTestSuite")
+            return Promise.resolve({
+              ...SUITE_DOC,
+              environmentIds: ["env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+            });
+          if (name === "projectEnvironments:resolveEnvironmentForLaunch")
+            return Promise.resolve({
+              environmentRef: {
+                environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                name: "Staging",
+                revision: 3,
+              },
+              hostId: "host1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              selectedServerIds: ["srv_env_live"],
+              servers: [{ serverId: "srv_env_live", name: "env server" }],
+            });
+          if (name === "hosts:getHost") {
+            const modelResources = { list: true, read: true };
+            return Promise.resolve({
+              config: { mcpProfile: { modelResources } },
+            });
+          }
+          return undefined;
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(convexQueryMock).toHaveBeenCalledWith("hosts:getHost", {
+        hostId: "host1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      });
+      const { toolSnapshot } = backend.sent();
+      expect(toolSnapshot.servers[0].resources).toEqual([resource]);
+      expect(toolSnapshot.builtInTools.map((tool: any) => tool.name)).toEqual([
+        "list_mcp_resources",
+        "read_mcp_resource",
+      ]);
+    } finally {
+      backend.restore();
+    }
+  });
+
   /** The authoring job `startAuthoringJobAndAwait` polls, set per test. */
   let authoringStatus: Record<string, unknown> | null = null;
 
@@ -2730,7 +2914,7 @@ cases:
     const oldUrl = process.env.CONVEX_HTTP_URL;
     process.env.EVAL_AUTHORING_GENERATION_V1_ENABLED = "true";
     process.env.CONVEX_HTTP_URL = "https://backend.test";
-    const capture = vi.spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring").mockResolvedValue({ toolSnapshot: [] } as any);
+    const capture = vi.spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring").mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, { status: 503 }));
     try {
       const response = await generateWith({});
@@ -3052,7 +3236,7 @@ cases:
     process.env.CONVEX_HTTP_URL = "https://backend.test";
     const capture = vi
       .spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring")
-      .mockResolvedValue({ toolSnapshot: [] } as any);
+      .mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
@@ -3101,6 +3285,38 @@ cases:
     }
   });
 
+  it("an import covers the server's resources, also next to tools", async () => {
+    const backend = authoringBackend();
+    backend.capture.mockResolvedValue({
+      toolSnapshot: {
+        servers: [
+          {
+            serverId: "srv_shop",
+            tools: [{ name: "find_order" }],
+            initialize: { capabilities: { resources: {} } },
+          },
+        ],
+      },
+    } as any);
+    const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        listResources: vi.fn().mockResolvedValue({ resources: [resource] }),
+        listResourceTemplates: vi
+          .fn()
+          .mockResolvedValue({ resourceTemplates: [] }),
+        disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    try {
+      await importWith({});
+      const { toolSnapshot } = backend.sent();
+      expect(toolSnapshot.servers[0].resources).toEqual([resource]);
+    } finally {
+      backend.restore();
+    }
+  });
+
   it("answers 202 with a job id when the wait runs out", async () => {
     // The caller disconnecting is what ends the wait early here; a real slow
     // job ends it by the clock. Either way the job is NOT cancelled — the id
@@ -3111,7 +3327,7 @@ cases:
     process.env.CONVEX_HTTP_URL = "https://backend.test";
     const capture = vi
       .spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring")
-      .mockResolvedValue({ toolSnapshot: [] } as any);
+      .mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(

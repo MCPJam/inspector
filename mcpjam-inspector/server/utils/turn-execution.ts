@@ -18,8 +18,12 @@
  * those stay at the route / eval layers that call this.
  */
 
-import type { ModelMessage, AssistantModelMessage, ToolModelMessage } from "ai";
-import type { createLlmModel } from "./chat-helpers";
+import type {
+  AssistantModelMessage,
+  LanguageModel,
+  ModelMessage,
+  ToolModelMessage,
+} from "ai";
 import {
   runAssistantTurn,
   type RunAssistantTurnOptions,
@@ -58,9 +62,10 @@ export type HostedRuntime = {
 /** Direct engine: the resolved local model handle. */
 export type DirectRuntime = {
   kind: "direct";
-  llmModel: ReturnType<typeof createLlmModel>;
+  llmModel: LanguageModel;
   modelId: string;
   provider?: string;
+  toolNameProvider?: string;
   /**
    * Provider options the run's saved settings resolve to on this rail (a
    * reasoning effort). Belongs to the runtime, not the turn: it is decided
@@ -244,6 +249,7 @@ export async function runUnifiedAssistantTurn(
     llmModel: runtime.llmModel,
     modelId: runtime.modelId,
     provider: runtime.provider,
+    toolNameProvider: runtime.toolNameProvider,
     ...(runtime.providerOptions
       ? { providerOptions: runtime.providerOptions }
       : {}),

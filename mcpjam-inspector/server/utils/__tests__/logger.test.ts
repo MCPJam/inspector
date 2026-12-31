@@ -108,6 +108,35 @@ describe("logger", () => {
         logger = mod.logger;
       });
 
+      it("keeps each concurrent request's registered route, never its arguments", async () => {
+        const { Hono } = await import("hono");
+        const { requestLogContextMiddleware } = await import("../../middleware/request-log-context.js");
+        const app = new Hono();
+        app.use("*", requestLogContextMiddleware);
+        app.get("/api/apps/files/file/:fileId", async (c) => {
+          await Promise.resolve();
+          logger.warn("Failed to list tools for server PRIVATE", {
+            route: c.req.path, method: "DELETE", requestId: "PRIVATE",
+          });
+          return c.text("ok");
+        });
+        const replies = await Promise.all(["PRIVATE_A", "PRIVATE_B"].map((id) =>
+          app.request("/api/apps/files/file/" + id),
+        ));
+        const rows = mockIngest.mock.calls.flatMap(([, rows]) => rows)
+          .filter((row) => row.message === "Failed to list tools for server {}");
+        expect(rows).toHaveLength(2);
+        expect(new Set(rows.map((row) => row.requestId))).toEqual(
+          new Set(replies.map((reply) => reply.headers.get("x-request-id"))),
+        );
+        for (const row of rows) {
+          expect(row).toMatchObject({ method: "GET", route: "/api/apps/files/file/:fileId" });
+          expect(JSON.stringify(row)).not.toContain("PRIVATE");
+        }
+        logger.warn("background");
+        expect(mockIngest.mock.calls.at(-1)?.[1][0].route).toBe("unknown_route");
+      });
+
       it("ingests error logs to Axiom with error details", () => {
         const error = new Error("something broke");
         logger.error("fail", error, { requestId: "abc" });
@@ -220,6 +249,28 @@ describe("logger", () => {
         ]);
       });
 
+      it("tags free-form logs with the Railway deployment that wrote them", () => {
+        // A preview duplicated from staging also carries ENVIRONMENT=staging;
+        // only Railway's own names separate its rows from staging's.
+        vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "pr-8030");
+        vi.stubEnv(
+          "RAILWAY_PUBLIC_DOMAIN",
+          "mcp-inspector-pr-8030.up.railway.app",
+        );
+
+        logger.info("started", {
+          deploymentName: "production",
+          deploymentHost: "app.mcpjam.com",
+        });
+
+        expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+          expect.objectContaining({
+            deploymentName: "pr-8030",
+            deploymentHost: "mcp-inspector-pr-8030.up.railway.app",
+          }),
+        ]);
+      });
+
       it("ingests info logs to Axiom", () => {
         logger.info("started", { port: 3000 });
 
@@ -232,6 +283,19 @@ describe("logger", () => {
         logger.debug("trace", "arg1", { city: "Lisbon", nights: 3 });
 
         expect(mockIngest).not.toHaveBeenCalled();
+      });
+
+      it("keeps exact debug labels without borrowing a warning template", () => {
+        logger.debug("[web-clients] PRIVATE failed while recording");
+        expect(mockIngest).not.toHaveBeenCalled();
+
+        logger.debug("[host-runtime-config] network error");
+        expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+          expect.objectContaining({
+            level: "debug",
+            message: "[host-runtime-config] network error",
+          }),
+        ]);
       });
 
       it("scrubs free-form context before it reaches Axiom", () => {
@@ -348,6 +412,23 @@ describe("logger", () => {
           }),
         ],
       );
+    });
+
+    it("tags a typed event with the Railway deployment that wrote it", () => {
+      vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "pr-be-12");
+      vi.stubEnv(
+        "RAILWAY_PUBLIC_DOMAIN",
+        "mcp-inspector-pr-be-12.up.railway.app",
+      );
+
+      logger.event("http.request.completed", baseRequestContext, { statusCode: 200 });
+
+      expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+        expect.objectContaining({
+          deploymentName: "pr-be-12",
+          deploymentHost: "mcp-inspector-pr-be-12.up.railway.app",
+        }),
+      ]);
     });
 
     it("serializes options.error into the Axiom payload", () => {

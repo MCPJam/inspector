@@ -23,6 +23,7 @@ import {
   HOSTED_OAUTH_PENDING_STORAGE_KEY,
   clearHostedOAuthPendingState,
   matchesHostedOAuthServerIdentity,
+  readHostedOAuthPendingMarker,
   writeHostedOAuthPendingMarker,
 } from "@/lib/hosted-oauth-callback";
 import {
@@ -593,7 +594,7 @@ export function useHostedOAuthGate({
   const authorizeServer = useCallback(
     async (server: HostedOAuthServerDescriptor) => {
       clearHostedOAuthResumeMarker();
-      clearHostedOAuthPendingState();
+      clearHostedOAuthPendingState(server.serverName);
       setOAuthStateByServerId((previous) => ({
         ...previous,
         [server.serverId]: {
@@ -636,6 +637,19 @@ export function useHostedOAuthGate({
         scenarioId,
         returnPath,
       });
+      const attemptStartedAt = readHostedOAuthPendingMarker()?.startedAt;
+      const clearAttemptPendingState = () => {
+        clearHostedOAuthPendingState(server.serverName, attemptStartedAt);
+        if (
+          localStorage.getItem(OAUTH_PENDING_STORAGE_KEY) === server.serverName
+        ) {
+          localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+        }
+        if (!readHostedOAuthPendingMarker()) {
+          localStorage.removeItem("mcp-oauth-return-hash");
+          localStorage.removeItem(pendingKey);
+        }
+      };
       // The sentinel is a legacy boolean; the structured marker written just
       // above is the real state. A caller that names the marker's own key would
       // overwrite that JSON with `"true"`, and the marker reader — which
@@ -691,10 +705,7 @@ export function useHostedOAuthGate({
           { intent: "hosted-connect" },
         );
       } catch (error) {
-        clearHostedOAuthPendingState();
-        localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
-        localStorage.removeItem("mcp-oauth-return-hash");
-        localStorage.removeItem(pendingKey);
+        clearAttemptPendingState();
         setOAuthStateByServerId((previous) => ({
           ...previous,
           [server.serverId]: {
@@ -713,10 +724,7 @@ export function useHostedOAuthGate({
       const result = await initiateOAuth(request);
 
       if (!result.success) {
-        clearHostedOAuthPendingState();
-        localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
-        localStorage.removeItem("mcp-oauth-return-hash");
-        localStorage.removeItem(pendingKey);
+        clearAttemptPendingState();
         setOAuthStateByServerId((previous) => ({
           ...previous,
           [server.serverId]: {
@@ -741,10 +749,7 @@ export function useHostedOAuthGate({
           );
 
       if (accessToken) {
-        clearHostedOAuthPendingState();
-        localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
-        localStorage.removeItem("mcp-oauth-return-hash");
-        localStorage.removeItem(pendingKey);
+        clearAttemptPendingState();
       }
 
       setOAuthStateByServerId((previous) => ({

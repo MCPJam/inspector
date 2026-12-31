@@ -10,8 +10,7 @@
  * truth) and `mcpjam-inspector/server/services/relay-client.ts` in this
  * repo (the hosted inspector's copy this CLI port tracks). This file is the
  * third hand-mirrored copy. Change them only together (and only by bumping
- * the subprotocol). The only intended divergence here is the injected
- * logger (the CLI has no app logger) and the local request port default.
+ * the subprotocol). The CLI declares its kind on the WebSocket handshake.
  *
  * Reconnect policy:
  *  - network drops → backoff 1s→30s with jitter;
@@ -22,7 +21,9 @@
  */
 
 import http from "node:http";
+import { CLIENT_DECLARATION_HEADER } from "@mcpjam/sdk/platform";
 import { WebSocket } from "ws";
+import { canSendTelemetry } from "../telemetry.js";
 
 export const RELAY_SUBPROTOCOL = "mcpjam-tunnel.v1";
 
@@ -183,7 +184,12 @@ export class RelayConnection {
   ): void {
     if (this.closedByUs || this.permanent) return;
     const ws = new WebSocket(this.options.relayWsUrl, RELAY_SUBPROTOCOL, {
-      headers: { Authorization: `Bearer ${this.options.connectToken}` },
+      headers: {
+        Authorization: `Bearer ${this.options.connectToken}`,
+        ...(canSendTelemetry()
+          ? { [CLIENT_DECLARATION_HEADER]: JSON.stringify({ kind: "cli" }) }
+          : {}),
+      },
     });
     this.ws = ws;
 

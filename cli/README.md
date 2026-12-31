@@ -14,6 +14,15 @@ Or run without installing:
 npx -y @mcpjam/cli@latest --help
 ```
 
+## Agent skills
+
+Coding agents should install a skill before driving the CLI. `mcp-inspector` covers the local commands; `mcpjam-cloud` covers `mcpjam cloud`, including hosted eval runs, polling, triage and credit limits.
+
+```bash
+npx skills add mcpjam/inspector --skill mcp-inspector
+npx skills add mcpjam/inspector --skill mcpjam-cloud
+```
+
 ## Commands
 
 Local MCP testing stays at the top level. Most account-bound commands live under `mcpjam cloud`; hosted readiness is the root-level exception. See the [4.0 migration guide](https://docs.mcpjam.com/cli/migration).
@@ -301,3 +310,44 @@ See the full [CI documentation](https://docs.mcpjam.com/cli/ci) for all authenti
 ## Documentation
 
 Full docs at [docs.mcpjam.com/cli](https://docs.mcpjam.com/cli).
+
+### Choosing an event per conformance check
+
+Existing scripts keep one shared trigger for matching targets. For example, this command calls the tool once when both checks share a webhook subscription.
+
+```sh
+mcpjam events conformance --url https://example.com/mcp --public-url https://hooks.example.com \
+  --checks events-delivery-signature,events-delivery-content-type \
+  --target webhook=order.created --trigger-tool create_order
+```
+
+To run each check independently, save this JSON as `checks.json`.
+
+```json
+{
+  "events-delivery-signature": {
+    "eventName": "order.created",
+    "trigger": {"kind": "tool", "toolName": "create_order"}
+  },
+  "events-delivery-content-type": {
+    "eventName": "order.shipped",
+    "trigger": {"kind": "url", "url": "https://example.com/test/ship", "body": {}}
+  }
+}
+```
+
+```sh
+mcpjam events conformance --url https://example.com/mcp --public-url https://hooks.example.com \
+  --checks events-delivery-signature,events-delivery-content-type --check-inputs @checks.json
+```
+
+The second command calls one tool and sends one POST. Identical triggers also run twice and can create two orders. Forward the public URL to the CLI receiver. Use `"trigger": {"kind": "wait"}` to wait without sending a request. Set subscription `arguments` and `waitForEventMs` beside `eventName`, and `delayMs` inside a tool or URL trigger.
+
+`events-5` (a rule check, so it runs only with `MCPJAM_CONFORMANCE_EVENTS_ENABLED=1`) needs your server's replay limit: how many missed events it sends at most when a client comes back with an old cursor. Give it with `--replay-limit`, or as `replayLimit` beside `eventName`. The check calls your trigger until one more event than that has arrived, so a limit of 100 needs 101 events.
+
+```sh
+MCPJAM_CONFORMANCE_EVENTS_ENABLED=1 mcpjam events conformance --url https://example.com/mcp \
+  --checks events-5 --trigger-tool create_order --replay-limit 100
+```
+
+In the SDK, keep the existing `targets` option for shared actions. To migrate, replace it with `checkInputs` using the same JSON object. Keep `checkIds` for the selection. Read each result in `result.byCheck[checkId]`. Missing or blank names need input, even when there is only one compatible event. An empty map disables automatic selection. Do not combine the map with legacy targets, event arguments or shared triggers.

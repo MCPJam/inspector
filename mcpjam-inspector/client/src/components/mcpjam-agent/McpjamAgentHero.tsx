@@ -205,7 +205,7 @@ export function McpjamAgentHero({
             key={prompt}
             type="button"
             onClick={() => onSuggestedClick(prompt)}
-            className="rounded-full border border-border/60 bg-muted/10 px-3 py-1 text-xs text-muted-foreground transition hover:border-border hover:bg-muted/20 hover:text-foreground"
+            className="rounded-full border border-border/60 bg-muted/10 px-3 py-1 text-xs text-foreground/75 transition hover:border-border hover:bg-muted/20 hover:text-foreground"
           >
             {prompt}
           </button>

@@ -156,7 +156,9 @@ an additional literal API-key scrub. Raw CLI stdout and stderr are not uploaded.
 | `artifact-url`    | GitHub URL returned by the successful artifact upload.            |
 
 Run exit codes: `0` passed, `1` measured eval failure, `2` usage, `3` auth,
-`4` setup/connection/report write, `5` no valid verdict. Gate codes retain their
+`4` setup/connection/report write, `5` no valid verdict, `6` MCPJam credits
+refused or stopped the run and a person must act (older CLI versions return `4`
+or `5` for that). Gate codes retain their
 separate contract: `0` passed/waived, `1` failed, `2` usage, `3` incomplete.
 GitHub displays success or failure; the outputs retain the more precise codes.
 An upload failure also fails the action, even if evaluation passed. Cancellation

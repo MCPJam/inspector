@@ -3,7 +3,11 @@ import {
   rebuildStrictPostHogEvent,
 } from "../../shared/strict-posthog.js";
 import { isLocalWebhookTelemetryEvent } from "../../shared/local-webhook-telemetry.js";
-import { relayEventMetadata, relayPromptId } from "./relay-event-metadata.js";
+import {
+  relayAttemptId,
+  relayEventMetadata,
+  relayPromptId,
+} from "./relay-event-metadata.js";
 import {
   captureContextKey,
   CONSERVATIVE_TELEMETRY_POLICY,
@@ -287,16 +291,25 @@ export function applyEventPolicy(
   policy: TelemetryPolicy,
   declared: TelemetryRecording | null,
   actorId?: string,
+  landingHost?: string,
 ): unknown {
   if (!isRecord(event)) return null;
   const autoOAuthPrompt = isAutoOAuthPromptEvent(event.event);
   if (
     policy.content === "strict" ||
+    event.event === "tunnel_lifecycle" ||
     isLocalWebhookTelemetryEvent(event.event) ||
     autoOAuthPrompt
   ) {
-    const rebuilt = rebuildStrictPostHogEvent(event, actorId);
+    const rebuilt = rebuildStrictPostHogEvent(event, actorId, landingHost);
     if (!rebuilt) return null;
+    if (event.event === "tunnel_lifecycle") {
+      const id = relayAttemptId(
+        isRecord(event.properties) ? event.properties.attempt_id : null,
+      );
+      if (!id) return null;
+      rebuilt.properties.attempt_id = id;
+    }
     if (autoOAuthPrompt) {
       const promptId = relayPromptId(
         isRecord(event.properties) ? event.properties.prompt_id : null,

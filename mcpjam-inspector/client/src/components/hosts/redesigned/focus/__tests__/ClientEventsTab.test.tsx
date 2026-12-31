@@ -99,7 +99,17 @@ describe("ClientEventsTab", () => {
     );
   });
 
-  it("S4: a vendor harness shows none, read-only, naming the harness", () => {
+  it("shows native Claude Code modes without enabling Playground subscriptions", () => {
+    renderTab(draft({ poll: true, push: true }, { harness: "claude-code" }));
+    for (const label of ["Poll (events/poll)", "Push (events/stream)"]) {
+      expect(switchFor(label).getAttribute("aria-checked")).toBe("true");
+      expect(switchFor(label).hasAttribute("disabled")).toBe(true);
+    }
+    expect(switchFor("Webhook (events/subscribe)").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByTestId("client-events-status").textContent).toContain("can't subscribe");
+  });
+
+  it("S4: saved modes stay visible and read-only under a vendor harness", () => {
     renderTab(draft(ALL, { harness: "codex" }), { hosted: true });
     expect(screen.getByTestId("client-events-harness").textContent).toContain(
       "Codex runs this client's agent loop",
@@ -113,7 +123,7 @@ describe("ClientEventsTab", () => {
       "Webhook (events/subscribe)",
     ]) {
       const toggle = switchFor(name);
-      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
       expect(toggle.hasAttribute("disabled")).toBe(true);
     }
   });
@@ -145,8 +155,11 @@ describe("ClientEventsTab", () => {
     expect(switchFor("Poll (events/poll)").hasAttribute("disabled")).toBe(true);
   });
 
-  it("ignores the Apps style: nothing saved receives no events", () => {
-    renderTab(draft(undefined));
+  it.each([undefined, {}, { push: false }])("defaults missing or disabled methods to off (%j)", (setting) => {
+    renderTab(draft(setting, { hostStyle: "chatgpt" }));
+    for (const toggle of screen.getAllByRole("switch")) {
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+    }
     expect(screen.getByTestId("client-events-status").textContent).toContain(
       "Receives no events.",
     );

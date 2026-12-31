@@ -27,6 +27,8 @@ export interface InspectorClientRuntimeConfig {
   sandboxOrigin?: string;
   /** Present only under `MCPJAM_PLATFORM_AGENT=off`: the browser then hides the agent. */
   platformAgentDisabled?: boolean;
+  /** Explicit public origin (`MCPJAM_HOSTED_ORIGIN`, `MCPJAM_PUBLIC_ORIGIN`, or `MCPJAM_INSPECTOR_PUBLIC_URL`). */
+  publicOrigin?: string;
 }
 
 function getInspectorEnvMode(): InspectorEnvMode {
@@ -129,6 +131,30 @@ function normalizeUrlOrigin(url: string | undefined): string | undefined {
   }
 }
 
+/** Values last reported as invalid, so a bad one is logged once rather than per document. */
+const reportedPublicOrigins = new Map<string, string>();
+
+function parsePublicOriginEnv(name: string): string | undefined {
+  const raw = getNonEmptyEnv(name);
+  if (!raw) return undefined;
+  const origin = sandboxOriginOf(raw) ?? undefined;
+  if (!origin && reportedPublicOrigins.get(name) !== raw) {
+    reportedPublicOrigins.set(name, raw);
+    const warning = `[runtime-config] ${name} is not an http(s) origin, so setup snippets fall back to the next configured origin or the browser URL. Set it to one like https://mcpjam.example.com.`;
+    appLogger.warn(warning);
+    printForOperator(warning);
+  }
+  return origin;
+}
+
+function getRuntimePublicOrigin(): string | undefined {
+  return (
+    parsePublicOriginEnv("MCPJAM_HOSTED_ORIGIN") ??
+    parsePublicOriginEnv("MCPJAM_PUBLIC_ORIGIN") ??
+    parsePublicOriginEnv("MCPJAM_INSPECTOR_PUBLIC_URL")
+  );
+}
+
 function replaceConvexHostnameSuffix(
   url: string | undefined,
   fromSuffix: string,
@@ -213,6 +239,8 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
     getNonEmptyEnv("WORKOS_API_HOSTNAME") ??
     getNonEmptyEnv("VITE_WORKOS_API_HOSTNAME");
 
+  const publicOrigin = getRuntimePublicOrigin();
+
   return {
     convexUrl,
     convexSiteUrl,
@@ -225,6 +253,7 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
       : {}),
     sandboxOrigin: getRuntimeSandboxOrigin(),
     ...(isPlatformAgentEnabled() ? {} : { platformAgentDisabled: true }),
+    ...(publicOrigin ? { publicOrigin } : {}),
   };
 }
 

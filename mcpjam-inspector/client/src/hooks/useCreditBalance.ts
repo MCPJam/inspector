@@ -221,9 +221,6 @@ export function useOutOfCredits(organizationId?: string | null): boolean {
     includeGuests: true,
   });
   const balanceOutOfCredits = isOutOfCredits(balance);
-  const outOfCreditsHit = useMCPJamLimitDialogStore(
-    (state) => state.outOfCreditsHit,
-  );
   const locallyLimited = useMCPJamLimitDialogStore((state) => {
     if (!state.outOfCreditsHit) return false;
     if (!state.outOfCreditsOrganizationId) return true;
@@ -234,13 +231,15 @@ export function useOutOfCredits(organizationId?: string | null): boolean {
     (state) => state.clearOutOfCreditsHit,
   );
 
+  // Waits on this organization's latch, not on any latch: a refusal here can
+  // replace another organization's, which leaves `outOfCreditsHit` unchanged.
   useEffect(() => {
-    if (!outOfCreditsHit || !balanceOutOfCredits) return;
+    if (!locallyLimited || !balanceOutOfCredits) return;
     clearOutOfCreditsHit(resolvedOrganizationId ?? null);
   }, [
     balanceOutOfCredits,
     clearOutOfCreditsHit,
-    outOfCreditsHit,
+    locallyLimited,
     resolvedOrganizationId,
   ]);
 

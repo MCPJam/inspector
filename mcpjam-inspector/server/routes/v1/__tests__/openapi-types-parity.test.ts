@@ -101,6 +101,12 @@ const PAIRS: Readonly<Record<string, string>> = {
   SessionExportPart: "PlatformSessionExportPart",
   SessionExportSkip: "PlatformSessionExportSkip",
   SessionExportError: "PlatformSessionExportError",
+  ToolErrors: "PlatformToolErrors",
+  ToolErrorGroup: "PlatformToolErrorGroup",
+  ToolErrorClient: "PlatformToolErrorClient",
+  ToolErrorArgument: "PlatformToolErrorArgument",
+  ToolErrorExample: "PlatformToolErrorExample",
+  ToolErrorCoverage: "PlatformToolErrorCoverage",
   EvalRun: "PlatformEvalRun",
   EvalRunEnvironment: "PlatformEvalRunEnvironment",
   EvalRunAccount: "PlatformEvalRunAccount",
@@ -129,6 +135,10 @@ const PAIRS: Readonly<Record<string, string>> = {
   EvalSuiteRevision: "PlatformEvalSuiteRevision",
   EvalSuiteFromFileSynced: "PlatformFileOwnedEvalSuiteSynced",
   EvalIteration: "PlatformEvalIteration",
+  // `GoalJudgeResult` and its variants are unpaired: the SDK twin is the
+  // zod-inferred union in `sdk/src/contract/goal-judge-result.ts`, which this
+  // parser does not read, as with `SuiteGatePolicyV1`.
+  JudgeResults: "PlatformJudgeResults",
   EvalCase: "PlatformEvalCase",
   // The vocabulary-2 twins: what a client constructed with `evalVocabulary: 2`
   // reads back. Paired so the canonical spellings the route projects and the
@@ -173,6 +183,7 @@ const PAIRS: Readonly<Record<string, string>> = {
   Goal: "PlatformGoal",
   GoalSource: "PlatformGoalSource",
   FrozenGoal: "PlatformFrozenGoal",
+  FrozenGoalCriterion: "PlatformFrozenGoalCriterion",
   GoalArchived: "PlatformGoalArchived",
   Swarm: "PlatformSwarm",
   SwarmArchived: "PlatformSwarmArchived",
@@ -226,8 +237,16 @@ const PAIRS: Readonly<Record<string, string>> = {
   SwarmRunPlanProblem: "PlatformSwarmRunPlanProblem",
   SwarmRunPlannedGoal: "PlatformSwarmRunPlannedGoal",
   SwarmRunPlan: "PlatformSwarmRunPlan",
+  JudgeSpendEstimate: "PlatformJudgeSpendEstimate",
   SwarmRunStoppedRun: "PlatformSwarmRunStoppedRun",
   SwarmRunStopped: "PlatformSwarmRunStopped",
+
+  // ── Grading a swarm run again, from `swarm-run-judge-types.ts` ────────
+  SwarmRunJudgeRequest: "PlatformSwarmRunJudgeBody",
+  SwarmRunJudgeRequested: "PlatformSwarmRunJudgeRequested",
+  SwarmRunJudgeSkip: "PlatformSwarmRunJudgeSkip",
+  SwarmJudgeRetry: "PlatformSwarmJudgeRetry",
+  SessionGoalScore: "PlatformSessionGoalScore",
 
   // ── A4: User testing ──────────────────────────────────────────────────
   //
@@ -305,6 +324,9 @@ const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
   // the spec leaves them out the same way.
   EvalSuiteSettings: ["codeEvaluators", "scripts", "grading"],
   EvalSuiteSettingsV2: ["codeEvaluators", "scripts", "grading"],
+  // Eval Journeys are behind `evals-preview`, so the spec leaves out the run's
+  // `journey` pin along with the routes that launch one.
+  EvalRun: ["journey"],
   // Export destinations are behind `export-destinations`: a destination
   // export's fields, and the `private_session` skip only it produces.
   SessionExport: ["destinationId", "manifestKey"],
@@ -374,6 +396,8 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
       resolve(dirname(TYPES_PATH), "session-export-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts"),
+      resolve(dirname(TYPES_PATH), "tool-errors-types.ts"),
       resolve(dirname(TYPES_PATH), "goal-lineage.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
@@ -382,6 +406,30 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
   );
 
   const out = new Map<string, SdkInterface>();
+
+  // `type PlatformFooKind = "a" | "b"`, by name. A field typed with such an
+  // alias is a reference node, so without this it reads as no enum at all and
+  // its values are never compared. Only string-literal unions are expanded:
+  // an alias of an object or a ref keeps comparing by name.
+  const literalAliases = new Map<string, ts.TypeNode[]>();
+  ts.forEachChild(source, (node) => {
+    if (!ts.isTypeAliasDeclaration(node)) return;
+    const root = unwrapTypeNode(node.type);
+    const members = ts.isUnionTypeNode(root)
+      ? root.types.map(unwrapTypeNode)
+      : [root];
+    if (
+      members.every(
+        (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
+      )
+    ) {
+      literalAliases.set(node.name.text, members);
+    }
+  });
+  const expandLiteralAlias = (t: ts.TypeNode): ts.TypeNode[] =>
+    ts.isTypeReferenceNode(t) && !t.typeArguments
+      ? (literalAliases.get(t.typeName.getText()) ?? [t])
+      : [t];
 
   const describeType = (
     node: ts.TypeNode
@@ -420,6 +468,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
         return true;
       });
     }
+    members = members.flatMap(expandLiteralAlias);
 
     // A union of string literals is an enum.
     const literals = members.filter(

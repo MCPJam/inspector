@@ -5,6 +5,7 @@ import {
   markFailedToolCalls,
   resolveExtrasCap,
   type EvalMatchOptions,
+  type EvalToolCallMatchResult,
   type EvalToolCallRetry,
   type ToolCall,
   type ToolErrorRecord,
@@ -22,6 +23,12 @@ export type { ToolCall };
 export type EvalMatchContext = {
   skillToolsActive?: boolean;
   /**
+   * MCPJam's own MCP resource tools in the prepared tool set (see
+   * `builtInMcpResourceToolNames`). Calls to them are exempt like skill calls.
+   * A server's own tool of the same name is not listed, so it still counts.
+   */
+  mcpResourceToolNames?: readonly string[];
+  /**
    * Tool failures recorded over the iteration. A call one of them names by
    * `toolCallId` is graded as failed, so an identical call after it is a retry
    * of that call rather than an extra. Absent ⇒ no call is known to have failed.
@@ -34,18 +41,20 @@ export type EvalMatchContext = {
  * `listSkills` in a stored trace) is
  * agent housekeeping, not a task action — so it must not be counted against a
  * turn's tool-call expectations (else a `maxExtraToolCalls: 0` turn fails merely
- * because the model discovered/loaded a skill). Returns the calls the matcher
- * should see: skill calls are dropped UNLESS the turn explicitly NAMES that
- * skill tool in `expectedToolCalls` (so a skill-CI case can still assert
+ * because the model discovered/loaded a skill). The same goes for a call to one
+ * of MCPJam's own MCP resource tools. Returns the calls the matcher
+ * should see: exempt calls are dropped UNLESS the turn explicitly NAMES that
+ * tool in `expectedToolCalls` (so a skill-CI case can still assert
  * `loadSkill`). The caller keeps the UNFILTERED list for trace/judge/adherence.
  */
-function filterExemptSkillCalls(
+function filterExemptCalls(
   actualToolCalls: ToolCall[],
   expectedToolCalls: ToolCall[],
+  isExempt: (toolName: string) => boolean,
 ): ToolCall[] {
   const expectedNames = new Set(expectedToolCalls.map((c) => c.toolName));
   return actualToolCalls.filter(
-    (c) => !isSkillToolName(c.toolName) || expectedNames.has(c.toolName),
+    (c) => !isExempt(c.toolName) || expectedNames.has(c.toolName),
   );
 }
 
@@ -99,6 +108,7 @@ export type EvaluationResult = {
   missing: ToolCall[];
   unexpected: ToolCall[];
   argumentMismatches: ArgumentMismatch[];
+  argumentComparisons?: EvalToolCallMatchResult["argumentComparisons"];
   /**
    * Failed calls graded as part of a later identical call; indexes are into
    * `toolsCalled`. Absent ⇒ none, which keeps a run without retries
@@ -117,6 +127,7 @@ export type PromptTurnEvaluation = {
   missing: ToolCall[];
   unexpected: ToolCall[];
   argumentMismatches: ArgumentMismatch[];
+  argumentComparisons?: EvaluationResult["argumentComparisons"];
   /** As on {@link EvaluationResult}; indexes are into `actualToolCalls`. */
   retries?: EvalToolCallRetry[];
   passed: boolean;
@@ -151,6 +162,7 @@ export const evaluateResults = (
   isNegativeTest?: boolean,
   matchOptions?: EvalMatchOptions,
   toolErrors?: EvalMatchContext["toolErrors"],
+  expectedArgumentModes?: PromptTurn["expectedArgumentModes"],
 ): EvaluationResult => {
   const normalizedExpected = Array.isArray(expectedToolCalls)
     ? expectedToolCalls
@@ -158,10 +170,12 @@ export const evaluateResults = (
   const normalizedCalled = Array.isArray(toolsCalled) ? toolsCalled : [];
   const { graded, original } = markForGrading(normalizedCalled, toolErrors);
 
-  const result = evaluateToolCalls(normalizedExpected, graded, {
-    ...matchOptions,
-    isNegativeTest,
-  });
+  const result = evaluateToolCalls(
+    normalizedExpected,
+    graded,
+    { ...matchOptions, isNegativeTest },
+    expectedArgumentModes,
+  );
 
   return {
     expectedToolCalls: normalizedExpected,
@@ -169,6 +183,9 @@ export const evaluateResults = (
     missing: result.missing,
     unexpected: result.extra.map(original),
     argumentMismatches: result.argumentMismatches,
+    ...(result.argumentComparisons && {
+      argumentComparisons: result.argumentComparisons,
+    }),
     ...(result.retries.length ? { retries: result.retries } : {}),
     passed: result.passed,
   };
@@ -200,6 +217,10 @@ export const evaluateMultiTurnResults = (
   evalContext?: EvalMatchContext,
 ): MultiTurnEvaluationResult => {
   const skillToolsActive = evalContext?.skillToolsActive === true;
+  const mcpResourceToolNames = new Set(evalContext?.mcpResourceToolNames);
+  const isExempt = (toolName: string) =>
+    (skillToolsActive && isSkillToolName(toolName)) ||
+    mcpResourceToolNames.has(toolName);
   const normalizedTurns = Array.isArray(promptTurns) ? promptTurns : [];
   const promptSummaries: PromptTurnEvaluation[] = normalizedTurns.map(
     (turn, promptIndex) => {
@@ -226,13 +247,14 @@ export const evaluateMultiTurnResults = (
         };
       }
 
-      // The calls the matcher SEES. With skills active, skill-tool calls the
-      // turn didn't explicitly expect are dropped (exempted); reported
-      // `actualToolCalls` stays unfiltered. Byte-identical (same reference) when
-      // skills are inactive, so no behavior change for skill-free suites.
-      const matchableToolCalls = skillToolsActive
-        ? filterExemptSkillCalls(actualToolCalls, turn.expectedToolCalls)
-        : actualToolCalls;
+      // The calls the matcher SEES. With skills or MCPJam's resource tools
+      // active, their calls the turn didn't explicitly expect are dropped
+      // (exempted); reported `actualToolCalls` stays unfiltered. Byte-identical
+      // (same reference) when neither is active, so no behavior change there.
+      const matchableToolCalls =
+        skillToolsActive || mcpResourceToolNames.size > 0
+          ? filterExemptCalls(actualToolCalls, turn.expectedToolCalls, isExempt)
+          : actualToolCalls;
 
       if (isNegativeTest) {
         const evaluation = evaluateResults(
@@ -310,6 +332,7 @@ export const evaluateMultiTurnResults = (
         undefined,
         matchOptions,
         evalContext?.toolErrors,
+        turn.expectedArgumentModes,
       );
       return {
         promptIndex,
@@ -320,6 +343,9 @@ export const evaluateMultiTurnResults = (
         missing: evaluation.missing,
         unexpected: evaluation.unexpected,
         argumentMismatches: evaluation.argumentMismatches,
+        ...(evaluation.argumentComparisons && {
+          argumentComparisons: evaluation.argumentComparisons,
+        }),
         ...retriesInTurn(
           evaluation.retries,
           matchableToolCalls,

@@ -123,9 +123,7 @@ describe("ToolCallsDiffView", () => {
     const refused = screen.getByTestId("refused-tool-call");
     expect(within(refused).getByText("Refused by client")).toBeInTheDocument();
     fireEvent.click(within(refused).getByRole("button"));
-    expect(
-      within(refused).getByText(/"order_id": "12345"/),
-    ).toBeInTheDocument();
+    expect(refused).toHaveTextContent('"order_id": "12345"');
     expect(
       within(refused).getByText(
         "Invalid input for tool get_order: expected number",

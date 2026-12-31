@@ -27,6 +27,7 @@ import { useDirectorySubmission } from "@/hooks/use-directory-submission";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
 import { useProjectMembers } from "@/hooks/useProjects";
 import { useDirectoryTestPlan } from "@/hooks/use-directory-test-plan";
+import { CHECKING_ACCESS, useSharedAccountCheckBlock } from "@/hooks/use-shared-account-check-block";
 import { useProjectServers } from "@/hooks/useViews";
 import { routePaths } from "@/lib/app-navigation";
 import { useAppRouteContext } from "@/lib/app-route-context";
@@ -143,6 +144,7 @@ export function ReadinessPage({
   const chosen = linkedSubmissionId
     ? servers.find((entry) => entry.id === linkedView?.serverId)
     : selectedServer;
+  const blocked = useSharedAccountCheckBlock(projectId, openId ? chosen?.id : undefined);
   useEffect(() => {
     if (linkedSubmissionId && chosen && chosen.server.name !== selected) {
       onSelect(chosen.server.name);
@@ -181,7 +183,7 @@ export function ReadinessPage({
   // Set before the save is awaited, so a second press cannot start a second run.
   const starting = useRef(false);
   const launch = async (testPlanRevision?: number) => {
-    if (starting.current) return;
+    if (blocked || starting.current) return;
     starting.current = true;
     try {
       await session.startRun(testPlanRevision);
@@ -260,6 +262,7 @@ export function ReadinessPage({
   const scope =
     projectId && openId ? { projectId, submissionId: openId } : null;
   const startRun = () => {
+    if (blocked) return;
     if (
       scope &&
       planRevision !== undefined &&
@@ -272,7 +275,7 @@ export function ReadinessPage({
   };
   useEffect(() => {
     if (
-      !openId || autoStart.current !== openId || view?.id !== openId || !flow ||
+      blocked === CHECKING_ACCESS || !openId || autoStart.current !== openId || view?.id !== openId || !flow ||
       !chosen || chosen.id !== selectedServer?.id || plan.saved === undefined ||
       needsVersion || run.status === "unavailable" ||
       (flow.directory === "openai" && !pluginsEnabled)
@@ -284,6 +287,7 @@ export function ReadinessPage({
   // what the person reads is what runs. A newer save hides it unanswered.
   const saved = plan.saved;
   const pending =
+    !blocked &&
     scope &&
     saved &&
     confirming?.submissionId === scope.submissionId &&
@@ -460,6 +464,7 @@ export function ReadinessPage({
         }
         provenance={runProvenance(run, flow?.version)}
         canRun={!session.pluginSaving && !switching && view?.id === openId && Boolean(view) && (directory !== "openai" || pluginsEnabled) && run.status !== "unavailable" && !needsVersion}
+        blocked={blocked}
         running={run.status === "running"}
         hasRun={Boolean(view?.lastRunId)}
         planRevision={planRevision}

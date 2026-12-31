@@ -14,6 +14,10 @@ export {
   operationDescription,
 } from "./mcp-surface/annotations.js";
 export {
+  creditRefusalOf,
+  type CreditRefusal,
+} from "./mcp-surface/credit-refusal.js";
+export {
   clampAtWord,
   compactInsightsForModel,
   compactJourneyFindings,

@@ -42,6 +42,11 @@ import {
 } from "@/lib/mcpjam-agent/eval-workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  formatDeletedServerSummary,
+  suiteDeletedServerNames,
+  suiteRunDeletedServerReason,
+} from "../evals/deleted-server-helpers";
+import {
   Code2,
   FileUp,
   Loader2,
@@ -425,6 +430,8 @@ export function SuiteDetailOverview({
       result: run.result,
       summary: run.summary ?? null,
       source: run.source ?? null,
+      launcher: run.launcher ?? null,
+      attribution: run.attribution ?? null,
       ciMetadata: run.ciMetadata ?? null,
       createdBy: run.createdBy,
       createdByName: null,
@@ -534,6 +541,7 @@ export function SuiteDetailOverview({
     isReplaying: replayingRunId != null,
     runningTestCase: runningTestCaseId != null,
     evalRunsDisabledReason: creditBlockedReason ? null : evalRunsDisabledReason,
+    deletedServerReason: suiteRunDeletedServerReason(suite),
   });
   const runBlockedReason = runReviewBlockedReason ?? creditBlockedReason;
   const hasCases = cases.length > 0;
@@ -726,6 +734,14 @@ export function SuiteDetailOverview({
     ) : null;
   // Today's settings page until Suite settings (EFTW-18) takes over.
   const openSettings = readOnlyConfig || configLocked ? undefined : onEditSuite;
+  const deletedServerNames = useMemo(
+    () => suiteDeletedServerNames(suite),
+    [suite],
+  );
+  const deletedServerSummary =
+    deletedServerNames.length > 0
+      ? formatDeletedServerSummary(deletedServerNames)
+      : null;
   // Today's page has no tabs: both sections show, as before.
   const tab = resultsPageEnabled ? view : null;
   const emptyTab =
@@ -772,6 +788,14 @@ export function SuiteDetailOverview({
         suiteId={suite._id}
         suiteName={suite.name}
         onChangeSettings={changeGenerationSettings}
+        onChangeServers={
+          openSettings
+            ? () => {
+                exitGeneration();
+                openSettings();
+              }
+            : undefined
+        }
         onDone={exitGeneration}
       />
     );
@@ -789,6 +813,14 @@ export function SuiteDetailOverview({
             projectId={projectId}
             suiteId={suite._id}
             suiteName={suite.name}
+            onChangeServers={
+              openSettings
+                ? () => {
+                    exitImportReview();
+                    openSettings();
+                  }
+                : undefined
+            }
           />
         </div>
       </div>
@@ -946,6 +978,35 @@ export function SuiteDetailOverview({
           </div>
         </div>
       )}
+
+      {deletedServerSummary ? (
+        <div
+          role="alert"
+          data-testid="suite-deleted-server-banner"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <p>
+            {deletedServerSummary}{" "}
+            {openSettings ? (
+              <>
+                Pick another server or group in{" "}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-sm text-destructive underline"
+                  onClick={openSettings}
+                >
+                  suite settings
+                </Button>
+                .
+              </>
+            ) : (
+              "Pick another server or group in suite settings."
+            )}
+          </p>
+        </div>
+      ) : null}
 
       {tab ? (
         <SuitePageTabs value={tab} onChange={(next) => onViewChange?.(next)} />

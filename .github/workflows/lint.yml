@@ -85,11 +85,14 @@ jobs:
       - name: Verify Docker workspace dependency manifests
         run: node --test .github/scripts/docker-workspaces.test.mjs
 
-      - name: Verify MCP deploy workflow path filters
-        run: node --test .github/scripts/mcp-workflow-paths.test.mjs
+      - name: Verify MCP deploy and dogfood workflows
+        run: node --test .github/scripts/mcp-workflow-paths.test.mjs .github/scripts/mcp-dogfood-evals.test.mjs
 
       - name: Verify the node_modules cache warmer matches its consumers
         run: node --test .github/scripts/warm-node-modules.test.mjs
+
+      - name: Dependency intake script tests
+        run: node --test .github/scripts/dependency-intake.test.mjs
 
       # The scripts behind prepare-release.yml, main-push-guard.yml,
       # release-trigger.yml, main-tests.yml's report and
@@ -133,6 +136,9 @@ jobs:
         name: Install workspace dependencies
         if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
+
+      - name: Verify dogfood promotion properties
+        run: node --test .github/scripts/mcp-dogfood-evals.property.test.mjs
 
       - name: Test telemetry catalog generation
         run: node --test scripts/__tests__/telemetry-route-catalog.test.mjs scripts/__tests__/telemetry-catalogs.test.mjs
@@ -221,6 +227,11 @@ jobs:
 
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
+
+      # The run page's own files: esbuild bundles them without checking types,
+      # and the server typecheck excludes them.
+      - name: Typecheck the run page
+        run: npm run typecheck:harness -w @mcpjam/inspector
 
   # Its own job: the server typecheck builds the whole SDK first (some server
   # imports resolve through its declarations), which is most of its time.

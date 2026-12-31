@@ -149,7 +149,7 @@ test("events conformance passes the conformant fixture when a trigger causes a d
   }
 });
 
-test("events conformance labels a plain-http receiver as an override that cannot pass", async () => {
+test("events conformance grades HTTP delivery independently of an unselected HTTPS check", async () => {
   const fixture = await startEventsFixture({ allowInsecureCallbacks: true });
   try {
     const run = await runCli([
@@ -162,19 +162,37 @@ test("events conformance labels a plain-http receiver as an override that cannot
       "events-capability-declared,events-receiver-consent",
       ...httpTarget(fixture.url),
     ]);
-    assert.equal(run.exitCode, 3, run.stderr);
+    assert.equal(run.exitCode, 0, run.stderr);
     const result = jsonOf(run) as {
       outcome: string;
       overrides: string[];
       checks: Array<{ id: string }>;
     };
-    assert.equal(result.outcome, "incomplete");
+    assert.equal(result.outcome, "passed");
     assert.deepEqual(result.overrides, ["insecure-local-receiver"]);
     assert.deepEqual(
       result.checks.map((check) => check.id),
       ["events-capability-declared", "events-receiver-consent"],
     );
     assert.match(run.stderr, /NON-CONFORMANT/);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("events conformance excludes setup gaps and preserves the no-score exit code", async () => {
+  const fixture = await startEventsFixture();
+  try {
+    const signature = "events-delivery-signature";
+    const https = "events-subscribe-rejects-http-callback";
+    for (const checks of [signature, `${https},${signature}`]) {
+      const run = await runCli([
+        "events", "conformance", "--event-args", 'comment.created={"document_id":"doc_c"}',
+        "--insecure-local-receiver", "--checks", checks, ...httpTarget(fixture.url),
+      ]);
+      assert.equal(run.exitCode, checks === signature ? 3 : 0, run.stderr);
+      assert.match(run.stderr, /NEEDS SETUP.*events-delivery-signature/);
+    }
   } finally {
     await fixture.close();
   }
@@ -200,4 +218,38 @@ test("events conformance rejects unknown check ids and a lone --tls-cert", async
   ]);
   assert.equal(lone.exitCode, 2, lone.stderr);
   assert.match(errorOf(lone).message, /--tls-cert and --tls-key must be passed together/);
+});
+
+test("per-check files run identical tools twice and reject mixed settings", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "events-checks-"));
+  let calls = 0;
+  const fixture = await startEventsFixture({
+    allowInsecureCallbacks: true, exposePublishEventTool: true,
+    onToolCall: async () => { calls++; },
+  });
+  try {
+    const target = {
+      eventName: "comment.created", arguments: {document_id:"cli"},
+      trigger: {kind: "tool", toolName: "publish_event", arguments: {
+        name: "comment.created", data: {document_id:"cli"},
+      }},
+    };
+    const inputs = {"events-delivery-signature":target, "events-delivery-content-type":target};
+    const file = path.join(dir, "checks.json");
+    writeFileSync(file, JSON.stringify(inputs));
+    const args = ["events","conformance","--insecure-local-receiver","--checks",Object.keys(inputs).join(","),...httpTarget(fixture.url)];
+    const ok = await runCli([...args,"--check-inputs","@"+file]);
+    assert.equal(ok.exitCode,0,ok.stderr);
+    assert.deepEqual(Object.keys(jsonOf(ok).byCheck as object),Object.keys(inputs));
+    assert.equal(calls,2);
+    const blank = await runCli([...args,"--check-inputs","{}"]);
+    assert.equal(blank.exitCode,3,blank.stderr);
+    assert.match(blank.stderr,/NEEDS INPUT/);
+    const mixed = await runCli([...args,"--check-inputs","@"+file,"--trigger-tool","publish_event"]);
+    assert.equal(mixed.exitCode,2);
+    assert.equal(calls,2);
+  } finally {
+    await fixture.close();
+    rmSync(dir,{force:true,recursive:true});
+  }
 });

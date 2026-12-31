@@ -25,6 +25,9 @@ process.env.MCPJAM_LOCAL_HARNESS_REVOCATIONS_URL ??= "http://127.0.0.1:9/revocat
 // own analytics tests are unaffected.
 process.env.MCPJAM_TELEMETRY_DISABLED ??= "1";
 
+// Never create or read the developer's local replay key in unit tests.
+process.env.MCPJAM_LOCAL_APP_REPLAY_SECRET = "test-model-app-replay".repeat(2);
+
 const isCI = process.env.CI === "true";
 const isVerbose = process.env.VERBOSE_TESTS === "1";
 const shouldSuppressConsole = !isCI && !isVerbose;

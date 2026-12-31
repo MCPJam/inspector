@@ -41,6 +41,8 @@ async function run(
     /** Never answer this method; the check's timer ends it. */
     hang?: "tools/call" | "server/discover";
     checkTimeout?: number;
+    /** The check's own tool: absent uses `inputRequiredProbe`, `null` none. */
+    ownProbe?: typeof PROBE | null;
   } = {}
 ): Promise<{ check: MCPCheckResult; calls: Array<Record<string, unknown>> }> {
   const handler = createMrtrFixtureHandler();
@@ -54,6 +56,9 @@ async function run(
     ...(options.probe === null
       ? {}
       : { inputRequiredProbe: options.probe ?? PROBE }),
+    ...(options.ownProbe !== undefined
+      ? { inputRequestKindsProbe: options.ownProbe }
+      : {}),
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
       if (options.status) {
@@ -187,6 +192,23 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
     const { check, calls } = await run({ probe: null });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("No inputRequiredProbe was given");
+    expect(check.details?.missingInput).toBe("inputRequiredProbe");
+    expect(calls).toEqual([]);
+  });
+
+  it("calls its own tool, not the shared input tool", async () => {
+    const { check, calls } = await run({
+      probe: { toolName: "shared", arguments: { topic: "x" } },
+      ownProbe: PROBE,
+    });
+    expect(verdict(check)).toBe("passed");
+    expect(calls.map((params) => params.name)).toContain("confirm");
+    expect(calls.map((params) => params.name)).not.toContain("shared");
+  });
+
+  it("could not run, as a setup gap, when its own tool is Not set, even with a shared tool", async () => {
+    const { check, calls } = await run({ ownProbe: null });
+    expect(verdict(check)).toBe("could-not-run");
     expect(check.details?.missingInput).toBe("inputRequiredProbe");
     expect(calls).toEqual([]);
   });

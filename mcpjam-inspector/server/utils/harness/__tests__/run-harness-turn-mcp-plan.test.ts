@@ -99,6 +99,7 @@ const projectSpy = vi.hoisted(() =>
   vi.fn(async (_args: Record<string, unknown>) => ({
     tools: {},
     keyToServerId: { server: "srv-a" },
+    toolRegistry: new Map(),
   })),
 );
 vi.mock("../host-executed-mcp-tools.js", async (importOriginal) => ({

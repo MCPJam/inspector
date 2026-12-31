@@ -32,7 +32,10 @@ function initialize(
   Sentry.init({
     dsn: "https://public@example.ingest.sentry.io/123",
     integrations: [],
-    tracesSampleRate: 1,
+    tracesSampleRate: buildClientSentryConfig({
+      environment: "test",
+      deployment: "hosted",
+    }).tracesSampleRate,
     beforeSendSpan: stampSentrySpanJson,
     beforeBreadcrumb,
     transport: () =>
@@ -45,6 +48,7 @@ function initialize(
           flush: async () => true,
         },
         (_type, payload) => payload,
+        "hosted",
       ),
   });
   const client = Sentry.getClient();

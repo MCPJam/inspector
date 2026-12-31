@@ -123,6 +123,9 @@ export function EnvironmentComposer({
   layout = "strip",
   lockedSlots,
   onReplaceSavedSetup,
+  pendingServer = null,
+  serverInvalid,
+  serverDescribedBy,
 }: {
   projectId: string;
   /** Selectable saved environments. Archived rows are filtered out here. */
@@ -183,6 +186,11 @@ export function EnvironmentComposer({
   inModal?: boolean;
   /** Forwarded into the environment picker's popover footer. */
   environmentPickerFooter?: ReactNode;
+  /** Bare server shown in the Servers slot before its solo group is minted on submit. */
+  pendingServer?: { id: string; name: string } | null;
+  /** Validation attributes forwarded to the Servers trigger. */
+  serverInvalid?: boolean;
+  serverDescribedBy?: string;
   className?: string;
 }) {
   const skillsEnabled = useSkillsEnabled();
@@ -549,6 +557,9 @@ export function EnvironmentComposer({
             }
             offerClear={serverOptional}
             inModal={inModal}
+            pendingServer={pendingServer}
+            aria-invalid={serverInvalid}
+            aria-describedby={serverDescribedBy}
           />,
         )
       : null,

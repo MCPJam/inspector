@@ -1,11 +1,7 @@
-import { Check, TriangleAlert } from "lucide-react";
+import { Check } from "lucide-react";
 import { getCatalogHost } from "@mcpjam/sdk/host-compat";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
-import {
-  formatVerifiedAt,
-  isVerifiedAtStale,
-  STALE_VERIFIED_AT_LABEL,
-} from "../../verified-at";
+import { formatVerifiedAt } from "../../verified-at";
 import { cn } from "@/lib/utils";
 
 interface HostVerifiedAtStampProps {
@@ -17,15 +13,6 @@ interface HostVerifiedAtStampProps {
 const stampPillClass =
   "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-medium leading-tight";
 
-/**
- * When we last checked this client profile against the real app, shown beside
- * "Update to latest" — the date is what makes that button worth pressing.
- *
- * Reads as a pill so the header carries a verdict, not a footnote: green while
- * the check still holds, amber once it has aged out. Same date, same 30-day
- * staleness wording as the Host Compare matrix (both read `../../verified-at`).
- * Skips MCPJam itself and clients without a catalog verification date.
- */
 export function HostVerifiedAtStamp({
   hostStyle,
   className,
@@ -43,23 +30,6 @@ export function HostVerifiedAtStamp({
   if (verifiedAt === undefined || !Number.isFinite(verifiedAt)) return null;
 
   const formatted = formatVerifiedAt(verifiedAt);
-
-  if (isVerifiedAtStale(verifiedAt)) {
-    return (
-      <span
-        data-testid="host-verified-at-stamp"
-        title={`Last checked ${formatted}`}
-        className={cn(
-          stampPillClass,
-          "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-          className,
-        )}
-      >
-        <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
-        {STALE_VERIFIED_AT_LABEL}
-      </span>
-    );
-  }
 
   return (
     <span

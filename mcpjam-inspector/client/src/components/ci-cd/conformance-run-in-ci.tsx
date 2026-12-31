@@ -118,6 +118,7 @@ export function conformanceCiTarget(
   server: ServerWithName | undefined,
   suiteKinds: readonly string[],
   protocolVersion?: string,
+  hasSavedHostedOAuthLogin?: boolean,
 ): ConformanceCiTarget | null {
   const config = server?.config;
   if (!config || !("url" in config) || !config.url) return null;
@@ -126,11 +127,10 @@ export function conformanceCiTarget(
   const suites = ciConformanceSuites(suiteKinds);
   if (suites.length === 0) return null;
   // An OAuth or XAA token expires and CI can't refresh it or sign in again.
-  // An Auto server may have signed in with OAuth; its token isn't in the
-  // browser after a reload, so it looks the same as an anonymous one.
+  // Hosted Auto servers need to be known anonymous before CI can run them.
   if (
     server.authMethod === "oauth" ||
-    server.authMethod === "auto" ||
+    (server.authMethod === "auto" && hasSavedHostedOAuthLogin !== false) ||
     (server.useOAuth && !server.authMethod) ||
     server.authMethod === "xaa" ||
     server.useXaa ||
