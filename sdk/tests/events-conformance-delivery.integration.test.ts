@@ -285,7 +285,7 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
           trigger: sharedTrigger,
         },
       },
-      waitForEventMs: 400,
+      runTimeoutSeconds: 2,
     });
 
     expect(result.outcome).toBe("incomplete");
@@ -459,13 +459,13 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
         },
       },
       checkIds: ["events-capability-declared", "events-list-shape", "events-push-delivery"],
-      waitForEventMs: 250,
+      runTimeoutSeconds: 1,
     });
 
     const pushCheck = result.checks.find((c) => c.id === "events-push-delivery");
     expect(pushCheck?.status).toBe("skipped");
     expect(pushCheck?.skipReason).toBe("could-not-run");
-    expect(pushCheck?.message).toMatch(/heartbeat/i);
+    expect(result.timedOut).toBe(true);
     expect(result.outcome).toBe("incomplete");
   });
 
@@ -606,7 +606,7 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     expect(delayedPreview.actions[1]?.label).toContain("after 1000ms");
   });
 
-  it("delays tool trigger execution by delayMs and supports per-mode waitForEventMs", async () => {
+  it("delays tool trigger execution by delayMs without resetting the delivery deadline", async () => {
     const { manager } = await setup();
     const start = Date.now();
     const result = await runEventsConformance({
