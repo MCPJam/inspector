@@ -62,6 +62,7 @@ export interface RunDeliveryGroupsParams {
   triggerJournal: EventsConformanceTriggerJournalEntry[];
   onTriggerUpdate?: (journal: EventsConformanceTriggerJournalEntry[]) => void;
   deliveries: Partial<Record<DeliveryMode, EventsConformanceDeliveryEvidence>>;
+  deliveredIds: Map<string, Set<string>>;
   cleanupErrors: string[];
   gradePollNullCursor: (listener: PreparedPollListener) => void;
   record: WebhookProbeContext["record"];
@@ -183,6 +184,7 @@ export async function runDeliveryGroups(
   const groups = planTriggerGroups(deliveryInputs);
   groups.sort((a, b) => Number(a.trigger.kind === "wait") - Number(b.trigger.kind === "wait"));
   for (const group of groups) {
+    const previousIds = params.deliveredIds.get(group.eventName) ?? new Set<string>();
     const entry: EventsConformanceTriggerJournalEntry = {
       groupId: group.groupId,
       modes: [...group.modes],
@@ -246,6 +248,7 @@ export async function runDeliveryGroups(
       pushListener = await preparePushListener({
         manager,
         serverId,
+        previousIds,
         descriptor: pushTarget.descriptor,
         arguments: pushTarget.arguments,
         maxLifetimeMs: remainingMs(),
@@ -343,6 +346,7 @@ export async function runDeliveryGroups(
           if (!readyModes.includes("webhook") || !mainWebhookState || !receiver) return;
           const watched = await watchWebhookDelivery({
             receiver,
+            previousIds,
             slotId: mainWebhookState.slotId,
             eventName: mainWebhookState.target.descriptor.name,
             ...(baselineSequence !== undefined ? { baselineSequence } : {}),
@@ -368,6 +372,7 @@ export async function runDeliveryGroups(
           const watched = await watchPollDelivery({
             manager,
             serverId,
+            previousIds,
             listener: pollListener,
             deadlineMs,
             signal,
@@ -465,6 +470,13 @@ export async function runDeliveryGroups(
           }
         })(),
       ]);
+      // The modes of a shared trigger can all report the same occurrence.
+      // Exclude it only once the whole group finishes.
+      for (const mode of readyModes) {
+        const id = deliveries[mode]?.eventId;
+        if (id) previousIds.add(id);
+      }
+      params.deliveredIds.set(group.eventName, previousIds);
     } finally {
       await stopRefresh?.();
       if (pushListener) {

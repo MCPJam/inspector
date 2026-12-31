@@ -165,6 +165,14 @@ export async function runEventsConformance(
   if (config.ruleChecks ?? conformanceEventsEnabled()) {
     return runEventsRuleConformance(config);
   }
+  return runOriginalChecks(config, new Map());
+}
+
+/** Per-check listeners share only the delivery IDs already used in this run. */
+async function runOriginalChecks(
+  config: EventsConformanceConfig,
+  deliveredIds: Map<string, Set<string>>
+): Promise<EventsConformanceResult> {
   const started = Date.now();
   const requested = originalCheckIds(config.checkIds);
   const selected = new Set(requested ?? DEFAULT_CHECKS);
@@ -275,8 +283,8 @@ export async function runEventsConformance(
           await save(finish(true));
           return;
         }
-        const part = await runEventsConformance({
-          ...config, __suppressTelemetry: true, checkInputs: undefined, signal, onCheckStart: undefined,
+        const part = await runOriginalChecks({
+          ...config, checkInputs: undefined, signal, onCheckStart: undefined,
           remainingRunTimeoutMs: deadline.remainingMs(),
           onCheckComplete: undefined,
           onTriggerUpdate: ([entry]) => {
@@ -291,7 +299,7 @@ export async function runEventsConformance(
             "groupId" in event ? { ...event, groupId: id } : event
           ),
           checkIds: [id], targets: mode && target ? { [mode]: target } : undefined,
-        });
+        }, deliveredIds);
         deadline.check();
         protocolVersion ??= part.protocolVersion;
         httpCallbackAccepted ||= Boolean(part.httpCallbackAccepted);
@@ -654,6 +662,7 @@ export async function runEventsConformance(
       triggerJournal,
       onTriggerUpdate: config.onTriggerUpdate,
       deliveries,
+      deliveredIds,
       cleanupErrors,
       gradePollNullCursor,
       record,

@@ -120,7 +120,7 @@ it("returns a shared receipt, survives disconnect within its budget, and dedupli
     backgroundEvents: true,
   });
   expect(mutation.mock.calls.filter(([, args]) => args.events)).toHaveLength(
-    14,
+    299,
   );
   const job = execute.mock.calls[0][0];
   expect(job.signal?.aborted).toBe(false);
@@ -135,6 +135,25 @@ it("returns a shared receipt, survives disconnect within its budget, and dedupli
   stop();
   await expect(job.beforeTrigger!()).rejects.toThrow();
   expect(job.signal?.aborted).toBe(true);
+});
+
+it("aborts in-flight work on backend cancellation before a short deadline", async () => {
+  const { request, stop } = setup();
+  execute.mockImplementationOnce(
+    ({ signal }) => new Promise((_, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    }),
+  );
+  await request(undefined, { runTimeoutSeconds: 10, otherSuites: [] });
+  await vi.advanceTimersByTimeAsync(250);
+  const job = execute.mock.calls[0][0];
+  expect(job.signal?.aborted).toBe(false);
+  stop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(job.signal?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(mutation.mock.calls.filter(([, args]) => args.events)).toHaveLength(1);
+  expect(action.mock.calls.map(([, args]) => args.status)).toEqual(["running"]);
 });
 
 it.each([

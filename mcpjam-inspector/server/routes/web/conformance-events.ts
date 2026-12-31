@@ -85,8 +85,20 @@ async function runBackground(
 ) {
   const pulse = async () =>
     (await client()).mutation(heartbeat, { runId, events: true });
+  // A tool or event wait can span the entire run. The ordinary 20 s lease
+  // heartbeat would leave a cancelled 10 s run connected until its deadline.
+  let polling = false;
   const life = startConformanceRunLifecycle({
-    heartbeat: pulse,
+    intervalMs: 1_000,
+    heartbeat: async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        return await pulse();
+      } finally {
+        polling = false;
+      }
+    },
     onHeartbeatError: (error) => reportRouteFailure("Events heartbeat failed", error, {
       source: "web.events.heartbeat", hop: "mcpjam_internal", context: { runId },
     }),
