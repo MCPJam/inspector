@@ -57,6 +57,24 @@ const certificate = mintTestCertificate();
 /** How the fixture's webhooks reach the run's receiver. */
 export const deliverToReceiver = trustingFetch(certificate);
 
+/** The fixture with some requests answered by hand: undefined leaves one to it. */
+export function answering(
+  answer: (request: {
+    method?: string;
+    params?: Record<string, unknown>;
+  }) => { result: object } | { error: object } | undefined
+): Partial<HttpServerConfig> {
+  return {
+    baseFetch: async (input, init) => {
+      const request = JSON.parse(String(init?.body ?? "{}"));
+      const mine = answer(request);
+      return mine
+        ? Response.json({ jsonrpc: "2.0", id: request.id, ...mine })
+        : fetch(input, init);
+    },
+  };
+}
+
 /** Connect MCPJam's client to a fresh fixture, and take both down after `use`. */
 export async function withEventsFixture<T>(
   options: Omit<RuleRunOptions, "checks" | "config">,

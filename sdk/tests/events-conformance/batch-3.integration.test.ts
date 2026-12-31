@@ -2,11 +2,14 @@
  * Batch 3, "failed deliveries": every row of the rubric for events-11 to
  * events-15, run the way the CLI runs it against the row's switch URL.
  */
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
 import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
+import { FIXTURE_EMIT_TOOL } from "../support/dual-era-events.js";
 import {
+  deliverToReceiver,
   rubricStatus,
   runRulesOnFixture,
   withEventsFixture,
@@ -115,12 +118,89 @@ describe.concurrent("batch 3 of the Events rule checks", () => {
     45_000
   );
 
+  it("events-11 does not blame the server for an event from before its subscription", async () => {
+    let publish = async (_note: string): Promise<unknown> => undefined;
+    let subscribes = 0;
+    await withEventsFixture(
+      {
+        query: TRUSTED,
+        events: {
+          autoEmitMs: 0,
+          // This event is slow: it arrives after the endpoint sent its 410.
+          deliveryFetch: async (input, init) => {
+            if (String(init?.body).includes('"early"')) await delay(1_000);
+            return deliverToReceiver(input, init);
+          },
+        },
+        connection: {
+          baseFetch: async (input, init) => {
+            const second =
+              String(init?.body).includes('"events/subscribe"') &&
+              (subscribes += 1) === 2;
+            if (second) await publish("early");
+            return fetch(input, init);
+          },
+        },
+      },
+      async ({ manager, serverId, receiver }) => {
+        publish = (note) =>
+          manager.executeTool(serverId, FIXTURE_EMIT_TOOL, { note });
+        let triggered = false;
+        const result = await runEventsRuleConformance({
+          manager,
+          serverId,
+          profile: BETA_PROFILE_ID,
+          receiver,
+          checkIds: ["events-11"],
+          waitForEventMs: 1_000,
+          // Only the event that gets the 410: no other one comes after it.
+          triggerEvent: async () => {
+            if (!triggered) await publish("refused");
+            triggered = true;
+          },
+        });
+        expect(result.checks).toHaveLength(1);
+        expect(subscribes).toBeGreaterThanOrEqual(2);
+        expect(result.checks[0]).toMatchObject({ status: "passed" });
+      }
+    );
+  }, 30_000);
+
+  it("events-12 shows no part of a webhook secret that lastError quotes", async () => {
+    let key = "";
+    const result = await runRulesOnFixture({
+      query: broken("error-other-word"),
+      config: { checkIds: ["events-12"] },
+      connection: {
+        baseFetch: async (input, init) => {
+          const response = await fetch(input, init);
+          const { method, params } = JSON.parse(String(init?.body ?? "{}"));
+          if (method !== "events/subscribe") return response;
+          // Without its prefix, and so late that the message would cut it.
+          key = params.delivery.secret.replace(/^whsec_/, "");
+          const said = `could not sign the event for this subscription with the key ${key}`;
+          const answer = await response.text();
+          return new Response(
+            answer.replace('"server_error"', JSON.stringify(said)),
+            response
+          );
+        },
+      },
+    });
+    expect(result.checks).toMatchObject([{ status: "failed" }]);
+    const message = result.checks[0]?.message;
+    expect(message).toContain("with the key whsec_<redacted>");
+    expect(key.length).toBeGreaterThan(8);
+    expect(message).not.toContain(key.slice(0, 8));
+  }, 30_000);
+
   it("is a Warning when no event is delivered", async () => {
     const result = await runRulesOnFixture({
       query: TRUSTED,
       events: { autoEmitMs: 60_000 },
       config: { checkIds: BATCH, waitForEventMs: 300 },
     });
+    expect(result.checks).toHaveLength(BATCH.length);
     for (const check of result.checks) {
       expect(check.message).toMatch(/^no event was delivered in 300 ms/);
       expect(rubricStatus(check)).toBe("Warning");
@@ -138,6 +218,7 @@ describe.concurrent("batch 3 of the Events rule checks", () => {
           receiver: { ...receiver!, answerEvents: undefined },
           checkIds: BATCH,
         });
+        expect(result.checks).toHaveLength(BATCH.length);
         for (const check of result.checks) {
           expect(check.message).toMatch(/can only accept deliveries/);
           expect(rubricStatus(check)).toBe("Warning");

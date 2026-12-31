@@ -39,11 +39,11 @@ function terminationCode(message: RuleStreamMessage): number | null {
 
 /** The type's descriptor now: undefined when it is gone, null when unreadable. */
 async function readDescriptor(ctx: RuleContext) {
-  const { eventTypes, refused } = await readEventTypes((params) =>
+  const { eventTypes, unfinished } = await readEventTypes((params) =>
     ctx.request("events/list", params)
   );
-  if (refused) return null;
-  return eventTypes.find((type) => type.name === ctx.target.name)?.descriptor;
+  const type = eventTypes.find(({ name }) => name === ctx.target.name);
+  return type?.descriptor ?? (unfinished ? null : undefined);
 }
 
 export const events1: EventsRuleCheck<Events1Observation> = {
@@ -84,7 +84,9 @@ export const events1: EventsRuleCheck<Events1Observation> = {
         throw new RuleCouldNotRun("events/list failed while the check watched");
       }
       if (change !== "none" || over) break;
-      await stream.waitFor(isKind("terminated"), LIST_AGAIN_MS);
+      // A stream that has ended answers at once, and would list in a rush.
+      if (stream.end) await ctx.sleep(LIST_AGAIN_MS);
+      else await stream.waitFor(isKind("terminated"), LIST_AGAIN_MS);
     }
     const from = stream.messages.length;
     if (change === "additive" && !terminated()) {

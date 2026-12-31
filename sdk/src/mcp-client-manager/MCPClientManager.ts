@@ -1012,7 +1012,7 @@ export class MCPClientManager {
       };
     }
   ): Promise<Record<string, unknown>> {
-    await this.ensureConnected(serverId);
+    await this.ensureConnected(serverId, options?.signal);
     const client = this.getClientOrThrow(serverId);
     this.assertEventsDeclared(serverId, method);
     const { stream, ...requestOptions } = options ?? {};
@@ -1025,7 +1025,13 @@ export class MCPClientManager {
         client,
         method,
         stream
-          ? { ...params, _meta: { [EVENTS_STREAM_KEY_META]: streamKey } }
+          ? {
+              ...params,
+              _meta: {
+                ...(params._meta as Record<string, unknown> | undefined),
+                [EVENTS_STREAM_KEY_META]: streamKey,
+              },
+            }
           : params,
         this.withTimeout(serverId, requestOptions)
       );

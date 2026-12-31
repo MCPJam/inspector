@@ -81,6 +81,7 @@ export interface RuleStreamMessage {
 export type RuleStreamEnd =
   | { kind: "result"; result: Record<string, unknown> }
   | ({ kind: "error" } & RuleRefusal)
+  /** By the check, or by the server with no final answer. */
   | { kind: "closed" };
 
 /** One open `events/stream` request and everything it has delivered. */

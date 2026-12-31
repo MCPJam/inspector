@@ -5,7 +5,7 @@
  * field goes back to the default.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
   MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS,
@@ -50,10 +50,13 @@ export function ConformanceTimeoutSetting({
   // What this field last knows is saved: the prop, or its own save that
   // landed before the prop caught up (a saved run's Settings reads a
   // snapshot), so a later change is compared with the value really stored.
-  const [saved, setSaved] = useState(seconds);
-  useEffect(() => setSaved(seconds), [seconds]);
-  const effectiveSeconds = saved ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS;
-  const [draft, setDraft] = useState(String(effectiveSeconds));
+  const saved = useRef(seconds);
+  const [draft, setDraft] = useState(
+    String(seconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS),
+  );
+  // A number field reports text it cannot parse (e.g. "3e" or "-") as "",
+  // the same as a cleared field; only its validity tells them apart.
+  const [badInput, setBadInput] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
   // The newest value not sent yet. Clicks made during a save replace each other
@@ -61,20 +64,19 @@ export function ConformanceTimeoutSetting({
   const waiting = useRef<{ value: number | null } | null>(null);
   const sending = useRef(false);
   const editing = useRef(false);
-  // A number field reports text it cannot parse (e.g. "3e" or "-") as "",
-  // the same as a cleared field; only its validity tells them apart.
-  const badInput = useRef(false);
 
-  // A saved value that changes (a teammate's save, or this one landing) shows
-  // here, unless the field is being edited. It replaces whatever the field
-  // held, an invalid value included, so that error goes with it. Only on a
-  // change: a failed save keeps what was typed so it can be retried.
+  // A teammate's save shows here, unless the field is being edited or saved.
+  // It replaces whatever the field held, an invalid value included, so that
+  // error goes with it. This field's own saves change nothing: it already
+  // shows that value, or a newer one, which stays for a retry if it fails.
   useEffect(() => {
+    if (seconds === saved.current) return;
+    saved.current = seconds;
     if (editing.current) return;
-    setDraft(String(effectiveSeconds));
-    badInput.current = false;
+    setDraft(String(seconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS));
+    setBadInput(false);
     setInvalid(false);
-  }, [effectiveSeconds]);
+  }, [seconds]);
 
   useEffect(() => {
     onInvalidChange?.(invalid);
@@ -82,6 +84,7 @@ export function ConformanceTimeoutSetting({
 
   const save = async (value: number | null) => {
     waiting.current = { value };
+    editing.current = true;
     if (sending.current) return;
     sending.current = true;
     setSaving(true);
@@ -90,7 +93,7 @@ export function ConformanceTimeoutSetting({
       waiting.current = null;
       try {
         await onSave(next);
-        setSaved(next ?? undefined);
+        saved.current = next ?? undefined;
       } catch {
         // Like the checks and inputs on this page: a toast, which still shows
         // when Back already closed Settings.
@@ -105,7 +108,7 @@ export function ConformanceTimeoutSetting({
   const commit = async () => {
     if (saving) return;
     editing.current = false;
-    const value = badInput.current ? Number.NaN : parseTimeout(draft);
+    const value = badInput ? Number.NaN : parseTimeout(draft);
     if (Number.isNaN(value)) {
       setInvalid(true);
       return;
@@ -114,20 +117,28 @@ export function ConformanceTimeoutSetting({
     // A cleared field reads as the default again.
     setDraft(String(value ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS));
     const unchanged =
-      (value ?? undefined) === saved ||
-      (saved === undefined && value === DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS);
+      (value ?? undefined) === saved.current ||
+      (saved.current === undefined &&
+        value === DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS);
     if (unchanged) return;
     await save(value);
   };
 
-  const current = invalid
-    ? Number.NaN
-    : (parseTimeout(draft) ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS);
+  // Runs on `onInput` too: React skips `onChange` when the value stays the
+  // same, as it does for text like "-" typed into a cleared field.
+  const edit = ({ currentTarget }: FormEvent<HTMLInputElement>) => {
+    editing.current = true;
+    setDraft(currentTarget.value);
+    setBadInput(currentTarget.validity.badInput);
+    setInvalid(false);
+  };
+
+  const current =
+    invalid || badInput
+      ? Number.NaN
+      : (parseTimeout(draft) ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS);
   const step = (by: 1 | -1) => {
     const value = current + by;
-    // Keeps the save in flight from putting its older value back in the field.
-    editing.current = true;
-    badInput.current = false;
     setDraft(String(value));
     void save(value);
   };
@@ -164,12 +175,8 @@ export function ConformanceTimeoutSetting({
           // Not `disabled`, which would dim the number on every click.
           readOnly={saving}
           className="w-20 text-center font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          onChange={(event) => {
-            editing.current = true;
-            badInput.current = event.target.validity.badInput;
-            setDraft(event.target.value);
-            if (invalid) setInvalid(false);
-          }}
+          onChange={edit}
+          onInput={edit}
           onBlur={() => void commit()}
           aria-invalid={invalid}
           aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ""}`}

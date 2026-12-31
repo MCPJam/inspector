@@ -8,10 +8,13 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { subscribeWith } from "../../src/events-conformance/rules/cursor-probe.js";
+import { events4 } from "../../src/events-conformance/rules/events-4.js";
 import { decodeWebhookSecret } from "../../src/mcp-client-manager/events-ext.js";
 import type { WireRequest } from "../client-rules/harness.js";
 import { FIXTURE_EVENT_NAME } from "../support/dual-era-events.js";
 import {
+  answering,
   runRulesOnFixture,
   withEventsFixture,
 } from "../support/events-rule-run.js";
@@ -144,3 +147,39 @@ describe.each(["events-3", "events-4"] as const)("%s", (id) => {
     }
   });
 });
+
+it("renews a webhook subscription again after a renewal that failed", async () => {
+  const leaseMs = 1_000;
+  let asked = 0;
+  let received = 0;
+  await runRulesOnFixture({
+    query: TRUSTED,
+    events: { ttlMs: leaseMs, autoEmitMs: 100 },
+    connection: answering(({ method }) => {
+      if (method !== "events/subscribe") return undefined;
+      asked += 1;
+      return asked === 2
+        ? { error: { code: -32603, message: "busy" } }
+        : undefined;
+    }),
+    checks: [
+      {
+        ...events4,
+        modes: ["webhook"],
+        async observe(ctx) {
+          const { events } = await subscribeWith(ctx, { cursor: null });
+          const ended = Date.now() + 3 * leaseMs;
+          // The server stops when the lease it granted first is over.
+          while (Date.now() < ended) {
+            await ctx.sleep(50);
+            received = (await events()).length;
+          }
+          return { legs: [] };
+        },
+      },
+    ],
+  });
+  expect(asked).toBeGreaterThan(3);
+  // One lease holds 10 events, and three hold about 30.
+  expect(received).toBeGreaterThan(15);
+}, 15_000);

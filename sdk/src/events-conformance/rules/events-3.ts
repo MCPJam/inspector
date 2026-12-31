@@ -175,7 +175,8 @@ export const events3: EventsRuleCheck<Events3Observation> = {
           );
         }
       }
-      if (mode !== "poll" && probe.reply === "accepted") await ctx.trigger();
+      // The control needs a new event too, also when the probe was refused.
+      if (mode !== "poll" && control.reply === "accepted") await ctx.trigger();
       const [first, second] = await Promise.all([
         readStart(ctx, mode, control, before),
         readStart(ctx, mode, probe, before),

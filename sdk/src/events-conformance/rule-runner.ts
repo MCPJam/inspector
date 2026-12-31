@@ -18,6 +18,7 @@ import {
 } from "../conformance-outcome.js";
 import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
+import { redactWebhookSecretsInText } from "../mcp-client-manager/rpc-log-redaction.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
 import {
   CONFORMANCE_EVENTS_ENV,
@@ -33,7 +34,11 @@ import {
   requestRule,
   withoutLogin,
 } from "./rules/context.js";
-import { needsNoArguments, readEventTypes } from "./rules/reading.js";
+import {
+  MAX_LIST_PAGES,
+  needsNoArguments,
+  readEventTypes,
+} from "./rules/reading.js";
 import { gateRuleSetup } from "./rules/setup.js";
 import {
   RuleCouldNotRun,
@@ -100,6 +105,8 @@ type SetupGap = Record<string, unknown> | undefined;
 interface RuleCatalog {
   list: RuleListOutcome;
   eventTypes: RuleEventType[];
+  /** The list went on past {@link MAX_LIST_PAGES}. */
+  unfinished?: boolean;
   /** Set when the listing failed for want of a login. */
   setupGap?: SetupGap;
 }
@@ -110,7 +117,7 @@ async function readCatalog(
   signal: AbortSignal
 ): Promise<RuleCatalog> {
   const { manager, serverId } = config;
-  const { eventTypes, refused } = await readEventTypes((params) =>
+  const { eventTypes, refused, unfinished } = await readEventTypes((params) =>
     requestRule(manager, serverId, "events/list", params, signal)
   );
   return refused
@@ -119,7 +126,7 @@ async function readCatalog(
         eventTypes,
         setupGap: loginGap(manager, serverId, [refused]),
       }
-    : { list: { kind: "ok" }, eventTypes };
+    : { list: { kind: "ok" }, eventTypes, unfinished };
 }
 
 /** The event, arguments and trigger the run names for this check, if any. */
@@ -237,7 +244,8 @@ function toResult(
     ...(grade.verdict === "not-applicable" || grade.verdict === "could-not-run"
       ? { status: "skipped", skipReason: grade.verdict }
       : { status: grade.verdict === "failed" ? broken : "passed" }),
-    message: grade.message,
+    // Some quote the server, which knows the secret of its subscriptions.
+    message: redactWebhookSecretsInText(grade.message),
     details: {
       specLines: check.specLines,
       ...(grade.verdict === "could-not-run" ? setupGap : {}),
@@ -322,19 +330,25 @@ export async function runEventsRuleConformance(
     const setup: RuleSetup = {
       ...base,
       list: catalog.list,
-      modeOffered: offering.length > 0,
+      // Pages that were not read may still offer one.
+      modeOffered: offering.length > 0 || catalog.unfinished === true,
     };
     let grade = signal.aborted
       ? ({ verdict: "could-not-run", message: "run cancelled" } as const)
       : gateRuleSetup(setup);
     let setupGap = signal.aborted ? undefined : catalog.setupGap;
     if (!grade && !chosen) {
+      const where = catalog.unfinished
+        ? ` in its first ${MAX_LIST_PAGES} pages`
+        : "";
       grade = {
         verdict: "could-not-run",
         message:
           named && usable.length > 0
-            ? `events/list has no ${named} event that offers ${usable.join(" or ")}`
-            : `the server offers no event type this run can subscribe to: it supports only ${config.deliveryModes?.join(" and ")} delivery`,
+            ? `events/list has no ${named} event that offers ${usable.join(" or ")}${where}`
+            : offering.length === 0
+              ? `events/list has no event type that this check can use${where}`
+              : `the server offers no event type this run can subscribe to: it supports only ${config.deliveryModes?.join(" and ")} delivery`,
       };
     }
     if (!grade && check.needsReceiver && !config.receiver) {

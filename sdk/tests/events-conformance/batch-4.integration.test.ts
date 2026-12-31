@@ -91,6 +91,7 @@ describe.concurrent("batch 4 of the Events rule checks", () => {
       events: { autoEmitMs: 60_000 },
       config: { checkIds: ["events-16", "events-17"], waitForEventMs: 300 },
     });
+    expect(result.checks).toHaveLength(2);
     for (const check of result.checks) {
       expect(check.message).toMatch(/no event was delivered/);
       expect(rubricStatus(check)).toBe("Warning");
@@ -108,6 +109,7 @@ describe.concurrent("batch 4 of the Events rule checks", () => {
           receiver: { ...receiver!, trapUrl: undefined },
           checkIds: ["events-16", "events-18"],
         });
+        expect(result.checks).toHaveLength(2);
         for (const check of result.checks) {
           expect(check.message).toMatch(/receiver cannot do that/);
           expect(rubricStatus(check)).toBe("Warning");

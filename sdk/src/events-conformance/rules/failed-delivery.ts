@@ -128,14 +128,15 @@ export interface RefusedEvent {
  */
 export async function refuseOneEvent(ctx: RuleContext, status: 410 | 413) {
   const body = { error: "refused_by_the_conformance_check" };
-  const other = await subscribeFailing(
-    ctx,
-    { status: 503, body },
-    "first-attempt"
-  );
+  // First, so that every event the other one gets was meant for it as well.
   const endpoint = await subscribeFailing(
     ctx,
     { status, body },
+    "first-attempt"
+  );
+  const other = await subscribeFailing(
+    ctx,
+    { status: 503, body },
     "first-attempt"
   );
   const refused = await firstDelivery(ctx, endpoint);
