@@ -345,7 +345,7 @@ async function readEventsStream(
       options.onTriggerUpdate?.([...journal.values()]);
     } else options.onCheckComplete?.(update.partial);
   }
-  throw new Error("The Events run ended without a result.");
+  throw new Error("The Events run ended without a result. Review the triggers before running it again.");
 }
 
 export async function runEventsConformanceApi(

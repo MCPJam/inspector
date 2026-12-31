@@ -321,3 +321,14 @@ it("sends the remaining Events budget and reads completed checks before the resu
   expect(onCheckComplete).toHaveBeenCalledWith(partial);
   expect(response).toEqual({ success: true, result });
 });
+
+it("warns before retrying a dropped Events stream without repeating triggers", async () => {
+  fetchMock.mockResolvedValue(new Response("data: [DONE]\n\n", {
+    headers: { "content-type": "text/event-stream" },
+  }));
+
+  await expect(
+    runEventsConformanceApi("srv", { onCheckStart: vi.fn() }),
+  ).rejects.toThrow("Review the triggers before running it again.");
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
