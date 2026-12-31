@@ -9,16 +9,12 @@ import {
 } from "@mcpjam/sdk/host-compat";
 import {
   cloneHostTemplateInput,
-  hostConfigInputsEqual,
   hostConfigDtoToInput,
   emptyHostConfigInputV2,
   type HostConfigInputV2,
 } from "@/lib/client-config-v2";
 import { canonicalizeHostConfigV2 } from "@mcpjam/sdk/host-config/internal";
-import {
-  addHostTemplateDefaults,
-  applyHostTemplate,
-} from "../host-template-defaults";
+import { applyHostTemplate } from "../host-template-defaults";
 import { UpdateHostToLatestButton } from "../UpdateHostToLatestButton";
 import { toast } from "@/lib/toast";
 
@@ -351,11 +347,14 @@ describe("UpdateHostToLatestButton", () => {
       id: "saved-config",
       schemaVersion: 2,
     });
-    expect(hostConfigInputsEqual(saved, applyHostTemplate(latest, saved))).toBe(
-      true,
-    );
-    expect(
-      hostConfigInputsEqual(saved, addHostTemplateDefaults(latest, saved)),
-    ).toBe(true);
+
+    renderButton({
+      initialDraft: saved,
+      initialName: catalogLabelFor(hostStyle),
+    });
+    const button = screen.getByRole("button", { name: "Update to latest" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "You're up to date");
+    expect(toast.info).not.toHaveBeenCalled();
   });
 });

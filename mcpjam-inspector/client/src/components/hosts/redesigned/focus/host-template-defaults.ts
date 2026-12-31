@@ -1,5 +1,8 @@
+import { canonicalizeHostConfigV2 } from "@mcpjam/sdk/host-config/internal";
+import { stableStringifyJson } from "@/lib/client-config";
 import {
   cloneHostTemplateInput,
+  hostConfigInputsEqual,
   type HostConfigInputV2,
 } from "@/lib/client-config-v2";
 
@@ -116,4 +119,27 @@ export function applyHostTemplate(
         : { theme: saved.hostContext.theme }),
     },
   };
+}
+
+/** The bytes a draft is saved as, or undefined when it cannot be saved. */
+function savedForm(draft: HostConfigInputV2): string | undefined {
+  try {
+    return stableStringifyJson(canonicalizeHostConfigV2(draft));
+  } catch {
+    // A half-edited draft, or a catalog value newer than this build.
+    return undefined;
+  }
+}
+
+/**
+ * Whether two drafts save as the same client. Saving sorts lists and drops
+ * empty values, so a saved client can look different from its catalog entry.
+ */
+export function savesAsSameClient(
+  a: HostConfigInputV2,
+  b: HostConfigInputV2,
+): boolean {
+  if (hostConfigInputsEqual(a, b)) return true;
+  const saved = savedForm(a);
+  return saved !== undefined && saved === savedForm(b);
 }

@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  hostConfigInputsEqual,
-  type HostConfigInputV2,
-} from "@/lib/client-config-v2";
+import type { HostConfigInputV2 } from "@/lib/client-config-v2";
 import { toast } from "@/lib/toast";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
 import { getCatalogHost, getCatalogTemplate } from "@mcpjam/sdk/host-compat";
 import {
   addHostTemplateDefaults,
   applyHostTemplate,
+  savesAsSameClient,
 } from "./host-template-defaults";
 
 interface UpdateHostToLatestButtonProps {
@@ -75,11 +73,11 @@ export function UpdateHostToLatestButton({
   const alreadyCurrent =
     latestDraft !== undefined &&
     latestDisplayName !== undefined &&
-    hostConfigInputsEqual(draft, latestDraft);
+    savesAsSameClient(draft, latestDraft);
   const savedAlreadyCurrent =
     latestSavedDraft !== undefined &&
     latestSavedDisplayName !== undefined &&
-    hostConfigInputsEqual(savedDraft, latestSavedDraft);
+    savesAsSameClient(savedDraft, latestSavedDraft);
   const updateAvailable =
     catalogState.status === "live" &&
     draft.hostStyle === savedDraft.hostStyle &&
