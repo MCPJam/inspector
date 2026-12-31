@@ -263,6 +263,51 @@ describe("dual-era fixture Events switches and webhooks", () => {
     expect(events().length).toBeLessThanOrEqual(settled + 1);
   }, 20_000);
 
+  it.each(["replay", "cached challenge"])(
+    "delays forbidden delivery after a %s",
+    async (scenario) => {
+      const attempts: number[] = [];
+      let challenges = 0;
+      await serve({
+        deliveryFetch: async (_, init) => {
+          const body = JSON.parse(String(init?.body));
+          if (body.type === "verification") challenges++;
+          else attempts.push(Date.now());
+          return Response.json({});
+        },
+      });
+      const manager = await connect(
+        "?eventsCaller=trusted&webhook=ignore-challenge&eventsForbiddenDelayMs=500"
+      );
+      const delivery = { url: "https://example.com/hook", secret };
+      const emit = () => manager.executeTool("fixture", FIXTURE_EMIT_TOOL, {});
+      if (scenario === "replay") {
+        await emit();
+      } else {
+        await manager.subscribeServerEvents("fixture", {
+          ...target, delivery, cursor: null,
+        });
+        await manager.subscribeServerEvents("fixture", {
+          ...target, arguments: { workspace: "other" }, delivery, cursor: null,
+        });
+      }
+      const start = Date.now();
+      if (scenario === "replay") {
+        await manager.subscribeServerEvents("fixture", {
+          ...target, delivery, cursor: "fx:0",
+        });
+      } else {
+        await emit();
+      }
+      expect(challenges).toBe(1);
+      await vi.waitFor(
+        () => expect(attempts).toHaveLength(scenario === "replay" ? 1 : 2),
+        patience
+      );
+      expect(Math.min(...attempts) - start).toBeGreaterThanOrEqual(495);
+    }
+  );
+
   it("repeats a successful delivery to the original and a later subscriber", async () => {
     await serve();
     const manager = await connect(

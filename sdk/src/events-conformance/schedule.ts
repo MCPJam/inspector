@@ -57,7 +57,7 @@ export async function scheduleEventsChecks<T extends { id: string }>(
   }
 }
 
-/** A slow checkpoint must never overwrite a newer one. */
+/** Save in order. A failed checkpoint ends the run and blocks queued writes. */
 export function orderedCheckpoints<T>(
   save: ((snapshot: T) => Promise<void>) | undefined,
   deadline: EventsDeadline

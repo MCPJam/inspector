@@ -116,7 +116,7 @@ export interface EventsConformanceModeTarget {
   eventName: string;
   arguments?: Record<string, unknown>;
   trigger?: EventsConformanceTrigger;
-  /** @deprecated Ignored. Event delivery uses the run deadline. */
+  /** @deprecated Configure the timeout on the run instead of individual targets. */
   waitForEventMs?: number;
   /** How many missed events the server replays at most (1 to 1000), for the check that tests it. */
   replayLimit?: number;

@@ -137,8 +137,8 @@ function networkCategory(error: unknown): DeliveryErrorCategory {
 
 export class FixtureWebhooks {
   private readonly subscriptions = new Map<string, Subscription>();
-  /** `principal url` pairs whose endpoint answered the challenge. */
-  private readonly verified = new Set<string>();
+  /** A cached challenge failure still delays deliveries to later subscriptions. */
+  private readonly ignoredChallenges = new Map<string, boolean>();
   private readonly deliveryIds = new WeakMap<
     StoredFixtureEvent,
     Map<string, string>
@@ -264,7 +264,10 @@ export class FixtureWebhooks {
   /** Prove the endpoint wants deliveries before the first one is sent. */
   private async verify(principal: string, subscription: Subscription) {
     const proof = `${principal} ${subscription.url}`;
-    if (this.verified.has(proof) || this.brokenDelivery === "no-challenge") {
+    if (this.brokenDelivery === "no-challenge") return;
+    const ignored = this.ignoredChallenges.get(proof);
+    if (ignored !== undefined) {
+      subscription.ignoredChallenge = ignored;
       return;
     }
     const challenge = randomBytes(16).toString("hex");
@@ -300,7 +303,7 @@ export class FixtureWebhooks {
       );
     }
     subscription.ignoredChallenge = !!reason;
-    this.verified.add(proof);
+    this.ignoredChallenges.set(proof, subscription.ignoredChallenge);
   }
 
   private settle(subscription: Subscription, position: number): void {
@@ -456,16 +459,19 @@ export class FixtureWebhooks {
     for (const subscription of [...this.subscriptions.values()]) {
       if (!this.live(subscription)) continue;
       if (!duplicate && event.position <= subscription.watermark) continue;
-      const wait = this.events.switches.eventsForbiddenDelayMs;
-      if (wait && subscription.ignoredChallenge) {
-        this.events.controls.after(
-          wait,
-          () => void this.deliver(subscription, event, duplicate)
-        );
-      } else {
-        void this.deliver(subscription, event, duplicate);
-      }
+      this.dispatch(subscription, event, duplicate);
     }
+  }
+
+  private dispatch(
+    subscription: Subscription,
+    event: StoredFixtureEvent,
+    duplicate = false
+  ) {
+    const wait = this.events.switches.eventsForbiddenDelayMs;
+    const send = () => void this.deliver(subscription, event, duplicate);
+    if (wait && subscription.ignoredChallenge) this.events.controls.after(wait, send);
+    else send();
   }
 
   async subscribe(raw: unknown) {
@@ -517,7 +523,7 @@ export class FixtureWebhooks {
         subscriptionId: subscription.id,
       });
       for (const event of this.events.eventsAfter(start.from)) {
-        void this.deliver(subscription, event);
+        this.dispatch(subscription, event);
       }
     }
     return {
@@ -576,6 +582,6 @@ export class FixtureWebhooks {
       subscription.closed = true;
     }
     this.subscriptions.clear();
-    this.verified.clear();
+    this.ignoredChallenges.clear();
   }
 }
