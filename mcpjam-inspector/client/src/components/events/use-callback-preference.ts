@@ -111,6 +111,17 @@ function receiverOf(draft: Draft, projectId: string | null | undefined): {
     : { plainHttp: false };
 }
 
+/** The receiver saved for a local server: this machine until one is chosen. */
+export function savedReceiver(
+  projectId: string | null | undefined,
+  serverId: string,
+) {
+  return receiverOf(
+    readPreference(preferenceKey(projectId, serverId)),
+    projectId,
+  );
+}
+
 export interface CallbackForm {
   receiverKind: EventsReceiverChoice["kind"];
   setReceiverKind: (kind: EventsReceiverChoice["kind"]) => void;

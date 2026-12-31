@@ -284,7 +284,6 @@ export async function cancelOAuthConformance(sessionId: string): Promise<{ succe
 }
 
 export type HostedEventsReceipt = { success: true; runId: string; reused: boolean };
-export type EventsLaunch = HostedEventsReceipt | EventsConformanceResult;
 export type EventsRunRequest = Pick<
   RunEventsConformanceInput,
   | "profile"
@@ -294,6 +293,8 @@ export type EventsRunRequest = Pick<
   | "insecureLocalReceiver"
   | "hostedReceiver"
 >;
+/** The Events part of a run: what to send, or on hosted the run it started. */
+export type EventsStart = EventsRunRequest | HostedEventsReceipt;
 export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
 
 export interface RunEventsConformanceInput {

@@ -1,7 +1,11 @@
+/**
+ * The Events part of the setup steps: which checks run, and what each one
+ * needs. It runs nothing itself. Run collects its answers, and the run page
+ * runs Events with the other suites.
+ */
 import {
   useCallback,
   useEffect,
-  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -10,49 +14,30 @@ import {
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   EVENTS_RULE_CHECK_CATALOG,
-  isMissingInputCheck,
-  missingInputMessage,
-  type EventsRuleCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
-import type { EventsConformanceResult } from "@mcpjam/sdk";
-import { Button } from "@mcpjam/design-system/button";
 import { CallbackField } from "../events/CallbackField";
 import { useCallbackForm } from "../events/use-callback-preference";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Play,
-  Square,
-  XCircle,
-} from "lucide-react";
 import type { ServerWithName } from "@/hooks/use-app-state";
-import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
-import { BackgroundDetailProvider, BackgroundEvents } from "./BackgroundEvents";
-import type { BrowserSuite, EventsLaunch } from "@/lib/apis/mcp-conformance-api";
+import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import { listTools } from "@/lib/apis/mcp-tools-api";
-import { runEventsConformanceApi } from "@/lib/apis/mcp-conformance-api";
 import {
   needsEventsReceiver,
   savedPostOrigin,
   type EventsConformanceInput,
+  type EventsConformanceProfileInput,
 } from "@/shared/conformance-events-input";
 import type {
   EventDescriptorView,
   EventsSupportView,
 } from "@/shared/events-api";
+import { isLocalOnlyMcpServerConfig } from "@/shared/local-only-mcp";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
-import {
-  PersistEventsConformanceRun,
-  type EventsRunPersister,
-} from "./PersistEventsConformanceRun";
 import {
   savedCheckDraft,
   extractServerDeliveryModes,
-  MODE_LABELS,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
   type ModeDraft,
@@ -60,40 +45,49 @@ import {
 import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
+import { NeedsInputTag } from "./ConformanceCheckRows";
 import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
+  eventsMissingInput,
   eventsTriggerActions,
 } from "./events-check-selection";
 import {
   eventsCheckInputs,
   eventsReceiverOptions,
   savedEventsDraft,
+  savedEventsPicks,
+  useHostedEventsLaunch,
 } from "./events-request";
 
-export interface EventsRunHandle {
-  run: (otherSuites?: BrowserSuite[], timeout?: number) => Promise<EventsLaunch | undefined>;
-  stop: () => void;
+/** What Run takes from this form. */
+export interface EventsFormResult {
+  /** The picks and fields to save with the server. */
+  input?: EventsConformanceInput;
+  /** Absent when no Events check is picked. */
+  events?: EventsStart;
+}
+
+export interface EventsFormHandle {
+  /**
+   * Reads the form for a run that also covers `otherSuites`. Hosted starts its
+   * Events checks here, in the background. Undefined when something must be
+   * fixed first, which the form then says.
+   */
+  collect: (
+    otherSuites: BrowserSuite[],
+    runTimeoutSeconds?: number,
+  ) => Promise<EventsFormResult | undefined>;
 }
 
 type SectionProps = {
   server: ServerWithName;
-  runRef?: React.Ref<EventsRunHandle>;
+  formRef?: React.Ref<EventsFormHandle>;
   protocolVersion?: McpProtocolVersion;
-  initialResult?: EventsConformanceResult;
   onSelectionChange?: (selected: boolean) => void;
   persist?: ConformancePersistConfig;
   savedInput?: EventsConformanceInput;
-  onRunningChange?: (running: boolean) => void;
-  onSaveInput?: (input: EventsConformanceInput) => void;
 };
-
-/** A check that could not run shows as a warning, unless it only needs setup. */
-function isUnrunWarning(
-  check: EventsConformanceResult["checks"][number],
-): boolean {
-  return check.skipReason === "could-not-run" && !isMissingInputCheck(check);
-}
 
 export function EventsConformanceSection(props: SectionProps) {
   const { persist } = props;
@@ -109,26 +103,16 @@ export function EventsConformanceSection(props: SectionProps) {
 function EventsSection({
   posts,
   server,
-  runRef,
+  formRef,
   protocolVersion,
-  initialResult,
   onSelectionChange,
   persist,
   savedInput,
-  onSaveInput,
-  onRunningChange,
 }: SectionProps & { posts?: PostStore }) {
   const serverName = server.name;
   const hosted = isHostedMode();
 
-  const [picked, setPicked] = useState<Set<EventsRuleCheckId>>(
-    () =>
-      new Set(
-        EVENTS_RULE_CHECK_CATALOG.map(({ id }) => id).filter((id) =>
-          initialResult?.checks.some((check) => check.id === id),
-        ),
-      ),
-  );
+  const [picked, setPicked] = useState(() => savedEventsPicks(savedInput));
   const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
     null,
   );
@@ -138,7 +122,7 @@ function EventsSection({
   const [catalogEvents, setCatalogEvents] = useState<EventDescriptorView[]>([]);
   const [serverTools, setServerTools] = useState<Tool[]>([]);
   const [serverBeta, setServerBeta] = useState<boolean>();
-  const profile = serverBeta
+  const profile: EventsConformanceProfileInput = serverBeta
     ? "beta"
     : savedInput?.profile === "chatgpt"
       ? "chatgpt"
@@ -150,16 +134,8 @@ function EventsSection({
   const draftFor = (id: string): ModeDraft =>
     drafts[id] ?? savedEventsDraft(savedInput?.checkInputs?.[id], hosted);
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
-  const receiverSetupId = useId();
 
-  const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<EventsConformanceResult | null>(
-    initialResult ?? null,
-  );
-  const couldNotRun = result?.checks.filter(isUnrunWarning).length ?? 0;
-  const abortRef = useRef<AbortController | null>(null);
-  const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
   const catalogKey = JSON.stringify([serverName, protocolVersion]);
   const handleOpen = useCallback((next: boolean) => {
@@ -226,9 +202,12 @@ function EventsSection({
     }
   }, [catalogKey, protocolVersion, serverName]);
 
+  // Saved picks can run without opening the list, so what the server offers is
+  // read at once for them.
+  const [startsPicked] = useState(picked.size > 0);
   useEffect(() => {
-    if (initialResult || catalogLoadedForRef.current) handleOpen(true);
-  }, [initialResult, handleOpen]);
+    if (startsPicked || catalogLoadedForRef.current) handleOpen(true);
+  }, [startsPicked, handleOpen]);
 
   const compatibleModes = useMemo(
     () =>
@@ -250,12 +229,19 @@ function EventsSection({
   const localReceiver = !hosted && usesReceiver;
   const callback = useCallbackForm(
     persist?.projectId,
-    localReceiver ? serverName : undefined,
+    hosted ? undefined : serverName,
     false,
   );
   const { plainHttp } = callback.fields;
   const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
+  // A server on the internet cannot send to this machine's own address.
+  const noWebhookUrl =
+    !hosted &&
+    (!callback.receiver ||
+      (callback.receiver.kind === "local" &&
+        Boolean(server.config) &&
+        !isLocalOnlyMcpServerConfig(server.config)));
   const hasChecks = checkIds.length > 0;
   useEffect(() => {
     onSelectionChange?.(hasChecks);
@@ -281,33 +267,47 @@ function EventsSection({
     noReceiver: blocked,
     events: catalogEvents,
   });
+  // As in the other suites, a picked check with no input shows unticked. It
+  // still goes in the run, which says what it needs and takes no points for it.
+  const missingInput = new Map<string, string>();
+  for (const check of EVENTS_RULE_CHECK_CATALOG) {
+    const hint = eventsMissingInput(check, draftFor(check.id), {
+      events: catalogEvents,
+      modes: compatibleModes,
+      noWebhookUrl,
+    });
+    if (hint && !disabled.has(check.id)) missingInput.set(check.id, hint);
+  }
+  const needsInputCount = checkIds.filter((id) => missingInput.has(id)).length;
+  const readyCount = checkIds.length - needsInputCount;
   const actions = eventsTriggerActions(checkIds, checkInputs);
   const triggering = actions.filter((action) => action.sendsRequest).length;
-  const handleStop = useCallback(() => {
-    abortRef.current?.abort();
-  }, []);
 
-  const [backgroundId, setBackgroundId] = useState<string>();
-  const pendingLaunch = useRef<{ key: string; id: string } | null>(null);
-  async function handleRun(otherSuites: BrowserSuite[] = [], timeout?: number) {
+  const launch = useHostedEventsLaunch();
+  const collect: EventsFormHandle["collect"] = async (
+    otherSuites,
+    runTimeoutSeconds,
+  ) => {
     setError(null);
-    if (!checkIds.length || abortRef.current) return;
-
+    const input =
+      hasChecks || savedInput?.checkInputs
+        ? { profile, checkInputs: savedChecks }
+        : undefined;
+    if (!hasChecks) return { input };
     if (inputError) {
       setError(inputError);
-      return;
+      return undefined;
     }
-
     if (receiver && !plainHttp) {
       callback.remember(receiver);
     }
-    const controller = new AbortController();
-    abortRef.current = controller;
-    onSaveInput?.({ profile, checkInputs: savedChecks });
-    setRunning(true);
-    onRunningChange?.(true);
-    setResult(null);
-    let persistedRunId: string | null = null;
+    const request = {
+      profile,
+      checkIds,
+      checkInputs,
+      ...eventsReceiverOptions(receiver, plainHttp, persist?.projectId),
+    };
+    if (!hosted) return { input, events: request };
     try {
       const inputs = posts
         ? await preparePosts(posts, checkInputs, drafts, (id) => {
@@ -317,92 +317,32 @@ function EventsSection({
             }));
           })
         : checkInputs;
-      controller.signal.throwIfAborted();
-      if (hosted) {
-        // A lost start response can be retried without repeating a tool or POST.
-        const key = JSON.stringify([serverName, protocolVersion, profile, checkIds, inputs, otherSuites, timeout]);
-        if (pendingLaunch.current?.key !== key) {
-          pendingLaunch.current = { key, id: crypto.randomUUID() };
-        }
-      } else {
-        persistedRunId = (await persisterRef.current?.start()) ?? null;
-      }
-      const response = await runEventsConformanceApi(serverName, {
-        ...(protocolVersion ? { protocolVersion } : {}),
-        profile,
-        checkIds,
-        checkInputs: inputs,
-        ...(hosted ? {
-          launchId: pendingLaunch.current?.id,
+      const events = await launch(
+        serverName,
+        { ...request, checkInputs: inputs },
+        {
+          ...(protocolVersion ? { protocolVersion } : {}),
           otherSuites,
-          runTimeoutSeconds: timeout ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
-        } : {}),
-        ...eventsReceiverOptions(receiver, plainHttp, persist?.projectId),
-        signal: controller.signal,
-      });
-      if ("runId" in response) {
-        pendingLaunch.current = null;
-        if (!runRef) setBackgroundId(response.runId);
-        return response;
-      }
-      setResult(response.result);
-      if (persistedRunId) {
-        await persisterRef.current?.finish(
-          persistedRunId,
-          "completed",
-          response.result,
-          null,
-        );
-      }
-      return controller.signal.aborted ? undefined : response.result;
+          ...(runTimeoutSeconds ? { runTimeoutSeconds } : {}),
+        },
+      );
+      return { input, events };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setError(message);
-      if (persistedRunId) {
-        if (controller.signal.aborted) {
-          await persisterRef.current?.cancel(persistedRunId);
-        } else {
-          await persisterRef.current?.finish(
-            persistedRunId,
-            "failed",
-            null,
-            message,
-          );
-        }
-      }
-    } finally {
-      setRunning(false);
-      onRunningChange?.(false);
-      abortRef.current = null;
+      setError(err instanceof Error ? err.message : String(err));
+      return undefined;
     }
-  }
+  };
 
-  useImperativeHandle(runRef, () => ({ run: handleRun, stop: handleStop }));
+  useImperativeHandle(formRef, () => ({ collect }));
 
   return (
     <div data-testid="conformance-events-section">
-      {backgroundId && <BackgroundDetailProvider runId={backgroundId}>
-        {detail => <BackgroundEvents runId={backgroundId} detail={detail} />}
-      </BackgroundDetailProvider>}
-      {persist && !hosted ? (
-        <PersistEventsConformanceRun
-          persist={persist}
-          server={server}
-          persisterRef={persisterRef}
-        />
-      ) : null}
       <SuiteChecks
         title="Events"
-        description={
-          running
-            ? "Running Events checks…"
-            : result
-              ? `Last Events run ${result.outcome}`
-              : "Event discovery, subscriptions, and delivery."
-        }
+        description="Event discovery, subscriptions, and delivery."
         catalog={catalog}
         countLabel={(count, total) => `${count}/${total} checks selected`}
-        defaultOpen={Boolean(initialResult)}
+        defaultOpen={false}
         onOpenChange={(open) => {
           if (!open && !catalogEvents.length && catalogStatus !== "loading") {
             catalogLoadedForRef.current = null;
@@ -416,6 +356,10 @@ function EventsSection({
         }}
         isPicked={(id) => checkIds.some((check) => check === id)}
         isDisabled={(id) => disabled.has(id)}
+        needsInput={(id) => missingInput.has(id)}
+        needsInputCount={needsInputCount}
+        // Which checks need an event's arguments is known once events are listed.
+        countPending={checkIds.length > 0 && catalogStatus === "loading"}
         notApplicableReason={({ id }) => disabled.get(id)}
         onCheckChange={(id, value) => {
           const check = catalog.find((entry) => entry.id === id);
@@ -429,6 +373,9 @@ function EventsSection({
         }}
         renderTag={({ id }) => {
           if (disabled.has(id)) return null;
+          const hint = missingInput.get(id);
+          if (hint)
+            return <NeedsInputTag status="missing" picked={false} hint={hint} />;
           return (
             <span className="text-xs text-muted-foreground">
               {draftFor(id).eventName.trim()}
@@ -479,11 +426,7 @@ function EventsSection({
         }}
         suiteExtra={
           usesReceiver && (
-            <div
-              className="space-y-2 py-3 pl-7 text-xs"
-              id={receiverSetupId}
-              tabIndex={-1}
-            >
+            <div className="space-y-2 py-3 pl-7 text-xs">
               {hosted ? (
                 <p className="text-muted-foreground">
                   Automatic isolated HTTPS inbox
@@ -495,7 +438,7 @@ function EventsSection({
                     localCallbackBase={localCallbackBase}
                     showWatchFlags={false}
                   />
-                  {blocked && !running && (
+                  {noWebhookUrl && (
                     <p className="text-muted-foreground">
                       Checks that need a receiver will show “Needs setup” and
                       won’t affect your score. Other checks can still run.
@@ -507,188 +450,50 @@ function EventsSection({
           )
         }
         footer={
-          <div className="space-y-4 py-3 pl-7">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {!runRef && !initialResult &&
-                  (running ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={hosted}
-                      onClick={handleStop}
-                    >
-                      <Square className="mr-1.5 h-3.5 w-3.5" />
-                      {hosted ? "Starting Events…" : "Stop Events run"}
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleRun()}
-                      disabled={!hasChecks}
-                    >
-                      <Play className="mr-1.5 h-3.5 w-3.5" />
-                      Run Events conformance
-                    </Button>
-                  ))}
-                <span
-                  className="text-xs text-muted-foreground"
-                  data-testid="conformance-events-trigger-preview"
-                >
-                  {hosted && "Runs in the background · "}
-                  {checkIds.length} check
-                  {checkIds.length === 1 ? "" : "s"} selected
-                  {triggering === 0
-                    ? ", 0 trigger requests"
-                    : `, ${triggering} will fire ${triggering === 1 ? "its" : "their"} trigger, maybe more than once`}
-                </span>
-              </div>
+          <div className="space-y-2 py-3 pl-7">
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="conformance-events-trigger-preview"
+            >
+              {hosted && "Runs in the background · "}
+              {readyCount} check
+              {readyCount === 1 ? "" : "s"} selected
+              {triggering === 0
+                ? ", 0 trigger requests"
+                : `, ${triggering} will fire ${triggering === 1 ? "its" : "their"} trigger, maybe more than once`}
+            </p>
 
-              {actions.length > 0 && (
-                <div
-                  className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
-                  data-testid="conformance-events-action-list"
-                >
-                  {actions.map((action) => (
-                    <span
-                      key={action.groupId}
-                      className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
-                    >
-                      {action.title}:{" "}
-                      <span className="font-mono text-foreground">
-                        {action.eventName}
-                      </span>
-                      , {action.label.replace(savedPostOrigin, "saved trigger")}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            {error && (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground">
-                {error}
-              </div>
-            )}
-
-            {result && (
+            {actions.length > 0 && (
               <div
-                className="space-y-2"
-                data-testid="conformance-events-results"
+                className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
+                data-testid="conformance-events-action-list"
               >
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>
-                    Profile:{" "}
-                    <strong className="text-foreground">
-                      {result.profile}
-                    </strong>
-                  </span>
-                  {result.overrides?.includes("insecure-local-receiver") && (
-                    <span>Local HTTP receiver</span>
-                  )}
-                  {result.protocolVersion && (
-                    <span>
-                      Protocol:{" "}
-                      <strong className="text-foreground">
-                        {result.protocolVersion}
-                      </strong>
+                {actions.map((action) => (
+                  <span
+                    key={action.groupId}
+                    className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
+                  >
+                    {action.title}:{" "}
+                    <span className="font-mono text-foreground">
+                      {action.eventName}
                     </span>
-                  )}
-                  <span>
-                    {result.summary.passed} passed, {result.summary.failed}{" "}
-                    failed, {result.summary.warned + couldNotRun} warned,{" "}
-                    {result.summary.skipped - couldNotRun} skipped
+                    , {action.label.replace(savedPostOrigin, "saved trigger")}
                   </span>
-                </div>
-
-                {result.deliveries &&
-                  Object.keys(result.deliveries).length > 0 && (
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                      {Object.values(result.deliveries).map((d) =>
-                        d ? (
-                          <div
-                            key={`${d.mode}-${d.eventName}`}
-                            className="rounded-md border border-border bg-card px-2.5 py-2 text-xs"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-medium text-card-foreground">
-                                {MODE_LABELS[d.mode]}
-                              </span>
-                              <span className="text-[11px] font-medium text-success">
-                                Delivered
-                              </span>
-                            </div>
-                            <div className="mt-0.5 truncate text-muted-foreground">
-                              {d.eventName}
-                              {d.eventId ? ` (${d.eventId})` : ""}
-                            </div>
-                          </div>
-                        ) : null,
-                      )}
-                    </div>
-                  )}
-
-                <div className="divide-y divide-border/60 rounded-md border border-border">
-                  {result.checks.map((check) => (
-                    <div
-                      key={check.id}
-                      className="flex items-start gap-2 px-3 py-2 text-xs"
-                    >
-                      {check.status === "passed" ? (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
-                      ) : check.status === "failed" ? (
-                        <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-                      ) : check.status === "warned" || isUnrunWarning(check) ? (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-                      ) : (
-                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-foreground">
-                          {check.title}
-                        </p>
-                        {isMissingInputCheck(check) ? (
-                          <p className="text-muted-foreground">
-                            <span className="font-medium text-foreground">
-                              {check.details?.missingInput === "eventsEvent"
-                                ? "Needs input"
-                                : "Needs setup"}
-                            </span>{" "}
-                            {check.details?.missingInput ===
-                              "eventsWebhookReceiver" && localReceiver ? (
-                              <a
-                                className="underline underline-offset-2"
-                                href={`#${receiverSetupId}`}
-                                onClick={(event) => {
-                                  event.preventDefault();
-                                  callback.fields.setReceiverKind("custom");
-                                  document
-                                    .getElementById(receiverSetupId)
-                                    ?.focus();
-                                }}
-                              >
-                                {missingInputMessage(check)}
-                              </a>
-                            ) : (
-                              missingInputMessage(check)
-                            )}
-                          </p>
-                        ) : (
-                          <p className="text-muted-foreground">
-                            {check.skipReason ? `${check.skipReason}: ` : ""}
-                            {check.message}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                ))}
               </div>
             )}
           </div>
         }
       />
+      {/* Outside the list, which can be closed when Run is clicked. */}
+      {error && (
+        <div
+          role="alert"
+          className="mx-4 mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground"
+        >
+          {error}
+        </div>
+      )}
     </div>
   );
 }
