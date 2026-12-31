@@ -13,7 +13,7 @@ export type SavedEventPost = {
   hasBody: boolean;
 };
 type Change = Target & { checkId: string; previous: string };
-const savedEventPostsQuery = makeFunctionReference<
+export const savedEventPostsQuery = makeFunctionReference<
   "query",
   Target,
   SavedEventPost[]

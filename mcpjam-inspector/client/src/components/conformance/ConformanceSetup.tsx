@@ -15,8 +15,8 @@ import {
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
 import { isHostedMode } from "@/lib/apis/mode-client";
-import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
-import { EventsConformanceSection, type EventsRunHandle } from "./EventsConformanceSection";
+import type { EventsStart } from "@/lib/apis/mcp-conformance-api";
+import { EventsConformanceSection, type EventsFormHandle } from "./EventsConformanceSection";
 import { useEventsConformanceEnabled } from "./conformance-catalogs";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import { ConformanceChecksEditor } from "./ConformanceChecksEditor";
@@ -62,8 +62,6 @@ export function ConformanceSetup({
   probesFor,
   persistFor,
   timeoutFor,
-  onViewRun,
-  onSaveEventsDefaults,
   onLoadDefaults,
   onCancel,
   onRun,
@@ -96,13 +94,7 @@ export function ConformanceSetup({
   probesFor?: (serverName: string) => ConformanceProbes;
   onLoadDefaults?: (serverName: string) => Promise<ConformanceDefaults>;
   timeoutFor?: (name:string) => number | undefined;
-  onViewRun?: (id:string) => void;
   persistFor?: (name: string) => ConformancePersistConfig | undefined;
-  onSaveEventsDefaults?: (
-    name: string,
-    selection: ConformanceSelection,
-    inputs: ConformanceProbes,
-  ) => void;
   onCancel: () => void;
   onRun: (
     serverName: string,
@@ -110,18 +102,16 @@ export function ConformanceSetup({
     selection: ConformanceSelection,
     probes: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
-    eventsResult?: EventsLaunch,
+    events?: EventsStart,
   ) => void;
 }) {
   // The tools the checks that must call one may use, set in step 2's list,
   // and whether each one's arguments box (and the Tasks answers) parses.
   const eventsEnabled = useEventsConformanceEnabled();
-  const eventsRun = useRef<EventsRunHandle>(null);
+  const eventsForm = useRef<EventsFormHandle>(null);
   const [eventsPicked, setEventsPicked] = useState(false);
-  const eventsInputRef = useRef<ConformanceProbes["eventsInput"]>(undefined);
-  const [eventsRunning, setEventsRunning] = useState(false);
-  // An Events-only run must leave unsaved edits to the other suites alone.
-  const savedDefaults = useRef(initialDefaults);
+  // Hosted starts its Events checks before the run page opens.
+  const [startingEvents, setStartingEvents] = useState(false);
   const [probes, setProbes] = useState<ConformanceProbes>(
     initialDefaults?.inputs ?? {},
   );
@@ -304,7 +294,6 @@ export function ConformanceSetup({
       if (currentServerName.current !== targetServerName) return;
       if (targetServerName !== selectionFor) {
         setEventsPicked(false);
-        savedDefaults.current = loaded;
         setSelection(loaded?.selection ?? startingSelection(targetServerName));
         setSelectionFor(targetServerName);
         setProbes(
@@ -320,6 +309,25 @@ export function ConformanceSetup({
     } finally {
       setLoadingDefaults(false);
     }
+  };
+
+  const run = async () => {
+    if (!serverName) return;
+    const form = eventsForm.current;
+    if (hasEvents && isHostedMode()) setStartingEvents(true);
+    const collected =
+      form && (await form.collect(otherSuites, timeoutFor?.(serverName)));
+    setStartingEvents(false);
+    // The Events form says what to fix.
+    if (form && !collected) return;
+    onRun(
+      serverName,
+      versionPin,
+      selection,
+      collected?.input ? { ...probes, eventsInput: collected.input } : probes,
+      resolvedVersion,
+      collected?.events,
+    );
   };
 
   const protocolNotice = (
@@ -449,7 +457,7 @@ export function ConformanceSetup({
             </p>
 
             {/* The protocol list follows the revision picked in step 1. */}
-            <div className="mt-3" inert={eventsRunning}>
+            <div className="mt-3" inert={startingEvents}>
               <ConformanceChecksEditor
                 server={picked}
                 versionPin={effectiveVersion}
@@ -462,40 +470,21 @@ export function ConformanceSetup({
                 {eventsEnabled && picked && (
                   <EventsConformanceSection
                     key={picked.name}
-                    runRef={eventsRun}
+                    formRef={eventsForm}
                     protocolVersion={effectiveVersion === "auto" ? undefined : effectiveVersion}
                     onSelectionChange={setEventsPicked}
                     server={picked}
                     persist={persistFor?.(picked.name)}
                     savedInput={probes.eventsInput}
-                    onRunningChange={setEventsRunning}
-                    onSaveInput={(eventsInput) => {
-                      eventsInputRef.current = eventsInput;
-                      setProbes((current) => ({ ...current, eventsInput }));
-                      if (hasOtherChecks) return;
-                      const saved = savedDefaults.current;
-                      onSaveEventsDefaults?.(
-                        picked.name,
-                        saved?.selection ?? defaultsFor?.(picked.name) ?? {},
-                        {
-                          ...(saved?.inputs ?? probesFor?.(picked.name)),
-                          eventsInput,
-                        },
-                      );
-                    }}
                   />
                 )}
               </ConformanceChecksEditor>
             </div>
 
             <div className="mt-7 flex items-center justify-end gap-2">
-              {eventsRunning ? (
-                <Button
-                  variant="outline"
-                  disabled={isHostedMode()}
-                  onClick={() => eventsRun.current?.stop()}
-                >
-                  {isHostedMode() ? "Starting Events…" : "Stop Events run"}
+              {startingEvents ? (
+                <Button variant="outline" disabled>
+                  Starting Events…
                 </Button>
               ) : (
                 <>
@@ -508,27 +497,7 @@ export function ConformanceSetup({
                       (!hasEvents && !hasOtherChecks) ||
                       (hasOtherChecks && !inputsValid)
                     }
-                    onClick={async () => {
-                      if (!serverName) return;
-                      const result = hasEvents
-                        ? await eventsRun.current?.run(otherSuites, timeoutFor?.(serverName))
-                        : undefined;
-                      if (result && "runId" in result && (!hasOtherChecks || result.reused)) {
-                        onViewRun?.(result.runId);
-                        return;
-                      }
-                      if (!hasOtherChecks || (hasEvents && !result)) return;
-                      onRun(
-                        serverName,
-                        versionPin,
-                        selection,
-                        result
-                          ? { ...probes, eventsInput: eventsInputRef.current }
-                          : probes,
-                        resolvedVersion,
-                        result,
-                      );
-                    }}
+                    onClick={() => void run()}
                   >
                     {RUN_LABEL}
                   </Button>
