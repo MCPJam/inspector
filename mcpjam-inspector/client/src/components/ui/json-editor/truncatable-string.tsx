@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { Copy, Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { copyToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "./use-copy-feedback";
 import { formatPath } from "./json-syntax-highlighter";
 import {
   DropdownMenu,
@@ -27,7 +27,7 @@ export function TruncatableString({
   keyName,
   path,
 }: TruncatableStringProps) {
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copied, handleCopy } = useCopyFeedback(onCopy);
   const [isHovered, setIsHovered] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -36,18 +36,6 @@ export function TruncatableString({
     shouldTruncate && !isExpanded
       ? `"${value.slice(0, maxLength)}..."`
       : displayValue;
-
-  const handleCopy = useCallback(
-    async (text: string, label: string) => {
-      const success = await copyToClipboard(text);
-      if (success) {
-        setCopied(label);
-        onCopy?.(text);
-        setTimeout(() => setCopied(null), 1500);
-      }
-    },
-    [onCopy],
-  );
 
   const handleToggleExpand = useCallback(
     (e: React.MouseEvent) => {
@@ -91,7 +79,7 @@ export function TruncatableString({
         <button
           onClick={(e) => {
             e.stopPropagation();
-            handleCopy(menuItems[0].value, menuItems[0].key);
+            handleCopy(menuItems[0].value);
           }}
           className={cn(
             "inline-flex items-center justify-center ml-1 p-0.5 rounded",
@@ -153,7 +141,7 @@ export function TruncatableString({
           {menuItems.map((item) => (
             <DropdownMenuItem
               key={item.key}
-              onClick={() => handleCopy(item.value, item.key)}
+              onClick={() => handleCopy(item.value)}
               className="text-xs"
             >
               <Copy className="h-3 w-3 mr-2" />

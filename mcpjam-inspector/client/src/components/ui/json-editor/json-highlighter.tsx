@@ -1,7 +1,7 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { copyToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "./use-copy-feedback";
 import { tokenizeJson } from "./json-syntax-highlighter";
 import { TruncatableString } from "./truncatable-string";
 import type { JsonSearchMatch } from "./types";
@@ -67,20 +67,8 @@ function renderUntokenizedSegment(key: string, segment: string, offset: number, 
 }
 
 function CopyableValue({ children, value, onCopy }: CopyableValueProps) {
-  const [copied, setCopied] = useState(false);
+  const { copied, handleCopy } = useCopyFeedback(onCopy);
   const [isHovered, setIsHovered] = useState(false);
-
-  const handleCopy = useCallback(
-    async (text: string) => {
-      const success = await copyToClipboard(text);
-      if (success) {
-        setCopied(true);
-        onCopy?.(text);
-        setTimeout(() => setCopied(false), 1500);
-      }
-    },
-    [onCopy],
-  );
 
   return (
     <span
