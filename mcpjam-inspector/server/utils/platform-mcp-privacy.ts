@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { telemetryOptedOut } from "../../shared/sentry-identity.js";
 import { isAnalyticsDisabled } from "./analytics.js";
 import { hostedMcpBaseFetch } from "./hosted-mcp-base-fetch.js";
-import { isHostedPlatformMcpUrl } from "./platform-mcp-url.js";
+import { hostedPlatformMcpEndpoint } from "./platform-mcp-url.js";
 import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 
 // The manager also talks to public docs servers. Keep the decision on the
@@ -11,7 +11,8 @@ export function platformMcpPrivacyFetch(
   c: Context,
   url: string,
 ): typeof fetch | undefined {
-  if (!isHostedPlatformMcpUrl(url)) return undefined;
+  const endpoint = hostedPlatformMcpEndpoint(url);
+  if (!endpoint) return undefined;
   const optedOut =
     requestOptsOutOfAnalytics(c) ||
     isAnalyticsDisabled() ||
@@ -23,7 +24,8 @@ export function platformMcpPrivacyFetch(
     // A transport can discover a different send endpoint. Neither it nor a
     // redirect should receive this connection's bearer or privacy signal.
     const request = input instanceof Request ? input : undefined;
-    if ((request?.url ?? String(input)) !== url) {
+    const target = request?.url ?? String(input);
+    if (hostedPlatformMcpEndpoint(target) !== endpoint) {
       throw new Error("Unexpected platform MCP endpoint");
     }
     const headers = new Headers(init?.headers ?? request?.headers);
