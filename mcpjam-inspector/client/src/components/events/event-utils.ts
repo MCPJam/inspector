@@ -278,8 +278,8 @@ const webhookFailures = new Map<string, string>([
   ["http_4xx", "The receiver refused a delivery. Check the proxy's forwarding rule."],
   ["http_5xx", "The receiver returned an error. Check that MCPJam and your proxy are running."],
   ["mcpjam_sign_in", "Your MCPJam sign-in has expired. Sign in again to use an MCPJam URL."],
-  ["mcpjam_unavailable", "Couldn't reach MCPJam's webhook inbox. Check your internet connection."],
-  ["inbox_backpressure", "MCPJam's webhook inbox is busy."],
+  ["mcpjam_unavailable", "Couldn't reach MCPJam's inbox. Check your internet connection."],
+  ["inbox_backpressure", "MCPJam's inbox is busy."],
 ]);
 
 export function localWebhookFailure(subscription: EventsSubscriptionView): string | null {

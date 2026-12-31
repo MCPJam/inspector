@@ -37,7 +37,7 @@ describe("localWebhookFailure", () => {
 
   it("blames MCPJam's inbox, not the server, when the inbox failed", () => {
     expect(failing("callback_mcpjam_unavailable")).toBe(
-      "Couldn't reach MCPJam's webhook inbox. Check your internet connection. MCPJam will retry automatically.",
+      "Couldn't reach MCPJam's inbox. Check your internet connection. MCPJam will retry automatically.",
     );
     expect(failing("callback_mcpjam_sign_in")).toMatch(/^Your MCPJam sign-in has expired\./);
     expect(failing("transient")).toMatch(/^The server couldn't deliver/);

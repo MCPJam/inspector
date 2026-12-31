@@ -140,7 +140,7 @@ function inboxUnavailable(cause: unknown): WebRouteError {
   return new WebRouteError(
     502,
     ErrorCode.EVENTS_UNAVAILABLE,
-    "The MCPJam webhook inbox did not answer.",
+    "MCPJam's inbox did not answer.",
   );
 }
 
