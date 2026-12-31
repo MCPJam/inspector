@@ -4,6 +4,7 @@ import { getGlobalOptions } from "../lib/server-config.js";
 import { listAccountOrganizations } from "../lib/account-organizations.js";
 import { usageError, writeResult } from "../lib/output.js";
 import { runPlatformLogin, runPlatformLogout } from "../lib/platform-auth.js";
+import { exitInterrupted, recordLoginPhase } from "../lib/telemetry.js";
 import {
   platformOptionsOf,
   runPlatformOperation,
@@ -35,6 +36,15 @@ export function registerAuthCommands(program: Command): void {
       });
       const headers = resolvePlatformExtraHeaders(platform);
 
+      const printUrl = options.browser === false;
+      const cancellation = new AbortController();
+      let interruption: Promise<void> | undefined;
+      const interrupt = () => {
+        cancellation.abort();
+        const exiting = exitInterrupted();
+        interruption ??= exiting;
+      };
+      process.on("SIGINT", interrupt);
       const result = await runPlatformLogin(
         {
           origin: new URL(apiUrl).origin,
@@ -43,7 +53,15 @@ export function registerAuthCommands(program: Command): void {
         },
         {
           quiet: globalOptions.quiet,
-          ...(options.browser === false
+          signal: cancellation.signal,
+          onPhase: (phase) =>
+            recordLoginPhase(
+              phase,
+              phase === "waiting_for_callback"
+                ? (printUrl ? "printed" : "opened")
+                : undefined
+            ),
+          ...(printUrl
             ? {
                 openUrl: async (url: string) => {
                   process.stderr.write(
@@ -53,7 +71,13 @@ export function registerAuthCommands(program: Command): void {
               }
             : {}),
         }
-      );
+      )
+        .catch(async (error: unknown) => {
+          if (!interruption) throw error;
+          await interruption;
+        })
+        .finally(() => process.off("SIGINT", interrupt));
+      if (!result) return;
 
       writeResult(
         {

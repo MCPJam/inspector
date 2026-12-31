@@ -376,6 +376,38 @@ test("runPlatformLogin completes the PKCE flow end to end and stores tokens", as
   }
 });
 
+test("runPlatformLogin preserves saved credentials when cancelled during token exchange", async () => {
+  const fixture = await startAuthFixture({});
+  const cancellation = new AbortController();
+  try {
+    const authFilePath = await tempAuthFile();
+    const previous = storedAuth(fixture.origin);
+    await writeStoredAuth(previous, authFilePath);
+
+    await assert.rejects(
+      runPlatformLogin(
+        { origin: fixture.origin, apiUrl: `${fixture.origin}/api/v1` },
+        {
+          openUrl: browserSimulator(),
+          authFilePath,
+          signal: cancellation.signal,
+          fetchFn: async (url, init) => {
+            const response = await fetch(url, init);
+            if (String(url) === `${fixture.origin}/oauth2/token`) {
+              cancellation.abort();
+            }
+            return response;
+          },
+        }
+      ),
+      { name: "AbortError" }
+    );
+    assert.deepEqual(readStoredAuth(authFilePath), previous);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("runPlatformLogin still succeeds when account lookup fails", async () => {
   const fixture = await startAuthFixture({
     meStatus: 500,
