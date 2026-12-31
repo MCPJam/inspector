@@ -22,11 +22,13 @@ import {
 } from "../../middleware/mcp-egress-rate-limit.js";
 import { passthroughRateLimitMiddleware } from "../../middleware/passthrough-rate-limit.js";
 import { mcpOperationRateLimit } from "../../middleware/mcp-operation-rate-limit.js";
+import { serverConnectionPollRateLimitMiddleware } from "../../middleware/server-connection-poll-rate-limit.js";
 import servers from "./servers.js";
 import tools from "./tools.js";
 import resources from "./resources.js";
 import tasksWeb from "./tasks.js";
 import eventsWeb from "./events.js";
+import eventsRelay from "./events-relay.js";
 import prompts from "./prompts.js";
 import chatV2 from "./chat-v2.js";
 import chatPrepare from "./chat-prepare.js";
@@ -95,6 +97,10 @@ web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // simulate and slot-state re-check project Events access with the caller's
 // bearer before touching the inbox with the admin token.
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+// The local app's way to an MCPJam webhook URL. Outside `/events/*`, whose
+// per-server budget meters calls to the caller's MCP server. A conformance run
+// polls, so a guest gets the polling budget, not the shared 60 a minute.
+web.use("/events-relay/*", bearerAuthMiddleware, serverConnectionPollRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/scenarios/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // Swarm (journey-execution) launch route — member-gated. The runner-control
@@ -321,6 +327,7 @@ web.route("/tools", tools);
 web.route("/resources", resources);
 web.route("/tasks", tasksWeb);
 web.route("/events", eventsWeb);
+web.route("/events-relay", eventsRelay);
 web.route("/prompts", prompts);
 web.route("/scenarios", scenarios);
 web.route("/swarm", swarmRuns);

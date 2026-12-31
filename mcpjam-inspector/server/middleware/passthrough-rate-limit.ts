@@ -194,6 +194,8 @@ export function createFixedWindowMap(
 }
 
 const tokenWindows = createFixedWindowMap(TOKEN_LIMIT, TOKEN_WINDOW_MS);
+/** One conformance run in a local app reads its deliveries ~100 times a minute. */
+const relayTokenWindows = createFixedWindowMap(2 * TOKEN_LIMIT, TOKEN_WINDOW_MS);
 const ipWindows = createFixedWindowMap(IP_LIMIT, IP_WINDOW_MS);
 const unattestedWindows = createFixedWindowMap(
   UNATTESTED_IP_LIMIT,
@@ -259,6 +261,9 @@ export async function passthroughRateLimitMiddleware(
     ? authorization.slice(7).trim()
     : null;
   const tokenKey = token === null ? null : bearerKey(token);
+  const windows = c.req.path.startsWith("/api/web/events-relay/")
+    ? relayTokenWindows
+    : tokenWindows;
 
   // ORDER IS LOAD-BEARING: a token that ALREADY has a window is charged FIRST,
   // and a refusal there returns before the shared IP window is touched.
@@ -274,7 +279,7 @@ export async function passthroughRateLimitMiddleware(
   // it falls through to the IP charge below.
   let tokenNeedsWindow = false;
   if (tokenKey) {
-    const refusedMs = tokenWindows.chargeExisting(tokenKey);
+    const refusedMs = windows.chargeExisting(tokenKey);
     if (refusedMs === ABSENT) {
       tokenNeedsWindow = true;
     } else if (refusedMs !== null) {
@@ -297,7 +302,7 @@ export async function passthroughRateLimitMiddleware(
   // bearers. If it is full anyway, this request has still been metered by IP —
   // see the header on why that degradation beats refusing.
   if (tokenKey && tokenNeedsWindow) {
-    tokenWindows.admit(tokenKey);
+    windows.admit(tokenKey);
   }
 
   return next();
@@ -310,6 +315,7 @@ export const PASSTHROUGH_MAX_ENTRIES = MAX_ENTRIES;
 
 export function resetPassthroughRateLimitForTests(): void {
   tokenWindows.clear();
+  relayTokenWindows.clear();
   ipWindows.clear();
   unattestedWindows.clear();
 }

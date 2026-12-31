@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { preparePosts, type PostStore } from "../SavedEventPosts";
-import { defaultModeDraft } from "../events-conformance-draft";
+import { defaultModeDraft, replayLimitNeeds } from "../events-conformance-draft";
 import { EventsModeTriggerFields } from "../EventsModeTriggerFields";
 import { savedPostUrl } from "@/shared/conformance-events-input";
 
@@ -35,6 +35,11 @@ it("shows only masks and offers replacement and deletion", () => {
   });
   fireEvent.click(screen.getByText("Delete"));
   expect(remove).toHaveBeenCalledWith("old");
+});
+it("asks for a URL only when none is saved", () => {
+  const need = "Enter a URL that makes this event.";
+  expect(replayLimitNeeds(draft, false).trigger).toBe(need);
+  expect(replayLimitNeeds(draft, true).trigger).toBeUndefined();
 });
 it("only passes references to the run, keeping custom headers transient", async () => {
   const store: PostStore = {

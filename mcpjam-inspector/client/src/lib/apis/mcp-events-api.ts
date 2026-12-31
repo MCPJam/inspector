@@ -21,6 +21,7 @@ import { makeFunctionReference } from "convex/server";
 import { authFetch, addTokenToUrl } from "@/lib/session-token";
 import { runByMode } from "@/lib/apis/mode-client";
 import { parseSSEStream } from "@/lib/sse";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { webPost, WebApiError } from "@/lib/apis/web/base";
 import {
   buildServerRequest,
@@ -139,7 +140,9 @@ function routeError(
 /** A local `/api/mcp/events/*` call that keeps the route's error code. */
 async function localEventsRequest<T>(
   path: string,
-  init: { method: "GET" } | { method: "POST"; body?: unknown },
+  init:
+    | { method: "GET" }
+    | { method: "POST"; body?: unknown; authorization?: string | null },
   fallback: string,
 ): Promise<T> {
   const response = await authFetch(
@@ -148,7 +151,10 @@ async function localEventsRequest<T>(
       ? { method: "GET" }
       : {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(init.authorization ? { Authorization: init.authorization } : {}),
+          },
           body: JSON.stringify(init.body ?? {}),
         },
   );
@@ -273,11 +279,14 @@ export async function listLocalEventSubscriptions(
 export async function createLocalEventSubscription(
   request: EventsCreateSubscriptionRequest,
 ): Promise<EventsSubscriptionView> {
+  // The hosted app makes an MCPJam URL only for a login it can check.
+  const authorization =
+    request.receiver?.kind === "hosted" ? await getApiAuthorizationHeader() : null;
   const body = await localEventsRequest<{
     subscription: EventsSubscriptionView;
   }>(
     "/api/mcp/events/subscriptions",
-    { method: "POST", body: request },
+    { method: "POST", body: request, authorization },
     "Could not subscribe. Try again.",
   );
   return body.subscription;
@@ -504,15 +513,25 @@ export function parseGap(
   return { fromSeq, toSeq };
 }
 
-/** Hosted: a webhook slot's state and its recent rejected deliveries. */
+/** An MCPJam URL's slot state and its recent rejected deliveries. */
 export async function fetchEventsSlotState(options: {
-  projectId: string;
+  projectId: string | null;
   subscriptionId: string;
 }): Promise<EventsSlotStateResponse> {
-  return webPost<Record<string, unknown>, EventsSlotStateResponse>(
-    "/api/web/events/slot-state",
-    { projectId: options.projectId, subscriptionId: options.subscriptionId },
-  );
+  const { projectId, subscriptionId } = options;
+  return runByMode({
+    local: () =>
+      localEventsRequest<EventsSlotStateResponse>(
+        `/api/mcp/events/subscriptions/${encodeURIComponent(subscriptionId)}/slot-state`,
+        { method: "GET" },
+        "Couldn't check the inbox. Try again.",
+      ),
+    hosted: () =>
+      webPost<Record<string, unknown>, EventsSlotStateResponse>(
+        "/api/web/events/slot-state",
+        { projectId, subscriptionId },
+      ),
+  });
 }
 
 export type { EventsRejectionView };

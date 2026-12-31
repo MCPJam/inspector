@@ -14,6 +14,13 @@
 
 import type { ReceiverChoice } from "@mcpjam/sdk/browser";
 
+/**
+ * Where the local app receives a webhook: this machine, the person's own
+ * proxy, or `hosted`, an MCPJam URL the local app reads deliveries back from.
+ * The CLI has no `hosted` receiver, so the SDK's type does not either.
+ */
+export type EventsReceiverChoice = ReceiverChoice | { kind: "hosted" };
+
 export type EventsAccess =
   | { scope: "project" }
   | { scope: "own"; logicalSubscriptionIds: string[] };
@@ -136,7 +143,7 @@ export interface EventsSubscriptionView {
   refreshBefore?: number | null;
   lastCursor?: string | null;
   callbackUrl?: string;
-  receiverKind?: ReceiverChoice["kind"];
+  receiverKind?: EventsReceiverChoice["kind"];
   callbackVerifiedAt?: number;
   lastWebhookAt?: number;
   serverSubscriptionId?: string;
@@ -171,7 +178,7 @@ export interface EventsCreateSubscriptionRequest {
   maxAgeMs?: number;
   ttlMs?: number | null;
   /** Omitted for local webhooks to use the receiver on this machine. */
-  receiver?: ReceiverChoice;
+  receiver?: EventsReceiverChoice;
   /** A plain HTTP callback requires explicit consent and is non-conformant. */
   overrides?: Array<"insecure-local-receiver">;
 }

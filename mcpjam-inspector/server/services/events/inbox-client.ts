@@ -28,11 +28,7 @@ import {
   type InboxPort,
   type InboxSlotAllocation,
 } from "@mcpjam/sdk/events";
-import {
-  EVENTS_INBOX_ADMIN_TOKEN_HEADER,
-  getEventsInboxAdminToken,
-  getEventsInboxUrl,
-} from "./config.js";
+import { adminInboxEndpoint, type InboxEndpoint } from "./inbox-endpoint.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_RETRY_AFTER_MS = 5_000;
@@ -46,9 +42,14 @@ export class InboxHttpError extends Error {
   /** The inbox's `{error}` code when it is a plain identifier. */
   readonly inboxError?: string;
 
-  constructor(operation: string, httpStatus: number, inboxError?: string) {
+  constructor(
+    operation: string,
+    httpStatus: number,
+    inboxError?: string,
+    refusal?: string,
+  ) {
     super(
-      `Event inbox ${operation} failed (${describeStatus(httpStatus)}${
+      `Event inbox ${operation} failed (${describeStatus(httpStatus, refusal)}${
         inboxError && !/auth|forbid/i.test(inboxError) ? `: ${inboxError}` : ""
       })`,
     );
@@ -58,8 +59,11 @@ export class InboxHttpError extends Error {
   }
 }
 
-function describeStatus(status: number): string {
-  if (status === 401 || status === 403) return "admin credential refused";
+function describeStatus(
+  status: number,
+  refusal = "admin credential refused",
+): string {
+  if (status === 401 || status === 403) return refusal;
   if (status === 404) return "not found";
   if (status === 409) return "conflict";
   if (status === 410) return "gone";
@@ -90,6 +94,8 @@ export interface HttpInboxClientOptions {
   baseUrl?: string;
   /** Default `EVENTS_INBOX_ADMIN_TOKEN`. */
   adminToken?: string;
+  /** Replaces the Worker's admin API, for the local app's relay. */
+  endpoint?: InboxEndpoint;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
@@ -101,6 +107,8 @@ export interface InboxSlotStateResponse {
   state: string;
   serverSubscriptionId?: string | null;
   observedSubscriptionIds?: string[];
+  /** When the slot last answered a signed callback challenge. */
+  lastVerificationAt?: number | null;
   counts?: Record<string, number>;
   rejections?: Array<{
     reason: string;
@@ -128,53 +136,52 @@ export interface InboxSimulateArgs {
 
 export class HttpInboxClient implements InboxPort {
   readonly inboxId: string;
-  private readonly baseUrl: string;
-  private readonly adminToken: string | undefined;
+  private readonly endpoint: InboxEndpoint;
   private readonly doFetch: typeof fetch;
   private readonly timeoutMs: number;
 
   constructor(options: HttpInboxClientOptions) {
     this.inboxId = options.inboxId;
-    this.baseUrl = (options.baseUrl ?? getEventsInboxUrl()).replace(/\/+$/, "");
-    this.adminToken = options.adminToken ?? getEventsInboxAdminToken();
+    this.endpoint = options.endpoint ?? adminInboxEndpoint(options);
     this.doFetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  private adminPath(suffix: string): string {
-    return `${this.baseUrl}/admin/i/${encodeURIComponent(this.inboxId)}${suffix}`;
+  protected adminPath(suffix: string): string {
+    return `${this.endpoint.url}${suffix}`;
   }
 
   private slotPath(slotId: string, action: string): string {
     return this.adminPath(`/slots/${encodeURIComponent(slotId)}/${action}`);
   }
 
-  private async request<T>(
+  protected async request<T>(
     operation: string,
     method: "GET" | "POST",
     url: string,
     body?: unknown,
   ): Promise<T> {
-    if (!this.adminToken) {
+    const credential = await this.endpoint.headers();
+    if (!credential) {
       throw new InboxHttpError(operation, 0, "admin_token_not_configured");
     }
     const response = await this.doFetch(url, {
       method,
       headers: {
-        [EVENTS_INBOX_ADMIN_TOKEN_HEADER]: this.adminToken,
+        ...credential,
         ...(method === "POST" ? { "content-type": "application/json" } : {}),
       },
       ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
-      // A redirect would carry the admin token to an origin we did not pick.
+      // A redirect would carry the credential to an origin we did not pick.
       redirect: "manual",
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (response.status === 503) {
+    if (response.status === 503 || response.status === 429) {
       // Drain without reading into anything that could be logged.
       try {
         await response.body?.cancel();
       } catch {
-        // The 503 is reported below whether or not the body drains.
+        // The refusal is reported below whether or not the body drains.
       }
       throw new InboxBackpressureError(
         parseRetryAfterMs(response.headers.get("retry-after")),
@@ -195,6 +202,7 @@ export class HttpInboxClient implements InboxPort {
         operation,
         response.status,
         typeof code === "string" && SAFE_ERROR_CODE.test(code) ? code : undefined,
+        this.endpoint.refusal,
       );
     }
     return (parsed ?? {}) as T;

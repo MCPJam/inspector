@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { checkCallbackUrl, type ReceiverChoice } from "@mcpjam/sdk/browser";
+import { checkCallbackUrl } from "@mcpjam/sdk/browser";
+import type { EventsReceiverChoice } from "@/shared/events-api";
 
-type Draft = { kind: ReceiverChoice["kind"]; url: string };
+type Draft = { kind: EventsReceiverChoice["kind"]; url: string };
 const defaultDraft: Draft = { kind: "local", url: "" };
 
 function preferenceKey(
@@ -17,7 +18,8 @@ function readPreference(key: string | undefined): Draft {
   if (!key) return defaultDraft;
   try {
     const stored = window.localStorage.getItem(key);
-    if (stored === "custom") return { kind: "custom", url: "" };
+    if (stored === "custom" || stored === "hosted")
+      return { kind: stored, url: "" };
     if (!stored) return defaultDraft;
     const checked = checkCallbackUrl(stored);
     return checked.ok
@@ -47,18 +49,15 @@ export function useCallbackPreference(
     setSaved(stored);
   }
 
-  const remember = (value: ReceiverChoice) => {
+  const remember = (value: EventsReceiverChoice) => {
     if (!key) return;
     // The next subscription on this server starts from what was just saved,
     // even if storage is unavailable.
-    setSaved(
-      value.kind === "local"
-        ? defaultDraft
-        : { kind: "custom", url: value.baseUrl },
-    );
+    const url = value.kind === "custom" ? value.baseUrl : "";
+    setSaved({ kind: value.kind, url });
     try {
       if (value.kind === "local") window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, value.baseUrl || "custom");
+      else window.localStorage.setItem(key, url || value.kind);
     } catch {
       // Keep the in-memory selection when storage is unavailable.
       return;
@@ -75,25 +74,33 @@ export function useCallbackPreference(
 export function savedHttpsReceiver(
   projectId: string | null | undefined,
   serverId: string,
-): string | undefined {
-  return httpsReceiverOf(readPreference(preferenceKey(projectId, serverId)));
+): EventsReceiverChoice | undefined {
+  const { receiver, plainHttp } = savedReceiver(projectId, serverId);
+  return plainHttp ? undefined : receiver;
 }
 
-/** The draft's receiver URL when it is a valid `https` one. */
-export function httpsReceiverOf(draft: Draft): string | undefined {
-  if (draft.kind !== "custom") return undefined;
-  const checked = checkCallbackUrl(draft.url);
-  return checked.ok && !checked.insecure ? checked.url.href : undefined;
+/** The draft's receiver when it is a usable `https` one. */
+export function httpsReceiverOf(
+  draft: Draft,
+  projectId: string | null | undefined,
+): EventsReceiverChoice | undefined {
+  const { receiver, plainHttp } = receiverOf(draft, projectId);
+  return plainHttp ? undefined : receiver;
 }
 
 /** The receiver a draft names, and whether it is plain `http`. */
-function receiverOf(draft: Draft): {
-  /** Absent while a custom URL is empty or not valid. */
-  receiver?: ReceiverChoice;
+function receiverOf(draft: Draft, projectId: string | null | undefined): {
+  /** Absent while the choice can't be used yet. */
+  receiver?: EventsReceiverChoice;
   plainHttp: boolean;
 } {
-  if (draft.kind !== "custom")
+  if (draft.kind === "local")
     return { receiver: { kind: "local" }, plainHttp: true };
+  // An MCPJam URL is made in a project.
+  if (draft.kind === "hosted")
+    return projectId
+      ? { receiver: { kind: "hosted" }, plainHttp: false }
+      : { plainHttp: false };
   const checked = checkCallbackUrl(draft.url);
   return checked.ok
     ? {
@@ -108,12 +115,15 @@ export function savedReceiver(
   projectId: string | null | undefined,
   serverId: string,
 ) {
-  return receiverOf(readPreference(preferenceKey(projectId, serverId)));
+  const saved = readPreference(preferenceKey(projectId, serverId));
+  return receiverOf(saved, projectId);
 }
 
 export interface CallbackForm {
-  receiverKind: ReceiverChoice["kind"];
-  setReceiverKind: (kind: ReceiverChoice["kind"]) => void;
+  receiverKind: EventsReceiverChoice["kind"];
+  setReceiverKind: (kind: EventsReceiverChoice["kind"]) => void;
+  /** False with no project to make an MCPJam URL in. */
+  hostedAvailable: boolean;
   customCallbackUrl: string;
   setCustomCallbackUrl: (value: string) => void;
   callbackUrl?: string;
@@ -134,7 +144,7 @@ export function useCallbackForm(
   );
   const checked =
     draft.kind === "custom" ? checkCallbackUrl(draft.url) : undefined;
-  const { receiver, plainHttp } = receiverOf(draft);
+  const { receiver, plainHttp } = receiverOf(draft, projectId);
 
   const fields: CallbackForm = {
     receiverKind: draft.kind,
@@ -143,12 +153,13 @@ export function useCallbackForm(
       if (rememberChoice) {
         const previous = checkCallbackUrl(draft.url);
         remember(
-          kind === "local"
-            ? { kind }
-            : { kind, baseUrl: previous.ok ? previous.url.href : "" },
+          kind === "custom"
+            ? { kind, baseUrl: previous.ok ? previous.url.href : "" }
+            : { kind },
         );
       }
     },
+    hostedAvailable: Boolean(projectId),
     customCallbackUrl: draft.url,
     setCustomCallbackUrl: (url) => setDraft({ ...draft, url }),
     callbackUrl: checked?.ok ? checked.url.href : undefined,

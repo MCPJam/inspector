@@ -19,6 +19,7 @@ import {
   type EventsFormHandle,
   type EventsFormResult,
 } from "../EventsConformanceSection";
+import { savedEventsRequest } from "../events-request";
 
 const { run, hosted, flags } = vi.hoisted(() => ({
   run: vi.fn(),
@@ -345,20 +346,13 @@ describe("Events checks that still need input", () => {
     await expectReady(webhook);
   });
 
-  it.each([
-    ["a replay limit", "events-3", poll, { replayLimit: 5 }],
-    [
-      "an off-limits event",
-      "events-6",
-      "Run Asks for what is off limits",
-      { eventName: "order" },
-    ],
-  ])("unticks a check with no %s", async (_input, id, label, input) => {
-    const waiting = render(<Form savedInput={saved(id)} />);
+  it("unticks a check with no off-limits event", async () => {
+    const label = "Run Asks for what is off limits";
+    const waiting = render(<Form savedInput={saved("events-6")} />);
     fireEvent.click(screen.getByText("Events"));
     await expectWaiting(label);
     waiting.unmount();
-    render(<Form savedInput={saved(id, input)} />);
+    render(<Form savedInput={saved("events-6", { eventName: "order" })} />);
     fireEvent.click(screen.getByText("Events"));
     await expectReady(label);
   });
@@ -560,6 +554,26 @@ describe("Events receiver setup", () => {
     expect(options).not.toHaveProperty("publicOrigin");
   });
 
+  it("runs at an MCPJam URL in this project, and still offers the other choices", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: "MCPJam URL" }));
+    const options = await submit();
+    expect(options.hostedReceiver).toEqual({ projectId: "project" });
+    expect(options).not.toHaveProperty("publicOrigin");
+    expect(options).not.toHaveProperty("insecureLocalReceiver");
+    expect(localStorage.getItem(key("project", "Shop"))).toBe("hosted");
+    // "Run again" starts from what is saved, with no form on screen.
+    const again = savedEventsRequest({
+      projectId: "project",
+      serverName: "Shop",
+      input: { checkInputs: { "events-4": { enabled: true } } },
+      pushAndShoulds: true,
+    });
+    expect(again?.hostedReceiver).toEqual({ projectId: "project" });
+    expect(screen.getByRole("radio", { name: "MCPJam URL" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "This machine" })).toBeEnabled();
+  });
+
   it("keeps the URL on screen after a run, so the next run can use another one", async () => {
     const urls = ["https://one.example/hooks", "https://two.example/hooks"];
     const view = open();
@@ -622,42 +636,6 @@ describe("Events receiver setup", () => {
       kind: "tool",
       toolName: "create",
     });
-  });
-
-  it("sends and saves the replay limit, and stops a run on a bad one", async () => {
-    const at = (checkInputs?: EventsConformanceInput["checkInputs"]) => (
-      <Form key={String(checkInputs)} savedInput={{ checkInputs }} />
-    );
-    const view = render(at());
-    fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByText("Waits for a webhook"));
-    expect(screen.queryByLabelText("Replay limit")).toBeNull();
-    fireEvent.click(screen.getByText("Polls for an event"));
-    const type = (value: string) =>
-      fireEvent.change(screen.getByLabelText("Replay limit"), {
-        target: { value },
-      });
-
-    type("1001");
-    expect(await collect()).toBeUndefined();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      /whole number from 1 to 1000/,
-    );
-
-    // The limit goes along even when the check picks its own event.
-    type("100");
-    const collected = await collect();
-    expect(collected?.events).toMatchObject({
-      checkInputs: { "events-3": { eventName: "", replayLimit: 100 } },
-    });
-    const checkInputs = collected?.input?.checkInputs;
-    expect(checkInputs?.["events-3"]?.replayLimit).toBe(100);
-    expect(screen.queryByRole("alert")).toBeNull();
-
-    view.rerender(at(checkInputs));
-    fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByText("Polls for an event"));
-    expect(screen.getByLabelText("Replay limit")).toHaveValue(100);
   });
 
   it("checks HTTPS rejection without a receiver", async () => {

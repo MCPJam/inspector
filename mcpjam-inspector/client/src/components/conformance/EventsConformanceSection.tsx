@@ -49,6 +49,7 @@ import { NeedsInputTag } from "./ConformanceCheckRows";
 import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
+  eventsInputNeeds,
   eventsMissingInput,
   eventsTriggerActions,
 } from "./events-check-selection";
@@ -132,7 +133,7 @@ function EventsSection({
   const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
   const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
   const draftFor = (id: string): ModeDraft =>
-    drafts[id] ?? savedEventsDraft(savedInput?.checkInputs?.[id], hosted);
+    drafts[id] ?? savedEventsDraft(id, savedInput?.checkInputs?.[id], hosted);
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
 
   const [error, setError] = useState<string | null>(null);
@@ -260,13 +261,16 @@ function EventsSection({
       delete savedChecks[id].trigger;
     }
   }
+  const events = catalogStatus === "ready" ? catalogEvents : undefined;
   const { checkInputs, error: inputError } = eventsCheckInputs({
     checkIds,
     draftFor,
-    posts: posts?.saved,
+    posts,
     noReceiver: blocked,
-    events: catalogEvents,
+    events,
   });
+  const needsFor = (check: (typeof EVENTS_RULE_CHECK_CATALOG)[number]) =>
+    eventsInputNeeds(check, draftFor(check.id), { events, posts });
   // As in the other suites, a picked check with no input shows unticked. It
   // still goes in the run, which says what it needs and takes no points for it.
   const missingInput = new Map<string, string>();
@@ -275,6 +279,7 @@ function EventsSection({
       events: catalogEvents,
       modes: compatibleModes,
       noWebhookUrl,
+      needs: needsFor(check),
     });
     if (hint && !disabled.has(check.id)) missingInput.set(check.id, hint);
   }
@@ -298,14 +303,14 @@ function EventsSection({
       setError(inputError);
       return undefined;
     }
-    if (receiver?.kind === "custom" && !plainHttp) {
+    if (receiver && !plainHttp) {
       callback.remember(receiver);
     }
     const request = {
       profile,
       checkIds,
       checkInputs,
-      ...eventsReceiverOptions(receiver, plainHttp),
+      ...eventsReceiverOptions(receiver, plainHttp, persist?.projectId),
     };
     if (!hosted) return { input, events: request };
     try {
@@ -410,7 +415,8 @@ function EventsSection({
               }}
               showTrigger={entry.usesTrigger}
               namesOffLimits={entry.namesOffLimits}
-              showReplayLimit={entry.takesReplayLimit}
+              takesReplayLimit={entry.takesReplayLimit}
+              needs={checkIds.includes(entry.id) ? needsFor(entry) : undefined}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
               serverTools={serverTools}

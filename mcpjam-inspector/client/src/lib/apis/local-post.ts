@@ -6,11 +6,14 @@ import { authFetch } from "@/lib/session-token";
  * by the local-only API wrappers (conformance, widget-render, …) so the
  * fetch/error contract stays in one place.
  */
-export async function localPost<T>(path: string, body: unknown, options?: { signal?: AbortSignal }): Promise<T> {
+export async function localPost<T>(path: string, body: unknown, options?: { signal?: AbortSignal; authorization?: string | null }): Promise<T> {
   const response = await authFetch(path, {
     signal: options?.signal,
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(options?.authorization ? { Authorization: options.authorization } : {}),
+    },
     body: JSON.stringify(body),
   });
   // Guard the parse: an upstream error that returns HTML (proxy 502, gateway

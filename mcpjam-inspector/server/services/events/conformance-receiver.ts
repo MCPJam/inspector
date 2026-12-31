@@ -10,41 +10,19 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   EventsConformanceReceiverPort,
   ReceiverObservation,
   ReceiverRejection,
 } from "@mcpjam/sdk";
-import {
-  EVENTS_INBOX_ADMIN_TOKEN_HEADER,
-  getEventsInboxAdminToken,
-  getEventsInboxUrl,
-} from "./config.js";
+import { getEventsInboxAdminToken, getEventsInboxUrl } from "./config.js";
+import { adminInboxEndpoint, type InboxEndpoint } from "./inbox-endpoint.js";
+import { randomInboxId } from "./inbox-id.js";
 
-const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 const DEFAULT_TIMEOUT_MS = 15_000;
 const CONFORMANCE_BINDING_KEY = "0".repeat(64);
-
-function randomBase32Id(): string {
-  const bytes = randomBytes(16);
-  let output = "";
-  let buffer = 0;
-  let bits = 0;
-  for (let i = 0; i < bytes.length; i += 1) {
-    buffer = (buffer << 8) | bytes[i]!;
-    bits += 8;
-    while (bits >= 5) {
-      output += BASE32_ALPHABET[(buffer >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    output += BASE32_ALPHABET[(buffer << (5 - bits)) & 31];
-  }
-  return output;
-}
 
 export interface HostedConformanceReceiverOptions {
   baseUrl?: string;
@@ -52,6 +30,8 @@ export interface HostedConformanceReceiverOptions {
   fetch?: typeof fetch;
   timeoutMs?: number;
   inboxId?: string;
+  /** Replaces the Worker's admin API, for the local app's relay. */
+  endpoint?: InboxEndpoint;
 }
 
 export interface HostedEventsConformanceReceiver
@@ -94,10 +74,11 @@ export function createHostedEventsConformanceReceiver(
   options: HostedConformanceReceiverOptions = {},
 ): HostedEventsConformanceReceiver {
   const baseUrl = (options.baseUrl ?? getEventsInboxUrl()).replace(/\/+$/, "");
-  const adminToken = options.adminToken ?? getEventsInboxAdminToken();
   const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const inboxId = options.inboxId ?? randomBase32Id();
+  const inboxId = options.inboxId ?? randomInboxId();
+  const endpoint =
+    options.endpoint ?? adminInboxEndpoint({ ...options, inboxId });
   const allocatedSlots = new Set<string>();
   const probes = new Map<string, SlotProbe>();
   let trapWorks: Promise<void> | undefined;
@@ -109,13 +90,14 @@ export function createHostedEventsConformanceReceiver(
     path: string,
     body?: Record<string, unknown>,
   ): Promise<T> {
-    if (!adminToken) {
+    const credential = await endpoint.headers();
+    if (!credential) {
       throw new Error(
         "Hosted webhook conformance receiver is not configured (EVENTS_INBOX_ADMIN_TOKEN missing).",
       );
     }
     const headers: Record<string, string> = {
-      [EVENTS_INBOX_ADMIN_TOKEN_HEADER]: adminToken,
+      ...credential,
       accept: "application/json",
     };
     let serialized: string | undefined;
@@ -123,7 +105,7 @@ export function createHostedEventsConformanceReceiver(
       headers["content-type"] = "application/json";
       serialized = JSON.stringify(body);
     }
-    const response = await doFetch(`${baseUrl}${path}`, {
+    const response = await doFetch(`${endpoint.url}${path}`, {
       method,
       headers,
       ...(serialized !== undefined ? { body: serialized } : {}),
@@ -136,8 +118,11 @@ export function createHostedEventsConformanceReceiver(
       );
     }
     if (!response.ok) {
+      const refused = response.status === 401 || response.status === 403;
       throw new Error(
-        `Hosted webhook receiver request failed (HTTP ${response.status})`,
+        `Hosted webhook receiver request failed (HTTP ${response.status}${
+          refused ? `, ${endpoint.refusal}` : ""
+        })`,
       );
     }
     return (await response.json()) as T;
@@ -150,7 +135,7 @@ export function createHostedEventsConformanceReceiver(
       slotId: string;
       callbackUrl: string;
       secret: string;
-    }>("POST", `/admin/i/${inboxId}/slots`, {
+    }>("POST", `/slots`, {
       logicalSubscriptionId: args.logicalSubscriptionId,
       projectId: `conf_${inboxId}`,
       bindingKey: CONFORMANCE_BINDING_KEY,
@@ -181,7 +166,7 @@ export function createHostedEventsConformanceReceiver(
   function setProbe(slotId: string, probe: Record<string, unknown>) {
     return adminRequest<SlotProbe>(
       "POST",
-      `/admin/i/${inboxId}/slots/${slotId}/conformance-probe`,
+      `/slots/${slotId}/conformance-probe`,
       probe,
     );
   }
@@ -204,7 +189,7 @@ export function createHostedEventsConformanceReceiver(
   async function fetchSlotData(slotId: string): Promise<SlotData> {
     const data = await adminRequest<SlotData>(
       "GET",
-      `/admin/i/${inboxId}/slots/${slotId}/conformance-observations`,
+      `/slots/${slotId}/conformance-observations`,
     );
     const wanted = probes.get(slotId);
     if (wanted) {
@@ -259,12 +244,12 @@ export function createHostedEventsConformanceReceiver(
     observationPollIntervalMs: 500,
     allocateSlot,
     async reconcile(slotId, serverSubscriptionId) {
-      await adminRequest("POST", `/admin/i/${inboxId}/slots/${slotId}/reconcile`, {
+      await adminRequest("POST", `/slots/${slotId}/reconcile`, {
         serverSubscriptionId,
       });
     },
     async removeSlot(slotId) {
-      await adminRequest("POST", `/admin/i/${inboxId}/slots/${slotId}/remove`, {});
+      await adminRequest("POST", `/slots/${slotId}/remove`, {});
       allocatedSlots.delete(slotId);
       probes.delete(slotId);
     },
@@ -296,13 +281,14 @@ export function createHostedEventsConformanceReceiver(
     },
     async waitForObservation(slotId, after, deadlineMs, signal) {
       const remaining = () => Math.max(0, deadlineMs - Date.now());
-      if (!adminToken || !remaining() || signal?.aborted) return;
+      const credential = await endpoint.headers();
+      if (!credential || !remaining() || signal?.aborted) return;
       const timeout = AbortSignal.timeout(Math.min(65_000, remaining()));
-      const url = `${baseUrl}/admin/i/${inboxId}/slots/${slotId}/conformance-stream?after=${after}`;
+      const url = `${endpoint.url}/slots/${slotId}/conformance-stream?after=${after}`;
       try {
         const response = await doFetch(url, {
           headers: {
-            [EVENTS_INBOX_ADMIN_TOKEN_HEADER]: adminToken,
+            ...credential,
             accept: "text/event-stream",
           },
           redirect: "manual",
@@ -354,7 +340,7 @@ export function createHostedEventsConformanceReceiver(
       const slots = [...allocatedSlots];
       await Promise.allSettled(
         slots.map((slotId) =>
-          adminRequest("POST", `/admin/i/${inboxId}/slots/${slotId}/remove`, {}),
+          adminRequest("POST", `/slots/${slotId}/remove`, {}),
         ),
       );
       allocatedSlots.clear();

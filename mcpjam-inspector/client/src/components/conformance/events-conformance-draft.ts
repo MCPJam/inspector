@@ -12,6 +12,7 @@ import type {
   EventsConformanceProfileInput,
   EventsConformanceTriggerInput,
 } from "@/shared/conformance-events-input";
+import type { EventDescriptorView } from "@/shared/events-api";
 
 export type DeliveryModeKey = "webhook" | "poll" | "push";
 export type TriggerKind = "wait" | "tool" | "url";
@@ -175,6 +176,45 @@ export function parseOptionalReplayLimit(
     };
   }
   return { ok: true, value: parsed };
+}
+
+/** The events that a check can use: those sent in one of its modes. */
+export function eventsInModes(
+  events: readonly EventDescriptorView[],
+  modes: readonly DeliveryModeKey[],
+): EventDescriptorView[] {
+  return events.filter(
+    ({ delivery }) =>
+      Array.isArray(delivery) && modes.some((mode) => delivery.includes(mode)),
+  );
+}
+
+/** What a check with a replay limit still needs, as the text at each box. */
+export interface InputNeeds {
+  event?: string;
+  limit?: string;
+  trigger?: string;
+}
+
+export function replayLimitNeeds(
+  draft: ModeDraft,
+  savedPost: boolean,
+): InputNeeds {
+  const limit = parseOptionalReplayLimit(draft.replayLimit);
+  const needs: InputNeeds = {};
+  if (!draft.eventName.trim()) {
+    needs.event = "Choose the event your trigger makes.";
+  }
+  if (!limit.ok || limit.value === undefined) {
+    needs.limit = `Enter a whole number from 1 to ${MAX_REPLAY_LIMIT}.`;
+  }
+  if (draft.triggerKind === "tool" && !draft.triggerToolName.trim()) {
+    needs.trigger = "Choose a tool that makes this event.";
+  }
+  if (draft.triggerKind === "url" && !savedPost && !draft.triggerUrl.trim()) {
+    needs.trigger = "Enter a URL that makes this event.";
+  }
+  return needs;
 }
 
 export function defaultModeDraft(

@@ -22,6 +22,8 @@ export interface InboxAdminStub {
   /** Requests seen, without bodies. */
   requests: Array<{ method: string; path: string; body?: unknown; adminToken?: string }>;
   viewerEpoch: number;
+  /** End the open viewer feeds and refuse new ones. */
+  feedDown: boolean;
   close(): Promise<void>;
 }
 
@@ -41,6 +43,7 @@ export async function startInboxAdminStub(options: {
     memory: undefined as unknown as MemoryEventInbox,
     requests,
     viewerEpoch: 1,
+    feedDown: false,
     applyBackpressure(times, retryAfterSeconds = 5) {
       backpressure = times;
       retryAfter = retryAfterSeconds;
@@ -72,6 +75,34 @@ export async function startInboxAdminStub(options: {
         ...(result.headers ?? {}),
       });
       res.end(JSON.stringify(result.body ?? {}));
+      return;
+    }
+
+    // The viewer feed (`GET /i/{inboxId}/stream`): the backlog, then new entries.
+    if (/^\/i\/[^/]+\/stream$/.test(url.pathname)) {
+      if (!req.headers.authorization) {
+        res.writeHead(401).end();
+        return;
+      }
+      if (handle.feedDown) {
+        res.writeHead(503).end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("retry: 5000\n\n");
+      let after = Number(url.searchParams.get("after") ?? 0);
+      const timer = setInterval(() => {
+        if (handle.feedDown) {
+          clearInterval(timer);
+          res.end();
+          return;
+        }
+        for (const entry of memory.read(after, 1000).entries) {
+          after = entry.seq;
+          res.write(`id: ${entry.seq}\ndata: ${JSON.stringify(entry)}\n\n`);
+        }
+      }, 10);
+      res.on("close", () => clearInterval(timer));
       return;
     }
 
@@ -159,6 +190,7 @@ export async function startInboxAdminStub(options: {
             return send(200, {
               slotId,
               ...memory.slotState(slotId),
+              lastVerificationAt: memory.slotState(slotId)?.verifiedAt ?? null,
               counts: { deliveries: 0 },
               rejections: memory.rejections.filter((r) => r.slotId === slotId),
             });
