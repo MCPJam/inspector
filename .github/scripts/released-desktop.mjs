@@ -20,6 +20,9 @@ import {
   stageReader,
   directorySize,
   rendererAtFailure,
+  macStartupHints,
+  networkHelperAtFailure,
+  shouldInspectBlankStartup,
 } from "./released-desktop-stages.mjs";
 
 import { openDesktopPipe } from "./released-desktop-pipe.mjs";
@@ -246,11 +249,12 @@ async function observe(binary, home, version) {
     if (!probe) return timings;
     return { ...timings, ...(await exerciseTools(probe)) };
   } catch (error) {
+    const stage = await probe?.stage();
     if (probe)
       process.stderr.write(
         JSON.stringify({
           event: "renderer_probe_failed",
-          stage: await probe.stage(),
+          stage,
         }) + "\n",
       );
     if (mac && !started)
@@ -263,6 +267,12 @@ async function observe(binary, home, version) {
           profilePathBytes: directorySize(join(home, "profile")),
           stdoutHints: output(),
           stderrHints: errors(),
+          ...(shouldInspectBlankStartup(stage, subscription, child)
+            ? {
+                networkHelper: networkHelperAtFailure(child),
+                ...(await macStartupHints(port, home)),
+              }
+            : {}),
         }) + "\n",
       );
     throw error;

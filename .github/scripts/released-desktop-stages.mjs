@@ -60,9 +60,9 @@ export function stageReader(stream) {
   return () => [...hints];
 }
 
-// Check only for a direct renderer child at the failure instant. Never
-// retrieve command lines, PIDs or window titles from the process table.
-export function rendererAtFailure(child, run = spawnSync) {
+// Check only for direct children at the failure instant. Never retrieve
+// command lines, PIDs or window titles from the process table.
+function helperAtFailure(child, flag, run) {
   if (
     child.exitCode !== null ||
     child.signalCode !== null ||
@@ -76,11 +76,25 @@ export function rendererAtFailure(child, run = spawnSync) {
       "-P",
       String(child.pid),
       "-f",
-      "(^|[[:space:]])--type=renderer([[:space:]]|$)",
+      "(^|[[:space:]])" + flag + "([[:space:]]|$)",
     ],
     { stdio: "ignore", env: {}, timeout: 1000 },
   );
   return status === 0 ? "present" : status === 1 ? "absent" : "unknown";
+}
+
+export function rendererAtFailure(child, run = spawnSync) {
+  return helperAtFailure(child, "--type=renderer", run);
+}
+
+// Chromium may also run networking in-process. An absent helper alone
+// cannot tell us whether a navigation reached the embedded server.
+export function networkHelperAtFailure(child, run = spawnSync) {
+  return helperAtFailure(
+    child,
+    "--utility-sub-type=network[.]mojom[.]NetworkService",
+    run,
+  );
 }
 
 export function directorySize(directory) {
@@ -88,4 +102,70 @@ export function directorySize(directory) {
   if (size < 64) return "under_64";
   if (size < 96) return "64_to_95";
   return "96_or_more";
+}
+
+export function shouldInspectBlankStartup(stage, subscription, child) {
+  return (
+    stage === "scope_blank" &&
+    subscription === "never_active" &&
+    child.exitCode === null &&
+    child.signalCode === null
+  );
+}
+
+// HEAD exercises the packaged document route without reading its HTML. The
+// renderer may still be waiting on Chromium even if Node gets the headers.
+async function documentHead(port, request) {
+  try {
+    const response = await request("http://127.0.0.1:" + port + "/", {
+      method: "HEAD",
+      credentials: "omit",
+      redirect: "manual",
+      signal: AbortSignal.timeout(2500),
+    });
+    if (response.status === 200) {
+      const type = response.headers.get("content-type")?.split(";")[0];
+      return type?.trim().toLowerCase() === "text/html" ? "html" : "other_type";
+    }
+    if (response.status >= 500) return "server_error";
+    if (response.status >= 400) return "client_error";
+    if (response.status >= 300) return "redirect";
+    return "other_status";
+  } catch {
+    return "unavailable";
+  }
+}
+
+// Status of the default file keychain only. No item lookup, prompt, unlock,
+// or settings change. An unlocked keychain does not prove app-specific access.
+const statusScript = `
+import Security
+import Darwin
+var flags: SecKeychainStatus = 0
+guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { exit(1) }
+switch SecKeychainGetStatus(nil, &flags) {
+case errSecSuccess: exit(flags & kSecUnlockStateStatus != 0 ? 10 : 11)
+case errSecNoSuchKeychain, errSecNoDefaultKeychain: exit(12)
+default: exit(1)
+}
+`;
+
+export async function macStartupHints(
+  port,
+  home,
+  request = fetch,
+  run = spawnSync,
+) {
+  const document = await documentHead(port, request);
+  const { status } = run("/usr/bin/swift", ["-e", statusScript], {
+    env: { HOME: home },
+    stdio: "ignore",
+    timeout: 30000,
+    killSignal: "SIGKILL",
+  });
+  return {
+    documentHead: document,
+    defaultKeychain:
+      { 10: "unlocked", 11: "locked", 12: "missing" }[status] ?? "unknown",
+  };
 }
