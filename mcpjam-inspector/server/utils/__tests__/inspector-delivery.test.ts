@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { desktopBatch } from "../../../shared/desktop-operation.js";
+import { createDesktopOperations } from "../../../src/desktop-operations.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { RequestLogContext } from "../log-events.js";
@@ -77,7 +79,7 @@ function snapshot(index: number) {
   expect(JSON.stringify(init)).not.toContain(key);
   const records = z
     .array(z.object({ payload: z.string(), signature: z.string() }).strict())
-    .length(12)
+    .length(15)
     .parse(JSON.parse(String(init?.body)));
   const rows = records.map(({ payload, signature }) => {
     expect(signature).toBe(
@@ -94,7 +96,12 @@ function snapshot(index: number) {
           "desktop_win32",
           "desktop_linux",
         ]),
-        counter: z.enum(["completed_total", "failed_total", "refused_total"]),
+        counter: z.enum([
+          "completed_total",
+          "failed_total",
+          "refused_total",
+          "retried_total",
+        ]),
         value: z.number().int().nonnegative(),
       })
       .strict()
@@ -105,7 +112,7 @@ function snapshot(index: number) {
   const counts = Object.fromEntries(
     rows.map((row) => [row.component + "." + row.counter, row.value]),
   );
-  expect(Object.keys(counts)).toHaveLength(12);
+  expect(Object.keys(counts)).toHaveLength(15);
   return { counts, boot: rows[0].boot, at: rows[0].at };
 }
 
@@ -296,15 +303,18 @@ it("aborts a stalled transport, resumes and flushes on shutdown", async () => {
 
 it("partitions each validated desktop operation on every supported OS", async () => {
   const { createInspectorDelivery } = await import("../inspector-delivery.js");
-  const { desktopBatch } = await import("../../../shared/desktop-operation.js");
-  const startup = {
-    operation: "renderer.startup",
-    parent_span_id: "9abcdef123456789",
-  };
+
+  const parent_span_id = "9abcdef123456789";
+  const startup = { operation: "renderer.startup", parent_span_id };
   const blocked = {
     ...startup,
     startup_trigger: "failure",
     startup_stage: "app_load/guest_session_failed",
+  };
+  const refused = {
+    ...blocked,
+    outcome: "blocked",
+    startup_stage: "app_load/guest_session_refused",
   };
   const report = await checkProperty(
     async (draw) => {
@@ -316,39 +326,75 @@ it("partitions each validated desktop operation on every supported OS", async ()
         [{ outcome: "server_error" }, "failed"],
         [{ outcome: "client_error" }, "refused"],
         [{ outcome: "failed" }, "failed"],
-        [{ outcome: "started", operation: "desktop.start.begin" }, "completed"],
+        [{ outcome: "started", operation: "desktop.start.begin" }, "excluded"],
         [{ ...startup, outcome: "ready" }, "completed"],
         [{ ...blocked, outcome: "recovered" }, "completed"],
         [{ ...blocked, outcome: "blocked" }, "failed"],
-        [
-          {
-            ...blocked,
-            outcome: "blocked",
-            startup_stage: "app_load/guest_session_refused",
-          },
-          "refused",
-        ],
+        [refused, "refused"],
       ] as const);
       send.mockClear();
       const delivery = createInspectorDelivery(() => false);
-      delivery?.desktop(desktopBatch.parse([{ ...desktop, os, ...fields }]));
+      const retry = draw.pick([true, false]);
+      const row = { ...desktop, os, ...fields };
+      delivery?.desktop(
+        desktopBatch.parse([retry ? { ...row, retry: 1 } : row]),
+      );
       await vi.advanceTimersByTimeAsync(30000);
-      expect(snapshot(1).counts).toEqual({
-        ...snapshot(0).counts,
-        ["desktop_" + os + "." + expected + "_total"]: 1,
-      });
+      const counters = snapshot(0).counts;
+      const kind = retry ? "retried" : expected;
+      if (kind !== "excluded") counters[`desktop_${os}.${kind}_total`] = 1;
+      expect(snapshot(1).counts).toEqual(counters);
       await delivery?.stop();
-      draw.saw(expected);
+      draw.saw(kind);
       draw.saw(os);
     },
-    { everyCase: true, maxCases: 33 },
+    { everyCase: true, maxCases: 66 },
   );
-  expect(report.saw).toEqual({
-    win32: 11,
-    darwin: 11,
-    linux: 11,
-    completed: 12,
+  const systems = { win32: 22, darwin: 22, linux: 22 };
+  const outcomes = {
+    completed: 9,
+    excluded: 3,
+    retried: 33,
     failed: 12,
     refused: 9,
-  });
+  };
+  expect(report.saw).toEqual({ ...systems, ...outcomes });
 });
+
+it.each(["503", "timeout"])(
+  "counts one desktop terminal after %s resends",
+  async (mode) => {
+    if (mode === "503") vi.stubEnv("AXIOM_TOKEN", "");
+    const { startInspectorDelivery, queueDesktopOperations, logger } =
+      await import("../logger.js");
+    startInspectorDelivery();
+    const ops = createDesktopOperations(true, "3.39.0", "darwin");
+    const relay: typeof fetch = async (_url, init) => {
+      const rows = desktopBatch.parse(JSON.parse(String(init?.body)));
+      const status = queueDesktopOperations(rows);
+      if (mode === "timeout" && !rows[0].retry)
+        throw new Error("lost response");
+      return new Response(null, { status });
+    };
+    for (let i = 0; i < 4; i++) send.mockImplementationOnce(relay);
+    const start = ops.begin("desktop.start");
+    start.attempt();
+    start.end("ok");
+    await ops.flush();
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(mocks.ingest).toHaveBeenCalledTimes(mode === "timeout" ? 4 : 0);
+    if (mode === "timeout") {
+      const { trace_id, span_id } = start;
+      expect(mocks.ingest.mock.calls[3][1]).toMatchObject([
+        { trace_id, span_id, retry: 1 },
+      ]);
+    }
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(snapshot(5).counts).toEqual({
+      ...snapshot(0).counts,
+      "desktop_darwin.completed_total": 1,
+      "desktop_darwin.retried_total": 2,
+    });
+    await logger.flush();
+  },
+);

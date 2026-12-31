@@ -8,9 +8,15 @@ const totals = () => ({
   failed_total: 0,
   refused_total: 0,
 });
+const desktopTotals = () => ({ ...totals(), retried_total: 0 });
 type Counter = keyof ReturnType<typeof totals>;
 
-function desktopCounter(row: DesktopOperation): Counter {
+function desktopCounter(
+  row: DesktopOperation,
+): Counter | "retried_total" | undefined {
+  // The first request can land on another replica. Report retry traffic
+  // independently, even if only that copy reached the relay.
+  if (row.retry === 1) return "retried_total";
   switch (row.outcome) {
     case "failed":
     case "timeout":
@@ -24,6 +30,7 @@ function desktopCounter(row: DesktopOperation): Counter {
     case "client_error":
       return "refused_total";
     case "started":
+      return;
     case "ready":
     case "recovered":
     case "ok":
@@ -84,13 +91,12 @@ export function createInspectorDelivery(disabled: () => boolean) {
   const boot = randomUUID();
   const counts = {
     inspector: totals(),
-    desktop_darwin: totals(),
-    desktop_win32: totals(),
-    desktop_linux: totals(),
+    desktop_darwin: desktopTotals(),
+    desktop_win32: desktopTotals(),
+    desktop_linux: desktopTotals(),
   };
-  function increment(component: keyof typeof counts, counter: Counter) {
-    if (counts[component][counter] < Number.MAX_SAFE_INTEGER)
-      counts[component][counter]++;
+  function increment<C extends string>(values: Record<C, number>, counter: C) {
+    if (values[counter] < Number.MAX_SAFE_INTEGER) values[counter]++;
   }
 
   const publish = async () => {
@@ -159,12 +165,14 @@ export function createInspectorDelivery(disabled: () => boolean) {
   return {
     http(row: Record<string, unknown>) {
       const counter = httpCounter(row);
-      if (counter && eligible()) increment("inspector", counter);
+      if (counter && eligible()) increment(counts.inspector, counter);
     },
     desktop(rows: DesktopOperation[]) {
       if (!eligible()) return;
-      for (const row of rows)
-        increment(`desktop_${row.os}`, desktopCounter(row));
+      for (const row of rows) {
+        const counter = desktopCounter(row);
+        if (counter) increment(counts[`desktop_${row.os}`], counter);
+      }
     },
     async stop() {
       if (stopped) return;
