@@ -136,6 +136,9 @@ describe("worker usage events", () => {
           ["0", "1", "", "", true],
           ["", "", "1", "", true],
           ["", "", "", "true", true],
+          ["", "", true, false, true],
+          ["", "", false, true, true],
+          ["", "", false, false, false],
           ["0", "0", "0", "false", false],
           ["", "", "", "", false],
         ] as const);
@@ -158,15 +161,15 @@ describe("worker usage events", () => {
         draw.saw(optedOut ? "off" : "on");
         draw.saw(event);
       },
-      { everyCase: true, maxCases: 27, maxMs: 2000 }
+      { everyCase: true, maxCases: 36, maxMs: 2000 }
     );
-    expect(cases).toBe(27);
+    expect(cases).toBe(36);
     expect(saw).toEqual({
-      off: 21,
-      on: 6,
-      mcp_session_started: 9,
-      mcp_skill_read: 9,
-      mcp_request_rejected: 9,
+      off: 27,
+      on: 9,
+      mcp_session_started: 12,
+      mcp_skill_read: 12,
+      mcp_request_rejected: 12,
     });
   });
 

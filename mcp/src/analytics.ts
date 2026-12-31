@@ -172,7 +172,10 @@ function optedOut(env: Env, headers: Headers): boolean {
     "DO_NOT_TRACK" in env && env.DO_NOT_TRACK,
     "MCPJAM_TELEMETRY_DISABLED" in env && env.MCPJAM_TELEMETRY_DISABLED,
   ];
-  if (switches.some((value) => value === "1" || value === "true")) return true;
+  // Worker vars may be JSON booleans as well as strings.
+  if (switches.some((value) => value === true || value === "1" || value === "true")) {
+    return true;
+  }
   // Match Inspector's browser signals even when repeated headers were joined.
   return ["DNT", "Sec-GPC"].some((name) =>
     headers.get(name)?.split(",").some((value) =>

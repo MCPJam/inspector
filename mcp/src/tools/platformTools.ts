@@ -1093,11 +1093,9 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
         // A dropped link is otherwise invisible: derivation never fails the
         // operation, so without this a broken policy or a malformed origin
         // silently removes every permalink and nothing anywhere says so.
-        onError: (error, operationName) => {
-          console.error(
-            `[platform-tools] could not build a permalink for ${operationName}:`,
-            error instanceof Error ? error.message : String(error)
-          );
+        onError: (_error, operationName) => {
+          const name = allOperationNames.has(operationName) ? operationName : "unknown";
+          console.error(`[platform-tools] could not build a permalink for ${name}`);
         },
       }
     );
