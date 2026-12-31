@@ -303,14 +303,14 @@ function EventsSection({
       setError(inputError);
       return undefined;
     }
-    if (receiver?.kind === "custom" && !plainHttp) {
+    if (receiver && !plainHttp) {
       callback.remember(receiver);
     }
     const request = {
       profile,
       checkIds,
       checkInputs,
-      ...eventsReceiverOptions(receiver, plainHttp),
+      ...eventsReceiverOptions(receiver, plainHttp, persist?.projectId),
     };
     if (!hosted) return { input, events: request };
     try {

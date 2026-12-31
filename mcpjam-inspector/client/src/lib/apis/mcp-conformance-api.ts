@@ -21,6 +21,7 @@ import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import { webPost } from "@/lib/apis/web/base";
 import { localPost } from "@/lib/apis/local-post";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import {
   protocolProbeFields,
   type ConformanceProbe,
@@ -290,6 +291,7 @@ export type EventsRunRequest = Pick<
   | "checkInputs"
   | "publicOrigin"
   | "insecureLocalReceiver"
+  | "hostedReceiver"
 >;
 /** The Events part of a run: what to send, or on hosted the run it started. */
 export type EventsStart = EventsRunRequest | HostedEventsReceipt;
@@ -311,6 +313,8 @@ export interface RunEventsConformanceInput {
   publicOrigin?: string;
   modes?: Array<"webhook" | "poll" | "push">;
   insecureLocalReceiver?: boolean;
+  /** Local runs: receive webhooks at an MCPJam URL made in this project. */
+  hostedReceiver?: { projectId: string };
   signal?: AbortSignal;
 }
 
@@ -339,17 +343,21 @@ export async function runEventsConformanceApi(
       : {}),
   };
   return runByMode({
-    local: () =>
-      localPost(
+    local: async () => {
+      const { hostedReceiver, signal } = options ?? {};
+      const authorization = hostedReceiver ? await getApiAuthorizationHeader() : null;
+      return localPost<{ success: boolean; result: EventsConformanceResult }>(
         "/api/mcp/conformance/events",
         {
           serverId: serverNameOrId,
           ...payload,
           ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
           ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
+          ...(hostedReceiver ? { hostedReceiver } : {}),
         },
-        ...(options?.signal ? [{ signal: options.signal }] : []),
-      ),
+        ...(signal || authorization ? [{ signal, authorization }] : []),
+      );
+    },
     hosted: () => {
       const request = buildServerRequest(serverNameOrId);
       return webPost(

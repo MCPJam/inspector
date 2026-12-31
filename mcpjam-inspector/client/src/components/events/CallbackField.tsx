@@ -4,12 +4,14 @@ import { Button } from "@mcpjam/design-system/button";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mcpjam/design-system/tooltip";
 import { cn } from "@mcpjam/design-system/cn";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
   { kind: "local", label: "This machine", detail: "For local testing only. It uses HTTP (the spec requires HTTPS)." },
+  { kind: "hosted", label: "MCPJam URL", detail: "Events pass through MCPJam's public HTTPS inbox. No setup needed." },
   { kind: "custom", label: "Custom URL", detail: "Your own HTTPS tunnel or proxy that forwards to MCPJam." },
 ] as const;
 
@@ -35,36 +37,49 @@ export function CallbackField({
   return (
     <fieldset className="space-y-2 pt-2">
       <legend className="text-xs font-medium">Webhook URL</legend>
-      {choices.map(({ kind, label, detail }) => (
-        <label
-          key={kind}
-          className={cn(
-            "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
-            form.receiverKind === kind
-              ? "border-primary bg-primary/10 text-foreground"
-              : "border-border text-muted-foreground hover:bg-accent",
-          )}
-        >
-          <input
-            type="radio"
-            name={`${id}-receiver`}
-            checked={form.receiverKind === kind}
-            aria-label={label}
-            aria-describedby={`${id}-${kind}-hint`}
-            onChange={() => {
-              form.setReceiverKind(kind);
-              setCopyStatus(undefined);
-            }}
-            className="mt-0.5 accent-primary"
-          />
-          <span>
-            <span className="block font-medium">{label}</span>
-            <span id={`${id}-${kind}-hint`} className="text-[11px] text-muted-foreground">
-              {detail}
+      {choices.map(({ kind, label, detail }) => {
+        const disabled = kind === "hosted" && !form.hostedAvailable;
+        const choice = (
+          <label
+            key={kind}
+            // The disabled radio takes no focus, so its reason opens from here.
+            tabIndex={disabled ? 0 : undefined}
+            className={cn(
+              "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 text-xs",
+              form.receiverKind === kind
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border text-muted-foreground hover:bg-accent",
+              disabled && "cursor-not-allowed opacity-50",
+            )}
+          >
+            <input
+              type="radio"
+              name={`${id}-receiver`}
+              checked={form.receiverKind === kind}
+              disabled={disabled}
+              aria-label={label}
+              aria-describedby={`${id}-${kind}-hint`}
+              onChange={() => {
+                form.setReceiverKind(kind);
+                setCopyStatus(undefined);
+              }}
+              className="mt-0.5 accent-primary"
+            />
+            <span>
+              <span className="block font-medium">{label}</span>
+              <span id={`${id}-${kind}-hint`} className="text-[11px] text-muted-foreground">
+                {detail}
+              </span>
             </span>
-          </span>
-        </label>
-      ))}
+          </label>
+        );
+        return disabled ? (
+          <Tooltip key={kind}>
+            <TooltipTrigger asChild>{choice}</TooltipTrigger>
+            <TooltipContent>MCPJam URLs need a project in your MCPJam account.</TooltipContent>
+          </Tooltip>
+        ) : choice;
+      })}
       {custom ? (
         <div className="space-y-1">
           <Label htmlFor={`${id}-url`} className="text-xs">Webhook URL</Label>
@@ -110,7 +125,7 @@ export function CallbackField({
           </FieldError>
         </div>
       ) : null}
-      {showWatchFlags && (!custom || base) ? (
+      {showWatchFlags && (form.receiverKind === "local" || base) ? (
         <div className="space-y-0.5 text-[11px] text-muted-foreground">
           <p>CLI flags</p>
           <code className="break-all text-foreground">{cliFlags}</code>

@@ -166,6 +166,21 @@ describe("useSubscribeForm", () => {
       );
     });
 
+    it("local, an MCPJam URL saved for a server that signs in: webhook", () => {
+      window.localStorage.setItem(receiverKey, "hosted");
+      const { result } = renderForm({
+        event: flightStatus,
+        modes: all,
+        serverSignedIn: true,
+      });
+      expect(result.current).toMatchObject({
+        mode: "webhook",
+        receiverKind: "hosted",
+        plainHttp: false,
+        canSubmit: true,
+      });
+    });
+
     it("local, a plain-http receiver: push", () => {
       window.localStorage.setItem(receiverKey, "http://tunnel.example.com/");
       const { result } = renderForm({

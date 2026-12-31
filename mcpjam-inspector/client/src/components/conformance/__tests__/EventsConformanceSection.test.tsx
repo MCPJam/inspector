@@ -19,6 +19,7 @@ import {
   type EventsFormHandle,
   type EventsFormResult,
 } from "../EventsConformanceSection";
+import { savedEventsRequest } from "../events-request";
 
 const { run, hosted, flags } = vi.hoisted(() => ({
   run: vi.fn(),
@@ -549,6 +550,26 @@ describe("Events receiver setup", () => {
     const options = await submit();
     expect(options).toMatchObject({ insecureLocalReceiver: true });
     expect(options).not.toHaveProperty("publicOrigin");
+  });
+
+  it("runs at an MCPJam URL in this project, and still offers the other choices", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: "MCPJam URL" }));
+    const options = await submit();
+    expect(options.hostedReceiver).toEqual({ projectId: "project" });
+    expect(options).not.toHaveProperty("publicOrigin");
+    expect(options).not.toHaveProperty("insecureLocalReceiver");
+    expect(localStorage.getItem(key("project", "Shop"))).toBe("hosted");
+    // "Run again" starts from what is saved, with no form on screen.
+    const again = savedEventsRequest({
+      projectId: "project",
+      serverName: "Shop",
+      input: { checkInputs: { "events-4": { enabled: true } } },
+      pushAndShoulds: true,
+    });
+    expect(again?.hostedReceiver).toEqual({ projectId: "project" });
+    expect(screen.getByRole("radio", { name: "MCPJam URL" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "This machine" })).toBeEnabled();
   });
 
   it("keeps the URL on screen after a run, so the next run can use another one", async () => {

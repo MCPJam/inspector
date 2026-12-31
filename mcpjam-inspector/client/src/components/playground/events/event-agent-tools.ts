@@ -232,9 +232,7 @@ function pickMode(
       runtime.hosted || candidate !== "webhook" || receiver !== undefined,
   );
   if (mode === "webhook" && receiver)
-    return {
-      delivery: { mode, receiver: { kind: "custom", baseUrl: receiver } },
-    };
+    return { delivery: { mode, receiver } };
   if (mode) return { delivery: { mode } };
   return {
     error:

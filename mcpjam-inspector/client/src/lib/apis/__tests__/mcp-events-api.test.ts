@@ -16,11 +16,16 @@ vi.mock("@/lib/session-token", () => ({
   resetTokenCache: () => {},
 }));
 
+vi.mock("@/lib/apis/web/api-authorization", () => ({
+  getApiAuthorizationHeader: async () => "Bearer login",
+}));
+
 import {
   EventsApiError,
   buildHostedEventDescriptor,
   canonicalJson,
   createLocalEventSubscription,
+  fetchEventsSlotState,
   fetchHostedEventsFeed,
   hostedEventsStreamUrl,
   hostedSubscriptionRowToView,
@@ -45,6 +50,33 @@ const bodyOf = (index: number) =>
 describe("mcp-events-api (local)", () => {
   beforeEach(() => {
     authFetchMock.mockReset();
+  });
+
+  it("sends the login to the local server only for an MCPJam URL", async () => {
+    const request = {
+      projectId: "p1",
+      serverId: "s",
+      eventName: "e",
+      mode: "webhook" as const,
+      host: null,
+    };
+    const headers = () =>
+      (authFetchMock.mock.lastCall![1] as RequestInit).headers;
+    authFetchMock.mockImplementation(async () => jsonResponse({ subscription: {} }));
+    await createLocalEventSubscription({ ...request, receiver: { kind: "local" } });
+    expect(headers()).not.toHaveProperty("Authorization");
+    await createLocalEventSubscription({ ...request, receiver: { kind: "hosted" } });
+    expect(headers()).toMatchObject({ Authorization: "Bearer login" });
+  });
+
+  it("checks an MCPJam URL's inbox through the local server", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse({ state: "active" }));
+    const state = await fetchEventsSlotState({ projectId: "p1", subscriptionId: "a/b" });
+    expect(state).toEqual({ state: "active" });
+    expect(authFetchMock).toHaveBeenCalledWith(
+      "/api/mcp/events/subscriptions/a%2Fb/slot-state",
+      { method: "GET" },
+    );
   });
 
   it("reads support first and skips events/list for an undeclared server", async () => {

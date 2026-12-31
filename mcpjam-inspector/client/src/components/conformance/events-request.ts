@@ -7,7 +7,6 @@ import {
   EVENTS_RULE_CHECK_CATALOG,
   type EventsRuleCheckId,
   type McpProtocolVersion,
-  type ReceiverChoice,
 } from "@mcpjam/sdk/browser";
 import {
   runEventsConformanceApi,
@@ -23,7 +22,10 @@ import {
   type EventsConformanceInput,
   type EventsConformanceModeInput,
 } from "@/shared/conformance-events-input";
-import type { EventDescriptorView } from "@/shared/events-api";
+import type {
+  EventDescriptorView,
+  EventsReceiverChoice,
+} from "@/shared/events-api";
 import { savedReceiver } from "../events/use-callback-preference";
 import {
   buildEventsModeTargets,
@@ -153,11 +155,15 @@ export function eventsCheckInputs({
 
 /** Where a local run takes its webhooks. */
 export function eventsReceiverOptions(
-  receiver: ReceiverChoice | undefined,
+  receiver: EventsReceiverChoice | undefined,
   plainHttp: boolean,
-): Pick<EventsRunRequest, "publicOrigin" | "insecureLocalReceiver"> {
+  projectId: string | null | undefined,
+): EventsRunRequest {
   return {
     ...(receiver?.kind === "custom" ? { publicOrigin: receiver.baseUrl } : {}),
+    ...(receiver?.kind === "hosted" && projectId
+      ? { hostedReceiver: { projectId } }
+      : {}),
     ...(receiver && plainHttp ? { insecureLocalReceiver: true } : {}),
   };
 }
@@ -207,7 +213,7 @@ export function savedEventsRequest({
     profile,
     checkIds,
     checkInputs,
-    ...(local ? eventsReceiverOptions(receiver, plainHttp) : {}),
+    ...(local ? eventsReceiverOptions(receiver, plainHttp, projectId) : {}),
   };
 }
 

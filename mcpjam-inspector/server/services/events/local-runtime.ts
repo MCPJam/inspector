@@ -7,6 +7,8 @@
  *   - an in-memory registry of `SubscriptionRecord`s (`locality: "local"`),
  *     each with the development overrides the user explicitly acknowledged;
  *   - ONE `MemoryEventInbox` with a callback base pinned to each webhook subscription;
+ *   - the hosted inbox instead for one on an MCPJam URL (`hosted-receivers.ts`),
+ *     whose deliveries are copied into that same journal;
  *   - an `EventsCoordinator` whose rpc port drives the singleton manager for
  *     the record's server, stepped by a small scheduler (a timer armed at the
  *     earliest `nextActionAt`, bounded concurrency, and a generation fence
@@ -53,14 +55,20 @@ import type {
   EventsSimulateRequest,
   EventsStreamFrame,
   EventsHostView,
+  EventsSlotStateResponse,
   EventsSubscriptionView,
 } from "@/shared/events-api";
 import { localEventsServerSegment } from "@/shared/local-events-hooks";
 import { logger } from "../../utils/logger.js";
 import {
+  HostedReceivers,
+  type HostedReceiverSubscription,
+} from "./hosted-receivers.js";
+import {
   localWebhookFailureKind,
   resolveWebhookReceiver,
-  type LocalWebhookReceiver,
+  sameReceiver,
+  type WebhookReceiver,
 } from "./receivers.js";
 import {
   feedEntryView,
@@ -88,13 +96,11 @@ export class LocalEventsError extends Error {
   }
 }
 
-interface LocalSubscription {
-  record: SubscriptionRecord;
+interface LocalSubscription extends HostedReceiverSubscription {
   /** The host it receives events as; `id: null` is MCPJam (built-in). */
   host: EventsHostView;
   overrides: LocalOverride[];
   argumentsHash: string;
-  receiver?: LocalWebhookReceiver;
   lastWebhookAt?: number;
   push?: PushStreamHandle;
 }
@@ -132,6 +138,16 @@ export class LocalEventsRuntime {
   /** Each stream listener with the project it reads. */
   private readonly listeners = new Map<Listener, string>();
   private readonly pushRuntimes = new Map<string, EventsPushRuntime>();
+  private readonly hosted = new HostedReceivers<LocalSubscription>({
+    subscriptions: this.subscriptions,
+    journal: () => this.inbox,
+    publish: (local) => this.publish(local),
+    reject: (projectId, rejection) => this.emit(projectId, { type: "rejection", rejection }),
+    retry: (local) => {
+      local.record = { ...local.record, nextActionAt: this.clock.now() };
+      this.kick();
+    },
+  });
   private readonly concurrency: number;
   private readonly pushOptions: LocalEventsRuntimeOptions["pushOptions"];
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -149,7 +165,9 @@ export class LocalEventsRuntime {
       publicOrigin: options.publicOrigin,
       resolveCallbackBase: ({ logicalSubscriptionId }) => {
         const receiver = this.subscriptions.get(logicalSubscriptionId)?.receiver;
-        if (!receiver) throw new Error("The subscription has no webhook receiver.");
+        if (!receiver || receiver.kind === "hosted") {
+          throw new Error("The subscription has no webhook receiver on this machine.");
+        }
         return receiver.callbackBase;
       },
       clock: this.clock,
@@ -158,7 +176,10 @@ export class LocalEventsRuntime {
       clock: this.clock,
       ...(options.coordinatorOptions ?? {}),
       rpc: async (record) => this.rpcPort(record.serverId),
-      inbox: async () => this.inbox,
+      inbox: async (record) => {
+        const receiver = this.subscriptions.get(record.id)?.receiver;
+        return receiver?.kind === "hosted" ? receiver.relay.inbox : this.inbox;
+      },
     });
     const { unsubscribe } = this.inbox.subscribe(0, (entry) => this.onJournal(entry));
     this.unsubscribeJournal = unsubscribe;
@@ -252,12 +273,17 @@ export class LocalEventsRuntime {
     }
   }
 
+  private callbackVerifiedAt({ record, receiver, hostedVerified }: LocalSubscription): number | undefined {
+    if (!record.slotId || !record.callbackUrl) return undefined;
+    if (receiver?.kind !== "hosted") return this.inbox.slotState(record.slotId)?.verifiedAt;
+    return hostedVerified?.slotId === record.slotId ? hostedVerified.at : undefined;
+  }
+
   private view(local: LocalSubscription): EventsSubscriptionView {
-    const slotId = local.record.slotId;
-    return subscriptionView(local.record, {
+    return subscriptionView({ ...local.record, lastError: this.hosted.errorOf(local) }, {
       locality: "local",
       receiverKind: local.receiver?.kind,
-      callbackVerifiedAt: slotId && local.record.callbackUrl ? this.inbox.slotState(slotId)?.verifiedAt : undefined,
+      callbackVerifiedAt: this.callbackVerifiedAt(local),
       lastWebhookAt: local.lastWebhookAt,
       host: local.host,
       overrides: local.overrides,
@@ -265,6 +291,7 @@ export class LocalEventsRuntime {
   }
 
   private publish(local: LocalSubscription): void {
+    if (local.receiver?.kind === "hosted") this.hosted.follow(local.receiver.relay);
     this.emit(local.record.projectId, { type: "subscription", subscription: this.view(local) });
   }
 
@@ -325,21 +352,17 @@ export class LocalEventsRuntime {
     return local;
   }
 
+  /** What the hosted inbox knows about a subscription's MCPJam URL. */
+  async hostedSlotState(id: string): Promise<EventsSlotStateResponse> {
+    const state = await this.hosted.slotState(this.require(id));
+    if (!state) throw new LocalEventsError(404, "EVENTS_NOT_FOUND", "This subscription has no MCPJam URL yet.");
+    return state;
+  }
+
   /** Idempotent: one LIVE subscription per (project, client, server, event, arguments, mode). */
-  create(request: EventsCreateSubscriptionRequest): EventsSubscriptionView {
+  create(request: EventsCreateSubscriptionRequest, bearer?: string): EventsSubscriptionView {
     const projectId = projectScope(request.projectId);
-    let receiver: LocalWebhookReceiver | undefined;
-    if (request.mode === "webhook") {
-      const resolved = resolveWebhookReceiver(
-        request.receiver ?? { kind: "local" },
-        this.publicOrigin,
-        request.serverId,
-      );
-      if ("reason" in resolved) {
-        throw new LocalEventsError(400, "EVENTS_UNAVAILABLE", resolved.reason);
-      }
-      receiver = resolved.receiver;
-    }
+    const receiver = request.mode === "webhook" ? this.receiverFor(request, bearer) : undefined;
     const argumentsHash = computeArgumentsHash(request.arguments);
     const host: EventsHostView = request.host
       ? { id: request.host.id, name: request.host.name }
@@ -354,10 +377,7 @@ export class LocalEventsRuntime {
         existing.record.mode === request.mode &&
         existing.argumentsHash === argumentsHash
       ) {
-        if (
-          existing.receiver?.kind !== receiver?.kind ||
-          existing.receiver?.callbackBase !== receiver?.callbackBase
-        ) {
+        if (!sameReceiver(existing.receiver, receiver)) {
           throw new LocalEventsError(
             409,
             "EVENTS_CONFLICT",
@@ -411,7 +431,23 @@ export class LocalEventsRuntime {
     return this.view(local);
   }
 
-  private requireWebhookConsent(receiver: LocalWebhookReceiver | undefined, overrides?: LocalOverride[]): void {
+  /** `bearer` is the login an MCPJam URL is made with. */
+  private receiverFor(request: EventsCreateSubscriptionRequest, bearer?: string): WebhookReceiver {
+    const choice = request.receiver ?? { kind: "local" };
+    if (choice.kind === "hosted") {
+      if (!bearer || !request.projectId) {
+        throw new LocalEventsError(400, "EVENTS_UNAVAILABLE", "Sign in to MCPJam to use an MCPJam URL.");
+      }
+      return this.hosted.open(request.projectId, bearer);
+    }
+    const resolved = resolveWebhookReceiver(choice, this.publicOrigin, request.serverId);
+    if ("reason" in resolved) {
+      throw new LocalEventsError(400, "EVENTS_UNAVAILABLE", resolved.reason);
+    }
+    return resolved.receiver;
+  }
+
+  private requireWebhookConsent(receiver: WebhookReceiver | undefined, overrides?: LocalOverride[]): void {
     if (receiver?.insecure && !overrides?.includes("insecure-local-receiver")) {
       throw new LocalEventsError(
         400,
@@ -693,7 +729,7 @@ export class LocalEventsRuntime {
           next.nextActionAt = Math.min(next.nextActionAt, this.clock.now());
         }
         if (snapshot.desiredState === "active" && current.receiver && next.lastError) {
-          const kind = localWebhookFailureKind(next.lastError.kind, current.receiver.insecure);
+          const kind = localWebhookFailureKind(next.lastError.kind, current.receiver);
           if (kind.startsWith("callback_")) {
             next.lastError = { ...next.lastError, kind, message: "Couldn't deliver webhook events." };
           }
@@ -707,6 +743,7 @@ export class LocalEventsRuntime {
         }
       }
       this.publish(current);
+      void this.hosted.readVerification(current);
     } catch (error) {
       // Only a port that failed before any call escapes the coordinator;
       // back off rather than spin.
@@ -748,6 +785,7 @@ export class LocalEventsRuntime {
     for (const local of this.subscriptions.values()) this.stopPush(local);
     for (const runtime of this.pushRuntimes.values()) runtime.close();
     this.pushRuntimes.clear();
+    this.hosted.close();
     this.listeners.clear();
     this.unsubscribeJournal();
   }
