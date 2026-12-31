@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import type {
+  EventsConformanceResult,
   MCPConformanceResult,
   MCPAppsConformanceResult,
   MCPTasksConformanceResult,
@@ -18,12 +19,24 @@ import type {
 } from "@mcpjam/sdk";
 import type { ServerWithName } from "@/hooks/use-app-state";
 
-const { enabledFlags } = vi.hoisted(() => ({
+const { enabledFlags, mode } = vi.hoisted(() => ({
   enabledFlags: new Set<string>(),
+  mode: { hosted: false },
+}));
+
+vi.mock("@/lib/apis/mode-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/mode-client")>()),
+  isHostedMode: () => mode.hosted,
 }));
 
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
+}));
+
+vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
+  EVENTS_RULE_CHECK_CATALOG: (await import("@/test/mocks/events-rule-checks"))
+    .eventsRuleCatalog,
 }));
 
 // Home cards subscribe to each run for suite scores. These tests render
@@ -35,6 +48,10 @@ vi.mock("convex/react", () => ({
 
 vi.mock("../PersistConformanceRun", () => ({ PersistConformanceRun: () => null }));
 
+const mockRunEvents = vi.fn();
+vi.mock("@/lib/apis/mcp-events-api", () => ({
+  loadEventsCatalog: vi.fn(async () => ({ events: [] })),
+}));
 const mockRunProtocol = vi.fn();
 const mockRunApps = vi.fn();
 const mockRunTasks = vi.fn();
@@ -53,6 +70,7 @@ vi.mock("@/lib/apis/conformance-connection-api", () => ({
 
 vi.mock("@/lib/apis/mcp-conformance-api", () => ({
   cancelOAuthConformance: vi.fn(async () => ({ success: true })),
+  runEventsConformanceApi: (...args: unknown[]) => mockRunEvents(...args),
   runProtocolConformance: (...args: unknown[]) => mockRunProtocol(...args),
   runAppsConformance: (...args: unknown[]) => mockRunApps(...args),
   runTasksConformance: (...args: unknown[]) => mockRunTasks(...args),
@@ -104,6 +122,7 @@ import {
   RUN_LABEL,
 } from "../ConformancePageChrome";
 import { notApplicableSubtitle, SUITE_COPY } from "../conformance-ui";
+import { deferred } from "@mcpjam/testing/unit";
 
 /** A tool option: its name, then its safety badge. */
 const toolOption = (name: string, tag: string) =>
@@ -175,6 +194,33 @@ function createTasksResult(
       toolCount: 1,
       taskCapableToolCount: 0,
     },
+    ...overrides,
+  };
+}
+
+function createEventsResult(
+  check: Partial<EventsConformanceResult["checks"][number]> = {},
+  overrides: Partial<EventsConformanceResult> = {},
+): EventsConformanceResult {
+  return {
+    profile: "draft@28ec35e",
+    target: "https://example.com/mcp",
+    outcome: "passed",
+    passed: true,
+    overrides: [],
+    durationMs: 5,
+    summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+    checks: [
+      {
+        id: "events-3",
+        title: "Polls for an event",
+        status: "passed",
+        strength: "MUST",
+        message: "Poll verified",
+        durationMs: 1,
+        ...check,
+      },
+    ],
     ...overrides,
   };
 }
@@ -297,16 +343,6 @@ function isCollapsed(element: HTMLElement) {
   return element.closest("[inert]") !== null;
 }
 
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function createHttpServer(
   overrides: Partial<ServerWithName> = {},
 ): ServerWithName {
@@ -383,6 +419,7 @@ function dropSonnerStyles() {
 beforeEach(() => {
   vi.clearAllMocks();
   enabledFlags.clear();
+  mode.hosted = false;
   // These tests cover the update check and its answers; one below turns it off.
   enabledFlags.add("conformance-tasks-update-check");
   window.localStorage.clear();
@@ -391,6 +428,371 @@ beforeEach(() => {
 });
 
 describe("ConformanceTab", () => {
+  it.each([false, true])(
+    "gates Events in setup when the flag is %s",
+    async (enabled) => {
+      if (enabled) enabledFlags.add("conformance-events-enabled");
+      const server = createHttpServer();
+      render(
+        <ConformanceTab
+          server={server}
+          servers={[server]}
+          onSelectServer={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+      await continueSetup();
+      if (!enabled) {
+        expect(screen.queryByTestId("conformance-events-section")).toBeNull();
+        return;
+      }
+      setupSuccessfulRunMocks();
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      vi.mocked(loadEventsCatalog).mockResolvedValueOnce({
+        events: [{ name: "order", delivery: ["poll"] }],
+        support: { declared: true, beta: true, handshakeObserved: true, listChanged: false },
+      });
+      mockRunEvents.mockRejectedValueOnce(new Error("Events test stopped"));
+      fireEvent.click(screen.getByText("Events"));
+      const section = within(screen.getByTestId("conformance-events-section"));
+      expect(section.queryByRole("combobox", { name: "Profile" })).toBeNull();
+      await waitFor(() =>
+        expect(section.getByLabelText("Run Waits for a webhook")).toBeDisabled(),
+      );
+      // The suite's own box, and one for each rule check. The push-only and
+      // SHOULD ones wait for `conformance-events-push-and-shoulds`.
+      const { eventsRuleCatalog } = await import("@/test/mocks/events-rule-checks");
+      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+        1 + eventsRuleCatalog.filter((check) => !check.pushOrShould).length,
+      );
+      expect(section.queryByLabelText("Run Reads a stream")).toBeNull();
+      expect(section.queryByLabelText("Run Reads a SHOULD rule")).toBeNull();
+      fireEvent.click(section.getByLabelText("Run Polls for an event"));
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(mockRunEvents).toHaveBeenCalledWith(
+          server.name,
+          expect.objectContaining({
+            profile: "beta",
+            checkIds: ["events-3"],
+            checkInputs: {},
+          }),
+        ),
+      );
+      // Its row says what went wrong, and the other suites run all the same.
+      expect(await screen.findByText("Events test stopped")).toBeVisible();
+      expect(within(suiteHeader("events")).getByText("ERROR")).toBeVisible();
+      expect(mockRunEvents).toHaveBeenCalledTimes(1);
+      expect(mockRunProtocol).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("lists every Events check with conformance-events-push-and-shoulds", async () => {
+    enabledFlags.add("conformance-events-enabled");
+    enabledFlags.add("conformance-events-push-and-shoulds");
+    const server = createHttpServer();
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server]}
+        onSelectServer={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await continueSetup();
+    fireEvent.click(screen.getByText("Events"));
+    const section = within(screen.getByTestId("conformance-events-section"));
+    const { eventsRuleCatalog } =
+      await import("@/test/mocks/events-rule-checks");
+    expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+      1 + eventsRuleCatalog.length,
+    );
+    expect(section.getByLabelText("Run Reads a stream")).toBeInTheDocument();
+    expect(
+      section.getByLabelText("Run Reads a SHOULD rule"),
+    ).toBeInTheDocument();
+  });
+
+  it.each([true, false])("uses the hosted Events receipt immediately (alone=%s)", async alone => {
+    enabledFlags.add("conformance-events-enabled");
+    mode.hosted = true;
+    setupSuccessfulRunMocks();
+    const server = createHttpServer();
+    const view = vi.fn();
+    mockRunEvents.mockResolvedValueOnce({success:true, runId:"shared", reused:false});
+    render(<ConformanceTab server={server} servers={[server]} onSelectServer={vi.fn()} onViewRun={view} />);
+    fireEvent.click(screen.getAllByRole("button", {name:RUN_LABEL})[0]);
+    await continueSetup();
+    if (alone) {
+      for (const suite of ["Protocol","Apps","Tasks","OAuth"]) {
+        fireEvent.click(screen.getByLabelText("Run " + suite));
+      }
+    }
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Polls for an event"));
+    fireEvent.click(screen.getByRole("button",{name:RUN_LABEL}));
+    if (alone) {
+      await waitFor(()=>expect(view).toHaveBeenCalledWith("shared"));
+      expect(mockRunProtocol).not.toHaveBeenCalled();
+    } else {
+      await waitFor(()=>expect(mockRunProtocol).toHaveBeenCalledOnce());
+      expect(view).not.toHaveBeenCalled();
+      expect(await screen.findByText("Loading Events checks…")).toBeInTheDocument();
+    }
+    expect(mockRunEvents).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])(
+    "runs Events alone or with other suites (alone=%s)",
+    async (alone) => {
+      enabledFlags.add("conformance-events-enabled");
+      setupSuccessfulRunMocks();
+      const server = createHttpServer();
+      const save = vi.fn().mockResolvedValue(undefined);
+      mockRunEvents.mockResolvedValue({
+        success: true,
+        result: createEventsResult(),
+      });
+      render(
+        <ConformanceTab
+          server={server}
+          servers={[server]}
+          onSelectServer={vi.fn()}
+          onSaveServerDefaults={save}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+      await continueSetup();
+      if (alone) {
+        for (const suite of ["Protocol", "Apps", "Tasks", "OAuth"]) {
+          fireEvent.click(screen.getByLabelText("Run " + suite));
+        }
+        expect(screen.getByRole("button", { name: RUN_LABEL })).toBeDisabled();
+      }
+      fireEvent.click(screen.getByText("Events"));
+      const section = within(screen.getByTestId("conformance-events-section"));
+      const toggle = section.getByLabelText("Run Events");
+      fireEvent.click(toggle);
+      expect(section.getByLabelText("Run Reads every mode")).toBeChecked();
+      // It still needs an off-limits event.
+      expect(
+        section.getByLabelText("Run Asks for what is off limits"),
+      ).not.toBeChecked();
+      fireEvent.click(toggle);
+      fireEvent.click(section.getByLabelText("Run Polls for an event"));
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(
+          server.name,
+          expect.anything(),
+          expect.objectContaining({
+            eventsInput: expect.objectContaining({ profile: "draft" }),
+          }),
+        ),
+      );
+      const again = await screen.findByRole("button", { name: "Run again" });
+      await waitFor(() => expect(again).toBeEnabled());
+      const row = within(suiteHeader("events"));
+      expect(row.getByText("PASSED")).toBeInTheDocument();
+      expect(screen.getByText("Polls for an event")).toBeInTheDocument();
+      // The form stays on the setup page.
+      expect(screen.queryByTestId("conformance-events-section")).toBeNull();
+      expect(mockRunEvents).toHaveBeenCalledTimes(1);
+      expect(mockRunProtocol).toHaveBeenCalledTimes(alone ? 0 : 1);
+
+      fireEvent.click(again);
+      await waitFor(() => expect(mockRunEvents).toHaveBeenCalledTimes(2));
+      const [first, second] = mockRunEvents.mock.calls.map(
+        ([, { signal: _signal, remainingRunTimeoutMs: _left, ...sent }]) =>
+          sent,
+      );
+      expect(first).toMatchObject({
+        checkIds: ["events-3"],
+        protocolVersion: "2025-11-25",
+        runTimeoutSeconds: 300,
+      });
+      expect(second).toEqual(first);
+      expect(mockRunProtocol).toHaveBeenCalledTimes(alone ? 0 : 2);
+    },
+  );
+
+  it("takes no points for an Events check that needs input, and says the run is incomplete", async () => {
+    enabledFlags.add("conformance-events-enabled");
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        checks: [
+          {
+            id: "ping",
+            category: "core",
+            title: "Ping",
+            description: "Ping.",
+            status: "passed",
+            durationMs: 1,
+          },
+        ],
+      }),
+    });
+    const missingInputMessage =
+      "The event order needs tripId. Add it in setup, then run again.";
+    mockRunEvents.mockResolvedValue({
+      success: true,
+      result: createEventsResult(
+        {
+          status: "skipped",
+          skipReason: "could-not-run",
+          message: "events/poll was refused.",
+          details: { missingInput: "eventsEvent", missingInputMessage },
+        },
+        {
+          outcome: "incomplete",
+          passed: false,
+          summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
+        },
+      ),
+    });
+    const alpha = createHttpServer({ name: "alpha" });
+    window.history.replaceState(null, "", "/conformance?run=alpha");
+    render(
+      <ConformanceTab
+        server={alpha}
+        servers={[alpha]}
+        onSelectServer={vi.fn()}
+        onLoadServerDefaults={vi.fn(async () => ({
+          selection: { protocol: ["ping"], apps: [], tasks: [], oauth: false },
+          inputs: {
+            eventsInput: { checkInputs: { "events-3": { enabled: true } } },
+          },
+        }))}
+      />,
+    );
+    expect(await screen.findByText("Needs input")).toBeVisible();
+    expect(screen.getByText(missingInputMessage)).toBeInTheDocument();
+    expect(
+      within(suiteHeader("events")).getByText("INCOMPLETE"),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(/^Incomplete\. 1 check needs a setup change\./),
+    ).toBeVisible();
+    expect(screen.getAllByText("1/1").length).toBeGreaterThan(0);
+  });
+
+  describe("a run that starts from the saved picks", () => {
+    const defaults = {
+      selection: {
+        protocol: ["ping" as const],
+        apps: [],
+        tasks: [],
+        oauth: false,
+      },
+      inputs: {
+        eventsInput: {
+          profile: "draft" as const,
+          checkInputs: {
+            "events-3": {
+              enabled: true,
+              eventName: "order",
+              arguments: { tripId: "t1" },
+              trigger: { kind: "tool" as const, toolName: "create" },
+              waitForEventMs: 5_000,
+            },
+            "events-4": { enabled: false, eventName: "order" },
+          },
+        },
+      },
+    };
+    const request = {
+      profile: "draft",
+      checkIds: ["events-3"],
+      checkInputs: {
+        "events-3": {
+          eventName: "order",
+          arguments: { tripId: "t1" },
+          trigger: { kind: "tool", toolName: "create" },
+          waitForEventMs: 5_000,
+        },
+      },
+    };
+    const open = () => {
+      const alpha = createHttpServer({ name: "alpha" });
+      window.history.replaceState(null, "", "/conformance?run=alpha");
+      return render(
+        <ConformanceTab
+          server={alpha}
+          servers={[alpha]}
+          onSelectServer={vi.fn()}
+          onLoadServerDefaults={vi.fn(async () => defaults)}
+        />,
+      );
+    };
+
+    it.each([true, false])(
+      "sends the saved Events checks only when the flag is on (%s)",
+      async (enabled) => {
+        if (enabled) enabledFlags.add("conformance-events-enabled");
+        setupSuccessfulRunMocks();
+        mockRunEvents.mockResolvedValue({
+          success: true,
+          result: createEventsResult(),
+        });
+        open();
+        await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledTimes(1));
+        if (!enabled) {
+          expect(mockRunEvents).not.toHaveBeenCalled();
+          return;
+        }
+        await waitFor(() =>
+          expect(mockRunEvents).toHaveBeenCalledWith(
+            "alpha",
+            expect.objectContaining({
+              ...request,
+              protocolVersion: "2025-11-25",
+            }),
+          ),
+        );
+        expect(mockRunEvents).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("starts the hosted Events run first, and retries it as the same run", async () => {
+      enabledFlags.add("conformance-events-enabled");
+      mode.hosted = true;
+      setupSuccessfulRunMocks();
+      mockRunEvents
+        .mockRejectedValueOnce(new Error("Events run did not start"))
+        .mockResolvedValue({ success: true, runId: "shared", reused: false });
+      open();
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Events run did not start",
+      );
+      expect(mockRunProtocol).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledTimes(1));
+      expect(
+        await screen.findByText("Loading Events checks…"),
+      ).toBeInTheDocument();
+      const [lost, kept] = mockRunEvents.mock.calls.map(([, sent]) => sent);
+      expect(lost).toMatchObject({ ...request, otherSuites: ["protocol"] });
+      expect(lost.launchId).toBeTruthy();
+      expect(kept).toEqual(lost);
+    });
+  });
+
+  it.each([false, true])(
+    "lists Events as not selected only when the flag is on (%s)",
+    async (enabled) => {
+      if (enabled) enabledFlags.add("conformance-events-enabled");
+      setupSuccessfulRunMocks();
+      render(<ConformanceTab server={createHttpServer()} />);
+      await runToCompletion();
+      const row = screen.queryByText("Events")?.closest("button");
+      if (enabled)
+        expect(within(row!).getByText("NOT SELECTED")).toBeInTheDocument();
+      else expect(row).toBeUndefined();
+      expect(mockRunEvents).not.toHaveBeenCalled();
+    },
+  );
+
   it("explains an unsupported version above the live score without changing results", async () => {
     setupSuccessfulRunMocks({ protocol: createProtocolResult({
       passed: false,
@@ -803,7 +1205,7 @@ describe("ConformanceTab", () => {
   });
 
   it("keeps a run in flight when its server is removed, but blocks a new one", async () => {
-    const pending = createDeferred<{
+    const pending = deferred<{
       success: true;
       result: MCPConformanceResult;
     }>();
@@ -1222,7 +1624,7 @@ describe("ConformanceTab", () => {
     setupSuccessfulRunMocks();
     const alpha = createHttpServer({ name: "alpha" });
     const defaults =
-      createDeferred<
+      deferred<
         import("@/hooks/use-conformance-server-data").ConformanceDefaults
       >();
     const load = vi.fn(() => defaults.promise);
@@ -1285,7 +1687,7 @@ describe("ConformanceTab", () => {
       const alpha = createHttpServer({ name: "alpha" });
       const beta = createHttpServer({ name: "beta" });
       const defaults =
-        createDeferred<
+        deferred<
           import("@/hooks/use-conformance-server-data").ConformanceDefaults
         >();
       const load = vi.fn((name: string) =>
@@ -1480,7 +1882,7 @@ describe("ConformanceTab", () => {
     const alpha = createHttpServer({ name: "alpha" });
     const beta = createHttpServer({ name: "beta" });
     const betaDefaults =
-      createDeferred<
+      deferred<
         import("@/hooks/use-conformance-server-data").ConformanceDefaults
       >();
     const load = vi.fn(async (name: string) => {
@@ -1925,7 +2327,7 @@ describe("ConformanceTab", () => {
     const alpha = createHttpServer({ name: "alpha" });
     const beta = createHttpServer({ name: "beta" });
     const defaults =
-      createDeferred<
+      deferred<
         import("@/hooks/use-conformance-server-data").ConformanceDefaults
       >();
     render(
@@ -1970,7 +2372,7 @@ describe("ConformanceTab", () => {
       connectionStatus: "disconnected",
     });
     const beta = createHttpServer({ name: "beta" });
-    const connected = createDeferred<"ready">();
+    const connected = deferred<"ready">();
     const onConnectServer = vi.fn(() => connected.promise);
     render(
       <ConformanceTab
@@ -5217,7 +5619,7 @@ describe("ConformanceTab", () => {
   });
 
   it("shows a running suite as running, not as the not-yet-run catalog", async () => {
-    const pending = createDeferred<{
+    const pending = deferred<{
       success: true;
       result: MCPConformanceResult;
     }>();
@@ -5244,7 +5646,7 @@ describe("ConformanceTab", () => {
     const openSpy = vi
       .spyOn(window, "open")
       .mockReturnValue({} as unknown as Window);
-    const poll = createDeferred<{ phase: string; result?: unknown }>();
+    const poll = deferred<{ phase: string; result?: unknown }>();
     setupSuccessfulRunMocks();
     mockStartOAuth.mockResolvedValue({
       phase: "authorization_needed",
@@ -5287,7 +5689,7 @@ describe("ConformanceTab", () => {
       .spyOn(window, "open")
       .mockReturnValue({} as unknown as Window);
     // Held back, so the run is on screen before sign-in is needed.
-    const oauthStart = createDeferred<{
+    const oauthStart = deferred<{
       phase: "authorization_needed";
       sessionId: string;
       authorizationUrl: string;
@@ -5433,7 +5835,7 @@ describe("ConformanceTab", () => {
     const openSpy = vi
       .spyOn(window, "open")
       .mockReturnValue({} as unknown as Window);
-    const submit = createDeferred<{ success: boolean }>();
+    const submit = deferred<{ success: boolean }>();
     setupSuccessfulRunMocks();
     mockStartOAuth.mockResolvedValue({
       phase: "authorization_needed",
@@ -5771,7 +6173,7 @@ describe("ConformanceTab", () => {
   });
 
   it("resets state on server switch and ignores stale async completions", async () => {
-    const staleProtocolRun = createDeferred<{
+    const staleProtocolRun = deferred<{
       success: boolean;
       result: MCPConformanceResult;
     }>();
@@ -6870,7 +7272,7 @@ it.each(["lands", "fails"])(
     // save lands: the run must already use the new value.
     setupSuccessfulRunMocks();
     const alpha = createHttpServer({ name: "alpha" });
-    const save = createDeferred<void>();
+    const save = deferred<void>();
     const saveTimeout = vi.fn(
       (_name: string, _seconds: number | null) => save.promise,
     );

@@ -2465,7 +2465,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
         if (!account) return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
         // Put the account before model-controlled arguments and server names.
         const target = server ? ` on ${server}` : "";
-        return `Call using account ${account}: ${preview}${target}`;
+        return `Call using account ${capChars(toSafeLine(account), PREVIEW_VALUE_CHARS)}: ${preview}${target}`;
       },
       buttonLabel: "Call the tool",
       kind: "external",

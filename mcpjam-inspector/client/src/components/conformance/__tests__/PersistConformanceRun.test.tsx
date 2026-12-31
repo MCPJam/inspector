@@ -42,6 +42,7 @@ function snapshot(overrides: Partial<RunSnapshot> = {}): RunSnapshot {
     protocol: idleSuite(),
     apps: idleSuite(),
     tasks: idleSuite(),
+    events: { status: "unavailable", notSelected: true },
     oauth: idleSuite(),
     versionPin: "auto",
     setVersionPin: vi.fn(),
@@ -267,6 +268,80 @@ describe("PersistConformanceRun", () => {
         expect.objectContaining({ suiteKind: "oauth", status: "completed" }),
       ),
     );
+  });
+
+  it("saves Events in the same run as the other suites", async () => {
+    const persist = { projectId: "proj_1", serverId: "srv_1" };
+    const { rerender } = renderPersist(
+      snapshot({ runVersion: 1, isRunning: false }),
+    );
+    const show = (overrides: Partial<RunSnapshot>) =>
+      rerender(
+        <PersistConformanceRun
+          persist={persist}
+          server={httpServer()}
+          snapshot={snapshot({ runVersion: 2, ...overrides })}
+        />,
+      );
+    show({
+      isRunning: true,
+      protocol: { status: "running" },
+      events: { status: "running" },
+    });
+    await waitFor(() =>
+      expect(upsertReport).toHaveBeenCalledWith(
+        expect.objectContaining({ suiteKind: "events", status: "running" }),
+      ),
+    );
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect(startRun.mock.calls[0]![0].requestedSuites).toEqual(
+      expect.arrayContaining(["protocol", "events"]),
+    );
+
+    show({
+      isRunning: false,
+      protocol: { status: "error", error: "Protocol stopped" },
+      events: {
+        status: "done",
+        verdict: "passed",
+        result: {
+          profile: "draft@28ec35e",
+          target: "https://example.com/mcp",
+          outcome: "passed",
+          passed: true,
+          overrides: [],
+          durationMs: 1,
+          summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+          checks: [
+            {
+              id: "events-3",
+              title: "Polls for an event",
+              status: "passed",
+              strength: "MUST",
+              message: "Poll verified",
+              durationMs: 1,
+            },
+          ],
+        },
+      },
+    });
+    await waitFor(() =>
+      expect(upsertReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: "run_1",
+          suiteKind: "events",
+          status: "completed",
+          report: expect.objectContaining({
+            kind: "events-conformance",
+            outcome: "passed",
+          }),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(finalizeRun).toHaveBeenCalledWith({ runId: "run_1" }),
+    );
+    expect(startRun).toHaveBeenCalledTimes(1);
   });
 
   it("closes out an OAuth suite that settles as not applicable", async () => {

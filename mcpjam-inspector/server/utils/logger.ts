@@ -1,5 +1,8 @@
 import { buildLegacyLogRow, buildStrictLogRow } from "../../shared/strict-log.js";
 import * as Sentry from "@sentry/node";
+import { readAxiomRequestTrace } from "./request-trace.js";
+import { desktopBatch, desktopSurfaces } from "../../shared/desktop-operation.js";
+import { telemetryOptedOut } from "../../shared/sentry-identity.js";
 import { Axiom } from "@axiomhq/js";
 import { resolveEnvironment } from "./log-events.js";
 import type {
@@ -12,6 +15,7 @@ import type {
 import { HOSTED_MODE } from "../config.js";
 import { isOriginCaptureHandled } from "./error-capture-stamp.js";
 import { sentryIdentityMetadata } from "./sentry-request-identity.js";
+import { legacyLogContext } from "./legacy-log-context.js";
 import { withConsoleIds } from "./console-log-ids.js";
 import { inspect } from "node:util";
 import {
@@ -107,7 +111,7 @@ export function printForOperator(message: string): void {
  * import-time `Sentry.init` a no-op. `analytics.ts` reads it lazily for this
  * reason too.
  */
-function isTrackingDisabled(): boolean {
+export function isTrackingDisabled(): boolean {
   if (embedded) return true;
   const dnt = process.env.DO_NOT_TRACK;
   return dnt === "1" || dnt === "true";
@@ -126,6 +130,23 @@ function getAxiom(): Axiom | null {
         : null;
   }
   return axiomClient;
+}
+
+// Anonymous desktop reports have no authority over the hosted request's
+// trace. Keep provenance explicit and never merge a report into a server log.
+export function queueDesktopOperations(input: unknown) {
+  if (!HOSTED_MODE) return 404;
+  if (telemetryOptedOut(process.env.DO_NOT_TRACK, process.env.MCPJAM_TELEMETRY_DISABLED)) return 403;
+  const batch = desktopBatch.safeParse(input);
+  if (!batch.success) return 400;
+  const axiom = getAxiom();
+  if (!axiom) return 503;
+  axiom.ingest(dataset(), batch.data.map(row => ({
+    ...row, event: "desktop.operation", source: "desktop_relay",
+    surface: desktopSurfaces[row.operation],
+    environment: environment(), ...deployment(),
+  })));
+  return 202;
 }
 
 const dataset = () =>
@@ -182,7 +203,7 @@ function ingestToAxiom(
   if (!axiom) return;
   const row = buildLegacyLogRow(
     message,
-    { ...context, level, environment: environment(), ...deployment() },
+    { ...context, ...legacyLogContext.getStore(), level, environment: environment(), ...deployment() },
     error,
   );
   if (level !== "debug" || row.event !== "log.unknown") axiom.ingest(dataset(), [row]);
@@ -318,10 +339,8 @@ export const logger = {
   },
 
   /**
-   * Log debug info. Always sends to Axiom. Only prints to console in dev/verbose mode. Does not send to Sentry.
-   *
-   * Axiom gets the SHAPE of `args`, not their values: these are whatever the
-   * caller had in hand, and that is routinely a request or a tool result.
+   * Only recognized debug events reach Axiom. Arguments can include requests
+   * and tool results, so the strict log boundary drops them.
    */
   debug(message: string, ...args: unknown[]) {
     ingestToAxiom("debug", message, args.length ? { args } : undefined);
@@ -376,7 +395,8 @@ function emit(
 
   const axiom = getAxiom();
   if (axiom) {
-    axiom.ingest(dataset(), [fullPayload]);
+    const trace = readAxiomRequestTrace(base, eventName);
+    axiom.ingest(dataset(), [trace ? { ...fullPayload, ...trace } : fullPayload]);
   }
 
   if (HOSTED_MODE && eventName === "telemetry_canary" && !isTrackingDisabled()) {
@@ -408,7 +428,13 @@ function emit(
     const consoleFn = eventName.endsWith(".failed")
       ? console.error
       : console.log;
-    consoleFn(`[event] ${eventName}`, fullPayload);
+    // Railway counts physical lines. Only serialize the reconstructed row,
+    // never the caller's payload. Keep local console objects inspectable.
+    if (HOSTED_MODE) {
+      consoleFn(`[event] ${fullPayload.event}`, JSON.stringify(fullPayload));
+    } else {
+      consoleFn(`[event] ${eventName}`, fullPayload);
+    }
   }
 }
 

@@ -665,21 +665,30 @@ matchToolArgumentWith("add", "a", (v) => v > 0, calls); // predicate
 
 ## Telemetry
 
-The SDK collects anonymous usage metrics to help improve the product. No personal data is collected. It sends three events, each with no user id and the SDK version:
+The SDK sends three types of usage events to PostHog on a best-effort basis. Each uses the shared ID `anonymous`, a random event ID, and the SDK language and version.
 
 - `eval_test_run_triggered`, when an eval test runs, with its iteration and concurrency counts.
 - `conformance_run_triggered`, once per conformance run (a test, a suite, `runConformance` or `runEventsConformance`), with `run_source: "sdk"`, the suite family, and whether it was a single test or a suite. It is sent in CI too.
 - `sdk_run_completed`, when `EvalTest.run`, `runSuiteFile` or `runServerDoctor` finishes, with which of them ran, the outcome (`passed`, `failed`, `errored` or `aborted`), the duration, the iteration count when there is one, and whether it ran in CI.
 
-No event carries server URLs, tool names, prompts, results or error messages.
+`runSuiteFile` attempts one completion event per call, even on validation failure or cancellation. The CLI counts `mcpjam test` separately and skips the SDK event. A cancelled run reports `aborted`. For other runs, the `failed` outcome includes `inconclusive` and `notEstablished` verdicts. Use the returned verdict for CI decisions.
 
-To disable telemetry, set either of these environment variables:
+These events exclude server URLs, tool names, prompts, case details, result content and error messages. The Node SDK can separately send a diagnostic to Sentry if a result upload fails or a model provider rejects a tool name.
+
+PostHog receives the source IP address of the request and can store it with the event. The address may belong to a shared network, proxy or CI runner. The SDK asks PostHog to skip location enrichment.
+
+To disable SDK analytics and diagnostics, set either variable to `1` or `true`. The required eval run-start request and your result upload settings stay in effect.
 
 ```bash
 export DO_NOT_TRACK=1
 # or
 export MCPJAM_TELEMETRY_DISABLED=1
 ```
+
+The `@mcpjam/sdk/platform` client runs in Node, browsers and Workers. It does
+not read environment variables. If you use it directly, opt out of optional
+account usage analytics by sending `DNT: 1` only to trusted MCPJam API endpoints
+and rejecting redirects. The API still handles required requests and meters usage.
 
 ### Goal-completion grading
 

@@ -96,6 +96,7 @@ import {
 } from "@/lib/app-navigation";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { SwarmOverviewPanel } from "@/components/swarms/swarm-overview-workspace";
+import { useResumeRequests } from "./use-resume-swarm-launch";
 import { RepairableSwarmRunDetail } from "./swarm-rerun-repair";
 import type { SwarmRerunRequest } from "./swarm-run-detail";
 import {
@@ -277,6 +278,7 @@ export function SwarmsTab({
   // Don't subscribe to project-scoped Convex reads until auth is ready — a
   // signed-out/loading mount with a persisted project would otherwise surface
   // authorization errors instead of holding the screen.
+  const resumeRequests = useResumeRequests();
   const effectiveProjectId = isAuthenticated ? projectId : null;
   const navigate = useAppNavigate();
   const [overviewRunId, setOverviewRunId] = useState<string>();
@@ -922,6 +924,7 @@ export function SwarmsTab({
           />
         </ErrorBoundary>
         <RepairableSwarmRunDetail
+          resumeRequests={resumeRequests}
           organizationId={organizationId}
           // Remount per wave. Every piece of state in here is about the wave
           // being looked at — the persona filter, the stop confirmation, and

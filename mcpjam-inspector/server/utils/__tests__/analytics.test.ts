@@ -65,6 +65,21 @@ describe("captureServerEvent", () => {
     await shutdownAnalytics();
   });
 
+  it("labels events from the self-hosted container as Docker", () => {
+    vi.stubEnv("DOCKER_CONTAINER", "true");
+    try {
+      captureServerEvent(
+        fakeContext({
+          requestLogContext: { userExternalId: "user_01H00000000000000000000000" },
+        }),
+        "send_message_server",
+      );
+      expect(captureMock.mock.calls[0][0].properties.platform).toBe("docker");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("uses the WorkOS external id (client actorKey), never the Convex userId", () => {
     captureServerEvent(
       fakeContext({

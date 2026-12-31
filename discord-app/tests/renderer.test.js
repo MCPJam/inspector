@@ -60,8 +60,15 @@ test("Discord includes the selection without enabling proposal mentions", () => 
 test("Discord approvals show the destination of masked links", () => {
 	const [card] = renderDiscordChunks({
 		proposedActions: [
-			{ actionId: "a", description: "Call [Approve](https://example.com)" },
+			{
+				actionId: "a",
+				description:
+					"Call [Info](https://a.example) [Approve](https://example.com)",
+			},
 		],
 	});
-	assert.equal(card.content, "Call \\[Approve](https://example.com)");
+	assert.equal(
+		card.content,
+		"Call \\[Info](https://a.example) \\[Approve](https://example.com)",
+	);
 });

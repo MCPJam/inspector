@@ -317,6 +317,7 @@ export function isTransientSpendRefusal(
 }
 
 export const MAX_ATTEMPT_ERROR_CHARS = 500;
+const COULD_NOT_RUN = "The session could not run.";
 
 export type SwarmAttemptErrorInfo = {
   /** Cleaned error text. Always non-empty. */
@@ -394,6 +395,10 @@ function scrub(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** The length a row stores, without a space left where the cut fell. */
+const capped = (text: string): string =>
+  text.slice(0, MAX_ATTEMPT_ERROR_CHARS).trim();
 
 /**
  * Compose the sentence. `error` is the headline ("Daily MCPJam model limit
@@ -528,7 +533,7 @@ export function humanizeSwarmAttemptError(
   ) {
     return {
       code: "unfinished_turn",
-      message: scrub(input).slice(0, MAX_ATTEMPT_ERROR_CHARS),
+      message: capped(scrub(input)),
     };
   }
   if (errorCode === "spending_reservation_busy") {
@@ -563,10 +568,7 @@ export function humanizeSwarmAttemptError(
   }
   if (isXaaConnectFailureReason(errorCode)) {
     return {
-      message: (scrub(input) || XAA_REASON_FALLBACK_MESSAGES[errorCode]).slice(
-        0,
-        MAX_ATTEMPT_ERROR_CHARS,
-      ),
+      message: capped(scrub(input) || XAA_REASON_FALLBACK_MESSAGES[errorCode]),
       code: errorCode,
       ...(isRerunnableXaaFailure(errorCode) ? { rerunnable: true } : {}),
     };
@@ -588,11 +590,9 @@ export function humanizeSwarmAttemptError(
     const toolName = scrub(unavailableTool) || "a tool";
     return {
       hasUserFacingMessage: true,
-      message:
-        `The model called \`${toolName}\`, which was unavailable in this step.`.slice(
-          0,
-          MAX_ATTEMPT_ERROR_CHARS,
-        ),
+      message: capped(
+        `The model called \`${toolName}\`, which was unavailable in this step.`,
+      ),
       ...(code ? { code } : {}),
       ...(status ? { httpStatus: Number(status) } : {}),
     };
@@ -639,17 +639,14 @@ export function humanizeSwarmAttemptError(
         : ""
       : stripped || scrub(input);
     return {
-      message: (cleaned || "The session failed for an unknown reason.").slice(
-        0,
-        MAX_ATTEMPT_ERROR_CHARS,
-      ),
+      message: capped(cleaned || "The session failed for an unknown reason."),
       ...(engineCode ? { code: engineCode } : {}),
       ...(httpStatus !== undefined ? { httpStatus } : {}),
     };
   }
 
   const headline =
-    str(parsed.error) ?? str(parsed.message) ?? "The session could not run.";
+    str(parsed.error) ?? str(parsed.message) ?? COULD_NOT_RUN;
   const code = str(parsed.code);
   if (code && isOrgKeyPolicyRefusalCode(code)) {
     return orgKeyPolicyRefusalInfo(code, httpStatus);
@@ -675,10 +672,11 @@ export function humanizeSwarmAttemptError(
     isDeclinedCardRefusal(refusalReason, prose);
 
   return {
-    message: (recovery && !keepsProse
-      ? scrub(storedRecoveryMessage(headline, recovery))
-      : prose
-    ).slice(0, MAX_ATTEMPT_ERROR_CHARS),
+    message: capped(
+      recovery && !keepsProse
+        ? scrub(storedRecoveryMessage(headline, recovery))
+        : prose || COULD_NOT_RUN,
+    ),
     ...(recovery ? { recovery } : {}),
     ...(code ? { code } : {}),
     ...(refusalReason ? { refusalReason } : {}),

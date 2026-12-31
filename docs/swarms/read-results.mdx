@@ -19,8 +19,13 @@ Open a run from **Swarms → Overview**. The overview shows findings and session
   <Step title="Check whether the session ran">
     Execution status and goal grade are tracked separately (on a conversation rail, **Finished** is hidden once a goal grade is shown and **Not graded** is omitted; the **Goal score** panel labels ungraded sessions **Ungraded**):
 
-    - **Execution status**: **Finished** and **Stopped** (for example, watchdog-stopped attempts) are neutral; **Execution failed**, **Canceled**, and rate-limited states are called out separately from goal grading. A session marked **Didn't run** produced no conversation to assess—read its reason before drawing a conclusion about your server.
-    - **Goal grade**: **Goal not met**, **Grading failed**, **Inconclusive** (grading couldn't reach a result), or **Not graded** / **Ungraded** (the session wasn't graded). In **Findings**, an **Unscored** goal has no result. Open the session report or **Goal score** panel to inspect the saved goal and judge reasoning, or click **Regrade**.
+    - **Execution status**
+      - **Finished** and **Stopped** (for example, watchdog-stopped attempts) are neutral.
+      - **Execution failed**, **Canceled**, and rate-limited states are called out separately from goal grading.
+      - A session marked **Didn't run** produced no conversation to assess—read its reason before drawing a conclusion about your server.
+    - **Goal grade**
+      - Shows **Goal not met**, **Grading failed**, **Inconclusive** (grading couldn't reach a result), or **Not graded** / **Ungraded**.
+      - In **Findings**, an **Unscored** goal has no result; open the session report or **Goal score** panel to inspect the saved goal and judge reasoning, or click **Regrade**.
 
     Sessions blocked by an unanswered tool or MCP App approval prompt are also excluded from server pass rates and appear as **Didn't run** or **Not graded**. Turn off **Require tool approval** on the client and run the swarm again. Intentional tool denials by a simulated user still count toward grading.
   </Step>
@@ -31,6 +36,22 @@ Open a run from **Swarms → Overview**. The overview shows findings and session
     Inspect the arguments and response for the relevant tool call. If the call queried the wrong board, look at how the tools and board names were presented to the model. If the response omitted assignees, inspect the server output. If the response contained the right data, check where the assistant's reply diverged.
   </Step>
 </Steps>
+
+## How Swarm goal grading works
+
+<Frame caption="How a Swarm goal judge enforces JSON output, retries transient faults, sends a correction call, and falls back to a backup judge.">
+  <img className="block dark:hidden" src="/images/evaluate/judge-retry-flow-light.svg" alt="Swarm and Goal judge structured output, correction call, and backup judge flow" />
+  <img className="hidden dark:block" src="/images/evaluate/judge-retry-flow-dark.svg" alt="Swarm and Goal judge structured output, correction call, and backup judge flow" />
+</Frame>
+
+- **Structured output & transient retries**
+  - Judges request provider-enforced JSON output (falling back to prompt-described JSON if unsupported).
+  - Brief `429` and `5xx` responses are retried inside the judge call.
+- **Automatic correction call**
+  - On malformed or rule-breaking output, MCPJam makes up to one automatic correction call to the same model when budget allows.
+- **Backup judge ceiling**
+  - For an unsponsored Swarm grade using the default judge, a backup judge can also run if the primary judge fails with `judge_context_limit`, `judge_model_limits_unknown`, or `judge_output_invalid`.
+  - Each judge can make up to 2 calls (initial + 1 correction), for up to 4 judge calls total.
 
 ## Check a fix
 

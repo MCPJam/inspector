@@ -25,6 +25,9 @@ export type DesktopActivity = {
   error?: "network" | "timeout" | "access_denied" | "not_found" | "other";
   version?: string;
   stage?: StartupStage;
+  // Separate from local history and Sentry. parseDesktopActivity deliberately
+  // leaves this out of the existing snapshot.
+  milestone?: import("./desktop-operation").DesktopMilestone;
 };
 
 export function parseDesktopActivity(value: unknown): DesktopActivity | null {

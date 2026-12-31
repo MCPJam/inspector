@@ -48,7 +48,9 @@ import {
 } from "@/lib/chat-auth-recovery";
 import { hydrateTurnRequestPayloads } from "@/components/evals/turn-trace-spans";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
-import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
+import type { ChatRequestLocation } from "@/shared/strict-posthog";
+import { startChatRequest } from "@/lib/request-outcomes";
+import { markChatDispatch, withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
 import {
@@ -360,6 +362,7 @@ import {
   buildOwnedMrtrChatResumeBody,
   createInlineFormOutcomes,
   createMrtrResumeOutcomes,
+  findSuspendedReadToolCallId,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
@@ -563,6 +566,7 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  requestLocation?: ChatRequestLocation;
   playgroundFormConsumer?: boolean;
   onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
@@ -2828,6 +2832,8 @@ export function useChatSession(
         round: event.round,
         serverId: event.serverId,
         ...(event.serverName ? { serverName: event.serverName } : {}),
+        connectionId: event.connectionId,
+        toolCallId: event.toolCallId,
         method: event.method,
         ...(event.operationLabel
           ? { operationLabel: event.operationLabel }
@@ -4109,7 +4115,11 @@ export function useChatSession(
       // route. authFetch attaches it only to allowlisted Convex-backed paths,
       // including both /api/web/chat-v2 and local /api/mcp/chat-v2.
       if (typeof init?.body === "string") init = { ...init, body: stripForwardingRequestBody(init.body) };
-      let response = await authFetch(input, init);
+      const signal = init?.signal;
+      let response = await authFetch(
+        input,
+        signal ? { ...init, onDispatch: () => markChatDispatch(signal) } : init,
+      );
 
       // Scenario access recovery. A scenario turn re-resolves its authoritative
       // config server-side on every send, so an open tab can lose access
@@ -4837,6 +4847,8 @@ export function useChatSession(
   // next request without forcing a new thread.
   const latestTransportRef = useRef<ChatTransport<UIMessage>>(transport);
   latestTransportRef.current = transport;
+  const requestLocationRef = useRef(options.requestLocation);
+  requestLocationRef.current = options.requestLocation;
   const proxyTransport = useMemo<ChatTransport<UIMessage>>(
     () =>
       withWebMcpTraffic(
@@ -4844,6 +4856,8 @@ export function useChatSession(
           () => latestTransportRef.current,
           () => orgPolicySendRef.current,
         ),
+        startChatRequest,
+        () => requestLocationRef.current,
       ),
     [],
   );
@@ -5587,10 +5601,14 @@ export function useChatSession(
         throw new Error(refusal);
       };
       refuseIfPolicyBlocks();
-      const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
-        messagesRef.current,
-        round.operationLabel,
-      );
+      const toolCallId =
+        round.pluginModelOperation?.toolCallId ??
+        findSuspendedReadToolCallId(messagesRef.current, round) ??
+        findUnresolvedMrtrToolCallId(
+          messagesRef.current,
+          round.operationLabel,
+          round.toolCallId,
+        );
       if (!toolCallId) {
         // Nothing to splice the driven result into (history was reset/forked
         // under the dialog). Withdraw rather than send a resume the server
@@ -5635,6 +5653,7 @@ export function useChatSession(
         body: buildMrtrChatResumeBody({
           toolCallId,
           serverId: round.serverId,
+          connectionId: round.connectionId,
           continuationId: round.continuationId,
           round: round.round,
           responses,

@@ -1,6 +1,13 @@
+import { inheritConnectionOrigin, stampConnectionOrigin } from "@/lib/connection-origin";
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
+import {
+  addConnectDiagnostics,
+  connectErrorType,
+  type ConnectFailureError,
+} from "@/shared/connect-failure";
+import { describeError } from "@mcpjam/sdk/browser";
 import type {
   HttpServerConfig,
   MCPServerConfig,
@@ -48,6 +55,11 @@ function extractOAuthToken(serverConfig: MCPServerConfig): string | undefined {
   return undefined;
 }
 
+// Match the reducer's ErrorCard fallback without treating the route as the MCP server.
+function bareInspectorError(message: string, inspectorStatus: number) {
+  return { ...describeError(new Error(message)), inspectorStatus, inspectorOnly: true };
+}
+
 function normalizeHostedValidationError(error: unknown): string {
   if (error instanceof BootstrapNotReadyError) {
     return "Hosted project is still loading. Please try again in a moment.";
@@ -65,6 +77,55 @@ function normalizeHostedValidationError(error: unknown): string {
   }
 
   return "Hosted validation failed";
+}
+
+function hostedValidationDiagnostics(
+  error: unknown,
+  message: string,
+  dispatched: boolean,
+  flow: "connect" | "reconnect",
+) {
+  if (error instanceof WebApiError) {
+    if (error.normalized) {
+      const normalized: ConnectFailureError = {
+        ...error.normalized,
+        inspectorStatus: error.status,
+      };
+      // Another request is refreshing the token. The route's 429 reached
+      // the error card as a quota refusal before any upstream connection.
+      const info = normalized.connectFailure;
+      if (
+        error.status === 429 &&
+        error.code === "RATE_LIMITED" &&
+        error.details?.oauthUnavailableReason === "refresh_in_progress" &&
+        normalized.slug === "provider/quota" &&
+        info?.step === "setup" &&
+        !info.primaryAttempt &&
+        !info.causeSlug &&
+        info.upstreamStatus === undefined
+      ) {
+        normalized.inspectorOnly = true;
+      }
+      return normalized;
+    }
+    return readCredentialRefusal(error.details)
+      ? undefined
+      : inheritConnectionOrigin(error, bareInspectorError(message, error.status));
+  }
+
+  // Match the reducer on connect and resolveConnectFailureNormalized on
+  // reconnect. They interpret ambiguous messages such as HTTP 429 differently.
+  const fallback = {
+    ...describeError(
+      new Error(message),
+      flow === "reconnect" ? { surface: "mcpServer" } : undefined,
+    ),
+    inspectorOnly: true,
+  };
+  return addConnectDiagnostics(fallback, () => ({
+    step: dispatched ? "connect" : "setup",
+    errorType: connectErrorType(error),
+  }));
 }
 
 function buildHostedValidationContext(
@@ -153,6 +214,7 @@ function oauthFlowSummaryField(serverName: string | undefined) {
 }
 
 async function safeValidateHostedServer(
+  flow: "connect" | "reconnect",
   serverId: string,
   serverConfig: MCPServerConfig,
   hostedContext?: HostedServerValidateContext,
@@ -163,23 +225,25 @@ async function safeValidateHostedServer(
     oauthServerUrl?: string;
   }
 > {
+  // A queued check or a failed token lookup has not sent the validate request.
+  let dispatched = false;
   try {
     const oauthToken = extractOAuthToken(serverConfig);
     return await validateHostedServer(
-        serverId,
-        oauthToken,
-        serverConfig.capabilities as Record<string, unknown> | undefined,
-        hostedContext,
-      );
+      serverId,
+      oauthToken,
+      serverConfig.capabilities as Record<string, unknown> | undefined,
+      hostedContext,
+      undefined,
+      () => {
+        dispatched = true;
+      },
+    );
   } catch (error) {
     if (hostedContext?.queueSignal?.aborted) throw hostedContext.queueSignal.reason;
     if (hostedContext?.queueSignal && isServerCheckQueueError(error)) throw error;
-    // Preserve the server-attached `normalized` block when the wrapped
-    // error is a WebApiError. The string form (kept for back-compat) is
-    // populated from the existing normalizer; the rich block flows to
-    // the ErrorCard via `lastNormalizedError` on the server reducer.
-    const normalized =
-      error instanceof WebApiError ? error.normalized : undefined;
+    const message = normalizeHostedValidationError(error);
+    const normalized = hostedValidationDiagnostics(error, message, dispatched, flow);
     // Thread the tagged-401 escalation flag through so the hosted connect
     // path can detect "needs interactive OAuth" structurally, matching the
     // local envelope's top-level `oauthRequired`.
@@ -199,7 +263,7 @@ async function safeValidateHostedServer(
         : null;
     return {
       success: false,
-      error: normalizeHostedValidationError(error),
+      error: message,
       ...(normalized ? { normalized } : {}),
       ...(oauthRequired ? { oauthRequired: true } : {}),
       ...(oauthServerUrl ? { oauthServerUrl } : {}),
@@ -310,6 +374,12 @@ async function localConnectionAttempt(
       setStatus(response.status);
       const result = await response.json();
       if (!response.ok) {
+        if (result.normalized && typeof result.normalized === "object") {
+          result.normalized.inspectorStatus = response.status;
+          stampConnectionOrigin(url, response, result.normalized);
+        } else if (typeof result.error === "string" && result.error && !readCredentialRefusal(result)) {
+          result.normalized = bareInspectorError(result.error, response.status);
+        }
         const error = new WebApiError(
           response.status,
           result.code ?? null,
@@ -394,6 +464,7 @@ export async function testConnection(
     if (HOSTED_MODE) {
       return withCredentialRefusal(
         await safeValidateHostedServer(
+          "connect",
           serverId,
           serverConfig,
           buildHostedValidationContext(serverId, options),
@@ -504,6 +575,7 @@ export async function reconnectServer(
     if (HOSTED_MODE) {
       return withCredentialRefusal(
         await safeValidateHostedServer(
+          "reconnect",
           serverId,
           serverConfig,
           buildHostedValidationContext(serverId, options),

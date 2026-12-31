@@ -6,15 +6,20 @@ GnuPG (``gpg`` and ``gpgv``), which Linux runners have.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
+import io
 import json
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import urllib.error
 from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -27,6 +32,7 @@ PYTHON = Path(__file__).resolve().parents[1]
 HASH_A = "a" * 64
 HASH_B = "b" * 64
 NODE_TAR = "node-v24.22.3-linux-x64.tar.xz"
+FILE_URL = "https://example.invalid/file"
 
 
 def _load(name: str, path: Path) -> ModuleType:
@@ -108,6 +114,117 @@ def test_the_keyring_is_pinned_to_a_commit() -> None:
     assert len(build_wheels.RELEASE_KEYS_COMMIT) == 40
     assert build_wheels.RELEASE_KEYS_COMMIT in build_wheels.KEYRING_URL
     assert "HEAD" not in build_wheels.KEYRING_URL
+
+
+class FakeNetwork:
+    """Gives ``fetch`` the prepared ``answers`` in order, and records its waits."""
+
+    def __init__(self) -> None:
+        self.answers: list[bytes | Exception] = []
+        self.requested: list[str] = []
+        self.waits: list[float] = []
+
+    def urlopen(self, url: str, timeout: float) -> io.BytesIO:
+        self.requested.append(url)
+        answer = self.answers.pop(0)
+        if isinstance(answer, urllib.error.URLError):
+            raise answer
+        return FakeResponse(answer)
+
+
+class FakeResponse(io.BytesIO):
+    """A body, or a connection that breaks while the body is read."""
+
+    def __init__(self, answer: bytes | Exception) -> None:
+        super().__init__(answer if isinstance(answer, bytes) else b"")
+        self.error = answer if isinstance(answer, Exception) else None
+
+    def read(self, size: int | None = -1) -> bytes:
+        if self.error is not None:
+            raise self.error
+        return super().read(size)
+
+
+@pytest.fixture
+def network(monkeypatch: pytest.MonkeyPatch) -> FakeNetwork:
+    fake = FakeNetwork()
+    monkeypatch.setattr(build_wheels.urllib.request, "urlopen", fake.urlopen)
+    # Replaces the script's `time` only: the driver's threads keep the real one.
+    monkeypatch.setattr(build_wheels, "time", SimpleNamespace(sleep=fake.waits.append))
+    return fake
+
+
+def _http_error(status: int, reason: str = "Refused") -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(FILE_URL, status, reason, Message(), None)
+
+
+def test_fetch_succeeds_after_a_503(network: FakeNetwork, capsys: pytest.CaptureFixture[str]) -> None:
+    network.answers = [_http_error(503, "Backend.max_conn reached"), b"body"]
+    assert build_wheels.fetch(FILE_URL) == b"body"
+    assert network.requested == [FILE_URL, FILE_URL]
+    [line] = capsys.readouterr().err.splitlines()
+    assert FILE_URL in line and "HTTP Error 503: Backend.max_conn reached" in line
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        *(_http_error(status) for status in (429, 500, 502, 503, 504)),
+        urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+        urllib.error.URLError(TimeoutError("timed out")),
+        http.client.RemoteDisconnected("Remote end closed connection without response"),
+        ConnectionResetError(104, "Connection reset by peer"),
+        TimeoutError("The read operation timed out"),
+        http.client.IncompleteRead(b"half", 4),
+    ],
+    ids=repr,
+)
+def test_fetch_retries_what_can_pass_by_itself(network: FakeNetwork, error: Exception) -> None:
+    network.answers = [error, b"body"]
+    assert build_wheels.fetch(FILE_URL) == b"body"
+    assert len(network.waits) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        *(_http_error(status) for status in (400, 401, 403, 404, 410, 501)),
+        urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
+        urllib.error.URLError("unknown url type: nope"),
+    ],
+    ids=repr,
+)
+def test_fetch_tries_once_when_a_retry_cannot_help(
+    network: FakeNetwork, error: Exception, capsys: pytest.CaptureFixture[str]
+) -> None:
+    network.answers = [error, b"body"]
+    with pytest.raises(type(error)) as raised:
+        build_wheels.fetch(FILE_URL)
+    assert raised.value is error
+    assert network.requested == [FILE_URL]
+    assert network.waits == [] and capsys.readouterr().err == ""
+
+
+def test_fetch_raises_the_original_error_after_the_last_try(
+    network: FakeNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    errors = [_http_error(503) for _ in range(4)]
+    network.answers = [*errors, b"never asked for"]
+    with pytest.raises(urllib.error.HTTPError) as raised:
+        build_wheels.fetch(FILE_URL)
+    assert raised.value is errors[-1]
+    assert len(network.requested) == 4
+    assert len(network.waits) == 3 and network.waits == sorted(set(network.waits))
+    assert len(capsys.readouterr().err.splitlines()) == 3
+
+
+def test_a_retried_keyring_is_still_checked(network: FakeNetwork, tmp_path: Path) -> None:
+    network.answers = [_http_error(503), b"not the keyring", b"never asked for"]
+    with pytest.raises(SystemExit, match="not the pinned"):
+        build_wheels.pinned_keyring(tmp_path)
+    # A wrong file isn't a server problem, so it isn't downloaded again.
+    assert network.requested == [build_wheels.KEYRING_URL] * 2
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.fixture

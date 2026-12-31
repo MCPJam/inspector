@@ -69,13 +69,19 @@ describe("client sentry init", () => {
   });
 
   it("initializes desktop identity without dropping deployment tags", async () => {
+    vi.stubEnv("PROD", true);
+    vi.resetModules();
     const installationId = "installation:12345678-1234-4321-8123-123456789abc";
     vi.stubGlobal("window", {
       location: { origin: "http://localhost:6274", pathname: "/" },
+      isElectron: true,
       electronAPI: { sentry: { installationId } },
     });
     const { initSentry } = await import("../sentry");
     initSentry();
+    expect(init.mock.calls[0][0].replaysSessionSampleRate).toBe(0);
+    expect(init.mock.calls[0][0].replaysOnErrorSampleRate).toBe(0);
+    expect(replayIntegration).not.toHaveBeenCalled();
     expect(init.mock.calls[0][0].initialScope).toEqual({
       user: { id: installationId },
       tags: { deployment: "self_hosted", actor_kind: "installation" },
@@ -102,6 +108,9 @@ describe("client sentry init", () => {
   });
 
   it("stops reporting when the server says DO_NOT_TRACK, with no rebuild", async () => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    vi.stubEnv("PROD", true);
+    vi.resetModules();
     window.__MCP_RUNTIME_CONFIG__ = { doNotTrack: true };
     try {
       const { initSentry, resolveClientSentryConfig } = await import("../sentry");
@@ -109,6 +118,9 @@ describe("client sentry init", () => {
       expect(resolveClientSentryConfig().enabled).toBe(false);
       initSentry();
       expect(init.mock.calls[0][0].enabled).toBe(false);
+      expect(init.mock.calls[0][0].replaysSessionSampleRate).toBe(0);
+      expect(init.mock.calls[0][0].replaysOnErrorSampleRate).toBe(0);
+      expect(replayIntegration).not.toHaveBeenCalled();
     } finally {
       delete window.__MCP_RUNTIME_CONFIG__;
     }
@@ -139,8 +151,6 @@ describe("client sentry init", () => {
   });
 
   it("does not record replays on a self-hosted web build", async () => {
-    // Sentry Replay records DOM+text like rrweb. Same boundary as PostHog:
-    // hosted + packaged desktop only.
     const { initSentry, resolveClientSentryConfig } = await import("../sentry");
 
     expect(resolveClientSentryConfig().replaysSessionSampleRate).toBe(0);
@@ -153,7 +163,7 @@ describe("client sentry init", () => {
     expect(config.integrations).toHaveLength(1);
   });
 
-  it("sets hosted sample rates but leaves the recorder to the privacy level", async () => {
+  it("samples every eligible hosted session without starting the recorder before permission", async () => {
     // Constructing it here and stopping it later would not do:
     // `replay.stop()` FLUSHES the buffered segment, which is exactly what a
     // `pending` session or a `/results/<token>` page must keep out.
@@ -164,7 +174,7 @@ describe("client sentry init", () => {
 
     initSentry();
     const config = init.mock.calls[0][0];
-    expect(config.replaysSessionSampleRate).toBe(0.1);
+    expect(config.replaysSessionSampleRate).toBe(1);
     expect(config.replaysOnErrorSampleRate).toBe(1.0);
     expect(replayIntegration).not.toHaveBeenCalled();
     expect(config.integrations).toHaveLength(1);

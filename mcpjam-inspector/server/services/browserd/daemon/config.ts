@@ -14,8 +14,10 @@ import { BROWSERD_PUBLIC_NETWORK_FEATURE } from "../protocol";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 
+import { desktopVerifier, type Credential } from "./desktop-pass";
+
 export interface BrowserdConfig {
-  token: string;
+  token: Credential;
   port: number;
   host: string;
   userDataDir: string;
@@ -199,8 +201,11 @@ export function readBrowserdConfig(
    */
   mintToken: (path: string) => string = defaultMintToken,
 ): BrowserdConfig {
-  const supplied = env.MCPJAM_BROWSERD_TOKEN ?? "";
-  const tokenFile = env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || undefined;
+  const verifier = desktopVerifier(env);
+  const supplied = verifier ? "" : (env.MCPJAM_BROWSERD_TOKEN ?? "");
+  const tokenFile = verifier
+    ? undefined
+    : env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || undefined;
   // A token FILE is the prelaunch path: the box started this daemon and there
   // was no inspector to hand it a secret. Minting one here is not a weakening
   // of the rule below — it is still 32 random bytes, and it still never
@@ -208,7 +213,7 @@ export function readBrowserdConfig(
   // the team's own key.
   const token =
     supplied.length > 0 ? supplied : tokenFile ? mintToken(tokenFile) : "";
-  if (token.length === 0) {
+  if (!verifier && token.length === 0) {
     throw new Error(
       "MCPJAM_BROWSERD_TOKEN is required — refusing to start an unauthenticated browser daemon on a public host",
     );
@@ -225,7 +230,7 @@ export function readBrowserdConfig(
   const headless = env.MCPJAM_BROWSERD_HEADLESS === "true";
 
   return {
-    token,
+    token: verifier ?? token,
     port,
     host: env.MCPJAM_BROWSERD_HOST || DEFAULT_BROWSERD_HOST,
     userDataDir:
@@ -271,7 +276,10 @@ export function readBrowserdConfig(
       ? { singleWriter: true }
       : {}),
     // Only a daemon that had to mint its own token was started by the box.
-    startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector",
+    startedBy:
+      verifier || (supplied.length === 0 && tokenFile)
+        ? "prelaunch"
+        : "inspector",
   };
 }
 

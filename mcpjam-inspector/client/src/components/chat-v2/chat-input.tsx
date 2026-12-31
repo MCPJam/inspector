@@ -39,6 +39,7 @@ import type {
 import { cn } from "@/lib/chat-utils";
 import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
+import { SearchInput } from "@/components/ui/search-input";
 import { CooldownRetryButton } from "@/components/billing/CooldownRetryButton";
 import {
   buildVoiceBudgetRefusal,
@@ -792,9 +793,13 @@ export function ChatInput({
   const voiceBudgetExhausted =
     voiceSecondsRemaining != null && voiceSecondsRemaining <= 0;
   const [plusPopoverOpen, setPlusPopoverOpen] = useState(false);
+  const [serverSearchQuery, setServerSearchQuery] = useState("");
   const handlePlusPopoverOpenChange = (nextOpen: boolean) => {
     if (nextOpen && !plusPopoverOpen) {
       track("chat_options_plus_clicked", { location: "chat_input" });
+    }
+    if (!nextOpen) {
+      setServerSearchQuery("");
     }
     setPlusPopoverOpen(nextOpen);
   };
@@ -827,6 +832,52 @@ export function ChatInput({
           hasServerRows ||
           pluginServerRows.length > 0,
       );
+  const normalizedServerSearch = serverSearchQuery.trim().toLowerCase();
+  const hasSearchableServers = isEnvironmentServerMode
+    ? environmentServers.length > 0
+    : hasServerRows || pluginServerRows.length > 0;
+  const filteredEnvironmentServers = isEnvironmentServerMode
+    ? normalizedServerSearch
+      ? environmentServers.filter((server) =>
+          server.name.toLowerCase().includes(normalizedServerSearch),
+        )
+      : environmentServers
+    : [];
+  const filteredServerEntries =
+    !isEnvironmentServerMode && allServerConfigs && onDisconnectServer
+      ? Object.entries(allServerConfigs)
+          .filter(
+            ([name]) =>
+              !normalizedServerSearch ||
+              name.toLowerCase().includes(normalizedServerSearch),
+          )
+          .sort(([aName, a], [bName, b]) => {
+            const statusOrder: Record<string, number> = {
+              connected: 0,
+              connecting: 1,
+              failed: 2,
+            };
+            const aOrder = statusOrder[a.connectionStatus] ?? 3;
+            const bOrder = statusOrder[b.connectionStatus] ?? 3;
+            if (aOrder !== bOrder) return aOrder - bOrder;
+            return aName.localeCompare(bName);
+          })
+      : [];
+  const filteredPluginServerRows = !isEnvironmentServerMode
+    ? normalizedServerSearch
+      ? pluginServerRows.filter(
+          (server) =>
+            server.name.toLowerCase().includes(normalizedServerSearch) ||
+            server.pluginLabel.toLowerCase().includes(normalizedServerSearch),
+        )
+      : pluginServerRows
+    : [];
+  const hasNoMatchingServers =
+    Boolean(normalizedServerSearch) &&
+    (isEnvironmentServerMode
+      ? filteredEnvironmentServers.length === 0
+      : filteredServerEntries.length === 0 &&
+        filteredPluginServerRows.length === 0);
   const showHostStyleSelectorControl =
     showHostStyleSelector &&
     Boolean(selectorHostStyle) &&
@@ -2087,6 +2138,15 @@ export function ChatInput({
                             ? "Environment servers"
                             : "Servers"}
                         </p>
+                        {hasSearchableServers && (
+                          <div className="px-2 pb-1.5">
+                            <SearchInput
+                              value={serverSearchQuery}
+                              onValueChange={setServerSearchQuery}
+                              placeholder="Search servers…"
+                            />
+                          </div>
+                        )}
                         {isEnvironmentServerMode && (
                           <>
                             <p className="px-2 pb-1.5 text-[11px] text-muted-foreground">
@@ -2111,7 +2171,7 @@ export function ChatInput({
                               </div>
                             )}
                             <div className="max-h-48 overflow-y-auto">
-                              {environmentServers.map((server) => (
+                              {filteredEnvironmentServers.map((server) => (
                                 <div
                                   key={server.serverId}
                                   className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-muted/60"
@@ -2166,25 +2226,9 @@ export function ChatInput({
                           </>
                         )}
                         {!isEnvironmentServerMode &&
-                          allServerConfigs &&
-                          onDisconnectServer &&
-                          Object.keys(allServerConfigs).length > 0 && (
+                          filteredServerEntries.length > 0 && (
                             <div className="max-h-48 overflow-y-auto">
-                              {Object.entries(allServerConfigs)
-                                .sort(([aName, a], [bName, b]) => {
-                                  const statusOrder: Record<string, number> = {
-                                    connected: 0,
-                                    connecting: 1,
-                                    failed: 2,
-                                  };
-                                  const aOrder =
-                                    statusOrder[a.connectionStatus] ?? 3;
-                                  const bOrder =
-                                    statusOrder[b.connectionStatus] ?? 3;
-                                  if (aOrder !== bOrder) return aOrder - bOrder;
-                                  return aName.localeCompare(bName);
-                                })
-                                .map(([name, server]) => {
+                              {filteredServerEntries.map(([name, server]) => {
                                   const isConnected =
                                     server.connectionStatus === "connected";
                                   const isConnecting =
@@ -2260,9 +2304,9 @@ export function ChatInput({
                             </div>
                           )}
                         {!isEnvironmentServerMode &&
-                          pluginServerRows.length > 0 && (
+                          filteredPluginServerRows.length > 0 && (
                             <div data-testid="composer-plugin-servers">
-                              {pluginServerRows.map((server) => (
+                              {filteredPluginServerRows.map((server) => (
                                 <div
                                   key={server.serverId}
                                   className="flex items-center justify-between gap-2 rounded-md px-2 py-2"
@@ -2291,12 +2335,17 @@ export function ChatInput({
                               ))}
                             </div>
                           )}
+                        {hasNoMatchingServers && (
+                          <p className="px-2 py-2 text-xs text-muted-foreground">
+                            No servers match your search.
+                          </p>
+                        )}
                         {!isEnvironmentServerMode && onAddServer && AddServer && (
                           <button
                             type="button"
                             className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
                             onClick={() => {
-                              setPlusPopoverOpen(false);
+                              handlePlusPopoverOpenChange(false);
                               setAddServerModalOpen(true);
                             }}
                           >
@@ -2326,7 +2375,7 @@ export function ChatInput({
                             track("chat_attachment_button_clicked", {
                               location: "chat_input",
                             });
-                            setPlusPopoverOpen(false);
+                            handlePlusPopoverOpenChange(false);
                             openFilePicker();
                           }}
                         >
@@ -2339,7 +2388,7 @@ export function ChatInput({
                         type="button"
                         className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/60 cursor-pointer"
                         onClick={() => {
-                          setPlusPopoverOpen(false);
+                          handlePlusPopoverOpenChange(false);
                           setSystemPromptOpen(true);
                         }}
                       >
@@ -2412,7 +2461,9 @@ export function ChatInput({
                   onOpenChange={onModelSelectorOpenChange}
                   isLoading={isLoading}
                   hasMessages={hasMessages}
-                  enableMultiModel={enableMultiModel}
+                  enableMultiModel={
+                    enableMultiModel && devtools?.has("compare")
+                  }
                   multiModelEnabled={multiModelEnabled}
                   selectedModels={effectiveSelectedModels}
                   onSelectedModelsChange={onSelectedModelsChange}

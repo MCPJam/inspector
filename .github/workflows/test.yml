@@ -713,6 +713,21 @@ jobs:
               ;;
           esac
 
+      # One shard probes intentional billing defects. A refactor can invalidate
+      # a source anchor, so this pilot reports separately from the test result.
+      - name: Check billing mutations (advisory)
+        if: github.event_name == 'pull_request' && env.SHARD == '1'
+        continue-on-error: true
+        shell: bash
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- \
+            mcpjam-inspector/client/src/lib/billing-entitlements.ts \
+            mcpjam-inspector/client/src/lib/__tests__/billing-entitlements.property.test.ts \
+            mcpjam-inspector/client/vitest.node.config.ts \
+            mcpjam-inspector/scripts/prove-billing.mjs testing/src; then
+            npm run test:prove:billing -w @mcpjam/inspector
+          fi
+
   inspector-2:
     name: Inspector Tests 2/6
     needs: scope

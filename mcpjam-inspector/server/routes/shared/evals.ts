@@ -66,6 +66,7 @@ import {
   storeReplayConfig,
 } from "../../services/evals/route-helpers";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources";
 import {
   keyedLaunchLookup,
   readResumeSource,
@@ -4584,6 +4585,8 @@ async function resolveGenerationServers(
   resolvedServerIds: string[];
   requestServerRefs: string[];
   serverNames?: string[];
+  /** The environment's client. A legacy request names none. */
+  hostId?: string;
 }> {
   if (request.environmentId) {
     if (!request.projectId) {
@@ -4621,6 +4624,7 @@ async function resolveGenerationServers(
       ),
       requestServerRefs,
       serverNames: environmentServerNames(resolved),
+      hostId: resolved.hostId,
     };
   }
   if (request.serverIds.length === 0) {
@@ -4652,7 +4656,7 @@ export async function generateEvalTestsWithManager(
     resolvedEnvironment?: ResolvedEnvironmentForLaunch;
   },
 ) {
-  const { resolvedServerIds, requestServerRefs, serverNames } =
+  const { resolvedServerIds, requestServerRefs, serverNames, hostId } =
     await resolveGenerationServers(clientManager, request);
   const { toolSnapshot: rawSnapshot } =
     await captureToolSnapshotForEvalAuthoring(
@@ -4663,7 +4667,13 @@ export async function generateEvalTestsWithManager(
       },
     );
   const toolSnapshot = remapSnapshotServerIdsForAttachment(
-    rawSnapshot,
+    await addResourcesForGeneration(rawSnapshot, clientManager, () =>
+      loadSuiteHostConfig(
+        createConvexClients(request.convexAuthToken).convexClient,
+        undefined,
+        hostId,
+      ),
+    ),
     buildManagerKeyToDisplayNameMap(
       clientManager,
       requestServerRefs,
@@ -4673,7 +4683,7 @@ export async function generateEvalTestsWithManager(
   assertToolSnapshotCaptured(toolSnapshot);
   const filteredTools = flattenServerToolSnapshotTools(toolSnapshot);
 
-  if (filteredTools.length === 0) {
+  if (filteredTools.length === 0 && !toolSnapshot.builtInTools) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -4708,7 +4718,7 @@ export async function generateNegativeEvalTestsWithManager(
     resolvedEnvironment?: ResolvedEnvironmentForLaunch;
   },
 ) {
-  const { resolvedServerIds, requestServerRefs, serverNames } =
+  const { resolvedServerIds, requestServerRefs, serverNames, hostId } =
     await resolveGenerationServers(clientManager, request);
   const { toolSnapshot: rawSnapshot } =
     await captureToolSnapshotForEvalAuthoring(
@@ -4719,7 +4729,13 @@ export async function generateNegativeEvalTestsWithManager(
       },
     );
   const toolSnapshot = remapSnapshotServerIdsForAttachment(
-    rawSnapshot,
+    await addResourcesForGeneration(rawSnapshot, clientManager, () =>
+      loadSuiteHostConfig(
+        createConvexClients(request.convexAuthToken).convexClient,
+        undefined,
+        hostId,
+      ),
+    ),
     buildManagerKeyToDisplayNameMap(
       clientManager,
       requestServerRefs,
@@ -4728,7 +4744,7 @@ export async function generateNegativeEvalTestsWithManager(
   );
   const filteredTools = flattenServerToolSnapshotTools(toolSnapshot);
 
-  if (filteredTools.length === 0) {
+  if (filteredTools.length === 0 && !toolSnapshot.builtInTools) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,

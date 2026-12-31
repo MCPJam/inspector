@@ -1655,6 +1655,15 @@ describe("agent op registry", () => {
     expect(description).toContain("whoami");
   });
 
+  it("keeps the tool and arguments visible after a long account name", () => {
+    const description = proposalMetaFor(callServerToolOperation.name).description({
+      account: "a".repeat(300),
+      toolName: "send_email",
+      parameters: { to: "alice@example.com" },
+    });
+    expect(description).toContain('…: send_email(to: "alice@example.com")');
+  });
+
   it("orders preview arguments so the same call always reads the same way", () => {
     const one = proposalMetaFor(callServerToolOperation.name).description({
       toolName: "t",

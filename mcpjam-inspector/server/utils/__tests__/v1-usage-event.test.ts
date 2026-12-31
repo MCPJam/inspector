@@ -4,6 +4,7 @@
  * pattern, the status after `v1OnError`, and a middleware's early refusal are
  * the ones production sees.
  */
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono, type Context, type Next } from "hono";
 
@@ -45,8 +46,10 @@ vi.mock("../logger.js", () => ({
   },
 }));
 
+import { reportSkillsUndelivered } from "../../services/environments/skills-delivered-event.js";
 import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
 import { v1Error, v1OnError } from "../../routes/v1/envelope.js";
+import { logger } from "../logger.js";
 import { resolveSurface } from "../v1-usage-event.js";
 import { z } from "zod";
 import {
@@ -156,6 +159,84 @@ describe("api_v1_request_completed", () => {
     hosted.value = true;
     delete process.env.DO_NOT_TRACK;
     delete process.env.VITE_DISABLE_POSTHOG_LOCAL;
+  });
+
+  it("scopes personless skill analytics to the originating request", async () => {
+    // Exercise the real reporter with the PostHog transport mocked above.
+    vi.stubEnv("VITEST", "");
+    try {
+      const app = new Hono();
+      app.use("/api/*", requestLogContextMiddleware);
+      app.get("/api/v1/skills", async (c) => {
+        await Promise.resolve();
+        reportSkillsUndelivered("api", c.req.query("two") ? 2 : 1);
+        return c.json({ ok: true });
+      });
+      const path = "/api/v1/skills";
+      const responses = await Promise.all([
+        app.request(path, { headers: { DNT: "1" } }),
+        app.request(path + "?two=1"),
+      ]);
+      expect(responses.map((r) => r.status)).toEqual([200, 200]);
+      expect(captured()).toMatchObject({
+        event: "skills_delivered",
+        properties: { failed_count: 2, $process_person_profile: false },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("honors each caller's privacy headers without silencing another request", async () => {
+    const { saw } = await checkProperty(
+      async (draw) => {
+        captureMock.mockClear();
+        vi.mocked(logger.event).mockClear();
+        const [path, method, status] = draw.pick([
+          ["/api/v1/built-in-tools/p/definitions", "GET", 200],
+          ["/api/v1/limited/p", "GET", 429],
+          ["/api/v1/stream", "POST", 200],
+        ] as const);
+        const [dnt, gpc, optedOut] = draw.pick([
+          ["1", "", true],
+          ["", "1", true],
+          ["0", "0, 1", true],
+          [" 0, TrUe", "0", true],
+          ["0", "YES", true],
+          ["0", "0", false],
+          ["10", "unrelated", false],
+          ["", "", false],
+        ] as const);
+        const headers = new Headers();
+        if (dnt) headers.set("DNT", dnt);
+        if (gpc) headers.set("Sec-GPC", gpc);
+        const control = createApp({ authMethod: "guest", guestId: "guest_control" });
+        const worker = createApp({
+          authMethod: "unverified_passthrough",
+          analyticsUserId: WORKER_USER,
+        });
+        const responses = await Promise.all([
+          worker.request(path, { method, headers }),
+          control.request(path, { method }),
+        ]);
+        await Promise.all(responses.map((response) => response.text()));
+        expect(responses.map((response) => response.status)).toEqual([status, status]);
+        const terminal = path.endsWith("/stream")
+          ? "http.stream.closed"
+          : "http.request.completed";
+        const outcomes = vi.mocked(logger.event).mock.calls
+          .filter(([event]) => event === terminal);
+        expect(outcomes).toHaveLength(2);
+        expect(new Set(outcomes.map(([, ctx]) => ctx.requestId)).size).toBe(2);
+        const actors = captureMock.mock.calls.map(([event]) => event.distinctId).sort();
+        draw.saw(optedOut ? "suppressed" : "eligible");
+        expect(actors).toEqual(
+          optedOut ? ["guest_control"] : ["guest_control", WORKER_USER],
+        );
+      },
+      { everyCase: true, maxCases: 24, maxMs: 500 },
+    );
+    expect(saw).toEqual({ suppressed: 15, eligible: 9 });
   });
 
   it("records a worker call by the token's user, with the declared client", async () => {

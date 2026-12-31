@@ -38,6 +38,7 @@ import {
   authChallengeFromMcpProfile,
   toolCallCancellationFromMcpProfile,
 } from "../../utils/effective-auth.js";
+import { modelResourcesPolicyFromMcpProfile } from "@/shared/mcp-resource-tools";
 import { harnessSupportsSkills } from "../../utils/harness/registry.js";
 import { runtimeServersAreOverridden } from "../environments/runtime.js";
 import { logger } from "../../utils/logger.js";
@@ -467,6 +468,9 @@ export async function handleManagedChatTurn(
                   toolCallCancellationFromMcpProfile(
                     (hostRuntimeConfig as { mcpProfile?: unknown }).mcpProfile,
                   ) ?? {},
+                modelResources: modelResourcesPolicyFromMcpProfile(
+                  hostRuntimeConfig.mcpProfile,
+                ),
               }
             : {}),
           // Server-resolved, never from the body, and always set: whether

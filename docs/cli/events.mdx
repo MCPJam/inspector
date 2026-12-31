@@ -121,7 +121,7 @@ mcpjam events watch comment.created \
 ```
 
 <Warning>
-  `--insecure-local-receiver` lets the server call a plain-`http` URL. With no `--public-url` it uses the receiver's own address. This is a **non-conformant development mode**: a conformant server must refuse an `http` callback, and a run in this mode never counts as a conformance pass. The CLI prints a warning to stderr every time.
+  `--insecure-local-receiver` lets the server call a plain-`http` URL. With no `--public-url` it uses the receiver's own address. This is a **non-conformant development mode**: a conformant server must refuse an `http` callback. The CLI prints a warning to stderr every time.
 </Warning>
 
 ## Subscribe a receiver you run yourself
@@ -179,7 +179,7 @@ mcpjam events conformance \
 
 The example listens on port `8787` on every interface and serves HTTPS. `--public-url` is the address the server calls back: use a host name the certificate covers, and make sure the server can reach it. Without `--public-url`, the CLI advertises the `--listen` host, and `0.0.0.0` is not an address the server can call. Without `--listen`, the receiver binds `127.0.0.1` on a random port, which only processes on this machine can reach.
 
-The delivery checks need the server to publish an event during the run. `--trigger-tool` calls a tool that does it. If your server publishes events from upstream (an order placed, a webhook received) and has no such tool, pass `--trigger-url` instead. The CLI POSTs to that URL once, for the event type the webhook checks use:
+The delivery checks need the server to publish an event during the run. `--trigger-tool` calls a tool that does it. If your server publishes events from upstream (an order placed, a webhook received) and has no such tool, pass `--trigger-url` instead. The CLI POSTs to that URL to make the server publish, once for each distinct event and argument combination the delivery checks use. If the event can take more than 5 seconds to arrive, raise `--wait-ms`:
 
 ```bash
 mcpjam events conformance \
@@ -216,9 +216,9 @@ The exit code is `0` when the run passed, `1` when it failed, and `3` when it wa
 | `--tls-cert <path>` / `--tls-key <path>` | Serve the webhook receiver over https with this certificate. The server under test must trust it. |
 | `--public-url <origin>` | An https origin (a tunnel) that forwards to the receiver. Paths are not rewritten. |
 | `--listen <host:port>` | Where the receiver listens (default `127.0.0.1:0`) |
-| `--insecure-local-receiver` | A plain-http receiver. The run reports `overrides: ["insecure-local-receiver"]` and can never pass. |
+| `--insecure-local-receiver` | A plain-http receiver, for local development. The run reports `overrides: ["insecure-local-receiver"]`. A conformant server refuses it, so use `--tls-cert` or `--public-url` to test delivery. |
 | `--trigger-tool <name>` / `--trigger-args <json>` | A tool whose call makes the server emit a matching event. Without it or `--trigger-url`, the delivery checks (signature, `webhook-id`, `X-MCP-Subscription-Id`, content type, body size) report `could-not-run`. |
-| `--trigger-url <url>` | An http or https URL to POST once to make the server emit a matching event, for servers with no tool that does it. Cannot be combined with `--trigger-tool`. A URL with a username or password is rejected; use `--trigger-header` for auth. |
+| `--trigger-url <url>` | An http or https URL to POST to make the server emit a matching event, for servers with no tool that does it. Each distinct event and argument combination can send a separate POST. Cannot be combined with `--trigger-tool`. A URL with a username or password is rejected; use `--trigger-header` for auth. |
 | `--trigger-body <json>` | JSON object sent as the `--trigger-url` POST body (`content-type: application/json`), as inline JSON, `@file` or `-` for stdin. Default: an empty body. |
 | `--trigger-header "Name: value"` | A header for the `--trigger-url` request, in the same format as `--header`. Repeat it for several. Values are never printed, and a `content-type` header replaces the JSON default. |
 | `--wait-ms <ms>` | How long to wait for that delivery (default `5000`) |
@@ -226,6 +226,8 @@ The exit code is `0` when the run passed, `1` when it failed, and `3` when it wa
 | `--heartbeat-wait-ms <ms>` | The wait window for `events-push-heartbeat` (default `65000`) |
 
 With no receiver flags, the capability, list, poll and subscribe-refusal checks still run. The webhook checks report `could-not-run`, so the outcome is `incomplete`. Every subscription the run makes is unsubscribed before it exits.
+
+For a server that delivers its events by webhook, see Hookdeck's guide [Send MCP Events Webhooks with Outpost](https://hookdeck.com/docs/outpost/guides/send-mcp-events-webhooks-with-outpost). [Outpost](https://github.com/hookdeck/outpost) is an open-source delivery service that sends the verification challenge, signs each delivery with Standard Webhooks and retries failed deliveries. The guide builds a server on it and checks the server with `events conformance`.
 
 ## Errors
 

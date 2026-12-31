@@ -43,6 +43,20 @@ it("rejects a scope with no declared read tools", () => {
     }),
   ).toThrow(/No tools are marked read-only/);
 });
+it("counts MCPJam's own resource tools as read-only", () => {
+  const resourcesOnly = readOnlyGenerationSnapshot({
+    ...snapshot,
+    servers: [{ serverId: "docs", tools: [] }],
+    builtInTools: [{ name: "read_mcp_resource" }],
+  });
+  const read = {
+    ...testCase,
+    expectedToolCalls: [{ toolName: "read_mcp_resource", arguments: {} }],
+  };
+  expect(filterReadOnlyGeneratedCases([read, testCase], resourcesOnly)).toEqual(
+    [read],
+  );
+});
 it("surfaces captureError instead of no read-only tools when tool listing failed", () => {
   expect(() =>
     readOnlyGenerationSnapshot({

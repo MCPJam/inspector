@@ -1,3 +1,4 @@
+import { readEventsHostSetting } from "@mcpjam/sdk/browser";
 import type {
   ExtensionKey,
   ExtensionProbeResult,
@@ -77,6 +78,12 @@ export function readExtensionProbe(
     }
   }
   return latest;
+}
+
+// A profile can document delivery even when the run never listed events.
+export function eventModes(config: HostConfigDtoV2) {
+  const setting = readEventsHostSetting(config);
+  return setting.kind === "valid" ? setting.modes : undefined;
 }
 
 // A completed Tasks probe takes precedence over a client declaration.

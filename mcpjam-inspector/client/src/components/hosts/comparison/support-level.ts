@@ -15,6 +15,7 @@
 
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import {
+  eventModes,
   extensionProbeNotes,
   extensionSupportLevel,
   usesTasksDeclaration,
@@ -105,6 +106,10 @@ export function getSupportLevel(
     case "extension-probe":
       if (field.kind.extension === "tasks" && usesTasksDeclaration(cfg)) {
         return "supported";
+      }
+      if (field.kind.extension === "events") {
+        const modes = eventModes(cfg);
+        if (modes) return modes.length ? "supported" : "unsupported";
       }
       return extensionSupportLevel(value as ExtensionProbeResult | undefined);
     case "mode-set": {

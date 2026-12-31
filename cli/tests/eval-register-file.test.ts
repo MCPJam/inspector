@@ -4,45 +4,11 @@ import test, { describe } from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { main } from "../src/index.js";
+import { main as cliMain } from "../src/index.js";
+import { captureProcessOutput, telemetryDisabled } from "./support/cli-run.js";
 
-async function captureProcessOutput<T>(fn: () => Promise<T>): Promise<{
-  result: T;
-  stdout: string;
-  stderr: string;
-}> {
-  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-  const originalStderrWrite = process.stderr.write.bind(process.stderr);
-  let stdout = "";
-  let stderr = "";
-
-  process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-    if (typeof chunk === "string") {
-      stdout += chunk;
-      return true;
-    }
-    stdout += Buffer.from(chunk).toString("utf8");
-    void rest;
-    return true;
-  }) as typeof process.stdout.write;
-
-  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-    if (typeof chunk === "string") {
-      stderr += chunk;
-      return true;
-    }
-    stderr += Buffer.from(chunk).toString("utf8");
-    void rest;
-    return true;
-  }) as typeof process.stderr.write;
-
-  try {
-    const result = await fn();
-    return { result, stdout, stderr };
-  } finally {
-    process.stdout.write = originalStdoutWrite;
-    process.stderr.write = originalStderrWrite;
-  }
+function main(argv: string[]) {
+  return cliMain(argv, { telemetry: telemetryDisabled });
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {

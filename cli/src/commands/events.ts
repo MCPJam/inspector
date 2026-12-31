@@ -1,3 +1,9 @@
+import {
+  CONFORMANCE_EVENTS_ENV,
+  conformanceEventsEnabled,
+  eventsCheckInputsSchema,
+  MAX_REPLAY_LIMIT,
+} from "@mcpjam/sdk";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
@@ -14,6 +20,7 @@ import {
 import {
   parseConformanceCheckIds,
   parseConformanceEventArguments,
+  parseConformanceTargets,
   planConformanceReceiver,
   renderEventsConformanceTable,
   runEventsConformanceForCli,
@@ -21,6 +28,7 @@ import {
 import {
   buildConformanceTrigger,
   parseConformanceTrigger,
+  toSdkConformanceTrigger,
 } from "../lib/events-conformance-trigger.js";
 import { conformanceExitCode } from "../lib/conformance-exit-code.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
@@ -30,6 +38,7 @@ import {
   addRetryOptions,
   addSharedServerOptions,
   parseNonNegativeInteger,
+  parseJsonRecord,
 } from "../lib/server-config.js";
 import {
   addEventArgsOption,
@@ -197,7 +206,7 @@ function registerSubscribe(events: Command): void {
         )
         .option(
           "--insecure-callback",
-          "Allow a plain-http --callback-url. NON-CONFORMANT development mode; never a conformance pass.",
+          "Allow a plain-http --callback-url. For local development. Servers that require HTTPS will reject this callback.",
         ),
     ),
   ).action(async (name: string, options: EventsSubscribeOptions, command: Command) => {
@@ -294,13 +303,17 @@ function registerUnsubscribe(events: Command): void {
 // ---------------------------------------------------------------------------
 
 export interface EventsConformanceOptions extends EventsTargetOptions {
+  checkInputs?: string;
   eventArgs?: string[];
+  target?: string[];
+  triggerWait?: boolean;
   triggerTool?: string;
   triggerArgs?: string;
   triggerUrl?: string;
   triggerBody?: string;
   triggerHeader?: string[];
   waitMs?: number;
+  replayLimit?: number;
   tlsCert?: string;
   tlsKey?: string;
   publicUrl?: string;
@@ -339,6 +352,17 @@ function registerConformance(events: Command): void {
             collect,
             [],
           )
+          .option("--check-inputs <json>", "Explicit event and trigger per check ID (JSON or @file). Each delivery check fires separately.")
+          .option(
+            "--target <mode=eventName>",
+            "Select a specific event per delivery mode (webhook, poll, or push). Repeat for multiple modes.",
+            collect,
+            [],
+          )
+          .option(
+            "--trigger-wait",
+            "Wait for a real external event without sending a tool call or HTTP request. Can't be combined with --trigger-tool or --trigger-url.",
+          )
           .option(
             "--trigger-tool <name>",
             "Call this tool to make the server publish a matching event during the run, so the delivery checks can run. Can't be combined with --trigger-url.",
@@ -346,7 +370,7 @@ function registerConformance(events: Command): void {
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
           .option(
             "--trigger-url <url>",
-            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. The POST is sent once, for the event type the webhook checks use. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
+            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. Each distinct event and argument combination can send a separate POST. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
           )
           .option(
             "--trigger-body <json>",
@@ -362,6 +386,11 @@ function registerConformance(events: Command): void {
             "How long to wait for a delivery after triggering (default 5000)",
             positiveInteger("Wait"),
           )
+          .option(
+            "--replay-limit <n>",
+            `How many missed events your server sends at most when a client comes back with an old cursor (1 to ${MAX_REPLAY_LIMIT}). events-5 fires your trigger until one more event than that has arrived. Without it, or without a trigger, events-5 is skipped.`,
+            positiveInteger("Replay limit"),
+          )
           .option("--tls-cert <path>", "PEM certificate for an https receiver (with --tls-key)")
           .option("--tls-key <path>", "PEM private key for an https receiver (with --tls-cert)")
           .option(
@@ -374,11 +403,13 @@ function registerConformance(events: Command): void {
           )
           .option(
             "--insecure-local-receiver",
-            "Use a plain-http receiver. NON-CONFORMANT: the run is labelled and can never pass.",
+            "Allow HTTP for local testing. Accepting HTTP fails the selected HTTPS check.",
           )
           .option(
             "--checks <ids>",
-            "Comma-separated check ids to run (default: all but events-push-heartbeat)",
+            "Comma-separated check ids to run (default: all but events-push-heartbeat). " +
+              "With MCPJAM_CONFORMANCE_EVENTS_ENABLED=1 only the rule checks (events-1 …) run. " +
+              "The push-only and SHOULD ones also need MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS=1.",
             collect,
             [],
           )
@@ -393,8 +424,29 @@ function registerConformance(events: Command): void {
     const ctx = buildContext(options, command);
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
+    const perCheck = options.checkInputs !== undefined;
+    if (perCheck && (options.target?.length || options.eventArgs?.length ||
+      options.triggerWait || options.triggerTool !== undefined || options.triggerUrl !== undefined ||
+      options.triggerArgs !== undefined || options.triggerBody !== undefined || options.triggerHeader?.length)) {
+      throw usageError("--check-inputs cannot be combined with --target, --event-args or --trigger-*.");
+    }
+    const parsed = perCheck
+      ? eventsCheckInputsSchema.safeParse(parseJsonRecord(options.checkInputs, "--check-inputs"))
+      : undefined;
+    if (parsed && !parsed.success) throw usageError("Invalid --check-inputs. Supply a map of check IDs to event names, arguments, optional triggers and an optional replayLimit.");
     const receiverPlan = planConformanceReceiver(options);
     const triggerPlan = parseConformanceTrigger(options);
+    const sdkTrigger = toSdkConformanceTrigger(triggerPlan);
+    const parsedTargets = parseConformanceTargets(options.target, eventArguments, sdkTrigger);
+    const targets =
+      parsedTargets ??
+      (sdkTrigger?.kind === "wait"
+        ? {
+            webhook: { eventName: "", trigger: sdkTrigger },
+            poll: { eventName: "", trigger: sdkTrigger },
+            push: { eventName: "", trigger: sdkTrigger },
+          }
+        : undefined);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(
@@ -404,17 +456,38 @@ function registerConformance(events: Command): void {
       );
     }
 
+    if (options.replayLimit !== undefined) {
+      if (options.replayLimit > MAX_REPLAY_LIMIT) {
+        throw usageError(`Replay limit must be ${MAX_REPLAY_LIMIT} or less.`);
+      }
+      if (!conformanceEventsEnabled()) {
+        ctx.warn(
+          `--replay-limit has no effect: only events-5 uses it, and it runs with ${CONFORMANCE_EVENTS_ENV}=1.`,
+        );
+      }
+    }
+
+    if (options.heartbeatWaitMs !== undefined && conformanceEventsEnabled()) {
+      ctx.warn(
+        "--heartbeat-wait-ms has no effect on the rule checks: they wait as long as the server's own heartbeat interval asks.",
+      );
+    }
+
     captureConformanceRunEvent("events", "single");
     const result = await withEventsConnection(options, ctx, (manager, serverId) => {
-      const triggerEvent = buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
+      const triggerEvent = targets
+        ? undefined
+        : buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
       return runEventsConformanceForCli({
         manager,
         serverId,
         profile: ctx.profile.id,
         ...(receiverPlan ? { receiverPlan } : {}),
-        eventArguments,
+        ...(targets ? { targets } : {}),
+        ...(parsed ? { checkInputs: parsed.data } : {eventArguments}),
         ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
+        ...(options.replayLimit !== undefined ? { replayLimit: options.replayLimit } : {}),
         ...(checkIds ? { checkIds } : {}),
         ...(options.heartbeatWaitMs !== undefined
           ? { pushHeartbeatWaitMs: options.heartbeatWaitMs }

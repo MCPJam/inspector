@@ -107,3 +107,30 @@ it("rechecks fetch and XHR retries after policy tightens", async () => {
     network.restore();
   }
 });
+
+it("blocks queued relay requests when Do Not Track turns on before send", async () => {
+  const network = installNetworkStub(() => ({ body: "{}" }));
+  const { installTelemetryTransport } =
+    await import("@/lib/install-telemetry-transport");
+  const restore = installTelemetryTransport();
+  try {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/tlm/e/");
+    Object.defineProperty(navigator, "doNotTrack", {
+      configurable: true,
+      value: "1",
+    });
+    request.send("queued");
+    const response = await fetch("/relay/e/", { method: "POST", body: "queued" });
+    expect(response.status).toBe(403);
+    await fetch("/api/data");
+    await network.settle();
+    expect(network.requests.map(({ url }) => new URL(url).pathname)).toEqual([
+      "/api/data",
+    ]);
+  } finally {
+    Reflect.deleteProperty(navigator, "doNotTrack");
+    restore();
+    network.restore();
+  }
+});

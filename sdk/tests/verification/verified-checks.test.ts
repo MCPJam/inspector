@@ -13,6 +13,7 @@ import {
   verifiedConformanceCheck,
 } from "../../src/conformance-verified-checks.js";
 import { READINESS_CATALOG } from "../../src/conformance-catalog.js";
+import { EVENTS_RULE_CHECK_IDS } from "../../src/events-conformance/rule-checks.js";
 import { MCP_CHECK_IDS } from "../../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../../src/tasks-conformance/types.js";
 
@@ -35,6 +36,7 @@ describe("the verified-checks list", () => {
     const known = new Set<string>([
       ...MCP_CHECK_IDS,
       ...MCP_TASKS_CHECK_IDS,
+      ...EVENTS_RULE_CHECK_IDS,
       ...Object.keys(READINESS_CATALOG),
     ]);
     for (const entry of VERIFIED_CONFORMANCE_CHECKS) {
@@ -50,18 +52,25 @@ describe("the verified-checks list", () => {
     }
   });
 
+  it("names every Events rule check: none ships without its Lean model", () => {
+    const verified = VERIFIED_CONFORMANCE_CHECKS.map((entry) => entry.checkId);
+    expect(verified).toEqual(expect.arrayContaining([...EVENTS_RULE_CHECK_IDS]));
+  });
+
   it("is separate from what the profiles score", () => {
     // Listing a check here changes neither profile. Every verified protocol or
     // Tasks check is scored, except those a profile ships pending, which are
     // named here so a new one is a deliberate entry: Lean verifies what a check
-    // reports, not whether the profile counts it.
+    // reports, not whether the profile counts it. The Events rule checks are
+    // behind a flag and in no profile.
     const pending = new Set(["tasks-undeclared-unknown-task-rejected"]);
+    const eventsRules = new Set<string>(EVENTS_RULE_CHECK_IDS);
     const scored = new Set<string>([
       ...conformanceProfile("mcp-protocol").scored,
       ...conformanceProfile("mcp-tasks").scored,
     ]);
     for (const entry of VERIFIED_CONFORMANCE_CHECKS) {
-      if (entry.advice) continue;
+      if (entry.advice || eventsRules.has(entry.checkId)) continue;
       if (pending.has(entry.checkId))
         expect(scored).not.toContain(entry.checkId);
       else expect(scored).toContain(entry.checkId);

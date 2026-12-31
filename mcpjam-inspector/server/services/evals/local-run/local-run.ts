@@ -15,6 +15,7 @@
  */
 
 import type { SuiteRunRecorder } from "../recorder.js";
+import { headlessLocalHarness } from "../../../utils/harness/local/headless.js";
 import type { EvalRunBackend, EvalRunIterationRow } from "../run-backend.js";
 
 /** What the runner finished an iteration with, as its recorder received it. */
@@ -108,6 +109,12 @@ export function createLocalRun(options: CreateLocalRunOptions): LocalRun {
   const recorder: SuiteRunRecorder = {
     runId: options.runId,
     suiteId: options.suiteId,
+    // A real client's turns are keyed by the iteration's attempt and client,
+    // which a hosted run's backend names; a headless run names its own.
+    executionAttemptIdFor: (iterationId) =>
+      headlessLocalHarness() && byId.has(iterationId) ? `${iterationId}:attempt-1` : undefined,
+    hostConfigIdFor: (iterationId) =>
+      headlessLocalHarness() && byId.has(iterationId) ? "local-client" : undefined,
     async startIteration(args) {
       const row = rowFor(args.testCaseId, args.iterationNumber);
       row.startedAt = args.startedAt;
@@ -122,6 +129,22 @@ export function createLocalRun(options: CreateLocalRunOptions): LocalRun {
         row.status = "skipped";
         row.update = { status: "skipped", error: message };
         row.endedAt = Date.now();
+        // Headless case failures trigger a run-wide setup failure sweep.
+        // Settle only this case's unstarted tail before that sweep runs.
+        if (headlessLocalHarness()) {
+          for (const later of rows) {
+            if (
+              later.testCaseId === row.testCaseId &&
+              later.iterationNumber > row.iterationNumber &&
+              later.status === "pending" &&
+              later.startedAt === undefined
+            ) {
+              later.status = "skipped";
+              later.update = { status: "skipped", error: message };
+              later.endedAt = row.endedAt;
+            }
+          }
+        }
         throw error;
       }
       row.status = "running";

@@ -284,7 +284,7 @@ Streams journal entries as NDJSON on stdout, one per line: `{seq, kind, origin, 
 | `--max-age-ms <ms>` | `maxAgeMs` sent with the poll, stream or subscribe request |
 | `--listen <host:port>` | Webhook mode: where the local receiver listens (default `127.0.0.1:0`) |
 | `--public-url <url>` | Webhook mode: the `https` origin that forwards to the local receiver, such as a tunnel. Callback URLs are `<url>/i/<inbox>/s/<slot>`. |
-| `--insecure-local-receiver` | Webhook mode: accept a plain-`http` callback origin, defaulting to the receiver's own address. Non-conformant development mode that never counts as a conformance pass. |
+| `--insecure-local-receiver` | Webhook mode: accept a plain-`http` callback origin, defaulting to the receiver's own address. Non-conformant development mode: a conformant server refuses it. |
 | `--secret-file <path>` | Webhook mode only: read the webhook secret from this file (one line: `whsec_` + base64 of 24 to 64 bytes). If the file is missing or empty, a new secret is generated and written there with mode `0600`. The secret is never printed. Use it with a gateway that verifies deliveries with its own secret, passing the gateway's URL as `--public-url`. |
 
 ### `events subscribe <name>`
@@ -321,9 +321,9 @@ Runs the profile-aware conformance checks. The result JSON goes to stdout and a 
 | `--tls-cert <path>` / `--tls-key <path>` | Serve the webhook receiver over https |
 | `--public-url <origin>` | https origin that forwards to the receiver |
 | `--listen <host:port>` | Receiver address (default `127.0.0.1:0`) |
-| `--insecure-local-receiver` | Plain-http receiver. The run is labelled `insecure-local-receiver` and can never pass. |
+| `--insecure-local-receiver` | Plain-http receiver, for local development. A conformant server refuses it. The run is labelled `insecure-local-receiver`. |
 | `--trigger-tool <name>` / `--trigger-args <json>` | Tool that makes the server emit an event. Without it or `--trigger-url` the delivery checks are `could-not-run`. |
-| `--trigger-url <url>` | http(s) URL to POST once to make the server emit an event. Cannot be combined with `--trigger-tool`. |
+| `--trigger-url <url>` | http(s) URL to POST to make the server emit an event. Each distinct event and argument combination can send a separate POST; raise `--wait-ms` if the event takes more than 5 seconds to arrive. Cannot be combined with `--trigger-tool`. |
 | `--trigger-body <json>` | JSON object body for the `--trigger-url` POST, as inline JSON, `@file` or `-` (default: empty body) |
 | `--trigger-header "Name: value"` | Header for the `--trigger-url` request (repeatable). Values are never printed. |
 | `--wait-ms <ms>` | Delivery wait after triggering (default `5000`) |
@@ -1074,11 +1074,13 @@ Show one account.
 
 Upload an access token to an account. A name no account has creates the account; otherwise its token is replaced and its ID stays.
 
-Uploaded accounts can be used in hosted runs and in local Inspector 3.22.0 or later. Sharing a server in the current Inspector enables **Allow local runs**. For servers shared before Inspector 3.22.0, a project admin must enable it in the server’s sharing settings. A personal server’s uploaded account is available locally only to its owner. Nothing checks who a token belongs to: the name is your own label.
+Uploaded accounts support hosted runs and the local Inspector. Teammates can use a shared account locally without receiving its token: their Inspector sends each request to MCPJam, which adds the token.
 
-Only the access token is delivered to the local process. Refresh tokens and client secrets stay in the backend. The organization’s credential export policy can block local delivery. Every project member can use every shared account on that server. Use dedicated test accounts for sharing. Whoever holds a delivered token can use it outside MCPJam. The audit log records token delivery and its recipient. Actions performed with a copied token may occur outside MCPJam’s audit trail.
+Only the owner can replace a personal account’s token, even after sharing it. Replacing the token ends sharing for teammates.
 
-Removing a member, disabling local runs, or deleting an account stops future deliveries. An access token already delivered can remain valid until the issuer expires or revokes it.
+Only the account owner’s own local Inspector receives the access token. Refresh tokens and client secrets stay in the backend. The organization’s credential export policy can block that delivery. Every project member can use every shared account on that server. Use dedicated test accounts for sharing. Whoever holds a delivered token can use it outside MCPJam. The audit log records token delivery and its recipient. Actions performed with a copied token may occur outside MCPJam’s audit trail.
+
+Removing a member, stopping sharing, or deleting an account ends access through MCPJam. An access token the owner’s own Inspector received can remain valid until the issuer expires or revokes it.
 
 Set `--expires-in` to the token’s remaining lifetime in seconds when known. Omitting it is supported. A JWT’s `exp` claim then sets when MCPJam stops using the token; for an opaque token, MCPJam relies on the server to reject it when it expires. When both `--expires-in` and `exp` are present, the earlier one applies. Shared and uploaded accounts require HTTPS for remote MCP servers; loopback development addresses are allowed.
 

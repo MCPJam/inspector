@@ -1,4 +1,4 @@
-import { TELEMETRY_POLICY_HEADER } from "../../shared/strict-posthog.js";
+import { TELEMETRY_POLICY_HEADER } from "../../shared/posthog-project.js";
 import { launchEngagementSchema } from "../../shared/launch-engagement.js";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
@@ -15,6 +15,7 @@ import {
   ipRateLimitKey,
   resolveTrustedClientIpHeader,
 } from "../utils/client-ip.js";
+import { queueDesktopOperations } from "../utils/logger.js";
 import { getSystemLogger } from "../utils/request-logger.js";
 import { resolveTelemetryPolicy } from "../services/telemetry-privacy-policy.js";
 import {
@@ -1610,6 +1611,28 @@ relayRoutes.post("/launch-engagement", makeBodyLimit(2048), async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_launch_event" }, 400);
   getSystemLogger("platform-launch").event("launch.engagement", parsed.data);
   return c.body(null, 204);
+});
+
+// A 202 acknowledges the hosted queue only. The desktop does not hold an
+// Axiom token and cannot set trusted server fields.
+relayRoutes.post("/desktop-operations", async (c) => {
+  if (!HOSTED_MODE) return c.body(null, 404);
+  const limited = relayRateLimit(c, true);
+  if (limited) return limited;
+  const hold = bufferHold(relayClientKey(c));
+  try {
+    const body = await readRelayBody(c, 16384, hold);
+    if (typeof body === "string") return refuseBody(c, body);
+    let input: unknown;
+    try {
+      input = JSON.parse(new TextDecoder().decode(body));
+    } catch {
+      return c.body(null, 400);
+    }
+    return c.body(null, queueDesktopOperations(input));
+  } finally {
+    hold.release();
+  }
 });
 
 relayRoutes.all("*", async (c) => {

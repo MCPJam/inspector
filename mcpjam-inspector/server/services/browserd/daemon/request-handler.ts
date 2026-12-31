@@ -221,8 +221,8 @@ export interface BrowserdHandlerDeps {
     >;
   /** Minted once per daemon process start; echoed on every response. */
   bootId: string;
-  /** The shared secret every non-`/healthz` request must present. */
-  token: string;
+  /** A static bearer or a pass verifier returning the signed expiry. */
+  token: import("./desktop-pass").Credential;
   /**
    * The human-handoff lease. While a person holds (or has parked) it, every
    * model-driven command is refused HERE — before the queue, before the
@@ -323,7 +323,7 @@ export class BrowserdRequestHandler {
   private readonly queue: BrowserdHandlerDeps["queue"];
   private readonly driver: BrowserdHandlerDeps["driver"];
   private readonly bootId: string;
-  private readonly token: string;
+  private readonly token: import("./desktop-pass").Credential;
   private readonly lease: HandoffLease;
   private readonly authority: "lease" | "shared";
   private readonly features: readonly string[];
@@ -445,7 +445,10 @@ export class BrowserdRequestHandler {
    * an Origin gets 401, not 403, so a caller learns nothing about the second
    * check from failing the first.
    */
-  authorize(req: DaemonRequest): DaemonResponse | undefined {
+  authorize(
+    req: DaemonRequest,
+    onExpiry?: (expiresAt: number) => void,
+  ): DaemonResponse | undefined {
     // No `WWW-Authenticate` (browserd is not an OAuth resource server) and no
     // body — a 401 says nothing about why.
     // A proxy may strip Authorization. Never override one it did forward.
@@ -453,7 +456,11 @@ export class BrowserdRequestHandler {
       req.authorization === undefined
         ? (req.browserdToken ?? "")
         : presentedBearer(req.authorization);
-    if (!constantTimeEquals(presented, this.token)) {
+    const valid =
+      typeof this.token === "string"
+        ? constantTimeEquals(presented, this.token)
+        : this.token(presented, req.path);
+    if (!valid) {
       return { status: 401 };
     }
     // DNS-rebinding defence: every legitimate caller is server-side and sends no
@@ -475,6 +482,7 @@ export class BrowserdRequestHandler {
         status: 503,
         body: { error: "browser_sleeping", bootId: this.bootId },
       };
+    if (typeof valid === "number") onExpiry?.(valid);
     return undefined;
   }
 
@@ -508,7 +516,8 @@ export class BrowserdRequestHandler {
         : { status: 503, body: { ok: false, detail: health.detail } };
     }
 
-    const refusal = this.authorize(req);
+    let expiresAt: number | undefined;
+    const refusal = this.authorize(req, (expiry) => { expiresAt = expiry; });
     if (refusal) return refusal;
 
     if (req.path === "/v1/lifecycle" && req.method === "POST") {
@@ -600,6 +609,11 @@ export class BrowserdRequestHandler {
     // same daemon I recorded" from "something else is listening on that port".
     // `/healthz` above deliberately stays secret-free; this endpoint is the
     // authenticated counterpart.
+    if (req.path === "/v1/vnc" && typeof this.token !== "string") {
+      if (req.method !== "GET") return { status: 405 };
+      const { ok } = await this.driver.health();
+      return { status: ok ? 200 : 503, body: { ok, bootId: this.bootId, expiresAt } };
+    }
     if (req.path === "/v1/status") {
       if (req.method !== "GET") {
         return { status: 405, headers: { allow: "GET" } };

@@ -191,6 +191,9 @@ const hostCatalogMetadataSchema = z.object({
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
   doubleIframed: z.boolean().optional(),
+  unconfirmedTools: z
+    .array(z.enum(["webmcp", "apps.appTools.mcpApps", "apps.appTools.webmcp"]))
+    .optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),

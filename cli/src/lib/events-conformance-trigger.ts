@@ -15,7 +15,7 @@
  * the connection later ({@link buildConformanceTrigger}).
  */
 
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { EventsConformanceTrigger, MCPClientManager } from "@mcpjam/sdk";
 import { usageError } from "./output.js";
 import { parseHeadersOption, parseJsonRecord } from "./server-config.js";
 
@@ -23,6 +23,7 @@ import { parseHeadersOption, parseJsonRecord } from "./server-config.js";
 export const TRIGGER_URL_TIMEOUT_MS = 10_000;
 
 export interface ConformanceTriggerOptions {
+  triggerWait?: boolean;
   triggerTool?: string;
   triggerArgs?: string;
   triggerUrl?: string;
@@ -40,8 +41,9 @@ export type ConformanceTriggerFn = (eventName: string) => Promise<void>;
 
 /** The trigger flags after validation and JSON parsing. */
 export type ConformanceTriggerPlan =
+  | { kind: "wait" }
   | { kind: "tool"; name: string; args: Record<string, unknown> }
-  | { kind: "url"; url: URL; body?: string; headers: Headers };
+  | { kind: "url"; url: URL; body?: string; bodyRecord?: Record<string, unknown>; headers: Headers };
 
 /**
  * Validate and parse the trigger flags. Call once, before connecting: bad
@@ -50,6 +52,21 @@ export type ConformanceTriggerPlan =
 export function parseConformanceTrigger(
   options: ConformanceTriggerOptions,
 ): ConformanceTriggerPlan | undefined {
+  if (options.triggerWait && (options.triggerTool !== undefined || options.triggerUrl !== undefined)) {
+    throw usageError("--trigger-wait cannot be combined with --trigger-tool or --trigger-url.");
+  }
+  if (options.triggerWait) {
+    if (options.triggerArgs !== undefined) {
+      throw usageError("--trigger-args requires --trigger-tool.");
+    }
+    if (options.triggerBody !== undefined) {
+      throw usageError("--trigger-body requires --trigger-url.");
+    }
+    if (options.triggerHeader?.length) {
+      throw usageError("--trigger-header requires --trigger-url.");
+    }
+    return { kind: "wait" };
+  }
   if (options.triggerUrl === "") {
     // Usually an unset variable (--trigger-url "$URL"): ignoring it would run
     // with no trigger and report the delivery checks as could-not-run.
@@ -92,7 +109,13 @@ export function parseConformanceTrigger(
     if (body !== undefined && !headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
-    return { kind: "url", url, headers, ...(body !== undefined ? { body } : {}) };
+    return {
+      kind: "url",
+      url,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      ...(record !== undefined ? { bodyRecord: record } : {}),
+    };
   }
   if (options.triggerTool) {
     return {
@@ -166,6 +189,28 @@ function describeFetchFailure(error: unknown, timeoutMs: number): string {
 export interface ConformanceTriggerSettings {
   /** Bound on the trigger POST. Default {@link TRIGGER_URL_TIMEOUT_MS}; tests shorten it. */
   timeoutMs?: number;
+}
+
+/** Convert a parsed CLI trigger plan into the SDK runner's structured trigger. */
+export function toSdkConformanceTrigger(
+  plan: ConformanceTriggerPlan | undefined,
+): EventsConformanceTrigger | undefined {
+  if (!plan) return undefined;
+  if (plan.kind === "wait") return { kind: "wait" };
+  if (plan.kind === "tool") {
+    return { kind: "tool", toolName: plan.name, arguments: plan.args };
+  }
+  const headers: Record<string, string> = {};
+  plan.headers.forEach((value, key) => {
+    headers[key] = value;
+  });
+  return {
+    kind: "url",
+    url: plan.url.toString(),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(plan.bodyRecord !== undefined ? { body: plan.bodyRecord } : {}),
+    timeoutMs: TRIGGER_URL_TIMEOUT_MS,
+  };
 }
 
 /** Bind a parsed trigger to the connection, as the runner's `triggerEvent`. */

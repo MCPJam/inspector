@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 const policy: { content: "full" | "strict" } = { content: "full" };
-import { TELEMETRY_POLICY_HEADER } from "../../../../shared/strict-posthog";
+import { TELEMETRY_POLICY_HEADER } from "../../../../shared/posthog-project";
 let undo: (() => void) | undefined;
 afterEach(() => { undo?.(); undo = undefined; vi.unstubAllGlobals(); vi.resetModules(); });
 async function install() {

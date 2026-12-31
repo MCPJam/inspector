@@ -50,6 +50,7 @@ import { startPlaygroundBoxEarly } from "../owned-playground-box.js";
 import { playgroundBoxPlan } from "../playground-box-plan.js";
 import { TurnResources } from "../resources.js";
 import { TurnTiming } from "../../../utils/turn-timing.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 type Setup = Parameters<typeof prepareManagedTools>[0]["setup"];
 const harnessSetup = (harness: string) =>
@@ -72,14 +73,6 @@ const box = {
   binding: { sandboxRowId: "row", sandboxId: "sbx" },
   release: async () => {},
 };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 async function prepareTurn(
   harness: string,

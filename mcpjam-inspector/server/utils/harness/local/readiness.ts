@@ -33,6 +33,7 @@ import { harnessDisplayName } from "../../../../shared/harness-model-support.js"
 import { DEFAULT_LOCAL_HARNESS_ID } from "./runtimes/index.js";
 
 import type { LocalHarnessExecutionTarget } from "./local-turn.js";
+import { headlessLocalHarness } from "./headless.js";
 
 /** How long PostHog's yes stands for one member and harness. */
 const ROLLOUT_ANSWER_TTL_MS = 60_000;
@@ -51,7 +52,7 @@ export function resetLocalHarnessRolloutForTests(): void {
  * rollback reaches a member within the minute, and the kill switch and the
  * member's authorization are still read on every turn.
  */
-async function localHarnessRolloutEnabled(subject: string, email: string | undefined, harnessId: SupportedLocalHarnessId): Promise<boolean> {
+export async function localHarnessRolloutEnabled(subject: string, email: string | undefined, harnessId: SupportedLocalHarnessId): Promise<boolean> {
   const flag = localHarnessRolloutFlag(harnessId);
   const key = JSON.stringify([flag, subject, email ?? null]);
   if ((rolloutEnabledUntil.get(key) ?? 0) > Date.now()) return true;
@@ -84,6 +85,21 @@ export async function verifyLocalHarnessMember(bearer: string, projectId: string
   if (!Array.isArray(projects) || !projects.some(p => String(p._id) === projectId)) throw new Error("Project membership is required for local execution");
   if (!(await localHarnessRolloutEnabled(actor.actor.subject, user?.email, harnessId))) throw new Error(`Local ${name} is not available for this account yet`);
   return actor.actor;
+}
+
+/**
+ * A headless run's member (`headless.ts`): the subject of its caller's CLI
+ * login, whose `/api/v1` project and lease already proved the membership a
+ * signed-in Inspector asks Convex for. The kill switch and the rollout still
+ * apply, as they do to every turn.
+ */
+async function verifyHeadlessMember(projectId: string, harnessId: SupportedLocalHarnessId) {
+  const run = headlessLocalHarness()!;
+  const name = harnessDisplayName(harnessId);
+  if (HOSTED_MODE || !LOCAL_HARNESS_ENABLED) throw new Error(`Local ${name} is unavailable on this server`);
+  if (run.projectId !== projectId) throw new Error("Project membership is required for local execution");
+  if (!(await localHarnessRolloutEnabled(run.actor.subject, run.email, harnessId))) throw new Error(`Local ${name} is not available for this account yet`);
+  return run.actor;
 }
 
 export class LocalRuntimePreparingError extends Error {}
@@ -170,7 +186,10 @@ async function resolveLocalHarnessTarget(
 ) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const name = harnessDisplayName(harnessId);
-  const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, args.trustedActor, harnessId);
+  const headless = headlessLocalHarness() !== undefined && !setup;
+  const actor = headless
+    ? await verifyHeadlessMember(args.projectId, harnessId)
+    : await verifyLocalHarnessMember(args.bearer, args.projectId, args.trustedActor, harnessId);
   const machineId = await getLocalMachineId();
   setup?.signal?.throwIfAborted();
   const consent = setup ? null : await readLocalHarnessConsentState(actor.userId, machineId, args.projectId, harnessId);
@@ -258,7 +277,9 @@ async function resolveLocalHarnessTarget(
     // Detached work reuses the instance registered by the original member setup.
     if (args.trustedActor) {
       if (!identity.keyId) throw new Error(`Reopen ${name} from Playground before starting local background work`);
-    } else {
+    } else if (!headless) {
+      // This instance's key signs a signed-in member's model calls; a
+      // headless run's go on its caller's lease (`headless.ts`).
       const registration = await registerLocalInstance({ machineId, publicKey: identity.publicKey, bearer: args.bearer });
       if (!registration.ok) throw new Error(registration.error);
       setRegisteredKeyId(registration.keyId);

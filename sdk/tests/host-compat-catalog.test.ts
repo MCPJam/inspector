@@ -171,6 +171,7 @@ describe("bundledHostCompatCatalog", () => {
       "compatibilityEvidence",
       "styleVariablesByTheme",
       "doubleIframed",
+      "unconfirmedTools",
     ] as const;
 
     for (const host of getCatalogHosts(catalog)) {

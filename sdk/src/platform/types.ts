@@ -3104,6 +3104,11 @@ export interface PlatformClient {
   /** Product ownership of the row (null for untagged). Never an auth signal. */
   ownerScope: Record<string, unknown> | null;
   hasComputer: boolean;
+  /**
+   * The project's default client: the one an eval run uses when it names
+   * none. At most one per list. Absent from an older server.
+   */
+  isDefault?: boolean;
   createdAt: number;
   updatedAt: number;
 }

@@ -64,6 +64,41 @@ describe("useConformanceServerData", () => {
       tasksAdvice: [],
     });
   });
+  it("loads the saved POST triggers only for a picked Events check that uses one", async () => {
+    const posts = [{ checkId: "events-3", version: "v1", hasBody: false }];
+    const withEvents = (enabled: boolean) => ({
+      ...row,
+      defaultInputs: {
+        eventsInput: {
+          checkInputs: { "events-3": { enabled, trigger: { kind: "url" } } },
+        },
+      },
+    });
+    const { result } = renderHook(() => useConformanceServerData(props));
+    client.query
+      .mockResolvedValueOnce(withEvents(true))
+      .mockResolvedValueOnce(posts);
+    await act(async () => {
+      expect(await result.current.loadDefaults("alpha")).toMatchObject({
+        eventPosts: posts,
+      });
+    });
+    expect(getFunctionName(client.query.mock.calls[1][0])).toBe(
+      "conformancePosts:list",
+    );
+    expect(client.query.mock.calls[1][1]).toEqual({
+      projectId: "proj_1",
+      serverId: "srv_1",
+    });
+
+    client.query.mockClear().mockResolvedValueOnce(withEvents(false));
+    await act(async () => {
+      expect(await result.current.loadDefaults("alpha")).not.toHaveProperty(
+        "eventPosts",
+      );
+    });
+    expect(client.query).toHaveBeenCalledTimes(1);
+  });
   it("reacts to another browser and follows server renames by ID", async () => {
     const hook = renderHook((args) => useConformanceServerData(args), {
       initialProps: props,

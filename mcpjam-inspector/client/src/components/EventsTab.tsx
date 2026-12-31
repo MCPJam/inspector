@@ -524,7 +524,7 @@ function EventsTabContent({
           await reauthorizeHosted({ subscriptionId: subscription.id });
           break;
         case "slot-state": {
-          if (!projectId) break;
+          if (hosted && !projectId) break;
           const state = await fetchEventsSlotState({
             projectId,
             subscriptionId: subscription.id,

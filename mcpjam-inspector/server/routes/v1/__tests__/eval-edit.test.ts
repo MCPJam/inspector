@@ -2543,7 +2543,7 @@ cases:
     process.env.CONVEX_HTTP_URL = "https://backend.test";
     const capture = vi
       .spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring")
-      .mockResolvedValue({ toolSnapshot: [] } as any);
+      .mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
@@ -2831,6 +2831,70 @@ cases:
     }
   });
 
+  it("generate covers the resources the environment's client lets a model read", async () => {
+    const backend = authoringBackend();
+    backend.capture.mockResolvedValue({
+      toolSnapshot: {
+        servers: [
+          {
+            serverId: "srv_env_live",
+            tools: [],
+            initialize: { capabilities: { resources: {} } },
+          },
+        ],
+      },
+    } as any);
+    const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        listResources: vi.fn().mockResolvedValue({ resources: [resource] }),
+        disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    try {
+      const res = await generateWith({
+        body: {},
+        query: (name) => {
+          if (name === "testSuites:getTestSuite")
+            return Promise.resolve({
+              ...SUITE_DOC,
+              environmentIds: ["env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+            });
+          if (name === "projectEnvironments:resolveEnvironmentForLaunch")
+            return Promise.resolve({
+              environmentRef: {
+                environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                name: "Staging",
+                revision: 3,
+              },
+              hostId: "host1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              selectedServerIds: ["srv_env_live"],
+              servers: [{ serverId: "srv_env_live", name: "env server" }],
+            });
+          if (name === "hosts:getHost") {
+            const modelResources = { list: true, read: true };
+            return Promise.resolve({
+              config: { mcpProfile: { modelResources } },
+            });
+          }
+          return undefined;
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(convexQueryMock).toHaveBeenCalledWith("hosts:getHost", {
+        hostId: "host1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      });
+      const { toolSnapshot } = backend.sent();
+      expect(toolSnapshot.servers[0].resources).toEqual([resource]);
+      expect(toolSnapshot.builtInTools.map((tool: any) => tool.name)).toEqual([
+        "list_mcp_resources",
+        "read_mcp_resource",
+      ]);
+    } finally {
+      backend.restore();
+    }
+  });
+
   /** The authoring job `startAuthoringJobAndAwait` polls, set per test. */
   let authoringStatus: Record<string, unknown> | null = null;
 
@@ -2850,7 +2914,7 @@ cases:
     const oldUrl = process.env.CONVEX_HTTP_URL;
     process.env.EVAL_AUTHORING_GENERATION_V1_ENABLED = "true";
     process.env.CONVEX_HTTP_URL = "https://backend.test";
-    const capture = vi.spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring").mockResolvedValue({ toolSnapshot: [] } as any);
+    const capture = vi.spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring").mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, { status: 503 }));
     try {
       const response = await generateWith({});
@@ -3172,7 +3236,7 @@ cases:
     process.env.CONVEX_HTTP_URL = "https://backend.test";
     const capture = vi
       .spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring")
-      .mockResolvedValue({ toolSnapshot: [] } as any);
+      .mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
@@ -3221,6 +3285,38 @@ cases:
     }
   });
 
+  it("an import covers the server's resources, also next to tools", async () => {
+    const backend = authoringBackend();
+    backend.capture.mockResolvedValue({
+      toolSnapshot: {
+        servers: [
+          {
+            serverId: "srv_shop",
+            tools: [{ name: "find_order" }],
+            initialize: { capabilities: { resources: {} } },
+          },
+        ],
+      },
+    } as any);
+    const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        listResources: vi.fn().mockResolvedValue({ resources: [resource] }),
+        listResourceTemplates: vi
+          .fn()
+          .mockResolvedValue({ resourceTemplates: [] }),
+        disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    try {
+      await importWith({});
+      const { toolSnapshot } = backend.sent();
+      expect(toolSnapshot.servers[0].resources).toEqual([resource]);
+    } finally {
+      backend.restore();
+    }
+  });
+
   it("answers 202 with a job id when the wait runs out", async () => {
     // The caller disconnecting is what ends the wait early here; a real slow
     // job ends it by the clock. Either way the job is NOT cancelled — the id
@@ -3231,7 +3327,7 @@ cases:
     process.env.CONVEX_HTTP_URL = "https://backend.test";
     const capture = vi
       .spyOn(authoringHelpers, "captureToolSnapshotForEvalAuthoring")
-      .mockResolvedValue({ toolSnapshot: [] } as any);
+      .mockResolvedValue({ toolSnapshot: { servers: [] } } as any);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(

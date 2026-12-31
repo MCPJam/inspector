@@ -1,12 +1,19 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
+import { useProjectMembers, type ProjectMember } from "@/hooks/useProjects";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@mcpjam/design-system/dropdown-menu";
 import {
@@ -21,16 +28,25 @@ import {
 } from "@mcpjam/design-system/alert-dialog";
 import { useHostedOAuthConnections } from "@/hooks/use-hosted-oauth-connections";
 import { updateOAuthConnection } from "@/lib/apis/web/oauth-connections";
-import { useSignInSharing } from "@/hooks/use-sign-in-sharing";
 import {
+  useSignInSharing,
+  type SharingOperation,
+  type UpdateSharing,
+} from "@/hooks/use-sign-in-sharing";
+import {
+  connectionAccessLabel,
   connectionLabel,
+  connectionLabels,
   MAX_ACCOUNT_ROWS_PER_SERVER,
   MAX_LIVE_ACCOUNTS_PER_SERVER,
   type ConnectionIntent,
   type OAuthConnection,
 } from "@/shared/oauth-connections";
-import { SignInSharingControl } from "./SignInSharingControl";
-import { LocalRunsControl } from "./LocalRunsControl";
+import {
+  SignInSharingControl,
+  sharingOperations,
+  sharingActionLabel,
+} from "./SignInSharingControl";
 import {
   EXPIRY_UNKNOWN,
   formatAccountTime,
@@ -138,59 +154,27 @@ export function ConnectionAccountsSection({
   onSwitch: () => void | Promise<void>;
   signInPending?: boolean;
 }) {
-  const {
-    connections,
-    shared,
-    localDeliveryAllowed,
-    loaded,
-    landed,
-    error,
-    refetch,
-  } = useHostedOAuthConnections(projectId, serverId, enabled);
   const sharing = useSignInSharing({ projectId, serverId, enabled });
+  const { connections, shared, loaded, error, refetch } =
+    useHostedOAuthConnections(projectId, serverId, enabled);
+  const { activeMembers } = useProjectMembers({
+    projectId: projectId ?? null,
+    isAuthenticated:
+      enabled &&
+      connections.some((row) => !!row.access && row.access !== "personal"),
+  });
   if (!enabled || !projectId || !serverId) return null;
   return (
     <ConnectionAccountsList
+      key={serverId}
+      members={activeMembers.filter((member) => member.hasAccess)}
       connections={connections}
       shared={loaded ? shared : undefined}
       error={error}
       onReload={refetch}
       isAdmin={sharing.isAdmin}
-      localDeliveryAllowed={localDeliveryAllowed}
-      sharingControl={
-        // Allow local runs doesn't wait for the eval flag: local runs are for
-        // every organization, and local apps often read flags as off.
-        loaded && (sharing.canShare || (sharing.isAdmin && shared)) ? (
-          <div className="space-y-2">
-            {sharing.canShare ? (
-              <SignInSharingControl
-                shared={shared}
-                accountCount={shared ? connections.length : 0}
-                onChange={async (next) => {
-                  await sharing.setSharing(next);
-                  // So the live connection signs in with the new kind of account.
-                  // The sharing change is saved either way, so a failed reconnect
-                  // gets its own message instead of failing the change.
-                  try {
-                    await onSwitch();
-                  } catch {
-                    toast.error(
-                      "Sharing changed, but the server could not reconnect. Reconnect it to use the new accounts.",
-                    );
-                  }
-                }}
-              />
-            ) : null}
-            {shared && sharing.isAdmin ? (
-              <LocalRunsControl
-                allowed={localDeliveryAllowed}
-                listVersion={landed}
-                onChange={sharing.setLocalRuns}
-              />
-            ) : null}
-          </div>
-        ) : null
-      }
+      localDeliveryAllowed
+      onSharingChange={loaded ? sharing.setSharing : undefined}
       onAuthenticate={onAuthenticate}
       signInPending={signInPending}
       onUpdate={async (connection, operation, label) => {
@@ -207,18 +191,49 @@ export function ConnectionAccountsSection({
   );
 }
 
-/**
- * The list itself, given its rows. On a shared server the rows are the
- * project's accounts: admins manage them and connect more, and everyone else
- * sees them read-only, since the backend refuses their writes.
- */
+function AccountAudience({ members, identity, access }: {
+  members: ProjectMember[];
+  identity: string;
+  access: string;
+}) {
+  const count = `${members.length} ${members.length === 1 ? "member" : "members"}`;
+  return (
+    <Popover>
+      <PopoverTrigger
+        type="button"
+        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`${identity}, ${access}, ${count}. View members`}
+      >
+        <Users aria-hidden className="size-3.5" />
+        {count}
+      </PopoverTrigger>
+      <PopoverContent portalled={false} align="start" aria-label={`Who can use ${identity}`}>
+        <p className="text-sm font-medium">{access}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Everyone in this project can use this account.
+        </p>
+        <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto text-sm">
+          {members.map((member) => (
+            <li key={member._id} className="break-words">
+              {member.user?.name || member.email}
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Web clients and older backends still use the list-wide sharing state. */
 export function ConnectionAccountsList({
+  members = [],
   connections,
   shared,
   error,
   onReload,
   isAdmin,
   sharingControl,
+  onSharingChange,
   localDeliveryAllowed,
   onAuthenticate,
   signInPending = false,
@@ -226,16 +241,18 @@ export function ConnectionAccountsList({
   terms = SERVER_ACCOUNT_TERMS,
   limit = SERVER_ACCOUNT_LIMIT,
 }: {
+  members?: ProjectMember[];
   connections: OAuthConnection[];
   /** Undefined until the server's list answers. */
   shared: boolean | undefined;
-  /** On a shared server: whether members' local apps may use its accounts. */
+  /** Whether members' local apps may use these accounts. Web accounts have a switch for it. */
   localDeliveryAllowed?: boolean;
   error?: string;
   /** Loads the list again after it failed to load. */
   onReload?: () => void;
   isAdmin: boolean;
   sharingControl?: ReactNode;
+  onSharingChange?: UpdateSharing;
   /** Adds an account or signs one in again. Without it the list offers neither. */
   onAuthenticate?: (intent: ConnectionIntent) => void | Promise<void>;
   /** A sign-in to this server is under way, so another can't start. */
@@ -248,13 +265,30 @@ export function ConnectionAccountsList({
   terms?: AccountListTerms;
   limit?: AccountListLimit;
 }) {
-  const canManage = shared !== true || isAdmin;
+  const perAccount = connections.some((row) => row.access !== undefined);
+  const projectOnly = shared && !perAccount;
+  // Keep the original index for unnamed accounts and confirmation labels.
+  const rows = Array.from(connections.entries()).sort(
+    ([, a], [, b]) => Number(b.isDefault) - Number(a.isDefault),
+  );
+  const needsDefault =
+    perAccount &&
+    !connections.some((row) => row.isDefault) &&
+    connections.some((row) => !row.needsReauth);
+  const canAdd = !projectOnly || isAdmin;
+  const owned = connections.filter(
+    (row) => row.access !== "shared" && row.access !== "project",
+  );
+  const [pending, setPending] = useState<{
+    connectionId: string;
+    operation: SharingOperation;
+    name: string;
+  }>();
   // An account that needs reconnecting holds no token, so it counts only
   // toward the row limit.
   const atLiveLimit =
-    connections.filter((connection) => !connection.needsReauth).length >=
-    limit.live;
-  const atAccountLimit = atLiveLimit || connections.length >= limit.rows;
+    owned.filter((connection) => !connection.needsReauth).length >= limit.live;
+  const atAccountLimit = atLiveLimit || owned.length >= limit.rows;
   const fullNote =
     atAccountLimit && limit.full
       ? limit.full[atLiveLimit ? "live" : "rows"]
@@ -291,7 +325,7 @@ export function ConnectionAccountsList({
     <div className="space-y-2 pt-2">
       {sharingControl ? <div className="pb-2">{sharingControl}</div> : null}
       <p className="text-xs font-medium text-muted-foreground">
-        {shared ? "Project accounts" : "Connected accounts"}
+        {projectOnly ? "Project accounts" : "Connected accounts"}
       </p>
 
       {error && (
@@ -308,7 +342,7 @@ export function ConnectionAccountsList({
       )}
 
       {/* Whoever has no share control still sees that the server is shared. */}
-      {shared && !sharingControl ? (
+      {projectOnly && !sharingControl ? (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <Users aria-hidden className="mt-px size-3.5 shrink-0" />
           {localDeliveryAllowed
@@ -316,7 +350,7 @@ export function ConnectionAccountsList({
             : "Shared with the project. Your hosted runs can act as these accounts, and project admins manage them. To use them from your local app, ask a project admin to turn on Allow local runs."}
         </p>
       ) : null}
-      {shared && !connections.length ? (
+      {projectOnly && !connections.length ? (
         <p className="text-xs text-muted-foreground">
           {isAdmin
             ? "No project accounts yet. Connect one so members' runs can use it."
@@ -324,12 +358,28 @@ export function ConnectionAccountsList({
         </p>
       ) : null}
 
+      {needsDefault && (
+        <p className="text-xs text-foreground">
+          Open an account menu and choose Set as default.
+        </p>
+      )}
+
       <div className="space-y-1">
-        {connections.map((connection, index) => {
+        {rows.map(([index, connection]) => {
           // The user's name for the account, else the server's, else its
           // stored number: one name per account, the same as chat's.
           const identity = connectionLabel(connection, index);
           const caption = captionOf(connection, identity);
+          const access = connectionAccessLabel(connection.access);
+          const canEdit = connection.access
+            ? connection.access !== "shared" &&
+              (connection.access !== "project" || isAdmin)
+            : !shared || isAdmin;
+          const canSetDefault =
+            (!connection.isDefault || connection.automaticDefault) &&
+            (canEdit || !!access);
+          const operations =
+            isAdmin && onSharingChange ? sharingOperations(connection) : [];
           return (
             <div
               key={connection.connectionId}
@@ -372,22 +422,36 @@ export function ConnectionAccountsList({
                     <p className="truncate text-sm text-foreground">
                       {identity}
                     </p>
-                    {connection.needsReauth ? (
-                      <p className="truncate text-xs text-destructive">
-                        {terms.needsReauth}
-                      </p>
-                    ) : (
-                      caption && (
-                        <p className="truncate text-xs text-muted-foreground">
-                          {caption}
-                        </p>
-                      )
+                    {(access || caption || connection.needsReauth) && (
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        {access &&
+                          (connection.access !== "personal" &&
+                          members.length > 0 ? (
+                            <AccountAudience
+                              members={members}
+                              identity={identity}
+                              access={access}
+                            />
+                          ) : (
+                            <span className="shrink-0">{access}</span>
+                          ))}
+                        {access && (caption || connection.needsReauth) && (
+                          <span aria-hidden>·</span>
+                        )}
+                        {connection.needsReauth ? (
+                          <span className="truncate text-destructive">
+                            {terms.needsReauth}
+                          </span>
+                        ) : (
+                          caption && <span className="truncate">{caption}</span>
+                        )}
+                      </div>
                     )}
                   </>
                 )}
               </div>
 
-              {canManage ? (
+              {canEdit || canSetDefault ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -396,7 +460,7 @@ export function ConnectionAccountsList({
                       disabled={busy}
                       // Two accounts can share an address, so the caption has
                       // to disambiguate or both buttons read the same.
-                      aria-label={`Manage ${identity}${
+                      aria-label={`Manage ${identity}${access ? `, ${access}` : ""}${
                         caption ? `: ${caption}` : ""
                       }`}
                     >
@@ -413,16 +477,18 @@ export function ConnectionAccountsList({
                       renameRef.current?.select();
                     }}
                   >
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        renameHeldFocus.current = false;
-                        renameOnMenuClose.current = true;
-                        setRenaming(connection.connectionId);
-                      }}
-                    >
-                      Rename
-                    </DropdownMenuItem>
-                    {!connection.isDefault && (
+                    {canEdit && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          renameHeldFocus.current = false;
+                          renameOnMenuClose.current = true;
+                          setRenaming(connection.connectionId);
+                        }}
+                      >
+                        Rename
+                      </DropdownMenuItem>
+                    )}
+                    {canSetDefault && (
                       <DropdownMenuItem
                         disabled={connection.needsReauth}
                         onSelect={() => void update(connection, "default")}
@@ -430,7 +496,7 @@ export function ConnectionAccountsList({
                         Set as default
                       </DropdownMenuItem>
                     )}
-                    {terms.reauthenticate && onAuthenticate ? (
+                    {canEdit && terms.reauthenticate && onAuthenticate ? (
                       <DropdownMenuItem
                         disabled={signInPending}
                         onSelect={() =>
@@ -443,12 +509,30 @@ export function ConnectionAccountsList({
                         {terms.reauthenticate}
                       </DropdownMenuItem>
                     ) : null}
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onSelect={() => setRemoving(connection)}
-                    >
-                      Remove
-                    </DropdownMenuItem>
+                    {operations.length > 0 && <DropdownMenuSeparator />}
+                    {operations.map((operation) => (
+                      <DropdownMenuItem
+                        key={operation}
+                        onSelect={() =>
+                          setPending({
+                            connectionId: connection.connectionId,
+                            operation,
+                            name: connectionLabels(connections)[index],
+                          })
+                        }
+                      >
+                        {sharingActionLabel(operation)}
+                      </DropdownMenuItem>
+                    ))}
+                    {operations.length > 0 && <DropdownMenuSeparator />}
+                    {canEdit && (
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onSelect={() => setRemoving(connection)}
+                      >
+                        Remove
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
@@ -458,7 +542,7 @@ export function ConnectionAccountsList({
       </div>
 
       {/* Hidden until the list answers: adding depends on the server's mode. */}
-      {shared !== undefined && canManage && onAuthenticate && (
+      {shared !== undefined && canAdd && onAuthenticate && (
         <>
           <button
             type="button"
@@ -487,6 +571,14 @@ export function ConnectionAccountsList({
         </>
       )}
 
+      {pending && onSharingChange && (
+        <SignInSharingControl
+          {...pending}
+          onChange={onSharingChange}
+          onClose={() => setPending(undefined)}
+        />
+      )}
+
       <AlertDialog
         open={!!removing}
         onOpenChange={(open) => {
@@ -496,7 +588,12 @@ export function ConnectionAccountsList({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this account?</AlertDialogTitle>
-            <AlertDialogDescription>{terms.removeBody}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {terms.removeBody}
+              {(removing?.access === "project" ||
+                removing?.access === "sharedByYou") &&
+                " Members will lose access and evals that use this account will need another one."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

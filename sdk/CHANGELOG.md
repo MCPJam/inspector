@@ -1,5 +1,105 @@
 # `@mcpjam/sdk` changelog
 
+## 12.13.0
+
+### Minor Changes
+
+- [#9665](https://github.com/MCPJam/inspector/pull/9665) [`499da28`](https://github.com/MCPJam/inspector/commit/499da2833abcfbcf7c48add0edb0b48f51e5e613) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - `events-5` ("Server says when it leaves out missed events") now works with any replay limit. Tell it how many missed events your server sends at most: `--replay-limit <n>` in the CLI, `replayLimit` in the SDK, or the "Replay limit" box in the Inspector. The check makes one event more than that and expects `truncated: true`. It tests polling and webhooks, and no longer push streams.
+
+- [#9686](https://github.com/MCPJam/inspector/pull/9686) [`84fd5b7`](https://github.com/MCPJam/inspector/commit/84fd5b7fd1f688cd6f31883dbb2063a01a9ea2c8) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add the `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS` switch for two kinds of Events rule check: the ones that can only read a push stream (`events-1` and `events-2`) and the ones for a SHOULD rule (`events-22` and `events-23`). It is off by default, so a run with `MCPJAM_CONFORMANCE_EVENTS_ENABLED` on leaves those four out, and naming one in `--checks` or `checkIds` gives an error that names the switch. The other rule checks run as before. `runEventsConformance` takes the same choice as `pushAndShoulds`.
+
+- [#9665](https://github.com/MCPJam/inspector/pull/9665) [`499da28`](https://github.com/MCPJam/inspector/commit/499da2833abcfbcf7c48add0edb0b48f51e5e613) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add the first five Events rule checks, which run when `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on: additive schema changes keep subscriptions open (`events-1`), quiet streams get heartbeats (`events-2`), a missing `cursor` means start from now (`events-3`, skipped when the event type has no replay) and is accepted (`events-4`), and a server that leaves out missed events says `truncated: true` (`events-5`, skipped until you give the server's replay limit).
+
+- [#9666](https://github.com/MCPJam/inspector/pull/9666) [`6bc85eb`](https://github.com/MCPJam/inspector/commit/6bc85eb7d65ceac75eae62d4aabee5f3a01cddbc) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add five Events rule checks for `events/subscribe`, which run when `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on: malformed webhook secrets are refused (`events-6`), a subscription expires unless the client asked for no expiry (`events-7`), a caller with no login cannot subscribe or unsubscribe (`events-8`), an `http://` callback URL is refused (`events-9`), and a user cannot subscribe to events they have no permission for (`events-10`). For `events-10`, name an event and arguments that are off limits for the caller in `checkInputs`; without them the check is skipped. It is also skipped, and says what to fix, when that event has no webhook delivery or the arguments break its `inputSchema`, because the server would refuse those to any caller. When it passes, the result shows the server's error, so you can tell a missing permission from a wrong name. When a run has no login or no webhook receiver, the rule checks that need one are skipped too: they say what to set up, and cost no points.
+
+- [#9667](https://github.com/MCPJam/inspector/pull/9667) [`0a65ff3`](https://github.com/MCPJam/inspector/commit/0a65ff378a9518c9ff9cbb9e34c1f67d39f2ba13) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add five Events rule checks for failed webhook deliveries, which run when `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on: a delivery answered with `410` is not sent again and the subscription lives on (`events-11`), `deliveryStatus.lastError` is one of the six listed words (`events-12`) and does not repeat the endpoint's answer (`events-13`), each retry has a new timestamp and signature (`events-14`), and an event answered with `413` is not sent again (`events-15`). The local webhook receiver can now answer deliveries with an error (`answerEvents`), and its observations include `webhookTimestamp` and `signatureValid`.
+
+- [#9668](https://github.com/MCPJam/inspector/pull/9668) [`082fc97`](https://github.com/MCPJam/inspector/commit/082fc97e2b515374966c3564bc60101b6de12cfb) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add three Events rule checks for callback safety, which run when `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on: a delivery does not follow a `302` or `307` redirect (`events-16`), no event is sent to a URL that gave a wrong answer to the challenge (`events-17`), and the challenge does not follow a redirect either (`events-18`). The local webhook receiver can now answer a challenge with a redirect (`answerChallenge`) and hand out a second URL that records who follows (`trapUrl`).
+
+- [#9669](https://github.com/MCPJam/inspector/pull/9669) [`8210498`](https://github.com/MCPJam/inspector/commit/8210498643cad4a41977556701e9be333e906ec0) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add three Events rule checks for the headers of webhook deliveries, which run when `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on: every delivery has `webhook-id`, `webhook-timestamp` and `webhook-signature` (`events-19`), the `webhook-id` is not made from the `eventId` (`events-20`), and `X-MCP-Subscription-Id` holds the subscription's `id` (`events-21`). A rejection listed by a conformance webhook receiver can now name the headers the request had (`headerNames`).
+
+- [#9660](https://github.com/MCPJam/inspector/pull/9660) [`1e78eb2`](https://github.com/MCPJam/inspector/commit/1e78eb26fc7212f3e24de9ca94dedf85d4271be1) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add the `MCPJAM_CONFORMANCE_EVENTS_ENABLED` switch for the new Events rule checks (`events-1` and up). It is off by default, so the SDK and CLI keep running the current Events checks. With the switch on, an Events conformance run uses only the rule checks.
+
+- [#9670](https://github.com/MCPJam/inspector/pull/9670) [`c24b619`](https://github.com/MCPJam/inspector/commit/c24b61909c3314f1164e9b1f256fd469c44ae2c1) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add two Events rule checks for SHOULD rules, which run when `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on: a webhook subscription is not granted for longer than the client's `ttlMs` (`events-22`), and the body of a delivery is at most 256 KiB (`events-23`). A server that breaks one of them gets a warning, never a failure.
+
+### Patch Changes
+
+- [#9762](https://github.com/MCPJam/inspector/pull/9762) [`88fe840`](https://github.com/MCPJam/inspector/commit/88fe8406542bc2ef1c37ee13f5875e2c82c03516) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The Events rule checks `events-11` to `events-16` and `events-18` say "could not run" when the webhook receiver answered with another status than the check asked for. Before, a receiver that ignored the request made them judge the server by a normal delivery. `events-11` and `events-15` no longer depend on the clock of a remote receiver, and `events-13` names the status line only when the receiver could mark it.
+
+- [#9665](https://github.com/MCPJam/inspector/pull/9665) [`499da28`](https://github.com/MCPJam/inspector/commit/499da2833abcfbcf7c48add0edb0b48f51e5e613) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - An Events rule check can have a description, which the Inspector shows when you open the check's row. `events-3` has the first one, and its name is now "A request with no cursor delivers only new events".
+
+- [#9857](https://github.com/MCPJam/inspector/pull/9857) [`ed0da8d`](https://github.com/MCPJam/inspector/commit/ed0da8de36fed8e302196daf25d72a5569ce03ab) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - GUI and CLI diagnostics track tunnel startup failures separately from later disconnects. The startup failure rate excludes cancellations and tunnel reuse.
+
+## 12.12.3
+
+### Patch Changes
+
+- [#9854](https://github.com/MCPJam/inspector/pull/9854) [`d939f0e`](https://github.com/MCPJam/inspector/commit/d939f0e7e7649c8f8f047901c4c90baefbb3f821) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Show MCP Events delivery methods in client comparisons and filter support by Poll, Push, or Webhooks. The bundled catalog now includes Claude Code and OpenCode delivery methods.
+
+## 12.12.2
+
+### Patch Changes
+
+- [#9822](https://github.com/MCPJam/inspector/pull/9822) [`09dcfe0`](https://github.com/MCPJam/inspector/commit/09dcfe031f71af32c5bc6135640c64f389b55ebf) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Skip invalid Sentry trace and span IDs in strict telemetry and retain valid spans from the same batch.
+
+- [#9828](https://github.com/MCPJam/inspector/pull/9828) [`a28fd20`](https://github.com/MCPJam/inspector/commit/a28fd202c70239af9a70c1eb114a658f92cbaacb) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Restrict desktop default session permissions, gate OAuth popups to the main frame, and remove allow-popups-to-escape-sandbox from default widget iframe sandboxes.
+
+- [#9806](https://github.com/MCPJam/inspector/pull/9806) [`d3270d5`](https://github.com/MCPJam/inspector/commit/d3270d5fa00a022ff77edbea7b7f04798495d599) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Choose what each client's model can do with MCP resources in the Playground. The MCP Protocol section of a client has four new switches: Lists resources, Lists UI resources, Lists resource templates and Reads resources. The SDK keeps the setting (`mcpProfile.modelResources`) when it saves or exports a client.
+
+- [#9826](https://github.com/MCPJam/inspector/pull/9826) [`145cd68`](https://github.com/MCPJam/inspector/commit/145cd68f661a6fb54bc66b598cde6b3040ce722a) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Update Claude Web, Claude Desktop, Claude Code Desktop and ChatGPT Web templates with measured resource access and widget behavior. The three Claude clients allow widget calls to model-only tools. Claude Desktop keeps widgets inline when they request fullscreen, advertises file downloads and denies microphone and clipboard access. Unconfirmed app tools and WebMCP start off in these four templates. The public comparison still shows those results as untested.
+
+- [#9816](https://github.com/MCPJam/inspector/pull/9816) [`4301f7b`](https://github.com/MCPJam/inspector/commit/4301f7b653eb88710ca69f24dac8c18bca14c62a) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Keep approved trace names, parent links, HTTP status and all supplied child spans in strict Sentry telemetry. Inspector server transactions omit actor identity.
+
+## 12.12.1
+
+### Patch Changes
+
+- [#9805](https://github.com/MCPJam/inspector/pull/9805) [`c2fddd9`](https://github.com/MCPJam/inspector/commit/c2fddd9772b4fb1841d205c9d1c70cc3853649fe) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Let Inspector's Node server label generic fatal errors with an approved event name when no application frames survive filtering. The default SDK reporting policy stays unchanged.
+
+## 12.12.0
+
+### Minor Changes
+
+- [#9560](https://github.com/MCPJam/inspector/pull/9560) [`7e9e694`](https://github.com/MCPJam/inspector/commit/7e9e69433a0261fd994a87b9cdc9ff9ca232504b) Thanks [@chelojimenez](https://github.com/chelojimenez)! - The app's eval engine (`@mcpjam/inspector/eval-engine`) can run a client's real agent (Claude Code, OpenCode, and Codex on Macs with Apple silicon) on the machine that runs it, with no Inspector server and nothing written to MCPJam's backend. The caller names the member the Playground setup authorized and sends the agent's model calls on its own project lease; session state stays in the process. `checkLocalHarness` says, before a run starts, whether the agent can run here and why not. The engine contract gains `localHarness` and its types.
+
+### Patch Changes
+
+- [#9791](https://github.com/MCPJam/inspector/pull/9791) [`ea6e6d6`](https://github.com/MCPJam/inspector/commit/ea6e6d6caf56f6cb53b90a4626ee64496fa7f3ac) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` and `--host` now connect with the client's saved cancellation and tool-list-change settings. A client that never opens the notification channel, ignores `tools/list_changed`, or doesn't cancel tool calls in one protocol era now behaves that way on the run, as it does in the app.
+
+- [#9794](https://github.com/MCPJam/inspector/pull/9794) [`8ff23ff`](https://github.com/MCPJam/inspector/commit/8ff23ff5526d0167d77e1246e0ff467292001f5c) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Fit large text results from successful widget tool calls into the judge's context window and report each shortened result.
+
+- [#9789](https://github.com/MCPJam/inspector/pull/9789) [`78fa7b9`](https://github.com/MCPJam/inspector/commit/78fa7b9753f2d6c6f58c334ca831051ee6c9af2e) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Keep approved query names and error categories in diagnostic reports. Record connection, chat and manual tool outcomes on installed copies without sending prompts, tool inputs or server addresses in these events. Feedback submitted from the app now includes its platform and version.
+
+## 12.11.0
+
+### Minor Changes
+
+- [#7942](https://github.com/MCPJam/inspector/pull/7942) [`7445451`](https://github.com/MCPJam/inspector/commit/7445451977be0cf5e55a50e35f4f5adeb6d214df) Thanks [@olartgabo](https://github.com/olartgabo)! - Credit refusals now tell agents how to recover, with one action and an exact resume command. When MCPJam credits refuse an `mcpjam cloud eval run` launch, or stop a run partway, and the step is one a person must take (anything but `wait`), the CLI exits `6` (blocked) and `eval status` on the run exits `6` too. Human output prints the one-action `Recovery:` line and a `Resume:` command; JSON carries `resumeCommand` and the same command as `resumeArgv`. The resume command is the same launch with `--resume` (a refused launch, reusing the idempotency key) or `--resume --resume-from <runId>` (a stopped run, which reruns only that run's unfinished cases with the launch's grading flags and the key `resume:<runId>`). A refused launch that ran with nothing attached resumes with the new `--require-no-attachments` flag, which refuses the run if an environment or client has been attached since. Running a resume that is refused again prints `Still blocked:` and exits `6`, never retrying on its own; a run the resume started that later stops gets its own resume command. `eval status` JSON adds `resumeNeedsInput` when the command has placeholders a person must replace, and its resume keeps the accounts chosen for the run. The SDK exports `accountsChosenForRun`, which lists them, and the `resume` call on `get_eval_run` names them too.
+
+- [#9559](https://github.com/MCPJam/inspector/pull/9559) [`ca6d581`](https://github.com/MCPJam/inspector/commit/ca6d5811e0064cd54380d7cfede9990845d21f05) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` runs a suite file on the project's client, as a hosted run of the file does: the client the file names in `target.hosts`, else the project's default client as saved in the app, edits included. The report and the summary line name the client. A client the file names that the project doesn't have, or one with a custom agent loop, stops the run before it starts. What a local run can't give a client (its computer, browser or saved skills) is left out with a warning, and when the server can't say which client is the default the run uses the default client's starting settings and says so.
+  
+  The API's client list marks the project's default client (`isDefault`).
+
+## 12.10.0
+
+### Minor Changes
+
+- [#9649](https://github.com/MCPJam/inspector/pull/9649) [`029cafc`](https://github.com/MCPJam/inspector/commit/029cafc6267d9f9c84d6c02db175f2c991ff451c) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Configure Events conformance inputs per check in Python and TypeScript. Delivery checks now honor the configured wait and ignore replayed events. The CLI explains how local HTTP callbacks affect HTTPS grading.
+
+- [#9607](https://github.com/MCPJam/inspector/pull/9607) [`32c1833`](https://github.com/MCPJam/inspector/commit/32c1833cc3d187a0b0928033a921bee226a77a42) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add per-delivery trigger selection, optional pre-trigger `delayMs`, per-mode `waitForEventMs`, and catalog-resolved trigger preview grouping for Events conformance.
+
+- [#9596](https://github.com/MCPJam/inspector/pull/9596) [`d8501de`](https://github.com/MCPJam/inspector/commit/d8501dea47c01e94b62818879db34167f1b04f40) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add unified Events conformance verification across webhook, polling, and push delivery modes with shared trigger grouping, isolated local and hosted receivers, composite conformance reporting, and Inspector UI support.
+
+### Patch Changes
+
+- [#9657](https://github.com/MCPJam/inspector/pull/9657) [`38f0f11`](https://github.com/MCPJam/inspector/commit/38f0f11d0635e6528abb1dc3592cf72996a96345) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Keep Events discovery on the selected protocol revision, preserve mixed-run results, and clean up webhook subscriptions when a follow-up probe fails. Saved checkpoints now reflect HTTP callback violations immediately.
+
+## 12.9.1
+
+### Patch Changes
+
+- [#9617](https://github.com/MCPJam/inspector/pull/9617) [`a3887ea`](https://github.com/MCPJam/inspector/commit/a3887eab90c4af8932d4a9db86ba245ee0ed732f) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Filter unactionable AI SDK warnings and deduplicate remaining warnings during SDK model calls without replacing developer-configured `AI_SDK_LOG_WARNINGS` handlers, and share the warning filter with `@mcpjam/cli`.
+
 ## 12.9.0
 
 ### Minor Changes

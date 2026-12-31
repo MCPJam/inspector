@@ -168,7 +168,7 @@ export async function main(
   try {
     const restoreConsole = routeConsoleToStderr();
     try {
-      await program.parseAsync(argv as string[]);
+      await telemetry.run(() => program.parseAsync(argv));
     } finally {
       restoreConsole();
     }

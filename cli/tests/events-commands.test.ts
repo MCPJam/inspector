@@ -310,7 +310,7 @@ test("events watch --mode webhook --insecure-local-receiver verifies, delivers, 
       assert.equal(fixture.subscriptions().length, 0);
       assert.ok(fixture.received.some((entry) => entry.method === "events/unsubscribe"));
       assert.match(run.stderr, /NON-CONFORMANT/);
-      assert.match(run.stderr, /never count as a conformance pass/);
+      assert.match(run.stderr, /Servers that require HTTPS will reject this callback/);
       assert.match(run.stderr, /Unsubscribed\./);
       assertNoSecrets(run);
     },

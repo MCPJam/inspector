@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import test from "node:test";
 import type { CreateTunnelResult } from "@mcpjam/sdk/platform";
+import { Command } from "commander";
+import { WebSocketServer } from "ws";
+import {
+  TunnelAttempt,
+  type TunnelEvent,
+} from "@mcpjam/sdk/internal/telemetry";
+import { captureTunnelEvent, initTelemetry } from "../src/lib/telemetry.js";
+import {
+  cleanTelemetryEnv,
+  createStatePath,
+  createRecordingClient,
+} from "./support/telemetry-harness.js";
+import { RelayConnection } from "../src/lib/tunnel/relay-client.js";
 import {
   TunnelSession,
   type LocalBridgeLike,
@@ -8,6 +22,49 @@ import {
   type TunnelSessionDeps,
   type TunnelSessionResult,
 } from "../src/lib/tunnel/tunnel-session.js";
+
+test("the relay declares only the CLI kind and honors telemetry opt-outs", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  let declaration: string | string[] | undefined;
+  server.on("connection", (socket, request) => {
+    declaration = request.headers["x-mcpjam-client"];
+    socket.send(JSON.stringify({ t: "hello" }));
+  });
+  const relayWsUrl = `ws://127.0.0.1:${address.port}/agent`;
+  async function handshake(args: string[], env: NodeJS.ProcessEnv = {}) {
+    const program = new Command().name("mcpjam").option("--no-telemetry");
+    initTelemetry(program, "test", {
+      statePath: await createStatePath(),
+      env: cleanTelemetryEnv(env),
+    });
+    program.command("tunnel").action(async () => {
+      const relay = new RelayConnection({
+        ...makeGrantResult().grant,
+        relayWsUrl,
+        localAddr: "http://127.0.0.1:9090",
+        publicHost: "tunnel.example.com",
+      });
+      try {
+        await relay.connect();
+      } finally {
+        relay.close();
+      }
+    });
+    await program.parseAsync(["node", "mcpjam", ...args, "tunnel"]);
+    return declaration;
+  }
+  try {
+    assert.equal(await handshake([]), '{"kind":"cli"}');
+    assert.equal(await handshake(["--no-telemetry"]), undefined);
+    assert.equal(await handshake([], { DO_NOT_TRACK: "1" }), undefined);
+    assert.equal(await handshake([], { MCPJAM_TELEMETRY_DEBUG: "1" }), undefined);
+  } finally {
+    server.close();
+  }
+});
 
 function makeGrantResult(secretVersion = 1): CreateTunnelResult {
   return {
@@ -153,6 +210,148 @@ async function waitFor(predicate: () => boolean, ms = 1_000): Promise<void> {
   }
 }
 
+test("initial relay retries produce one outcome and later loss is separate", async () => {
+  for (const recover of [true, false]) {
+    const edge = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await once(edge, "listening");
+    const address = edge.address();
+    assert.ok(address && typeof address !== "string");
+    let dials = 0;
+    edge.on("connection", (socket) => {
+      dials++;
+      if (dials === 1) socket.close(1012);
+      else if (recover) socket.send(JSON.stringify({ t: "hello" }));
+      else socket.close(4001);
+    });
+    const events: TunnelEvent[] = [];
+    const { session } = makeHarness({
+      attempt: new TunnelAttempt("cli", (e) => events.push(e)),
+      connectRelay: ({ grant, localAddr, onPermanentFailure }) =>
+        new RelayConnection({
+          ...grant,
+          localAddr,
+          onPermanentFailure,
+          relayWsUrl: `ws://127.0.0.1:${address.port}/agent`,
+          publicHost: "tunnel.example.com",
+        }),
+    });
+    try {
+      if (recover) {
+        await session.start();
+        for (const socket of edge.clients) socket.close(4001);
+        await session.waitUntilClosed();
+        assert.deepEqual(
+          events.map((e) => e.outcome),
+          ["started", "ready", "disconnected"],
+        );
+      } else {
+        await assert.rejects(session.start());
+        assert.deepEqual(
+          events.map((e) => e.outcome),
+          ["started", "failed"],
+        );
+        assert.equal(events[1]?.tunnel_stage, "relay");
+      }
+      assert.equal(dials, 2);
+    } finally {
+      await session.stop();
+      edge.close();
+    }
+  }
+});
+
+test("an attempt reports its final startup stage and never the error message", async () => {
+  for (const stage of ["grant", "bridge", "relay"] as const) {
+    const events: TunnelEvent[] = [];
+    const fail = async () => {
+      throw new Error("private");
+    };
+    const { session } = makeHarness({
+      attempt: new TunnelAttempt("cli", (e) => events.push(e)),
+      ...(stage === "grant"
+        ? { createGrant: fail }
+        : stage === "bridge"
+          ? { startBridge: fail }
+          : {
+              connectionBehavior: {
+                failOnConnect: "Timed out connecting to the tunnel relay",
+              },
+            }),
+    });
+    await assert.rejects(session.start());
+    await session.stop();
+    assert.deepEqual(
+      events.map((e) => e.outcome),
+      ["started", "failed"],
+    );
+    assert.deepEqual(events[1], {
+      attempt_id: events[0]!.attempt_id,
+      tunnel_surface: "cli",
+      outcome: "failed",
+      tunnel_stage: stage,
+      failure_code: stage === "relay" ? "timeout" : "failed",
+    });
+  }
+});
+
+test("interrupt before readiness is one cancellation even if the grant later fails", async () => {
+  const events: TunnelEvent[] = [];
+  const { session } = makeHarness({
+    attempt: new TunnelAttempt("cli", (e) => events.push(e)),
+    createGrant: (signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("cancelled")));
+      }),
+  });
+  const started = session.start();
+  await Promise.all([session.stop(), assert.rejects(started)]);
+  assert.deepEqual(
+    events.map((e) => e.outcome),
+    ["started", "cancelled"],
+  );
+});
+
+test("tunnel events share CLI opt outs and permanent loss stays separate from startup", async () => {
+  for (const disabled of [true, false]) {
+    const program = new Command().name("mcpjam").option("--no-telemetry");
+    const recorder = createRecordingClient();
+    const telemetry = initTelemetry(program, "test", {
+      statePath: await createStatePath(),
+      env: cleanTelemetryEnv(),
+      createClient: recorder.createClient,
+    });
+    program.command("tunnel").action(async () => {
+      const h = makeHarness({
+        attempt: new TunnelAttempt("cli", (e) =>
+          captureTunnelEvent(e, "production"),
+        ),
+      });
+      await h.session.start();
+      h.firePermanent("private", 4001);
+      await h.session.waitUntilClosed();
+    });
+    await program.parseAsync([
+      "node",
+      "mcpjam",
+      ...(disabled ? ["--no-telemetry"] : []),
+      "tunnel",
+    ]);
+    await telemetry.flush();
+    assert.deepEqual(
+      recorder.events.map((e) => e.properties.outcome),
+      disabled ? [] : ["started", "ready", "disconnected"],
+    );
+    assert.ok(
+      recorder.events.every(
+        (e) =>
+          e.event === "tunnel_lifecycle" &&
+          e.properties.environment === "production",
+      ),
+    );
+    assert.ok(!JSON.stringify(recorder.events).includes("private"));
+  }
+});
+
 test("start creates the grant, starts the bridge, connects, and reports the grant", async () => {
   const harness = makeHarness();
 
@@ -186,7 +385,10 @@ test("start applies the handshake-race guard: a permanent close between hello an
 });
 
 test("close 4000 remints: new grant, new connection, rotated onGrant, session stays up", async () => {
-  const harness = makeHarness();
+  const events: TunnelEvent[] = [];
+  const harness = makeHarness({
+    attempt: new TunnelAttempt("cli", (event) => events.push(event)),
+  });
   await harness.session.start();
 
   harness.firePermanent("expired", 4000);
@@ -199,6 +401,10 @@ test("close 4000 remints: new grant, new connection, rotated onGrant, session st
   assert.equal(harness.grants[1]!.result.grant.connectToken, "ct-2");
   assert.equal(await settledWithin(harness.session), null);
   await harness.session.stop();
+  assert.deepEqual(
+    events.map((e) => e.outcome),
+    ["started", "ready"],
+  );
 });
 
 test("rapid-fire 4000 loops hit the remint cap and exit 1", async () => {

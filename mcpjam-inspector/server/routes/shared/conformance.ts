@@ -245,7 +245,7 @@ export async function runProtocolConformance(
 }
 
 /** A run pin overrides saved accept-lists without changing the main connection. */
-function pinSuiteVersion<T extends MCPServerConfig>(
+export function pinSuiteVersion<T extends MCPServerConfig>(
   config: T,
   protocolVersion?: McpProtocolVersion,
 ): T {
