@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
 import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
+import { events12 } from "../../src/events-conformance/rules/events-12.js";
 import { FIXTURE_EMIT_TOOL } from "../support/dual-era-events.js";
 import {
   deliverToReceiver,
@@ -32,6 +33,9 @@ const BATCH: EventsRuleCheckId[] = [
 ];
 const TRUSTED = "?eventsCaller=trusted";
 const broken = (how: string) => `${TRUSTED}&webhook=${how}`;
+/** The whole message of events-12, so none of the server's words fit in. */
+const HIDDEN =
+  /^lastError is not one of connection_refused, timeout, tls_error, http_4xx, http_5xx, challenge_failed\. Its value is hidden, because it may hold a secret$/;
 
 const ROWS: Row[] = [
   [
@@ -50,7 +54,7 @@ const ROWS: Row[] = [
   ],
   ["events-11", "F2", broken("drop-410"), "Fail", /got no more events/],
   ["events-12", "P1", TRUSTED, "Pass", /^lastError is "http_5xx"$/],
-  ["events-12", "F1", broken("error-other-word"), "Fail", /"server_error"/],
+  ["events-12", "F1", broken("error-other-word"), "Fail", HIDDEN],
   ["events-12", "S2", broken("no-status"), "Skip", /has no deliveryStatus/],
   ["events-13", "P1", TRUSTED, "Pass", /holds nothing/],
   ["events-13", "F1", broken("error-raw-body"), "Fail", /endpoint's body$/],
@@ -166,33 +170,15 @@ describe.concurrent("batch 3 of the Events rule checks", () => {
     );
   }, 30_000);
 
-  it("events-12 shows no part of a webhook secret that lastError quotes", async () => {
-    let key = "";
-    const result = await runRulesOnFixture({
-      query: broken("error-other-word"),
-      config: { checkIds: ["events-12"] },
-      connection: {
-        baseFetch: async (input, init) => {
-          const response = await fetch(input, init);
-          const { method, params } = JSON.parse(String(init?.body ?? "{}"));
-          if (method !== "events/subscribe") return response;
-          // Without its prefix, and so late that the message would cut it.
-          key = params.delivery.secret.replace(/^whsec_/, "");
-          const said = `could not sign the event for this subscription with the key ${key}`;
-          const answer = await response.text();
-          return new Response(
-            answer.replace('"server_error"', JSON.stringify(said)),
-            response
-          );
-        },
-      },
-    });
-    expect(result.checks).toMatchObject([{ status: "failed" }]);
-    const message = result.checks[0]?.message;
-    expect(message).toContain("with the key whsec_<redacted>");
-    expect(key.length).toBeGreaterThan(8);
-    expect(message).not.toContain(key.slice(0, 8));
-  }, 30_000);
+  it.each([
+    "no delivery for the login token eyJhbGciOi",
+    "http_5xx: Bearer eyJhbGciOi",
+    { error: "eyJhbGciOi" },
+  ])("events-12 shows nothing of the lastError %j", (lastError) => {
+    const { verdict, message } = events12.grade({ kind: "error", lastError });
+    expect(verdict).toBe("failed");
+    expect(message).toMatch(HIDDEN);
+  });
 
   it("is a Warning when no event is delivered", async () => {
     const result = await runRulesOnFixture({
