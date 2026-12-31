@@ -1,3 +1,4 @@
+import { deferred } from "@mcpjam/testing/unit";
 import { createRef, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -204,9 +205,12 @@ describe("What Run takes from the Events form", () => {
 
   it("does not default to stream checks without Push", async () => {
     flags.add("conformance-events-push-and-shoulds");
+    const pending = deferred<Awaited<ReturnType<typeof loadEventsCatalog>>>();
+    vi.mocked(loadEventsCatalog).mockReturnValueOnce(pending.promise);
     render(<Form />);
-    expect(await collect()).toEqual({ input: undefined });
     expect(loadEventsCatalog).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve(catalog));
+    expect(await collect()).toEqual({ input: undefined });
   });
 
   it("starts with the saved picks ticked, and saves them back", async () => {

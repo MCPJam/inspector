@@ -109,7 +109,8 @@ export function ConformanceSetup({
   // and whether each one's arguments box (and the Tasks answers) parses.
   const eventsEnabled = useEventsConformanceEnabled();
   const eventsForm = useRef<EventsFormHandle>(null);
-  const [eventsPicked, setEventsPicked] = useState(false);
+  // Undefined while the Events form discovers its default checks.
+  const [eventsPicked, setEventsPicked] = useState<boolean>();
   // Hosted starts its Events checks before the run page opens.
   const [startingEvents, setStartingEvents] = useState(false);
   const [probes, setProbes] = useState<ConformanceProbes>(
@@ -293,7 +294,7 @@ export function ConformanceSetup({
           : undefined;
       if (currentServerName.current !== targetServerName) return;
       if (targetServerName !== selectionFor) {
-        setEventsPicked(false);
+        setEventsPicked(undefined);
         setSelection(loaded?.selection ?? startingSelection(targetServerName));
         setSelectionFor(targetServerName);
         setProbes(
@@ -494,6 +495,7 @@ export function ConformanceSetup({
                   <Button
                     disabled={
                       !canContinue ||
+                      (eventsEnabled && !!picked && eventsPicked === undefined) ||
                       (!hasEvents && !hasOtherChecks) ||
                       (hasOtherChecks && !inputsValid)
                     }

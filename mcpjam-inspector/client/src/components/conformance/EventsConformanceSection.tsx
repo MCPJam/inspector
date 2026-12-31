@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,7 +15,6 @@ import {
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   EVENTS_RULE_CHECK_CATALOG,
-  type EventsRuleCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import { CallbackField } from "../events/CallbackField";
@@ -22,22 +22,22 @@ import { useCallbackForm } from "../events/use-callback-preference";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
-import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
+import {
+  canDefaultToPush,
+  defaultEventsPicks,
+  discoverEvents,
+  eventsProfile,
+} from "./events-defaults";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import {
   needsEventsReceiver,
   type EventsConformanceInput,
-  type EventsConformanceProfileInput,
 } from "@/shared/conformance-events-input";
-import type {
-  EventDescriptorView,
-  EventsSupportView,
-} from "@/shared/events-api";
+import type { EventDescriptorView } from "@/shared/events-api";
 import { isLocalOnlyMcpServerConfig } from "@/shared/local-only-mcp";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   savedCheckDraft,
-  extractServerDeliveryModes,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
   type ModeDraft,
@@ -84,7 +84,7 @@ type SectionProps = {
   server: ServerWithName;
   formRef?: React.Ref<EventsFormHandle>;
   protocolVersion?: McpProtocolVersion;
-  onSelectionChange?: (selected: boolean) => void;
+  onSelectionChange?: (selected: boolean | undefined) => void;
   persist?: ConformancePersistConfig;
   savedInput?: EventsConformanceInput;
 };
@@ -124,13 +124,7 @@ function EventsSection({
   const [catalogEvents, setCatalogEvents] = useState<EventDescriptorView[]>([]);
   const [serverTools, setServerTools] = useState<Tool[]>([]);
   const [serverBeta, setServerBeta] = useState<boolean>();
-  const profile: EventsConformanceProfileInput = serverBeta
-    ? "beta"
-    : savedInput?.profile === "chatgpt"
-      ? "chatgpt"
-      : serverBeta === false
-        ? "draft"
-        : (savedInput?.profile ?? "draft");
+  const profile = eventsProfile(savedInput?.profile, serverBeta);
   const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
   const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
   const draftFor = (id: string): ModeDraft =>
@@ -148,37 +142,18 @@ function EventsSection({
       setServerBeta(undefined);
       setLocalCallbackBase(undefined);
       setCatalogEvents([]);
-      void (async () => {
-        const allEvents: EventDescriptorView[] = [];
-        let support: EventsSupportView | undefined;
-        let cursor: string | undefined;
-        const seenCursors = new Set<string>();
-        for (let page = 0; page < 20; page += 1) {
-          const catalog = await loadEventsCatalog(serverName, cursor, protocolVersion);
-          if (catalogLoadedForRef.current !== catalogKey) return;
-          if (!support) {
-            support = catalog.support;
-            setLocalCallbackBase(catalog.localCallbackBase);
-            if (support?.declared || support?.beta)
-              setServerBeta(Boolean(support.beta));
-          }
-          if (Array.isArray(catalog.events)) {
-            allEvents.push(...catalog.events);
-          }
-          if (!catalog.nextCursor || seenCursors.has(catalog.nextCursor)) {
-            break;
-          }
-          seenCursors.add(catalog.nextCursor);
-          cursor = catalog.nextCursor;
-        }
-        setCatalogEvents(allEvents);
+      void discoverEvents(
+        serverName,
+        protocolVersion,
+        () => catalogLoadedForRef.current === catalogKey,
+      ).then((catalog) => {
+        if (!catalog || catalogLoadedForRef.current !== catalogKey) return;
+        setLocalCallbackBase(catalog.localCallbackBase);
+        setServerBeta(catalog.beta);
+        setCatalogEvents(catalog.events);
         setCatalogStatus("ready");
-        const advertised = extractServerDeliveryModes({
-          events: allEvents,
-          support,
-        });
-        setServerModes(advertised.length > 0 ? advertised : null);
-      })().catch((err: unknown) => {
+        setServerModes(catalog.modes);
+      }).catch((err: unknown) => {
         // Fall back to runtime/profile modes if catalog discovery fails.
         void err;
         if (catalogLoadedForRef.current === catalogKey) {
@@ -206,20 +181,14 @@ function EventsSection({
 
   // Discover support even with the picker closed. Both defaults need Push.
   const pushAndShoulds = useEventsPushAndShouldsEnabled();
-  const allowDefaults = !hosted && pushAndShoulds && profile !== "chatgpt";
+  const allowDefaults = canDefaultToPush(hosted, pushAndShoulds, profile);
   const discover = explicitPicks ? explicitPicks.size > 0 : allowDefaults;
   useEffect(() => {
     if (discover || catalogLoadedForRef.current) handleOpen(true);
   }, [discover, handleOpen]);
 
   const picked = useMemo(
-    () =>
-      explicitPicks ??
-      new Set<EventsRuleCheckId>(
-        allowDefaults && serverModes?.includes("push")
-          ? ["events-1", "events-2"]
-          : [],
-      ),
+    () => explicitPicks ?? defaultEventsPicks(allowDefaults ? serverModes : null),
     [explicitPicks, allowDefaults, serverModes],
   );
 
@@ -256,9 +225,11 @@ function EventsSection({
         Boolean(server.config) &&
         !isLocalOnlyMcpServerConfig(server.config)));
   const hasChecks = checkIds.length > 0;
-  useEffect(() => {
-    onSelectionChange?.(hasChecks);
-  }, [hasChecks, onSelectionChange]);
+  const pendingDefaults =
+    !explicitPicks && allowDefaults && catalogStatus === "loading";
+  useLayoutEffect(() => {
+    onSelectionChange?.(pendingDefaults ? undefined : hasChecks);
+  }, [pendingDefaults, hasChecks, onSelectionChange]);
 
   const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {};
   for (const { id, modes, usesTrigger } of EVENTS_RULE_CHECK_CATALOG) {
@@ -301,6 +272,7 @@ function EventsSection({
     otherSuites,
     runTimeoutSeconds,
   ) => {
+    if (pendingDefaults) return undefined;
     setError(null);
     const input =
       hasChecks || explicitPicks !== undefined

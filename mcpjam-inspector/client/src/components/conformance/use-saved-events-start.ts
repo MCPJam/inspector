@@ -16,6 +16,7 @@ import {
   useEventsPushAndShouldsEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
+import { canDefaultToPush, discoverEvents } from "./events-defaults";
 import { savedEventsRequest, useHostedEventsLaunch } from "./events-request";
 
 /** The suites besides Events that have a check to run on a version. */
@@ -69,10 +70,22 @@ export function useSavedEventsStart(
     if (!enabled) return undefined;
     // The last run here may hold what is not saved, such as a POST trigger.
     if (last && "checkIds" in last) return last;
+    const input = defaults.inputs.eventsInput;
+    const discover =
+      !input?.checkInputs &&
+      canDefaultToPush(isHostedMode(), pushAndShoulds, input?.profile);
+    // Failed discovery leaves the other suites runnable, just as in setup.
+    const discovered = discover
+      ? await discoverEvents(
+          serverName,
+          version === "auto" ? undefined : version,
+        ).catch(() => undefined)
+      : undefined;
     const request = savedEventsRequest({
       projectId,
       serverName,
-      input: defaults.inputs.eventsInput,
+      input,
+      discovered,
       posts: defaults.eventPosts,
       pushAndShoulds,
     });
