@@ -34,7 +34,7 @@ import {
   type EventsConformanceInput,
 } from "@/shared/conformance-events-input";
 import type { EventDescriptorView } from "@/shared/events-api";
-import { isLocalOnlyMcpServerConfig } from "@/shared/local-only-mcp";
+import { runsOnThisMachine } from "@/shared/local-only-mcp";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   savedCheckDraft,
@@ -219,13 +219,13 @@ function EventsSection({
   const { plainHttp } = callback.fields;
   const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
-  // A server on the internet cannot send to this machine's own address.
+  // A server elsewhere cannot send to this machine's own address, 127.0.0.1.
   const noWebhookUrl =
     !hosted &&
     (!callback.receiver ||
       (callback.receiver.kind === "local" &&
         Boolean(server.config) &&
-        !isLocalOnlyMcpServerConfig(server.config)));
+        !runsOnThisMachine(server.config)));
   const hasChecks = checkIds.length > 0;
   const pendingDefaults =
     !explicitPicks && allowDefaults && catalogStatus === "loading";

@@ -205,6 +205,18 @@ Set the role to **Must pass** (`role: required` in suite files and the API) to l
 
 To turn the judge off, clear the **Goal completion judge** checkbox and save. **Rubric checks** pause while it is off, because they run on the iterations it grades. To skip it for one case, use **Skip the judge for this case** in the case editor.
 
+### How the judge grades
+
+- **Structured output**
+  - Requests a provider-enforced JSON schema; falls back to prompt-described JSON when a provider refuses the format.
+- **Transient retries**
+  - Retries brief `429` and `5xx` responses inside the judge call.
+- **Automatic correction call**
+  - On malformed JSON or rule-breaking output (such as an invalid citation), sends one correction call to the same model when budget allows.
+  - Flat prompt-fee grades and capped Benchmark runs stay at one call.
+- **Thinking-model output budget**
+  - Judge models that think by default (or use a saved reasoning effort) get a 16,384-token output budget instead of 4,096.
+
 ### Rubric checks
 
 Each of the suite's grading criteria is asked separately and passes at a 50% or higher probability of yes. A criterion answered between 0.4 and 0.6 shows **Uncertain** on the iteration scorecard. Rubric checks never fail an iteration or gate a run. The criteria come from `settings.judge.rubric`, set through the API.

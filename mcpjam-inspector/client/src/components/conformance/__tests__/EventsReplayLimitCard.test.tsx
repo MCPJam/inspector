@@ -256,3 +256,11 @@ it("does not ask for a saved URL while it is still loading", async () => {
   tick();
   expect(redTexts()).toEqual([noUrl]);
 });
+
+it("is the card of events-5 in the real catalog", async () => {
+  const { EVENTS_RULE_CHECK_CATALOG: catalog } = await vi.importActual<
+    typeof import("@mcpjam/sdk/browser")
+  >("@mcpjam/sdk/browser");
+  const ids = catalog.filter((c) => c.takesReplayLimit).map((c) => c.id);
+  expect(ids).toEqual(["events-5"]);
+});

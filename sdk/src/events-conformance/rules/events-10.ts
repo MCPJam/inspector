@@ -4,6 +4,7 @@
  * `sdk/verification/Conformance/Events10.lean`.
  */
 import { redactWebhookSecretsInText } from "../../mcp-client-manager/rpc-log-redaction.js";
+import { stableStringifyJson } from "../../widget-runtime/json-utils.js";
 import {
   RuleCouldNotRun,
   type EventsRuleCheck,
@@ -43,10 +44,7 @@ function shownError(message: string, secret: string): string {
 /** Key order does not matter: the spec compares arguments as canonical JSON. */
 function sameTarget(a: RuleTarget, b: RuleTarget): boolean {
   const canonical = ({ name, arguments: args }: RuleTarget) =>
-    JSON.stringify([
-      name,
-      Object.entries(args).sort(([x], [y]) => x.localeCompare(y)),
-    ]);
+    stableStringifyJson([name, args]);
   return canonical(a) === canonical(b);
 }
 

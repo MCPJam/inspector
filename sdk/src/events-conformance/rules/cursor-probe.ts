@@ -70,10 +70,12 @@ export async function subscribeWith(
   cursor: CursorParam
 ): Promise<WebhookSubscription> {
   const callback = await openCallback(ctx);
+  let until = Number.NaN;
   let renewAt = Infinity;
   const ask = async () => {
     const answer = await subscribe(ctx, callback, { rest: cursor });
-    const until = Date.parse(String(answer.ok && answer.result.refreshBefore));
+    // One that failed changes nothing: the last grant runs on, so ask again.
+    if (answer.ok) until = Date.parse(String(answer.result.refreshBefore));
     renewAt = until > Date.now() ? (Date.now() + until) / 2 : Infinity;
     return answer;
   };

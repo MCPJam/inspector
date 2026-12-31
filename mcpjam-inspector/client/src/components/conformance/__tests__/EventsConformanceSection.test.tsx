@@ -64,10 +64,12 @@ const Form = (
   > & { name?: string; url?: string },
 ) => {
   const { name = "Shop", url, ...rest } = props;
+  // A saved server holds its address as a `URL` (see `project-serialization`).
+  const config = url ? { config: { url: new URL(url) } } : {};
   return (
     <EventsConformanceSection
       {...rest}
-      server={{ name, ...(url ? { config: { url } } : {}) } as ServerWithName}
+      server={{ name, ...config } as ServerWithName}
       formRef={formRef}
     />
   );
@@ -392,6 +394,13 @@ describe("Events checks that still need input", () => {
     });
     await expectReady(webhook);
     remote.unmount();
+
+    const network = render(
+      <Form url="http://192.168.1.5:3000/mcp" savedInput={saved("events-4")} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(webhook);
+    network.unmount();
 
     render(
       <Form url="http://localhost:3000/mcp" savedInput={saved("events-4")} />,

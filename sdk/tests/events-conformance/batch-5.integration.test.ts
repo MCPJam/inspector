@@ -114,6 +114,7 @@ describe.concurrent("batch 5 of the Events rule checks", () => {
       events: { autoEmitMs: 60_000 },
       config: { checkIds: BATCH, waitForEventMs: 300 },
     });
+    expect(result.checks).toHaveLength(BATCH.length);
     for (const check of result.checks) {
       expect(check.message).toMatch(/no event was delivered/);
       expect(rubricStatus(check)).toBe("Warning");
