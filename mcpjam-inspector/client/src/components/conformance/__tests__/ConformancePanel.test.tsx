@@ -678,6 +678,7 @@ describe("ConformanceTab", () => {
 
   describe("a run that starts from the saved picks", () => {
     const defaults = {
+      runTimeoutSeconds: 12,
       selection: {
         protocol: ["ping" as const],
         apps: [],
@@ -708,7 +709,6 @@ describe("ConformanceTab", () => {
           eventName: "order",
           arguments: { tripId: "t1" },
           trigger: { kind: "tool", toolName: "create" },
-          waitForEventMs: 5_000,
         },
       },
     };
@@ -772,7 +772,8 @@ describe("ConformanceTab", () => {
         await screen.findByText("Loading Events checks…"),
       ).toBeInTheDocument();
       const [lost, kept] = mockRunEvents.mock.calls.map(([, sent]) => sent);
-      expect(lost).toMatchObject({ ...request, otherSuites: ["protocol"] });
+      expect(lost).toMatchObject({ ...request, otherSuites: ["protocol"], runTimeoutSeconds: 12 });
+      expect(mockRunProtocol.mock.calls[0][1]).toMatchObject({ runTimeoutSeconds: 12 });
       expect(lost.launchId).toBeTruthy();
       expect(kept).toEqual(lost);
     });
@@ -7456,6 +7457,56 @@ it("still marks actively waiting OAuth incomplete when the run expires", async (
     });
     expect(result.current.oauth.verdict).toBe("incomplete");
     expect(result.current.oauth.error).toBe("Run timed out after 1 seconds");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps streamed Events checks at the deadline and ignores a late completion", async () => {
+  vi.useFakeTimers();
+  try {
+    setupSuccessfulRunMocks();
+    const server = createHttpServer();
+    const partial = createEventsResult();
+    let finish: () => void = () => {};
+    mockRunEvents.mockImplementationOnce((_name, options) => {
+      options.onCheckComplete(partial);
+      return new Promise((resolve) => {
+        finish = () => resolve({ success: true, result: partial });
+      });
+    });
+    const { result } = renderHook(() => useConformanceRun({
+      server, runTimeoutSeconds: 1, events: { checkIds: ["events-3", "events-4"] },
+    }));
+    await act(async () => { void result.current.runAll(); });
+    expect(result.current.events).toMatchObject({ status: "running", result: partial });
+    await act(async () => { vi.advanceTimersByTime(1_000); });
+    await act(async () => { finish(); });
+    expect(result.current.events).toMatchObject({
+      status: "done", verdict: "incomplete",
+      result: {
+        outcome: "incomplete", passed: false, timedOut: true,
+        checks: [partial.checks[0], { id: "events-4", status: "skipped", skipReason: "could-not-run" }],
+      },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("counts time waiting for hosted Events to start against the browser suites", async () => {
+  vi.useFakeTimers();
+  try {
+    setupSuccessfulRunMocks();
+    const server = createHttpServer();
+    const runEndsAt = Date.now() + 250;
+    const { result } = renderHook(() => useConformanceRun({
+      server, runTimeoutSeconds: 5, runEndsAt,
+    }));
+    await act(async () => { await result.current.runAll(); });
+    expect(mockRunProtocol.mock.calls[0][1]).toMatchObject({
+      runTimeoutSeconds: 5, remainingRunTimeoutMs: 250,
+    });
   } finally {
     vi.useRealTimers();
   }

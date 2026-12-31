@@ -327,8 +327,8 @@ function ConformanceBody({
   /** The Events checks to run here, or the hosted run already on them. */
   eventsStart?: EventsStart;
 }) {
-  const backgroundRunId =
-    eventsStart && "runId" in eventsStart ? eventsStart.runId : undefined;
+  const hosted = eventsStart && "runId" in eventsStart ? eventsStart : undefined;
+  const backgroundRunId = hosted?.runId;
   const eventsRequest =
     eventsStart && "checkIds" in eventsStart ? eventsStart : undefined;
   // The public score page shares this run state and score calculation.
@@ -338,7 +338,8 @@ function ConformanceBody({
     initialVersionPin,
     initialResolvedProtocolVersion,
     selection,
-    runTimeoutSeconds,
+    runTimeoutSeconds: hosted?.runTimeoutSeconds ?? runTimeoutSeconds,
+    runEndsAt: hosted?.endsAt,
     probes,
     events: eventsRequest,
   });

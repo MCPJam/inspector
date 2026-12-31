@@ -31,7 +31,7 @@ describe("eventsInput persistence encoding", () => {
     }}});
   });
 
-  it("round-trips per-mode triggers, delayMs, and waitForEventMs without custom headers", () => {
+  it("round-trips trigger delays without custom headers or event timeouts", () => {
     const base = initialModesFromInput(false, undefined);
     const eventsInput = buildSavedEventsInput({
       profile: "draft",
@@ -45,7 +45,6 @@ describe("eventsInput persistence encoding", () => {
           triggerToolName: "publish_event",
           triggerToolArgsJson: '{"text":"hello"}',
           triggerDelayMs: "250",
-          waitForEventMs: "12000",
           replayLimit: "100",
         },
         poll: {
@@ -58,7 +57,6 @@ describe("eventsInput persistence encoding", () => {
           triggerUrlBodyJson: '{"source":"poll"}',
           triggerHeaders: [{ id: "1", key: "Authorization", value: "secret" }],
           triggerDelayMs: "500",
-          waitForEventMs: "8000",
         },
         push: {
           ...base.push,
@@ -66,7 +64,6 @@ describe("eventsInput persistence encoding", () => {
           eventName: "",
           argumentsJson: "",
           triggerKind: "wait",
-          waitForEventMs: "60000",
         },
       },
     });
@@ -87,19 +84,31 @@ describe("eventsInput persistence encoding", () => {
       '{"$locale":"en","repo":"mcpjam/inspector"}',
     );
     expect(encoded.eventsInput?.modes?.webhook?.trigger?.delayMs).toBe(250);
-    expect(encoded.eventsInput?.modes?.webhook?.waitForEventMs).toBe(12000);
     expect(encoded.eventsInput?.modes?.webhook?.replayLimit).toBe(100);
     expect(encoded.eventsInput?.modes?.poll?.trigger).not.toHaveProperty(
       "headers",
     );
     expect(encoded.eventsInput?.modes?.poll?.trigger?.delayMs).toBe(500);
-    expect(encoded.eventsInput?.modes?.poll?.waitForEventMs).toBe(8000);
 
     const decoded = decodeStoredProbes(encoded);
     expect(decoded).not.toBeInstanceOf(Error);
     if (!(decoded instanceof Error)) {
       expect(decoded.eventsInput).toEqual(eventsInput);
     }
+  });
+
+  it("drops old waits on read and write, keeping the delay and trigger", () => {
+    const trigger = { kind: "tool" as const, toolName: "call", delayMs: 500 };
+    const check = { enabled: true, eventName: "order", trigger };
+    const legacy = { ...check, waitForEventMs: 100 };
+    const old = {
+      waitForEventMs: 60000,
+      checkInputs: { "events-3": legacy },
+      modes: { poll: legacy },
+    };
+    const wanted = { checkInputs: { "events-3": check }, modes: { poll: check } };
+    expect(decodeStoredProbes({ eventsInput: old })).toEqual({ eventsInput: wanted });
+    expect(encodeStoredProbes({ eventsInput: old }).eventsInput).toEqual(wanted);
   });
 
   it("resolves auto-selected events first so preview and execution produce identical trigger groups", () => {
@@ -113,7 +122,6 @@ describe("eventsInput persistence encoding", () => {
         triggerKind: "tool" as const,
         triggerToolName: "publish_event",
         triggerDelayMs: "100",
-        waitForEventMs: "5000",
       },
       poll: {
         ...base.poll,
@@ -122,7 +130,6 @@ describe("eventsInput persistence encoding", () => {
         triggerKind: "tool" as const,
         triggerToolName: "publish_event",
         triggerDelayMs: "100",
-        waitForEventMs: "7000",
       },
     };
     const catalog = [
@@ -156,8 +163,6 @@ describe("eventsInput persistence encoding", () => {
     expect(preview).toEqual(execPreview);
     expect(execResult.targets.webhook?.eventName).toBe("webhook.event");
     expect(execResult.targets.poll?.eventName).toBe("poll.event");
-    expect(execResult.targets.poll?.waitForEventMs).toBe(7000);
-    expect(execResult.maxWaitMs).toBe(7000);
   });
 });
 

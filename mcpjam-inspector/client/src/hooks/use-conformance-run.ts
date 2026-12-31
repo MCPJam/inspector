@@ -5,7 +5,7 @@ import { useShownSelectionRef } from "./use-shown-selection-ref";
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
 import { useConformanceDeadline } from "./use-conformance-deadline";
 import { useConformanceScores } from "./use-conformance-scores";
-import { useEventsConformance } from "./use-events-conformance";
+import { expireEvents, useEventsConformance } from "./use-events-conformance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // The browser entry excludes Node-only dependencies.
 import {
@@ -91,6 +91,7 @@ export type {
 export interface UseConformanceRunOptions {
   taskTarget?: {projectId:string;serverId:string};
   runTimeoutSeconds?: number;
+  runEndsAt?: number;
   server: ServerWithName;
   /** Where runs start from, for analytics. Defaults to the Conformance tab. */
   analyticsLocation?: ConformanceRunAnalyticsLocation;
@@ -154,7 +155,7 @@ export function useConformanceRun({
   selection,
   probes,
   events: eventsRequest,
-  runTimeoutSeconds,
+  runTimeoutSeconds, runEndsAt,
 }: UseConformanceRunOptions): UseConformanceRunResult {
   const httpServer = isHttpServer(server);
   const serverConfigKey = conformanceTargetKey(server);
@@ -211,7 +212,7 @@ export function useConformanceRun({
 
   const { remember: rememberSession, forget: forgetSession, cancel: cancelSession } = useConformanceOAuthSession();
   const authorizationPopup = useOAuthPopupHandoff();
-  const deadline = useConformanceDeadline((message) => {
+  const deadline = useConformanceDeadline((message, seconds) => {
     authorizationPopup.expire();
     cancelSession();
     latestRunTokenRef.current += 1;
@@ -221,7 +222,8 @@ export function useConformanceRun({
       state.status === "running" || state.status === "needs-authorization"
         ? { ...state, status: "error", error: message, verdict: "incomplete", waitingForAuth: false }
         : state;
-    setProtocol(expire); setApps(expire); setEvents(expire); setTasks(state=>{
+    setEvents((state) => expireEvents(state, eventsRequest, server.name, seconds));
+    setProtocol(expire); setApps(expire); setTasks(state=>{
       const result=taskRecovery.preview;
       return state.status==="running" && result ? {status:"done",result,verdict:verdictOf(result)} : expire(state);
     });
@@ -604,7 +606,7 @@ export function useConformanceRun({
   const runAll = useCallback(async () => {
     const runToken = beginRun();
     taskRecovery.start();
-    deadline.start(runTimeoutSeconds);
+    deadline.start(runTimeoutSeconds, runEndsAt);
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
 
@@ -729,7 +731,7 @@ export function useConformanceRun({
     beginRun,
     taskRecovery,
     deadline.start,
-    runTimeoutSeconds,
+    runTimeoutSeconds, runEndsAt,
     isRunActive,
     resolveVersion, runBudget,
     runApps,

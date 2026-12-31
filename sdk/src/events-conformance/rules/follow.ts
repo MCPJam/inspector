@@ -3,8 +3,9 @@
  * a wanted number of events has followed it, or again from an old cursor.
  */
 import type { DeliveryMode } from "../../events/profiles.js";
-import { subscribeWith } from "./cursor-probe.js";
+import { subscribeWith, type WebhookSubscription } from "./cursor-probe.js";
 import {
+  checkRun,
   openStream,
   polledEvents,
   streamedEvents,
@@ -58,15 +59,16 @@ async function followByPoll(
     if (!reply.ok) return undefined;
     next = cursorOf(reply.result.cursor) ?? next;
     truncated.push(reply.result.truncated);
-    for (const event of polledEvents(reply.result)) {
-      if (!seen.has(event.id)) seen.set(event.id, event);
+    // Anything returned on a start from now predates the new cursor.
+    if (params.cursor !== null) {
+      for (const event of polledEvents(ctx, reply.result)) {
+        if (!seen.has(event.id)) seen.set(event.id, event);
+      }
     }
     return reply.result;
   };
   let page = await read();
   if (!page) return undefined;
-  // What a start from now returns did not follow its cursor.
-  if (from === null) seen.clear();
   const drained = () => page?.hasMore !== true || !cursorOf(page.cursor);
   return {
     cursor: next,
@@ -95,7 +97,7 @@ async function followByPush(
   if (!active) return undefined;
   return {
     cursor: cursorOf(active.params.cursor),
-    events: () => streamedEvents(stream),
+    events: () => streamedEvents(ctx, stream),
     truncated: () => flagOf(active.params.truncated),
     drained: () => false,
     waitMs: () => LOOK_AGAIN_MS,
@@ -111,6 +113,8 @@ async function followByWebhook(
   const subscription = await subscribeWith(ctx, { cursor: from });
   if (!subscription.reply.ok) return undefined;
   const { cursor, truncated } = subscription.reply.result;
+  let newest: WebhookSubscription | undefined;
+  let refreshAt = 0;
   let events: SeenEvent[] = [];
   const look = async () => {
     // POSTs can overtake each other, so arrival order is only the tie-break.
@@ -122,12 +126,13 @@ async function followByWebhook(
     truncated: () => flagOf(truncated),
     drained: () => false,
     async settled() {
-      if (truncated === true) return events.length > 0;
+      if (!events.length || Date.now() < refreshAt) return false;
       // A lost POST may come again after minutes. A URL from now is past every
       // old event: once this one has the same cursor, none is on its way.
-      const now = await subscribeWith(ctx, { cursor: null });
+      newest ??= await subscribeWith(ctx, { cursor: null });
       const here = cursorIn(await subscription.refresh());
-      const there = cursorIn(await now.refresh());
+      const there = cursorIn(await newest.refresh());
+      refreshAt = Date.now() + 500;
       await look();
       return events.length > 0 && here !== null && here === there;
     },
@@ -156,28 +161,24 @@ export function follow(
   return FOLLOW[mode](ctx, from);
 }
 
-/** Look until it is `done`, or `progress` has not grown for `eventWaitMs`. */
+/** Keep watching until the evidence is complete. New pages never buy time. */
 export async function catchUp(
   ctx: RuleContext,
   follower: Follower,
-  done: () => boolean,
-  progress = () => follower.events().length
+  done: () => boolean | Promise<boolean>
 ): Promise<void> {
-  let deadline = Date.now() + ctx.eventWaitMs;
-  while (!done() && !ctx.signal.aborted) {
-    const left = deadline - Date.now();
-    if (left <= 0) return;
-    await ctx.sleep(Math.min(left, follower.waitMs()));
-    const had = progress();
+  for (;;) {
+    checkRun(ctx);
+    if (await done()) return;
+    await ctx.sleep(Math.min(ctx.eventWaitMs, follower.waitMs()));
+    checkRun(ctx);
     await follower.look();
-    if (progress() > had) deadline = Date.now() + ctx.eventWaitMs;
   }
 }
 
 /**
  * Fire the run's trigger until every follower has seen `wanted` events. Events
- * are counted, not triggers: a trigger may publish none, or several. A follower
- * that saw nothing new after a round is given up on.
+ * are counted, not triggers: a trigger may publish none, or several.
  */
 export async function gather(
   ctx: RuleContext,
@@ -208,7 +209,13 @@ export async function gather(
         // One that is done still looks, which keeps its subscription alive.
         if (from === undefined) return one.look();
         const enough = Math.min(wanted, from + fired);
-        return catchUp(ctx, one, () => one.events().length >= enough);
+        return catchUp(ctx, one, () => {
+          const count = one.events().length;
+          // A poll may have hit a lower limit than the one supplied. Missing
+          // events from a truncated and drained page will not arrive later.
+          return count >= enough ||
+            (count > from && one.truncated() === true && one.drained());
+        });
       })
     );
     behind = behind.filter((one) => {

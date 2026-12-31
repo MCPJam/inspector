@@ -226,10 +226,10 @@ export function ConformanceTab({
   // The timeout is set in a server's Settings, which only a saved project
   // server has. Every other run (an unsaved server, or no project) takes the
   // default, the most a run may take anyway.
-  const timeoutFor = (name: string) => {
+  const timeoutFor = (name: string, loaded?: number) => {
     const changed = changedTimeouts[timeoutKeyFor(name)];
     if (changed) return changed.seconds ?? undefined;
-    return savedTimeoutFor(name);
+    return loaded ?? savedTimeoutFor(name);
   };
   // Settings offers the timeout only where it can be saved. The change counts
   // before its save lands, as `saveDefaults` does: Back works while the
@@ -441,7 +441,7 @@ export function ConformanceTab({
           serverName: name,
           version: resolvedVersion ?? pin,
           defaults,
-          runTimeoutSeconds: timeoutFor(name),
+          runTimeoutSeconds: timeoutFor(name, defaults.runTimeoutSeconds),
           last: start?.serverName === name ? start.events : undefined,
         }).catch((error: unknown) => {
           message = error instanceof Error ? error.message : String(error);

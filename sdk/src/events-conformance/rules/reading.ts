@@ -1,5 +1,7 @@
 /** Reading helpers the rule checks share. Pure, or built only on `RuleContext`. */
 import type { DeliveryMode } from "../../events/profiles.js";
+import type { ReceiverObservation } from "../receiver.js";
+import { RuleCouldNotRun } from "./types.js";
 import type {
   RuleContext,
   RuleEventType,
@@ -14,8 +16,6 @@ import type {
 export const MAX_LIST_PAGES = 20;
 /** How often {@link readUntil} reads again, unless the receiver says so. */
 const LOOK_AGAIN_MS = 50;
-/** How long a server gets to confirm a stream. */
-const OPEN_WAIT_MS = 10_000;
 
 export const METHOD_OF: Record<
   DeliveryMode,
@@ -68,7 +68,13 @@ export async function readEventTypes(
   return { eventTypes, unfinished: true };
 }
 
-/** Read again and again until `enough`, and return what was read last. */
+/** A shortened observation is never evidence of silence. */
+export function checkRun(ctx: RuleContext): void {
+  ctx.signal.throwIfAborted();
+  if (ctx.eventWaitMs <= 0) throw new RuleCouldNotRun("Run timed out.");
+}
+
+/** Read until evidence arrives or a rule's observation window is complete. */
 export async function readUntil<T>(
   ctx: RuleContext,
   read: () => Promise<T>,
@@ -77,12 +83,31 @@ export async function readUntil<T>(
   everyMs = ctx.receiver?.observationPollIntervalMs ?? LOOK_AGAIN_MS
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs;
-  let value = await read();
-  while (!enough(value) && Date.now() < deadline && !ctx.signal.aborted) {
-    await ctx.sleep(everyMs);
-    value = await read();
+  for (;;) {
+    checkRun(ctx);
+    // A slow receiver can return an early snapshot after the window ends.
+    const finalRead = Date.now() >= deadline;
+    const value = await read();
+    checkRun(ctx);
+    if (enough(value) || finalRead) return value;
+    const left = deadline - Date.now();
+    if (left <= 0) continue;
+    // A hosted receiver may poll every 500 ms. Leave time for one last read.
+    const next = ctx.eventWaitMs < 2 * everyMs ? Math.min(LOOK_AGAIN_MS, everyMs) : everyMs;
+    await ctx.sleep(Math.min(next, left, ctx.eventWaitMs));
   }
-  return value;
+}
+
+/** Keep challenges and retries, excluding deliveries from earlier checks. */
+export async function observationsFor(
+  ctx: RuleContext,
+  slotId: string
+): Promise<ReceiverObservation[]> {
+  const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
+  return seen.filter(
+    ({ bodyKind, eventId }) =>
+      bodyKind !== "event" || !eventId || ctx.claimEvent?.(eventId) !== false
+  );
 }
 
 /** The arguments the event type's `inputSchema` says a request must carry. */
@@ -107,10 +132,11 @@ export interface SeenEvent {
 }
 
 /** The occurrences in a list of events or event params, without repeats. */
-export function seenEvents(values: readonly unknown[]): SeenEvent[] {
+export function seenEvents(ctx: RuleContext, values: readonly unknown[]): SeenEvent[] {
   const seen = new Map<string, SeenEvent>();
   for (const value of values) {
     if (!isRecord(value) || typeof value.eventId !== "string") continue;
+    if (ctx.claimEvent?.(value.eventId) === false) continue;
     seen.set(value.eventId, {
       id: value.eventId,
       at:
@@ -123,13 +149,14 @@ export function seenEvents(values: readonly unknown[]): SeenEvent[] {
 }
 
 /** The events of a poll result. */
-export function polledEvents(result: Record<string, unknown>): SeenEvent[] {
-  return seenEvents(Array.isArray(result.events) ? result.events : []);
+export function polledEvents(ctx: RuleContext, result: Record<string, unknown>): SeenEvent[] {
+  return seenEvents(ctx, Array.isArray(result.events) ? result.events : []);
 }
 
 /** The events a stream has delivered so far. */
-export function streamedEvents(stream: RuleStream): SeenEvent[] {
+export function streamedEvents(ctx: RuleContext, stream: RuleStream): SeenEvent[] {
   return seenEvents(
+    ctx,
     stream.messages.filter(isKind("event")).map((message) => message.params)
   );
 }
@@ -140,7 +167,8 @@ export async function openStream(
   params: Record<string, unknown>
 ): Promise<{ stream: RuleStream; active: RuleStreamMessage | undefined }> {
   const stream = ctx.openStream(params);
-  const active = await stream.waitFor(isKind("active"), OPEN_WAIT_MS);
+  const active = await stream.waitFor(isKind("active"), ctx.eventWaitMs);
+  checkRun(ctx);
   return { stream, active };
 }
 

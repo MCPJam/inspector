@@ -4,7 +4,7 @@
  * `sdk/verification/Conformance/Events20.lean`.
  */
 import type { ReceiverObservation } from "../receiver.js";
-import { deliveriesWhen } from "./failed-delivery.js";
+import { deliveriesAt } from "./failed-delivery.js";
 import { readUntil } from "./reading.js";
 import { RuleCouldNotRun, type EventsRuleCheck } from "./types.js";
 import {
@@ -87,12 +87,8 @@ export const events20: EventsRuleCheck<Events20Observation> = {
     const shared = await readUntil(
       ctx,
       async () => {
-        const ours = identified(
-          await deliveriesWhen(ctx, first, () => true, 0)
-        );
-        const theirs = identified(
-          await deliveriesWhen(ctx, second, () => true, 0)
-        );
+        const ours = identified(await deliveriesAt(ctx, first));
+        const theirs = identified(await deliveriesAt(ctx, second));
         return ours.flatMap((a) => {
           const b = theirs.find(({ eventId }) => eventId === a.eventId);
           return b ? [{ ...a, webhookIds: [a.webhookId, b.webhookId] }] : [];
@@ -103,7 +99,7 @@ export const events20: EventsRuleCheck<Events20Observation> = {
     );
     if (!shared) {
       throw new RuleCouldNotRun(
-        `no event was delivered to both subscriptions in ${ctx.eventWaitMs} ms`
+        "no event was delivered to both subscriptions before the run ended"
       );
     }
     const { eventId, webhookIds } = shared;

@@ -94,7 +94,7 @@ function setup(baseFetch?: typeof fetch) {
   };
 }
 
-it("returns a shared receipt, survives disconnect beyond five minutes, and deduplicates replay", async () => {
+it("returns a shared receipt, survives disconnect within its budget, and deduplicates replay", async () => {
   const { request, stop } = setup();
   execute.mockImplementationOnce(
     ({ signal }) =>
@@ -113,14 +113,14 @@ it("returns a shared receipt, survives disconnect beyond five minutes, and dedup
     runId: "shared",
     reused: true,
   });
-  await vi.advanceTimersByTimeAsync(321000);
+  await vi.advanceTimersByTimeAsync(299999);
   expect(execute).toHaveBeenCalledTimes(1);
   expect(mutation.mock.calls[0][1]).toMatchObject({
     requestedSuites: ["protocol", "events"],
     backgroundEvents: true,
   });
   expect(mutation.mock.calls.filter(([, args]) => args.events)).toHaveLength(
-    16,
+    14,
   );
   const job = execute.mock.calls[0][0];
   expect(job.signal?.aborted).toBe(false);
@@ -135,6 +135,40 @@ it("returns a shared receipt, survives disconnect beyond five minutes, and dedup
   stop();
   await expect(job.beforeTrigger!()).rejects.toThrow();
   expect(job.signal?.aborted).toBe(true);
+});
+
+it.each([
+  { otherSuites: [], runTimeoutSeconds: 1 },
+  { otherSuites: ["protocol"], runTimeoutSeconds: 1 },
+  { otherSuites: [], runTimeoutSeconds: undefined },
+])("stops Events at the run deadline and keeps earlier checks ($otherSuites, $runTimeoutSeconds)", async ({ otherSuites, runTimeoutSeconds }) => {
+  const { request } = setup();
+  const seconds = runTimeoutSeconds ?? 300;
+  execute.mockImplementationOnce(async (job) => {
+    await job.onCheckComplete!({
+      profile: DRAFT_PROFILE_ID, target: "server", overrides: [],
+      outcome: "passed", passed: true, durationMs: 10,
+      summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+      checks: [{ id: "events-3", title: "First", strength: "MUST", status: "passed", message: "Passed", durationMs: 10 }],
+    });
+    return new Promise(() => {});
+  });
+  expect((await request(undefined, { checkIds: ["events-3", "events-4"], otherSuites, runTimeoutSeconds })).status).toBe(200);
+  expect(mutation.mock.calls[0][1].runTimeoutSeconds).toBe(seconds);
+  await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+  const job = execute.mock.calls[0][0];
+  expect(job.signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(job.signal?.aborted).toBe(true);
+  await expect(job.beforeTrigger!()).rejects.toThrow(/timed out/i);
+  expect(authorized).not.toHaveBeenCalled();
+  const final = action.mock.lastCall?.[1];
+  expect(final).toMatchObject({ status: "completed", report: { passed: false, outcome: "incomplete" } });
+  const cases = final.report.groups.flatMap((group: { cases: unknown[] }) => group.cases);
+  expect(cases).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "events-3", status: "passed" }),
+    expect.objectContaining({ id: "events-4", status: "skipped", skipReason: "could-not-run" }),
+  ]));
 });
 
 it("returns an authorized replay even when the new-run budget is exhausted", async () => {

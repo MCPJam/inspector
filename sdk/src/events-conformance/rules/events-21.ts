@@ -3,7 +3,7 @@
  * subscription `id`)". A challenge carries it too (line 531). Lean model:
  * `sdk/verification/Conformance/Events21.lean`.
  */
-import { readUntil } from "./reading.js";
+import { observationsFor, readUntil } from "./reading.js";
 import type { EventsRuleCheck, RuleContext } from "./types.js";
 import {
   controlProblem,
@@ -38,7 +38,7 @@ async function readPosts(
   { slotId }: Callback,
   id: string | undefined
 ): Promise<Events21Observation["posts"]> {
-  const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
+  const seen = await observationsFor(ctx, slotId);
   return seen.map(({ bodyKind, subscriptionIdHeader }) => ({
     event: bodyKind === "event",
     header: compareHeader(subscriptionIdHeader, id),

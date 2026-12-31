@@ -4,7 +4,8 @@
  * `sdk/verification/Conformance/Events17.lean`.
  */
 import type { ReceiverObservation } from "../receiver.js";
-import { deliveriesWhen, isSameEvent } from "./failed-delivery.js";
+import { deliveriesAt, deliveriesWhen, isSameEvent } from "./failed-delivery.js";
+import { readUntil } from "./reading.js";
 import { RuleCouldNotRun, type EventsRuleCheck } from "./types.js";
 import {
   controlProblem,
@@ -54,16 +55,25 @@ export const events17: EventsRuleCheck<Events17Observation> = {
       return { reply, challenged, delivered: false, published: false };
     }
 
-    const before = await deliveriesWhen(ctx, confirmed, () => true, 0);
+    const before = await deliveriesAt(ctx, confirmed);
     const isNew = (event: ReceiverObservation) =>
       !before.some((old) => isSameEvent(event, old));
     await ctx.trigger();
-    const events = await deliveriesWhen(
+    const first = await readUntil(
       ctx,
-      confirmed,
-      (seen) => seen.some(isNew),
+      async () => {
+        const [wrongly, events] = await Promise.all([
+          deliveriesAt(ctx, refused),
+          deliveriesAt(ctx, confirmed),
+        ]);
+        return { delivered: wrongly.length > 0, published: events.some(isNew) };
+      },
+      ({ delivered, published }) => delivered || published,
       ctx.eventWaitMs
     );
+    if (first.delivered || !first.published) {
+      return { reply, challenged, ...first };
+    }
     const wrongly = await deliveriesWhen(
       ctx,
       refused,
@@ -74,7 +84,7 @@ export const events17: EventsRuleCheck<Events17Observation> = {
       reply,
       challenged,
       delivered: wrongly.length > 0,
-      published: events.some(isNew),
+      published: true,
     };
   },
 

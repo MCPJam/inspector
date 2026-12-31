@@ -53,7 +53,6 @@ import {
   EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
   type EventsCheckId,
   type EventsCheckResult,
-  type EventsCheckStrength,
   type EventsConformanceDeliveryEvidence,
   type EventsConformanceProgressEvent,
   type EventsConformanceResult,
@@ -66,6 +65,10 @@ import {
   type MainWebhookState,
   type WebhookProbeContext,
 } from "./webhook-checks.js";
+
+import { createEventsDeadline } from "./deadline.js";
+import { interruptedEventsResult, strengthFor } from "./interrupted.js";
+import { orderedCheckpoints, scheduleEventsChecks } from "./schedule.js";
 
 export interface EventsConformanceConfig {
   manager: MCPClientManager;
@@ -80,8 +83,12 @@ export interface EventsConformanceConfig {
   /** Legacy subscription arguments per event name (used when `targets` omits a mode). */
   eventArguments?: Record<string, Record<string, unknown>>;
   /** Legacy trigger callback (used when `targets` omits a mode's trigger). */
-  triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
-  /** How long to wait for deliveries after triggering. Default 5 s. */
+  triggerEvent?: (eventName: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+  /** Total budget for this run, including setup, in seconds. Defaults to 300. */
+  runTimeoutSeconds?: number;
+  /** A parent run may already have spent part of the budget. */
+  remainingRunTimeoutMs?: number;
+  /** @deprecated Ignored. Event delivery uses the run deadline. */
   waitForEventMs?: number;
   /**
    * How many missed events the server replays at most, from 1 to 1000.
@@ -125,18 +132,6 @@ export interface EventsConformanceConfig {
 
 const DEFAULT_CHECKS = EVENTS_CHECK_IDS.filter((id) => id !== "events-push-heartbeat");
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
-
-function strengthFor(id: EventsCheckId, profile: EventsProfileId): EventsCheckStrength {
-  switch (id) {
-    case "events-granted-lifetime":
-    case "events-private-callback-rejected":
-      return "SHOULD";
-    case "events-delivery-body-size":
-      return getEventsProfile(profile).maxBodyBytes.value.strength;
-    default:
-      return "MUST";
-  }
-}
 
 function requiredMissing(
   descriptor: EventDescriptorWire,
@@ -200,7 +195,11 @@ export async function runEventsConformance(
   selected.delete(otherDeliveryCheck);
 
   const results = new Map<EventsCheckId, EventsCheckResult>();
-  const { manager, serverId, profile, receiver, signal } = config;
+  const { manager, serverId, profile, receiver } = config;
+  const deadline = createEventsDeadline(config);
+  const { signal } = deadline;
+  const startedIds = new Set<string>();
+  const save = orderedCheckpoints(config.onCheckComplete);
   const profileDef = getEventsProfile(profile);
   const profileModes = new Set<DeliveryMode>(profileDef.deliveryModes.value);
   const overrides: EventsConformanceResult["overrides"] =
@@ -212,7 +211,7 @@ export async function runEventsConformance(
   const cleanupErrors: string[] = [];
 
   const record: WebhookProbeContext["record"] = (id, status, message, extras = {}) => {
-    if (!selected.has(id)) return;
+    if (!selected.has(id) || signal.aborted) return;
     const strength = strengthFor(id, profile);
     const resolved =
       status === "violation" ? (strength === "MUST" ? "failed" : "warned") : status;
@@ -243,31 +242,46 @@ export async function runEventsConformance(
   let protocolVersion: string | undefined;
   let httpCallbackAccepted = false;
   const byCheck: NonNullable<EventsConformanceResult["byCheck"]> = {};
+  try {
+    deadline.check();
+    return await execute();
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    return interruptedEventsResult({
+      partial: finish(true), checkIds: [...selected], target: serverId, profile,
+      durationMs: Date.now() - started, timedOut: deadline.timedOut(), startedIds,
+    });
+  } finally {
+    deadline.dispose();
+  }
+
+  async function execute() {
   if (config.checkInputs !== undefined) {
     if (config.targets || config.triggerEvent || config.eventArguments) {
       throw new Error("checkInputs cannot be combined with targets, eventArguments or triggerEvent");
     }
     const inputs = eventsCheckInputsSchema.parse(config.checkInputs);
     const plan = planEventsChecks([...selected], inputs);
-    for (const {id, mode, target} of plan) {
-      if (signal?.aborted) {
-        skipAll([...selected], "run cancelled", "could-not-run");
-        break;
-      }
+    await scheduleEventsChecks(plan, ({ target }) => !!target?.trigger && target.trigger.kind !== "wait",
+      async ({ id, mode, target }) => {
+      deadline.check();
+      startedIds.add(id);
       if (mode && !target) {
         record(id, "skipped", "Choose an event for this check.", {
           skipReason: "could-not-run", details: needsSetupDetails("eventsEvent"),
         });
-        await config.onCheckComplete?.(finish(true));
-        continue;
+        await deadline.run(() => save(finish(true)));
+        return;
       }
       const part = await runEventsConformance({
-        ...config, __suppressTelemetry: true, checkInputs: undefined,
+        ...config, __suppressTelemetry: true, checkInputs: undefined, signal,
+        remainingRunTimeoutMs: deadline.remainingMs(),
         onProgress: (event) => config.onProgress?.(
           "groupId" in event ? { ...event, groupId: id } : event
         ),
         checkIds: [id], targets: mode && target ? { [mode]: target } : undefined,
       });
+      deadline.check();
       protocolVersion ??= part.protocolVersion;
       httpCallbackAccepted ||= Boolean(part.httpCallbackAccepted);
       cleanupErrors.push(...(part.cleanupErrors ?? []));
@@ -286,10 +300,11 @@ export async function runEventsConformance(
       if (httpCallbackAccepted && results.has(https) && results.get(https)?.status !== "failed") {
         record(https, "violation", "the server accepted a local HTTP callback");
       }
-      await config.onCheckComplete?.(finish(true));
-    }
+      await deadline.run(() => save(finish(true)));
+    }, deadline);
     return finish();
   }
+  for (const id of selected) startedIds.add(id);
   const webhookCtx: WebhookProbeContext = {
     onHttpAccepted: () => { httpCallbackAccepted = true; },
     manager,
@@ -324,9 +339,11 @@ export async function runEventsConformance(
   let mainWebhookState: MainWebhookState | undefined;
 
   try {
+    await deadline.run(async () => {
     run: {
     // ---- 1. Capability + discovery -------------------------------------------
     const support = await manager.ensureEventsSupport(serverId);
+    deadline.check();
     protocolVersion = manager.getNegotiatedProtocolVersion(serverId);
     const declared = hasEventsProfileCapability(support, profile);
     const placement = profileDef.capabilityPlacement.value;
@@ -510,9 +527,7 @@ export async function runEventsConformance(
             descriptor,
             arguments: args,
             trigger,
-            ...(explicit.waitForEventMs !== undefined
-              ? { waitForEventMs: explicit.waitForEventMs }
-              : {}),
+
           },
         };
       }
@@ -611,7 +626,7 @@ export async function runEventsConformance(
       webhookCtx,
       selected,
       webhookDeliveryChecks,
-      waitForEventMs: config.waitForEventMs ?? 5_000,
+      remainingMs: deadline.remainingMs,
       cleanupTimeoutMs: config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS,
       signal,
       beforeTrigger: config.beforeTrigger,
@@ -707,6 +722,7 @@ export async function runEventsConformance(
       skipAll([...selected], "run cancelled", "could-not-run");
     }
     }
+    });
   } finally {
     const errs = await runBoundedCleanup(
       cleanupTasks,
@@ -716,6 +732,7 @@ export async function runEventsConformance(
   }
 
   return finish();
+  }
 
   function finish(checkpoint = false): EventsConformanceResult {
     // Unfinished checks are still waiting, so they have no verdict to save.
@@ -749,16 +766,16 @@ export async function runEventsConformance(
       outcome,
       passed: outcome === "passed",
       overrides,
-      ...(config.checkInputs !== undefined ? {byCheck} : {}),
+      ...(config.checkInputs !== undefined ? {byCheck: { ...byCheck }} : {}),
       ...(httpCallbackAccepted ? {httpCallbackAccepted} : {}),
       checks,
       summary,
       target: serverId,
       durationMs: Date.now() - started,
       ...(Object.keys(selectedTargets).length > 0 ? { selectedTargets } : {}),
-      ...(triggerJournal.length > 0 ? { triggers: triggerJournal } : {}),
-      ...(Object.keys(deliveries).length > 0 ? { deliveries } : {}),
-      ...(cleanupErrors.length > 0 ? { cleanupErrors } : {}),
+      ...(triggerJournal.length > 0 ? { triggers: triggerJournal.map(entry => ({...entry})) } : {}),
+      ...(Object.keys(deliveries).length > 0 ? { deliveries: {...deliveries} } : {}),
+      ...(cleanupErrors.length > 0 ? { cleanupErrors: [...cleanupErrors] } : {}),
       ...(signal?.aborted ? { cancelled: true } : {}),
     };
   }

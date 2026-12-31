@@ -22,13 +22,15 @@ import type {
   EventsConformanceTriggerJournalEntry,
 } from "./types.js";
 
+import { withEventsSignal } from "./deadline.js";
+
 const DEFAULT_TRIGGER_URL_TIMEOUT_MS = 10_000;
 
 export type ResolvedConformanceTrigger =
   | EventsConformanceTrigger
   | {
       kind: "callback";
-      fn: (eventName: string, args: Record<string, unknown>) => Promise<void>;
+      fn: (eventName: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
     };
 
 export interface TriggerGroupInput {
@@ -315,6 +317,7 @@ export async function executeConformanceTrigger(args: {
   beforeTrigger?: () => Promise<void>;
   triggerFetch?: typeof fetch;
   signal?: AbortSignal;
+  remainingMs?: () => number;
 }): Promise<void> {
   const { group, entry, manager, serverId, signal } = args;
   if (group.trigger.kind === "wait") {
@@ -333,7 +336,17 @@ export async function executeConformanceTrigger(args: {
       return;
     }
   }
-  await args.beforeTrigger?.();
+  args.remainingMs?.();
+  if (!signal?.aborted && args.beforeTrigger) {
+    try {
+      await withEventsSignal(signal, args.beforeTrigger);
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+      entry.status = "cancelled";
+      return;
+    }
+  }
+  const remaining = args.remainingMs?.();
   if (signal?.aborted) {
     entry.status = "cancelled";
     return;
@@ -343,17 +356,22 @@ export async function executeConformanceTrigger(args: {
 
   try {
     if (group.trigger.kind === "callback") {
-      await group.trigger.fn(group.eventName, group.arguments);
+      const { fn } = group.trigger;
+      await withEventsSignal(signal, () => fn(group.eventName, group.arguments, signal));
+      args.remainingMs?.();
+      signal?.throwIfAborted();
       entry.status = "completed";
       entry.finishedAt = Date.now();
       return;
     }
     if (group.trigger.kind === "tool") {
-      const result = (await manager.executeTool(
-        serverId,
-        group.trigger.toolName,
-        (group.trigger.arguments ?? {}) as never
-      )) as { isError?: unknown };
+      const tool = group.trigger;
+      const result = await withEventsSignal(signal, () => manager.executeTool(
+        serverId, tool.toolName, tool.arguments ?? {},
+        { request: { signal, timeout: remaining }, respectCancellationPolicy: true }
+      ));
+      args.remainingMs?.();
+      signal?.throwIfAborted();
       entry.finishedAt = Date.now();
       if (result?.isError === true) {
         entry.status = "uncertain";
@@ -394,15 +412,17 @@ export async function executeConformanceTrigger(args: {
       ? AbortSignal.any([signal, timeoutSignal])
       : timeoutSignal;
     const doFetch = args.triggerFetch ?? fetch;
-    const response = await doFetch(parsedUrl.toString(), {
+    const response = await withEventsSignal(requestSignal, () => doFetch(parsedUrl.toString(), {
       method: "POST",
       headers,
       ...(body !== undefined ? { body } : {}),
       redirect: "manual",
       signal: requestSignal,
-    });
+    }));
+    args.remainingMs?.();
+    signal?.throwIfAborted();
     entry.finishedAt = Date.now();
-    await response.body?.cancel().then(
+    void response.body?.cancel().then(
       () => undefined,
       () => undefined
     );

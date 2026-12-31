@@ -167,11 +167,11 @@ test("trigger URL with no body sends an empty POST and no content type", async (
   }
 });
 
-test("trigger URL non-2xx warns with the status only and does not throw", async () => {
+test("trigger URL non-2xx warns and reports the status only to the runner", async () => {
   const target = await startTarget(500);
   try {
     const { ctx, warnings } = collectors();
-    await buildConformanceTrigger({ triggerUrl: target.url }, ctx, NO_CONNECTION)!("e");
+    await assert.rejects(buildConformanceTrigger({ triggerUrl: target.url }, ctx, NO_CONNECTION)!("e"), /HTTP 500/);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0]!, /returned HTTP 500/);
     assert.doesNotMatch(warnings[0]!, /secret-response-body|token=abc/);
@@ -180,12 +180,12 @@ test("trigger URL non-2xx warns with the status only and does not throw", async 
   }
 });
 
-test("trigger URL connection refused warns and does not throw", async () => {
+test("trigger URL connection refused warns and reports the failure to the runner", async () => {
   const target = await startTarget(200);
   const url = target.url;
   await target.close();
   const { ctx, warnings } = collectors();
-  await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+  await assert.rejects(buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e"), /failed/);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0]!, /--trigger-url .* failed/);
 });
@@ -239,7 +239,7 @@ test("connection refused warns with the error code and never the query string", 
   const url = target.url.replace("token=abc", "token=QSECRET");
   await target.close();
   const { ctx, warnings, statuses } = collectors();
-  await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+  await assert.rejects(buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e"), /ECONNREFUSED/);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0]!, /ECONNREFUSED/);
   assert.doesNotMatch(warnings.join("\n") + statuses.join("\n"), /QSECRET/);
@@ -250,7 +250,7 @@ test("non-2xx warns without the query string", async () => {
   try {
     const { ctx, warnings, statuses } = collectors();
     const url = target.url.replace("token=abc", "token=QSECRET");
-    await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+    await assert.rejects(buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e"), /HTTP 503/);
     assert.match(warnings[0]!, /HTTP 503/);
     assert.doesNotMatch(warnings.join("\n") + statuses.join("\n"), /QSECRET/);
   } finally {
@@ -275,11 +275,11 @@ for (const status of [301, 302, 303, 307, 308]) {
     const { port } = redirecting.address() as AddressInfo;
     try {
       const { ctx, warnings } = collectors();
-      await buildConformanceTrigger(
+      await assert.rejects(buildConformanceTrigger(
         { triggerUrl: `http://127.0.0.1:${port}/go?token=QSECRET`, triggerBody: '{"a":1}' },
         ctx,
         NO_CONNECTION,
-      )!("e");
+      )!("e"), /does not follow redirects/);
       assert.equal(warnings.length, 1);
       assert.match(warnings[0]!, new RegExp(`HTTP ${status}`));
       assert.match(warnings[0]!, /does not follow redirects/);
@@ -300,12 +300,12 @@ test("a hung endpoint times out with the configured limit", async () => {
   const { port } = hung.address() as AddressInfo;
   try {
     const { ctx, warnings } = collectors();
-    await buildConformanceTrigger(
+    await assert.rejects(buildConformanceTrigger(
       { triggerUrl: `http://127.0.0.1:${port}/x` },
       ctx,
       NO_CONNECTION,
       { timeoutMs: 100 },
-    )!("e");
+    )!("e"), /timed out after 100ms/);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0]!, /timed out after 100ms/);
   } finally {
@@ -359,10 +359,10 @@ test("trigger tool calls the tool with the parsed args and warns on isError or a
   assert.match(statuses[0]!, /Triggering order\.created with tool make_order/);
   assert.deepEqual(warnings, []);
   mode = "isError";
-  await trigger("order.created");
+  await assert.rejects(trigger("order.created"), /isError/);
   assert.match(warnings[0]!, /make_order returned isError: true/);
   mode = "throw";
-  await trigger("order.created");
+  await assert.rejects(trigger("order.created"), /failed/);
   assert.match(warnings[1]!, /make_order failed: boom/);
 });
 
@@ -625,7 +625,11 @@ test("--trigger-header values never appear on success, non-2xx, connection refus
   const outputs: string[] = [];
   const run = async (triggerUrl: string, settings?: ConformanceTriggerSettings) => {
     const { ctx, warnings, statuses } = collectors();
-    await buildConformanceTrigger({ triggerUrl, triggerHeader: header }, ctx, NO_CONNECTION, settings)!("e");
+    try {
+      await buildConformanceTrigger({ triggerUrl, triggerHeader: header }, ctx, NO_CONNECTION, settings)!("e");
+    } catch (error) {
+      outputs.push(String(error));
+    }
     outputs.push(...warnings, ...statuses);
     return warnings;
   };
@@ -658,7 +662,7 @@ test("messages show only the URL origin, so a token in the path is never printed
   try {
     const { ctx, warnings, statuses } = collectors();
     const url = target.url.replace("/trigger?token=abc", "/hooks/PSECRET");
-    await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+    await assert.rejects(buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e"), /HTTP 503/);
     assert.equal(target.seen.length, 1);
     assert.match(warnings[0]!, /HTTP 503/);
     assert.match(statuses[0]!, /POST http:\/\/127\.0\.0\.1:\d+\.\.\./);

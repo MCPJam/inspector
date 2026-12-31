@@ -34,6 +34,7 @@ global.fetch = fetchMock;
 
 import {
   runProtocolConformance,
+  runEventsConformanceApi,
   runAppsConformance,
   runTasksConformance,
   startOAuthConformance,
@@ -288,4 +289,25 @@ it("defaults the selected limit while preserving remaining budget and cancellati
     signal: controller.signal,
     body: JSON.stringify({ serverId: "my-server", runTimeoutSeconds: 300, remainingRunTimeoutMs: 1200 }),
   }));
+});
+
+it("sends the remaining Events budget and reads completed checks before the result", async () => {
+  const onCheckComplete = vi.fn();
+  const partial = { checks: [{ id: "events-3", status: "passed" }] };
+  const result = { ...partial, outcome: "incomplete", timedOut: true };
+  const frames = [{ partial }, { result }].map((data) => `data: ${JSON.stringify(data)}\n\n`);
+  fetchMock.mockResolvedValue(new Response(frames.join(""), {
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  }));
+  const response = await runEventsConformanceApi("srv", {
+    runTimeoutSeconds: 7, remainingRunTimeoutMs: 3_500, onCheckComplete,
+  });
+  const [path, init] = fetchMock.mock.calls[0];
+  expect(path).toBe("/api/mcp/conformance/events");
+  expect(init.headers.Accept).toBe("text/event-stream");
+  expect(JSON.parse(init.body)).toEqual({
+    serverId: "srv", runTimeoutSeconds: 7, remainingRunTimeoutMs: 3_500,
+  });
+  expect(onCheckComplete).toHaveBeenCalledWith(partial);
+  expect(response).toEqual({ success: true, result });
 });

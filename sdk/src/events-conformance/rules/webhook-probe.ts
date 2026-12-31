@@ -18,6 +18,7 @@ export const CALLBACK_ENDPOINT_ERROR = -32027;
 
 /** The server stopped at a limit, before it judged the request. */
 const RESOURCE_EXHAUSTED = -32025;
+const NOT_FOUND = -32023;
 
 /**
  * An answer to one request. `unclear` says nothing about the request: it has
@@ -127,7 +128,12 @@ export async function unsubscribe(
 ): Promise<void> {
   if (!callback.open.delete(openKey(target, url))) return;
   const delivery = { mode: "webhook", url };
-  await ctx.request("events/unsubscribe", { ...target, delivery });
+  const reply = await ctx.request("events/unsubscribe", { ...target, delivery });
+  if (!reply.ok && reply.code !== NOT_FOUND) {
+    throw new RuleCouldNotRun(
+      `events/unsubscribe failed with ${reply.code ?? "no answer"}`
+    );
+  }
 }
 
 /** The challenges with which the server asked this endpoint to confirm its URL. */

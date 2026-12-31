@@ -142,7 +142,6 @@ it("says at each box what is missing, until it is filled in", async () => {
     [id]: {
       eventName: "order",
       trigger: publish,
-      waitForEventMs: 5000,
       replayLimit: 2,
     },
   });
@@ -152,12 +151,10 @@ it("makes the events itself, also when a wait was saved", async () => {
   listTools.mockResolvedValue({
     tools: [{ name: "publish", inputSchema: { type: "object" } }],
   });
-  await open({ trigger: { kind: "wait" }, waitForEventMs: 60000 });
+  await open({ trigger: { kind: "wait" } });
   expect(await screen.findByText("Choose a tool")).toBeVisible();
-  fireEvent.click(screen.getByText("Timing"));
-  expect(screen.getByLabelText("Polling wait for event (ms)")).toHaveValue(
-    5000,
-  );
+  expect(screen.queryByText("Timing")).toBeNull();
+  expect(screen.queryByText("Event timeout")).toBeNull();
   expect(screen.queryByText("Trigger delay")).toBeNull();
 
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Polling trigger" }), {

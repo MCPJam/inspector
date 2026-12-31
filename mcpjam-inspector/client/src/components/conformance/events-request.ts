@@ -12,7 +12,7 @@ import {
   runEventsConformanceApi,
   type BrowserSuite,
   type EventsRunRequest,
-  type HostedEventsReceipt,
+  type EventsStart,
 } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
@@ -68,7 +68,6 @@ export function savedEventsDraft(
       ? { ...saved, trigger: undefined }
       : saved,
     undefined,
-    undefined,
   );
   const makesEvents = EVENTS_RULE_CHECK_CATALOG.some(
     (check) => check.id === id && check.takesReplayLimit,
@@ -78,7 +77,7 @@ export function savedEventsDraft(
   // one right after the other. The card has no box for a wait or a delay.
   const now = { ...draft, triggerDelayMs: "" };
   return draft.triggerKind === "wait"
-    ? { ...now, triggerKind: "tool", waitForEventMs: "5000" }
+    ? { ...now, triggerKind: "tool" }
     : now;
 }
 
@@ -230,7 +229,7 @@ export function useHostedEventsLaunch() {
         otherSuites: BrowserSuite[];
         runTimeoutSeconds?: number;
       },
-    ): Promise<HostedEventsReceipt> => {
+    ): Promise<Extract<EventsStart, { runId: string }>> => {
       const input = {
         ...request,
         ...options,
@@ -240,6 +239,7 @@ export function useHostedEventsLaunch() {
       const key = JSON.stringify([serverName, input]);
       if (pending.current?.key !== key)
         pending.current = { key, id: crypto.randomUUID() };
+      const endsAt = Date.now() + input.runTimeoutSeconds * 1000;
       const receipt = await runEventsConformanceApi(serverName, {
         ...input,
         launchId: pending.current.id,
@@ -247,7 +247,7 @@ export function useHostedEventsLaunch() {
       if (!("runId" in receipt))
         throw new Error("Could not start the Events checks. Try again.");
       pending.current = null;
-      return receipt;
+      return { ...receipt, runTimeoutSeconds: input.runTimeoutSeconds, endsAt };
     },
     [],
   );

@@ -1,12 +1,16 @@
 import {
   CONFORMANCE_EVENTS_ENV,
   conformanceEventsEnabled,
+  createEventsDeadline,
+  eventsConformanceCheckIds,
   eventsCheckInputsSchema,
+  interruptedEventsResult,
   MAX_REPLAY_LIMIT,
 } from "@mcpjam/sdk";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
+  MAX_TIMER_MS,
   type EventsProfile,
 } from "@mcpjam/sdk/events";
 import {
@@ -313,6 +317,7 @@ export interface EventsConformanceOptions extends EventsTargetOptions {
   triggerBody?: string;
   triggerHeader?: string[];
   waitMs?: number;
+  runTimeoutSeconds?: number;
   replayLimit?: number;
   tlsCert?: string;
   tlsKey?: string;
@@ -370,7 +375,7 @@ function registerConformance(events: Command): void {
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
           .option(
             "--trigger-url <url>",
-            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. Each distinct event and argument combination can send a separate POST. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
+            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. Each distinct event and argument combination can send a separate POST. Can't be combined with --trigger-tool.",
           )
           .option(
             "--trigger-body <json>",
@@ -382,8 +387,19 @@ function registerConformance(events: Command): void {
             collect,
           )
           .option(
+            "--run-timeout-seconds <seconds>",
+            "Time for connection and all Events checks together (default 300 seconds)",
+            (value: string) => {
+              const seconds = positiveInteger("Run timeout")(value);
+              if (seconds * 1_000 > MAX_TIMER_MS) {
+                throw usageError(`Run timeout must be at most ${Math.floor(MAX_TIMER_MS / 1_000)} seconds.`);
+              }
+              return seconds;
+            },
+          )
+          .option(
             "--wait-ms <ms>",
-            "How long to wait for a delivery after triggering (default 5000)",
+            "Deprecated and ignored. Use --run-timeout-seconds.",
             positiveInteger("Wait"),
           )
           .option(
@@ -422,6 +438,9 @@ function registerConformance(events: Command): void {
     ),
   ).action(async (options: EventsConformanceOptions, command: Command) => {
     const ctx = buildContext(options, command);
+    if (options.waitMs !== undefined) {
+      ctx.warn("Warning: --wait-ms is ignored. Use --run-timeout-seconds for the entire run.");
+    }
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
     const perCheck = options.checkInputs !== undefined;
@@ -474,6 +493,8 @@ function registerConformance(events: Command): void {
     }
 
     captureConformanceRunEvent("events", "single");
+    const startedAt = Date.now();
+    const deadline = createEventsDeadline(options);
     const result = await withEventsConnection(options, ctx, (manager, serverId) => {
       const triggerEvent = targets
         ? undefined
@@ -486,7 +507,8 @@ function registerConformance(events: Command): void {
         ...(targets ? { targets } : {}),
         ...(parsed ? { checkInputs: parsed.data } : {eventArguments}),
         ...(triggerEvent ? { triggerEvent } : {}),
-        ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
+        runTimeoutSeconds: options.runTimeoutSeconds,
+        setupDeadline: deadline,
         ...(options.replayLimit !== undefined ? { replayLimit: options.replayLimit } : {}),
         ...(checkIds ? { checkIds } : {}),
         ...(options.heartbeatWaitMs !== undefined
@@ -494,7 +516,17 @@ function registerConformance(events: Command): void {
           : {}),
         status: ctx.status,
       });
-    });
+    }, deadline.signal).catch((error: unknown) => {
+      if (!deadline.timedOut()) throw error;
+      return interruptedEventsResult({
+        profile: ctx.profile.id,
+        target: ctx.target,
+        checkIds: checkIds ?? eventsConformanceCheckIds().filter(id => id !== "events-push-heartbeat"),
+        durationMs: Date.now() - startedAt,
+        timedOut: true,
+        startedIds: new Set(),
+      });
+    }).finally(deadline.dispose);
 
     writeEventsResult(result, ctx);
     ctx.status(renderEventsConformanceTable(result));

@@ -4,7 +4,7 @@
  * deliveries" (line 531). Lean model:
  * `sdk/verification/Conformance/Events19.lean`.
  */
-import { readUntil } from "./reading.js";
+import { observationsFor, readUntil } from "./reading.js";
 import type { EventsRuleCheck, RuleContext } from "./types.js";
 import {
   controlProblem,
@@ -35,7 +35,7 @@ export interface Events19Observation {
 /** Every receiver refuses a POST that misses one of the three headers. */
 async function readPosts(ctx: RuleContext, { slotId }: Callback) {
   // In this order: a refusal is written down before the POST it is about.
-  const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
+  const seen = await observationsFor(ctx, slotId);
   const refused = (await ctx.receiver?.getRejections(slotId)) ?? [];
   return {
     delivered: seen.some(({ bodyKind }) => bodyKind === "event"),

@@ -1,5 +1,11 @@
 import { pinSuiteVersion } from "./conformance.js";
 import { z } from "zod";
+import {
+  conformanceDeadlineFields,
+  ConformanceDeadlineError,
+  runWithinConformanceDeadline,
+} from "./conformance-deadline.js";
+import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "../../../shared/conformance-timeout.js";
 import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "@/shared/client-feature-flags";
 import { needsEventsReceiver } from "@/shared/conformance-events-input";
 import {
@@ -7,6 +13,7 @@ import {
   EVENTS_RULE_CHECK_CATALOG,
   EVENTS_RULE_CHECK_IDS,
   eventsCheckInputsSchema,
+  interruptedEventsResult,
   MCPClientManager,
   MCP_PROTOCOL_VERSIONS,
   runEventsConformance,
@@ -105,7 +112,8 @@ const modeTargetSchema = z
     trigger: triggerSchema.optional(),
     waitForEventMs: z.number().int().min(100).max(300_000).optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ waitForEventMs: _ignored, ...target }) => target);
 
 export const eventsConformanceBodySchema = z.object({
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
@@ -126,7 +134,7 @@ export const eventsConformanceBodySchema = z.object({
   checkIds: z
     .array(z.enum([...EVENTS_CHECK_IDS, ...EVENTS_RULE_CHECK_IDS]))
     .optional(),
-  waitForEventMs: z.number().int().positive().max(300_000).optional(),
+  ...conformanceDeadlineFields,
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
   publicOrigin: z.string().url().optional(),
@@ -180,16 +188,61 @@ export function pushOnlyChecks(ids: readonly string[] = []): string[] {
   );
 }
 
-export interface ExecuteHostedEventsConformanceArgs {
-  serverConfig: MCPServerConfig;
+interface EventsRunOptions {
   body: EventsConformanceBody;
-  /** `conformance-events-push-and-shoulds`. Off unless the route says so. */
-  pushAndShoulds?: boolean;
   signal?: AbortSignal;
+  pushAndShoulds?: boolean;
+  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
+}
+
+/** Include connection setup and teardown in the same deadline as the checks.
+ * If either stalls, the host still has the last completed checks to report. */
+export async function runEventsWithinDeadline(
+  options: EventsRunOptions,
+  target: string,
+  requestStartedAt: number,
+  execute: (args: EventsRunOptions) => Promise<EventsConformanceResult>,
+): Promise<EventsConformanceResult> {
+  const { body, signal, pushAndShoulds } = options;
+  const runTimeoutSeconds = body.runTimeoutSeconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS;
+  const budget = Math.min(runTimeoutSeconds * 1000, body.remainingRunTimeoutMs ?? Infinity);
+  const remaining = () => budget - (Date.now() - requestStartedAt);
+  let partial: EventsConformanceResult | undefined;
+  try {
+    const result = await runWithinConformanceDeadline(
+      { signal, runTimeoutSeconds, remainingRunTimeoutMs: budget, requestStartedAt },
+      (runSignal) => execute({
+        signal: runSignal,
+        body: { ...body, runTimeoutSeconds, remainingRunTimeoutMs: Math.max(1, remaining()) },
+        pushAndShoulds,
+        onCheckComplete: async (result) => {
+          runSignal.throwIfAborted();
+          if (remaining() <= 0) throw new ConformanceDeadlineError();
+          partial = result;
+          await options.onCheckComplete?.(result);
+        },
+      }),
+    );
+    if (remaining() > 0 || result?.timedOut) return result;
+  } catch (error) {
+    if (!(error instanceof ConformanceDeadlineError)) throw error;
+  }
+  return interruptedEventsResult({
+    target,
+    partial,
+    timedOut: true,
+    durationMs: budget,
+    profile: normalizeEventsProfile(body.profile),
+    checkIds: resolveSelectedCheckIds(body, pushAndShoulds) ??
+      EVENTS_RULE_CHECK_CATALOG.filter((check) => pushAndShoulds || !check.pushOrShould).map(({ id }) => id),
+  });
+}
+
+export interface ExecuteHostedEventsConformanceArgs extends EventsRunOptions {
+  serverConfig: MCPServerConfig;
   triggerFetch: typeof fetch;
   mcpFetch?: typeof fetch;
   beforeTrigger?: () => Promise<void>;
-  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
 }
 
 export async function executeHostedEventsConformance(
@@ -220,7 +273,9 @@ export async function executeHostedEventsConformance(
       : args.serverConfig;
 
   try {
-    await manager.connectToServer(serverId, pinSuiteVersion(guardedServerConfig, args.body.protocolVersion));
+    const start = Date.now();
+    await manager.connectToServer(serverId, pinSuiteVersion(guardedServerConfig, args.body.protocolVersion), { signal: args.signal });
+    args.signal?.throwIfAborted();
     if (args.body.protocolVersion && manager.getNegotiatedProtocolVersion(serverId) !== args.body.protocolVersion) {
       throw new Error("The Events connection did not negotiate the selected protocol version.");
     }
@@ -241,9 +296,10 @@ export async function executeHostedEventsConformance(
         ? { eventArguments: args.body.eventArguments }
         : {}),
       ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
-      ...(args.body.waitForEventMs !== undefined
-        ? { waitForEventMs: args.body.waitForEventMs }
-        : {}),
+      runTimeoutSeconds: args.body.runTimeoutSeconds,
+      remainingRunTimeoutMs: args.body.remainingRunTimeoutMs === undefined
+        ? undefined
+        : Math.max(1, args.body.remainingRunTimeoutMs - (Date.now() - start)),
       ...(args.body.pushHeartbeatWaitMs !== undefined
         ? { pushHeartbeatWaitMs: args.body.pushHeartbeatWaitMs }
         : {}),

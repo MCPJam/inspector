@@ -14,6 +14,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { buildWebhookHeaders } from "../../src/events/standard-webhooks.js";
 import type { FixtureEvents, StoredFixtureEvent } from "./dual-era-events.js";
@@ -83,6 +84,7 @@ interface Subscription {
   lastError: string | null;
   failedSince: string | null;
   closed: boolean;
+  ignoredChallenge?: boolean;
 }
 
 /** One POST as it goes on the wire. */
@@ -137,7 +139,10 @@ export class FixtureWebhooks {
   private readonly subscriptions = new Map<string, Subscription>();
   /** `principal url` pairs whose endpoint answered the challenge. */
   private readonly verified = new Set<string>();
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly deliveryIds = new WeakMap<
+    StoredFixtureEvent,
+    Map<string, string>
+  >();
 
   constructor(
     private readonly events: FixtureEvents,
@@ -200,13 +205,10 @@ export class FixtureWebhooks {
     return Date.now() + Math.min(max, Math.max(MIN_TTL_MS, asked));
   }
 
-  private after(ms: number, run: () => void): void {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      run();
-    }, ms);
-    timer.unref();
-    this.timers.add(timer);
+  activeIds(): string[] {
+    return [...this.subscriptions.values()]
+      .filter((subscription) => this.live(subscription))
+      .map(({ id }) => id);
   }
 
   /** Sign `body` for the moment it is sent. */
@@ -248,7 +250,10 @@ export class FixtureWebhooks {
         method: "POST",
         ...signed,
         redirect: this.brokenDelivery === followWith ? "follow" : "manual",
-        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+          this.events.controls.signal,
+        ]),
       });
       return { status: response.status, response };
     } catch (error) {
@@ -294,6 +299,7 @@ export class FixtureWebhooks {
         { reason }
       );
     }
+    subscription.ignoredChallenge = !!reason;
     this.verified.add(proof);
   }
 
@@ -319,6 +325,7 @@ export class FixtureWebhooks {
   private drop(subscription: Subscription): void {
     subscription.closed = true;
     this.subscriptions.delete(subscription.key);
+    this.events.controls.record("closed", { subscriptionId: subscription.id });
   }
 
   /** What a retry really sends: the same as `signed`, unless a switch breaks it. */
@@ -370,9 +377,16 @@ export class FixtureWebhooks {
   /** Deliver one event, trying again after each retryable failure. */
   private async deliver(
     subscription: Subscription,
-    event: StoredFixtureEvent
+    event: StoredFixtureEvent,
+    duplicate = false
   ): Promise<void> {
-    const webhookId = this.webhookIdFor(event, subscription);
+    const ids = this.deliveryIds.get(event) ?? new Map<string, string>();
+    const webhookId =
+      ids.get(subscription.id) ?? this.webhookIdFor(event, subscription);
+    if (this.events.switches.eventsDuplicateMs) {
+      ids.set(subscription.id, webhookId);
+      this.deliveryIds.set(event, ids);
+    }
     const { position, ...occurrence } = event;
     if (this.brokenDelivery === "large-body") {
       const note = "x".repeat(256 * 1024);
@@ -392,11 +406,21 @@ export class FixtureWebhooks {
         webhookId,
         JSON.stringify({ ...occurrence, cursor: this.events.cursorAt(safe) })
       );
+      const details = {
+        subscriptionId: subscription.id,
+        eventId: event.eventId,
+      };
+      this.events.controls.record("delivery", details);
       const outcome = await this.post(
         subscription.url,
         first ? this.retryOf(first, signed) : signed,
         "follow-redirect"
       );
+      this.events.controls.record("response", {
+        ...details,
+        status: outcome.status,
+      });
+      if (duplicate || !this.live(subscription)) return;
       first ??= signed;
       const now = new Date().toISOString();
       if (
@@ -416,17 +440,31 @@ export class FixtureWebhooks {
       }
       const wait = delays[attempt];
       if (this.isFinal(outcome.status) || wait === undefined) break;
-      await new Promise<void>((resolve) => this.after(wait, resolve));
+      const signal = this.events.controls.signal;
+      try {
+        await delay(wait, undefined, { signal, ref: false });
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        return;
+      }
     }
     this.settle(subscription, position);
   }
 
   /** Called for every published event. */
-  publish(event: StoredFixtureEvent): void {
+  publish(event: StoredFixtureEvent, duplicate = false): void {
     for (const subscription of [...this.subscriptions.values()]) {
       if (!this.live(subscription)) continue;
-      if (event.position <= subscription.watermark) continue;
-      void this.deliver(subscription, event);
+      if (!duplicate && event.position <= subscription.watermark) continue;
+      const wait = this.events.switches.eventsForbiddenDelayMs;
+      if (wait && subscription.ignoredChallenge) {
+        this.events.controls.after(
+          wait,
+          () => void this.deliver(subscription, event, duplicate)
+        );
+      } else {
+        void this.deliver(subscription, event, duplicate);
+      }
     }
   }
 
@@ -465,15 +503,19 @@ export class FixtureWebhooks {
     if (refresh && subscription.secrets[0] !== delivery.secret) {
       // Sign with both secrets for a short while, then only the new one.
       subscription.secrets = [delivery.secret, subscription.secrets[0]!];
-      this.after(ROTATION_GRACE_MS, () => {
+      this.events.controls.after(ROTATION_GRACE_MS, () => {
         subscription.secrets = subscription.secrets.slice(0, 1);
       });
     }
     await this.verify(principal, subscription);
+    this.events.controls.signal.throwIfAborted();
 
     subscription.expiresAt = this.expiryFor(ttlMs);
     if (!refresh) {
       this.subscriptions.set(key, subscription);
+      this.events.controls.record("subscribed", {
+        subscriptionId: subscription.id,
+      });
       for (const event of this.events.eventsAfter(start.from)) {
         void this.deliver(subscription, event);
       }
@@ -534,7 +576,6 @@ export class FixtureWebhooks {
       subscription.closed = true;
     }
     this.subscriptions.clear();
-    for (const timer of this.timers) clearTimeout(timer);
-    this.timers.clear();
+    this.verified.clear();
   }
 }

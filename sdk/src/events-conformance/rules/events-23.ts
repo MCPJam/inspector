@@ -2,7 +2,7 @@
  * events-23: "Servers SHOULD keep delivery bodies at or under 256 KiB". Lean
  * model: `sdk/verification/Conformance/Events23.lean`.
  */
-import { readUntil } from "./reading.js";
+import { observationsFor, readUntil } from "./reading.js";
 import type { EventsRuleCheck, RuleContext } from "./types.js";
 import {
   controlProblem,
@@ -26,7 +26,7 @@ export interface Events23Observation {
 
 /** A receiver either lists a body with its size or refuses it as too large. */
 async function readSizes(ctx: RuleContext, { slotId }: Callback) {
-  const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
+  const seen = await observationsFor(ctx, slotId);
   const refused = (await ctx.receiver?.getRejections(slotId)) ?? [];
   const sizes = seen
     .filter(({ bodyKind }) => bodyKind === "event")

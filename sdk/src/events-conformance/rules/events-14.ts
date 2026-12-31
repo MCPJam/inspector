@@ -7,7 +7,7 @@ import {
   deliveriesWhen,
   firstDelivery,
   isSameEvent,
-  retryWaitMs,
+  RETRY_WATCH_MS,
   subscribeFailing,
 } from "./failed-delivery.js";
 import {
@@ -125,7 +125,7 @@ export const events14: EventsRuleCheck<Events14Observation> = {
         });
         return verdict === "passed" || verdict === "failed";
       },
-      retryWaitMs(ctx)
+      RETRY_WATCH_MS
     );
     return { attempts: attemptsOf(first, events) };
   },

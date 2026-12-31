@@ -332,7 +332,7 @@ describe("conformance on the local Events listener", () => {
         insecureLocalReceiver: true,
         checkIds: ["events-delivery-signature", "events-receiver-consent"],
         targets: { webhook: { eventName, arguments: { document_id }, trigger: { kind: "wait" } } },
-        waitForEventMs: 5_000,
+        runTimeoutSeconds: 5,
       },
     });
     const first = new AbortController();

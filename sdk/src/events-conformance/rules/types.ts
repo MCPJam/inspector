@@ -123,8 +123,10 @@ export interface RuleContext {
   replayLimit?: number;
   /** The run names a trigger, so the check can make the server publish events. */
   canTrigger: boolean;
-  /** How long to wait for one event before giving up, in ms. */
-  eventWaitMs: number;
+  /** Remaining time in the run, read again before each wait. */
+  readonly eventWaitMs: number;
+  /** Replays and retries belong to the check that first saw this event. */
+  claimEvent?(eventId: string): boolean;
   signal: AbortSignal;
   /** One `events/*` request that carries exactly `params`. */
   request(

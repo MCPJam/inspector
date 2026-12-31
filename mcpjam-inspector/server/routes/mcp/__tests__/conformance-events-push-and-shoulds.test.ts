@@ -113,3 +113,22 @@ it("stays closed while Events conformance itself is off", async () => {
   });
   expect(runEventsConformance).not.toHaveBeenCalled();
 });
+
+it("passes the remaining run budget to local Events and aborts an overdue check", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(runEventsConformance).mockImplementationOnce(() => new Promise(() => {}));
+    const response = post({ checkIds: ["events-3"], runTimeoutSeconds: 10, remainingRunTimeoutMs: 300 });
+    await vi.advanceTimersByTimeAsync(299);
+    const args = ran();
+    expect(args).toMatchObject({ runTimeoutSeconds: 10, remainingRunTimeoutMs: 300 });
+    expect(args?.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(args?.signal?.aborted).toBe(true);
+    expect(await (await response).json()).toMatchObject({
+      success: true, result: { outcome: "incomplete", timedOut: true },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

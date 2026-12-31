@@ -11,6 +11,8 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -34,6 +36,86 @@ const DELIVERY_CHECKS = [
   "events-delivery-content-type",
   "events-delivery-body-size",
 ];
+
+test("the run deadline covers a stalled connection and reports every requested check", async () => {
+  const server = createServer(() => {});
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const run = await runCli([
+      "events", "conformance", "--checks", "events-poll-delivery",
+      "--run-timeout-seconds", "1", ...httpTarget(`http://127.0.0.1:${port}/mcp`),
+    ], undefined, { timeoutMs: 10_000 });
+    assert.equal(run.exitCode, 3, run.stderr);
+    const result = jsonOf(run);
+    assert.equal(result.timedOut, true);
+    assert.equal(result.outcome, "incomplete");
+    assert.match(run.stderr, /events-poll-delivery.*not started/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("old waits warn once on stderr and cannot cut a 10-second run short", async () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const fixture = await startEventsFixture();
+  const trigger = createServer((request, response) => {
+    request.resume();
+    response.writeHead(204).end();
+    timer = setTimeout(() => {
+      void fixture.emit("comment.created", { document_id: "old", comment_id: "late", text: "ok" });
+    }, 300);
+  });
+  await new Promise<void>((resolve) => trigger.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = trigger.address() as AddressInfo;
+    const run = await runCli([
+      "events", "conformance", "--checks", "events-poll-delivery",
+      "--run-timeout-seconds", "10", "--wait-ms", "100", "--quiet",
+      "--event-args", 'comment.created={"document_id":"old"}',
+      "--trigger-url", `http://127.0.0.1:${port}/emit`, ...httpTarget(fixture.url),
+    ]);
+    assert.equal(run.exitCode, 0, run.stderr);
+    assert.equal(JSON.parse(run.stdout).outcome, "passed");
+    assert.equal(run.stderr.match(/--wait-ms/g)?.length, 1);
+    assert.match(run.stderr, /--run-timeout-seconds/);
+  } finally {
+    clearTimeout(timer);
+    trigger.closeAllConnections();
+    await new Promise<void>((resolve) => trigger.close(() => resolve()));
+    await fixture.close();
+  }
+});
+
+test("a tool blocked past the run deadline never appears as completed", async () => {
+  const stalled = Promise.withResolvers<void>();
+  let calls = 0;
+  const fixture = await startEventsFixture({
+    exposePublishEventTool: true,
+    onToolCall: () => {
+      calls++;
+      return stalled.promise;
+    },
+  });
+  try {
+    const run = await runCli([
+      "events", "conformance", "--checks", "events-poll-delivery",
+      "--run-timeout-seconds", "1", "--trigger-tool", "publish_event",
+      "--event-args", 'comment.created={"document_id":"stall"}',
+      "--trigger-args", '{"name":"comment.created","data":{"document_id":"stall"}}',
+      ...httpTarget(fixture.url),
+    ], undefined, { timeoutMs: 10_000 });
+    assert.equal(calls, 1);
+    assert.equal(run.exitCode, 3, run.stderr);
+    assert.equal(jsonOf(run).timedOut, true);
+    assert.match(JSON.stringify(jsonOf(run).triggers), /outcome unknown/);
+    assert.doesNotMatch(JSON.stringify(jsonOf(run).triggers), /completed/);
+  } finally {
+    stalled.resolve();
+    await fixture.close();
+  }
+});
 
 function writeCertificate(): { dir: string; cert: string; key: string } {
   const certificate = mintTestCertificate();

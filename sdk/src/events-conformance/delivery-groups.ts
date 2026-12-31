@@ -41,7 +41,6 @@ export interface DeliveryGroupTarget {
   descriptor: EventDescriptorWire;
   arguments: Record<string, unknown>;
   trigger?: ResolvedConformanceTrigger;
-  waitForEventMs?: number;
 }
 
 export interface RunDeliveryGroupsParams {
@@ -54,7 +53,7 @@ export interface RunDeliveryGroupsParams {
   webhookCtx: WebhookProbeContext;
   selected: ReadonlySet<EventsCheckId>;
   webhookDeliveryChecks: readonly EventsCheckId[];
-  waitForEventMs: number;
+  remainingMs: () => number;
   cleanupTimeoutMs: number;
   signal?: AbortSignal;
   beforeTrigger?: () => Promise<void>;
@@ -81,7 +80,7 @@ export async function runDeliveryGroups(
     webhookCtx,
     selected,
     webhookDeliveryChecks,
-    waitForEventMs,
+    remainingMs,
     cleanupTimeoutMs,
     signal,
     triggerFetch,
@@ -180,7 +179,9 @@ export async function runDeliveryGroups(
     }
   }
 
-  for (const group of planTriggerGroups(deliveryInputs)) {
+  const groups = planTriggerGroups(deliveryInputs);
+  groups.sort((a, b) => Number(a.trigger.kind === "wait") - Number(b.trigger.kind === "wait"));
+  for (const group of groups) {
     const entry: EventsConformanceTriggerJournalEntry = {
       groupId: group.groupId,
       modes: [...group.modes],
@@ -239,19 +240,12 @@ export async function runDeliveryGroups(
     }
 
     if (group.modes.includes("push") && pushTarget) {
-      const groupDelayMs =
-        (group.trigger.kind === "tool" || group.trigger.kind === "url") &&
-        typeof group.trigger.delayMs === "number" &&
-        group.trigger.delayMs > 0
-          ? group.trigger.delayMs
-          : 0;
-      const pushWaitMs = pushTarget.waitForEventMs ?? waitForEventMs;
       pushListener = await preparePushListener({
         manager,
         serverId,
         descriptor: pushTarget.descriptor,
         arguments: pushTarget.arguments,
-        maxLifetimeMs: pushWaitMs + groupDelayMs + 15_000,
+        maxLifetimeMs: remainingMs(),
         signal,
       });
       const streamErr = pushListener.getStreamError();
@@ -305,6 +299,7 @@ export async function runDeliveryGroups(
       }
 
       await executeConformanceTrigger({
+        remainingMs,
         group,
         entry,
         manager,
@@ -331,13 +326,7 @@ export async function runDeliveryGroups(
         continue;
       }
 
-      const watchStartMs = Date.now();
-      const webhookDeadlineMs =
-        watchStartMs + (mainWebhookState?.target.waitForEventMs ?? waitForEventMs);
-      const pollDeadlineMs =
-        watchStartMs + (pollTarget?.waitForEventMs ?? waitForEventMs);
-      const pushDeadlineMs =
-        watchStartMs + (pushTarget?.waitForEventMs ?? waitForEventMs);
+      const deadlineMs = Date.now() + remainingMs();
       const triggerDetails: Record<string, unknown> = {
         triggerStatus: entry.status,
         ...(entry.status === "uncertain" ? { triggerUncertain: true } : {}),
@@ -354,7 +343,7 @@ export async function runDeliveryGroups(
             ...(baselineSequence !== undefined ? { baselineSequence } : {}),
             baselineObservationCount: webhookBaselineObs,
             baselineRejectionCount: webhookBaselineRej,
-            deadlineMs: webhookDeadlineMs,
+            deadlineMs,
             signal,
           });
           const refreshed = await stopRefresh?.();
@@ -375,7 +364,7 @@ export async function runDeliveryGroups(
             manager,
             serverId,
             listener: pollListener,
-            deadlineMs: pollDeadlineMs,
+            deadlineMs,
             signal,
           });
           if (watched.status === "delivered" && watched.evidence) {
@@ -423,7 +412,7 @@ export async function runDeliveryGroups(
         })(),
         (async () => {
           if (!readyModes.includes("push") || !pushListener) return;
-          const watched = await pushListener.waitForDelivery(pushDeadlineMs, signal);
+          const watched = await pushListener.waitForDelivery(deadlineMs, signal);
           if (watched.status === "delivered" && watched.evidence) {
             deliveries.push = watched.evidence;
             onProgress?.({

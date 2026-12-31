@@ -13,6 +13,7 @@ import {
 } from "./cursor-probe.js";
 import { follow, gather } from "./follow.js";
 import {
+  checkRun,
   combineGrades,
   METHOD_OF,
   readUntil,
@@ -104,6 +105,7 @@ async function readStart(
     kinds(events).some((kind) => kind !== "older")
   );
   if (first.length > 0) await ctx.sleep(SETTLE_MS);
+  checkRun(ctx);
   return startOf(mode, kinds(await call.events()));
 }
 
