@@ -25,6 +25,7 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { TASK_ANSWERS_CHECK } from "@/shared/conformance-settings";
 import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { CatalogEntry } from "./ConformanceCheckRows";
+import { listedEventsChecks } from "./events-check-selection";
 
 /**
  * The protocol suite is era-gated: a pinned version runs only its own era's
@@ -121,6 +122,13 @@ export const useEventsConformanceEnabled = () =>
 export const useEventsPushAndShouldsEnabled = () =>
   useFeatureFlagEnabled("conformance-events-push-and-shoulds") === true;
 
+/** The Events checks a user can see and pick. */
+export function eventsCatalog(pushAndShoulds: boolean): CatalogEntry[] {
+  return listedEventsChecks(pushAndShoulds).map(
+    ({ id, title, description }) => ({ id, title, description }),
+  );
+}
+
 /** The Tasks checks a user can see and pick. */
 export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
   const catalog = tasksCatalog();
@@ -153,6 +161,8 @@ export function suiteCatalog(suiteKind: string): CatalogEntry[] {
       return tasksCatalog();
     case "oauth":
       return oauthCatalog();
+    case "events":
+      return eventsCatalog(false);
     default:
       return [];
   }

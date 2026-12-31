@@ -25,7 +25,7 @@ export interface SubscribeFormValue {
   maxAgeMs?: number;
   /** `null` asks for no expiry; absent leaves it to the server. */
   ttlMs?: number | null;
-  /** Local webhook only: the user acknowledged the development receiver. */
+  /** Local webhook only: the receiver is plain `http`. */
   insecureLocalReceiver?: boolean;
   receiver?: ReceiverChoice;
 }
@@ -105,7 +105,6 @@ export function useSubscribeForm({
   const [pickedMode, setMode] = useState<EventsDeliveryModeView | null>(null);
   const callback = useCallbackForm(projectId, hosted ? undefined : serverId);
   const { saved } = callback;
-  const { setAcknowledged, acknowledged } = callback.fields;
   const [maxAgeMs, setMaxAgeMs] = useState("");
   const [ttlMs, setTtlMs] = useState("");
   const [noExpiry, setNoExpiry] = useState(false);
@@ -128,7 +127,6 @@ export function useSubscribeForm({
     setFields(next);
     setRawMode(next.length === 0);
     setRawJson("{}");
-    setAcknowledged(false);
     setMaxAgeMs("");
     setTtlMs("");
     setNoExpiry(false);
@@ -150,15 +148,13 @@ export function useSubscribeForm({
 
   const localWebhook = !hosted && mode === "webhook";
   const receiver = localWebhook ? callback.receiver : undefined;
-  const needsAcknowledgement = localWebhook && callback.fields.needsAcknowledgement;
   const canSubmit =
     event !== undefined &&
     mode !== null &&
     modes.includes(mode) &&
     blockedReason === null &&
     !busy &&
-    (!localWebhook || receiver !== undefined) &&
-    (!needsAcknowledgement || acknowledged);
+    (!localWebhook || receiver !== undefined);
 
   const onFieldChange = (name: string, value: unknown) => {
     setFields((previous) =>
@@ -228,7 +224,7 @@ export function useSubscribeForm({
         ...(maxAge.value !== undefined ? { maxAgeMs: maxAge.value } : {}),
         ...(effectiveTtl !== undefined ? { ttlMs: effectiveTtl } : {}),
         ...(receiver ? { receiver } : {}),
-        ...(needsAcknowledgement ? { insecureLocalReceiver: true } : {}),
+        ...(receiver && callback.fields.plainHttp ? { insecureLocalReceiver: true } : {}),
       }),
     ).finally(() => {
       submitting.current = false;
@@ -246,7 +242,6 @@ export function useSubscribeForm({
     mode,
     setMode,
     ...callback.fields,
-    needsAcknowledgement,
     maxAgeMs,
     setMaxAgeMs,
     ttlMs,

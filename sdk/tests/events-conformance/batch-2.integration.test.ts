@@ -6,12 +6,17 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { missingInputMessage } from "../../src/conformance-input.js";
+import { createEventsConformanceReport } from "../../src/conformance-report-events.js";
 import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
 import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
-import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
+import {
+  EVENTS_RULE_CHECKS,
+  type EventsRuleCheckId,
+} from "../../src/events-conformance/rule-checks.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
 import { events10 } from "../../src/events-conformance/rules/events-10.js";
 import type { RuleContext } from "../../src/events-conformance/rules/types.js";
+import type { EventsConformanceConfig } from "../../src/events-conformance/runner.js";
 import type { EventsConformanceModeTarget } from "../../src/events-conformance/types.js";
 import { FIXTURE_PRIVATE_WORKSPACE } from "../support/dual-era-events.js";
 import {
@@ -300,42 +305,64 @@ describe.concurrent("events-10 and what a run names as off limits", () => {
 });
 
 describe("a run whose receiver has only an http:// URL", () => {
-  const run = (query: string) =>
+  const run = (query: string, config: Partial<EventsConformanceConfig>) =>
     withEventsFixture({ query }, async ({ manager, serverId }) => {
       const receiver = await startEventsConformanceReceiver({});
       try {
-        const result = await runEventsRuleConformance({
+        return await runEventsRuleConformance({
           manager,
           serverId,
           profile: BETA_PROFILE_ID,
           receiver,
-          checkIds: ["events-6", "events-7", "events-8", "events-9"],
+          ...config,
         });
-        return result.checks.map((check) => [
-          rubricStatus(check),
-          check.message,
-        ]);
       } finally {
         await receiver.close();
       }
     });
 
-  it("does not blame a server that refuses the URL", async () => {
+  it("is a Skip in every webhook check when the server refuses the URL", async () => {
+    const webhookChecks = EVENTS_RULE_CHECKS.filter(({ modes }) =>
+      modes.includes("webhook")
+    ).map(({ id }) => id);
     // It lets any caller in, and refuses the URL before it could show that.
-    const checks = await run(TRUSTED);
-    expect(checks.map(([status]) => status)).toEqual([
-      "Warning",
-      "Warning",
-      "Warning",
-      "Warning",
-    ]);
-    expect(checks[2]![1]).toMatch(/may be invalid for another reason/);
-    expect(checks[3]![1]).toMatch(/may only take an https callback URL/);
+    const { checks } = await run(TRUSTED, {
+      checkIds: webhookChecks,
+      deliveryModes: ["webhook"],
+      pushAndShoulds: true,
+      // Without these, events-10 and events-5 do not subscribe at all.
+      checkInputs: OFF_LIMITS,
+      replayLimit: 1,
+      triggerEvent: async () => {},
+    });
+    expect(
+      checks.map((check) => [
+        check.id,
+        rubricStatus(check),
+        check.details?.missingInput,
+      ])
+    ).toEqual(webhookChecks.map((id) => [id, "Skip", "eventsWebhookReceiver"]));
+    const messageOf = (id: EventsRuleCheckId) =>
+      checks.find((check) => check.id === id)?.message;
+    expect(messageOf("events-8")).toMatch(/may be invalid for another reason/);
+    expect(messageOf("events-9")).toMatch(/may only take an https webhook URL/);
+  }, 30_000);
+
+  it("costs such a server no points", async () => {
+    const result = await run(TRUSTED, { checkIds: ["events-4", "events-9"] });
+    expect(createEventsConformanceReport(result).score).toMatchObject({
+      applicable: 1,
+      score: 100,
+      outcome: "passed",
+      couldNotRun: 1,
+    });
   }, 20_000);
 
   it("still sees a server that takes such a URL", async () => {
-    const checks = await run(broken("http-url"));
-    expect(checks.map(([status]) => status)).toEqual([
+    const { checks } = await run(broken("http-url"), {
+      checkIds: ["events-6", "events-7", "events-8", "events-9"],
+    });
+    expect(checks.map((check) => rubricStatus(check))).toEqual([
       "Pass",
       "Pass",
       "Fail",

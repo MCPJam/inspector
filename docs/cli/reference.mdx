@@ -284,7 +284,7 @@ Streams journal entries as NDJSON on stdout, one per line: `{seq, kind, origin, 
 | `--max-age-ms <ms>` | `maxAgeMs` sent with the poll, stream or subscribe request |
 | `--listen <host:port>` | Webhook mode: where the local receiver listens (default `127.0.0.1:0`) |
 | `--public-url <url>` | Webhook mode: the `https` origin that forwards to the local receiver, such as a tunnel. Callback URLs are `<url>/i/<inbox>/s/<slot>`. |
-| `--insecure-local-receiver` | Webhook mode: accept a plain-`http` callback origin, defaulting to the receiver's own address. Non-conformant development mode that never counts as a conformance pass. |
+| `--insecure-local-receiver` | Webhook mode: accept a plain-`http` callback origin, defaulting to the receiver's own address. Non-conformant development mode: a conformant server refuses it. |
 
 ### `events subscribe <name>`
 
@@ -320,7 +320,7 @@ Runs the profile-aware conformance checks. The result JSON goes to stdout and a 
 | `--tls-cert <path>` / `--tls-key <path>` | Serve the webhook receiver over https |
 | `--public-url <origin>` | https origin that forwards to the receiver |
 | `--listen <host:port>` | Receiver address (default `127.0.0.1:0`) |
-| `--insecure-local-receiver` | Plain-http receiver. The run is labelled `insecure-local-receiver` and can never pass. |
+| `--insecure-local-receiver` | Plain-http receiver, for local development. A conformant server refuses it. The run is labelled `insecure-local-receiver`. |
 | `--trigger-tool <name>` / `--trigger-args <json>` | Tool that makes the server emit an event. Without it the delivery checks are `could-not-run`. |
 | `--wait-ms <ms>` | Delivery wait after triggering (default `5000`) |
 | `--checks <ids>` | Comma-separated check ids (default: all except `events-push-heartbeat`) |

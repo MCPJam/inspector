@@ -85,11 +85,18 @@ export async function readUntil<T>(
   return value;
 }
 
-/** An event type with no required argument is the one a check can use unasked. */
-export function needsNoArguments(type: RuleEventType): boolean {
+/** The arguments the event type's `inputSchema` says a request must carry. */
+export function requiredArguments(type: RuleEventType): string[] {
   const schema = type.descriptor.inputSchema;
   const required = isRecord(schema) ? schema.required : undefined;
-  return !Array.isArray(required) || required.length === 0;
+  return Array.isArray(required)
+    ? required.filter((field): field is string => typeof field === "string")
+    : [];
+}
+
+/** An event type with no required argument is the one a check can use unasked. */
+export function needsNoArguments(type: RuleEventType): boolean {
+  return requiredArguments(type).length === 0;
 }
 
 /** An event occurrence, as far as the checks compare them. */

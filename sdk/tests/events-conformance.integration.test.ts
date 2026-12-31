@@ -271,9 +271,11 @@ describe("events conformance", () => {
     expect(status(result, httpsCheck)).toBe("passed");
   });
 
-  it("excludes blocked HTTP probes without crediting untested behavior or triggering", async () => {
+  // With `echoSecretInError`, the text of the refusal does not mention HTTPS.
+  it.each([false, true])("excludes blocked HTTP probes without crediting untested behavior or triggering, echoSecretInError=%s", async (echoSecretInError) => {
     const { result } = await run({
       insecureReceiver: true,
+      fixture: { misbehavior: { echoSecretInError } },
       checkIds: [httpsCheck, signature, "events-subscribe-rejects-invalid-secret",
         "events-subscribe-result-shape", "events-consent-failure-blocks-delivery", "events-no-redirect-follow"],
     });
@@ -374,15 +376,27 @@ describe("events conformance", () => {
     expect(result.checks[0]?.details).toBeUndefined();
   });
 
-  it("keeps unrelated HTTP errors out of setup and redacts echoed secrets", async () => {
+  it("fails a refused HTTPS callback and redacts echoed secrets", async () => {
     const { result } = await run({
-      insecureReceiver: true,
       fixture: { misbehavior: { echoSecretInError: true } },
       checkIds: ["events-subscribe-result-shape", signature],
     });
     expect(result.outcome).toBe("failed");
     expect(createEventsConformanceReport(result).score.applicable).toBe(2);
     expect(JSON.stringify(result)).not.toMatch(/whsec_[A-Za-z0-9+/=]{10}/);
+  });
+
+  it("fails an HTTP callback that is refused with another code than -32602", async () => {
+    const { result } = await run({
+      insecureReceiver: true,
+      fixture: {
+        allowInsecureCallbacks: true,
+        deliveryFetch: async () => { throw new Error("offline"); },
+      },
+      checkIds: ["events-subscribe-result-shape", signature],
+    });
+    expect(status(result, "events-subscribe-result-shape")).toBe("failed");
+    expect(createEventsConformanceReport(result).score.applicable).toBe(2);
   });
 
   it("fires the shared trigger only for polling when HTTP is blocked", async () => {

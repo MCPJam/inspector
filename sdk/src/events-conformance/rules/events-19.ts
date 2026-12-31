@@ -75,7 +75,7 @@ export const events19: EventsRuleCheck<Events19Observation> = {
     if (missing.length > 0) {
       return {
         verdict: "failed",
-        message: `a request to the callback has no ${missing.join(" and no ")}`,
+        message: `a request to the webhook URL has no ${missing.join(" and no ")}`,
       };
     }
     const problem = controlProblem(reply);
@@ -83,7 +83,7 @@ export const events19: EventsRuleCheck<Events19Observation> = {
     return delivered
       ? {
           verdict: "passed",
-          message: `every request to the callback has ${HEADERS.join(", ")}`,
+          message: `every request to the webhook URL has ${HEADERS.join(", ")}`,
         }
       : { verdict: "could-not-run", message: "no event was delivered in time" };
   },

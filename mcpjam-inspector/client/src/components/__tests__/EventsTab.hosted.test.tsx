@@ -392,13 +392,9 @@ describe("EventsTab (hosted)", () => {
         name: /issue\.created/,
       }),
     );
-    // Hosted webhooks need no acknowledgement: they use the public inbox.
+    // Hosted webhooks use the public HTTPS inbox.
     fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
-    expect(
-      screen.queryByRole("checkbox", {
-        name: /Allow plain HTTP for local development/,
-      }),
-    ).toBeNull();
+    expect(screen.queryByRole("radio", { name: "This machine" })).toBeNull();
     fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;

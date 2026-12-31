@@ -7,6 +7,7 @@ import {
   SdkHttpError,
 } from "@modelcontextprotocol/client";
 import { isAuthorizationRefusal } from "../../conformance-authorization.js";
+import { needsSetupDetails } from "../../conformance-input.js";
 import {
   credentialsFromServerConfig,
   loginRequiredDetails,
@@ -29,17 +30,19 @@ import {
 import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../../mcp-client-manager/events-ext-schemas.js";
 import { normalizeHeaders } from "../../mcp-client-manager/transport-utils.js";
 import { sleepWithSignal } from "../delivery-watchers.js";
-import { isRecord } from "./reading.js";
+import { isRecord, requiredArguments } from "./reading.js";
 import {
   RuleCouldNotRun,
   type RuleContext,
+  type RuleEventType,
   type RuleRefusal,
   type RuleReply,
   type RuleStream,
   type RuleStreamEnd,
   type RuleStreamMessage,
+  type RuleTarget,
 } from "./types.js";
-import { FORBIDDEN } from "./webhook-probe.js";
+import { FORBIDDEN, INVALID_PARAMS } from "./webhook-probe.js";
 
 const STREAM_METHODS = [
   EventsActiveNotificationMethod,
@@ -120,6 +123,55 @@ export function loginGap(
   )
     ? loginRequiredDetails(undefined, source)
     : undefined;
+}
+
+/**
+ * The `details` of a check that got no subscription because the run's own
+ * webhook URL is `http://`: "Servers MUST reject `events/subscribe` with a
+ * non-`https` `delivery.url` (`InvalidParams`)" (events.mdx:622). A refusal
+ * with another code is not that one. When the check could read a second
+ * delivery mode, that one decides, as in a run with no receiver.
+ */
+export function receiverGap(
+  { receiver, modes }: Pick<RuleContext, "receiver" | "modes">,
+  subscribes: readonly RuleReply[]
+): Record<string, unknown> | undefined {
+  const refused =
+    subscribes.some((reply) => !reply.ok && reply.code === INVALID_PARAMS) &&
+    !subscribes.some((reply) => reply.ok);
+  return refused &&
+    receiver?.insecure &&
+    modes.every((mode) => mode === "webhook")
+    ? needsSetupDetails("eventsWebhookReceiver")
+    : undefined;
+}
+
+/**
+ * The `details` of a check whose request was refused as `InvalidParams` while
+ * it left out a field the event's `inputSchema` requires. Only the caller can
+ * know the value, so the message names the fields. With every required field
+ * sent, the refusal is not about a missing one and stays the server's.
+ */
+export function argumentsGap(
+  type: RuleEventType,
+  target: RuleTarget,
+  refusals: readonly RuleRefusal[]
+): Record<string, unknown> | undefined {
+  const missing = requiredArguments(type).filter(
+    (field) => target.arguments[field] === undefined
+  );
+  if (
+    missing.length === 0 ||
+    !refusals.some(({ code }) => code === INVALID_PARAMS)
+  )
+    return undefined;
+  const last = missing[missing.length - 1];
+  const fields =
+    missing.length === 1 ? last : `${missing.slice(0, -1).join(", ")} and ${last}`;
+  return needsSetupDetails(
+    "eventsEvent",
+    `The event ${type.name} needs ${fields}. Add ${missing.length === 1 ? "it" : "them"} in setup, then run again.`
+  );
 }
 
 /** Every field of a connection's config that can carry or renew a login. */

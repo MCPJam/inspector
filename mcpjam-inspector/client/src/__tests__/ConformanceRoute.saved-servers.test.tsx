@@ -41,6 +41,7 @@ vi.mock("@/hooks/use-conformance-run", async (importOriginal) => ({
     protocol: { status: "idle" },
     apps: { status: "idle" },
     tasks: { status: "idle" },
+    events: { status: "idle" },
     oauth: { status: "idle" },
     versionPin: "auto",
     setVersionPin: vi.fn(),
@@ -60,9 +61,6 @@ vi.mock("convex/react", async (importOriginal) => ({
 }));
 vi.mock("@/components/conformance/PersistConformanceRun", () => ({
   PersistConformanceRun: () => null,
-}));
-vi.mock("@/components/conformance/PersistEventsConformanceRun", () => ({
-  PersistEventsConformanceRun: () => null,
 }));
 vi.mock("@/components/connection/ServerDetailModal", () => ({
   ServerDetailModal: (props: ComponentProps<typeof ServerDetailModal>) => (

@@ -84,7 +84,7 @@ export function EventsModeTriggerFields({
             <SelectContent>
               <SelectItem value="wait">Wait for real event</SelectItem>
               <SelectItem value="tool">Call MCP tool</SelectItem>
-              <SelectItem value="url">HTTP POST URL</SelectItem>
+              <SelectItem value="url">POST URL</SelectItem>
             </SelectContent>
           </Select>
         </div>

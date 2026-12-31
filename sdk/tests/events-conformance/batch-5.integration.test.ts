@@ -25,13 +25,13 @@ const TRUSTED = "?eventsCaller=trusted";
 const broken = (how: string) => `${TRUSTED}&webhook=${how}`;
 
 const ROWS: Row[] = [
-  ["events-19", "P1", TRUSTED, "Pass", /^every request to the callback has/],
+  ["events-19", "P1", TRUSTED, "Pass", /^every request to the webhook URL has/],
   [
     "events-19",
     "F1",
     broken("no-signature"),
     "Fail",
-    /^a request to the callback has no webhook-signature$/,
+    /^a request to the webhook URL has no webhook-signature$/,
   ],
   ["events-20", "P1", TRUSTED, "Pass", /two webhook-id values, and neither/],
   [
@@ -49,7 +49,7 @@ const ROWS: Row[] = [
     "Fail",
     /^the webhook-id holds the eventId$/,
   ],
-  ["events-21", "P1", TRUSTED, "Pass", /^every request to the callback has/],
+  ["events-21", "P1", TRUSTED, "Pass", /^every request to the webhook URL has/],
   [
     "events-21",
     "F1",
