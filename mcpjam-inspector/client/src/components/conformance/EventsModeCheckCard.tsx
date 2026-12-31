@@ -1,5 +1,4 @@
 import { useId, useMemo } from "react";
-import { Webhook } from "lucide-react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
@@ -74,12 +73,9 @@ export function EventsModeCheckCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span
-          className="flex items-center gap-2 text-sm font-semibold text-card-foreground"
+          className="text-sm font-semibold text-card-foreground"
           data-testid="conformance-events-auto-mode"
         >
-          {modes.length === 1 && modes[0] === "webhook" && (
-            <Webhook aria-hidden="true" className="size-4 text-primary" />
-          )}
           {modeLabels(modes)}
         </span>
       </div>
