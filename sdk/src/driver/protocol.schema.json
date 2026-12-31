@@ -12054,6 +12054,11 @@
                 "exclusiveMinimum": 0,
                 "maximum": 300000
               },
+              "replayLimit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
               "checkIds": {
                 "type": "array",
                 "items": {
@@ -12151,6 +12156,11 @@
                 "type": "integer",
                 "minimum": 100,
                 "maximum": 300000
+              },
+              "replayLimit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
               },
               "arguments": {
                 "type": "object",

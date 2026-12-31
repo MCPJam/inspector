@@ -39,6 +39,8 @@ export interface EventsConformanceModeInput {
   arguments?: Record<string, unknown>;
   trigger?: EventsConformanceTriggerInput;
   waitForEventMs?: number;
+  /** How many missed events the server replays at most (`events-5`). */
+  replayLimit?: number;
 }
 
 export interface EventsConformanceInput {
@@ -71,6 +73,7 @@ export interface StoredEventsConformanceModeInput {
   arguments?: string;
   trigger?: StoredEventsConformanceTriggerInput;
   waitForEventMs?: number;
+  replayLimit?: number;
 }
 
 export interface StoredEventsConformanceInput {
@@ -152,6 +155,7 @@ function encodeMode(
       : {}),
     ...(trigger ? { trigger } : {}),
     ...(waitForEventMs !== undefined ? { waitForEventMs } : {}),
+    ...(mode.replayLimit !== undefined ? { replayLimit: mode.replayLimit } : {}),
   };
 }
 
@@ -171,6 +175,7 @@ function decodeMode(
     ...(mode.waitForEventMs !== undefined
       ? { waitForEventMs: mode.waitForEventMs }
       : {}),
+    ...(mode.replayLimit !== undefined ? { replayLimit: mode.replayLimit } : {}),
   };
 }
 

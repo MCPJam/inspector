@@ -3,11 +3,14 @@ import { z } from "zod";
 import {
   eventsConformanceBodySchema,
   normalizeEventsProfile,
+  PUSH_AND_SHOULDS_OFF_MESSAGE,
+  pushOrShouldChecks,
   resolveSelectedCheckIds,
   requiresInbox,
   runsRuleChecks,
   type EventsConformanceBody,
 } from "../shared/conformance-events.js";
+import { CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG } from "../../../shared/client-feature-flags.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
@@ -37,6 +40,8 @@ interface ExecuteLocalEventsConformanceArgs {
   body: EventsConformanceBody;
   /** Receive webhooks at an MCPJam URL, made with this person's login. */
   hostedReceiver?: { projectId: string; bearer: string };
+  /** `conformance-events-push-and-shoulds`. Off unless the route says so. */
+  pushAndShoulds?: boolean;
   signal?: AbortSignal;
 }
 
@@ -44,7 +49,8 @@ export async function executeLocalEventsConformance(
   args: ExecuteLocalEventsConformanceArgs,
 ): Promise<EventsConformanceResult> {
   const { publicOrigin, insecureLocalReceiver } = args.body;
-  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
+  const pushAndShoulds = args.pushAndShoulds === true;
+  const resolvedCheckIds = resolveSelectedCheckIds(args.body, pushAndShoulds);
   let receiver: EventsConformanceReceiverPort | undefined;
   if (args.hostedReceiver && requiresInbox(args.body, resolvedCheckIds)) {
     receiver = createHostedEventsConformanceReceiver({
@@ -86,6 +92,7 @@ export async function executeLocalEventsConformance(
         serverId,
         profile: normalizeEventsProfile(args.body.profile),
         ruleChecks: runsRuleChecks(resolvedCheckIds),
+        pushAndShoulds,
         ...(receiver ? { receiver } : {}),
         ...(args.body.checkInputs
           ? { checkInputs: args.body.checkInputs }
@@ -161,6 +168,19 @@ eventsConformanceLocal.post("/", async (c) => {
     if (hostedReceiver && !bearer) {
       throw new InvalidEventsReceiverError("Sign in to MCPJam to use an MCPJam URL.");
     }
+    const pushAndShoulds = await resolveConformanceEventsRollout(
+      c.req.header("authorization"),
+      CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
+    );
+    if (
+      !pushAndShoulds &&
+      pushOrShouldChecks(parsed.data.checkIds).length > 0
+    ) {
+      return c.json(
+        { success: false, error: PUSH_AND_SHOULDS_OFF_MESSAGE },
+        403,
+      );
+    }
     const result = await executeLocalEventsConformance({
       manager: c.mcpClientManager,
       serverId,
@@ -168,6 +188,7 @@ eventsConformanceLocal.post("/", async (c) => {
       ...(hostedReceiver && bearer
         ? { hostedReceiver: { ...hostedReceiver, bearer } }
         : {}),
+      pushAndShoulds,
       signal: c.req.raw.signal,
     });
     return c.json({ success: true, result });

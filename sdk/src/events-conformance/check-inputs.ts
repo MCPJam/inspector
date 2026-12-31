@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { EVENTS_CHECK_IDS } from "./types.js";
+import { EVENTS_CHECK_IDS, MAX_REPLAY_LIMIT } from "./types.js";
 
 const args = z.record(z.string(), z.unknown());
 const delayMs = z.number().int().min(0).max(300000).optional();
+export const replayLimitSchema = z.number().int().min(1).max(MAX_REPLAY_LIMIT);
 export const eventsModeTargetSchema = z.object({
   eventName: z.string(),
   arguments: args.optional(),
   waitForEventMs: z.number().int().min(100).max(300000).optional(),
+  replayLimit: replayLimitSchema.optional(),
   trigger: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("wait") }).strict(),
     z.object({ kind: z.literal("tool"), toolName: z.string().trim().min(1), arguments: args.optional(), delayMs }).strict(),

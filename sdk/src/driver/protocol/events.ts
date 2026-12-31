@@ -317,6 +317,7 @@ const conformanceModeTarget = z
   .object({
     eventName: z.string(),
     waitForEventMs: z.number().int().min(100).max(300_000).optional(),
+    replayLimit: z.number().int().min(1).max(1_000).optional(),
     arguments: record.optional(),
     trigger: conformanceTrigger.optional(),
   })
@@ -346,6 +347,7 @@ const eventsConformanceConfig = z
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
     waitForEventMs: z.number().int().positive().max(300_000).optional(),
+    replayLimit: z.number().int().min(1).max(1_000).optional(),
     checkIds: z.array(eventsCheckIdSchema).optional(),
     pushHeartbeatWaitMs: z.number().int().positive().optional(),
     cleanupTimeoutMs: z.number().int().positive().optional(),
@@ -355,13 +357,15 @@ const eventsConformanceConfig = z
 
 /**
  * Not carried: JS-only runtime hooks, internal telemetry suppression, and
- * `ruleChecks`, which a driver sets with `MCPJAM_CONFORMANCE_EVENTS_ENABLED`.
+ * `ruleChecks` and `pushAndShoulds`, which a driver sets with
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` and
+ * `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
  */
 type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "deliveryModes"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushAndShoulds" | "deliveryModes"
   >
 >;
 

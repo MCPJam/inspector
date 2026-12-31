@@ -32,6 +32,7 @@ import { MCP_PROTOCOL_VERSIONS } from "@mcpjam/sdk";
 import { withLocalEventsVersion } from "./events-version.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import type { HttpBindings } from "@hono/node-server";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { describeModeRefusal, isEventDeliveryMode, subscribableModes } from "@mcpjam/sdk";
 import { isEventsProfileId, MAX_DELIVERY_BODY_BYTES } from "@mcpjam/sdk/events";
@@ -543,9 +544,29 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     };
     const result = await (receiveConformanceWebhook(c.mcpClientManager, delivery) ??
       runtimeFor(c.mcpClientManager).receive(delivery));
+    // `@hono/node-server` sends a response's status code and headers, not its
+    // `statusText`. Node keeps a `statusMessage` set before it writes them.
+    const outgoing = (c.env as Partial<HttpBindings> | undefined)?.outgoing;
+    if (outgoing && result.statusText) outgoing.statusMessage = result.statusText;
     return c.json((result.body ?? {}) as Record<string, unknown>, result.status as 200, {
       ...(result.headers ?? {}),
     });
+  });
+
+  // Deliveries are POSTs. A server that follows a 302 sends a GET, and the
+  // conformance checks for redirects have to see that request.
+  router.get(LOCAL_EVENTS_HOOK_ROUTE, async (c) => {
+    const result = await receiveConformanceWebhook(c.mcpClientManager, {
+      method: "GET",
+      serverSegment: c.req.param("serverId"),
+      inboxId: c.req.param("inboxId"),
+      slotId: c.req.param("slotId"),
+      headers: c.req.raw.headers,
+      body: new Uint8Array(),
+    });
+    return result?.status === 200
+      ? c.json(result.body as Record<string, unknown>)
+      : c.json({ error: "not_found" }, 404);
   });
 
   return router;

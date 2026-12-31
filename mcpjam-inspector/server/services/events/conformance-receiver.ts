@@ -10,6 +10,8 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type {
   EventsConformanceReceiverPort,
   ReceiverObservation,
@@ -38,6 +40,32 @@ export interface HostedEventsConformanceReceiver
   close(): Promise<void>;
 }
 
+/** What a slot was told to answer. The Worker repeats it in each reply. */
+interface SlotProbe {
+  answerEvents?: unknown;
+  answerChallenge?: unknown;
+  /** Set when the slot counts the visits to its redirect target. */
+  trapUrl?: string;
+}
+
+interface SlotData {
+  observations: ReceiverObservation[];
+  rejections: ReceiverRejection[];
+  redirectHits: string[];
+  probe?: SlotProbe & { ended?: boolean; tooManyPosts?: boolean };
+}
+
+/** The Worker sends `null` for a header that a delivery did not have. */
+function withoutNulls(observation: ReceiverObservation): ReceiverObservation {
+  const { contentType, webhookId, subscriptionIdHeader } = observation;
+  return {
+    ...observation,
+    contentType: contentType ?? undefined,
+    webhookId: webhookId ?? undefined,
+    subscriptionIdHeader: subscriptionIdHeader ?? undefined,
+  };
+}
+
 export function isHostedEventsConformanceReceiverConfigured(): boolean {
   return Boolean(getEventsInboxAdminToken());
 }
@@ -52,6 +80,9 @@ export function createHostedEventsConformanceReceiver(
   const endpoint =
     options.endpoint ?? adminInboxEndpoint({ ...options, inboxId });
   const allocatedSlots = new Set<string>();
+  const probes = new Map<string, SlotProbe>();
+  let trapWorks: Promise<void> | undefined;
+  const origin = new URL(baseUrl).origin;
   const insecure = !baseUrl.startsWith("https://");
 
   async function adminRequest<T>(
@@ -97,39 +128,121 @@ export function createHostedEventsConformanceReceiver(
     return (await response.json()) as T;
   }
 
-  async function fetchSlotData(slotId: string): Promise<{
-    observations: ReceiverObservation[];
-    rejections: ReceiverRejection[];
-    redirectHits: string[];
-  }> {
-    return adminRequest(
+  const allocateSlot: EventsConformanceReceiverPort["allocateSlot"] = async (
+    args,
+  ) => {
+    const result = await adminRequest<{
+      slotId: string;
+      callbackUrl: string;
+      secret: string;
+    }>("POST", `/slots`, {
+      logicalSubscriptionId: args.logicalSubscriptionId,
+      projectId: `conf_${inboxId}`,
+      bindingKey: CONFORMANCE_BINDING_KEY,
+      dispatch: false,
+      conformance: true,
+      idempotencyKey: args.idempotencyKey,
+      pendingTtlMs: args.pendingTtlMs ?? 5 * 60 * 1000,
+    });
+    allocatedSlots.add(result.slotId);
+    return result;
+  };
+
+  /**
+   * A Worker that is too old says OK to an answer it does not know, and its
+   * reply lacks it. Such a URL accepts everything, so what a server does there
+   * shows nothing.
+   */
+  function requireProbe(wanted: SlotProbe, got: SlotProbe = {}) {
+    for (const key of Object.keys(wanted) as (keyof SlotProbe)[]) {
+      if (got[key] === undefined || !isDeepStrictEqual(got[key], wanted[key])) {
+        throw new Error(
+          `the webhook receiver at ${origin} does not have the answer this check set, so it may run an older version`,
+        );
+      }
+    }
+  }
+
+  function setProbe(slotId: string, probe: Record<string, unknown>) {
+    return adminRequest<SlotProbe>(
+      "POST",
+      `/slots/${slotId}/conformance-probe`,
+      probe,
+    );
+  }
+
+  async function setAnswer(slotId: string, answer: SlotProbe) {
+    // As it goes over the wire, to compare with what comes back.
+    const sent = JSON.parse(JSON.stringify(answer)) as SlotProbe;
+    requireProbe(sent, await setProbe(slotId, { ...sent }));
+    probes.set(slotId, { ...probes.get(slotId), ...sent });
+  }
+
+  async function setTrap(slotId: string): Promise<string> {
+    const reply = await setProbe(slotId, { trap: true });
+    const trapUrl = reply.trapUrl ?? "";
+    requireProbe({ trapUrl }, reply);
+    probes.set(slotId, { ...probes.get(slotId), trapUrl });
+    return trapUrl;
+  }
+
+  async function fetchSlotData(slotId: string): Promise<SlotData> {
+    const data = await adminRequest<SlotData>(
       "GET",
       `/slots/${slotId}/conformance-observations`,
     );
+    const wanted = probes.get(slotId);
+    if (wanted) {
+      if (data.probe?.ended) {
+        throw new Error(
+          `the webhook receiver at ${origin} ended this check's URL before the check was done`,
+        );
+      }
+      requireProbe(wanted, data.probe);
+      if (data.probe?.tooManyPosts) {
+        throw new Error(
+          `the server sent more webhooks to one URL than the webhook receiver at ${origin} keeps`,
+        );
+      }
+    }
+    return data;
+  }
+
+  /**
+   * A check passes a server that never visits a redirect's target. So visit
+   * one first, the way a client does after a 302 and after a 307, and see that
+   * each visit counts. `close` removes the slot.
+   */
+  async function testTrap(): Promise<void> {
+    const { slotId } = await allocateSlot({
+      logicalSubscriptionId: `conformance_${randomUUID()}`,
+      idempotencyKey: randomUUID(),
+    });
+    const url = await setTrap(slotId);
+    let counted = 0;
+    for (const method of ["GET", "POST"]) {
+      const visit = await doFetch(url, {
+        method,
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      await visit.body?.cancel();
+      const { redirectHits } = await fetchSlotData(slotId);
+      if (redirectHits.length <= counted) {
+        throw new Error(
+          `the webhook receiver at ${origin} did not count a ${method} to the target of its redirects`,
+        );
+      }
+      counted = redirectHits.length;
+    }
   }
 
   return {
     inboxId,
-    origin: new URL(baseUrl).origin,
+    origin,
     insecure,
     observationPollIntervalMs: 500,
-    async allocateSlot(args) {
-      const result = await adminRequest<{
-        slotId: string;
-        callbackUrl: string;
-        secret: string;
-      }>("POST", `/slots`, {
-        logicalSubscriptionId: args.logicalSubscriptionId,
-        projectId: `conf_${inboxId}`,
-        bindingKey: CONFORMANCE_BINDING_KEY,
-        dispatch: false,
-        conformance: true,
-        idempotencyKey: args.idempotencyKey,
-        pendingTtlMs: args.pendingTtlMs ?? 5 * 60 * 1000,
-      });
-      allocatedSlots.add(result.slotId);
-      return result;
-    },
+    allocateSlot,
     async reconcile(slotId, serverSubscriptionId) {
       await adminRequest("POST", `/slots/${slotId}/reconcile`, {
         serverSubscriptionId,
@@ -138,20 +251,33 @@ export function createHostedEventsConformanceReceiver(
     async removeSlot(slotId) {
       await adminRequest("POST", `/slots/${slotId}/remove`, {});
       allocatedSlots.delete(slotId);
+      probes.delete(slotId);
     },
     async refuseChallenge(slotId) {
-      await adminRequest(
-        "POST",
-        `/slots/${slotId}/conformance-probe`,
-        { refuseChallenge: true },
-      );
+      await setProbe(slotId, { refuseChallenge: true });
     },
     async redirect(slotId) {
-      await adminRequest(
-        "POST",
-        `/slots/${slotId}/conformance-probe`,
-        { redirect: true },
-      );
+      await setProbe(slotId, { redirect: true });
+    },
+    // Neither sends a `statusText`: HTTP/2 has none, and the Worker takes none.
+    async answerEvents(slotId, { status, headers, body }, scope) {
+      await setAnswer(slotId, {
+        answerEvents: { status, scope, headers, body },
+      });
+    },
+    async answerChallenge(slotId, { status, headers, body }) {
+      await setAnswer(slotId, { answerChallenge: { status, headers, body } });
+    },
+    async trapUrl(slotId) {
+      trapWorks ??= testTrap();
+      try {
+        await trapWorks;
+      } catch (error) {
+        // The next check tries again: this may have been a passing problem.
+        trapWorks = undefined;
+        throw error;
+      }
+      return setTrap(slotId);
     },
     async waitForObservation(slotId, after, deadlineMs, signal) {
       const remaining = () => Math.max(0, deadlineMs - Date.now());
@@ -198,7 +324,7 @@ export function createHostedEventsConformanceReceiver(
     async getObservations(slotId) {
       if (!slotId) return [];
       const data = await fetchSlotData(slotId);
-      return data.observations;
+      return data.observations.map(withoutNulls);
     },
     async getRejections(slotId) {
       if (!slotId) return [];

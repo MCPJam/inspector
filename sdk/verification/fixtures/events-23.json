@@ -1,0 +1,106 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-23",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "646",
+      "excerptSha256": "a0e4f159a457a7b32a5dd24d1163f1bdc32c9673d379db466c8002ffceb49ba6"
+    }
+  ],
+  "strength": "SHOULD",
+  "fixtures": [
+    {
+      "id": "a-small-event",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "largest": 300,
+        "tooLarge": false
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "exactly-256-kib",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "largest": 262144,
+        "tooLarge": false
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "one-byte-more",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "largest": 262145,
+        "tooLarge": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "refused-as-too-large",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "largest": null,
+        "tooLarge": true
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "one-small-and-one-refused",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "largest": 300,
+        "tooLarge": true
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-challenge-that-is-too-large",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "largest": null,
+        "tooLarge": true
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "nothing-delivered",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "largest": null,
+        "tooLarge": false
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "subscribe-refused",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "largest": null,
+        "tooLarge": false
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

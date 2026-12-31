@@ -4,9 +4,17 @@ import type { EventsConformanceResult } from "@mcpjam/sdk";
 import { scoreWithEvents } from "../score-with-events";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
+import type { EventsConformanceInput } from "@/shared/conformance-events-input";
 import { EventsConformanceSection } from "../EventsConformanceSection";
 
-const { run, hosted } = vi.hoisted(() => ({ run: vi.fn(), hosted: vi.fn() }));
+const { run, hosted, flags } = vi.hoisted(() => ({
+  run: vi.fn(),
+  hosted: vi.fn(),
+  flags: new Set<string>(),
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => flags.has(key),
+}));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: hosted }));
 vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
@@ -74,6 +82,7 @@ async function submit() {
 }
 beforeEach(() => {
   localStorage.clear();
+  flags.clear();
   vi.mocked(loadEventsCatalog).mockResolvedValue(catalog);
   hosted.mockReturnValue(false);
   run.mockReset().mockResolvedValue({
@@ -87,10 +96,43 @@ beforeEach(() => {
           title: "Waits for a webhook",
           status: "skipped",
           skipReason: "could-not-run",
-          message: "this check needs a webhook receiver",
+          message: "no event arrived",
         },
       ],
     },
+  });
+});
+
+describe("Push-only and SHOULD Events checks", () => {
+  const pushOnly = "Run Reads a stream";
+  const should = "Run Reads a SHOULD rule";
+  const everyMode = "Run Reads every mode";
+
+  it("lists them only with conformance-events-push-and-shoulds", async () => {
+    const off = render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    expect(screen.queryByLabelText(pushOnly)).toBeNull();
+    expect(screen.queryByLabelText(should)).toBeNull();
+    // A check that can also poll or read a webhook is never held back.
+    expect(screen.getByLabelText(everyMode)).toBeInTheDocument();
+    off.unmount();
+
+    flags.add("conformance-events-push-and-shoulds");
+    render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    expect(screen.getByLabelText(pushOnly)).toBeInTheDocument();
+    expect(screen.getByLabelText(should)).toBeInTheDocument();
+    expect(screen.getByLabelText(everyMode)).toBeInTheDocument();
+  });
+
+  it("keeps only the push-only ones local on hosted, even with the flag", () => {
+    hosted.mockReturnValue(true);
+    flags.add("conformance-events-push-and-shoulds");
+    render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    expect(screen.getByLabelText(pushOnly)).toBeDisabled();
+    expect(screen.getAllByText("Local only")).toHaveLength(1);
+    expect(screen.getByLabelText(should)).toBeEnabled();
   });
 });
 
@@ -126,6 +168,13 @@ describe("Events run evidence", () => {
     await waitFor(() => expect(loadEventsCatalog).toHaveBeenLastCalledWith("Shop", undefined, "2026-07-28"));
   });
 
+  it("names a result by its title and leaves the check id out", async () => {
+    render(<EventsConformanceSection server={{ name: "Shop" } as ServerWithName} initialResult={result} />);
+    const results = await screen.findByTestId("conformance-events-results");
+    expect(results).toHaveTextContent("Delivery");
+    expect(results).not.toHaveTextContent("events-3");
+  });
+
   it("excludes optional setup only when other checks establish a verdict", () => {
     const other = scoreWithEvents(undefined, {
       ...result,
@@ -140,6 +189,22 @@ describe("Events run evidence", () => {
     expect(scoreWithEvents(other, {
       ...result, checks: [{ ...result.checks[0]!, details: undefined }],
     }).outcome).toBe("incomplete");
+  });
+
+  it.each([
+    ["login", "This server needs a login. Log in, then run again."],
+    ["eventsWebhookReceiver", "Set up an HTTPS receiver to test delivery."],
+  ])("counts a check that lacks %s as skipped, not as warned", (missingInput, fix) => {
+    const { container } = render(
+      <EventsConformanceSection
+        server={{ name: "Shop" } as ServerWithName}
+        initialResult={{ ...result, checks: [{ ...result.checks[0]!, details: { missingInput } }] }}
+      />,
+    );
+    expect(screen.getByText("0 passed, 0 failed, 0 warned, 1 skipped")).toBeVisible();
+    expect(screen.getByText("Needs setup")).toBeVisible();
+    expect(screen.getByText(fix)).toBeVisible();
+    expect(container.querySelector(".text-warning")).toBeNull();
   });
 });
 
@@ -198,6 +263,29 @@ describe("Events receiver setup", () => {
       "paid",
     );
     expect(screen.getByLabelText(webhook)).toBeChecked();
+  });
+
+  it("asks for the event a caller may not use, and never picks one itself", async () => {
+    render(
+      <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Asks for what is off limits"));
+    fireEvent.click(screen.getByText("Asks for what is off limits"));
+    const picker = await screen.findByRole("combobox", {
+      name: "Off-limits event",
+    });
+    expect(picker).toHaveTextContent("None");
+    expect(
+      screen.getByText(/The check is skipped until you do/),
+    ).toBeVisible();
+    expect((await submit()).checkInputs).toEqual({});
+    fireEvent.click(await screen.findByText("None"));
+    fireEvent.click(screen.getByText("order"));
+    expect(screen.getByText("Off-limits arguments")).toBeVisible();
+    expect((await submit()).checkInputs).toEqual({
+      "events-6": { eventName: "order" },
+    });
   });
 
   it("keeps an empty catalog out of free-text mode", async () => {
@@ -279,6 +367,10 @@ describe("Events receiver setup", () => {
     fireEvent.click(content);
     const preview = screen.getByTestId("conformance-events-trigger-preview");
     expect(preview).toHaveTextContent("2 will fire their trigger");
+    const list = screen.getByTestId("conformance-events-action-list");
+    expect(list).toHaveTextContent("Polls for an event: order");
+    expect(list).toHaveTextContent("Waits for a webhook: order");
+    expect(list).not.toHaveTextContent(/events-\d/);
     fireEvent.click(content);
     expect(preview).toHaveTextContent("1 will fire its trigger");
     expect(Object.keys((await submit()).checkInputs)).toEqual([
@@ -318,7 +410,7 @@ describe("Events receiver setup", () => {
     expect(screen.getByRole("radio", { name: "This machine" })).toBeEnabled();
   });
 
-  it("requires fresh HTTP consent and warns about a check that had no receiver", async () => {
+  it("requires fresh HTTP consent and warns about a check that could not run", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();
     const allow = await screen.findByLabelText(consent);
@@ -370,6 +462,49 @@ describe("Events receiver setup", () => {
       kind: "tool",
       toolName: "create",
     });
+  });
+
+  it("sends and saves the replay limit, and stops a run on a bad one", async () => {
+    const onSaveInput = vi.fn();
+    const at = (checkInputs?: EventsConformanceInput["checkInputs"]) => (
+      <EventsConformanceSection
+        key={String(checkInputs)}
+        server={{ name: "Shop" } as ServerWithName}
+        savedInput={{ checkInputs }}
+        onSaveInput={onSaveInput}
+      />
+    );
+    const view = render(at());
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByText("Waits for a webhook"));
+    expect(screen.queryByLabelText("Replay limit")).toBeNull();
+    fireEvent.click(screen.getByText("Polls for an event"));
+    const type = (value: string) =>
+      fireEvent.change(screen.getByLabelText("Replay limit"), {
+        target: { value },
+      });
+
+    type("1001");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Run Events conformance" }),
+    );
+    expect(
+      await screen.findByText(/whole number from 1 to 1000/),
+    ).toBeVisible();
+    expect(run).not.toHaveBeenCalled();
+
+    // The limit goes along even when the check picks its own event.
+    type("100");
+    expect((await submit()).checkInputs).toEqual({
+      "events-3": { eventName: "", replayLimit: 100 },
+    });
+    const { checkInputs } = onSaveInput.mock.calls[0]![0];
+    expect(checkInputs["events-3"].replayLimit).toBe(100);
+
+    view.rerender(at(checkInputs));
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByText("Polls for an event"));
+    expect(screen.getByLabelText("Replay limit")).toHaveValue(100);
   });
 
   it("checks HTTPS rejection without a receiver", async () => {

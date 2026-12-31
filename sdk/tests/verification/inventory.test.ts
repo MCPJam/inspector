@@ -107,6 +107,16 @@ const CONTEXT_EXCERPTS: Record<string, string> = {
     "Says which revision added or removed a feature; the model is about which checks apply, not a rule.",
   "task-lifecycle.json tasks.md":
     "The 2026-07-28 Tasks diagram, which states no MUST; TaskLifecycle.lean records this gap (TASK-A1).",
+  "events-1.json events.mdx 358":
+    "Says that only `notifications/events/terminated` ends a push subscription, which is what the check looks for.",
+  "events-3.json events.mdx 678":
+    "Defines `cursor: null` as start from now, which line 680 makes a missing cursor mean too.",
+  "events-6.json events.mdx 784":
+    "The error table: `InvalidParams` is -32602, the code line 447 names for a bad secret.",
+  "events-8.json events.mdx 786":
+    "The error table: `Forbidden` is -32024, the code line 477 names for a caller with no login.",
+  "events-9.json events.mdx 784":
+    "The error table: `InvalidParams` is -32602, the code line 622 names for a callback URL that is not https.",
   "events-setup.json events.mdx 21":
     "Defines the extension for 2026-07-28 and later; the setup gate skips older revisions.",
   "events-setup.json events.mdx 165":

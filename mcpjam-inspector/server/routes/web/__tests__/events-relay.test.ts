@@ -142,6 +142,17 @@ describe("what a caller can ask for", () => {
     expect(worker).not.toHaveBeenCalled();
   });
 
+  it("hands a check's wrong answer to the inbox whole", async () => {
+    const probe = {
+      answerEvents: { status: 410, scope: "first-attempt", headers: { "x-marker": "m" } },
+      answerChallenge: { status: 503 },
+      trap: true,
+    };
+    await call(`/run/p1/${SESSION}/slots/${SLOT}/conformance-probe`, probe);
+    expect(lastCall().url).toMatch(new RegExp(`/slots/${SLOT}/conformance-probe$`));
+    expect(lastCall().body).toEqual(probe);
+  });
+
   it("refuses inbox-wide admin calls and malformed ids", async () => {
     for (const [path, body] of [
       [`/feed/p1/${SESSION}/viewer-epoch`, {}],

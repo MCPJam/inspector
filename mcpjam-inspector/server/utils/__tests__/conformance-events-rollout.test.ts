@@ -26,6 +26,7 @@ vi.mock("../flag-account.js", () => ({
 
 import {
   CONFORMANCE_EVENTS_FLAG,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
   resetConformanceEventsRolloutForTests,
   resolveConformanceEventsRollout,
 } from "../conformance-events-rollout.js";
@@ -78,6 +79,40 @@ describe("resolveConformanceEventsRollout", () => {
       expect.objectContaining({ deployment: expect.any(String) }),
       "dev@mcpjam.com",
     );
+  });
+
+  it("answers for the push and SHOULD flag by its own key, one kept answer per flag", async () => {
+    verifiedFlagSubjectMock.mockResolvedValue({
+      kind: "id",
+      distinctId: "user-1",
+      member: false,
+    });
+    serverRolloutAnswerMock
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const pushAndShoulds = () =>
+      resolveConformanceEventsRollout(
+        "Bearer tok-1",
+        CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
+      );
+
+    expect(await resolveConformanceEventsRollout("Bearer tok-1")).toBe(true);
+    expect(await pushAndShoulds()).toBe(false);
+    expect(serverRolloutAnswerMock).toHaveBeenNthCalledWith(
+      2,
+      CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
+      "user-1",
+      expect.anything(),
+      undefined,
+    );
+    expect(rolloutAnswerWithoutPostHogMock).toHaveBeenLastCalledWith(
+      CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_FLAG,
+    );
+    // Asking again reads the kept answers: the first flag's yes is not the
+    // second flag's answer, and PostHog is not asked a third time.
+    expect(await pushAndShoulds()).toBe(false);
+    expect(await resolveConformanceEventsRollout("Bearer tok-1")).toBe(true);
+    expect(serverRolloutAnswerMock).toHaveBeenCalledTimes(2);
   });
 
   it("returns false when rollout lookup throws", async () => {

@@ -1,0 +1,212 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-4",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "680",
+      "excerptSha256": "0ec08c94a3ed140386c50a0d93e52be956ee7bfddcaec1b1f831accdfa03f5e9"
+    }
+  ],
+  "probes": [
+    {
+      "mode": "poll",
+      "control": {
+        "method": "events/poll",
+        "params": [
+          "arguments",
+          "name"
+        ],
+        "cursor": "null"
+      },
+      "probe": {
+        "method": "events/poll",
+        "params": [
+          "arguments",
+          "name"
+        ],
+        "cursor": "absent"
+      }
+    },
+    {
+      "mode": "push",
+      "control": {
+        "method": "events/stream",
+        "params": [
+          "arguments",
+          "name"
+        ],
+        "cursor": "null"
+      },
+      "probe": {
+        "method": "events/stream",
+        "params": [
+          "arguments",
+          "name"
+        ],
+        "cursor": "absent"
+      }
+    },
+    {
+      "mode": "webhook",
+      "control": {
+        "method": "events/subscribe",
+        "params": [
+          "arguments",
+          "delivery",
+          "name"
+        ],
+        "cursor": "null"
+      },
+      "probe": {
+        "method": "events/subscribe",
+        "params": [
+          "arguments",
+          "delivery",
+          "name"
+        ],
+        "cursor": "absent"
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "every-mode-accepts-it",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "accepted",
+          "probe": "accepted"
+        },
+        {
+          "mode": "push",
+          "control": "accepted",
+          "probe": "accepted"
+        },
+        {
+          "mode": "webhook",
+          "control": "accepted",
+          "probe": "accepted"
+        }
+      ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "poll-refuses-it",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "accepted",
+          "probe": "refused"
+        },
+        {
+          "mode": "push",
+          "control": "accepted",
+          "probe": "accepted"
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "stream-refuses-it",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "accepted",
+          "probe": "accepted"
+        },
+        {
+          "mode": "push",
+          "control": "accepted",
+          "probe": "refused"
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "subscribe-refuses-it",
+      "observation": {
+        "legs": [
+        {
+          "mode": "webhook",
+          "control": "accepted",
+          "probe": "refused"
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "webhook-refuses-both",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "accepted",
+          "probe": "accepted"
+        },
+        {
+          "mode": "webhook",
+          "control": "refused",
+          "probe": "unclear"
+        }
+      ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "every-mode-refuses-both",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "refused",
+          "probe": "unclear"
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "refused-once-then-accepted",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "accepted",
+          "probe": "unclear"
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-answer",
+      "observation": {
+        "legs": [
+        {
+          "mode": "push",
+          "control": "unclear",
+          "probe": "unclear"
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-mode-could-be-tried",
+      "observation": {
+        "legs": []
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-20",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "626",
+      "excerptSha256": "2dbac6ea2e0ceec8f91c7ceb2e72a8c674da941937e612206483f9c7e83e9624"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "two-ids-of-their-own",
+      "observation": {
+        "eventIdLength": 36,
+        "sameWebhookId": false,
+        "containing": 0
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "the-event-id-itself",
+      "observation": {
+        "eventIdLength": 36,
+        "sameWebhookId": true,
+        "containing": 2
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-hash-of-the-event-id",
+      "observation": {
+        "eventIdLength": 36,
+        "sameWebhookId": true,
+        "containing": 0
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "the-event-id-and-the-subscription",
+      "observation": {
+        "eventIdLength": 36,
+        "sameWebhookId": false,
+        "containing": 2
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "the-event-id-in-one-of-them",
+      "observation": {
+        "eventIdLength": 36,
+        "sameWebhookId": false,
+        "containing": 1
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "six-characters-are-enough",
+      "observation": {
+        "eventIdLength": 6,
+        "sameWebhookId": false,
+        "containing": 1
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "five-can-be-chance",
+      "observation": {
+        "eventIdLength": 5,
+        "sameWebhookId": false,
+        "containing": 2
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "a-short-event-id-as-the-webhook-id",
+      "observation": {
+        "eventIdLength": 2,
+        "sameWebhookId": true,
+        "containing": 2
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-short-event-id-and-two-ids",
+      "observation": {
+        "eventIdLength": 2,
+        "sameWebhookId": false,
+        "containing": 0
+      },
+      "expected": "passed"
+    }
+  ]
+}

@@ -187,7 +187,9 @@ export {
   EVENTS_PUSH_CHECK_IDS,
   EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
   CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
   conformanceEventsEnabled,
+  conformanceEventsPushAndShouldsEnabled,
   EVENTS_RULE_CHECK_CATALOG,
   EVENTS_RULE_CHECK_IDS,
   EVENTS_RULE_CHECK_TITLES,
@@ -2509,5 +2511,6 @@ export type {
 export * from "./server-features/index.js";
 export * from "./server-card/index.js";
 
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
 export { eventsCheckInputsSchema, eventsModeTargetSchema } from "./events-conformance/check-inputs.js";
 export { planEventsChecks } from "./events-conformance/catalog.js";

@@ -26,6 +26,27 @@ def Verdict.wire : Verdict → String
   | .couldNotRun => "could-not-run"
   | .notApplicable => "not-applicable"
 
+/-- One verdict for a rule read in several places, such as each delivery mode:
+a failure anywhere fails, and a place that showed nothing never hides one that
+did. -/
+def Verdict.combine (vs : List Verdict) : Verdict :=
+  if .failed ∈ vs then .failed
+  else if .passed ∈ vs then .passed
+  else if .notApplicable ∈ vs then .notApplicable
+  else .couldNotRun
+
+theorem Verdict.combine_failed_iff (vs : List Verdict) :
+    combine vs = .failed ↔ .failed ∈ vs := by
+  unfold combine
+  by_cases f : Verdict.failed ∈ vs <;> by_cases p : Verdict.passed ∈ vs <;>
+    by_cases n : Verdict.notApplicable ∈ vs <;> simp [f, p, n]
+
+theorem Verdict.combine_passed_iff (vs : List Verdict) :
+    combine vs = .passed ↔ .failed ∉ vs ∧ .passed ∈ vs := by
+  unfold combine
+  by_cases f : Verdict.failed ∈ vs <;> by_cases p : Verdict.passed ∈ vs <;>
+    by_cases n : Verdict.notApplicable ∈ vs <;> simp [f, p, n]
+
 /-- The MCP revisions a user can pick in MCPJam. -/
 inductive Revision where
   | v2025_03_26

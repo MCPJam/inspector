@@ -75,13 +75,9 @@ const POST_ACTIONS: Record<RelayScope, Map<string, z.ZodType>> = {
   run: new Map<string, z.ZodType>([
     ["reconcile", reconcileBody],
     ["remove", noBody],
-    [
-      "conformance-probe",
-      z.object({
-        refuseChallenge: z.boolean().optional(),
-        redirect: z.boolean().optional(),
-      }),
-    ],
+    // The Worker refuses a field or value it does not know, and a redirect to
+    // anywhere but the slot's own trap.
+    ["conformance-probe", z.record(z.string(), z.unknown())],
   ]),
 };
 

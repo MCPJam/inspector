@@ -71,6 +71,7 @@
 .:CONFORMANCE_CHECK_METADATA	not-applicable undocumented
 .:CONFORMANCE_CHECK_SOURCES	not-applicable undocumented
 .:CONFORMANCE_EVENTS_ENV	app-internal
+.:CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV	app-internal
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RULINGS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
@@ -212,6 +213,7 @@
 .:MAX_EXECUTION_ATTEMPTS	not-applicable undocumented
 .:MAX_PROBE_LIST_ENTRIES	not-applicable undocumented
 .:MAX_PROBE_STRING_LENGTH	not-applicable undocumented
+.:MAX_REPLAY_LIMIT	not-applicable undocumented
 .:MAX_SERVER_CARD_DOCUMENT_BYTES	not-applicable undocumented
 .:MAX_SERVER_SKILL_READ_BYTES	app-internal
 .:MAX_SKILL_RESOURCE_ENTRIES	app-internal
@@ -591,6 +593,7 @@
 .:computeSkillVersionHash	not-applicable undocumented
 .:conformanceCheckSourceUrl	not-applicable undocumented
 .:conformanceEventsEnabled	app-internal
+.:conformanceEventsPushAndShouldsEnabled	app-internal
 .:conformanceProfile	not-applicable undocumented
 .:conformanceProfileDigest	not-applicable undocumented
 .:conformanceRuling	not-applicable undocumented
@@ -1485,6 +1488,7 @@ browser:LAZY_AUTH_PROBE_LIMITS	not-applicable JavaScript runtime entry point
 browser:MAX_EXECUTION_ATTEMPTS	not-applicable JavaScript runtime entry point
 browser:MAX_PROBE_LIST_ENTRIES	not-applicable JavaScript runtime entry point
 browser:MAX_PROBE_STRING_LENGTH	not-applicable JavaScript runtime entry point
+browser:MAX_REPLAY_LIMIT	not-applicable JavaScript runtime entry point
 browser:MCPJAM_CLIENT_URI	not-applicable JavaScript runtime entry point
 browser:MCPJAM_EVENTS_EXTENSION_ID	not-applicable JavaScript runtime entry point
 browser:MCPJAM_LOGO_URI	not-applicable JavaScript runtime entry point
