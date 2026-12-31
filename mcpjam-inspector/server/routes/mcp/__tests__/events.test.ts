@@ -6,6 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
 import { Hono } from "hono";
@@ -244,6 +245,45 @@ describe("conformance on the local Events listener", () => {
       await rx.removeSlot!(redirect.slotId);
       expect((await post(redirect.callbackUrl)).status).toBe(404);
       expect((await post(trap)).status).toBe(404);
+    } finally {
+      await rx.close();
+    }
+  });
+
+  it("lets a check see a delivery that is too large, up to a limit", async () => {
+    const prefix = `${base}/api/mcp/events/hooks/${SERVER_ID}`;
+    const rx = openLocalConformanceReceiver(manager, SERVER_ID, prefix);
+    const large = JSON.stringify({ eventId: "evt_1", data: { note: "x".repeat(300_000) } });
+    const post = async (url: string, body: string) => (await fetch(url, { method: "POST", body })).status;
+    try {
+      const accepts = await rx.allocateSlot({ logicalSubscriptionId: "a", idempotencyKey: "a" });
+      const asks = await rx.allocateSlot({ logicalSubscriptionId: "b", idempotencyKey: "b" });
+      await rx.answerEvents!(asks.slotId, { status: 503 }, "every-event");
+      expect(await post(accepts.callbackUrl, large)).toBe(413);
+      expect(await rx.getObservations(accepts.slotId)).toEqual([
+        expect.objectContaining({ bodyKind: "event", eventId: "evt_1", bodyBytes: large.length, status: 413 }),
+      ]);
+      expect(await post(asks.callbackUrl, large)).toBe(503);
+
+      // Past the run's own limit nothing is read, and the refusal is noted.
+      const declared = await new Promise<number | undefined>((resolve, reject) => {
+        const request = http.request(accepts.callbackUrl, {
+          method: "POST", headers: { "content-length": "5000000" },
+        }, (response) => {
+          resolve(response.statusCode);
+          request.destroy();
+        });
+        request.on("error", reject);
+        request.flushHeaders();
+      });
+      expect(declared).toBe(413);
+      expect(await rx.getObservations(accepts.slotId)).toHaveLength(1);
+      expect(await rx.getRejections(accepts.slotId)).toHaveLength(2);
+
+      // A URL of no run of this server keeps the limit of a delivery.
+      const wrongServer = accepts.callbackUrl.replace(`/hooks/${SERVER_ID}/`, "/hooks/other/");
+      expect(await post(wrongServer, large)).toBe(413);
+      expect(await rx.getRejections(accepts.slotId)).toHaveLength(2);
     } finally {
       await rx.close();
     }
