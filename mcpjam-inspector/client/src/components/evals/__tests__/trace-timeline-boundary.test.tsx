@@ -1,18 +1,17 @@
-import { lazy } from "react";
+import { lazy, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { reportBoundaryError } = vi.hoisted(() => ({
-  reportBoundaryError: vi.fn(),
-}));
-vi.mock("@/lib/error-reporting", () => ({
-  reportBoundaryError,
-  reportCaught: vi.fn(),
-}));
-
+import { withPageServices } from "@/test/page-services";
 import { TraceTimelineBoundary } from "../trace-timeline-boundary";
 import { MODULE_LOAD_ERROR_COPY } from "@/lib/module-load-error";
+
+const reportBoundaryError = vi.fn();
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({ telemetry: { reportError: reportBoundaryError } }),
+  });
 
 const STALE_CHUNK_MESSAGES = [
   "Failed to fetch dynamically imported module: https://app.mcpjam.com/assets/trace-timeline-old.js",
@@ -65,8 +64,13 @@ describe("TraceTimelineBoundary", () => {
       expect(screen.getByText("Trace header")).toBeInTheDocument();
       expect(reportBoundaryError).toHaveBeenCalledWith(
         expect.objectContaining({ message }),
-        expect.anything(),
-        "trace_timeline",
+        {
+          source: "react_boundary:trace_timeline",
+          extra: {
+            boundary: "trace_timeline",
+            componentStack: expect.any(String),
+          },
+        },
       );
 
       await userEvent.click(
