@@ -210,14 +210,16 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
       config: {
         checkIds: ["events-5"],
         replayLimit: 2,
+        runTimeoutSeconds: 1,
         waitForEventMs: 300,
         triggerEvent: async () => {},
       },
     });
     const [check] = result.checks;
     expect(rubricStatus(check!)).toBe("Warning");
-    expect(check!.message).toMatch(/no event arrived/);
-    // One round of triggers, then it gives up.
+    expect(result.timedOut).toBe(true);
+    expect(check!.details).toMatchObject({ interruption: "interrupted" });
+    // One round of triggers, then wait for the rest of the run.
     expect(result.triggers).toHaveLength(2);
   });
 
@@ -274,11 +276,13 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
               : deliverToReceiver(input, init);
           },
         },
-        config: WITH_LIMIT,
+        config: { ...WITH_LIMIT, runTimeoutSeconds: 3 },
       });
       const [check] = result.checks;
-      expect(sent).toHaveLength(missed + 3);
-      expect(check!.message).toMatch(/did not finish a replay/);
+      // If the initial delivery is missing we must still be waiting for it.
+      expect(sent).toHaveLength(missed ? 2 : 3);
+      expect(result.timedOut).toBe(true);
+      expect(check!.details).toMatchObject({ interruption: "interrupted" });
       expect(rubricStatus(check!)).toBe("Warning");
     },
     20_000

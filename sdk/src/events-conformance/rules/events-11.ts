@@ -5,6 +5,7 @@
  */
 import type { ReceiverObservation } from "../receiver.js";
 import {
+  deliveriesAt,
   deliveriesWhen,
   gradeRefused,
   isSameEvent,
@@ -12,6 +13,7 @@ import {
   SETTLE_MS,
   type RefusedEvent,
 } from "./failed-delivery.js";
+import { readUntil } from "./reading.js";
 import type { EventsRuleCheck } from "./types.js";
 
 /**
@@ -23,6 +25,9 @@ export type NextEvent = "arrived" | "only-elsewhere" | "none";
 export interface Events11Observation extends RefusedEvent {
   next: NextEvent;
 }
+
+/** After a new event reaches the control, allow the other delivery to catch up. */
+const LATE_MS = 5_000;
 
 export const events11: EventsRuleCheck<Events11Observation> = {
   id: "events-11",
@@ -39,6 +44,7 @@ export const events11: EventsRuleCheck<Events11Observation> = {
       ctx,
       410
     );
+    if (outcome.resent) return { ...outcome, next: "none" };
     const settled = refused.at + SETTLE_MS;
     /** Events first seen once the server had time to act on the 410. */
     const newOnes = (events: readonly ReceiverObservation[]) => {
@@ -47,22 +53,30 @@ export const events11: EventsRuleCheck<Events11Observation> = {
         (event) => !known.some((old) => isSameEvent(event, old))
       );
     };
-    const waitForNext = () =>
-      deliveriesWhen(
-        ctx,
-        endpoint,
-        (events) => newOnes(events).length > 0,
-        ctx.eventWaitMs
-      );
     await ctx.trigger();
-    let here = await waitForNext();
-    if (newOnes(here).length > 0) return { ...outcome, next: "arrived" };
-    const missed = newOnes(
-      await deliveriesWhen(ctx, other, () => true, 0)
-    ).filter((event) => !here.some((seen) => isSameEvent(event, seen)));
-    if (missed.length === 0) return { ...outcome, next: "none" };
-    // It may have been published just now, so give this endpoint its time.
-    here = await waitForNext();
+    const next = await readUntil(
+      ctx,
+      async (): Promise<NextEvent> => {
+        const [here, there] = await Promise.all([
+          deliveriesAt(ctx, endpoint),
+          deliveriesAt(ctx, other),
+        ]);
+        if (newOnes(here).length > 0) return "arrived";
+        const missed = newOnes(there).some(
+          (event) => !here.some((seen) => isSameEvent(event, seen))
+        );
+        return missed ? "only-elsewhere" : "none";
+      },
+      (where) => where !== "none",
+      ctx.eventWaitMs
+    );
+    if (next !== "only-elsewhere") return { ...outcome, next };
+    const here = await deliveriesWhen(
+      ctx,
+      endpoint,
+      (events) => newOnes(events).length > 0,
+      LATE_MS
+    );
     return {
       ...outcome,
       next: newOnes(here).length > 0 ? "arrived" : "only-elsewhere",

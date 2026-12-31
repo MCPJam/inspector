@@ -86,6 +86,7 @@ export async function subscribeWith(
     const received =
       (await ctx.receiver?.getObservations(callback.slotId)) ?? [];
     return seenEvents(
+      ctx,
       received
         .filter(({ bodyKind }) => bodyKind === "event")
         .map(({ eventId, eventTimestamp }) => ({
@@ -111,12 +112,14 @@ async function call(
   const params = { ...ctx.target, ...cursor };
   if (mode === "poll") {
     const reply = await ctx.request("events/poll", params);
-    const events = reply.ok ? polledEvents(reply.result) : [];
-    return answered(reply, () => events);
+    // events-4 only inspects the reply and must not claim another check's IDs.
+    return answered(reply, () =>
+      reply.ok ? polledEvents(ctx, reply.result) : []
+    );
   }
   const { stream, active } = await openStream(ctx, params);
   if (active) {
-    return accepted(active.params.cursor, () => streamedEvents(stream));
+    return accepted(active.params.cursor, () => streamedEvents(ctx, stream));
   }
   return refusal(stream.end?.kind === "error" ? stream.end.code : undefined);
 }

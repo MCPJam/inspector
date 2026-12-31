@@ -89,11 +89,11 @@ describe.concurrent("batch 4 of the Events rule checks", () => {
     const result = await runRulesOnFixture({
       query: TRUSTED,
       events: { autoEmitMs: 60_000 },
-      config: { checkIds: ["events-16", "events-17"], waitForEventMs: 300 },
+      config: { checkIds: ["events-16", "events-17"], runTimeoutSeconds: 1 },
     });
     expect(result.checks).toHaveLength(2);
+    expect(result.timedOut).toBe(true);
     for (const check of result.checks) {
-      expect(check.message).toMatch(/no event was delivered/);
       expect(rubricStatus(check)).toBe("Warning");
     }
   }, 30_000);

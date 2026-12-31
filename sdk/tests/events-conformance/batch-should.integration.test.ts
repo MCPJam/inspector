@@ -87,7 +87,7 @@ describe.concurrent("the SHOULD batch of the Events rule checks", () => {
     const { checks } = await runRulesOnFixture({
       query: TRUSTED,
       events: { autoEmitMs: 60_000 },
-      config: { checkIds: ["events-23"], waitForEventMs: 300 },
+      config: { checkIds: ["events-23"], runTimeoutSeconds: 1 },
     });
     expect(checks).toMatchObject([
       { status: "skipped", skipReason: "could-not-run" },

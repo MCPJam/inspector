@@ -2,7 +2,14 @@
  * events-1: "Purely additive changes MUST NOT terminate subscriptions."
  * Lean model: `sdk/verification/Conformance/Events1.lean`.
  */
-import { isKind, isRecord, openStream, readEventTypes } from "./reading.js";
+import {
+  checkRun,
+  isKind,
+  isRecord,
+  openStream,
+  readEventTypes,
+  streamedEvents,
+} from "./reading.js";
 import { descriptorChange, type SchemaChange } from "./schema-change.js";
 import {
   RuleCouldNotRun,
@@ -29,6 +36,8 @@ const OTHER_CAUSES: ReadonlyMap<number | null, string> = new Map([
 ]);
 
 const LIST_AGAIN_MS = 500;
+/** No schema change during this window means there is no change to test. */
+const SCHEMA_WATCH_MS = 5_000;
 /** How long a termination may trail the next event and still be seen. */
 const SETTLE_MS = 500;
 
@@ -71,14 +80,13 @@ export const events1: EventsRuleCheck<Events1Observation> = {
 
     // The run's trigger may be what makes the server change the type.
     await ctx.trigger();
-    const deadline = Date.now() + ctx.eventWaitMs;
+    const deadline = Date.now() + SCHEMA_WATCH_MS;
     let change: SchemaChange = "none";
     for (;;) {
       // Read before listing, so a termination is judged by a later list.
+      checkRun(ctx);
       const over =
-        terminated() !== undefined ||
-        Date.now() >= deadline ||
-        ctx.signal.aborted;
+        terminated() !== undefined || !!stream.end || Date.now() >= deadline;
       const now = await readDescriptor(ctx);
       if (now !== null) {
         change = now ? descriptorChange(before, now) : "other";
@@ -86,26 +94,34 @@ export const events1: EventsRuleCheck<Events1Observation> = {
         throw new RuleCouldNotRun("events/list failed while the check watched");
       }
       if (change !== "none" || over) break;
-      // A stream that has ended answers at once, and would list in a rush.
-      if (stream.end) await ctx.sleep(LIST_AGAIN_MS);
-      else await stream.waitFor(isKind("terminated"), LIST_AGAIN_MS);
+      const waitMs = Math.min(LIST_AGAIN_MS, deadline - Date.now());
+      await stream.waitFor(isKind("terminated"), waitMs);
     }
+    const beforeChange = new Set(
+      streamedEvents(ctx, stream).map(({ id }) => id)
+    );
     const from = stream.messages.length;
+    const isNewEvent = (message: RuleStreamMessage) =>
+      isKind("event")(message) &&
+      (typeof message.params.eventId !== "string" ||
+        (!beforeChange.has(message.params.eventId) &&
+          ctx.claimEvent?.(message.params.eventId) !== false));
     if (change === "additive" && !terminated()) {
       await ctx.trigger();
       const next = await stream.waitFor(
-        (message) => isKind("event")(message) || isKind("terminated")(message),
+        (message) => isNewEvent(message) || isKind("terminated")(message),
         ctx.eventWaitMs,
         from
       );
       if (next) await stream.waitFor(isKind("terminated"), SETTLE_MS);
     }
+    checkRun(ctx);
     const ended = terminated();
     if (ended) {
       const code = terminationCode(ended);
       return { opened: true, change, after: { kind: "terminated", code } };
     }
-    const event = stream.messages.slice(from).some(isKind("event"));
+    const event = stream.messages.slice(from).some(isNewEvent);
     return {
       opened: true,
       change,

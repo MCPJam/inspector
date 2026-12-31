@@ -4,13 +4,19 @@
  * `sdk/verification/Conformance/Events17.lean`.
  */
 import type { ReceiverObservation } from "../receiver.js";
-import { deliveriesWhen, isSameEvent } from "./failed-delivery.js";
+import {
+  deliveriesAt,
+  deliveriesWhen,
+  isSameEvent,
+} from "./failed-delivery.js";
+import { readUntil } from "./reading.js";
 import { RuleCouldNotRun, type EventsRuleCheck } from "./types.js";
 import {
   controlProblem,
   openCallback,
   probeReply,
   subscribe,
+  subscribeForDelivery,
   wasChallenged,
   type ProbeReply,
 } from "./webhook-probe.js";
@@ -43,27 +49,40 @@ export const events17: EventsRuleCheck<Events17Observation> = {
     const confirmed = { callback: await openCallback(ctx) };
     const refused = { callback: await openCallback(ctx) };
     const control = controlProblem(
-      probeReply(await subscribe(ctx, confirmed.callback))
+      probeReply(await subscribeForDelivery(ctx, confirmed.callback))
     );
     if (control) throw new RuleCouldNotRun(control.message);
 
     await ctx.receiver?.refuseChallenge(refused.callback.slotId);
-    const reply = probeReply(await subscribe(ctx, refused.callback));
+    const reply = probeReply(
+      await subscribe(ctx, refused.callback, {
+        rest: { cursor: null, ttlMs: Math.ceil(ctx.eventWaitMs) },
+      })
+    );
     const challenged = await wasChallenged(ctx, refused.callback);
     if (!challenged) {
       return { reply, challenged, delivered: false, published: false };
     }
 
-    const before = await deliveriesWhen(ctx, confirmed, () => true, 0);
+    const before = await deliveriesAt(ctx, confirmed);
     const isNew = (event: ReceiverObservation) =>
       !before.some((old) => isSameEvent(event, old));
     await ctx.trigger();
-    const events = await deliveriesWhen(
+    const first = await readUntil(
       ctx,
-      confirmed,
-      (seen) => seen.some(isNew),
+      async () => {
+        const [wrongly, events] = await Promise.all([
+          deliveriesAt(ctx, refused),
+          deliveriesAt(ctx, confirmed),
+        ]);
+        return { delivered: wrongly.length > 0, published: events.some(isNew) };
+      },
+      ({ delivered, published }) => delivered || published,
       ctx.eventWaitMs
     );
+    if (first.delivered || !first.published) {
+      return { reply, challenged, ...first };
+    }
     const wrongly = await deliveriesWhen(
       ctx,
       refused,
@@ -74,7 +93,7 @@ export const events17: EventsRuleCheck<Events17Observation> = {
       reply,
       challenged,
       delivered: wrongly.length > 0,
-      published: events.some(isNew),
+      published: true,
     };
   },
 

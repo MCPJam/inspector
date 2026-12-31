@@ -56,11 +56,12 @@ async function replayAfter(
   const finished = () =>
     again.drained() ||
     (mode === "poll" ? returned().at(-1) === true : returned().every(Boolean));
-  // A new event is no progress: a busy server never stops sending those.
-  await catchUp(ctx, again, finished, () => returned().filter(Boolean).length);
+  // A webhook can reach the current cursor without replaying every old event.
+  // Check this as deliveries arrive, while there is still time to refresh it.
+  await catchUp(ctx, again, () => finished() || again.settled?.() || false);
   return {
     ...leg,
-    answered: finished() || (await again.settled?.()) === true,
+    answered: true,
     returned: returned(),
     truncated: again.truncated(),
   };

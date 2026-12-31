@@ -3,6 +3,8 @@
  * the normal request, and answers reduced to what the rules talk about. The
  * Lean model is `sdk/verification/Conformance/EventsWebhookProbe.lean`.
  */
+import { computeRefreshAt } from "../../events/coordinator-policy.js";
+import { sleepWithSignal } from "../delivery-watchers.js";
 import type { ReceiverObservation } from "../receiver.js";
 import {
   RuleCouldNotRun,
@@ -18,6 +20,7 @@ export const CALLBACK_ENDPOINT_ERROR = -32027;
 
 /** The server stopped at a limit, before it judged the request. */
 const RESOURCE_EXHAUSTED = -32025;
+const NOT_FOUND = -32023;
 
 /**
  * An answer to one request. `unclear` says nothing about the request: it has
@@ -58,12 +61,14 @@ export interface Callback {
   secret: string;
   /** Subscriptions still set to be cancelled after the check. */
   open: Set<string>;
+  lease?: { check(): void; stop(): Promise<void> };
 }
 
 const openKey = (target: RuleTarget, url: string) =>
   JSON.stringify([target, url]);
 
 export async function openCallback(ctx: RuleContext): Promise<Callback> {
+  ctx.signal.throwIfAborted();
   const { receiver } = ctx;
   if (!receiver) {
     throw new RuleCouldNotRun(
@@ -76,6 +81,7 @@ export async function openCallback(ctx: RuleContext): Promise<Callback> {
     idempotencyKey: crypto.randomUUID(),
   });
   ctx.addCleanup(async () => receiver.removeSlot?.(slotId));
+  ctx.signal.throwIfAborted();
   return { slotId, url: callbackUrl, secret, open: new Set() };
 }
 
@@ -99,20 +105,105 @@ export async function subscribe(
     rest = { cursor: null },
   }: SubscribeChanges = {}
 ): Promise<RuleReply> {
-  const reply = await ctx.request("events/subscribe", {
-    ...target,
-    delivery: { mode: "webhook", url, secret },
-    ...rest,
-  });
-  if (!reply.ok) return reply;
+  ctx.signal.throwIfAborted();
   const key = openKey(target, url);
-  if (!callback.open.has(key)) {
+  const planCleanup = () => {
+    if (callback.open.has(key)) return;
     callback.open.add(key);
     ctx.addCleanup(() => unsubscribe(ctx, callback, { target, url }));
+  };
+  // The server may have accepted a subscription when cancellation cuts off
+  // its reply. Include that URL in cleanup even if the request never settles.
+  ctx.signal.addEventListener("abort", planCleanup, { once: true });
+  let reply: RuleReply;
+  try {
+    reply = await ctx.request("events/subscribe", {
+      ...target,
+      delivery: { mode: "webhook", url, secret },
+      ...rest,
+    });
+  } finally {
+    ctx.signal.removeEventListener("abort", planCleanup);
   }
+  if (!reply.ok) return reply;
+  planCleanup();
+  ctx.signal.throwIfAborted();
   if (typeof reply.result.id === "string") {
     await ctx.receiver?.reconcile(callback.slotId, reply.result.id);
   }
+  return reply;
+}
+
+/** Keep one confirmed callback alive through a slow trigger and delivery. */
+export async function subscribeForDelivery(
+  ctx: RuleContext,
+  callback: Callback
+): Promise<RuleReply> {
+  const ttlMs = Math.ceil(ctx.eventWaitMs);
+  const until = Date.now() + ttlMs;
+  const reply = await subscribe(ctx, callback, {
+    rest: { cursor: null, ttlMs },
+  });
+  if (!reply.ok) return reply;
+  const { id, refreshBefore } = reply.result;
+  let expiry = Date.parse(String(refreshBefore));
+  if (!Number.isFinite(expiry) || expiry >= until) return reply;
+
+  // A server can grant less than requested. Refresh only that same subscription.
+  const stop = new AbortController();
+  const signal = AbortSignal.any([ctx.signal, stop.signal]);
+  const refresh = async () => {
+    while (!signal.aborted && expiry < until) {
+      const now = Date.now();
+      const due = computeRefreshAt({
+        now,
+        refreshBefore: expiry,
+        healthCheckIntervalMs: 0,
+      });
+      if (due - now < 50 || !(await sleepWithSignal(due - now, signal))) return;
+      if (signal.aborted || Date.now() >= expiry) return;
+      const next = await ctx.request(
+        "events/subscribe",
+        {
+          ...ctx.target,
+          delivery: {
+            mode: "webhook",
+            url: callback.url,
+            secret: callback.secret,
+          },
+          cursor: null,
+          ttlMs: Math.ceil(ctx.eventWaitMs),
+        },
+        signal
+      );
+      if (!next.ok) continue;
+      if (next.result.id !== id) {
+        expiry = 0;
+        return;
+      }
+      expiry =
+        next.result.refreshBefore === null
+          ? Infinity
+          : Date.parse(String(next.result.refreshBefore));
+    }
+  };
+  const done = refresh().catch(() => {
+    // Transport errors can contain the signing secret.
+    expiry = 0;
+  });
+  callback.lease = {
+    check() {
+      if (!(Date.now() < expiry)) {
+        throw new RuleCouldNotRun(
+          "the webhook subscription could not be renewed"
+        );
+      }
+    },
+    stop() {
+      stop.abort();
+      return done;
+    },
+  };
   return reply;
 }
 
@@ -125,9 +216,21 @@ export async function unsubscribe(
     url = callback.url,
   }: Pick<SubscribeChanges, "target" | "url"> = {}
 ): Promise<void> {
-  if (!callback.open.delete(openKey(target, url))) return;
+  const key = openKey(target, url);
+  if (!callback.open.has(key)) return;
+  if (callback.lease) await callback.lease.stop();
   const delivery = { mode: "webhook", url };
-  await ctx.request("events/unsubscribe", { ...target, delivery });
+  const reply = await ctx.request("events/unsubscribe", {
+    ...target,
+    delivery,
+  });
+  if (!reply.ok && reply.code !== NOT_FOUND) {
+    throw new RuleCouldNotRun(
+      `events/unsubscribe failed with ${reply.code ?? "no answer"}`
+    );
+  }
+  // A failed explicit stop must still be retried during final cleanup.
+  callback.open.delete(key);
 }
 
 /** The challenges with which the server asked this endpoint to confirm its URL. */

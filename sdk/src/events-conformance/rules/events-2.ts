@@ -2,7 +2,7 @@
  * events-2: "The server MUST send periodic keepalive messages on the push
  * stream". Lean model: `sdk/verification/Conformance/Events2.lean`.
  */
-import { isKind, openStream } from "./reading.js";
+import { checkRun, isKind, openStream } from "./reading.js";
 import { RuleCouldNotRun, type EventsRuleCheck } from "./types.js";
 
 export interface Events2Observation {
@@ -17,8 +17,6 @@ export interface Events2Observation {
 
 /** What the check suggests, so a server that honors it is judged in seconds. */
 const SUGGESTED_HEARTBEAT_MS = 1_000;
-/** Three of a longer interval is more than a run should wait for one check. */
-const LONGEST_GRANT_MS = 60_000;
 /** Shorter silence than this can be the network, not the server. */
 const SHORTEST_WATCH_MS = 500;
 
@@ -44,11 +42,6 @@ export const events2: EventsRuleCheck<Events2Observation> = {
       typeof granted === "number" && Number.isInteger(granted) && granted > 0
         ? granted
         : null;
-    if (grantMs !== null && grantMs > LONGEST_GRANT_MS) {
-      throw new RuleCouldNotRun(
-        `the server granted a ${grantMs} ms heartbeat interval, too long to wait for`
-      );
-    }
     const quietMs =
       grantMs === null
         ? ctx.eventWaitMs
@@ -60,7 +53,12 @@ export const events2: EventsRuleCheck<Events2Observation> = {
     let silentMs = 0;
     for (;;) {
       const left = Math.min(last + quietMs, deadline) - Date.now();
-      const next = await stream.waitFor(() => true, left, index);
+      const next = await stream.waitFor(
+        () => true,
+        Math.min(left, ctx.eventWaitMs),
+        index
+      );
+      checkRun(ctx);
       silentMs = Math.max(silentMs, (next?.at ?? Date.now()) - last);
       if (next && isKind("heartbeat")(next)) {
         return { opened: true, grantMs, heartbeat: true, silentMs };
