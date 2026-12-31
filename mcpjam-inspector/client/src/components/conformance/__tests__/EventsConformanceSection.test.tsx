@@ -1,5 +1,6 @@
 import { deferred } from "@mcpjam/testing/unit";
 import { createRef, type ComponentProps } from "react";
+import { itWithClock } from "@/test/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -735,16 +736,18 @@ describe("Events receiver setup", () => {
     ]);
   });
 
-  it("starts the hosted run, and keeps its launch ID after losing the receipt", async () => {
+  itWithClock("keeps the hosted launch ID and deadline after losing the receipt", async ({ advance }) => {
     hosted.mockReturnValue(true);
     run.mockRejectedValueOnce(new Error("Lost response"));
     open();
+    const originalDeadline = Date.now() + 300_000;
     expect(await collect(["protocol"])).toBeUndefined();
     expect(screen.getByRole("alert")).toHaveTextContent("Lost response");
+    await act(() => advance(20_000));
     const collected = await collect(["protocol"]);
     expect(collected?.events).toEqual({
       runTimeoutSeconds: 300,
-      endsAt: expect.any(Number),
+      endsAt: originalDeadline,
       success: true,
       runId: "run_1",
       reused: false,
@@ -753,6 +756,10 @@ describe("Events receiver setup", () => {
     expect(first.launchId).toBeTruthy();
     expect(retry.launchId).toBe(first.launchId);
     expect(retry.otherSuites).toEqual(["protocol"]);
+
+    const next = await collect(["protocol"]);
+    expect(next?.events).toMatchObject({ endsAt: originalDeadline + 20_000 });
+    expect(run.mock.calls[2][1].launchId).not.toBe(first.launchId);
   });
 
   it("leaves hosted runs on the Worker even when a local URL exists", async () => {

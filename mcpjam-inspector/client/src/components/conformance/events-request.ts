@@ -224,7 +224,11 @@ export function savedEventsRequest({
 /** Starts the Events part of a hosted run, which goes on in the background. */
 export function useHostedEventsLaunch() {
   // A lost start response can be retried without repeating a tool or POST.
-  const pending = useRef<{ key: string; id: string } | null>(null);
+  const pending = useRef<{
+    key: string;
+    id: string;
+    endsAt: number;
+  } | null>(null);
   return useCallback(
     async (
       serverName: string,
@@ -242,17 +246,26 @@ export function useHostedEventsLaunch() {
           options.runTimeoutSeconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
       };
       const key = JSON.stringify([serverName, input]);
-      if (pending.current?.key !== key)
-        pending.current = { key, id: crypto.randomUUID() };
-      const endsAt = Date.now() + input.runTimeoutSeconds * 1000;
+      if (pending.current?.key !== key) {
+        pending.current = {
+          key,
+          id: crypto.randomUUID(),
+          endsAt: Date.now() + input.runTimeoutSeconds * 1000,
+        };
+      }
+      const launch = pending.current;
       const receipt = await runEventsConformanceApi(serverName, {
         ...input,
-        launchId: pending.current.id,
+        launchId: launch.id,
       });
       if (!("runId" in receipt))
         throw new Error("Could not start the Events checks. Try again.");
-      pending.current = null;
-      return { ...receipt, runTimeoutSeconds: input.runTimeoutSeconds, endsAt };
+      if (pending.current === launch) pending.current = null;
+      return {
+        ...receipt,
+        runTimeoutSeconds: input.runTimeoutSeconds,
+        endsAt: launch.endsAt,
+      };
     },
     [],
   );
