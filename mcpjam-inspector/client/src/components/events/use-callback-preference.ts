@@ -18,9 +18,8 @@ function readPreference(key: string | undefined): Draft {
   if (!key) return defaultDraft;
   try {
     const stored = window.localStorage.getItem(key);
-    if (stored === "custom" || stored === "hosted") {
+    if (stored === "custom" || stored === "hosted")
       return { kind: stored, url: "" };
-    }
     if (!stored) return defaultDraft;
     const checked = checkCallbackUrl(stored);
     return checked.ok
@@ -76,8 +75,8 @@ export function savedHttpsReceiver(
   projectId: string | null | undefined,
   serverId: string,
 ): EventsReceiverChoice | undefined {
-  const saved = readPreference(preferenceKey(projectId, serverId));
-  return httpsReceiverOf(saved, projectId);
+  const { receiver, plainHttp } = savedReceiver(projectId, serverId);
+  return plainHttp ? undefined : receiver;
 }
 
 /** The draft's receiver when it is a usable `https` one. */
@@ -116,10 +115,8 @@ export function savedReceiver(
   projectId: string | null | undefined,
   serverId: string,
 ) {
-  return receiverOf(
-    readPreference(preferenceKey(projectId, serverId)),
-    projectId,
-  );
+  const saved = readPreference(preferenceKey(projectId, serverId));
+  return receiverOf(saved, projectId);
 }
 
 export interface CallbackForm {

@@ -94,7 +94,7 @@ const newSlotSchema = z.object({
   logicalSubscriptionId: z.string().min(1),
   bindingKey: z.string().min(1),
   idempotencyKey: z.string().min(1),
-  pendingTtlMs: z.number().int().positive().optional(),
+  pendingTtlMs: z.number().int().positive().default(MAX_PENDING_TTL_MS),
 });
 const slotSchema = z.union([findSlotSchema, newSlotSchema]);
 
@@ -225,16 +225,12 @@ relay.post("/:scope/:projectId/:sessionId/slots", async (c) => {
   }
   return callInbox(c, caller.inbox, "/slots", {
     body: {
-      logicalSubscriptionId: body.logicalSubscriptionId,
-      bindingKey: body.bindingKey,
-      idempotencyKey: body.idempotencyKey,
+      // Only the fields of the schema are left in it.
+      ...body,
       projectId: caller.projectId,
       environmentId: null,
       dispatch: false,
-      pendingTtlMs: Math.min(
-        body.pendingTtlMs ?? MAX_PENDING_TTL_MS,
-        MAX_PENDING_TTL_MS,
-      ),
+      pendingTtlMs: Math.min(body.pendingTtlMs, MAX_PENDING_TTL_MS),
       ...(caller.scope === "run" ? { conformance: true } : {}),
     },
   });
