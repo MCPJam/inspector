@@ -89,6 +89,7 @@ import {
   type AuthChallengeRecorder,
 } from "./http-error-fetch.js";
 import { applyManagedDiscoveryCapabilities } from "./managed-discovery-capabilities.js";
+import { withConnectDeadline } from "./connect-deadline.js";
 import {
   resolveToolSecuritySchemes,
   type ToolSecuritySchemeResolution,
@@ -4177,7 +4178,10 @@ export class MCPClientManager {
       state.transport = sseTransport;
       this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
       await this.awaitWithAbort(
-        client.connect(wrapped, { timeout, signal }),
+        withConnectDeadline(
+          client.connect(wrapped, { timeout, signal }),
+          timeout
+        ),
         signal
       );
       return sseTransport;
