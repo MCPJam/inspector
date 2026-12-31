@@ -34,6 +34,7 @@ jobs:
           node-version-file: mcpjam-inspector/.nvmrc
       - run: >-
           node --test .github/scripts/released-desktop.test.mjs
+          .github/scripts/released-desktop-mac.test.mjs
           .github/scripts/released-desktop-pipe.test.mjs
           .github/scripts/released-desktop-tools.test.mjs
       - name: Verify published artifact and observe native startup
