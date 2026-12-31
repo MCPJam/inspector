@@ -164,15 +164,27 @@ export function requireAnswer(
   }
 }
 
+/** What a refusal of the normal request most likely means. */
+const REFUSAL_HINTS = new Map([
+  [
+    INVALID_PARAMS,
+    "The server may only take an https webhook URL, or need other arguments",
+  ],
+  [
+    CALLBACK_ENDPOINT_ERROR,
+    "The server could not reach the webhook URL, or could not verify it",
+  ],
+]);
+
 /** Why a probe shows nothing when the normal request got no result either. */
 export function controlProblem(control: ProbeReply): RuleGrade | undefined {
   if (control.kind === "accepted") return undefined;
+  const hint =
+    control.kind === "refused" ? REFUSAL_HINTS.get(control.code) : undefined;
   const why =
     control.kind === "unclear"
       ? "got no clear answer"
-      : control.code === INVALID_PARAMS
-        ? `was refused with ${INVALID_PARAMS}. The server may only take an https webhook URL, or need other arguments`
-        : `was refused with ${control.code}`;
+      : `was refused with ${control.code}${hint ? `. ${hint}` : ""}`;
   return {
     verdict: "could-not-run",
     message: `a normal events/subscribe ${why}`,

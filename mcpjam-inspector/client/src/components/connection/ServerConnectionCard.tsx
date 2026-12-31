@@ -2,6 +2,7 @@ import { serverCheckQueue, useServerCheckQueueState } from "@/lib/server-check-q
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import type { ConnectionIntent } from "@/shared/oauth-connections";
 import {
+  useRef,
   useState,
   useEffect,
   useCallback,
@@ -57,6 +58,7 @@ import {
   getServerCommandDisplay,
   getServerUrl,
 } from "./server-card-utils";
+import { TunnelAttempt } from "@mcpjam/sdk/internal/telemetry";
 import { track } from "@/lib/analytics";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
@@ -217,6 +219,8 @@ export function ServerConnectionCard({
   const [tunnelUrl, setTunnelUrl] = useState<string | null>(
     serverTunnelUrl ?? null
   );
+  const pendingTunnel = useRef<TunnelAttempt | null>(null);
+  const liveTunnel = useRef<TunnelAttempt | null>(null);
   const [isCreatingTunnel, setIsCreatingTunnel] = useState(false);
   const [isClosingTunnel, setIsClosingTunnel] = useState(false);
   const [isRotatingTunnel, setIsRotatingTunnel] = useState(false);
@@ -357,6 +361,8 @@ export function ServerConnectionCard({
         const accessToken = await getAccessToken();
         const existingTunnel = await getServerTunnel(server.name, accessToken);
         if (!isCancelled && existingTunnel === null) {
+          liveTunnel.current?.disconnected();
+          liveTunnel.current = null;
           setTunnelUrl(null);
           setShowTunnelRequests(false);
           toast.warning(
@@ -459,10 +465,13 @@ export function ServerConnectionCard({
     }
   };
 
+  const newAttempt = () =>
+    new TunnelAttempt("ui", (event) => track("tunnel_lifecycle", event));
+
   const handleCreateTunnel = () => {
+    pendingTunnel.current = newAttempt();
     track("create_tunnel_button_clicked", {
       location: "server_connection_card",
-      server_id: server.name,
     });
 
     const isDismissed =
@@ -475,18 +484,31 @@ export function ServerConnectionCard({
   };
 
   const handleConfirmCreateTunnel = async () => {
+    // After an error the modal stays open. Confirming again is a new
+    // attempt, while dismissing the error isn't a second cancellation.
+    const attempt = pendingTunnel.current ?? newAttempt();
+    pendingTunnel.current = null;
+    attempt.start();
     setIsCreatingTunnel(true);
+    let stage: "authorization" | "request" = "authorization";
     try {
       const accessToken = await getAccessToken();
-      const result = await createServerTunnel(server.name, accessToken);
+      stage = "request";
+      const result = await createServerTunnel(
+        server.name,
+        accessToken,
+        attempt,
+      );
+      attempt.finish(result.existed ? "reused" : "ready");
+      if (!result.existed) liveTunnel.current = attempt;
       setTunnelUrl(result.url);
       toast.success("Tunnel is ready to use!");
-      track("tunnel_created", {
-        location: "server_connection_card",
-        server_id: server.name,
-      });
+      if (!result.existed) {
+        track("tunnel_created", { location: "server_connection_card" });
+      }
       setShowTunnelExplanation(false);
     } catch (error) {
+      attempt.fail(stage);
       const errorMessage =
         error instanceof Error ? error.message : "Failed to create tunnel";
       if (errorMessage.includes("No access token available")) {
@@ -510,6 +532,7 @@ export function ServerConnectionCard({
     try {
       const accessToken = await getAccessToken();
       await closeServerTunnel(server.name, accessToken);
+      liveTunnel.current = null;
       setTunnelUrl(null);
       setShowTunnelRequests(false);
       setTunnelRequests([]);
@@ -533,6 +556,7 @@ export function ServerConnectionCard({
     try {
       const accessToken = await getAccessToken();
       const result = await rotateServerTunnel(server.name, accessToken);
+      liveTunnel.current = null;
       setTunnelUrl(result.url);
       toast.success("Tunnel secret rotated — the old URL no longer works");
       track("tunnel_rotated", {
@@ -1150,7 +1174,11 @@ export function ServerConnectionCard({
       </Card>
       <TunnelExplanationModal
         isOpen={showTunnelExplanation}
-        onClose={() => setShowTunnelExplanation(false)}
+        onClose={() => {
+          pendingTunnel.current?.finish("cancelled");
+          pendingTunnel.current = null;
+          setShowTunnelExplanation(false);
+        }}
         onConfirm={handleConfirmCreateTunnel}
         isCreating={isCreatingTunnel}
       />

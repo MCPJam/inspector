@@ -595,6 +595,40 @@ describe("run heading and scope", () => {
     expect(scope.getByText("3 iterations")).toBeVisible();
   });
 
+  it.each<[(number | undefined)[], string | null]>([
+    [[1], "1 iteration had calls blocked by policy"],
+    [[1, 2], "3 iterations had calls blocked by policy"],
+    [[undefined, undefined], null],
+  ])("adds up blocked iterations %j across the launch", (counts, line) => {
+    const [run, ...relatedRuns] = counts.map((policyBlockedIterations, index) =>
+      makeRun({
+        _id: `run-${index}`,
+        runGroupId: "launch",
+        summary: { total: 3, passed: 2, failed: 1, passRate: 67, policyBlockedIterations },
+      }),
+    );
+    const anotherLaunch = makeRun({
+      _id: "earlier",
+      runGroupId: "earlier-launch",
+      summary: { total: 3, passed: 2, failed: 1, passRate: 67, policyBlockedIterations: 9 },
+    });
+    render(
+      <EvaluateRunPage
+        run={run}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        relatedRuns={[...relatedRuns, anotherLaunch]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+      >
+        <p>body</p>
+      </EvaluateRunPage>,
+    );
+
+    if (line) expect(screen.getByText(line)).toBeVisible();
+    else expect(screen.queryByText(/blocked by policy/)).toBeNull();
+  });
+
   it("says nothing about scope before any iteration has arrived", () => {
     render(
       <EvaluateRunPage

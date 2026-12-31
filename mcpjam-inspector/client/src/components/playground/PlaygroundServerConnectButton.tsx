@@ -249,6 +249,7 @@ export function PlaygroundServerConnectButton({
                 servers={rows}
                 catalogKnown={catalogKnown}
                 busy={busy || !catalogKnown}
+                searchable={false}
                 onSelectServer={(name) => void connect(name)}
               />
             )}
