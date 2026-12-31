@@ -43,18 +43,30 @@ function settings(request: Request) {
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
+  const verifiedOnly = new Map<string, string>();
+  const restricted = process.env.RELEASE_BOT_SLACK_VERIFIED_ONLY ?? "";
+  for (const entry of restricted.split(",")) {
+    if (!entry.trim()) continue;
+    const match = /^(T[A-Z0-9]+):(U[A-Z0-9]+)$/.exec(entry.trim());
+    if (!match || verifiedOnly.has(match[2]))
+      return Response.json(
+        { error: "Invalid verified-only operator configuration." },
+        { status: 503 }
+      );
+    verifiedOnly.set(match[2], match[1]);
+  }
   if (
     !channel ||
     !botUser ||
     !slackToken ||
-    !operators.length ||
+    (!operators.length && !verifiedOnly.size) ||
     !process.env.GITHUB_PAT
   )
     return Response.json(
       { error: "Release bot setup is incomplete." },
       { status: 503 }
     );
-  return { channel, botUser, slackToken, operators };
+  return { channel, botUser, slackToken, operators, verifiedOnly };
 }
 
 export async function GET(request: Request) {
@@ -191,7 +203,7 @@ export async function POST(request: Request) {
             { status: 409 }
           );
         const auth = await claimOperatorMessage(
-          op.ts,
+          op,
           config,
           async () => (await recovery(botGitHub, op)).eligible,
           undefined,
@@ -210,7 +222,7 @@ export async function POST(request: Request) {
             { status: 409 }
           );
         const confirmation = await claimOperatorMessage(
-          op.ts,
+          op,
           config,
           async () => true,
           undefined,
@@ -230,7 +242,7 @@ export async function POST(request: Request) {
           body: null
         };
       } else if (op.action !== "rerun") {
-        const auth = await claimOperatorMessage(op.ts, config, async () => {
+        const auth = await claimOperatorMessage(op, config, async () => {
           command = await prepareOperation(botGitHub, op);
           return !!command;
         });
