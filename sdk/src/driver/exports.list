@@ -1321,6 +1321,7 @@
 .:verifyXaaJwt	app-internal
 .:violated	not-applicable undocumented
 .:wilsonInterval	not-applicable undocumented
+.:withCliTelemetryPolicy	app-internal
 .:withDirectoryFlowDefaults	app-internal
 .:withDisposableManager	not-applicable undocumented
 .:withEphemeralClient	app-internal

@@ -9,6 +9,8 @@ import {
   captureException,
 } from "../src/sentry";
 import { rebuildSentryEvent } from "../src/internal/telemetry";
+import { uploadLocalEvalRun } from "../src/suite-file-run/upload";
+import { withCliTelemetryPolicy } from "../src/internal/sentry-boundary";
 import { readSdkVersion } from "../src/sdk-version";
 
 type MockSentryScope = {
@@ -117,6 +119,36 @@ describe("sdk sentry wrapper", () => {
       process.env.MCPJAM_TELEMETRY_DISABLED = originalTelemetryDisabled;
     }
     jest.restoreAllMocks();
+  });
+
+  it("keeps an opted-out upload failure out of Sentry without suppressing concurrent SDK reports", async () => {
+    const { module, captureScopes } = createMockSentryModule();
+    __setSentryModuleLoaderForTests(jest.fn().mockResolvedValue(module));
+    const standalone = new TypeError("standalone");
+    const getAuth = jest.fn().mockRejectedValue(new Error("CLI upload"));
+    const [cli] = await Promise.all([
+      withCliTelemetryPolicy(
+        () => false,
+        () =>
+          uploadLocalEvalRun({
+            suiteId: "fixture",
+            suiteName: "Fixture",
+            expectedIterations: 1,
+            terminalStatus: "cancelled",
+            results: [],
+            serverNames: [],
+            getAuth,
+          })
+      ),
+      captureException(standalone),
+    ]);
+    expect(cli.status).toBe("keptLocal");
+    expect(getAuth).toHaveBeenCalled();
+    const reports = captureScopes.flatMap(
+      (scope) => scope.captureException.mock.calls
+    );
+    expect(reports).toHaveLength(1);
+    expect(reports[0][0]).toBe(standalone);
   });
 
   it("does not initialize when DO_NOT_TRACK is set", async () => {
