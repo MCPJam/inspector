@@ -17,6 +17,7 @@ import type {
   MCPTasksConformanceResult,
   ConformanceResult as OAuthConformanceResult,
 } from "@mcpjam/sdk";
+import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
 import type { ServerWithName } from "@/hooks/use-app-state";
 
 const { enabledFlags, mode } = vi.hoisted(() => ({
@@ -487,6 +488,36 @@ describe("ConformanceTab", () => {
     },
   );
 
+  it.each(["push", "error"])("waits for Events discovery before Run (%s)", async outcome => {
+    enabledFlags.add("conformance-events-enabled");
+    enabledFlags.add("conformance-events-push-and-shoulds");
+    setupSuccessfulRunMocks();
+    mockRunEvents.mockResolvedValue({ success: true, result: createEventsResult() });
+    const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+    const pending = deferred<Awaited<ReturnType<typeof loadEventsCatalog>>>();
+    vi.mocked(loadEventsCatalog).mockReturnValueOnce(pending.promise);
+    const server = createHttpServer();
+    render(<ConformanceTab server={server} servers={[server]} onSelectServer={vi.fn()} />);
+    fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await continueSetup();
+    const run = screen.getByRole("button", { name: RUN_LABEL });
+    expect(run).toBeDisabled();
+    await act(async () => {
+      if (outcome === "error") pending.reject(new Error("Discovery failed"));
+      else pending.resolve({
+        events: [{ name: "order", delivery: ["push"] }],
+        support: { declared: true, handshakeObserved: true, listChanged: false },
+      });
+    });
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledOnce());
+    if (outcome === "error") expect(mockRunEvents).not.toHaveBeenCalled();
+    else await waitFor(() => expect(mockRunEvents).toHaveBeenCalledWith(
+      server.name, expect.objectContaining({ checkIds: ["events-1", "events-2"] }),
+    ));
+  });
+
   it("lists every Events check with conformance-events-push-and-shoulds", async () => {
     enabledFlags.add("conformance-events-enabled");
     enabledFlags.add("conformance-events-push-and-shoulds");
@@ -712,7 +743,7 @@ describe("ConformanceTab", () => {
         },
       },
     };
-    const open = () => {
+    const open = (settings: ConformanceDefaults = defaults) => {
       const alpha = createHttpServer({ name: "alpha" });
       window.history.replaceState(null, "", "/conformance?run=alpha");
       return render(
@@ -720,10 +751,54 @@ describe("ConformanceTab", () => {
           server={alpha}
           servers={[alpha]}
           onSelectServer={vi.fn()}
-          onLoadServerDefaults={vi.fn(async () => defaults)}
+          onLoadServerDefaults={vi.fn(async () => settings)}
         />,
       );
     };
+
+    it.each([undefined, "chatgpt"] as const)("discovers Push on later pages for a pinned run (profile=%s)", async (profile) => {
+      enabledFlags.add("conformance-events-enabled");
+      enabledFlags.add("conformance-events-push-and-shoulds");
+      setupSuccessfulRunMocks();
+      mockRunEvents.mockResolvedValue({ success: true, result: createEventsResult() });
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      const support = { declared: true, beta: true, handshakeObserved: true, listChanged: false };
+      vi.mocked(loadEventsCatalog)
+        .mockResolvedValueOnce({ events: [], nextCursor: "next", support })
+        .mockResolvedValueOnce({ events: [{ name: "order", delivery: ["push"] }], support });
+      open({
+        selection: defaults.selection,
+        inputs: profile ? { eventsInput: { profile } } : {},
+      });
+      await waitFor(() => expect(mockRunEvents).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({ profile: "beta", checkIds: ["events-1", "events-2"] }),
+      ));
+      expect(loadEventsCatalog).toHaveBeenLastCalledWith("alpha", "next", undefined);
+    });
+
+    it("runs the other suites if Events discovery fails on Run again", async () => {
+      enabledFlags.add("conformance-events-enabled");
+      enabledFlags.add("conformance-events-push-and-shoulds");
+      setupSuccessfulRunMocks();
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      vi.mocked(loadEventsCatalog).mockRejectedValueOnce(new Error("Unavailable"));
+      open({ selection: defaults.selection, inputs: {} });
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledOnce());
+      expect(loadEventsCatalog).toHaveBeenCalledOnce();
+      expect(mockRunEvents).not.toHaveBeenCalled();
+    });
+
+    it("respects cleared Events picks on a pinned run", async () => {
+      enabledFlags.add("conformance-events-enabled");
+      enabledFlags.add("conformance-events-push-and-shoulds");
+      setupSuccessfulRunMocks();
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      open({ selection: defaults.selection, inputs: { eventsInput: { checkInputs: {} } } });
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalledOnce());
+      expect(loadEventsCatalog).not.toHaveBeenCalled();
+      expect(mockRunEvents).not.toHaveBeenCalled();
+    });
 
     it.each([true, false])(
       "sends the saved Events checks only when the flag is on (%s)",

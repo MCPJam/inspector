@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EventsRuleCheckId } from "@mcpjam/sdk/browser";
-import {
-  eventsCheckSelection,
-  eventsTriggerActions,
-} from "../events-check-selection";
+import { eventsCheckSelection } from "../events-check-selection";
 
 vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
@@ -76,23 +73,5 @@ describe("Events picker", () => {
     expect(checkIds).toEqual(["events-2", "events-3"]);
     expect(disabled.get("events-1")).toBe("Push unavailable");
     expect(disabled.get("events-4")).toBe("Webhook unavailable");
-  });
-
-  it("previews a trigger only for a picked check that fires one", () => {
-    const target = {
-      eventName: "order",
-      trigger: { kind: "tool" as const, toolName: "create" },
-    };
-    const inputs = {
-      "events-3": target,
-      "events-4": target,
-      "events-5": target,
-    };
-    expect(
-      eventsTriggerActions(["events-3", "events-5"], inputs).map(
-        ({ groupId, sendsRequest }) => [groupId, sendsRequest],
-      ),
-    ).toEqual([["events-3", true]]);
-    expect(eventsTriggerActions(["events-3"], {})).toEqual([]);
   });
 });
