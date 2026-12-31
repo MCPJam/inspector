@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import {
   Select,
@@ -27,6 +28,8 @@ export function EventsModeTriggerFields({
   draft,
   serverTools,
   onChange,
+  canWait = true,
+  need,
 }: {
   post?: PostControls;
   /** The delivery modes, for the field names a screen reader says. */
@@ -34,7 +37,16 @@ export function EventsModeTriggerFields({
   draft: ModeDraft;
   serverTools: readonly Tool[];
   onChange: (patch: Partial<ModeDraft>) => void;
+  /** False for a check that must make the events itself, many in a row. */
+  canWait?: boolean;
+  /** The missing tool or URL, shown in red. */
+  need?: string;
 }) {
+  const needId = useId();
+  const invalid = {
+    "aria-invalid": Boolean(need),
+    "aria-describedby": need && needId,
+  };
   const selectedTool = useMemo(
     () =>
       serverTools.find((tool) => tool.name === draft.triggerToolName.trim()),
@@ -66,7 +78,9 @@ export function EventsModeTriggerFields({
 
   return (
     <div className="space-y-2 rounded-md border border-border/70 bg-muted/20 p-2.5">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div
+        className={`grid grid-cols-1 gap-2 ${canWait ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+      >
         <div className="space-y-1">
           <span className="text-[11px] font-medium text-muted-foreground">
             Trigger
@@ -82,14 +96,16 @@ export function EventsModeTriggerFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="wait">Wait for real event</SelectItem>
+              {canWait && (
+                <SelectItem value="wait">Wait for real event</SelectItem>
+              )}
               <SelectItem value="tool">Call MCP tool</SelectItem>
               <SelectItem value="url">POST URL</SelectItem>
             </SelectContent>
           </Select>
         </div>
 
-        {draft.triggerKind !== "wait" && (
+        {canWait && draft.triggerKind !== "wait" && (
           <div className="space-y-1">
             <span className="text-[11px] font-medium text-muted-foreground">
               Delay before trigger (ms)
@@ -150,7 +166,10 @@ export function EventsModeTriggerFields({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-7 text-xs">
+                  <SelectTrigger
+                    className="h-7 text-xs"
+                    {...(toolSelectValue ? {} : invalid)}
+                  >
                     <SelectValue placeholder="Choose a tool" />
                   </SelectTrigger>
                   <SelectContent>
@@ -167,6 +186,7 @@ export function EventsModeTriggerFields({
                 {toolSelectValue === CUSTOM_TOOL_VALUE && (
                   <Input
                     placeholder="Tool name (e.g. publish_event)"
+                    {...invalid}
                     value={draft.triggerToolName}
                     onChange={(e) =>
                       onChange({ triggerToolName: e.target.value })
@@ -178,23 +198,29 @@ export function EventsModeTriggerFields({
             ) : (
               <Input
                 placeholder="Tool name (e.g. publish_event)"
+                {...invalid}
                 value={draft.triggerToolName}
                 onChange={(e) => onChange({ triggerToolName: e.target.value })}
                 className="h-7 text-xs"
               />
             )}
+            <FieldError id={needId} className="text-xs">
+              {need}
+            </FieldError>
           </div>
 
-          <SchemaOrJsonArgsField
-            label="Tool arguments"
-            schema={
-              selectedTool?.inputSchema as Record<string, unknown> | undefined
-            }
-            valueJson={draft.triggerToolArgsJson}
-            onChangeJson={(triggerToolArgsJson) =>
-              onChange({ triggerToolArgsJson })
-            }
-          />
+          {draft.triggerToolName.trim() && (
+            <SchemaOrJsonArgsField
+              label="Tool arguments"
+              schema={
+                selectedTool?.inputSchema as Record<string, unknown> | undefined
+              }
+              valueJson={draft.triggerToolArgsJson}
+              onChangeJson={(triggerToolArgsJson) =>
+                onChange({ triggerToolArgsJson })
+              }
+            />
+          )}
         </div>
       )}
 
@@ -268,10 +294,14 @@ export function EventsModeTriggerFields({
               )}
               <Input
                 placeholder="https://api.example.com/trigger-event"
+                {...invalid}
                 value={draft.triggerUrl}
                 onChange={(e) => onChange({ triggerUrl: e.target.value })}
                 className="h-7 text-xs"
               />
+              <FieldError id={needId} className="text-xs">
+                {need}
+              </FieldError>
               <SchemaOrJsonArgsField
                 label="POST JSON body"
                 valueJson={draft.triggerUrlBodyJson}

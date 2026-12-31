@@ -73,6 +73,23 @@ function serializeFormFields(
   };
 }
 
+/** Keywords that say nothing about the arguments. */
+const PLAIN_KEYWORDS = ["$schema", "type", "title", "description"];
+
+/**
+ * A schema that names no arguments. One that says more, such as `anyOf` or
+ * open `additionalProperties`, may still take some.
+ */
+function takesNoArguments(schema: Record<string, unknown>): boolean {
+  return Object.entries(schema).every(([keyword, value]) => {
+    if (keyword === "additionalProperties") return value === false;
+    if (keyword === "properties" || keyword === "required") {
+      return Object.keys(value ?? {}).length === 0;
+    }
+    return PLAIN_KEYWORDS.includes(keyword);
+  });
+}
+
 export function SchemaOrJsonArgsField({
   label,
   schema,
@@ -103,6 +120,8 @@ export function SchemaOrJsonArgsField({
   const { fields, extraArgs } = formState;
   const hasSchemaForm = fields.length > 0;
   const showRaw = !hasSchemaForm || rawMode;
+  // Nothing to fill in, so nothing to show, as in the other checks.
+  if (schema && !valueJson.trim() && takesNoArguments(schema)) return null;
 
   const updateFields = (nextFields: FormField[]) => {
     setFormState({ fields: nextFields, extraArgs });

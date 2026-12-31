@@ -1,10 +1,16 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { MAX_REPLAY_LIMIT } from "@mcpjam/sdk/browser";
 import { Combobox } from "@/components/ui/combobox";
 import type { EventDescriptorView } from "@/shared/events-api";
-import type { DeliveryModeKey, ModeDraft } from "./events-conformance-draft";
+import {
+  eventsInModes,
+  type DeliveryModeKey,
+  type InputNeeds,
+  type ModeDraft,
+} from "./events-conformance-draft";
 import { modeLabels } from "./events-check-selection";
 import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
@@ -16,8 +22,10 @@ export interface EventsModeCheckCardProps {
   showTrigger?: boolean;
   /** The check asks for an event and arguments the caller may not use. */
   namesOffLimits?: boolean;
-  /** The check needs the server's replay limit, which only the user knows. */
-  showReplayLimit?: boolean;
+  /** The check needs all its boxes: only the user knows the replay limit. */
+  takesReplayLimit?: boolean;
+  /** What is still missing, shown in red. */
+  needs?: InputNeeds;
   catalogStatus: "loading" | "ready" | "error";
   catalogEvents: readonly EventDescriptorView[];
   serverTools: readonly Tool[];
@@ -34,27 +42,30 @@ export function EventsModeCheckCard({
   post,
   showTrigger = true,
   namesOffLimits = false,
-  showReplayLimit = false,
+  takesReplayLimit = false,
+  needs,
   catalogStatus,
   catalogEvents,
   serverTools,
   onChange,
 }: EventsModeCheckCardProps) {
   const modeEvents = useMemo(
-    () =>
-      catalogEvents.filter(
-        (event) =>
-          Array.isArray(event.delivery) &&
-          modes.some((mode) => event.delivery.includes(mode)),
-      ),
+    () => eventsInModes(catalogEvents, modes),
     [catalogEvents, modes],
   );
   const selectedDescriptor = modeEvents.find(
     (event) => event.name === draft.eventName,
   );
   const required = selectedDescriptor?.inputSchema?.required;
-  const unset = namesOffLimits ? NO_EVENT : AUTOMATIC_EVENT;
+  const id = useId();
+  const unset = namesOffLimits
+    ? NO_EVENT
+    : takesReplayLimit
+      ? "Choose an event"
+      : AUTOMATIC_EVENT;
   const eventLabel = namesOffLimits ? "Off-limits event" : "Event";
+  // With no events to choose from, the picker itself says why.
+  const eventNeed = modeEvents.length ? needs?.event : undefined;
 
   return (
     <div
@@ -77,9 +88,11 @@ export function EventsModeCheckCard({
           </span>
           <Combobox
             aria-label={eventLabel}
-            className="h-8 w-full text-xs"
+            aria-invalid={Boolean(eventNeed)}
+            aria-describedby={eventNeed && `${id}-event`}
+            className={`h-8 w-full text-xs ${takesReplayLimit && !draft.eventName ? "text-muted-foreground" : ""}`}
             items={[
-              { value: "", label: unset },
+              ...(takesReplayLimit ? [] : [{ value: "", label: unset }]),
               ...modeEvents.map(({ name, description }) => ({
                 value: name,
                 label: name,
@@ -105,6 +118,9 @@ export function EventsModeCheckCard({
               }
             }}
           />
+          <FieldError id={`${id}-event`} className="text-xs">
+            {eventNeed}
+          </FieldError>
           {namesOffLimits && (
             <p className="text-xs text-muted-foreground">
               Choose an event and arguments this connection has no permission
@@ -132,31 +148,40 @@ export function EventsModeCheckCard({
           />
         )}
 
-        {showReplayLimit && (
+        {takesReplayLimit && (
           <div className="space-y-1">
             <span className="text-[11px] font-medium text-muted-foreground">
               Replay limit
             </span>
+            <p id={`${id}-help`} className="text-xs text-muted-foreground">
+              The most missed events your server sends when a client comes back.
+            </p>
             <Input
               type="number"
               min={1}
               max={MAX_REPLAY_LIMIT}
-              placeholder="Empty = check is skipped"
               aria-label="Replay limit"
+              aria-invalid={Boolean(needs?.limit)}
+              aria-describedby={`${id}-help${needs?.limit ? ` ${id}-limit` : ""}`}
               value={draft.replayLimit}
               onChange={(e) => onChange({ replayLimit: e.target.value })}
               className="h-8 text-xs"
             />
+            <FieldError id={`${id}-limit`} className="text-xs">
+              {needs?.limit}
+            </FieldError>
           </div>
         )}
 
-        {showTrigger && draft.eventName.trim() && (
+        {showTrigger && (takesReplayLimit || draft.eventName.trim()) && (
           <EventsModeTriggerFields
             label={modeLabels(modes)}
             post={post}
             draft={draft}
             serverTools={serverTools}
             onChange={onChange}
+            canWait={!takesReplayLimit}
+            need={needs?.trigger}
           />
         )}
       </div>

@@ -28,12 +28,14 @@ import { savedReceiver } from "../events/use-callback-preference";
 import {
   buildEventsModeTargets,
   defaultModeDraft,
+  eventsInModes,
   initialModesFromInput,
   resolveCompatibleDeliveryModes,
   type ModeDraft,
 } from "./events-conformance-draft";
 import {
   eventsCheckSelection,
+  eventsInputNeeds,
   type EventsCheckInputs,
 } from "./events-check-selection";
 import type { SavedEventPost } from "./SavedEventPosts";
@@ -54,10 +56,11 @@ export function savedEventsPicks(
  * URL can: that is saved apart, for hosted runs only.
  */
 export function savedEventsDraft(
+  id: string,
   saved: EventsConformanceModeInput | undefined,
   hasPost: boolean,
 ): ModeDraft {
-  return defaultModeDraft(
+  const draft = defaultModeDraft(
     true,
     !hasPost && saved?.trigger?.kind === "url"
       ? { ...saved, trigger: undefined }
@@ -65,6 +68,16 @@ export function savedEventsDraft(
     undefined,
     undefined,
   );
+  const makesEvents = EVENTS_RULE_CHECK_CATALOG.some(
+    (check) => check.id === id && check.takesReplayLimit,
+  );
+  if (!makesEvents) return draft;
+  // Going past a limit takes many new events, so the check makes them itself,
+  // one right after the other. The card has no box for a wait or a delay.
+  const now = { ...draft, triggerDelayMs: "" };
+  return draft.triggerKind === "wait"
+    ? { ...now, triggerKind: "tool", waitForEventMs: "5000" }
+    : now;
 }
 
 /** Each check's own event, arguments and trigger, or what is wrong with one. */
@@ -73,11 +86,12 @@ export function eventsCheckInputs({
   draftFor,
   posts,
   noReceiver,
-  events = [],
+  events,
 }: {
   checkIds: readonly EventsRuleCheckId[];
   draftFor: (id: string) => ModeDraft;
-  posts?: readonly SavedEventPost[];
+  /** The saved POST triggers: undefined while they load. */
+  posts?: { saved: readonly SavedEventPost[] | undefined };
   /** No webhook can arrive, so a check that needs one fires no trigger. */
   noReceiver: boolean;
   /** The server's events, once listed. */
@@ -91,22 +105,22 @@ export function eventsCheckInputs({
     const [mode] = check.modes;
     if (!mode || !checkIds.includes(id)) continue;
     const draft = draftFor(id);
-    // A replay limit reaches the check even while it picks its own event.
+    const offered = eventsInModes(events ?? [], check.modes);
+    // With no event to choose, the result says why the check does not apply.
+    if (takesReplayLimit && events && !offered.length) continue;
+    // A limit is sent even with no event picked, so the result says what is
+    // missing.
     const named = Boolean(draft.eventName.trim());
     if (!named && !(takesReplayLimit && draft.replayLimit.trim())) continue;
     if (
       named &&
-      events.length &&
-      !events.some(
-        (event) =>
-          event.name === draft.eventName &&
-          check.modes.some((offered) => event.delivery.includes(offered)),
-      )
+      events?.length &&
+      !offered.some((event) => event.name === draft.eventName)
     ) {
       error ??= `${title} needs a compatible event.`;
       continue;
     }
-    const stored = posts?.find((post) => post.checkId === id);
+    const stored = posts?.saved?.find((post) => post.checkId === id);
     const masked =
       stored && !draft.replacingPost && draft.triggerKind === "url"
         ? {
@@ -115,12 +129,14 @@ export function eventsCheckInputs({
             triggerUrlBodyJson: "",
           }
         : draft;
+    // With an input missing, the check is skipped and the run goes ahead.
+    const fires =
+      named &&
+      usesTrigger &&
+      !eventsInputNeeds(check, draft, { events, posts });
     const built = buildEventsModeTargets({
       activeModes: [mode],
-      triggerModes:
-        named && usesTrigger && !(check.needsReceiver && noReceiver)
-          ? [mode]
-          : [],
+      triggerModes: fires && !(check.needsReceiver && noReceiver) ? [mode] : [],
       modes: {
         ...initialModesFromInput(isHostedMode(), undefined),
         [mode]: masked,
@@ -180,10 +196,11 @@ export function savedEventsRequest({
     checkIds,
     draftFor: (id) =>
       savedEventsDraft(
+        id,
         input?.checkInputs?.[id],
         Boolean(posts?.some((post) => post.checkId === id)),
       ),
-    posts,
+    posts: posts && { saved: posts },
     noReceiver: local && !receiver,
   });
   return {
