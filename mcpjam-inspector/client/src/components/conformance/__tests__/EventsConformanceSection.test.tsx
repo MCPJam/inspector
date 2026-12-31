@@ -378,13 +378,15 @@ describe("Events receiver setup", () => {
     ]);
   });
 
-  it("uses only the saved HTTPS receiver for this project and server", async () => {
+  it("starts from the HTTPS URL saved for this project and server", async () => {
     localStorage.setItem(
       key("project", "Shop"),
       "https://tunnel.example/prefix",
     );
     const view = open();
-    expect(await screen.findByText(/Using Playground/)).toBeVisible();
+    expect(await screen.findByLabelText("Callback URL")).toHaveValue(
+      "https://tunnel.example/prefix",
+    );
     expect(screen.queryByLabelText(consent)).toBeNull();
     expect(screen.queryByPlaceholderText("Port")).toBeNull();
     const options = await submit();
@@ -408,6 +410,23 @@ describe("Events receiver setup", () => {
     expect(localStorage.getItem(key("project", "Shop"))).toBe("hosted");
     expect(screen.getByRole("radio", { name: "MCPJam URL" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "This machine" })).toBeEnabled();
+  });
+
+  it("keeps the URL on screen after a run, so the next run can use another one", async () => {
+    const urls = ["https://one.example/hooks", "https://two.example/hooks"];
+    const view = open();
+    fireEvent.click(await screen.findByRole("radio", { name: "Custom URL" }));
+    for (const url of urls) {
+      fireEvent.change(screen.getByLabelText("Callback URL"), {
+        target: { value: url },
+      });
+      expect((await submit()).publicOrigin).toBe(url);
+      expect(screen.getByLabelText("Callback URL")).toHaveValue(url);
+      expect(localStorage.getItem(key("project", "Shop"))).toBe(url);
+    }
+    view.unmount();
+    open();
+    expect(await screen.findByLabelText("Callback URL")).toHaveValue(urls[1]);
   });
 
   it("requires fresh HTTP consent and warns about a check that could not run", async () => {

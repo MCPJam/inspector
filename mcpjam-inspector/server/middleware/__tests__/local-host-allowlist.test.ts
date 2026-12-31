@@ -53,12 +53,17 @@ describe("localHostAllowlistMiddleware", () => {
     }
   });
 
-  it("admits only webhook POSTs from a proxy host", async () => {
+  it("admits only webhook requests from a proxy host", async () => {
     const app = createApp();
     const hook = "/api/mcp/events/hooks/my-server/i/abcdef/s/abcdef";
     const headers = { Host: "host.docker.internal:6274" };
     expect((await app.request(hook, { method: "POST", headers })).status).toBe(200);
     expect((await app.request(hook, { headers })).status).toBe(403);
+    // A server that followed a 302 to a run's trap URL sends a GET.
+    const trap = hook.replace(/abcdef$/, "trapabcdef");
+    expect((await app.request(trap, { headers })).status).toBe(200);
+    expect((await app.request(trap, { method: "DELETE", headers })).status).toBe(403);
+    expect((await app.request(`${trap}/other`, { headers })).status).toBe(403);
     expect((await app.request(`${hook}/other`, { method: "POST", headers })).status).toBe(403);
     expect((await app.request("/api/mcp/events/subscriptions", { method: "POST", headers })).status).toBe(403);
   });
@@ -98,6 +103,9 @@ describe("localHostAllowlistMiddleware", () => {
  * stopped browsers: any other client chooses its own Host. It stays safe
  * because the origin gate still sees every webhook POST, and a browser always
  * sends an Origin on a POST. These tests fail if that stops being true.
+ *
+ * The GET of a trap URL needs no such gate. Its answer is the same few bytes
+ * for everyone, and only while a check that made up the URL is running.
  */
 describe("webhook Host exception behind the origin gate", () => {
   const hook = "/api/mcp/events/hooks/my-server/i/abcdef/s/abcdef";
