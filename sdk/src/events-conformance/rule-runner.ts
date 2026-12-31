@@ -7,12 +7,15 @@
  * `not-applicable` and `could-not-run` as a skipped check with that skip
  * reason. The Inspector and the CLI show `could-not-run` as a warning, unless
  * the run's own setup is why: no login, no webhook receiver, one whose
- * `http://` URL the server refuses, or an off-limits request that no caller
- * could make. The `details` then name what is missing, and the check is a skip
- * that costs no points.
+ * `http://` URL the server refuses, a required event argument the run does not
+ * name, or an off-limits request that no caller could make. The `details` then
+ * name what is missing, and the check is a skip that costs no points.
  */
 import { needsSetupDetails } from "../conformance-input.js";
-import { decideConformanceOutcome } from "../conformance-outcome.js";
+import {
+  decideConformanceOutcome,
+  onlyNeedsInput,
+} from "../conformance-outcome.js";
 import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
@@ -23,6 +26,7 @@ import {
 } from "./flag.js";
 import { EVENTS_RULE_CHECKS, eventsRuleChecks } from "./rule-checks.js";
 import {
+  argumentsGap,
   loginGap,
   openRuleStream,
   receiverGap,
@@ -259,12 +263,15 @@ export async function runEventsRuleConformance(
   const finish = (): EventsConformanceResult => {
     const summary = { passed: 0, failed: 0, warned: 0, skipped: 0 };
     for (const check of checks) summary[check.status] += 1;
-    const { outcome } = decideConformanceOutcome(
-      checks.map((check) => ({
-        ...check,
-        status: check.status === "warned" ? "passed" : check.status,
-      }))
-    );
+    // Checks that do not apply must not turn "needs input" into a pass.
+    const outcome = onlyNeedsInput(checks)
+      ? "incomplete"
+      : decideConformanceOutcome(
+          checks.map((check) => ({
+            ...check,
+            status: check.status === "warned" ? "passed" : check.status,
+          }))
+        ).outcome;
     return {
       profile: config.profile,
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
@@ -428,7 +435,9 @@ export async function runEventsRuleConformance(
         if (end?.kind === "error") refusals.push(end);
       }
       setupGap ??=
-        loginGap(manager, serverId, refusals) ?? receiverGap(ctx, subscribes);
+        loginGap(manager, serverId, refusals) ??
+        receiverGap(ctx, subscribes) ??
+        argumentsGap(chosen, target, refusals);
       cleanupErrors.push(
         ...(await runBoundedCleanup(
           cleanups.reverse(),

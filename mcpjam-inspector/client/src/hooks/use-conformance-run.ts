@@ -4,17 +4,13 @@ import { useShownSelectionRef } from "./use-shown-selection-ref";
 /** Run state, scores, and OAuth authorization for the four conformance suites. */
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
 import { useConformanceDeadline } from "./use-conformance-deadline";
+import { useConformanceScores } from "./use-conformance-scores";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // The browser entry excludes Node-only dependencies.
 import {
   type McpProtocolVersion,
   type MCPOAuthReadinessId,
-  pooledConformanceScore,
-  scoreFromAppsResult,
   scorableOAuthIds,
-  scoreFromOAuthResult,
-  scoreFromProtocolResult,
-  scoreFromTasksResult,
   type ConformanceScore,
 } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -716,29 +712,13 @@ export function useConformanceRun({
     versionPin,
   ]);
 
-  // Pool counts across suites rather than averaging their percentages.
-  const protocolScore = useMemo(
-    () =>
-      protocol.result ? scoreFromProtocolResult(protocol.result) : undefined,
-    [protocol.result],
-  );
-  const appsScore = useMemo(
-    () => (apps.result ? scoreFromAppsResult(apps.result) : undefined),
-    [apps.result],
-  );
-  const tasksScore = useMemo(
-    () => (tasks.result ? scoreFromTasksResult(tasks.result) : undefined),
-    [tasks.result],
-  );
-  const oauthScore = useMemo(
-    () =>
-      oauth.result
-        ? scoreFromOAuthResult(oauth.result, {
-            unscoredCheckIds: oauthUnscored,
-          })
-        : undefined,
-    [oauth.result, oauthUnscored],
-  );
+  const { oauthScore, ...scores } = useConformanceScores({
+    protocol,
+    apps,
+    tasks,
+    oauth,
+    oauthUnscored,
+  });
   // The suite's badge follows its score once steps are left out of it: a
   // failure in an unscored step must not read FAILED beside a passing score.
   // A not-applicable flow is "unavailable" and keeps its own treatment.
@@ -749,15 +729,6 @@ export function useConformanceRun({
         : oauth,
     [oauth, oauthUnscored, oauthScore],
   );
-  const pooledScore = useMemo(() => {
-    const parts = [protocolScore, appsScore, tasksScore, oauthScore].filter(
-      (part): part is ConformanceScore => part !== undefined,
-    );
-    const incomplete = [protocol, apps, tasks, oauth].some((suite) => suite.verdict === "incomplete" && !suite.result);
-    if (!parts.length && !incomplete) return undefined;
-    const pooled = pooledConformanceScore(parts);
-    return incomplete && pooled.outcome !== "failed" ? { ...pooled, outcome: "incomplete" as const } : pooled;
-  }, [protocolScore, appsScore, tasksScore, oauthScore, protocol, apps, tasks, oauth]);
 
   const isRunning =
     protocol.status === "running" ||
@@ -784,11 +755,8 @@ export function useConformanceRun({
     authorizeOAuth,
     openAuthorizationWindow,
     skipOAuth,
-    protocolScore,
-    appsScore,
-    tasksScore,
+    ...scores,
     oauthScore,
-    pooledScore,
     oauthUnscored,
     isRunning,
   };

@@ -86,6 +86,23 @@ export function httpsReceiverOf(draft: Draft): string | undefined {
   return checked.ok && !checked.insecure ? checked.url.href : undefined;
 }
 
+/** The receiver a draft names, and whether it is plain `http`. */
+function receiverOf(draft: Draft): {
+  /** Absent while a custom URL is empty or not valid. */
+  receiver?: ReceiverChoice;
+  plainHttp: boolean;
+} {
+  if (draft.kind !== "custom")
+    return { receiver: { kind: "local" }, plainHttp: true };
+  const checked = checkCallbackUrl(draft.url);
+  return checked.ok
+    ? {
+        receiver: { kind: "custom", baseUrl: checked.url.href },
+        plainHttp: checked.insecure,
+      }
+    : { plainHttp: false };
+}
+
 export interface CallbackForm {
   receiverKind: ReceiverChoice["kind"];
   setReceiverKind: (kind: ReceiverChoice["kind"]) => void;
@@ -107,13 +124,9 @@ export function useCallbackForm(
     projectId,
     serverId,
   );
-  const custom = draft.kind === "custom";
-  const checked = custom ? checkCallbackUrl(draft.url) : undefined;
-  const receiver: ReceiverChoice | undefined = custom
-    ? checked?.ok
-      ? { kind: "custom", baseUrl: checked.url.href }
-      : undefined
-    : { kind: "local" };
+  const checked =
+    draft.kind === "custom" ? checkCallbackUrl(draft.url) : undefined;
+  const { receiver, plainHttp } = receiverOf(draft);
 
   const fields: CallbackForm = {
     receiverKind: draft.kind,
@@ -133,7 +146,7 @@ export function useCallbackForm(
     callbackUrl: checked?.ok ? checked.url.href : undefined,
     callbackUrlError:
       draft.url.trim() && checked && !checked.ok ? checked.reason : null,
-    plainHttp: !custom || (checked?.ok === true && checked.insecure),
+    plainHttp,
   };
 
   return { fields, receiver, saved, remember };
