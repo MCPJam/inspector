@@ -56,7 +56,6 @@ export function EventsModeCheckCard({
   const selectedDescriptor = modeEvents.find(
     (event) => event.name === draft.eventName,
   );
-  const required = selectedDescriptor?.inputSchema?.required;
   const id = useId();
   const unset = namesOffLimits
     ? NO_EVENT
@@ -69,12 +68,12 @@ export function EventsModeCheckCard({
 
   return (
     <div
-      className="space-y-2.5 rounded-md border border-border bg-card p-3 text-xs"
+      className="space-y-4 rounded-lg border border-border bg-card p-4 text-xs"
       data-testid={`conformance-events-mode-card-${modes.join("-")}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span
-          className="font-medium text-card-foreground"
+          className="text-sm font-semibold text-card-foreground"
           data-testid="conformance-events-auto-mode"
         >
           {modeLabels(modes)}
@@ -83,7 +82,7 @@ export function EventsModeCheckCard({
 
       <div className="space-y-3">
         <div className="space-y-1">
-          <span className="text-[11px] font-medium text-muted-foreground">
+          <span className="text-xs font-medium text-card-foreground">
             {eventLabel}
           </span>
           <Combobox
@@ -129,13 +128,9 @@ export function EventsModeCheckCard({
           )}
         </div>
 
-        {Array.isArray(required) && required.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Required arguments include {required.join(", ")}.
-          </p>
-        )}
         {draft.eventName.trim() && (
           <SchemaOrJsonArgsField
+            key={draft.eventName}
             label={
               namesOffLimits ? "Off-limits arguments" : "Subscription arguments"
             }
@@ -150,7 +145,7 @@ export function EventsModeCheckCard({
 
         {takesReplayLimit && (
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-card-foreground">
               Replay limit
             </span>
             <p id={`${id}-help`} className="text-xs text-muted-foreground">

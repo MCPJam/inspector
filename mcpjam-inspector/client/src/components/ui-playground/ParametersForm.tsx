@@ -115,7 +115,7 @@ interface FieldInputProps {
   onExecute?: () => void;
 }
 
-function FieldInput({
+export function FieldInput({
   field,
   disabled,
   onFieldChange,
