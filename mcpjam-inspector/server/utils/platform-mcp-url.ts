@@ -21,6 +21,12 @@ const PLATFORM_MCP_URL_BY_ENV: Record<Environment, string> = {
   prod: "https://mcp.mcpjam.com/mcp",
 };
 
+export function isHostedPlatformMcpUrl(url: string): boolean {
+  return (
+    url === PLATFORM_MCP_URL_BY_ENV.prod || url === PLATFORM_MCP_URL_BY_ENV.staging
+  );
+}
+
 /**
  * The platform MCP worker URL for the current environment. Set
  * `MCPJAM_PLATFORM_MCP_URL` to override (one-off worker / preview testing);
