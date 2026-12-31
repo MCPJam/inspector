@@ -69,7 +69,7 @@ export function useSavedEventsStart(
   }): Promise<EventsStart | undefined> => {
     if (!enabled) return undefined;
     // The last run here may hold what is not saved, such as a POST trigger.
-    if (last && "checkIds" in last) return last;
+    if (last && "checkIds" in last) return { ...last, runTimeoutSeconds };
     const input = defaults.inputs.eventsInput;
     const discover =
       !input?.checkInputs &&
@@ -94,7 +94,8 @@ export function useSavedEventsStart(
       posts: defaults.eventPosts,
       pushAndShoulds,
     });
-    if (!request || !isHostedMode()) return request;
+    if (!request) return;
+    if (!isHostedMode()) return { ...request, runTimeoutSeconds };
     return launch(serverName, request, {
       ...(version === "auto" ? {} : { protocolVersion: version }),
       otherSuites: otherSuitesFor(serverName, defaults.selection, version),

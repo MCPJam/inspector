@@ -38,7 +38,6 @@ export interface EventsConformanceModeInput {
   eventName?: string;
   arguments?: Record<string, unknown>;
   trigger?: EventsConformanceTriggerInput;
-  waitForEventMs?: number;
   /** How many missed events the server replays at most (`events-5`). */
   replayLimit?: number;
 }
@@ -55,7 +54,6 @@ export interface EventsConformanceInput {
   /** Read only for older runs. Receiver preferences belong to this device. */
   publicOrigin?: string;
   listenPort?: number;
-  waitForEventMs?: number;
 }
 
 export interface StoredEventsConformanceTriggerInput {
@@ -100,15 +98,6 @@ function validDelayMs(value: number | undefined): number | undefined {
     : undefined;
 }
 
-function validWaitMs(value: number | undefined): number | undefined {
-  return typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= 100 &&
-    value <= 300_000
-    ? value
-    : undefined;
-}
-
 function encodeTrigger(
   trigger: EventsConformanceTriggerInput | undefined,
 ): StoredEventsConformanceTriggerInput | undefined {
@@ -146,7 +135,6 @@ function encodeMode(
   if (!mode) return undefined;
   const eventName = mode.eventName?.trim();
   const trigger = encodeTrigger(mode.trigger);
-  const waitForEventMs = validWaitMs(mode.waitForEventMs);
   return {
     enabled: mode.enabled,
     ...(eventName ? { eventName } : {}),
@@ -154,7 +142,6 @@ function encodeMode(
       ? { arguments: JSON.stringify(mode.arguments) }
       : {}),
     ...(trigger ? { trigger } : {}),
-    ...(waitForEventMs !== undefined ? { waitForEventMs } : {}),
     ...(mode.replayLimit !== undefined ? { replayLimit: mode.replayLimit } : {}),
   };
 }
@@ -172,9 +159,6 @@ function decodeMode(
       ? { arguments: parseObject(mode.arguments) }
       : {}),
     ...(trigger ? { trigger } : {}),
-    ...(mode.waitForEventMs !== undefined
-      ? { waitForEventMs: mode.waitForEventMs }
-      : {}),
     ...(mode.replayLimit !== undefined ? { replayLimit: mode.replayLimit } : {}),
   };
 }
@@ -204,14 +188,6 @@ export function encodeStoredEventsInput(
   const trigger = encodeTrigger(input.trigger);
   if (trigger) {
     stored.trigger = trigger;
-  }
-  if (
-    typeof input.waitForEventMs === "number" &&
-    Number.isFinite(input.waitForEventMs) &&
-    input.waitForEventMs >= 100 &&
-    input.waitForEventMs <= 300_000
-  ) {
-    stored.waitForEventMs = input.waitForEventMs;
   }
   return stored;
 }
@@ -245,8 +221,5 @@ export function decodeStoredEventsInput(
   }
   if (stored.publicOrigin) input.publicOrigin = stored.publicOrigin;
   if (stored.listenPort !== undefined) input.listenPort = stored.listenPort;
-  if (stored.waitForEventMs !== undefined) {
-    input.waitForEventMs = stored.waitForEventMs;
-  }
   return input;
 }

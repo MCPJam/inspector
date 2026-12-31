@@ -20,6 +20,7 @@ import type {
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import { webPost } from "@/lib/apis/web/base";
+import { parseSSEStream } from "@/lib/sse";
 import { localPost } from "@/lib/apis/local-post";
 import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import {
@@ -294,20 +295,22 @@ export type EventsRunRequest = Pick<
   | "hostedReceiver"
 >;
 /** The Events part of a run: what to send, or on hosted the run it started. */
-export type EventsStart = EventsRunRequest | HostedEventsReceipt;
+export type EventsStart = (EventsRunRequest & { runTimeoutSeconds?: number }) | (HostedEventsReceipt & {
+  /** A mixed run starts when hosted Events launches, before its receipt arrives. */
+  endsAt: number;
+  runTimeoutSeconds: number;
+});
 export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
 
-export interface RunEventsConformanceInput {
+export interface RunEventsConformanceInput extends ConformanceRunBudget {
   protocolVersion?: McpProtocolVersion;
   launchId?: string;
   otherSuites?: BrowserSuite[];
-  runTimeoutSeconds?: number;
   profile?: "beta" | "draft" | "chatgpt";
   checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
   targets?: EventsConformanceTargets;
   eventArguments?: Record<string, Record<string, unknown>>;
   checkIds?: import("@mcpjam/sdk").EventsConformanceConfig["checkIds"];
-  waitForEventMs?: number;
   pushHeartbeatWaitMs?: number;
   cleanupTimeoutMs?: number;
   publicOrigin?: string;
@@ -315,7 +318,34 @@ export interface RunEventsConformanceInput {
   insecureLocalReceiver?: boolean;
   /** Local runs: receive webhooks at an MCPJam URL made in this project. */
   hostedReceiver?: { projectId: string };
-  signal?: AbortSignal;
+  onCheckStart?: (id: string) => void;
+  onTriggerUpdate?: (triggers: NonNullable<EventsConformanceResult["triggers"]>) => void;
+  onCheckComplete?: (partial: EventsConformanceResult) => void;
+}
+
+async function readEventsStream(
+  stream: ReadableStream<Uint8Array>,
+  options: RunEventsConformanceInput,
+) {
+  type Trigger = NonNullable<EventsConformanceResult["triggers"]>[number];
+  const journal = new Map<string, Trigger>();
+  type Update =
+    | { started: string }
+    | { triggers: Trigger[] }
+    | { partial: EventsConformanceResult }
+    | { result: EventsConformanceResult }
+    | { error: string };
+  for await (const update of parseSSEStream<Update>(stream.getReader())) {
+    if (update === "[DONE]") break;
+    if ("error" in update) throw new Error(update.error);
+    if ("result" in update) return { success: true, result: update.result };
+    if ("started" in update) options.onCheckStart?.(update.started);
+    else if ("triggers" in update) {
+      for (const trigger of update.triggers) journal.set(trigger.groupId, trigger);
+      options.onTriggerUpdate?.([...journal.values()]);
+    } else options.onCheckComplete?.(update.partial);
+  }
+  throw new Error("The Events run ended without a result. Review the triggers before running it again.");
 }
 
 export async function runEventsConformanceApi(
@@ -332,9 +362,7 @@ export async function runEventsConformanceApi(
       ? { eventArguments: options.eventArguments }
       : {}),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
-    ...(options?.waitForEventMs !== undefined
-      ? { waitForEventMs: options.waitForEventMs }
-      : {}),
+    ...conformanceBudgetFields(options),
     ...(options?.pushHeartbeatWaitMs !== undefined
       ? { pushHeartbeatWaitMs: options.pushHeartbeatWaitMs }
       : {}),
@@ -355,7 +383,13 @@ export async function runEventsConformanceApi(
           ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
           ...(hostedReceiver ? { hostedReceiver } : {}),
         },
-        ...(signal || authorization ? [{ signal, authorization }] : []),
+        {
+          signal,
+          authorization,
+          readStream: options?.onCheckStart || options?.onCheckComplete || options?.onTriggerUpdate
+            ? (stream) => readEventsStream(stream, options)
+            : undefined,
+        },
       );
     },
     hosted: () => {
@@ -366,7 +400,6 @@ export async function runEventsConformanceApi(
           ...request, ...payload,
           launchId: options?.launchId ?? crypto.randomUUID(),
           otherSuites: options?.otherSuites ?? [],
-          runTimeoutSeconds: options?.runTimeoutSeconds,
         },
         ...(options?.signal ? [{ signal: options.signal }] : []),
       );

@@ -21,6 +21,7 @@ import {
 } from "@/components/conformance/SavedEventPosts";
 
 export type ConformanceDefaults = {
+  runTimeoutSeconds?: number;
   selection: ConformanceSelection;
   inputs: ConformanceProbes;
   /** The POST triggers saved for the Events checks that use one, on hosted. */
@@ -150,6 +151,7 @@ export function useConformanceServerData({
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
         selection: storedSelection(row),
+        runTimeoutSeconds: row?.runTimeoutSeconds,
         inputs,
         ...(eventPosts ? { eventPosts } : {}),
       };

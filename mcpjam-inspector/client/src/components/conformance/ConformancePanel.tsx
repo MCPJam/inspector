@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState, useMemo, type ReactNode } from "react";
+import { useState, useMemo, type ReactNode } from "react";
+import { useConformanceRunStart } from "./use-conformance-run-start";
 import { Button } from "@mcpjam/design-system/button";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import {
@@ -26,6 +27,7 @@ import {
 import {
   notApplicableSubtitle,
   OverallScoreCard,
+  ConformanceRunNotices,
   onlyUnscoredChecks,
   unscoredStops,
   SUITE_COPY,
@@ -52,10 +54,8 @@ import {
   ConformanceHeader,
   ConformancePreRun,
   ConformanceTabPanel,
-  NO_SERVERS_MESSAGE,
   type ConformanceView,
 } from "./ConformancePageChrome";
-import { toast } from "@/lib/toast";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { BackgroundDetailProvider, BackgroundEvents, type BackgroundDetail } from "./BackgroundEvents";
 import type { EventsStart } from "@/lib/apis/mcp-conformance-api";
@@ -327,8 +327,9 @@ function ConformanceBody({
   /** The Events checks to run here, or the hosted run already on them. */
   eventsStart?: EventsStart;
 }) {
-  const backgroundRunId =
-    eventsStart && "runId" in eventsStart ? eventsStart.runId : undefined;
+  const hosted = eventsStart && "runId" in eventsStart ? eventsStart : undefined;
+  const backgroundRunId = hosted?.runId;
+  const seconds = eventsStart?.runTimeoutSeconds ?? runTimeoutSeconds;
   const eventsRequest =
     eventsStart && "checkIds" in eventsStart ? eventsStart : undefined;
   // The public score page shares this run state and score calculation.
@@ -338,7 +339,7 @@ function ConformanceBody({
     initialVersionPin,
     initialResolvedProtocolVersion,
     selection,
-    runTimeoutSeconds,
+    runTimeoutSeconds: seconds,
     probes,
     events: eventsRequest,
   });
@@ -412,96 +413,15 @@ function ConformanceBody({
   const blockedBySignIn = countScored(isAuthorizationRequiredCheck);
   const timedOut = countScored(isTimedOutCheck);
 
-  // The page opens on the "run your first check" state and only swaps to the
-  // suites once a run has begun. Keyed by server, so a server switch resets it.
-  const [started, setStarted] = useState(false);
-  // When the shown run started, for the run header.
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  // The run `PersistConformanceRun` saved last, which Share shares.
   const [savedRunId, setSavedRunId] = useState<string | null>(null);
-  // Run on a server that is not connected connects it first, in the
-  // background. The run starts from the effect below, once the connected
-  // server has rendered: the suites read the server from this render.
-  const [connect, setConnect] = useState<
-    | { status: "idle" | "connecting" | "ready" }
-    | { status: "failed"; needsSignIn: boolean }
-  >({ status: "idle" });
-  const connectAndRun = async (signIn = false) => {
-    if (!onConnectServer) return;
-    setConnect({ status: "connecting" });
-    let outcome: Awaited<ReturnType<ConformanceConnectServer>>;
-    try {
-      outcome = await onConnectServer(server.name, { signIn });
-    } catch {
-      outcome = "failed";
-    }
-    setConnect(
-      outcome === "ready"
-        ? { status: "ready" }
-        : { status: "failed", needsSignIn: outcome === "reauth" },
-    );
-  };
-  const isConnected = server.connectionStatus === "connected";
-  // A server reconnected another way (Edit connection, the server menu) ends
-  // the failure, so a later disconnect does not bring the old alert back.
-  useEffect(() => {
-    if (connect.status === "failed" && isConnected) {
-      setConnect({ status: "idle" });
-    }
-  }, [connect.status, isConnected]);
-  useEffect(() => {
-    if (connect.status !== "ready" || !isConnected) return;
-    setConnect({ status: "idle" });
-    setStarted(true);
-    setStartedAt(Date.now());
-    runAll();
-  }, [connect.status, isConnected, runAll]);
-  const handleRun = () => {
-    if (!canRun) {
-      toast.info(NO_SERVERS_MESSAGE);
-      return;
-    }
-    if (!isConnected && onConnectServer) {
-      void connectAndRun();
-      return;
-    }
-    setConnect({ status: "idle" });
-    setStarted(true);
-    setStartedAt(Date.now());
-    // Run sits in the header on both tabs. From History, the new run would
-    // otherwise go unseen until the user switched back by hand.
-    onViewChange("overview");
-    runAll();
-  };
-  // Once per mount: the key changes for each start from the setup steps or
-  // the server list. Deferred so a mount React undoes at once (StrictMode
-  // mounts twice in development) starts nothing: its unmount would cancel the
-  // run and reset the suites, leaving a started page with every suite idle.
-  // The latest start, so the effect below keys on `autoStart` alone.
-  const autoStartRun = useEffectEvent(() => {
-    onAutoStart?.();
-    handleRun();
-  });
-  useEffect(() => {
-    if (!autoStart) return;
-    const timer = setTimeout(() => autoStartRun());
-    return () => clearTimeout(timer);
-  }, [autoStart]);
-  const isConnecting =
-    connect.status === "connecting" || connect.status === "ready";
-  // The page's server list says which card is starting while this connects.
-  // Cleared on unmount too, so a run dropped mid-connect leaves no card stuck.
-  const reportConnecting = useRef(onConnectingChange);
-  useEffect(() => {
-    reportConnecting.current = onConnectingChange;
-  });
-  useEffect(() => {
-    if (!isConnecting) return;
-    reportConnecting.current?.(true);
-    return () => reportConnecting.current?.(false);
-  }, [isConnecting]);
+  const { startedAt, connect, connectAndRun, isConnecting, isConnected, handleRun } =
+    useConformanceRunStart({
+      server, runAll, canRun, onConnectServer, autoStart, onAutoStart,
+      onConnectingChange, onViewChange, endsAt: hosted?.endsAt,
+      runTimeoutSeconds: seconds,
+    });
   const hasStarted =
-    started ||
+    startedAt !== null ||
     isRunning ||
     [protocol, apps, tasks, events, oauth].some(
       (suite) => suite.status === "done" || suite.status === "error",
@@ -565,8 +485,6 @@ function ConformanceBody({
       connecting={isConnecting}
     />
   );
-  // `!isConnected` hides the alert in the render before the effect above
-  // resets the failure.
   const connectError =
     connect.status === "failed" && !isConnected ? (
       <ConformanceConnectError
@@ -712,23 +630,11 @@ function ConformanceBody({
                   unscoredStopped={unscoredStops(protocol.result, tasks.result)}
                 />
 
-                {waitingOnAuthorization > 0 && (
-                  <div className="mt-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-relaxed">
-                    This server requires sign-in, and this run had no valid
-                    session, so the checks that need it could not run. Reconnect
-                    the server with OAuth from the server menu, or update its
-                    access token, then run again.
-                  </div>
-                )}
-
-                {timedOut > 0 && (
-                  <div className="mt-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-relaxed">
-                    The server did not answer some checks in time. A timeout
-                    does not count as a failure, but those checks are untested,
-                    so the score is incomplete. Run the checks again once the
-                    server is responding.
-                  </div>
-                )}
+                <ConformanceRunNotices
+                  needsAuthorization={waitingOnAuthorization > 0}
+                  timedOut={timedOut > 0}
+                  eventsTimedOut={events.result?.timedOut}
+                />
 
                 <ConformanceAdvice
                   key={`${runVersion}-advice`}

@@ -743,6 +743,8 @@ describe("Events receiver setup", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Lost response");
     const collected = await collect(["protocol"]);
     expect(collected?.events).toEqual({
+      runTimeoutSeconds: 300,
+      endsAt: expect.any(Number),
       success: true,
       runId: "run_1",
       reused: false,
