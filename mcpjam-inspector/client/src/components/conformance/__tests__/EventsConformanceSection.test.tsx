@@ -62,10 +62,12 @@ const Form = (
   > & { name?: string; url?: string },
 ) => {
   const { name = "Shop", url, ...rest } = props;
+  // A saved server holds its address as a `URL` (see `project-serialization`).
+  const config = url ? { config: { url: new URL(url) } } : {};
   return (
     <EventsConformanceSection
       {...rest}
-      server={{ name, ...(url ? { config: { url } } : {}) } as ServerWithName}
+      server={{ name, ...config } as ServerWithName}
       formRef={formRef}
     />
   );

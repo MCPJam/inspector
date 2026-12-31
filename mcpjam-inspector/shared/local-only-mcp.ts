@@ -111,8 +111,10 @@ export function isLocalOnlyMcpServerConfig(
 ): boolean {
   if (!config || typeof config !== "object") return false;
   if (typeof config.command === "string") return true;
-  if (typeof config.url !== "string" || config.url.trim().length === 0) {
+  // A server row holds its address as text, a server in the app as a `URL`.
+  const url = config.url instanceof URL ? config.url.href : config.url;
+  if (typeof url !== "string" || url.trim().length === 0) {
     return false;
   }
-  return isUnsafeHostedOutboundUrl(config.url);
+  return isUnsafeHostedOutboundUrl(url);
 }

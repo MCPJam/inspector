@@ -35,6 +35,7 @@ describe("isLocalOnlyMcpServerConfig", () => {
     "http://[fd12:3456::1]/mcp",
   ])("treats private HTTP targets as local-only: %s", (url) => {
     expect(isLocalOnlyMcpServerConfig({ url })).toBe(true);
+    expect(isLocalOnlyMcpServerConfig({ url: new URL(url) })).toBe(true);
   });
 
   it.each([
@@ -44,6 +45,7 @@ describe("isLocalOnlyMcpServerConfig", () => {
     "https://[2001:db8::1]/mcp",
   ])("keeps public HTTP targets cloud-reachable: %s", (url) => {
     expect(isLocalOnlyMcpServerConfig({ url })).toBe(false);
+    expect(isLocalOnlyMcpServerConfig({ url: new URL(url) })).toBe(false);
   });
 
   it("does not force unknown configs to local runtime", () => {
