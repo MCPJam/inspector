@@ -7538,6 +7538,39 @@ it("still marks actively waiting OAuth incomplete when the run expires", async (
   }
 });
 
+it("keeps completed checks and trigger evidence when the Events stream breaks", async () => {
+  setupSuccessfulRunMocks();
+  const server = createHttpServer();
+  const partial = createEventsResult();
+  const trigger = {
+    groupId: "events-4", eventName: "created", modes: ["poll"],
+    triggerKind: "tool", label: "create", status: "completed",
+  };
+  mockRunEvents.mockImplementationOnce(async (_name, options) => {
+    options.onCheckComplete(partial);
+    options.onCheckStart("events-4");
+    options.onTriggerUpdate([trigger]);
+    throw new Error("Stream disconnected");
+  });
+  const { result } = renderHook(() => useConformanceRun({
+    server, events: { checkIds: ["events-3", "events-4", "events-5"] },
+  }));
+  await act(async () => { await result.current.runAll(); });
+  expect(mockRunEvents).toHaveBeenCalledOnce();
+  expect(result.current.events).toMatchObject({
+    status: "error", error: "Stream disconnected", verdict: "incomplete",
+    result: {
+      outcome: "incomplete", passed: false, triggers: [trigger],
+      checks: [
+        partial.checks[0],
+        { id: "events-4", details: { interruption: "interrupted", triggers: [trigger] } },
+        { id: "events-5", details: { interruption: "not started" } },
+      ],
+    },
+  });
+  expect(result.current.events.result?.cancelled).toBeFalsy();
+});
+
 it("keeps streamed Events checks at the deadline and ignores a late completion", async () => {
   vi.useFakeTimers();
   try {

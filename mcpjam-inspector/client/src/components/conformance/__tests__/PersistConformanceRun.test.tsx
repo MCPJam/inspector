@@ -271,9 +271,33 @@ describe("PersistConformanceRun", () => {
     );
   });
 
-  it.each([true, false])("saves interrupted checks and prior evidence even before a running render (timedOut=%s)", async (timedOut) => {
+  it("saves a protocol-only run when setup consumes the deadline before the first render", async () => {
+    const skipped = { status: "unavailable" as const, notSelected: true };
+    const error = "Run timed out after 10 seconds";
+    renderPersist(snapshot({
+      runVersion: 2, runTimeoutSeconds: 10,
+      apps: skipped, tasks: skipped, oauth: skipped,
+      protocol: { status: "error", verdict: "incomplete", error },
+    }));
+    await waitFor(() => expect(finalizeRun).toHaveBeenCalledTimes(1));
+    expect(startRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      requestedSuites: ["protocol"], runTimeoutSeconds: 10,
+    }));
+    expect(upsertReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      suiteKind: "protocol",
+      report: expect.objectContaining({ outcome: "incomplete", incompleteReason: error }),
+    }));
+  });
+
+  it.each([
+    ["timeout", "Events run timed out."],
+    ["cancel", "Events run cancelled."],
+    ["stream", "Events result stream interrupted."],
+  ])("saves prior evidence before a running render (%s)", async (cause, incompleteReason) => {
+    const streamFailed = cause === "stream";
     const result = interruptedEventsResult({
-      timedOut,
+      timedOut: cause === "timeout",
+      streamFailed,
       target: "server",
       durationMs: 1_000,
       profile: DRAFT_PROFILE_ID,
@@ -293,17 +317,16 @@ describe("PersistConformanceRun", () => {
     renderPersist(snapshot({
       runVersion: 2, runTimeoutSeconds: 1,
       apps: skipped, tasks: skipped, protocol: skipped, oauth: skipped,
-      events: { status: "done", verdict: "incomplete", result },
+      events: { status: streamFailed ? "error" : "done", verdict: "incomplete", result },
     }));
     await waitFor(() => expect(finalizeRun).toHaveBeenCalledWith({ runId: "run_1" }));
     expect(startRun).toHaveBeenCalledWith(expect.objectContaining({
       requestedSuites: ["events"], runTimeoutSeconds: 1,
     }));
     expect(upsertReport.mock.calls[0][0]).toMatchObject({
-      suiteKind: "events", status: "completed",
+      suiteKind: "events", status: streamFailed ? "failed" : "completed",
       report: {
-        outcome: "incomplete", passed: false,
-        incompleteReason: timedOut ? "Events run timed out." : "Events run cancelled.",
+        outcome: "incomplete", passed: false, incompleteReason,
         groups: [{ cases: [
           { id: "events-3", status: "passed" },
           { id: "events-4", status: "skipped", details: { interruption: "interrupted" } },

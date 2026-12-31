@@ -250,6 +250,8 @@ export interface EventsConformanceResult {
   deliveries?: Partial<Record<DeliveryMode, EventsConformanceDeliveryEvidence>>;
   /** Any cleanup errors recorded during bounded teardown. */
   cleanupErrors?: string[];
+  /** The client lost the result stream before receiving the final report. */
+  streamFailed?: boolean;
   /** True when the run was stopped via its AbortSignal. */
   cancelled?: boolean;
   /** The run deadline was reached before the checks finished. */

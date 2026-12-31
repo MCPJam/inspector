@@ -16,7 +16,27 @@ import {
   type EventsSuiteState,
 } from "./conformance-suite-state";
 
-/** Preserve streamed checks even when the browser aborts before the response. */
+function interruptedResult(
+  state: EventsSuiteState,
+  request: EventsRunRequest | undefined,
+  target: string,
+  durationMs: number,
+  cause: "deadline" | "stream",
+) {
+  const profiles = { beta: BETA_PROFILE_ID, chatgpt: CHATGPT_PROFILE_ID, draft: DRAFT_PROFILE_ID };
+  return interruptedEventsResult({
+    partial: state.result,
+    startedIds: state.startedIds ?? new Set(),
+    triggers: state.triggers,
+    target,
+    profile: profiles[request?.profile ?? "draft"],
+    checkIds: request?.checkIds ?? [],
+    durationMs,
+    timedOut: cause === "deadline",
+    streamFailed: cause === "stream",
+  });
+}
+
 export function expireEvents(
   state: EventsSuiteState,
   request: EventsRunRequest | undefined,
@@ -24,17 +44,7 @@ export function expireEvents(
   seconds: number,
 ): EventsSuiteState {
   if (state.status !== "running") return state;
-  const profiles = { beta: BETA_PROFILE_ID, chatgpt: CHATGPT_PROFILE_ID, draft: DRAFT_PROFILE_ID };
-  const result = interruptedEventsResult({
-    partial: state.result,
-    startedIds: state.startedIds ?? new Set(),
-    triggers: state.triggers,
-    target,
-    profile: profiles[request?.profile ?? "draft"],
-    checkIds: request?.checkIds ?? [],
-    durationMs: seconds * 1000,
-    timedOut: true,
-  });
+  const result = interruptedResult(state, request, target, seconds * 1000, "deadline");
   return { status: "done", result, verdict: "incomplete" };
 }
 
@@ -55,6 +65,7 @@ export function useEventsConformance({
       options: Parameters<typeof runEventsConformanceApi>[1],
     ) => {
       if (!isRunActive(runToken, serverName)) return;
+      const start = Date.now();
       setEvents({ status: "running" });
       try {
         const response = await runEventsConformanceApi(serverName, {
@@ -83,7 +94,16 @@ export function useEventsConformance({
         setEvents({ status: "done", result, verdict: verdictOf(result) });
       } catch (err) {
         if (!isRunActive(runToken, serverName)) return;
-        setEvents({ status: "error", error: suiteErrorMessage(err) });
+        const error = suiteErrorMessage(err);
+        const durationMs = Math.max(0, Date.now() - start);
+        setEvents((state) => {
+          if (state.status !== "running") return state;
+          if (!state.result && !state.startedIds?.size && !state.triggers?.length)
+            return { status: "error", error };
+          // The server may have fired a trigger. Keep its evidence without replaying it.
+          const result = interruptedResult(state, options, serverName, durationMs, "stream");
+          return { status: "error", error, verdict: "incomplete", result };
+        });
       }
     },
     [isRunActive, runBudget, setEvents],
