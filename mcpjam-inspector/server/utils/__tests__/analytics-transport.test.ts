@@ -1,3 +1,5 @@
+import { checkProperty } from "@mcpjam/testing/property";
+import * as versions from "../log-events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyticsTransport } from "../analytics-transport";
 import { RUNTIME_COMPAT } from "../../../server/utils/harness/local/runtime-compat";
@@ -9,6 +11,64 @@ const host = "https://us.i.posthog.com";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("server analytics network boundary", () => {
+  it("stamps only eligible API batches with the Inspector server version", async () => {
+    const version = vi.spyOn(versions, "resolveAppVersion");
+    try {
+      const { saw } = await checkProperty(
+        async (draw) => {
+          const [installed, expected] = draw.pick([
+            ["3.39.0", "3.39.0"],
+            ["10.120.301", "10.120.301"],
+            [null, undefined],
+            ["3.39.0+PRIVATE_SENTINEL", undefined],
+            ["123456.1.2", undefined],
+          ] as const);
+          const disabled = draw.pick([false, true]);
+          const [event, deployment] = draw.pick([
+            ["api_v1_request_completed", "hosted"],
+            ["send_message_server", "hosted"],
+            ["api_v1_request_completed", "self_hosted"],
+          ] as const);
+          version.mockReturnValue(installed);
+          const fetch = vi.fn().mockResolvedValue(new Response("{}"));
+          vi.stubGlobal("fetch", fetch);
+          const send = analyticsTransport(host, "public-token", () => disabled);
+          const body = JSON.stringify({
+            batch: [{
+              event,
+              distinct_id: actor,
+              properties: {
+                deployment,
+                app_version: "PRIVATE_SENTINEL",
+                inspector_server_version: "9.9.9",
+              },
+            }],
+          });
+          await send(host + "/batch/", { method: "POST", headers: {}, body });
+          if (disabled) {
+            draw.saw("suppressed");
+            expect(fetch).not.toHaveBeenCalled();
+            return;
+          }
+          expect(fetch).toHaveBeenCalledTimes(1);
+          const wire = fetch.mock.calls[0][1].body;
+          const properties = JSON.parse(wire).batch[0].properties;
+          const release = event === "api_v1_request_completed" && deployment === "hosted"
+            ? expected
+            : undefined;
+          draw.saw(release ? "versioned" : "unlabeled");
+          expect(properties.inspector_server_version).toBe(release);
+          expect(properties).not.toHaveProperty("app_version");
+          expect(wire).not.toMatch(/PRIVATE_SENTINEL|9\.9\.9/);
+        },
+        { everyCase: true, maxCases: 30, maxMs: 200 },
+      );
+      expect(saw).toEqual({ suppressed: 15, versioned: 2, unlabeled: 13 });
+    } finally {
+      version.mockRestore();
+    }
+  });
+
   it("receives and reconstructs actual posthog-node batches", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("{}"));
     vi.stubGlobal("fetch", fetch);
