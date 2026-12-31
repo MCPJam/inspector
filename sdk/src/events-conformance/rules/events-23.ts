@@ -39,7 +39,9 @@ async function readSizes(ctx: RuleContext, { slotId }: Callback) {
 
 export const events23: EventsRuleCheck<Events23Observation> = {
   id: "events-23",
-  title: "The body of a delivery is at most 256 KiB",
+  title: "256 KiB Delivery Limit",
+  description:
+    "The body of each webhook request should be at most 256 KiB.",
   specLines: "646",
   strength: "SHOULD",
   modes: ["webhook"],

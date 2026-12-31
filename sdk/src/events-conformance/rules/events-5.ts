@@ -115,7 +115,7 @@ function gradeLeg(limit: number, leg: ReplayLeg): RuleGrade {
 
 export const events5: EventsRuleCheck<Events5Observation> = {
   id: "events-5",
-  title: "Server says when it leaves out missed events",
+  title: "Replay Truncation Reported",
   description:
     "When a client comes back with an old cursor, the server may limit how many missed events it sends. If it leaves some out, it must say truncated: true.",
   specLines: "688",

@@ -48,7 +48,9 @@ async function readDescriptor(ctx: RuleContext) {
 
 export const events1: EventsRuleCheck<Events1Observation> = {
   id: "events-1",
-  title: "A new optional field does not end a subscription",
+  title: "Subscriptions Survive New Optional Fields",
+  description:
+    "Adding an optional field to an event type must not end an existing subscription. The check waits for the field to appear and then for the next event.",
   specLines: "205",
   modes: ["push"],
   usesTrigger: true,

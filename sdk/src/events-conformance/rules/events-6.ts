@@ -87,7 +87,8 @@ function gradeValid(what: string, reply: ProbeReply): RuleGrade {
 
 export const events6: EventsRuleCheck<Events6Observation> = {
   id: "events-6",
-  title: "A malformed webhook secret is refused",
+  title: "Malformed Webhook Secret Rejected",
+  description: `A webhook secret must start with \`whsec_\` followed by 24 to 64 bytes encoded in base64. The server must reject any other format with INVALID_PARAMS (${INVALID_PARAMS}).`,
   specLines: "633",
   modes: ["webhook"],
   needsReceiver: true,

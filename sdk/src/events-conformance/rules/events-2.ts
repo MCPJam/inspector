@@ -24,7 +24,9 @@ const SHORTEST_WATCH_MS = 500;
 
 export const events2: EventsRuleCheck<Events2Observation> = {
   id: "events-2",
-  title: "A quiet stream gets heartbeat messages",
+  title: "Idle Stream Heartbeats",
+  description:
+    "When no events arrive on a push stream, the server must send regular heartbeat messages to show the stream is still open.",
   specLines: "367",
   modes: ["push"],
 
