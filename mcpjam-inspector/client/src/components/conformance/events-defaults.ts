@@ -4,12 +4,12 @@ import type { EventsConformanceProfileInput } from "@/shared/conformance-events-
 import type { EventDescriptorView, EventsListResponse } from "@/shared/events-api";
 import { extractServerDeliveryModes, type DeliveryModeKey } from "./events-conformance-draft";
 
-export function canDefaultToPush(
+export function canDiscoverPushDefaults(
   hosted: boolean,
   pushAndShoulds: boolean,
-  profile?: EventsConformanceProfileInput,
 ) {
-  return !hosted && pushAndShoulds && profile !== "chatgpt";
+  // A beta handshake can override a saved ChatGPT profile.
+  return !hosted && pushAndShoulds;
 }
 
 export function eventsProfile(
@@ -21,9 +21,12 @@ export function eventsProfile(
   return beta === false ? "draft" : (saved ?? "draft");
 }
 
-export function defaultEventsPicks(modes?: DeliveryModeKey[] | null) {
+export function defaultEventsPicks(
+  profile: EventsConformanceProfileInput,
+  modes?: DeliveryModeKey[] | null,
+) {
   return new Set<EventsRuleCheckId>(
-    modes?.includes("push") ? ["events-1", "events-2"] : [],
+    profile !== "chatgpt" && modes?.includes("push") ? ["events-1", "events-2"] : [],
   );
 }
 

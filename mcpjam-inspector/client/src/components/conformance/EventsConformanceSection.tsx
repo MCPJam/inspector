@@ -23,7 +23,7 @@ import type { ServerWithName } from "@/hooks/use-app-state";
 import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
-  canDefaultToPush,
+  canDiscoverPushDefaults,
   defaultEventsPicks,
   discoverEvents,
   eventsProfile,
@@ -183,15 +183,17 @@ function EventsSection({
 
   // Discover support even with the picker closed. Both defaults need Push.
   const pushAndShoulds = useEventsPushAndShouldsEnabled();
-  const allowDefaults = canDefaultToPush(hosted, pushAndShoulds, profile);
+  const allowDefaults = canDiscoverPushDefaults(hosted, pushAndShoulds);
   const discover = explicitPicks ? explicitPicks.size > 0 : allowDefaults;
   useEffect(() => {
     if (discover || catalogLoadedForRef.current) handleOpen(true);
   }, [discover, handleOpen]);
 
   const picked = useMemo(
-    () => explicitPicks ?? defaultEventsPicks(allowDefaults ? serverModes : null),
-    [explicitPicks, allowDefaults, serverModes],
+    () =>
+      explicitPicks ??
+      defaultEventsPicks(profile, allowDefaults ? serverModes : null),
+    [explicitPicks, profile, allowDefaults, serverModes],
   );
 
   const compatibleModes = useMemo(

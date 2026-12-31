@@ -195,7 +195,9 @@ export function savedEventsRequest({
   const { checkIds } = eventsCheckSelection(
     hosted,
     modes,
-    input?.checkInputs ? savedEventsPicks(input) : defaultEventsPicks(discovered?.modes),
+    input?.checkInputs
+      ? savedEventsPicks(input)
+      : defaultEventsPicks(profile, discovered?.modes),
     pushAndShoulds,
   );
   if (!checkIds.length) return undefined;

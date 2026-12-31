@@ -756,7 +756,7 @@ describe("ConformanceTab", () => {
       );
     };
 
-    it("discovers Push on later pages for a pinned run without saved picks", async () => {
+    it.each([undefined, "chatgpt"] as const)("discovers Push on later pages for a pinned run (profile=%s)", async (profile) => {
       enabledFlags.add("conformance-events-enabled");
       enabledFlags.add("conformance-events-push-and-shoulds");
       setupSuccessfulRunMocks();
@@ -766,7 +766,10 @@ describe("ConformanceTab", () => {
       vi.mocked(loadEventsCatalog)
         .mockResolvedValueOnce({ events: [], nextCursor: "next", support })
         .mockResolvedValueOnce({ events: [{ name: "order", delivery: ["push"] }], support });
-      open({ selection: defaults.selection, inputs: {} });
+      open({
+        selection: defaults.selection,
+        inputs: profile ? { eventsInput: { profile } } : {},
+      });
       await waitFor(() => expect(mockRunEvents).toHaveBeenCalledWith(
         "alpha",
         expect.objectContaining({ profile: "beta", checkIds: ["events-1", "events-2"] }),

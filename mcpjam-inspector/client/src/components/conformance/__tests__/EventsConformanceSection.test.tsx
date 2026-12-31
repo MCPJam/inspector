@@ -194,6 +194,32 @@ describe("What Run takes from the Events form", () => {
     expect((await collect())?.events).toBeUndefined();
   });
 
+  it.each([true, false])(
+    "discovers support before applying a saved ChatGPT profile (beta=%s)",
+    async (beta) => {
+      flags.add("conformance-events-push-and-shoulds");
+      const pending = deferred<Awaited<ReturnType<typeof loadEventsCatalog>>>();
+      vi.mocked(loadEventsCatalog).mockReturnValueOnce(pending.promise);
+      render(<Form savedInput={{ profile: "chatgpt" }} />);
+      expect(loadEventsCatalog).toHaveBeenCalledOnce();
+      expect(await collect()).toBeUndefined();
+      await act(async () => pending.resolve({
+        ...catalog,
+        support: { ...catalog.support, beta },
+        events: [{ name: "order", delivery: ["push", "webhook"] }],
+      }));
+      const result = await collect();
+      if (beta) {
+        expect(result?.events).toMatchObject({
+          profile: "beta",
+          checkIds: ["events-1", "events-2"],
+        });
+      } else {
+        expect(result?.events).toBeUndefined();
+      }
+    },
+  );
+
   it("keeps only the saved check on a Push server", async () => {
     flags.add("conformance-events-push-and-shoulds");
     vi.mocked(loadEventsCatalog).mockResolvedValue({
