@@ -99,6 +99,10 @@
     },
     "./model-factory": {
       "types": "./dist/model-factory.d.ts",
+      "browser": "./dist/model-factory.js",
+      "worker": "./dist/model-factory.js",
+      "workerd": "./dist/model-factory.js",
+      "node": "./dist/model-factory-node.js",
       "import": "./dist/model-factory.js",
       "default": "./dist/model-factory.js"
     },

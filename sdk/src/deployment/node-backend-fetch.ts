@@ -1,19 +1,10 @@
 import { sdkTelemetryDisabled } from "../internal/sentry-boundary.js";
-import { backendFetch, MCPJAM_CLOUD_BASE_URL } from "./address.js";
+import { backendFetch } from "./address.js";
+import { isHostedApi } from "./api-privacy.js";
 
 export function nodeApiOptsOut(input: Parameters<typeof fetch>[0]): boolean {
   const raw = input instanceof Request ? input.url : String(input);
-  if (!URL.canParse(raw)) return false;
-  const url = new URL(raw);
-  return (
-    url.protocol === "https:" &&
-    !url.username &&
-    !url.password &&
-    (url.origin === MCPJAM_CLOUD_BASE_URL ||
-      url.origin === "https://staging.mcpjam.com") &&
-    (url.pathname === "/api/v1" || url.pathname.startsWith("/api/v1/")) &&
-    sdkTelemetryDisabled()
-  );
+  return isHostedApi(raw) && sdkTelemetryDisabled();
 }
 
 /**

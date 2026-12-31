@@ -10,6 +10,7 @@ import {
   type SentryBoundaryOptions,
 } from "./telemetry.js";
 import { sentryInjectedDebugId } from "./sentry-protocol.js";
+import { environmentOptsOut } from "../deployment/api-privacy.js";
 import { deploymentPolicy } from "../deployment/managed-settings.js";
 
 // The CLI has per-command and persisted opt-outs that the SDK cannot read.
@@ -31,11 +32,9 @@ export function withCliTelemetryPolicy<T>(
  * the IT settings file locks the MCPJam server or is invalid.
  */
 export function sdkTelemetryDisabled(): boolean {
-  const optedOut = [
-    process.env.DO_NOT_TRACK,
-    process.env.MCPJAM_TELEMETRY_DISABLED,
-  ].some((value) => value === "1" || value === "true");
-  if (optedOut || cliPolicy.getStore()?.() === false) return true;
+  if (environmentOptsOut(process.env) || cliPolicy.getStore()?.() === false) {
+    return true;
+  }
   const policy = deploymentPolicy();
   return policy.locked || policy.invalid !== undefined;
 }

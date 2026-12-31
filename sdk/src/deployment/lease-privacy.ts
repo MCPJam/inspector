@@ -1,6 +1,6 @@
-// The lease client also ships in the browser and model-factory entries.
-// Only the main Node entry supplies a policy. Read it after refreshing auth
-// so a change while waiting for credentials still applies to this request.
+// Node entries register their own policy. Browser and Worker entries do
+// not. Read the policy after refreshing auth so a change while waiting for
+// credentials still applies to this request.
 let optsOut: ((url: string) => boolean) | undefined;
 
 export function registerLeaseOptOut(policy: (url: string) => boolean): void {
