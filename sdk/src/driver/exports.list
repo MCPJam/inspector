@@ -975,6 +975,7 @@
 .:newcombeDifferenceInterval	not-applicable undocumented
 .:nextStepFor	not-applicable undocumented
 .:noTaskCreatedMessage	not-applicable undocumented
+.:nodeBackendFetch	app-internal
 .:normalizeAuthMethod	not-applicable undocumented
 .:normalizeCaptureContext	app-internal
 .:normalizeCaptureTransport	app-internal

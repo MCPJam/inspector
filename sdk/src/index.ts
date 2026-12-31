@@ -8,6 +8,7 @@
 // settings file and its lock included.
 import "./deployment/node-entry.js";
 import "./internal/tool-name-reporter-node.js";
+export { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
 export { withCliTelemetryPolicy } from "./internal/sentry-boundary.js";
 
 // MCPClientManager from new modular implementation

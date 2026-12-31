@@ -21,6 +21,7 @@ export const options: Options = {
     "src/mocks/definition.ts",
     "src/skill-reference.ts",
     "src/model-factory.ts",
+    "src/model-factory-node.ts",
     "src/provider-tool-names.ts",
     "src/model-native-ids.ts",
     "src/matchers.ts",

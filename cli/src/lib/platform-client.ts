@@ -7,9 +7,8 @@ import {
   type PlatformApiError,
   type PlatformRunLauncherOption,
 } from "@mcpjam/sdk/platform";
-import { detectCiMetadata } from "@mcpjam/sdk";
+import { detectCiMetadata, nodeBackendFetch } from "@mcpjam/sdk";
 import {
-  backendFetch,
   isMcpjamDeploymentError,
   resolveDeployment,
   type DeploymentCredential,
@@ -190,7 +189,7 @@ export function buildPlatformClient(
   const client = new PlatformApiClient({
     baseUrl: deployment.apiUrl,
     getAuth: credential.getAuth,
-    fetch: backendFetch(deps.fetchFn),
+    fetch: nodeBackendFetch(deps.fetchFn),
     ...(options.timeoutMs !== undefined
       ? { timeoutMs: options.timeoutMs }
       : {}),

@@ -10,7 +10,7 @@
  * refuses it.
  */
 
-import { backendFetch } from "../deployment/address.js";
+import { nodeBackendFetch } from "../deployment/node-backend-fetch.js";
 import {
   hostConnectionProfile,
   type HostConnectionProfile,
@@ -130,7 +130,7 @@ export async function resolveProjectClient(args: {
   const api = new PlatformApiClient({
     baseUrl: `${args.connection.baseUrl}/api/v1`,
     getAuth: args.connection.getAuth,
-    fetch: backendFetch(args.fetch),
+    fetch: nodeBackendFetch(args.fetch),
     ...(args.connection.headers
       ? { extraHeaders: { ...args.connection.headers } }
       : {}),

@@ -683,6 +683,11 @@ export DO_NOT_TRACK=1
 export MCPJAM_TELEMETRY_DISABLED=1
 ```
 
+The `@mcpjam/sdk/platform` client runs in Node, browsers and Workers. It does
+not read environment variables. If you use it directly, opt out of optional
+account usage analytics by sending `DNT: 1` only to trusted MCPJam API endpoints
+and rejecting redirects. The API still handles required requests and meters usage.
+
 ### Goal-completion grading
 
 `judge({ mode: "goalCompletion", ... })` uses the same versioned policy as hosted
