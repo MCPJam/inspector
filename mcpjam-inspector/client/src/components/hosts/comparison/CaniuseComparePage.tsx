@@ -1,3 +1,4 @@
+import { MarkerEvidence } from "./MarkerEvidence";
 import { useCaniuseTheme, useCaniuseMode } from "@/lib/use-caniuse-theme";
 import type { ThemeMode } from "@/types/preferences/theme";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -105,6 +106,7 @@ export function CaniuseComparePage() {
             selected={selected}
             onChange={updateSelection}
           />
+          <MarkerEvidence selected={selected} />
           <CaniuseMatrixPanel
             fields={fields}
             matrixFields={matrixFields}
