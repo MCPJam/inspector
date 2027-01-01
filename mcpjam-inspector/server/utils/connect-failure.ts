@@ -28,12 +28,26 @@ function failureOrigin(
   return hasConnectionNetworkCode(primary) ? "network" : undefined;
 }
 
-/** Keep the projected error intact. Hosted projection removes the original cause. */
+/** Server-only context for a validation whose first operation can also connect. */
+export type ConnectAttempt = {
+  step: ConnectFailureStep;
+  inProcessMock: boolean;
+};
+
+/** Read transport evidence from the original cause before it leaves the server. */
 export function withConnectFailure(
   normalized: NormalizedError,
   error: unknown,
-  attemptedStep: ConnectFailureStep,
+  attempt: ConnectFailureStep | ConnectAttempt,
 ): ConnectFailureError {
+  const { step: attemptedStep, inProcessMock } = typeof attempt === "string"
+    ? { step: attempt, inProcessMock: false }
+    : attempt;
+  // The SDK also wraps responses from our in-process mock handler in
+  // SdkHttpError. Here its 500/503 is no evidence about a remote server.
+  if (inProcessMock && normalized.origin === "user_server") {
+    normalized = { ...normalized, origin: "ambiguous" };
+  }
   return addConnectDiagnostics(normalized, () => {
     const step =
       error instanceof WebRouteError && error.setupFailureSource
@@ -44,7 +58,7 @@ export function withConnectFailure(
     const attempts = combinedAttempts(upstream);
     const primary = attempts ? attempts.streamable : upstream;
     const status = upstreamTransportStatus(primary);
-    const origin = failureOrigin(primary, status);
+    const origin = inProcessMock ? undefined : failureOrigin(primary, status);
     // The wrapper keeps the SSE fallback in cause. Its status and wording
     // must never be paired with the primary attempt's origin.
     if (attempts) {

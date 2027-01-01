@@ -1,5 +1,7 @@
-import { withConnectFailure } from "../../utils/connect-failure.js";
-import type { ConnectFailureStep } from "../../../shared/connect-failure.js";
+import {
+  withConnectFailure,
+  type ConnectAttempt,
+} from "../../utils/connect-failure.js";
 import {
   registerInputAnswerResolver,
   registerInputAnswerConnection,
@@ -4164,7 +4166,7 @@ export async function withEphemeralConnection<S extends z.ZodTypeAny, T>(
     refusedServers: Record<string, unknown>,
   ) => Promise<T>,
   options?: {
-    failureStep?: () => ConnectFailureStep;
+    connectAttempt?: ConnectAttempt;
     beforeOperation?: (body: z.infer<S>) => Promise<void>;
     timeoutMs?: number;
     /** False forbids personal plugin placement even when the host has a Computer. */
@@ -4280,12 +4282,17 @@ export async function withEphemeralConnection<S extends z.ZodTypeAny, T>(
       error,
       rpcCollector?.buildEnvelope() as Record<string, unknown> | undefined,
     );
-    if (options?.failureStep && projected.routeError.normalized) {
+    const attempt = options?.connectAttempt;
+    if (attempt && projected.routeError.normalized) {
       projected.routeError.normalized = withConnectFailure(
         projected.routeError.normalized,
         error,
-        options.failureStep(),
+        attempt,
       );
+      // The header and request log carry the route verdict separately.
+      if (attempt.inProcessMock && projected.routeError.origin === "user_server") {
+        projected.routeError.origin = "ambiguous";
+      }
     }
     return webErrorFromRoute(c, projected.routeError, projected.logs);
   }
