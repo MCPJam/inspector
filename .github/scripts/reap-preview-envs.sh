@@ -4,9 +4,8 @@
 #
 # Why this exists: the `destroy-preview` and `destroy-backend-pr-preview`
 # jobs only run when GitHub delivers a close event or backend dispatch.
-# Historically conflicted PRs missed the pull_request close workflow;
-# preview-close.yml now uses pull_request_target to cover those as well.
-# A close run can still fail, be cancelled
+# GitHub runs no `pull_request` workflow for a conflicted PR.
+# A close run can also fail, be cancelled
 # by a late backend callback sharing its concurrency group, or be followed by
 # an upsert that recreates the environment. Every one of those leaves a full
 # inspector running with nothing to stop it. This reaper keys on PR state

@@ -10,6 +10,9 @@ name: Preview reaper
 # PREVIEW_MAX_AGE_DAYS (default 7) while its PR is still open, so a long-open
 # PR no longer keeps a public preview of old code running. See
 # .github/scripts/reap-preview-envs.sh for the safety rules.
+#
+# The `backend-previews` job asks the backend to delete the Convex preview of
+# each recently closed PR; see .github/scripts/preview-backend-cleanup.mjs.
 
 on:
   schedule:
@@ -17,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "List what would be reaped without deleting anything"
+        description: "List what would be reaped or requested without changing anything"
         type: boolean
         default: true
       max_deletions:
@@ -57,3 +60,25 @@ jobs:
           MAX_DELETIONS: ${{ inputs.max_deletions || 50 }}
           MAX_AGE_DAYS: ${{ vars.PREVIEW_MAX_AGE_DAYS || 7 }}
         run: .github/scripts/reap-preview-envs.sh
+
+  backend-previews:
+    if: github.repository == 'MCPJam/inspector'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Always main, also when dispatched from a branch: this job holds the
+      # cross-repo token.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Request backend cleanup for recently closed PRs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INSPECTOR_REPO: ${{ github.repository }}
+          BACKEND_REPO: ${{ vars.MCPJAM_BACKEND_REPO || 'MCPJam/mcpjam-backend' }}
+          BACKEND_GITHUB_TOKEN: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: node .github/scripts/preview-backend-cleanup.mjs
