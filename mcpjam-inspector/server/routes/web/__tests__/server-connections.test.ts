@@ -809,6 +809,32 @@ describe("authorize", () => {
     expect((await post("/authorize", {}, withCookie)).status).toBe(502);
   });
 
+  it("reports a refused registration as a permanent 424 with the server's error", async () => {
+    authorize.prepareAuthorization.mockRejectedValue(
+      new AuthorizationPrepareError("refused", "REGISTRATION_REFUSED", {
+        error: "registration_not_supported",
+        description: "Only pre-registered MCP trusted partners are allowed.",
+        status: 403,
+      })
+    );
+
+    const res = await post("/authorize", {}, withCookie);
+    expect(res.status).toBe(424);
+    expect(await res.json()).toMatchObject({
+      code: "OAUTH_REGISTRATION_REFUSED",
+      details: {
+        reason: "OAUTH_REGISTRATION_REFUSED",
+        oauthError: "registration_not_supported",
+        errorDescription: "Only pre-registered MCP trusted partners are allowed.",
+      },
+    });
+
+    authorize.prepareAuthorization.mockRejectedValue(
+      new AuthorizationPrepareError("down", "REGISTRATION_FAILED")
+    );
+    expect((await post("/authorize", {}, withCookie)).status).toBe(502);
+  });
+
   it("does not spend an attempt when preparation failed", async () => {
     authorize.prepareAuthorization.mockRejectedValue(
       new AuthorizationPrepareError("unreachable", "UNREACHABLE")

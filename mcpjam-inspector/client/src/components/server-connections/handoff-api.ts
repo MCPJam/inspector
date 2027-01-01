@@ -93,6 +93,34 @@ export function isUsedLinkError(error: unknown): boolean {
   );
 }
 
+/** What `/authorize` sends when the target refused client registration. */
+export interface RegistrationRefusalDetails {
+  oauthError: string;
+  errorDescription?: string;
+}
+
+export function readRegistrationRefusal(
+  error: unknown,
+): RegistrationRefusalDetails | null {
+  if (!(error instanceof HandoffCallError)) return null;
+  const details = error.details as
+    | { reason?: unknown; oauthError?: unknown; errorDescription?: unknown }
+    | null
+    | undefined;
+  if (
+    details?.reason !== "OAUTH_REGISTRATION_REFUSED" ||
+    typeof details.oauthError !== "string"
+  ) {
+    return null;
+  }
+  return {
+    oauthError: details.oauthError,
+    ...(typeof details.errorDescription === "string"
+      ? { errorDescription: details.errorDescription }
+      : {}),
+  };
+}
+
 export async function call<T>(
   path: string,
   body?: unknown,

@@ -415,6 +415,20 @@ function translatePrepare(error: unknown): WebRouteError {
     ) {
       return new WebRouteError(400, ErrorCode.VALIDATION_ERROR, error.message);
     }
+    if (error.code === "REGISTRATION_REFUSED" && error.refusal) {
+      return new WebRouteError(
+        424,
+        ErrorCode.OAUTH_REGISTRATION_REFUSED,
+        error.message,
+        {
+          reason: "OAUTH_REGISTRATION_REFUSED",
+          oauthError: error.refusal.error,
+          ...(error.refusal.description
+            ? { errorDescription: error.refusal.description }
+            : {}),
+        }
+      );
+    }
     return new WebRouteError(502, ErrorCode.SERVER_UNREACHABLE, error.message);
   }
   return translate(error);
