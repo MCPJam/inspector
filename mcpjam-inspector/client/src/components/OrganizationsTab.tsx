@@ -2407,7 +2407,7 @@ function OrganizationPage({
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingDowngradeConfirmation?.targetPlan === "free"
-                ? "Return to Free at renewal?"
+                ? "Downgrade to Free on renewal?"
                 : `Downgrade to ${formatPlanName(
                     pendingDowngradeConfirmation?.targetPlan ?? "pro",
                   )}?`}
@@ -2416,16 +2416,25 @@ function OrganizationPage({
               {pendingDowngradeConfirmation?.targetPlan === "free" ? (
                 <>
                   <span className="block">
-                    This cancellation takes effect at renewal, not now.{" "}
-                    {pendingDowngradeCurrentLabel ?? "Your paid plan"} remains
-                    active until{" "}
-                    {pendingDowngradeEffectiveDate ??
-                      "the end of the current billing period"}
-                    , after which the organization returns to Free.
+                    Your {pendingDowngradeCurrentLabel ?? "paid"} subscription
+                    will remain active until{" "}
+                    {pendingDowngradeEffectiveDate ?? "your next renewal"}.
+                    After that, {organization.name} will move to the Free plan.{" "}
+                    <span className="whitespace-nowrap">
+                      <Button
+                        variant="link"
+                        className="h-auto p-0"
+                        disabled={isStartingPlanChange || isOpeningPortal}
+                        onClick={() => setPendingDowngradeConfirmation(null)}
+                      >
+                        Compare plans
+                      </Button>
+                      .
+                    </span>
                   </span>
                   <span className="block">
-                    Once cancellation is scheduled, you can't change your
-                    billing interval (monthly or annual) until you reactivate.
+                    You can undo this downgrade anytime before{" "}
+                    {pendingDowngradeEffectiveDate ?? "your next renewal"}.
                   </span>
                 </>
               ) : (
@@ -2464,7 +2473,7 @@ function OrganizationPage({
               {isStartingPlanChange || isOpeningPortal
                 ? "Saving..."
                 : pendingDowngradeConfirmation?.targetPlan === "free"
-                  ? "Open cancellation flow"
+                  ? "Continue to cancel"
                   : "Schedule downgrade"}
             </AlertDialogAction>
           </AlertDialogFooter>
