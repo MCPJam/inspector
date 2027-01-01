@@ -1,9 +1,12 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { checkProperty } from "@mcpjam/testing/property";
 import { Hono } from "hono";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { requestLogContextMiddleware } from "../request-log-context.js";
 import * as logEvents from "../../utils/log-events.js";
 import { logger } from "../../utils/logger.js";
+
+enableMockTelemetry();
 
 const { rows, config } = vi.hoisted(() => ({
   rows: new Array<Record<string, unknown>>(),

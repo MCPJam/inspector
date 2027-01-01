@@ -1,5 +1,6 @@
 import { POSTHOG_PROJECT_KEY } from "../../shared/posthog-project.js";
 import { PostHog } from "posthog-node";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
 import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { analyticsTransport } from "./analytics-transport.js";
 import type { Context } from "hono";
@@ -50,14 +51,10 @@ import {
 export { POSTHOG_PROJECT_KEY } from "../../shared/posthog-project.js";
 const POSTHOG_HOST = "https://us.i.posthog.com";
 
-// Same opt-outs the client honors, plus the conventional DO_NOT_TRACK for
-// npm/local installs where the server runs on the user's machine.
 export function isAnalyticsDisabled(): boolean {
-  const dnt = process.env.DO_NOT_TRACK;
   return (
     process.env.VITE_DISABLE_POSTHOG_LOCAL === "true" ||
-    dnt === "1" ||
-    dnt === "true"
+    serverOptsOutOfTelemetry()
   );
 }
 
@@ -74,9 +71,9 @@ function serverPlatform(): string {
 let client: PostHog | null = null;
 
 // Feature evaluation controls product availability, so it bypasses
-// `isAnalyticsDisabled()`. DO_NOT_TRACK still stops it: callers reach this
+// `isAnalyticsDisabled()`. An environment opt-out still stops it: callers reach this
 // client only when `resolveFeatureFlagSource` names PostHog, which it never
-// does under DO_NOT_TRACK or when a flag file answers instead. Callers must
+// does under either opt-out or when a flag file answers instead. Callers must
 // also suppress feature-flag exposure events.
 function getClient(forFeatureFlags = false): PostHog | null {
   if (!forFeatureFlags && isAnalyticsDisabled()) return null;
@@ -321,7 +318,7 @@ export async function serverRolloutAnswer(
  * (MJ-015). Only allowlisted keys are evaluated or returned, no exposure
  * events are sent, and any failure yields `{}` so the client keeps its own
  * fallback instead of failing the page. A flag file's answers are the same for
- * every visitor; under DO_NOT_TRACK without one, every flag is off.
+ * every visitor; under a telemetry opt-out without one, every flag is off.
  */
 export async function evaluateClientFeatureFlags(
   distinctId: string,

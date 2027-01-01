@@ -25,6 +25,7 @@ describe("initServerSentry", () => {
     // depend on the ambient CI shell.
     vi.stubEnv("ENVIRONMENT", "prod");
     vi.stubEnv("DO_NOT_TRACK", "");
+    vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
     vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "");
     vi.stubEnv("SENTRY_ERROR_SAMPLE_RATE", "");
   });
@@ -38,10 +39,10 @@ describe("initServerSentry", () => {
     expect(lastConfig().enabled).toBe(true);
   });
 
-  it("drops an envelope when DNT changes after initialization", async () => {
+  it.each(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"])("drops an envelope when %s changes after initialization", async (name) => {
     initServerSentry();
     const transport = lastConfig().transport({});
-    vi.stubEnv("DO_NOT_TRACK", "true");
+    vi.stubEnv(name, "true");
     await transport.send([{}, [[{ type: "event" }, { message: "PRIVATE_SENTINEL" }]]]);
     expect(send).not.toHaveBeenCalled();
   });
@@ -91,18 +92,20 @@ describe("initServerSentry", () => {
       (draw) => {
         const rate = draw.pick([undefined, "0", " 0.0 ", "0.001", "0.25", "1"]);
         const dnt = draw.pick(["", "1", "true"]);
+        const alias = draw.pick(["", "1", "true"]);
         vi.stubEnv("SENTRY_ERROR_SAMPLE_RATE", rate);
         vi.stubEnv("DO_NOT_TRACK", dnt);
+        vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", alias);
         initServerSentry();
         const disabled = rate === "0" || rate === " 0.0 ";
-        draw.saw(disabled || dnt ? "off" : "full");
-        expect(lastConfig().enabled).toBe(!dnt);
+        draw.saw(disabled || dnt || alias ? "off" : "full");
+        expect(lastConfig().enabled).toBe(!dnt && !alias);
         expect(lastConfig().sampleRate).toBe(disabled ? 0 : 1);
         expect(lastConfig().tracesSampleRate).toBe(0);
       },
-      { everyCase: true, maxCases: 18, maxMs: 100 },
+      { everyCase: true, maxCases: 54, maxMs: 100 },
     );
-    expect(saw).toEqual({ off: 14, full: 4 });
+    expect(saw).toEqual({ off: 50, full: 4 });
   });
 
   it("falls back to full sampling when the rate is unparseable or out of range", () => {

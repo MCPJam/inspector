@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gunzipSync } from "node:zlib";
 import { checkProperty } from "@mcpjam/testing/property";
 import { Hono } from "hono";
@@ -41,6 +41,11 @@ function relayApp() {
   }
   return app;
 }
+
+beforeEach(() => {
+  vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", undefined);
+  vi.stubEnv("DO_NOT_TRACK", undefined);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -87,10 +92,15 @@ describe("the relay under DO_NOT_TRACK", () => {
     expect(report.saw).toEqual({ suppressed: 12, enabled: 4 });
   });
 
-  it.each(["1", "true"])(
-    "forwards nothing on either mount when DO_NOT_TRACK=%s",
-    async (value) => {
-      vi.stubEnv("DO_NOT_TRACK", value);
+  it.each([
+    ["DO_NOT_TRACK", "1"],
+    ["DO_NOT_TRACK", "true"],
+    ["MCPJAM_TELEMETRY_DISABLED", "1"],
+    ["MCPJAM_TELEMETRY_DISABLED", "true"],
+  ])(
+    "forwards nothing on either mount when %s=%s",
+    async (name, value) => {
+      vi.stubEnv(name, value);
       const upstream = vi.fn(async () => new Response("ok"));
       vi.stubGlobal("fetch", upstream);
       const app = relayApp();

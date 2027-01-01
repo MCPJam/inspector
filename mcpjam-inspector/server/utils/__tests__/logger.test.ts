@@ -1,5 +1,8 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { RequestLogContext, SystemLogContext } from "../log-events.js";
+
+enableMockTelemetry();
 
 // Mock Sentry before importing logger
 vi.mock("@sentry/node", () => ({
@@ -69,7 +72,9 @@ describe("logger", () => {
       expect(Axiom).not.toHaveBeenCalled();
 
       freshLogger.info("first log");
-      expect(Axiom).toHaveBeenCalledWith({ token: "test-token" });
+      expect(Axiom).toHaveBeenCalledWith(
+        expect.objectContaining({ token: "test-token", fetch: expect.any(Function) }),
+      );
     });
 
     it("does not initialize Axiom client when AXIOM_TOKEN is missing", async () => {

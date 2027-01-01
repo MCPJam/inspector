@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Context } from "hono";
 import type { RequestLogContext } from "../../../utils/log-events.js";
@@ -52,6 +53,8 @@ vi.mock("../../../services/xaa-mint.js", async (importOriginal) => {
 import { rebuildSentryEvent } from "@mcpjam/sdk/internal/telemetry";
 import { createAuthorizedManager, callerContextFromHono } from "../auth.js";
 import { ErrorCode, WebRouteError } from "../errors.js";
+
+enableMockTelemetry();
 
 // What Sentry receives: the SDK's strict boundary rebuilds every event from
 // allowlists, so the options handed to `captureException` are only half the

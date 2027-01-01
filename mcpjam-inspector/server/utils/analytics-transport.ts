@@ -1,6 +1,7 @@
 import type { PostHogOptions } from "posthog-node";
 import { randomUUID } from "node:crypto";
 import { resolveAppVersion } from "./log-events.js";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
 import { telemetryRecord } from "@mcpjam/sdk/internal/telemetry";
 import {
   rebuildServerAnalytics,
@@ -37,6 +38,9 @@ export function analyticsTransport(
       url.startsWith(flagsUrl) &&
       /^\d+$/.test(url.slice(flagsUrl.length))
     ) {
+      // Local event capture can be off while flags remain enabled. The
+      // process opt-out also covers the actor sent for a flag lookup.
+      if (serverOptsOutOfTelemetry()) return dropped();
       const distinctId = rolloutActorId(body.distinct_id);
       if (!distinctId) return dropped();
       body = {

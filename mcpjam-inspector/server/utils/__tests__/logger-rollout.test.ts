@@ -1,6 +1,9 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { format } from "node:util";
 import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+enableMockTelemetry();
 
 const mocks = vi.hoisted(() => ({
   ingest: vi.fn(),

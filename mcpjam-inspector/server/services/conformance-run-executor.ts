@@ -42,6 +42,7 @@ import {
   type ConformanceSuiteConfigs,
 } from "./conformance-run-settings.js";
 import { isAnalyticsDisabled } from "../utils/analytics.js";
+import { requestOptsOutOfAnalytics } from "../utils/request-analytics.js";
 import { resolveEnvironment } from "../utils/log-events.js";
 
 /** How long a stopped run waits for report writes already in flight. */
@@ -71,6 +72,7 @@ function conformanceRunTelemetry(
   if (
     (source === "api" || source === "github_app" || source === "benchmark") &&
     !isAnalyticsDisabled() &&
+    !requestOptsOutOfAnalytics() &&
     resolveEnvironment() === "prod"
   ) {
     return { __telemetryRunSource: source };

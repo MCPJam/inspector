@@ -3,7 +3,7 @@ import type {
   NegotiationOutcomeLogger,
 } from "@mcpjam/sdk";
 import { rebuildNegotiationFailure } from "@mcpjam/sdk/internal/telemetry";
-import { telemetryOptedOut } from "../../shared/sentry-identity.js";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
 import type { NegotiationSurface } from "../../shared/strict-log.js";
 import { getSystemLogger } from "./request-logger.js";
 
@@ -43,13 +43,7 @@ export function negotiationTelemetryLogger(
   return (event) => {
     try {
       // The manager can outlive a change in telemetry settings.
-      if (
-        telemetryOptedOut(
-          process.env.DO_NOT_TRACK,
-          process.env.MCPJAM_TELEMETRY_DISABLED,
-        )
-      )
-        return;
+      if (serverOptsOutOfTelemetry()) return;
       negotiationSystemLogger.event("mcp.connection.negotiated", {
         surface,
         transport: event.transport,

@@ -156,6 +156,7 @@ afterEach(async () => {
 describe("RelayConnection", () => {
   it("connects with the bearer token and resolves on hello", async () => {
     vi.stubEnv("DO_NOT_TRACK", "0");
+    vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "0");
     const edge = await startFakeEdge();
     activeEdges.push(edge);
     const conn = makeConnection(edge.port);
@@ -167,13 +168,17 @@ describe("RelayConnection", () => {
     expect(edge.connections[0].clientHeader).toBe('{"kind":"ui"}');
   });
 
-  it("omits the UI label when telemetry is disabled", async () => {
-    vi.stubEnv("DO_NOT_TRACK", "1");
+  it.each(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"])("omits only the UI label under %s", async (name) => {
+    vi.stubEnv("DO_NOT_TRACK", "");
+    vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
+    vi.stubEnv(name, "1");
     const edge = await startFakeEdge();
     activeEdges.push(edge);
     const conn = makeConnection(edge.port);
     activeConnections.push(conn);
     await conn.connect();
+    expect(conn.isConnected).toBe(true);
+    expect(edge.connections[0].authHeader).toBe("Bearer test-connect-token");
     expect(edge.connections[0].clientHeader).toBeUndefined();
   });
 

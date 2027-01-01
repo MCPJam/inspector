@@ -4,6 +4,7 @@
  * pattern, the status after `v1OnError`, and a middleware's early refusal are
  * the ones production sees.
  */
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono, type Context, type Next } from "hono";
@@ -65,6 +66,8 @@ import {
   expectTelemetryFields,
   explainTelemetry,
 } from "../../../shared/__tests__/explain-telemetry.js";
+
+enableMockTelemetry();
 
 /** A WorkOS user id in the shape the transport accepts as an actor. */
 const WORKER_USER = "user_01J9ZXQ4M8V2N6P3R5T7W9Y1A3";

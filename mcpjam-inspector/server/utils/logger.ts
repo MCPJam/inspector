@@ -3,7 +3,7 @@ import { buildLegacyLogRow, buildStrictLogRow } from "../../shared/strict-log.js
 import * as Sentry from "@sentry/node";
 import { readAxiomRequestTrace } from "./request-trace.js";
 import { desktopBatch, desktopSurfaces } from "../../shared/desktop-operation.js";
-import { telemetryOptedOut } from "../../shared/sentry-identity.js";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
 import { Axiom } from "@axiomhq/js";
 import { resolveEnvironment } from "./log-events.js";
 import type {
@@ -113,9 +113,7 @@ export function printForOperator(message: string): void {
  * reason too.
  */
 export function isTrackingDisabled(): boolean {
-  if (embedded) return true;
-  const dnt = process.env.DO_NOT_TRACK;
-  return dnt === "1" || dnt === "true";
+  return embedded || serverOptsOutOfTelemetry();
 }
 
 // The client is constructed lazily for the same reason: at module load the
@@ -127,7 +125,18 @@ function getAxiom(): Axiom | null {
   if (axiomClient === undefined) {
     axiomClient =
       process.env.AXIOM_TOKEN && dataset()
-        ? new Axiom({ token: process.env.AXIOM_TOKEN })
+        ? new Axiom({
+            token: process.env.AXIOM_TOKEN,
+            // The SDK flushes on its own timer and can retry after a 5xx.
+            // A local refusal reaches its error handler without a retry or
+            // a false acknowledgement. Throwing here would schedule a retry.
+            fetch: async (input, init) =>
+              isTrackingDisabled()
+                ? new Response("Batch suppressed by local telemetry settings", {
+                    status: 403,
+                  })
+                : fetch(input, init),
+          })
         : null;
   }
   return axiomClient;
@@ -144,7 +153,7 @@ export function startInspectorDelivery() {
 // trace. Keep provenance explicit and never merge a report into a server log.
 export function queueDesktopOperations(input: unknown) {
   if (!HOSTED_MODE) return 404;
-  if (telemetryOptedOut(process.env.DO_NOT_TRACK, process.env.MCPJAM_TELEMETRY_DISABLED)) return 403;
+  if (serverOptsOutOfTelemetry()) return 403;
   const batch = desktopBatch.safeParse(input);
   if (!batch.success) return 400;
   delivery?.desktop(batch.data);
