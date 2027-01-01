@@ -38,7 +38,7 @@ describe("isCiOwnedSuite", () => {
     // A reader who gets only "no" has no next move, and the two remedies are
     // genuinely different: the file keeps the suite's history and CI wiring, a
     // duplicate gives both up for an editable copy.
-    expect(CI_OWNED_REASON_COPY).toMatch(/test file/i);
+    expect(CI_OWNED_REASON_COPY).toMatch(/suite file/i);
     expect(CI_OWNED_REASON_COPY).toMatch(/duplicate/i);
   });
 });

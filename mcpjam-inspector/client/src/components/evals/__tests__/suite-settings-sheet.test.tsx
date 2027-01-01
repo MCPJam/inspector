@@ -482,7 +482,7 @@ describe("a suite managed by CI", () => {
     // change something specific, and a reason reachable only by clicking the
     // thing that does not work is a reason most people never read.
     expect(screen.getByTestId("suite-settings-ci-owned")).toHaveTextContent(
-      /Managed by CI/i,
+      /Managed in code/i,
     );
     fireEvent.click(screen.getByTestId("suite-settings-duplicate-to-edit"));
     expect(onDuplicateSuite).toHaveBeenCalledTimes(1);

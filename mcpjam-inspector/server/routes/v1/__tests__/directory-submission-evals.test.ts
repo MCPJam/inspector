@@ -213,7 +213,7 @@ describe("v1 directory submission evals", () => {
       ["plugin_version_not_applicable", "A claude-connector submission has no plugin package to import test cases from."],
       ["plugin_version_not_ready", "This plugin version is still importing or failed to import. Pick a ready version of the plugin."],
       ["submission_mismatch", "The submission now names a different plugin version. Reload it, then import the version it names."],
-      ["CI_OWNED_SUITE_READ_ONLY", "This suite is managed by CI. Edit the test file in your repository and run it again."],
+      ["CI_OWNED_SUITE_READ_ONLY", "This suite is managed in code. Edit the test file in your repository and run it again."],
     ])("answers %s with 409, its sentence and its code", async (code, message) => {
       mutations[IMPORT] = refuse({ code, message });
       const res = await request("POST", `${EVALS}/import`);

@@ -983,7 +983,7 @@ function SdkRunSource({
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        This suite reports runs from your CI. Pick what to run it with here; the
+        This suite reports runs from code. Pick what to run it with here; the
         suite itself is not changed.
       </p>
       {offerSaved ? (

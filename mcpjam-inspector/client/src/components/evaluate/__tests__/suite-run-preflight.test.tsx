@@ -1094,7 +1094,7 @@ describe("runPreflight while the organization requires its own keys", () => {
     expect(screen.getByRole("button", { name: "Run test case" })).toBeDisabled();
     if (configLocked) {
       expect(screen.queryByRole("button", { name: /suite settings/i })).not.toBeInTheDocument();
-      expect(screen.getByText(/Managed by CI/)).toBeVisible();
+      expect(screen.getByText(/Managed in code/)).toBeVisible();
     } else {
       await userEvent.click(screen.getByRole("button", { name: "Open suite settings" }));
       expect(onClose).toHaveBeenCalledWith({ preserveDraft: true });

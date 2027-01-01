@@ -98,7 +98,7 @@ describe("SuiteSwitcher", () => {
       }),
     );
 
-    expect(screen.getByText("CI")).toBeInTheDocument();
+    expect(screen.getByText("Code")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Delete suite amazon" }),
     ).toBeInTheDocument();

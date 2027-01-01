@@ -244,9 +244,9 @@ export function SuiteSourceBadge({
     <Badge
       variant="outline"
       className="shrink-0 px-1.5 py-0 text-[10px] font-normal uppercase tracking-wide"
-      title="Managed by CI (created from a test file or the MCPJam SDK)"
+      title="Managed in code (created from a suite file or the MCPJam SDK)"
     >
-      CI
+      Code
     </Badge>
   );
 }

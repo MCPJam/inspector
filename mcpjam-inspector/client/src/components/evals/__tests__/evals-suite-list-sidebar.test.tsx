@@ -319,7 +319,7 @@ describe("EvalsSuiteListSidebar", () => {
 
     const row = screen.getByTestId("suite-row-s1");
     expect(within(row).getByText("4/10")).toBeInTheDocument();
-    expect(within(row).getByText("CI")).toBeInTheDocument();
+    expect(within(row).getByText("Code")).toBeInTheDocument();
   });
 
   it("filters suites with failures-only toggle", async () => {
