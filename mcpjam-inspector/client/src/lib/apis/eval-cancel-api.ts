@@ -12,9 +12,9 @@
  * `authFetch` reads that as the caller owning its auth — skipping both its
  * header AND its 401 refresh-and-retry.
  */
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
 import type { PlatformEvalRun } from "@mcpjam/sdk/platform";
-import { authFetch } from "@/lib/session-token";
+import { evalReadClient, isRouteUnavailable } from "./eval-read-client";
 
 /** Why a cancel did not happen. */
 export type CancelEvalRunFailureKind =
@@ -49,47 +49,6 @@ export function isCancelEvalRunError(
   return error instanceof CancelEvalRunError;
 }
 
-const cancelFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    // Empty on purpose — `cancelFetch` strips it and `authFetch` supplies the
-    // real one, so the bearer has exactly one owner.
-    getAuth: () => "",
-    fetch: cancelFetch,
-  });
-}
-
-/**
- * A deployment that predates this route, as opposed to a run that is not there.
- *
- * Same rule as `eval-description-experiment-api.ts`: a BARE 404
- * (`codeSource === "status"`) is a router with no such path, while an
- * enveloped 404 is the route itself reporting a fact about the run. The caller
- * falls back to the Convex mutation on the first and reports the second.
- */
-function isRouteUnavailable(
-  status: number,
-  code: string,
-  codeSource?: "envelope" | "status",
-): boolean {
-  return (
-    code === "FEATURE_NOT_SUPPORTED" ||
-    code === "NOT_IMPLEMENTED" ||
-    status === 501 ||
-    status === 405 ||
-    (status === 404 && codeSource === "status")
-  );
-}
-
 /**
  * Stop one run.
  *
@@ -101,7 +60,7 @@ export async function cancelEvalRun(
   signal?: AbortSignal,
 ): Promise<PlatformEvalRun> {
   try {
-    return await client().cancelEvalRun(
+    return await evalReadClient().cancelEvalRun(
       { projectId: params.projectId, runId: params.runId },
       { signal },
     );

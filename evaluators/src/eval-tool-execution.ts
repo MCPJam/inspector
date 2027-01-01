@@ -2,12 +2,9 @@ import type {
   EvalTraceInput,
   EvalTraceSpanInput,
 } from "./eval-reporting-types.js";
+import { isRecord } from "./is-record.js";
 import { checkRole, type AuthoredCheckRole } from "./predicates/policy.js";
 import type { ToolErrorKind, ToolErrorRecord } from "./predicates/types.js";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * True when an MCP {@link https://modelcontextprotocol.io CallToolResult}

@@ -28,12 +28,12 @@
  * the route answered, and the answer did not validate — is a bug report, not a
  * network blip, and it must never render as an absent summary.
  */
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
 import {
   evalRunDecisionSummarySchema,
   type EvalRunDecisionSummary,
 } from "@mcpjam/sdk/contract";
-import { authFetch } from "@/lib/session-token";
+import { evalReadClient } from "./eval-read-client";
 
 /** Why a decision-summary read did not produce a summary. */
 export type DecisionSummaryFailureKind =
@@ -68,25 +68,6 @@ export function isEvalRunDecisionSummaryError(
   return error instanceof EvalRunDecisionSummaryError;
 }
 
-const decisionSummaryFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    // Empty on purpose — `decisionSummaryFetch` strips it and `authFetch`
-    // supplies the real one, so the bearer has exactly one owner.
-    getAuth: () => "",
-    fetch: decisionSummaryFetch,
-  });
-}
-
 /**
  * A deployment that predates the decision-summary route, as opposed to a run
  * that is not there.
@@ -117,7 +98,7 @@ export async function fetchEvalRunDecisionSummary(
 ): Promise<EvalRunDecisionSummary> {
   let raw: unknown;
   try {
-    raw = await client().getEvalRunDecisionSummary(
+    raw = await evalReadClient().getEvalRunDecisionSummary(
       {
         projectId: params.projectId,
         runId: params.runId,

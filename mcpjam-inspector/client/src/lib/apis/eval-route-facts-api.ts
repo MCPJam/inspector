@@ -28,12 +28,12 @@
  * one a reader can act on. `invalidContract` in particular — the route answered
  * and the answer did not validate — is a bug report, not a network blip.
  */
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
 import {
   evalRunRouteFactsSchema,
   type EvalRunRouteFacts,
 } from "@mcpjam/sdk/contract";
-import { authFetch } from "@/lib/session-token";
+import { evalReadClient, isRouteUnavailable } from "./eval-read-client";
 
 /** Why a route-facts read did not produce a document. */
 export type RouteFactsFailureKind =
@@ -71,48 +71,6 @@ export function isEvalRouteFactsError(
   return error instanceof EvalRouteFactsError;
 }
 
-const routeFactsFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    // Empty on purpose — `routeFactsFetch` strips it and `authFetch`
-    // supplies the real one, so the bearer has exactly one owner.
-    getAuth: () => "",
-    fetch: routeFactsFetch,
-  });
-}
-
-/**
- * A deployment that predates the route-facts route, as opposed to a run
- * that is not there.
- *
- * `FEATURE_NOT_SUPPORTED` and `501` are the two ways an API says "this build
- * does not serve that"; `405` is the same answer from a router that knows the
- * path shape but not this method. Everything else at 404 is the route's own
- * "Eval run route facts not found", which is a fact about the run.
- */
-function isRouteUnavailable(
-  status: number,
-  code: string,
-  codeSource?: "envelope" | "status",
-): boolean {
-  return (
-    code === "FEATURE_NOT_SUPPORTED" ||
-    code === "NOT_IMPLEMENTED" ||
-    status === 501 ||
-    status === 405 ||
-    (status === 404 && codeSource === "status")
-  );
-}
-
 /**
  * ONE run's document, addressed by run.
  *
@@ -127,7 +85,7 @@ export async function fetchEvalRunRouteFacts(
 ): Promise<EvalRunRouteFacts> {
   let raw: unknown;
   try {
-    raw = await client().getEvalRunRouteFacts(
+    raw = await evalReadClient().getEvalRunRouteFacts(
       { projectId: params.projectId, runId: params.runId },
       { signal },
     );

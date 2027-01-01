@@ -12,6 +12,7 @@
  * that turn's tool calls under.
  */
 
+import { isRecord } from "../is-record.js";
 import {
   MATCH_OPTIONS_DEFAULTS,
   assertValidMaxExtra,
@@ -29,9 +30,7 @@ import type {
 const ARGUMENT_MODES: readonly string[] = ["exact", "partial", "ignore"];
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { isRecord } from "./is-record.js";
 import { buildIterationTranscript } from "./predicates/transcript.js";
 import type {
   IterationTranscript,
@@ -31,8 +32,6 @@ export type NormalizeMessagesOptions = {
   maxMessages?: number;
   maxBytes?: number;
 };
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Normalize generic message/tool parts. No unrecognized input becomes empty evidence. */
 export function normalizeMessages(
@@ -41,7 +40,7 @@ export function normalizeMessages(
 ): NormalizedMessages {
   const messages = Array.isArray(input)
     ? input
-    : record(input)
+    : isRecord(input)
       ? input.messages
       : undefined;
   if (!Array.isArray(messages))
@@ -83,7 +82,7 @@ export function normalizeMessages(
   const callNames = new Map<string, string>();
   for (const raw of messages) {
     if (
-      !record(raw) ||
+      !isRecord(raw) ||
       typeof raw.role !== "string" ||
       !["system", "user", "assistant", "tool"].includes(raw.role)
     )
@@ -114,7 +113,7 @@ export function normalizeMessages(
       ...parts,
       ...(Array.isArray(raw.tool_calls) ? raw.tool_calls : []),
     ]) {
-      if (!record(part))
+      if (!isRecord(part))
         return { status: "invalid", diagnostics: ["Malformed message part"] };
       if (part.type === "text" && typeof part.text === "string") {
         normalizedParts.push(part);
@@ -125,7 +124,7 @@ export function normalizeMessages(
         part.type === "tool_use" ||
         part.type === "function"
       ) {
-        const fn = record(part.function) ? part.function : part;
+        const fn = isRecord(part.function) ? part.function : part;
         const toolName = part.toolName ?? fn.name;
         const callId = part.toolCallId ?? part.id;
         let args = part.input ?? part.args ?? fn.arguments ?? {};
@@ -137,7 +136,7 @@ export function normalizeMessages(
             diagnostics: ["Malformed tool arguments"],
           };
         }
-        if (typeof toolName !== "string" || !toolName || !record(args))
+        if (typeof toolName !== "string" || !toolName || !isRecord(args))
           return { status: "invalid", diagnostics: ["Malformed tool call"] };
         calls.push({ toolName, arguments: args });
         if (typeof callId === "string") callNames.set(callId, toolName);

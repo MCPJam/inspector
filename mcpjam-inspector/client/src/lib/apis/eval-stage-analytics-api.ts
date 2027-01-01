@@ -41,12 +41,12 @@
  * one a reader can act on. `invalidContract` in particular — the route answered
  * and the answer did not validate — is a bug report, not a network blip.
  */
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
 import {
   evalStageAnalyticsSchema,
   type EvalStageAnalyticsV1,
 } from "@mcpjam/sdk/contract";
-import { authFetch } from "@/lib/session-token";
+import { evalReadClient, isRouteUnavailable } from "./eval-read-client";
 
 /** Why a stage-analytics read did not produce documents. */
 export type StageAnalyticsFailureKind =
@@ -91,59 +91,6 @@ export interface EvalStageAnalyticsPage {
   nextCursor?: string;
 }
 
-const stageAnalyticsFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    // Empty on purpose — `stageAnalyticsFetch` strips it and `authFetch`
-    // supplies the real one, so the bearer has exactly one owner.
-    getAuth: () => "",
-    fetch: stageAnalyticsFetch,
-  });
-}
-
-/**
- * A deployment that predates the stage-analytics route, as opposed to a suite
- * that is not there.
- *
- * `FEATURE_NOT_SUPPORTED` and `501` are the two ways an API says "this build
- * does not serve that"; `405` is the same answer from a router that knows the
- * path shape but not this method. Everything else at 404 is the route's own
- * "Eval suite not found", which is a fact about the suite.
- */
-function isRouteUnavailable(
-  status: number,
-  code: string,
-  codeSource?: "envelope" | "status",
-): boolean {
-  return (
-    code === "FEATURE_NOT_SUPPORTED" ||
-    code === "NOT_IMPLEMENTED" ||
-    status === 501 ||
-    status === 405 ||
-    // A 404 the server did not put a code on. An API that MEANS "no such
-    // resource" answers `{ code: "NOT_FOUND" }`; a deployment that never
-    // shipped this function answers a bare 404 from its router, with no
-    // envelope at all. `STATUS_FALLBACK_CODES` maps both to `NOT_FOUND`, so
-    // `code` alone cannot separate them — which is why this reads
-    // `codeSource`, and why a discriminator built on the code was never
-    // going to work.
-    //
-    // Getting this wrong is not cosmetic during a dark ship: the run detail
-    // renders an undeployed route as "this run was never measured" instead of
-    // falling back to the legacy funnel it should still be showing.
-    (status === 404 && codeSource === "status")
-  );
-}
-
 /**
  * ONE run's document, addressed by run.
  *
@@ -164,7 +111,7 @@ export async function fetchEvalRunStageAnalytics(
 ): Promise<EvalStageAnalyticsV1> {
   let raw: unknown;
   try {
-    raw = await client().getEvalRunStageAnalytics(
+    raw = await evalReadClient().getEvalRunStageAnalytics(
       { projectId: params.projectId, runId: params.runId },
       { signal },
     );
