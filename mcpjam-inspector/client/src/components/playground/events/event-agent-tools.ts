@@ -57,7 +57,9 @@ export type EventAgentRuntime = Pick<
   | "retarget"
   | "edit"
   | "remove"
->;
+> & {
+  localProjectId?: Runtime["localProjectId"];
+};
 
 /** The MCP `CallToolResult` shape the chat already renders for app tools. */
 export interface EventAgentToolResult {
@@ -222,7 +224,7 @@ function pickMode(
   });
   const receiver = runtime.hosted
     ? undefined
-    : savedHttpsReceiver(runtime.projectId, serverName);
+    : savedHttpsReceiver(runtime.localProjectId ?? runtime.projectId, serverName);
   const mode = preferredDeliveryModes(availability.modes, {
     runtime: runtime.hosted ? "hosted" : "local",
     serverSignedIn: eventServerHasSignIn(runtime.servers[serverName]),

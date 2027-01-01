@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   host: vi.fn(),
   create: vi.fn(),
   mutation: vi.fn(),
+  queries: vi.fn(),
   feed: vi.fn(),
   watermark: vi.fn(),
   servers: { demo: { connectionStatus: "connected" } },
@@ -25,7 +26,10 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => mocks.flag,
 }));
 vi.mock("convex/react", () => ({
-  useQueries: () => ({}),
+  useQueries: (args: unknown) => {
+    mocks.queries(args);
+    return {};
+  },
   useConvex: () => ({}),
   useMutation: () => mocks.mutation,
 }));
@@ -649,5 +653,36 @@ describe("Automatic event responses", () => {
     });
     expect(runtime!.bindings).toHaveLength(0);
     expect(mocks.watermark).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps local feed scoping on localProjectId without sending it to Convex", async () => {
+    render(
+      <PlaygroundEventsProvider
+        projectId={null}
+        localProjectId="local_project_1"
+        hostId="default-host"
+        host={{}}
+      >
+        <Consumer />
+      </PlaygroundEventsProvider>,
+    );
+
+    expect(runtime?.projectId).toBeNull();
+    expect(runtime?.localProjectId).toBe("local_project_1");
+    expect(mocks.feed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hosted: false,
+        projectId: "local_project_1",
+      }),
+    );
+
+    await act(add);
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "local_project_1" }),
+    );
+    expect(mocks.watermark).toHaveBeenCalledWith(0, "local_project_1");
+    for (const [queryMap] of mocks.queries.mock.calls) {
+      expect(JSON.stringify(queryMap)).not.toContain("local_project_1");
+    }
   });
 });

@@ -31,7 +31,10 @@ const empty = createRuntimes();
 const Context = createContext(empty);
 
 type Target = {
+  /** The Convex project (hosted registry, viewer tokens, access, triggers). */
   projectId: string | null;
+  /** The app's own project id, for a local project without a Convex one. */
+  localProjectId?: string | null;
   hostId: string | null;
   host: EventsSupportHost | null;
 };
@@ -39,6 +42,7 @@ type Target = {
 /** Publish only to the rail. Reading a runtime from a chat tool must never re-render that chat. */
 function Publisher({
   projectId,
+  localProjectId,
   hostId,
   host,
   enabled,
@@ -53,7 +57,16 @@ function Publisher({
 }) {
   const store = useContext(Context);
   const key = pane?.paneId ?? "";
-  const runtime = useRuntime(projectId, hostId, host, enabled, pane, authorize, suspended);
+  const runtime = useRuntime(
+    projectId,
+    hostId,
+    host,
+    enabled,
+    pane,
+    authorize,
+    suspended,
+    localProjectId ?? null,
+  );
   useLayoutEffect(() => {
     store.setState({ [key]: runtime });
   });
@@ -101,17 +114,18 @@ export function PlaygroundEventsProvider({
   const panes = useComparePaneStore((state) => state.eventPanes);
   const replaying = useComparePaneStore((state) => state.replaying);
   const hideSingle = replaying || panes.length > 0;
+  const localScope = target.projectId ?? target.localProjectId ?? null;
   const lastSingle = useRef(target);
   const lastPanes = useRef(panes);
   const forgetClosed = useForgetClosedPanes();
   useLayoutEffect(() => {
     if (!hideSingle) lastSingle.current = target;
-    forgetClosed(target.projectId, lastPanes.current, panes);
+    forgetClosed(localScope, lastPanes.current, panes);
     lastPanes.current = panes;
   });
   const singleTarget = hideSingle ? lastSingle.current : target;
   const [store] = useState(createRuntimes);
-  const { actions, dialog } = useConfirmEventSwitch(store.getState, target.projectId);
+  const { actions, dialog } = useConfirmEventSwitch(store.getState, localScope);
   const active = useStore(store, (state) => Object.values(state).some(hasResponses));
   const paused = useStore(store, (state) => Object.values(state).some((r) => r?.listener && r.bindings.some((b) => b.pausedInChat)));
   const hosted = isHostedMode();
@@ -126,6 +140,7 @@ export function PlaygroundEventsProvider({
   const group = (members: ComparePaneOption[], managedFeed: boolean) => {
     const single = managedFeed === hosted;
     const Publish = managedFeed ? ManagedPublisher : Publisher;
+    const feedProjectId = managedFeed ? target.projectId : localScope;
     if (!members.length && !single) return null;
     return (
       <EventSourceProvider
@@ -139,7 +154,7 @@ export function PlaygroundEventsProvider({
           )
         }
         hosted={managedFeed}
-        projectId={target.projectId}
+        projectId={feedProjectId}
         enabled={enabled}
       >
         {single && (
@@ -148,13 +163,14 @@ export function PlaygroundEventsProvider({
         {members.map((pane) => (
           <Publish
             key={JSON.stringify([
-              target.projectId,
+              feedProjectId,
               pane.events?.conversationId ?? pane.paneId,
               pane.hostId,
               pane.environmentId,
             ])}
             pane={pane}
             projectId={target.projectId}
+            localProjectId={target.localProjectId}
             enabled={enabled}
             hostId={pane.hostId}
             host={pane.events?.client ?? null}

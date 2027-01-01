@@ -525,7 +525,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
     <ClientPageDevtoolsProvider value={PLAYGROUND_DEVTOOLS}>
     <PlaygroundStateProvider value={playgroundState}>
       <PlaygroundEventsProvider
-        projectId={projectScope}
+        projectId={props.sharedProjectId ?? null} localProjectId={props.activeProjectId ?? null}
         hostId={previewedHostId ?? props.activeHostId ?? null}
         host={effectiveHostConfig}
       >

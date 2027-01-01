@@ -188,8 +188,15 @@ export function useBrowserTools(args: {
    * switch would present another project's computer's credential.
    */
   const tokens = useMemo(() => {
-    if (engine !== "hosted" || !args.projectId || !isAuthenticated) return null;
-    const projectId = args.projectId;
+    const queryProjectId = args.projectId?.trim();
+    if (
+      engine !== "hosted" ||
+      !queryProjectId ||
+      !shouldQueryProjectId(queryProjectId) ||
+      !isAuthenticated
+    )
+      return null;
+    const projectId = queryProjectId;
     const mint: MintBrowserToken = conversationId
       ? () =>
           mintConversationToken({

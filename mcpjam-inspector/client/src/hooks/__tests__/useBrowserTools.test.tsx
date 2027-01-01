@@ -33,6 +33,8 @@ const state = vi.hoisted(() => ({
   pageSessionIds: [] as Array<string | undefined>,
   pageHolders: [] as Array<string | undefined>,
   projectDefaultQueryArgs: [] as unknown[],
+  mintTokenCalls: [] as unknown[],
+  mintConversationTokenCalls: [] as unknown[],
 }));
 
 vi.mock("convex/react", () => ({
@@ -73,20 +75,29 @@ vi.mock("@/hooks/useBrowserEngine", () => ({
 
 vi.mock("@/hooks/useProjectComputer", () => ({
   useMintBrowserToken: () =>
-    vi.fn(async () => ({
-      token: "tok",
-      expiresAt: Date.now() + 60_000,
-    })),
+    vi.fn(async (args: unknown) => {
+      state.mintTokenCalls.push(args);
+      return {
+        token: "tok",
+        expiresAt: Date.now() + 60_000,
+      };
+    }),
   useMintConversationBrowserToken: () =>
-    vi.fn(async () => ({
-      token: "tok-conversation",
-      expiresAt: Date.now() + 60_000,
-    })),
+    vi.fn(async (args: unknown) => {
+      state.mintConversationTokenCalls.push(args);
+      return {
+        token: "tok-conversation",
+        expiresAt: Date.now() + 60_000,
+      };
+    }),
 }));
 
 vi.mock("@/lib/hosted-browser/client", () => ({
-  createBrowserTokenCache: () => ({
-    get: async () => "tok",
+  createBrowserTokenCache: (mint: () => Promise<{ token: string }>) => ({
+    get: async () => {
+      const result = await mint();
+      return result.token;
+    },
     invalidate: vi.fn(),
     invalidateIf: vi.fn(),
   }),
@@ -99,7 +110,12 @@ vi.mock("@/lib/browser-page-tools/client", () => ({
     return state.definitions;
   }),
   fetchHostedPageTools: vi.fn(
-    async (_tokens: unknown, _signal: unknown, tabId?: string) => {
+    async (
+      tokens: { get: () => Promise<string> },
+      _signal: unknown,
+      tabId?: string,
+    ) => {
+      await tokens.get();
       state.pageCalls.push("hosted");
       state.pageTabIds.push(tabId);
       return {
@@ -157,6 +173,8 @@ beforeEach(() => {
   state.pageSessionIds = [];
   state.pageHolders = [];
   state.projectDefaultQueryArgs = [];
+  state.mintTokenCalls = [];
+  state.mintConversationTokenCalls = [];
   sessionStorage.clear();
   useBrowserPageToolsStore.setState({ live: {}, epoch: {} });
   useActiveChatSessionStore.setState({
@@ -400,6 +418,47 @@ describe("useBrowserTools — what it sends to Convex", () => {
 
     await waitFor(() =>
       expect(state.projectDefaultQueryArgs).toContainEqual({
+        projectId: "v97cz533abc",
+      }),
+    );
+  });
+
+  it.each([
+    "none",
+    "null",
+    "undefined",
+    "local_abc",
+    "project_abc",
+    "550e8400-e29b-41d4-a716-446655440000",
+    "  ",
+  ])(
+    "never mints hosted browser tokens for the non-Convex id %j",
+    async (projectId) => {
+      state.selectedEngine = "cloud";
+      state.projectDefault = { builtInToolIds: ["browser"] };
+      useActiveChatSessionStore.setState({ sessionId: "conv_1" });
+
+      const { result } = renderHook(() =>
+        useBrowserTools({ projectId, hostId: null }),
+      );
+
+      await waitFor(() => expect(result.current.tools).toHaveLength(1));
+      expect(state.mintTokenCalls).toEqual([]);
+      expect(state.mintConversationTokenCalls).toEqual([]);
+      expect(state.pageCalls).toEqual([]);
+    },
+  );
+
+  it("mints hosted browser tokens for a real Convex project id", async () => {
+    state.selectedEngine = "cloud";
+    state.projectDefault = { builtInToolIds: ["browser"] };
+
+    renderHook(() =>
+      useBrowserTools({ projectId: "v97cz533abc", hostId: null }),
+    );
+
+    await waitFor(() =>
+      expect(state.mintTokenCalls).toContainEqual({
         projectId: "v97cz533abc",
       }),
     );

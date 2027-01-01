@@ -71,6 +71,12 @@ export function hasResponses(runtime?: Runtime) {
   return !!runtime?.listener && runtime.bindings.some(active);
 }
 
+function runtimeProjectScope(runtime: Runtime) {
+  return runtime.hosted
+    ? runtime.projectId
+    : (runtime.localProjectId ?? runtime.projectId);
+}
+
 function remember(session: Session, runtime: Runtime, singleHost?: string) {
   if (!runtime.listener) return;
   const connections = runtime
@@ -79,11 +85,12 @@ function remember(session: Session, runtime: Runtime, singleHost?: string) {
     .map(({ recentEvents, ...binding }) => binding);
   if (!connections.length) return;
   const fromCompare = singleHost !== undefined;
+  const project = runtimeProjectScope(runtime);
   session.set(
-    fromCompare ? key(runtime.projectId, singleHost) : runtime.returnKey,
+    fromCompare ? key(project, singleHost) : runtime.returnKey,
     {
       fromCompare,
-      project: runtime.projectId,
+      project,
       pane: fromCompare ? "" : (runtime.pane?.paneId ?? ""),
       connections,
     },
@@ -162,7 +169,7 @@ export function useConfirmEventSwitch(
         const withEvents =
           hasResponses(live) ||
           (target.kind === "host" &&
-            session.has(key(live.projectId, target.hostId, live.pane)));
+            session.has(key(runtimeProjectScope(live), target.hostId, live.pane)));
         remember(session, live);
         apply(withEvents);
       };
@@ -190,7 +197,7 @@ export function useConfirmEventSwitch(
         if (
           !session ||
           !runtime ||
-          runtime.projectId !== project ||
+          runtimeProjectScope(runtime) !== project ||
           runtime.pane?.hostId !== hostId ||
           runtime.pane.environmentId
         )

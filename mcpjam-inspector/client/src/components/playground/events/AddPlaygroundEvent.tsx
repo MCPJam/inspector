@@ -195,7 +195,9 @@ function ConfigureEvent({
     blockedReason: blocked,
     hosted: runtime.hosted,
     serverSignedIn: eventServerHasSignIn(runtime.servers[server.serverName]),
-    projectId: runtime.projectId,
+    projectId: runtime.hosted
+      ? runtime.projectId
+      : (runtime.localProjectId ?? runtime.projectId),
     serverId: server.serverName,
     busy,
     onSubscribe: async (value) => {

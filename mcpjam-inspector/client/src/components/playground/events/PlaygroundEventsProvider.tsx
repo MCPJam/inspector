@@ -20,6 +20,7 @@ export {
   usePlaygroundEventAgentTools,
 } from "./event-runtimes";
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import { shouldQueryProjectId } from "@/hooks/useProjects";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
   EVENT_SUBSCRIPTIONS_API,
@@ -89,10 +90,16 @@ export function useRuntime(
   pane?: ComparePaneOption,
   authorize?: (binding: EventBinding) => Promise<boolean>,
   suspended = false,
+  localProjectId: string | null = null,
 ) {
   const state = usePlaygroundStateContext();
   const paneId = pane?.paneId;
   const hosted = isHostedMode() || !!pane?.environmentId;
+  const localScope = projectId ?? localProjectId;
+  const effectiveProjectId = hosted ? projectId : localScope;
+  const queryableProjectId = shouldQueryProjectId(projectId)
+    ? projectId!.trim()
+    : null;
   const servers = eventServers(state.servers, pane);
   const {
     feed,
@@ -114,7 +121,7 @@ export function useRuntime(
       ? undefined
       : choice;
   const scope = JSON.stringify([
-    projectId,
+    effectiveProjectId,
     activeHostId,
     enabled,
     access?.scope,
@@ -126,7 +133,7 @@ export function useRuntime(
     suspended ? null : paneId ? state.panes[paneId] : state.agent,
   );
   const catalogKey = JSON.stringify([
-    projectId, activeHostId, pane?.environmentId,
+    effectiveProjectId, activeHostId, pane?.environmentId,
     pane?.events?.servers,
     pane?.events?.environmentServers,
     pane?.events?.unavailable,
@@ -144,7 +151,9 @@ export function useRuntime(
     HostedEventSubscriptionRow[]
   >(
     getFunctionName(EVENT_SUBSCRIPTIONS_API.list),
-    enabled && hosted && projectId ? { projectId } : "skip",
+    enabled && hosted && queryableProjectId
+      ? { projectId: queryableProjectId }
+      : "skip",
   );
   const bindings = storedBindings
     .filter((binding) => binding.ownerScope === scope && enabled)
@@ -339,9 +348,9 @@ export function useRuntime(
     if (enabled && !suspended) void refreshCatalogs.current();
   }, [connectedServers, catalogKey, enabled, suspended]);
 
-  const watermark = () => eventWatermark(hosted, projectId);
+  const watermark = () => eventWatermark(hosted, effectiveProjectId);
   const returnKey = useEventReturn(
-    projectId, activeHostId, pane, scope, agentScope,
+    effectiveProjectId, activeHostId, pane, scope, agentScope,
     enabled && !suspended && !!host && !host.missing &&
       !pane?.events?.unavailable && !agent?.blockedReason,
     hosted, setBindings,
@@ -424,14 +433,14 @@ export function useRuntime(
               item.source !== "plugin",
           )?.serverId
         : resolveHostedEventsServerId(server.serverName);
-      if (!projectId || !serverId)
+      if (!queryableProjectId || !serverId)
         throw new Error(
           "Save the server in this project before connecting an event.",
         );
       const descriptor = await buildHostedEventDescriptor(event);
       const client = requireDelivery();
       const row = await createHosted({
-        projectId,
+        projectId: queryableProjectId,
         ...(pane?.environmentId ? { environmentId: pane.environmentId } : {}),
         serverId,
         eventName: event.name,
@@ -455,7 +464,7 @@ export function useRuntime(
     } else {
       const client = requireDelivery();
       subscription = await createLocalEventSubscription({
-        ...(projectId ? { projectId } : {}),
+        ...(localScope ? { projectId: localScope } : {}),
         serverId: server.serverName,
         eventName: event.name,
         arguments: value.arguments,
@@ -730,6 +739,7 @@ export function useRuntime(
     returnKey,
     targetId: JSON.stringify(pane?.environmentId ? [null, pane.environmentId] : [activeHostId, null]),
     projectId,
+    localProjectId: localScope,
     host,
     hosted,
     bindings,
