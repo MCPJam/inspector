@@ -173,6 +173,24 @@ describe("Setup and cleanup scripts, with its flag on", () => {
     expect(saveArgs()).toEqual({ suiteId: "suite-1" });
   });
 
+  it("gives back unsaved edits when a removal is undone", async () => {
+    const user = userEvent.setup();
+    render(<Sheet suite={suiteWith({ scripts: { runSetup: "seed" } })} />);
+    await writeScript("Before the run", "seed --fast");
+    await user.click(point("Remove script: Before the run"));
+    await user.click(point("Undo removing the script: Before the run"));
+    expect(await readScript("Before the run")).toBe("seed --fast");
+
+    await user.click(point("After the run, no script"));
+    await writeScript("After the run", "drop-db");
+    await user.click(point("Remove script: After the run"));
+    await user.click(point("Undo removing the script: After the run"));
+    expect(saveArgs().scripts).toEqual({
+      runSetup: "seed --fast",
+      runCleanup: "drop-db",
+    });
+  });
+
   it("flags an oversized script in its editor and on the map", async () => {
     render(
       <Sheet

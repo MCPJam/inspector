@@ -188,6 +188,9 @@ function ScriptPanel({
   const id = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<ScriptEditorHandle>(null);
+  // Undo gives back what Remove took, edits included.
+  const [removed, setRemoved] = useState<string>();
+  const undoText = removed ?? savedText;
   const dirty = text !== savedText;
   const sizeHint = scriptSizeHint(text);
   // What the editor holds. A draft that differs changed somewhere else, such
@@ -242,14 +245,14 @@ function ScriptPanel({
           </p>
         </div>
         <div className="flex shrink-0 items-center">
-          {!text && savedText ? (
+          {!text && undoText ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="text-sm"
               aria-label={`Undo removing the script: ${slot.title}`}
-              onClick={() => replace(savedText)}
+              onClick={() => replace(undoText)}
             >
               Undo
             </Button>
@@ -273,7 +276,10 @@ function ScriptPanel({
               // beside it can't land here.
               className={cn("text-muted-foreground", !text && "invisible")}
               aria-label={`Remove script: ${slot.title}`}
-              onClick={() => replace(undefined)}
+              onClick={() => {
+                setRemoved(text);
+                replace(undefined);
+              }}
             >
               <Trash2 aria-hidden="true" />
             </Button>
