@@ -11,6 +11,7 @@ import {
   type RenderHookOptions,
 } from "@testing-library/react";
 import { useForwardedWidgetCalls } from "../use-forwarded-widget-calls";
+import { AppSessionScopeContext } from "../app-session-scope";
 import { authFetch } from "@/lib/session-token";
 import { InspectorPageServices } from "@/test/inspector-page-services";
 
@@ -51,7 +52,7 @@ const wire = (value: object) =>
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 describe("forwarded App calls", () => {
-  it("explicitly cancels a pending approval when the widget unmounts behind a proxy", async () => {
+  it.each(["unmount", "switch"])("retains a pending approval on a conflict and cancels it on %s", async (leave) => {
     vi.mocked(authFetch).mockImplementation(async (url, init) => {
       if (String(url).endsWith("/approval")) return new Response("{}");
       return new Response(
@@ -65,8 +66,19 @@ describe("forwarded App calls", () => {
         }),
       );
     });
-    const { result, unmount } = renderHook(() =>
-      useForwardedWidgetCalls("chat", true, "parent"),
+    let scope = "source";
+    const { result, rerender, unmount } = renderHook(
+      ({ row }) => useForwardedWidgetCalls(row, true, "parent"),
+      {
+        initialProps: { row: "source" },
+        wrapper: ({ children }) => (
+          <InspectorPageServices>
+            <AppSessionScopeContext.Provider value={scope}>
+              {children}
+            </AppSessionScopeContext.Provider>
+          </InspectorPageServices>
+        ),
+      },
     );
     let outcome!: Promise<unknown>;
     act(() => {
@@ -75,7 +87,15 @@ describe("forwarded App calls", () => {
         .catch((error: Error) => error.message);
     });
     await waitFor(() => expect(result.current.approvals).toHaveLength(1));
-    unmount();
+    rerender({ row: "fork" });
+    expect(result.current.approvals).toHaveLength(1);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    if (leave === "unmount") {
+      unmount();
+    } else {
+      scope = "other";
+      rerender({ row: "other" });
+    }
     await expect(outcome).resolves.toBe("cancelled");
     expect(authFetch).toHaveBeenCalledTimes(2);
     expect(authFetch).toHaveBeenLastCalledWith(
