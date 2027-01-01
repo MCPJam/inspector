@@ -294,10 +294,11 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     typeof context.route === "string"
       ? context.route.replace(/\/$/, "") || "/"
       : "";
-  const approvedRoute = (pattern: string) =>
+  const approvedRoute = (pattern: string, handlerOnly = false) =>
     catalog.routeEntries.some(
       (entry) =>
         entry.path === pattern &&
+        (!handlerOnly || !entry.middleware) &&
         (entry.method === "ALL" || entry.method === context.method),
     );
   row.route = approvedRoute(path) ? path : "unknown_route";
@@ -310,7 +311,7 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     typeof target === "string" &&
     target.startsWith(path.slice(0, -1)) &&
     !target.endsWith("*") &&
-    approvedRoute(target)
+    approvedRoute(target, true)
   )
     row.route = target;
   const release = context.release;
