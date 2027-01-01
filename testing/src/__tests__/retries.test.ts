@@ -148,6 +148,35 @@ describe("retries after maxMs", () => {
     await expect(result).rejects.toThrow("not deterministic");
   });
 
+  it("refuse a retry that changes only a limit", async () => {
+    let calls = 0;
+    await expect(
+      checkProperty(
+        (draw) => {
+          // The first of every case is 0, whatever its limit.
+          draw.choice(calls === 0 ? 5 : 7);
+          if (calls++ === 0) while (true);
+        },
+        { everyCase: true, maxCases: 10, maxMs },
+      ),
+    ).rejects.toThrow("not deterministic");
+  });
+
+  it("compare a completed retry with every stopped try", async () => {
+    let calls = 0;
+    await expect(
+      checkProperty(
+        (draw) => {
+          const call = calls++;
+          // Only the first try draws another limit.
+          draw.choice(call === 0 ? 5 : 7);
+          if (call < 2) while (true);
+        },
+        { everyCase: true, maxCases: 10, maxMs },
+      ),
+    ).rejects.toThrow("not deterministic");
+  });
+
   it.each([[[]], [[1, 2]], [[6]]])(
     "still refuse the stale replay %j",
     async (replay) => {
