@@ -70,6 +70,7 @@ import { isCreditExhaustion } from "../../../../shared/credit-exhaustion.js";
 import { isAccountLimit } from "../../../../shared/swarm-attempt-error.js";
 import { USER_OWNED_DENIAL_CODES } from "../../../utils/mcpjam-stream-handler.js";
 import { classifyTurnFailure } from "../../../utils/turn-failure-classification.js";
+import { McpAdmissionError } from "../../../utils/mcp-backpressure.js";
 import { __clearPinnedSkillCacheForTest } from "../pinned-skill-cache.js";
 import type { SyntheticHostSessionAdapter } from "../runner.js";
 import { SwarmAgentError } from "../../swarm-agent.js";
@@ -167,6 +168,38 @@ describe("swarm single-host runner — attempt ordering", () => {
       "run:synth_run-1_host-1_1",
       "succeeded:1:synth_run-1_host-1_1",
     ]);
+  });
+
+  it.each([
+    { webmcp: false, appWebmcp: true },
+    { webmcp: true, appWebmcp: false },
+  ])("pins independent WebMCP switches for journeys: %j", async ({ webmcp, appWebmcp }) => {
+    await startJourneyRun(baseOpts({
+      sessionsPerTarget: 1,
+      hosts: [{
+        ...HOST,
+        mcpProfile: { webmcp, apps: { appTools: { webmcp: appWebmcp } } },
+      }],
+    }));
+    expect(runSyntheticHostSessionMock.mock.calls[0]?.[0]).toMatchObject({
+      runtime: { browserWebmcp: webmcp, enableViewTools: appWebmcp },
+    });
+  });
+
+  it.each([
+    [undefined, { list: true, templates: true, read: true, omitUiFromLists: true }],
+    [
+      { list: true, read: false },
+      { list: true, templates: false, read: false, omitUiFromLists: true },
+    ],
+  ])("gives a session its pinned client's resource setting %j", async (modelResources, expected) => {
+    await startJourneyRun(baseOpts({
+      sessionsPerTarget: 1,
+      hosts: [{ ...HOST, ...(modelResources && { mcpProfile: { modelResources } }) }],
+    }));
+    expect(runSyntheticHostSessionMock.mock.calls[0]?.[0]).toMatchObject({
+      runtime: { modelResources: expected },
+    });
   });
 
   it("applies the pinned host style under sparse MCP Apps overrides", async () => {
@@ -843,6 +876,32 @@ describe("swarm fan-out runner — worker pool + host isolation", () => {
     });
   });
 
+  it("a request that waited too long in MCPJam's own MCP queue fails one session, not the run", async () => {
+    const message = `Failed to connect to MCP server "srv_1" using Streamable HTTP. Streamable HTTP error: Version negotiation probe failed: ${new McpAdmissionError("mcp_admission_wait_exhausted").message}`;
+    runSyntheticHostSessionMock.mockImplementation(async (adapter: any) =>
+      adapter.chatSessionId === "synth_run-1_host-1_0"
+        ? { outcome: classifyTurnFailure(message), errorMessage: message }
+        : { outcome: "succeeded" },
+    );
+
+    await startJourneyRun(
+      baseOpts({ hosts: [HOST, HOST_2], sessionsPerTarget: 2 }),
+    );
+
+    expect(finalizePendingAttemptsMock).not.toHaveBeenCalled();
+    const terminals = reportAttemptMock.mock.calls
+      .map((c) => c[2] as any)
+      .filter((a) => a.status !== "running");
+    expect(terminals.filter((t) => t.status === "succeeded")).toHaveLength(3);
+    expect(terminals.filter((t) => t.status !== "succeeded")).toEqual([
+      expect.objectContaining({
+        status: "failed",
+        errorCode: "mcp_queue_wait_exhausted",
+        errorMessage: expect.stringContaining("MCPJam's request queue"),
+      }),
+    ]);
+  });
+
   it("an org cap phrased as 'quota exceeded' / 'budget exhausted' ALSO stops the whole run (finding 6)", async () => {
     for (const capMessage of ["quota exceeded", "monthly budget exhausted"]) {
       finalizePendingAttemptsMock.mockClear();
@@ -965,7 +1024,7 @@ describe("swarm fan-out runner — worker pool + host isolation", () => {
           {
             outcome: "failed",
             errorMessage:
-              "Out of MCPJam credits. Completed results are saved; remaining iterations were skipped. Add credits on an eligible paid plan, upgrade from Free, or retry after your allowance renews.",
+              "Out of MCPJam credits. Completed results are saved; remaining iterations were skipped. Upgrade the plan or add credits to keep going: https://app.mcpjam.com/billing",
           },
           true,
         ],

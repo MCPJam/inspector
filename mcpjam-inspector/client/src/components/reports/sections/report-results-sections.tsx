@@ -21,6 +21,7 @@ import {
   resultsByGoal,
   resultsProse,
   sessionFlow,
+  sessionDidNotRun,
   sessionNames,
   sessionRun,
   toolErrorsByCause,
@@ -81,6 +82,7 @@ export function ResultsSection({
   const { rows, total } = resultsByClient(report);
   const optional = [
     { head: "Errored", key: "errored" },
+    { head: "Didn't run", key: "notRun" },
     { head: "Not graded", key: "notGraded" },
     { head: "Judge error", key: "judgeErrors" },
   ] as const;
@@ -224,7 +226,7 @@ function sessionRows(
       client: names.get(run.id) ?? null,
       model: null,
       result,
-      resultLabel,
+      resultLabel: sessionDidNotRun(run) ? "Didn't run" : resultLabel,
       canOpen: true,
     };
   }
@@ -344,19 +346,18 @@ const AXIS_TITLES = {
 export function SessionAnalysisSection({
   document: report,
 }: ReportSectionBodyProps) {
+  const flow = sessionFlow(report);
+  if (flow.nodes.length === 0) {
+    return <Prose>No session was counted, so there is no flow to show.</Prose>;
+  }
   return (
     <>
       <Prose>
         Sessions with no matching label appear under Other / unclassified.
       </Prose>
-      {report.runs.length > 0 ? (
-        <div className="mt-4 overflow-hidden rounded-lg border border-border px-3 py-2">
-          <SessionFlowView
-            sankey={sessionFlow(report)}
-            scrollLayout="content"
-          />
-        </div>
-      ) : null}
+      <div className="mt-4 overflow-hidden rounded-lg border border-border px-3 py-2">
+        <SessionFlowView sankey={flow} scrollLayout="content" />
+      </div>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         {FLOW_AXES.map((axis) => (
           <ReportTable

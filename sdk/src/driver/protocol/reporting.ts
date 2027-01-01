@@ -78,7 +78,11 @@ type ReportingOmitted =
   | "selectedClient"
   | "runEvaluations"
   | "evaluationConfigHash"
-  | "verdictPolicy";
+  | "verdictPolicy"
+  | "getAuth"
+  | "headers"
+  | "suppressRunUrlLog"
+  | "declaredSuiteId";
 
 type _ReportingKeys = Expect<
   KeysCovered<

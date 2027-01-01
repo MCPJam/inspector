@@ -3,6 +3,7 @@ import type {
   ConformanceSkipReason,
 } from "../conformance-outcome.js";
 import type { ConformanceProfileStamp } from "../conformance-profile.js";
+import type { ConformanceRulingId } from "../conformance-rulings.js";
 import type { WireObservationRecorder } from "./wire-observations.js";
 import type { RawHttpResult } from "./raw-http.js";
 import type {
@@ -172,6 +173,11 @@ export interface MCPCheckResult {
     details?: unknown;
   };
   details?: Record<string, unknown>;
+  /**
+   * Set when the server's answer falls where an open spec ruling decides the
+   * verdict. The status is today's reading; the profile leaves it unscored.
+   */
+  awaitingRuling?: ConformanceRulingId;
 }
 
 /** The spec's `LoggingLevel` values, from least to most severe (syslog order). */

@@ -23,7 +23,11 @@ export function ClimbStart({
   projectId,
   serverId,
   serverName,
+  preview,
+  objective,
 }: {
+  preview?: boolean;
+  objective?: "pass_rate" | "tokens";
   climbId: string;
   projectId: string;
   serverId: string;
@@ -34,7 +38,10 @@ export function ClimbStart({
   // that change as its baseline.
   const mock = shellWord(`${serverName ?? "Server"} (climb ${climbId.slice(-6)})`);
   const project = shellWord(projectId);
-  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.`;
+  const aim = objective
+    ? ` Leave the baseline without an aim. For each change, use --aim ${objective} to ${objective === "tokens" ? "reduce tokens per task" : "raise the pass rate"}. Check for regressions and report uncertain results separately.`
+    : "";
+  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.${aim}`;
   const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
   const checkForwarding = `mcpjam cloud mocks policy get --project ${project} --mock ${mock}`;
   // Each climb has one baseline. Keep its key stable if the user copies the command again.
@@ -58,7 +65,7 @@ export function ClimbStart({
           climb-an-mcp-server skill
         </a>
         . It makes a new mock of {serverName ?? "the server"} for this climb,
-        runs the suite once on the unchanged mock as the baseline round, then
+        runs the {preview ? "Benchmark" : "suite"} once on the unchanged mock as the baseline round, then
         tries one change a round.
       </p>
       <CopyableCodeBlock
@@ -71,7 +78,7 @@ export function ClimbStart({
         makes this climb's mock. The second checks that its forwarding is
         allow: under block the mock can't call the real server, so the baseline
         would measure the block, and only a workspace admin can change it. The
-        third runs the suite once on the mock, which uses credits like any eval
+        third runs the {preview ? "Benchmark" : "suite"} once on the mock, which uses credits like any eval
         run.
       </p>
       <CopyableCodeBlock

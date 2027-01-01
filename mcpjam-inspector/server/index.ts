@@ -16,7 +16,7 @@ import { webBodyLimit } from "./middleware/web-body-limit.js";
 import { v1BodyLimit } from "./middleware/v1-body-limit.js";
 import { logger } from "hono/logger";
 import { scrubCredentialUrl } from "../shared/credential-urls.js";
-import { logger as appLogger } from "./utils/logger";
+import { logger as appLogger, startInspectorDelivery } from "./utils/logger";
 import { reportServiceCredentialAtBoot } from "./services/service-credential-boot";
 import { reportRouteFailure } from "./utils/route-error-report.js";
 import { attachSocketDiagnostics } from "./utils/socket-diagnostics.js";
@@ -222,6 +222,7 @@ import { registerXaaClientMetadataRoute } from "./routes/xaa-client-metadata";
 import { registerXaaConfidentialCimdRoute } from "./routes/xaa-confidential-cimd";
 import { registerSyntheticWebMcpPageRoutes } from "./routes/synthetic-webmcp-page.js";
 import { registerPreviewIdentityRoute } from "./routes/preview-identity";
+import { stagingBuild } from "./utils/staging-guest.js";
 import { createXaaWebRouter } from "./routes/web/xaa";
 import workosAuthkitRoutes from "./routes/workos-authkit";
 import { resolveWorkosApiBaseUrl } from "./services/workos-api-base.js";
@@ -245,6 +246,7 @@ import {
 } from "./config";
 import {
   DEFAULT_DOCUMENT_TITLE_TAG,
+  CANIUSE_THEME_SCRIPT,
   getCaniuseMetaTagsHtml,
   getCaniuseTitleTag,
 } from "./utils/caniuse-meta-tags";
@@ -361,6 +363,7 @@ logGuestAuthorityOnce(appLogger);
 // effect — an import would be hoisted above the env load.
 initServerSentry();
 startTelemetryCanary();
+startInspectorDelivery();
 // Generate session token for API authentication
 generateSessionToken();
 setXaaIdpLogger(appLogger);
@@ -805,6 +808,7 @@ registerPreviewIdentityRoute(app);
 // Health check
 app.get("/health", (c) => {
   return c.json({
+    ...(stagingBuild.sha ? { stagingSha: stagingBuild.sha } : {}),
     status: "ok",
     timestamp: new Date().toISOString(),
     hasActiveClient: inspectorCommandBus.hasActiveClient(),
@@ -897,11 +901,9 @@ if (process.env.NODE_ENV === "production") {
       if (CANIUSE_LANDING_HOSTS.has(landingHost)) {
         htmlContent = htmlContent.replace(
           DEFAULT_DOCUMENT_TITLE_TAG,
-          getCaniuseTitleTag(),
-        );
-        htmlContent = htmlContent.replace(
-          "</head>",
-          `${getCaniuseMetaTagsHtml()}</head>`,
+          getCaniuseTitleTag() +
+            getCaniuseMetaTagsHtml() +
+            withScriptNonce(CANIUSE_THEME_SCRIPT, documentScriptNonce(c)),
         );
       }
 

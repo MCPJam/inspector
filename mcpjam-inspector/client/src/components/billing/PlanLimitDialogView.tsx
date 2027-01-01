@@ -45,6 +45,7 @@ export interface PlanLimitDialogViewProps {
   isLoadingPrices?: boolean;
   onUpgrade: () => void;
   onRequestEnterprise: () => void;
+  onRequestUpgrade?: () => void;
   onDismiss: () => void;
   /**
    * Escape hatch for the dev preview only. Non-modal drops the overlay and the
@@ -83,6 +84,7 @@ export function PlanLimitDialogView({
   isLoadingPrices = false,
   onUpgrade,
   onRequestEnterprise,
+  onRequestUpgrade,
   onDismiss,
   modal = true,
 }: PlanLimitDialogViewProps) {
@@ -146,6 +148,7 @@ export function PlanLimitDialogView({
             teamName={teamName}
             origin={origin}
             limitKind={limitKind}
+            onRequested={onRequestUpgrade}
           />
         ) : null}
       </DialogContent>

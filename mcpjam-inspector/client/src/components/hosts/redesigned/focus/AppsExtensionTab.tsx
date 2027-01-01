@@ -30,7 +30,9 @@ import { Switch } from "@mcpjam/design-system/switch";
 import { hostConfigField } from "@/lib/host-config-field-schema";
 import {
   ALL_DISPLAY_MODES,
+  MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
   type DisplayMode,
   type McpAppsDimensionKey,
@@ -38,7 +40,9 @@ import {
 import { hostSupportsWidgetRendering, isRecord } from "@/lib/host-capabilities";
 import type { HostAttentionIssue, SandboxConfigSubKey } from "../types";
 import { HostStyleTokens } from "./HostStyleTokens";
+import { MessageContentCard } from "./MessageContentCard";
 import { SameOriginAppIframeCard } from "./SameOriginAppIframeCard";
+import { AppToolsCard } from "./AppToolsCard";
 import {
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
   PLUGIN_EXTENSION_CAPABILITY_LABELS,
@@ -52,6 +56,7 @@ import { parseModelContextPolicyDoc } from "@/lib/client-config-v2-model-context
 
 interface AppsExtensionTabProps {
   draft: HostConfigInputV2;
+  savedDraft?: HostConfigInputV2;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2
   ) => void;
@@ -230,6 +235,7 @@ type AppsDoc = {
   pluginExtensions?: NonNullable<
     NonNullable<HostConfigMcpProfileV1["apps"]>["pluginExtensions"]
   >;
+  blockModelOnlyCalls?: boolean;
   /**
    * Round-trips with `mcpProfile.apps.modelContextPolicy`, the client's
    * plugin App context budgets. Present only when the client saved one.
@@ -440,7 +446,7 @@ function liftSandboxIntoPolicy(args: {
   return next;
 }
 
-function appsToJson(draft: HostConfigInputV2): AppsDoc {
+export function appsToJson(draft: HostConfigInputV2): AppsDoc {
   // hostContext is required by the type and always present — render even
   // when empty so the user sees the literal field rather than wondering
   // why it disappears.
@@ -528,6 +534,10 @@ function appsToJson(draft: HostConfigInputV2): AppsDoc {
   if (pluginExtensions !== undefined) {
     doc.pluginExtensions = pluginExtensions;
   }
+  const blockModelOnlyCalls = draft.mcpProfile?.apps?.blockModelOnlyCalls;
+  if (blockModelOnlyCalls !== undefined) {
+    doc.blockModelOnlyCalls = blockModelOnlyCalls;
+  }
   const modelContextPolicy = draft.mcpProfile?.apps?.modelContextPolicy;
   if (modelContextPolicy !== undefined) {
     doc.modelContextPolicy = modelContextPolicy;
@@ -598,8 +608,10 @@ export function applyJsonToDraft(
       "openLinks",
       "serverTools",
       "serverResources",
+      "serverResourcesList",
       "logging",
       "updateModelContext",
+      "contextDelivery",
       "message",
       "sandboxPermissions",
       "cspFrameDomains",
@@ -614,14 +626,14 @@ export function applyJsonToDraft(
         (out as Record<string, unknown>)[key] = value;
       }
     }
-    // cspConnectDomains / cspResourceDomains are the only object-valued
-    // override keys. They are NOT in `booleanKeys`, so without this pass an
+    // Nested records are not in `booleanKeys`, so without this pass an
     // apply would silently drop them — and seeded ChatGPT / Claude / Cursor
     // rows carry them, so the user would lose their subtype policy by
     // touching anything else in the editor. Soft-validate per leaf the same
     // way the boolean rows do: keep known keys with boolean values, drop the
     // rest, and only emit the object when at least one leaf survived.
     for (const [key, leafKeys] of [
+      ["messageContent", MESSAGE_CONTENT_TYPES.map(([key]) => key)],
       ["cspConnectDomains", ["fetch", "xhr", "websocket"]],
       [
         "cspResourceDomains",
@@ -964,11 +976,19 @@ export function applyJsonToDraft(
   if (nextPluginExtensions !== undefined) {
     appsBlock.pluginExtensions = nextPluginExtensions;
   }
+  if (typeof parsed.blockModelOnlyCalls === "boolean") {
+    appsBlock.blockModelOnlyCalls = parsed.blockModelOnlyCalls;
+  }
   const nextModelContextPolicy = parseModelContextPolicyDoc(
     parsed.modelContextPolicy,
   );
   if (nextModelContextPolicy !== undefined) {
     appsBlock.modelContextPolicy = nextModelContextPolicy;
+  }
+  // Owned by the App-provided tools card, not this JSON doc: carry it over
+  // so a JSON edit never drops the client's app-tools switches.
+  if (prevProfile?.apps?.appTools !== undefined) {
+    appsBlock.appTools = prevProfile.apps.appTools;
   }
   const hasApps = Object.keys(appsBlock).length > 0;
 
@@ -979,19 +999,13 @@ export function applyJsonToDraft(
     ...baseProfile,
     apps: hasApps ? appsBlock : undefined,
   };
-  const hasInitialize =
-    nextProfile.initialize !== undefined &&
-    (nextProfile.initialize.clientInfo !== undefined ||
-      (nextProfile.initialize.supportedProtocolVersions &&
-        nextProfile.initialize.supportedProtocolVersions.length > 0));
-  const profileEmpty = !hasApps && !hasInitialize && !nextProfile.extensions;
 
   return {
     ...prev,
     clientCapabilities: nextCaps,
     hostCapabilitiesOverride: nextOverride,
     hostContext: nextHostContext,
-    mcpProfile: profileEmpty ? undefined : nextProfile,
+    mcpProfile: isMcpProfileEmpty(nextProfile) ? undefined : nextProfile,
   };
 }
 
@@ -1002,7 +1016,7 @@ export function applyJsonToDraft(
  * collapse to undefined so editing back to preset values cleanly clears
  * the override.
  */
-function setCompatRuntimeOnDraft(
+export function setCompatRuntimeOnDraft(
   prev: HostConfigInputV2,
   next: {
     openaiApps?: boolean;
@@ -1035,21 +1049,15 @@ function setCompatRuntimeOnDraft(
       ? { ...prevAppsWithoutCompat, compatRuntime: compatBlock }
       : prevAppsWithoutCompat;
   const hasApps = Object.keys(nextApps).length > 0;
-  const hasInitialize =
-    prevProfile.initialize !== undefined &&
-    (prevProfile.initialize.clientInfo !== undefined ||
-      (prevProfile.initialize.supportedProtocolVersions &&
-        prevProfile.initialize.supportedProtocolVersions.length > 0));
-  const profileEmpty = !hasApps && !hasInitialize && !prevProfile.extensions;
-  if (profileEmpty) {
-    return { ...prev, mcpProfile: undefined };
-  }
+  const nextProfile: HostConfigMcpProfileV1 = {
+    ...prevProfile,
+    apps: hasApps ? nextApps : undefined,
+  };
+  // The shared check, not a local one: a profile holding only a setting from
+  // another tab (`webmcp: false`, say) must survive a compat toggle here.
   return {
     ...prev,
-    mcpProfile: {
-      ...prevProfile,
-      apps: hasApps ? nextApps : undefined,
-    },
+    mcpProfile: isMcpProfileEmpty(nextProfile) ? undefined : nextProfile,
   };
 }
 
@@ -1569,16 +1577,20 @@ function McpAppsCapabilityMatrix({
   // most-restrictive decline policy) is the off state. If an edit lands
   // the effective surface there, advertising auto-disables — the inverse
   // of build-from-off.
-  const mcpAppsSurfaceIsEmpty = (
+  const shouldDisableMcpApps = (
     overrides: McpAppsCapabilities,
     prev: HostConfigInputV2
   ): boolean => {
+    // Removing the extension would also erase the saved delivery preference.
+    if (overrides.contextDelivery !== undefined) return false;
     const effective = resolveEffectiveMcpAppsCapabilities({
       profile: { profileVersion: 1, apps: { mcpAppsOverrides: overrides } },
       hostStyle: prev.hostStyle,
     });
     return (
-      MCP_APPS_DIMENSIONS.every(({ key }) => !effective[key]) &&
+      MCP_APPS_DIMENSIONS.every(
+        ({ key }) => !mcpAppsDimensionEnabled(effective, key)
+      ) &&
       effective.widgetDisplayModeRequests === "decline" &&
       effective.availableDisplayModes.length === 1 &&
       effective.availableDisplayModes[0] === "inline"
@@ -1598,14 +1610,26 @@ function McpAppsCapabilityMatrix({
         hostStyle: prev.hostStyle,
       });
       const nextOverrides: McpAppsCapabilities = { ...prevOverrides };
-      if (nextEffective === prevPreset[key]) {
+      // A legacy profile links listing to reads until the first edit of either.
+      // Preserve the other switch even when the edited value matches the preset.
+      if (
+        key === "serverResources" &&
+        prevOverrides.serverResourcesList === undefined
+      ) {
+        nextOverrides.serverResourcesList = mcpAppsDimensionEnabled(
+          effectiveCapabilities,
+          "serverResourcesList"
+        );
+      }
+      const presetValue = key === "contextDelivery" ? prevPreset.contextDelivery ?? true : prevPreset[key];
+      if (nextEffective === presetValue) {
         // Toggle matches preset → drop the override (revert to preset
         // semantics; sparse on save).
         delete (nextOverrides as Record<string, unknown>)[key];
       } else {
         (nextOverrides as Record<string, unknown>)[key] = nextEffective;
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1656,7 +1680,7 @@ function McpAppsCapabilityMatrix({
       } else {
         nextOverrides.availableDisplayModes = nextModesList as DisplayMode[];
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1684,7 +1708,7 @@ function McpAppsCapabilityMatrix({
       } else {
         nextOverrides.widgetDisplayModeRequests = next;
       }
-      if (mcpAppsSurfaceIsEmpty(nextOverrides, prev)) {
+      if (shouldDisableMcpApps(nextOverrides, prev)) {
         return withoutMcpUiExtension(prev);
       }
       return setMcpAppsOverridesOnDraft(prevWithLegacyCleared, nextOverrides);
@@ -1707,6 +1731,7 @@ function McpAppsCapabilityMatrix({
         widgetDisplayModeRequests: "decline",
       };
       for (const { key } of MCP_APPS_DIMENSIONS) {
+        if (key === "contextDelivery") continue;
         (target as Record<string, unknown>)[key] = false;
       }
       apply(target);
@@ -1855,13 +1880,15 @@ function McpAppsCapabilityMatrix({
           </div>
 
           <div className="flex flex-col">
-            {MCP_APPS_DIMENSIONS.map(({ key, description }) => (
+            {MCP_APPS_DIMENSIONS.map(({ key, label, description }) => (
               <McpAppsDimensionRow
                 key={key}
                 dimensionKey={key}
+                label={label ?? key}
                 description={description}
+                disabled={key === "contextDelivery" && (!advertised || !effectiveCapabilities.updateModelContext)}
                 effective={
-                  advertised ? Boolean(effectiveCapabilities[key]) : false
+                  advertised && mcpAppsDimensionEnabled(effectiveCapabilities, key)
                 }
                 onToggle={(next) =>
                   advertised
@@ -1881,14 +1908,18 @@ function McpAppsCapabilityMatrix({
   );
 }
 
-/** Single boolean dimension row — technical key + toggle. */
+/** Single boolean dimension row. */
 function McpAppsDimensionRow({
   dimensionKey,
+  label,
+  disabled,
   description,
   effective,
   onToggle,
 }: {
   dimensionKey: McpAppsDimensionKey;
+  label: string;
+  disabled: boolean;
   description: string;
   effective: boolean;
   onToggle: (next: boolean) => void;
@@ -1899,11 +1930,13 @@ function McpAppsDimensionRow({
       className="flex items-center justify-between gap-3 border-b border-border/50 px-3.5 py-2 last:border-b-0"
       title={description}
     >
-      <span className="min-w-0 font-mono text-[12px]">{dimensionKey}</span>
+      <span className="min-w-0 break-words font-mono text-[12px]">{label}</span>
       <Switch
+        disabled={disabled}
         checked={effective}
         onCheckedChange={onToggle}
-        aria-label={dimensionKey}
+        aria-label={label}
+        aria-description={description}
       />
     </div>
   );
@@ -2215,6 +2248,7 @@ function PluginExtensionsCard({
 }
 
 export function AppsExtensionTab({
+  savedDraft,
   draft,
   onDraftChange,
   focusSubKey: _focusSubKey,
@@ -2260,6 +2294,12 @@ export function AppsExtensionTab({
           draft={draft}
           onDraftChange={onDraftChange}
         />
+        <AppToolsCard
+          draft={draft}
+          savedDraft={savedDraft}
+          onDraftChange={onDraftChange}
+        />
+        <MessageContentCard draft={draft} onDraftChange={onDraftChange} />
         <WidgetToolResultsCard draft={draft} onDraftChange={onDraftChange} />
       </fieldset>
       <PluginExtensionsCard

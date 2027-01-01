@@ -211,6 +211,7 @@ export type RunClientDescriptor = {
 };
 
 export type EvalSuiteConfigTest = {
+  evalScenarioRevisionId?: string;
   title: string;
   query: string;
   /** Persisted cases use models; singular fields support older snapshots. */
@@ -262,6 +263,8 @@ export type EvalSuiteEnvironmentTarget = {
   serverAttachmentId?: string;
   /** The server group's live server names. */
   serverNames: string[];
+  /** Stored names of deleted servers in this environment's group, if any. */
+  deletedServerNames?: string[];
   /** Pinned plugin versions, which contribute more servers at launch. */
   pluginVersionCount: number;
   /** The sandbox image the environment pins, if any. */
@@ -369,6 +372,12 @@ export type EvalSuite = {
    * percent as a fraction silently moves every bar by a factor of a hundred.
    */
   verdictPolicyVersion?: 2;
+  /**
+   * Suite-level rollout ceiling for verdict policy v2: `off`, `shadow`, or
+   * `enforce`. Only `enforce` makes v2 authoritative; otherwise run start
+   * lowers `gradingEngine.mode === "enforce"` to `dual_write`.
+   */
+  verdictPolicyRolloutMode?: "off" | "shadow" | "enforce";
   /**
    * The v2 defaults a case inherits. FRACTIONS in [0,1], never percents;
    * a percent exists only in front of a reader.
@@ -484,6 +493,8 @@ export type EvalServerAttachment = {
   name: string;
   serverIds: string[];
   resolvedServerNames: string[];
+  /** Stored names of deleted servers in this group, if any. */
+  deletedServerNames?: string[];
   /** A live suite, journey, or environment still uses it; delete would fail. */
   inUse?: boolean;
 };
@@ -613,6 +624,7 @@ export type EvalIteration = {
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    evalScenarioRevisionId?: string;
     acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
     judgeConfigOverride?: EvalJudgeConfigOverride;
@@ -1034,6 +1046,7 @@ export type EvalSuiteRun = {
   configRevision: string;
   configSnapshot: {
     tests: EvalSuiteConfigTest[];
+    journeyReference?: { serverId: string; version: string };
     environment: {
       servers: string[];
       serverBindings?: Array<{
@@ -1440,6 +1453,7 @@ export type EvalSuiteRun = {
        * non-answer rather than a low grade.
        */
       status?: "scored" | "error" | "skipped";
+      errorCode?: string;
       /** The rubric this verdict was graded against. */
       rubricHash?: string;
       rubricSource?: "expected_output" | "assertions" | "suite_criteria";

@@ -68,6 +68,8 @@ import { LegacyProjectRouteNormalizer } from "./components/routing/legacy-projec
 import { NotFoundRoute } from "./components/routing/not-found-route";
 import { WebAccountReconnectPage } from "./components/web-clients/WebAccountReconnectPage";
 import { getAppRouter, setAppRouter } from "./router-ref";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import {
   buildHostsPath,
   routePaths,
@@ -356,6 +358,8 @@ const ROUTE_ELEMENTS: Record<
   "evals/runs/suite/:suiteId/edit": { loader: redirectSuiteEditToSettings },
   // Public Evaluate routes. Legacy links above redirect here.
   evaluate: { element: <EvaluateRoute /> },
+  "evaluate/preview": { element: <EvaluateRoute /> },
+  "evaluate/preview/personas": { element: <EvaluateRoute /> },
   "evaluate/create": { element: <EvaluateRoute /> },
   "evaluate/eval-server/:serverId": { element: <EvaluateRoute /> },
   "evaluate/suite/:suiteId": { element: <EvaluateRoute /> },
@@ -617,5 +621,9 @@ export function createAppRouter(): AppRouter {
 
 export function AppRouterProvider() {
   const router = createAppRouter();
-  return <RouterProvider router={router} />;
+  return (
+    <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+      <RouterProvider router={router} />
+    </ClientPageServicesProvider>
+  );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import type { EvaluationReport } from "@mcpjam/sdk/contract";
-import { conformanceSuites, coverageProse, methodologyGroups, notesProse, numberedFindings, personaGoals, plural, recordsBySession, resultsByClient, revisionProse, sessionFlow, sessionRun, stageLabel, testDataProse, toolErrorsProse } from "../../../../mcpjam-inspector/shared/evaluation-report-sections";
+import { conformanceSuites, coverageProse, methodologyGroups, notesProse, numberedFindings, personaGoals, plural, recordsBySession, resultsByClient, revisionProse, sessionDidNotRun, sessionFlow, sessionRun, stageLabel, testDataProse, toolErrorsProse } from "../../../../mcpjam-inspector/shared/evaluation-report-sections";
 import { sessionFlowSvg } from "../../../../mcpjam-inspector/shared/session-flow-print";
 import "./report08.css";
 
@@ -15,17 +15,50 @@ function affectedPeople(doc:Doc, sessions:string[]) {
 }
 function SwarmResults({doc}:{doc:Doc}) {
   const [client,setClient]=useState("");
-  const runs=client?doc.runs.filter(r=>r.clientId===client):doc.runs;
-  const flow=useMemo(()=>sessionFlowSvg(sessionFlow({...doc,runs})),[doc,runs]);
+  const runs = useMemo(
+    () => client ? doc.runs.filter((run) => run.clientId === client) : doc.runs,
+    [client, doc.runs],
+  );
+  const counted = runs.filter((run) => !sessionDidNotRun(run));
+  const flow = useMemo(() => {
+    const data = sessionFlow({ ...doc, runs });
+    return data.nodes.length ? sessionFlowSvg(data) : null;
+  }, [doc, runs]);
   const people=personaGoals(doc), rows=resultsByClient(doc).rows;
-  const showGoals=(goals:Doc["cases"])=>goals.map(g=>{const samples=runs.filter(r=>r.caseId===g.id);return <li key={g.id}><strong>{g.title}</strong><p>{g.goal}</p>
-    {samples.length ? `${samples.filter(r=>r.status==="pass").length} passed in ${samples.length} recorded sessions` : "Unassessed · no recorded session"}
-    {samples.length>0&&<details><summary>Recorded sessions</summary>{samples.map(r=><p key={r.id}><strong>{r.id} · {r.status}</strong><br/>{r.judge.assessment || r.judge.reason || "No judge explanation recorded."}</p>)}</details>}</li>;});
+  const showGoals = (goals: Doc["cases"]) => goals.map((goal) => {
+    const samples = runs.filter((run) => run.caseId === goal.id);
+    const assessed = counted.filter((run) => run.caseId === goal.id);
+    return (
+      <li key={goal.id}>
+        <strong>{goal.title}</strong><p>{goal.goal}</p>
+        {assessed.length
+          ? `${assessed.filter((run) => run.status === "pass").length} of ${assessed.length} passed`
+          : samples.length ? "Unassessed" : "Unassessed · no recorded session"}
+        {samples.length > 0 && (
+          <details>
+            <summary>Recorded sessions</summary>
+            {samples.map((run) => (
+              <p key={run.id}>
+                <strong>{run.id} · {sessionDidNotRun(run) ? "Didn't run" : run.status}</strong>
+                <br />
+                {sessionDidNotRun(run) ? "No assessment" : run.judge.assessment || run.judge.reason || "No judge explanation recorded."}
+              </p>
+            ))}
+          </details>
+        )}
+      </li>
+    );
+  });
   return <section id="swarm-block"><h3>Swarm (Agentic User Testing)</h3>
     <p>{plural(doc.runs.length,"recorded session")} across {plural(doc.personas.length,"persona")} and {plural(doc.cases.length,"goal")}. Filter by client to inspect its results.</p>
     <div className="r08-filters"><button aria-pressed={!client} onClick={()=>setClient("")}>All · {doc.runs.length}</button>{rows.map(r=><button key={r.clientId??r.name} aria-pressed={r.clientId===client} onClick={()=>setClient(r.clientId??"")}>{r.name} · {doc.runs.filter(s=>s.clientId===r.clientId).length}</button>)}</div>
-    {runs.length>0 && <figure><img alt="Recorded session flow by goal, behavior, outcome and sentiment" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(flow)}/><figcaption>{runs.length} recorded sessions in this selection</figcaption></figure>}
-    <h4>Results by persona</h4>{people.groups.map(({persona,goals})=>{const ids=new Set(goals.map(g=>g.id));const matched=runs.filter(r=>ids.has(r.caseId));return <details key={persona.id}><summary>{persona.name} <small>{matched.length?`${matched.filter(r=>r.status==="pass").length} of ${matched.length} passed`:"Unassessed"}</small></summary><p>{persona.role} · {persona.context}</p><ul>{showGoals(goals)}</ul></details>;})}
+    {flow && (
+      <figure>
+        <img alt="Session flow by goal, behavior, outcome and sentiment" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(flow)} />
+        <figcaption>{plural(counted.length, "counted session")} in this selection</figcaption>
+      </figure>
+    )}
+    <h4>Results by persona</h4>{people.groups.map(({persona,goals})=>{const ids=new Set(goals.map(g=>g.id));const matched=counted.filter(r=>ids.has(r.caseId));return <details key={persona.id}><summary>{persona.name} <small>{matched.length?`${matched.filter(r=>r.status==="pass").length} of ${matched.length} passed`:"Unassessed"}</small></summary><p>{persona.role} · {persona.context}</p><ul>{showGoals(goals)}</ul></details>;})}
     {people.loose.length>0&&<details><summary>Goals without an assigned persona</summary><ul>{showGoals(people.loose)}</ul></details>}
   </section>;
 }

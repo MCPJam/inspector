@@ -90,6 +90,7 @@ interface ThreadProps {
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;
+  showToolDetails?: TranscriptThreadProps["showToolDetails"];
   interactive?: boolean;
   widgetPolicy?: "live" | "placeholder";
   reasoningDisplayMode?: ReasoningDisplayMode;
@@ -190,6 +191,7 @@ export function Thread({
   toolRenderOverrides,
   showInlineEdit = true,
   minimalMode = false,
+  showToolDetails,
   interactive = true,
   widgetPolicy = "live",
   reasoningDisplayMode = LIVE_CHAT_REASONING_DISPLAY_MODE,
@@ -427,6 +429,7 @@ export function Thread({
           toolRenderOverrides={toolRenderOverrides}
           showInlineEdit={showInlineEdit}
           minimalMode={minimalMode}
+          showToolDetails={showToolDetails}
           interactive={interactive}
           widgetPolicy={widgetPolicy}
           reasoningDisplayMode={reasoningDisplayMode}

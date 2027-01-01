@@ -1,3 +1,4 @@
+import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -27,6 +28,7 @@ vi.mock("convex/react", () => ({
     };
   },
   useMutation: () => vi.fn(),
+  useConvex: () => ({ query: vi.fn() }),
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
   usePlaygroundStateContext: () => ({ servers: {} }),
@@ -62,6 +64,7 @@ function renderPlayground() {
 }
 
 beforeEach(() => {
+  useComparePaneStore.getState().publishPanes([]);
   runtime = null;
   mocks.list = undefined;
   mocks.access = { scope: "project" };
@@ -69,6 +72,20 @@ beforeEach(() => {
 });
 
 describe("the hosted subscription list", () => {
+  it.each([
+    [undefined, "Checking access"],
+    [null, "don’t have access"],
+    [new Error("details"), "Couldn’t check access"],
+  ] as const)("explains why a Compare pane cannot connect with access %s", (access, message) => {
+    useComparePaneStore.getState().publishPanes([{
+      paneId:"one", hostId:"host", label:"Client", environmentId:"env", serverNames:null,
+    }]);
+    mocks.access = access;
+    renderPlayground();
+    expect(runtime?.enabled).toBe(false);
+    expect(runtime?.unavailable).toContain(message);
+  });
+
   it("hides Events and skips the list without an access grant", () => {
     mocks.access = null;
     renderPlayground();

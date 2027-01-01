@@ -188,6 +188,7 @@ import {
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  listHeldConnectorsOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   readServerResourceOperation,
@@ -1887,6 +1888,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "spend",
     },
   },
+  { operation: listHeldConnectorsOperation, tier: "direct" },
   // Account metadata only, structurally without a token, like the secrets
   // reads; the three writes are in EXCLUDED_FROM_AGENT.
   { operation: listServerAccountsOperation, tier: "direct" },
@@ -2459,7 +2461,11 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
         const toolName = named(input, "toolName") ?? "(unnamed tool)";
         const server = named(input, "server");
         const preview = previewToolCall(toolName, input.parameters);
-        return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
+        const account = named(input, "account");
+        if (!account) return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
+        // Put the account before model-controlled arguments and server names.
+        const target = server ? ` on ${server}` : "";
+        return `Call using account ${capChars(toSafeLine(account), PREVIEW_VALUE_CHARS)}: ${preview}${target}`;
       },
       buttonLabel: "Call the tool",
       kind: "external",
@@ -3033,6 +3039,54 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
  * `AGENT_OP_REGISTRY` with a tier, or add it below with a reason.
  */
 export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
+  request_benchmark_approval:
+    "Only the hosted workflow sends an exact plan to a member for approval.",
+  get_benchmark_approval:
+    "Member decisions are resumed by request ID through hosted Preview.",
+  get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Public research requires explicit consent to spend in Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Only the member who reviewed the Preview draft can accept or reject it.",
+  plan_eval_benchmark:
+    "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
+  run_eval_benchmark:
+    "Spending requires a reviewed Benchmark plan and its dedicated allowance.",
+  pin_eval_benchmark_journey:
+    "Only the explicit Preview authoring flow should change a saved Journey pin.",
+  search_review_evidence:
+    "Session evidence belongs in the project-scoped hosted Review flow.",
+  propose_review_evidence:
+    "Finding proposals require the hosted Review workflow and member handoff.",
+  get_review_status:
+    "Resume the exact finding in hosted Review, not from the general tool catalog.",
+  get_approval_status:
+    "Allowance reads are scoped to a reviewed plan in hosted Preview.",
+  get_experiment_decision:
+    "The exact round decision is part of hosted Experiment recovery.",
+  propose_finding_evaluator:
+    "The draft needs the accepted finding reference from hosted Review.",
+  get_finding_resolution:
+    "Checking linked evaluator evidence belongs to hosted Review.",
+  start_experiment:
+    "Versioned experiments use the dedicated hosted control and candidate workflow.",
+  submit_experiment_round:
+    "Round spending requires explicit authorization and matching versioned targets.",
+  get_eval_persona_accounts:
+    "Test account choices are limited to authorized Evals Preview launchers on hosted surfaces.",
+  set_eval_persona_account:
+    "Changing test account mappings requires a confirmed selection in Evals Preview.",
+  list_eval_journeys:
+    "Saved Journey discovery is available in Evals Preview and its REST, SDK, MCP and CLI tools.",
+  get_eval_journey_revision:
+    "Exact revision reads are part of the Evals Preview workflow outside the in-app agent.",
+  get_eval_journey_pin:
+    "The pin read belongs to the Preview Benchmark authoring flow and its dedicated tools.",
+  save_eval_journey:
+    "Use the Evals Preview authoring flow or an explicit save through REST, SDK, MCP or CLI.",
+  estimate_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  run_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  adopt_eval_journey:
+    "Changing a Benchmark pin is an explicit authoring action in Preview or its dedicated tools.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
@@ -3061,6 +3115,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Same as create_secret: a rotation carries the new plaintext as an argument. Available on REST/SDK/CLI.",
   delete_secret:
     "Hard-revokes a credential — the row and the encrypted value both go, and nothing here can put it back; the agent proposes authoring, never destruction.",
+  settle_held_send:
+    "A project admin must verify the external chat before recording an irreversible send decision. Use the CLI, SDK or REST.",
   // SERVER ACCOUNT WRITES, on the same three grounds as the secrets above.
   upload_server_account_tokens:
     "The access token is an argument, so it would reach model context and the turn transcript before any approval could run. Available on REST, the SDK and the CLI, where the caller controls where the token comes from.",

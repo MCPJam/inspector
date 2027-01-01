@@ -7,6 +7,13 @@ export function useEvalsPreview(
   projectId: string | null | undefined,
   liveSkills = false,
 ): boolean | undefined {
+  return useEvalsPreviewStatus(projectId, liveSkills).enabled;
+}
+
+export function useEvalsPreviewStatus(
+  projectId: string | null | undefined,
+  liveSkills = false,
+) {
   const isMember = useIsMemberActor();
   const hasProject = !!projectId && shouldQueryProjectId(projectId);
   const { data, error } = useSoftQuery<boolean>(
@@ -16,7 +23,20 @@ export function useEvalsPreview(
       : "skip",
   );
 
-  if (!hasProject || isMember === false || error) return false;
-  if (isMember === undefined || data === undefined) return undefined;
-  return data === true;
+  if (!hasProject || isMember === false) return { enabled: false };
+  if (error) return { enabled: false, error };
+  return { enabled: isMember === undefined || data === undefined ? undefined : data === true };
+}
+
+/** The sidebar and old Climb links must agree on the destination. */
+export function usePreviewNavigation(
+  projectId: string | null | undefined,
+  evalsBillingDenied?: boolean,
+  evalsBillingPending?: boolean,
+) {
+  const built = import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true";
+  const enabled = useEvalsPreview(built ? projectId : null);
+  const preview = built && enabled;
+  const experiments = preview && (evalsBillingPending ? undefined : !evalsBillingDenied);
+  return { preview, experiments };
 }

@@ -93,8 +93,14 @@ describe("IterationCaseJudgeAnswer", () => {
   it("shows the platform's answer for the selected iteration", () => {
     useQueriesMock.mockReturnValue({ goalJudge: scored });
     render(<IterationCaseJudgeAnswer run={null} iterationId="it-1" />);
-    expect(useQueriesMock).toHaveBeenLastCalledWith({
+    expect(useQueriesMock).toHaveBeenCalledWith({
       goalJudge: { query: expect.anything(), args: { iterationId: "it-1" } },
+    });
+    expect(useQueriesMock).toHaveBeenLastCalledWith({
+      summary: {
+        query: expect.anything(),
+        args: { source: { iterationId: "it-1" } },
+      },
     });
     expect(screen.getByTestId("judge-answer-word")).toHaveTextContent("Yes");
     expect(screen.getByText("82%")).toBeVisible();

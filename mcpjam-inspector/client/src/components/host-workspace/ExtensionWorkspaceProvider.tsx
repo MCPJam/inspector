@@ -22,7 +22,7 @@ import {
   type ThreadAppWorkspace,
   type WorkspaceServer,
 } from "./ThreadAppPanel";
-import { createThreadAppApi } from "./thread-app-api";
+import { createThreadAppApi } from "./inspector-apps";
 import { logExtensionEvent } from "./extension-log";
 import { useEntrypointInNewChat } from "./entry-inline-fallback";
 import { InlineChatApps } from "./InlineChatApps";

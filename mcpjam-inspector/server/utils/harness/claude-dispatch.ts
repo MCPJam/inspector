@@ -9,12 +9,19 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function projectDispatch(body: string, id: string): Attempt | undefined {
+/** The model API a request was written for. */
+export type DispatchWire = "anthropic" | "openai";
+
+export function projectDispatch(
+  body: string,
+  id: string,
+  wire: DispatchWire = "anthropic"
+): Attempt | undefined {
   const request: unknown = JSON.parse(body);
   if (!record(request)) return;
   const tools = Array.isArray(request.tools) ? request.tools : undefined;
   const attempt: Attempt = { id, entries: [] };
-  if (tools?.length === 0) attempt.empty = true;
+  let hasDefinitions = tools !== undefined;
   let remaining = 4096;
   function add(kind: Entry[0], name: unknown) {
     if (
@@ -34,15 +41,74 @@ export function projectDispatch(body: string, id: string): Attempt | undefined {
     if (remaining < 0) attempt.partial = true;
     else attempt.entries.push(entry);
   }
-  for (const tool of tools ?? []) {
-    if (attempt.partial) break;
-    if (!record(tool)) attempt.partial = true;
-    else if (tool.type === "tool_reference") add("reference", tool.tool_name);
-    else add(tool.defer_loading === true ? "deferred" : "inline", tool.name);
+  // OpenAI Responses groups tools in a namespace and the model calls one as
+  // `namespace.tool`. Chat Completions nests the name under `function`, and a
+  // built-in such as `web_search` has only its type.
+  function define(tool: unknown, namespace?: string, deferred = false) {
+    if (attempt.partial) return;
+    if (!record(tool)) {
+      attempt.partial = true;
+      return;
+    }
+    const kind =
+      deferred || tool.defer_loading === true ? "deferred" : "inline";
+    if (wire === "anthropic") {
+      if (tool.type === "tool_reference") add("reference", tool.tool_name);
+      else add(kind, tool.name);
+    } else if (tool.type === "namespace") {
+      if (
+        namespace !== undefined ||
+        typeof tool.name !== "string" ||
+        !Array.isArray(tool.tools)
+      ) {
+        attempt.partial = true;
+        return;
+      }
+      for (const nested of tool.tools)
+        define(nested, tool.name, kind === "deferred");
+    } else {
+      const nested = tool.type === "custom" ? tool.custom : tool.function;
+      const builtIn =
+        tool.type === "function" || tool.type === "custom"
+          ? undefined
+          : tool.type;
+      const name = tool.name ?? (record(nested) ? nested.name : builtIn);
+      add(
+        kind,
+        namespace !== undefined && typeof name === "string"
+          ? namespace + "." + name
+          : name
+      );
+    }
   }
+  for (const tool of tools ?? []) define(tool);
+  let budget = 2048;
+  // Only read structured Responses tool lists, never message or output text.
+  if (wire === "openai" && Array.isArray(request.input)) {
+    for (const item of request.input) {
+      if (attempt.partial) break;
+      if (--budget < 0) {
+        attempt.partial = true;
+        break;
+      }
+      if (
+        !record(item) ||
+        (item.type !== "additional_tools" && item.type !== "tool_search_output")
+      )
+        continue;
+      hasDefinitions = true;
+      if (!Array.isArray(item.tools)) {
+        attempt.partial = true;
+        break;
+      }
+      for (const tool of item.tools) define(tool);
+    }
+  }
+  // A namespace can hold no tools, which leaves nothing to list.
+  if (hasDefinitions && !attempt.entries.length && !attempt.partial)
+    attempt.empty = true;
 
   // Only Anthropic content blocks and one level of tool_result content.
-  let budget = 2048;
   function visit(value: unknown, nested = false) {
     if (!Array.isArray(value)) return;
     for (const block of value) {
@@ -56,7 +122,7 @@ export function projectDispatch(body: string, id: string): Attempt | undefined {
       if (!nested && block.type === "tool_result") visit(block.content, true);
     }
   }
-  if (Array.isArray(request.messages)) {
+  if (wire === "anthropic" && Array.isArray(request.messages)) {
     for (const message of request.messages) {
       if (attempt.partial) break;
       if (--budget < 0) {
@@ -66,7 +132,9 @@ export function projectDispatch(body: string, id: string): Attempt | undefined {
       if (record(message)) visit(message.content);
     }
   }
-  return tools || attempt.entries.length ? attempt : undefined;
+  return hasDefinitions || attempt.entries.length || attempt.partial
+    ? attempt
+    : undefined;
 }
 
 // Reserve both gap flags before admitting a whole entry or attempt.

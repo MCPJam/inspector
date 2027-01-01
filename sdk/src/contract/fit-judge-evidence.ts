@@ -10,6 +10,9 @@ export type JudgeEvidenceChange = {
   reason: "widget_html" | "context_limit" | "unsupported_media";
   originalBytes: number;
   sentBytes: number;
+  /** Persisted only. UTF-16 units per end before surrogate adjustment. */
+  keepPerEnd?: number;
+  usedScreenshots?: boolean;
 };
 
 type Row = Record<string, unknown>;
@@ -74,7 +77,7 @@ export function omitResolvedWidgetHtml<T extends Evidence>(evidence: T): T {
   return { ...evidence, trace: next, changes };
 }
 
-function cut(candidate: Candidate, length: number) {
+export function cut(candidate: Candidate, length: number) {
   const { text, size, item } = candidate;
   let left = length,
     right = text.length - length;
@@ -101,17 +104,41 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
   check: (next: T) => R | "wire" | "prompt"
 ) {
   const { trace, artifacts } = evidence;
-  const shots = new Set(
-    [
-      ...rows(trace.widgetRenderObservations),
-      ...rows(trace.browserInteractionSteps),
-    ]
-      .filter(row)
-      .map((r) => r.screenshotBlobId)
+  const images = new Set(
+    artifacts?.filter((a) => a.modality === "image").map((a) => a.sourceId)
   );
+  const shots = new Set<unknown>();
+  const photographed = new Set<string>();
+  for (const observation of [
+    ...rows(trace.widgetRenderObservations),
+    ...rows(trace.browserInteractionSteps),
+  ]) {
+    if (
+      !row(observation) ||
+      typeof observation.screenshotBlobId !== "string" ||
+      !images.has(observation.screenshotBlobId)
+    )
+      continue;
+    shots.add(observation.screenshotBlobId);
+    if (typeof observation.toolCallId === "string" && observation.toolCallId)
+      photographed.add(observation.toolCallId);
+  }
   const screenshotCount =
     artifacts?.filter((a) => a.modality === "image" && shots.has(a.sourceId))
       .length ?? 0;
+  const widgets = rows(trace.widgetSnapshots);
+  function manifestChange(change: JudgeEvidenceChange) {
+    if (change.reason !== "widget_html") return change;
+    const index = /^widgetSnapshots\[(\d+)\]$/.exec(change.item)?.[1];
+    const widget = widgets[Number(index)];
+    if (
+      !row(widget) ||
+      typeof widget.toolCallId !== "string" ||
+      !widget.toolCallId
+    )
+      return change;
+    return { ...change, usedScreenshots: photographed.has(widget.toolCallId) };
+  }
   const initial = check(evidence);
   const {
     messages,
@@ -122,7 +149,12 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
   } = results(trace, typeof initial === "string");
   const counts = { screenshotCount, toolResultCount };
   if (typeof initial !== "string")
-    return { evidence, request: initial, ...counts };
+    return {
+      evidence,
+      request: initial,
+      changes: evidence.changes?.map(manifestChange),
+      ...counts,
+    };
   const changes = [...(evidence.changes ?? [])];
   // Find the first prefix of longest results whose minimum excerpts fit.
   // Bisect, never rebuilding once per result.
@@ -219,5 +251,18 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
     if (probe(hi, mid)) keep = mid;
     else end = mid;
   }
-  return probe(hi, keep);
+  const fitted = probe(hi, keep);
+  if (!fitted) return;
+  // Positions describe the replay, not the evidence sent to the judge.
+  return {
+    ...fitted,
+    changes: changes.map((change, index) =>
+      change.action === "shortened"
+        ? {
+            ...change,
+            keepPerEnd: index === changes.length - 1 ? keep : minimumLength,
+          }
+        : manifestChange(change)
+    ),
+  };
 }

@@ -1,3 +1,4 @@
+import * as browserSession from "../../browser-session-context.js";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -745,7 +746,11 @@ describe.each(["local", "hosted"] as const)(
           ...defaultEvalExecutionBudgets(),
           turnTimeoutMs: options.turnTimeout ? 20 : 1000,
           unitTimeoutMs: 100,
-          runTimeoutMs: options.runDeadline ? 50 : options.capacityAbort ? 120_000 : 1000,
+          runTimeoutMs: options.runDeadline
+            ? 50
+            : options.capacityAbort || options.cancelOnGrant || (options.capacity && options.cancel)
+              ? 120_000
+              : 1000,
         },
       } as any);
       if (options.cancel && options.capacity) {
@@ -825,14 +830,12 @@ describe.each(["local", "hosted"] as const)(
       ]);
     });
 
-    it("persists sandbox capacity exhaustion as a setup failure", async () => {
-      const { rows } = await startRun({ capacity: true });
-      for (const row of rows) {
-        expect(row.status).toBe("setup_failed");
-        expect(row.metadata.timeout.clock).toBe("sandboxCapacity");
-        expect(row.metadata.timeout.budgetMs).toBe(30 * 60_000);
-        expect(row.error).toContain("30 minutes");
-      }
+    it("keeps the run deadline live when every case waits for its first box", async () => {
+      const { rows, recorder } = await startRun({ capacity: true });
+      expect(recorder.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "timed_out", stopReason: "run_timeout" }),
+      );
+      expect(rows.map((row) => row.status)).not.toContain("setup_failed");
     });
 
     it("bounds a stalled provision request separately from iteration time", async () => {
@@ -1152,6 +1155,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   async function runPaired(
     answer: "paired" | "terminal-only" = "paired",
     harness?: string,
+    mcpProfile?: { webmcp?: boolean; apps?: { appTools: { webmcp: boolean } } },
   ) {
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
     vi.stubEnv("MCPJAM_EVAL_ISOLATED_ITERATION_TIMEOUT", "1");
@@ -1239,6 +1243,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
         builtInToolIds: ["browser"],
         browserToolPolicy: { mode: "allow_all" },
         ...(harness ? { harness } : {}),
+        ...(mcpProfile ? { mcpProfile } : {}),
       },
       orgModelConfigTarget: { projectId: "project-1" },
       modelApiKeys: { openai: "sk-test" },
@@ -1270,6 +1275,21 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
     } as any);
     return { row, release, bodies };
   }
+
+  it.each([
+    { profile: { webmcp: false }, page: false, widget: true },
+    { profile: { apps: { appTools: { webmcp: false } } }, page: true, widget: false },
+  ])("applies independent WebMCP switches in hosted evals: %j", async ({ profile, page, widget }) => {
+    const create = vi.spyOn(browserSession, "createBrowserSessionContext");
+    try {
+      const { row } = await runPaired("paired", undefined, profile);
+      expect(row.status).toBe("completed");
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ enableViewTools: widget }));
+      expect(boxSpies.resolveHostTools.mock.calls[0]?.[1]).toMatchObject({ browserWebmcp: page });
+    } finally {
+      create.mockRestore();
+    }
+  });
 
   it("keeps the shell on the pinned box and Browser on the desktop, and releases both", async () => {
     const { row, release, bodies } = await runPaired();
@@ -1325,11 +1345,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   });
 });
 
-// PLB-579 (INSPECTOR-HONO-97): a Browser run with more cases than the backend
-// lets one run hold boxes. The wire is answered by the backend's per-run rule
-// (`PER_RUN_SANDBOX_CONCURRENCY`): a fifth box in flight is a 503 `at_capacity`
-// with `resource: "run"` and `Retry-After: 30`.
-describe("hosted Browser run with more cases than its box budget", () => {
+describe("hosted Browser run with shared sandbox capacity", () => {
   afterEach(() => {
     harnessBoxOptionsOverride.current = undefined;
     seedAttachmentsOverride.current = undefined;
@@ -1345,6 +1361,11 @@ describe("hosted Browser run with more cases than its box budget", () => {
     holdMs: number;
     /** The first box's release is lost, so the backend keeps counting it. */
     leakFirstBox?: boolean;
+    maxConcurrentCases?: number;
+    capacity?: number;
+    unavailableMs?: number;
+    pinnedLast?: boolean;
+    iterationSetup?: string;
     runTimeoutMs?: number;
   }) {
     vi.useFakeTimers();
@@ -1353,7 +1374,8 @@ describe("hosted Browser run with more cases than its box budget", () => {
     vi.stubEnv("E2B_API_KEY", "test-key");
     vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "test-secret");
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
-    const perRunCap = 4;
+    const capacity = args.capacity ?? 4;
+    const availableAt = Date.now() + (args.unavailableMs ?? 0);
     const live = new Set<string>();
     const wire = { booted: 0, refused: 0, peak: 0 };
     let nextBox = 0;
@@ -1366,13 +1388,13 @@ describe("hosted Browser run with more cases than its box budget", () => {
             headers: { "content-type": "application/json", ...headers },
           });
         if (!String(url).endsWith("/evals/sandbox/provision")) return json({});
-        if (live.size >= perRunCap) {
+        if (Date.now() < availableAt || live.size >= capacity) {
           wire.refused++;
           return json(
             {
-              error: `This run already has ${perRunCap} sandboxes in flight. Wait for a session to finish.`,
+              error: "No desktop capacity available.",
               code: "at_capacity",
-              resource: "run",
+              resource: "desktop",
             },
             503,
             { "retry-after": "30" },
@@ -1418,10 +1440,32 @@ describe("hosted Browser run with more cases than its box budget", () => {
         { id: "turn-1", prompt: "Open the page", expectedToolCalls: [] },
       ],
     }));
+    if (args.pinnedLast) {
+      Object.assign(tests[tests.length - 1], {
+        query: "",
+        promptTurns: [],
+        steps: [
+          {
+            id: "pinned",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "search",
+            arguments: {},
+          },
+        ],
+      });
+    }
     const pending = runEvalSuiteWithAiSdk({
       suiteId: "suite-1",
       runId: "run-1",
       recorder: {
+        codeGrading: args.iterationSetup
+          ? {
+              scripts: { iterationSetup: args.iterationSetup },
+              codeEvaluators: [],
+              grading: {},
+            }
+          : undefined,
         startIteration: vi.fn(async () => {
           const id = `iter-${rows.size + 1}`;
           rows.set(id, { _id: id, status: "pending", result: "pending" });
@@ -1466,6 +1510,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
       },
       executionBudgets: {
         ...defaultEvalExecutionBudgets(),
+        maxConcurrentCases: args.maxConcurrentCases,
         ...(args.runTimeoutMs ? { runTimeoutMs: args.runTimeoutMs } : {}),
       },
     } as any);
@@ -1481,10 +1526,64 @@ describe("hosted Browser run with more cases than its box budget", () => {
     return { rows, wire, setupFailed, finalize };
   }
 
-  it("queues cases at the run's box budget instead of failing them at setup", async () => {
-    // The incident's shape: twice the budget in cases, iterations that hold
-    // their desktop longer than four 30s capacity retries.
+  it("runs a box-free render check while four browser cases wait", async () => {
+    const { rows, wire } = await runBrowserSuite({
+      cases: 5,
+      pinnedLast: true,
+      capacity: 0,
+      runsPerCase: 1,
+      holdMs: 1,
+      runTimeoutMs: 60_000,
+    });
+    expect(wire.booted).toBe(0);
+    expect(
+      [...rows.values()].filter((row) => row.status === "completed"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps a pinned case waiting for its first setup box beyond 30 minutes", async () => {
+    const { wire } = await runBrowserSuite({
+      cases: 1,
+      pinnedLast: true,
+      iterationSetup: "true",
+      capacity: 0,
+      runsPerCase: 1,
+      holdMs: 1,
+      runTimeoutMs: 35 * 60_000,
+    });
+    expect(wire.refused).toBeGreaterThan(60);
+    expect(wire.booted).toBe(0);
+  });
+
+  it("starts a browser case after 31 minutes of contention", async () => {
+    const { wire, setupFailed, rows } = await runBrowserSuite({
+      cases: 1,
+      runsPerCase: 1,
+      holdMs: 1000,
+      unavailableMs: 31 * 60_000,
+      runTimeoutMs: 35 * 60_000,
+    });
+    expect(wire.refused).toBeGreaterThan(60);
+    expect(wire.booted).toBe(1);
+    expect(setupFailed).toEqual([]);
+    expect([...rows.values()].map((row) => row.status)).toEqual(["completed"]);
+  });
+
+  it("bounds sandbox starts when Max concurrent cases is omitted", async () => {
+    const { wire, setupFailed } = await runBrowserSuite({
+      cases: 101,
+      capacity: 101,
+      runsPerCase: 1,
+      holdMs: 1000,
+    });
+    expect(setupFailed).toEqual([]);
+    expect(wire).toEqual({ booted: 101, refused: 0, peak: 4 });
+  });
+
+  it("uses Max concurrent cases above four when capacity is available", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
+      capacity: 8,
+      maxConcurrentCases: 6,
       cases: 8,
       runsPerCase: 4,
       holdMs: 60_000,
@@ -1492,7 +1591,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(setupFailed.map((row) => row.error)).toEqual([]);
     expect(rows.size).toBe(32);
     expect(wire.booted).toBe(32);
-    expect(wire.peak).toBe(4);
+    expect(wire.peak).toBe(6);
     expect(wire.refused).toBe(0);
   });
 
@@ -1516,6 +1615,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     // `timed_out` and the backend's timeout sweep closes those cases' rows.
     const { rows, wire, setupFailed, finalize } = await runBrowserSuite({
       cases: 12,
+      maxConcurrentCases: 4,
       runsPerCase: 1,
       holdMs: 6 * 60_000,
       runTimeoutMs: 8 * 60_000,

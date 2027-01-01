@@ -168,6 +168,7 @@ export function createServerSettingsApi(
                 accepted,
               );
             },
+            authFetch,
           );
         let reply = await send(body);
         if (

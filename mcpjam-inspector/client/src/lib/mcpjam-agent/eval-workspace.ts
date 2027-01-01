@@ -220,6 +220,8 @@ export interface GenerationState {
     description?: string;
     inputSchema?: unknown;
     serverId?: string;
+    /** One of MCPJam's own tools: a case can check it, not call it directly. */
+    source?: "system";
   }>;
   suiteServers?: string[];
   authoringJobId?: string;
@@ -407,7 +409,13 @@ export function startEvalGeneration(
     throw new Error(
       "Generation is already running. Read context for progress; do not start another job.",
     );
-  updateGeneration(key, (s) => ({ ...s, status: "running", error: undefined }));
+  updateGeneration(key, (s) => ({
+    ...s,
+    authoringJobId: undefined,
+    authoringSource: undefined,
+    status: "running",
+    error: undefined,
+  }));
   void authoringRequest({
     operation: "start",
     input: {

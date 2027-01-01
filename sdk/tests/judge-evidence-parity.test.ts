@@ -65,6 +65,7 @@ it("cuts identical fields together on Unicode boundaries and accounts for the ma
       reason: "context_limit",
       originalBytes: Buffer.byteLength(big),
       sentBytes: Buffer.byteLength(output.value),
+      keepPerEnd: 234,
     },
   ]);
   expect(request.manifest.toolResultCount).toBe(1);
@@ -80,7 +81,7 @@ it("cuts identical fields together on Unicode boundaries and accounts for the ma
     "18755edd3ca822f983616b94e3cead9c23f35fcab313b9c80b5b7616e3fef954"
   );
   expect(sha256Hex(JSON.stringify(request))).toBe(
-    "f69bfd8b88801b914d456ae842902bff3cbe8760a3c1ab37c031d2240a2460c5"
+    "0922a7471da5d6039962f7e78229e7e6796d4f25de45b311ec948d18446bcde5"
   );
 });
 it("keeps distinct values, largest first with stable ties", () => {
@@ -386,3 +387,32 @@ it.each(["sdk", "escaped"])(
     );
   }
 );
+it("attributes retained screenshots to individual widgets outside the prompt", () => {
+  const source = input({ output: "ok" });
+  source.evidence.trace.widgetSnapshots = ["a", "b", "c"].map((toolCallId) => ({
+    toolCallId,
+    widgetHtmlBlobId: toolCallId,
+  }));
+  source.evidence.trace.resolvedArtifactText = { a: "<a>", b: "<b>", c: "<c>" };
+  source.evidence.trace.widgetRenderObservations = [
+    { toolCallId: "a", screenshotBlobId: "one" },
+    { toolCallId: "b", screenshotBlobId: "not-sent" },
+  ];
+  source.evidence.trace.browserInteractionSteps = [
+    { toolCallId: "c", screenshotBlobId: "two" },
+  ];
+  source.evidence.artifacts = ["one", "two"].map((sourceId) => ({
+    sourceId,
+    modality: "image" as const,
+    mediaType: "image/png",
+    data: "AQID",
+  }));
+  const { request, input: sent } = prepareJudgeRequest(source, limits, 0.7);
+  expect(request.manifest.changes?.map((c) => c.usedScreenshots)).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(request.prompt).not.toContain("usedScreenshots");
+  expect(JSON.stringify(sent.evidence)).not.toContain("usedScreenshots");
+});

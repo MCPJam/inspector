@@ -34,6 +34,7 @@ global.fetch = fetchMock;
 
 import {
   runProtocolConformance,
+  runEventsConformanceApi,
   runAppsConformance,
   runTasksConformance,
   startOAuthConformance,
@@ -288,4 +289,46 @@ it("defaults the selected limit while preserving remaining budget and cancellati
     signal: controller.signal,
     body: JSON.stringify({ serverId: "my-server", runTimeoutSeconds: 300, remainingRunTimeoutMs: 1200 }),
   }));
+});
+
+it("sends the remaining Events budget and reads completed checks before the result", async () => {
+  const onCheckStart = vi.fn();
+  const onCheckComplete = vi.fn();
+  const onTriggerUpdate = vi.fn();
+  const partial = { checks: [{ id: "events-3", status: "passed" }] };
+  const result = { ...partial, outcome: "incomplete", timedOut: true };
+  const first = { groupId: "events-3_1", status: "started" };
+  const completed = { ...first, status: "completed" };
+  const second = { groupId: "events-3_2", status: "started" };
+  const frames = [
+    { started: "events-3" }, { triggers: [first] },
+    { triggers: [completed] }, { triggers: [second] }, { partial }, { result },
+  ].map((data) => `data: ${JSON.stringify(data)}\n\n`);
+  fetchMock.mockResolvedValue(new Response(frames.join(""), {
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  }));
+  const response = await runEventsConformanceApi("srv", {
+    runTimeoutSeconds: 7, remainingRunTimeoutMs: 3_500, onCheckStart, onCheckComplete, onTriggerUpdate,
+  });
+  const [path, init] = fetchMock.mock.calls[0];
+  expect(path).toBe("/api/mcp/conformance/events");
+  expect(init.headers.Accept).toBe("text/event-stream");
+  expect(JSON.parse(init.body)).toEqual({
+    serverId: "srv", runTimeoutSeconds: 7, remainingRunTimeoutMs: 3_500,
+  });
+  expect(onCheckStart).toHaveBeenCalledWith("events-3");
+  expect(onTriggerUpdate).toHaveBeenLastCalledWith([completed, second]);
+  expect(onCheckComplete).toHaveBeenCalledWith(partial);
+  expect(response).toEqual({ success: true, result });
+});
+
+it("warns before retrying a dropped Events stream without repeating triggers", async () => {
+  fetchMock.mockResolvedValue(new Response("data: [DONE]\n\n", {
+    headers: { "content-type": "text/event-stream" },
+  }));
+
+  await expect(
+    runEventsConformanceApi("srv", { onCheckStart: vi.fn() }),
+  ).rejects.toThrow("Review the triggers before running it again.");
+  expect(fetchMock).toHaveBeenCalledOnce();
 });

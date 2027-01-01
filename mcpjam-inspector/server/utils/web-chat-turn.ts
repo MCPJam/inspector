@@ -32,6 +32,8 @@ import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
+import { mcpResourceToolsEnabledFor } from "./built-in-tools/mcp-resource-tools.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 import {
   createUiChunkProvenanceSigner,
   historyVerificationFor,
@@ -513,6 +515,11 @@ export interface WebChatTurnPrepareInputs {
    */
   toolCallCancellation?: { legacy?: boolean; modern?: boolean };
   /**
+   * Which resource tools this client's model gets, resolved for this turn from
+   * the server-side host config, so a saved change applies on the next turn.
+   */
+  modelResources?: ModelResourcesPolicy;
+  /**
    * Whether the client sends trace context on tool calls, resolved from the
    * server-side host config. Only `true` sends; the MCPJam agent route sets
    * nothing, so its turns send nothing.
@@ -618,6 +625,7 @@ export interface WebChatTurnRuntime {
    */
   elicitationBridge?: HostedElicitationBridge;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   /**
    * Hosted MRTR (§12.5, PR5) bridge — attached to the stream writer so the
    * suspending collector can emit `data-mrtr-input-required` parts. Present only
@@ -955,6 +963,10 @@ export async function streamChatTurn(
       pageTools: prepare.pageTools,
       eventTools: prepare.eventTools,
       builtInTools: prepare.builtInTools,
+      mcpResourceTools: mcpResourceToolsEnabledFor(persist.origin),
+      ...(prepare.modelResources
+        ? { modelResources: prepare.modelResources }
+        : {}),
       // The prompt section that explains `webmcp_*` tools has to be there
       // BEFORE a navigation adds them; the refresher's presence is the fact.
       pageToolsMayGrow: Boolean(prepare.refreshTools),
@@ -2236,6 +2248,7 @@ export async function streamChatTurn(
       ? { onHarnessElicitation: runtime.elicitationBridge.callback }
       : {}),
     harnessOwnedInput: runtime.harnessOwnedInput,
+    playgroundProxyForms: runtime.playgroundProxyForms,
     harnessOwnedTasks: runtime.taskCreatedBridge?.canDeliverOwnedTasks === true,
     // Hosted MRTR (§12.5) resume: emulated engine only. On a fresh resume
     // request the engine drives one retry leg (reconstructing tool

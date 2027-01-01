@@ -29,13 +29,12 @@
 
 import { useMemo } from "react";
 import { useQuery } from "convex/react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Loader2,
-  XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -46,10 +45,6 @@ import {
   type CheckVerdict,
   type SessionCheckRun,
 } from "./session-check-runs";
-
-const PASS_BADGE_CLASS =
-  "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400";
-const FAIL_BADGE_CLASS = "bg-red-500/15 text-red-700 dark:text-red-400";
 
 export function SessionChecksSection({
   chatSessionId,
@@ -160,14 +155,9 @@ function CheckRunGroup({
         </span>
         <RunStatusBadge status={run.status} />
         {verdicts.length > 0 ? (
-          <span
-            className={cn(
-              "ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold",
-              failed === 0 ? PASS_BADGE_CLASS : FAIL_BADGE_CLASS
-            )}
-          >
-            {passed} / {verdicts.length} passed
-          </span>
+          <ResultBadge tone={failed === 0 ? "passed" : "failed"} className="ml-auto">
+            {`${passed} / ${verdicts.length} passed`}
+          </ResultBadge>
         ) : null}
       </div>
 
@@ -236,19 +226,9 @@ function CheckVerdictRow({
     >
       <details className="group/row" open={defaultOpen || !verdict.passed}>
         <summary className="flex cursor-pointer list-none items-start gap-2 p-2 [&::-webkit-details-marker]:hidden">
-          <span
-            className={cn(
-              "mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold",
-              verdict.passed ? PASS_BADGE_CLASS : FAIL_BADGE_CLASS
-            )}
-          >
-            {verdict.passed ? (
-              <CheckCircle2 className="size-3" aria-hidden />
-            ) : (
-              <XCircle className="size-3" aria-hidden />
-            )}
-            {verdict.passed ? "PASS" : "FAIL"}
-          </span>
+          <ResultBadge tone={verdict.passed ? "passed" : "failed"} className="mt-0.5">
+            {verdict.passed ? "Passed" : "Failed"}
+          </ResultBadge>
           <span className="min-w-0 flex-1 text-xs font-medium">
             {verdict.name}
           </span>

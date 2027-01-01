@@ -469,6 +469,8 @@ export const APP_SURFACES = [
     canonicalPath: "/evaluate",
     routePatterns: [
       "evaluate",
+      "evaluate/preview",
+      "evaluate/preview/personas",
       "evaluate/create",
       "evaluate/eval-server/:serverId",
       "evaluate/suite/:suiteId",

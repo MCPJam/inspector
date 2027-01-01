@@ -1,5 +1,7 @@
 import { claudeInventoryPartSchema, type ClaudeInventory } from "@/shared/claude-inventory";
 import { useCursorModels } from "./use-cursor-models";
+import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
@@ -46,7 +48,9 @@ import {
 } from "@/lib/chat-auth-recovery";
 import { hydrateTurnRequestPayloads } from "@/components/evals/turn-trace-spans";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
-import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
+import type { ChatRequestLocation } from "@/shared/strict-posthog";
+import { startChatRequest } from "@/lib/request-outcomes";
+import { markChatDispatch, withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
 import {
@@ -83,6 +87,7 @@ import {
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { trackChatBannerRefusal } from "@/lib/billing-error-telemetry";
 import { askStdioCommandApprovalForChatError } from "@/lib/stdio-command-approval";
 import {
   convertToModelMessages,
@@ -320,6 +325,7 @@ import {
 import {
   HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
   isHostedElicitationDataPart,
   type HostedElicitationAction,
   type HostedElicitationRequestEvent,
@@ -356,6 +362,7 @@ import {
   buildOwnedMrtrChatResumeBody,
   createInlineFormOutcomes,
   createMrtrResumeOutcomes,
+  findSuspendedReadToolCallId,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
@@ -547,17 +554,20 @@ function pluginGlobalTurnFields(
         references: string[];
       }
     | undefined,
+  deliverContext: boolean,
 ) {
   if (!global) return {};
   return {
     pluginGlobalWorkspace: global.workspace,
-    ...(global.references.length
+    ...(deliverContext && global.references.length
       ? { pluginGlobalContextReferences: global.references }
       : {}),
   };
 }
 
 export interface UseChatSessionOptions {
+  requestLocation?: ChatRequestLocation;
+  playgroundFormConsumer?: boolean;
   onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
@@ -576,6 +586,8 @@ export interface UseChatSessionOptions {
   /** Display the named setup's exact choice without turning it into a wire override. */
   inheritedEnvironmentModel?: { modelId: string | null; modelSelection?: RequestedModelSelection | null };
   pluginContextReferences?: string[] | ((workspaceId: string) => string[]);
+  /** A comparison column can use a different client from the enclosing tab. */
+  deliverWidgetContext?: boolean;
   /**
    * The Playground's global extension owner. Its Apps have no chat of their
    * own, so their context and messages bind to whichever chat sends the turn.
@@ -1190,6 +1202,7 @@ export interface UseChatSessionReturn {
   confirmOtherChatsChecked: () => Promise<void>;
   confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
+  submitBlockReason?: string;
   inputDisabled: boolean;
   /**
    * The surface supplied a hidden environment and this chat's turns carry it
@@ -2229,6 +2242,8 @@ function isAuthDeniedError(error: unknown): boolean {
 export function useChatSession(
   options: UseChatSessionOptions,
 ): UseChatSessionReturn {
+  const activeProfile = useActiveMcpProfile();
+  const deliverWidgetContext = options.deliverWidgetContext ?? shouldDeliverModelContext(activeProfile);
   const {
     selectedServers,
     directVisibility = "private",
@@ -2250,6 +2265,7 @@ export function useChatSession(
     pickedModelSelection,
     selectionIntent = "picked",
     rememberPickedTarget = false,
+    playgroundFormConsumer = false,
   } = options;
   // Caller-provided (Playground): send local only when it will actually run
   // there. Consent-gated `engine`, device-scoped token — both from the caller.
@@ -2816,6 +2832,8 @@ export function useChatSession(
         round: event.round,
         serverId: event.serverId,
         ...(event.serverName ? { serverName: event.serverName } : {}),
+        connectionId: event.connectionId,
+        toolCallId: event.toolCallId,
         method: event.method,
         ...(event.operationLabel
           ? { operationLabel: event.operationLabel }
@@ -2862,7 +2880,7 @@ export function useChatSession(
   const [turnAuthorizationRenewal] = useState(() => createTurnAuthorizationRenewal(() => ({
     chatSessionId: chatSessionIdRef.current,
     requestId: harnessStartupRequestRef.current,
-  })));
+  }), authFetch));
   useEffect(() => () => turnAuthorizationRenewal.stop(), [turnAuthorizationRenewal]);
   const [harnessStartupPhase, setHarnessStartupPhase] = useState<HarnessStartupPhase | null>(null);
 
@@ -3539,7 +3557,7 @@ export function useChatSession(
   const outOfCredits = outOfCreditsReason !== null;
   const freeTierOnly = useFreeTierOnly();
   const { hostedCatalog } = useHostedModelCatalog();
-  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
+  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest && !hostedScenarioId, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
   const baseModels = useMemo(
     () =>
       composeAvailableModels({
@@ -4097,7 +4115,11 @@ export function useChatSession(
       // route. authFetch attaches it only to allowlisted Convex-backed paths,
       // including both /api/web/chat-v2 and local /api/mcp/chat-v2.
       if (typeof init?.body === "string") init = { ...init, body: stripForwardingRequestBody(init.body) };
-      let response = await authFetch(input, init);
+      const signal = init?.signal;
+      let response = await authFetch(
+        input,
+        signal ? { ...init, onDispatch: () => markChatDispatch(signal) } : init,
+      );
 
       // Scenario access recovery. A scenario turn re-resolves its authoritative
       // config server-side on every send, so an open tab can lose access
@@ -4239,15 +4261,16 @@ export function useChatSession(
         parsed?.limitKind === "total" || parsed?.limitKind === "concurrency"
           ? parsed.limitKind
           : undefined;
+      const bannerCode = formatErrorMessage(chatError.message)?.code;
+      // A User Testing tester is not the organization that pays.
+      if (!hostedScenarioId) trackChatBannerRefusal(bannerCode);
       notifyMCPJamLimitError({
         message: chatError.message,
         limitKind,
         ...(hostedScenarioId ? { surface: "scenario" as const } : {}),
         // Follow the banner's own reading, so an error that only quotes a
         // decline still opens the dialog the banner won't replace.
-        showsDeclinedCard:
-          formatErrorMessage(chatError.message)?.code ===
-          AUTO_TOPUP_DECLINED_CODE,
+        showsDeclinedCard: bannerCode === AUTO_TOPUP_DECLINED_CODE,
       });
       if (hostedProjectId) {
         void askStdioCommandApprovalForChatError(
@@ -4441,11 +4464,12 @@ export function useChatSession(
         ...(isHostedDirectChat && pluginWorkspace
           ? {
               pluginWorkspace,
-              pluginContextReferences:
-                typeof options.pluginContextReferences === "function"
+              pluginContextReferences: !deliverWidgetContext
+                ? []
+                : typeof options.pluginContextReferences === "function"
                   ? options.pluginContextReferences(pluginWorkspace.workspaceId)
                   : options.pluginContextReferences ?? [],
-              ...pluginGlobalTurnFields(options.pluginGlobalContext?.()),
+              ...pluginGlobalTurnFields(options.pluginGlobalContext?.(), deliverWidgetContext),
             }
           : {}),
         ...(isHostedDirectChat
@@ -4458,6 +4482,9 @@ export function useChatSession(
         // and therefore only advertises `elicitation` — when it sees this.
         hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
         hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+        ...(isHostedDirectChat && playgroundFormConsumer
+          ? { hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION }
+          : {}),
         // Handshake: tells the server this bundle can render a suspended MRTR
         // (`input_required`) round AND resume it (§12.5). The server only
         // registers the suspending collector — and therefore only takes the
@@ -4743,7 +4770,7 @@ export function useChatSession(
             : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
-          ...(widgetModelContext && widgetModelContext.length > 0
+          ...(deliverWidgetContext && widgetModelContext && widgetModelContext.length > 0
             ? { widgetModelContext }
             : {}),
         };
@@ -4782,11 +4809,13 @@ export function useChatSession(
     systemPrompt,
     selectedServers,
     directVisibility,
+    playgroundFormConsumer,
     hostedProjectId,
     pluginWorkspace?.workspaceId,
     pluginWorkspace?.version,
     options.pluginContextReferences,
     options.pluginGlobalContext,
+    deliverWidgetContext,
     chatSessionId,
     hostedSelectedServerIds,
     hostedScenarioId,
@@ -4818,6 +4847,8 @@ export function useChatSession(
   // next request without forcing a new thread.
   const latestTransportRef = useRef<ChatTransport<UIMessage>>(transport);
   latestTransportRef.current = transport;
+  const requestLocationRef = useRef(options.requestLocation);
+  requestLocationRef.current = options.requestLocation;
   const proxyTransport = useMemo<ChatTransport<UIMessage>>(
     () =>
       withWebMcpTraffic(
@@ -4825,6 +4856,8 @@ export function useChatSession(
           () => latestTransportRef.current,
           () => orgPolicySendRef.current,
         ),
+        startChatRequest,
+        () => requestLocationRef.current,
       ),
     [],
   );
@@ -5568,10 +5601,14 @@ export function useChatSession(
         throw new Error(refusal);
       };
       refuseIfPolicyBlocks();
-      const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
-        messagesRef.current,
-        round.operationLabel,
-      );
+      const toolCallId =
+        round.pluginModelOperation?.toolCallId ??
+        findSuspendedReadToolCallId(messagesRef.current, round) ??
+        findUnresolvedMrtrToolCallId(
+          messagesRef.current,
+          round.operationLabel,
+          round.toolCallId,
+        );
       if (!toolCallId) {
         // Nothing to splice the driven result into (history was reset/forked
         // under the dialog). Withdraw rather than send a resume the server
@@ -5616,6 +5653,7 @@ export function useChatSession(
         body: buildMrtrChatResumeBody({
           toolCallId,
           serverId: round.serverId,
+          connectionId: round.connectionId,
           continuationId: round.continuationId,
           round: round.round,
           responses,
@@ -7851,6 +7889,18 @@ export function useChatSession(
     confirmOtherChatsChecked,
     confirmingOtherChatsChecked,
     submitBlocked,
+    submitBlockReason: submitBlocked
+      ? stoppedTurnSendBlock ||
+        (disableForAuthentication
+          ? "Sign in to send messages in this chat."
+          : stoppingHarness || stopFailed
+            ? "Check that the previous reply stopped before sending another message."
+            : orgPolicyPending || isAuthLoading || authHeadersNotReady || hostedContextNotReady
+              ? "Wait for this chat to finish loading."
+              : orgPolicyBlocksSend
+                ? "Choose a model your organization allows."
+                : "Choose a model this client can use.")
+      : undefined,
     inputDisabled,
     hiddenEnvironmentActive,
   };

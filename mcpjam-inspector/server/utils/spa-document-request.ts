@@ -16,6 +16,8 @@
  * unreachable, and a route with a dot in its last segment would 404.
  */
 export function isSpaDocumentRequest(path: string): boolean {
+  // A bookmark to the entry document needs the same opt-out as the root.
+  if (/^\/+index[.]html$/i.test(path)) return true;
   const lastSegment = path.slice(path.lastIndexOf("/") + 1);
   return !lastSegment.includes(".");
 }

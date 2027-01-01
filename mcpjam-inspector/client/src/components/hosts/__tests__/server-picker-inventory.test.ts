@@ -67,6 +67,11 @@ const ALLOWED: Record<string, string> = {
     "Authorization prompts. Each row is one server waiting on consent with an " +
     "Authorize action; nothing is being chosen from among them.",
 
+  "components/hosted/study-frame/study-steps.tsx":
+    "The study frame's sign-in step, which replaces the overlays above behind " +
+    "`study-frame`: one row per server waiting on consent, with an Authorize " +
+    "action. Nothing is being chosen from among them.",
+
   "components/mcpjam-agent/DescribeContextStatus.tsx":
     "Recovery actions, not a choice. Each row is one server whose tools failed " +
     "to load, with a Reconnect/Retry button that re-runs the handshake and " +

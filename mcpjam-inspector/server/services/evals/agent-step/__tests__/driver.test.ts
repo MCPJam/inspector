@@ -7,6 +7,7 @@ import { CLIENT_DENIAL_MARKER } from "@/shared/tool-approval";
 import type { PersonaAppControl } from "../../../../utils/browser-harness/app-controls";
 import { createInputAnswerResolver } from "../../input-answers";
 import { bindEvalModelToolApprovals, withModelToolApprovals } from "../../model-tool-approvals";
+import { activeAgentStepDecider } from "../decisions";
 import { runAgentStep, type AgentStepBrowser, type AgentStepRun } from "../driver";
 import type { AgentStepModel, AgentStepModelRequest } from "../model";
 
@@ -100,6 +101,41 @@ describe("agent step driver", () => {
     expect(requests[1]!.prompt).toContain("replied with something other than one JSON action");
     expect(requests[1]!.prompt).toContain("Actions left: 1.");
     expect(spans[0]).toMatchObject({ name: "Agent step reply was not an action", status: "error" });
+  });
+
+  it("stops repeated App approvals at the step deadline, not a reply count", async () => {
+    const { model } = scriptedModel([
+      '{"action":"click","target":1}',
+      ...Array(70).fill('{"action":"approve"}'),
+    ]);
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const choose = model.getMockImplementation()!;
+    model.mockImplementation(request => {
+      if (model.mock.calls.length <= 71) return choose(request);
+      deadline.abort();
+      return Promise.reject(request.signal.reason);
+    });
+    let approved = 0;
+    const browser = browserWith({
+      clickPersonaAppControl: async () => {
+        const agent = activeAgentStepDecider()!;
+        while (await agent.approve({
+          serverId: "fixture", toolName: "lookup", invocationId: String(approved), input: {},
+        })) approved++;
+        return { ok: true };
+      },
+    });
+    const { args } = run({ model, browser, step: step({ timeoutMs: 500, canApprove: true }) });
+    try {
+      const result = await runAgentStep(args);
+      expect(timeout).toHaveBeenNthCalledWith(1, 500);
+      expect(approved).toBe(70);
+      expect(result.failure).toContain("ran out of time");
+      expect(model.mock.calls.at(-1)![0].signal.aborted).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("fails when the agent runs out of time, and says so", async () => {

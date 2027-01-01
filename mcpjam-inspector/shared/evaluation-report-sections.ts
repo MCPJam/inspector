@@ -68,6 +68,7 @@ export type ResultRow = {
   passed: number;
   failed: number;
   errored: number;
+  notRun: number;
   notGraded: number;
   judgeErrors: number;
   /**
@@ -77,19 +78,25 @@ export type ResultRow = {
   passRate: number | null;
 };
 
+export function sessionDidNotRun(run: EvaluationReportRun): boolean {
+  return run.status === "not_graded" && run.judge.reason === "notRun";
+}
+
 function tally(
   runs: readonly EvaluationReportRun[],
 ): Omit<ResultRow, "clientId" | "name" | "model"> {
   const count = (status: EvaluationReportRun["status"]) =>
     runs.filter((run) => run.status === status).length;
   const passed = count("pass");
+  const notRun = runs.filter(sessionDidNotRun).length;
   const decided = passed + count("fail") + count("error");
   return {
-    counted: runs.length,
+    counted: runs.length - notRun,
     passed,
     failed: count("fail"),
     errored: count("error"),
-    notGraded: count("not_graded"),
+    notRun,
+    notGraded: count("not_graded") - notRun,
     judgeErrors: count("judge_error"),
     passRate: decided === 0 ? null : passed / decided,
   };
@@ -140,7 +147,7 @@ export function resultsByGoal(report: EvaluationReport): GoalRow[] {
         return {
           clientId: client.id,
           passed: mine.filter((run) => run.status === "pass").length,
-          counted: mine.length,
+          counted: mine.filter((run) => !sessionDidNotRun(run)).length,
         };
       }),
     };
@@ -148,17 +155,24 @@ export function resultsByGoal(report: EvaluationReport): GoalRow[] {
 }
 
 export function resultsProse(report: EvaluationReport): string {
-  const ran = report.runs.length + report.exclusions.length;
   const { total } = resultsByClient(report);
   const left = report.exclusions.length;
+  const ran = total.counted + left;
   const judge = report.methodology.judgeModel;
   return [
     `${plural(ran, "session")} ran: ${plural(report.cases.length, "goal")} on ${plural(report.clients.length, "client")}.`,
+    total.notRun
+      ? `The pass rate excludes ${plural(total.notRun, "session")} that didn't run.`
+      : "",
     left > 0
       ? `${total.counted} are counted; section 10 lists the ${plural(left, "session")} left out.`
-      : "All of them are counted.",
+      : total.notRun
+        ? ""
+        : "All of them are counted.",
     judge
-      ? `${judge} graded each session's goal.`
+      ? total.notRun
+        ? `Goal judge: ${judge}.`
+        : `${judge} graded each session's goal.`
       : "No judge graded the goals.",
     total.judgeErrors > 0
       ? `${plural(total.judgeErrors, "session")} got a judge error and ${total.judgeErrors === 1 ? "isn't" : "aren't"} graded.`
@@ -280,6 +294,7 @@ export function labelCounts(
 ): { label: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const run of report.runs) {
+    if (sessionDidNotRun(run)) continue;
     const label = run.analysis[axis] ?? EVALUATION_REPORT_UNCLASSIFIED_LABEL;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
@@ -315,6 +330,7 @@ export function sessionFlow(report: EvaluationReport): ReportFlow {
   const links = new Map<string, ReportFlow["links"][number]>();
   const titles = new Map(report.cases.map((goal) => [goal.id, goal.title]));
   for (const run of report.runs) {
+    if (sessionDidNotRun(run)) continue;
     const path = stages.map((stage) => {
       const label =
         stage === "goal"

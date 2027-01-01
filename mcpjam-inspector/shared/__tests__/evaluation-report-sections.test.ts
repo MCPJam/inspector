@@ -4,8 +4,10 @@ import {
   acmeNotesDraft,
   acmeNotesReport,
   acmeNotesSwarmDraft,
+  approvalBlockedReport,
 } from "../__fixtures__/evaluation-report";
 import {
+  FLOW_AXES,
   conformanceProse,
   coverageProse,
   featureTestedBy,
@@ -167,6 +169,20 @@ describe("evaluation report sections", () => {
       { label: "Satisfied", count: 1 },
       { label: "Other / unclassified", count: 3 },
     ]);
+  });
+
+  it("excludes a blocked session from totals, flow and label counts", () => {
+    const report = approvalBlockedReport();
+    const counted = { ...report, runs: report.runs.slice(0, 1) };
+    expect(resultsByClient(report).total).toMatchObject({
+      counted: 1,
+      notRun: 1,
+      passRate: 1,
+    });
+    expect(sessionFlow(report)).toEqual(sessionFlow(counted));
+    for (const axis of FLOW_AXES) {
+      expect(labelCounts(report, axis)).toEqual(labelCounts(counted, axis));
+    }
   });
 
   it("draws the flow from the labels the version froze", () => {

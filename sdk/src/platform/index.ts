@@ -35,6 +35,7 @@ export {
   disabledOperations,
   featureAvailabilityFromReport,
   isOperationAvailable,
+  isScopedPreviewOperation,
   operationFeature,
   type FeatureAvailability,
   type OperationFeature,
@@ -43,6 +44,7 @@ export {
 } from "./features.js";
 
 export { CLIENT_DECLARATION_HEADER } from "./client-declaration.js";
+export { accountsChosenForRun } from "./eval-run-accounts.js";
 export {
   DEFAULT_PLATFORM_API_BASE_URL,
   DEFAULT_PLATFORM_USER_AGENT,
@@ -92,6 +94,18 @@ export {
 } from "./permalinks.js";
 
 export { readEvalRunDecisionSummary } from "../eval-decision-summary.js";
+// Also on `/contract`; re-exported here so the Worker can read a credit
+// refusal without the contract barrel, which does not tree-shake.
+export {
+  formatCreditRecovery,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "../contract/credit-recovery.js";
+export {
+  isCreditBlock,
+  type EvalResumeInstruction,
+  type EvalResumeWithheld,
+} from "../eval-credit-resume.js";
 export type {
   PlatformWidgetSessionTarget,
   PlatformWidgetViewport,
@@ -205,6 +219,13 @@ export type { PlatformSessionExportObjectPart } from "./session-export-types.js"
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export * from "./mock-sign-in-operations.js";
+export * from "./eval-coverage.js";
+export * from "./goal-discovery.js";
+export * from "./eval-benchmark-operations.js";
+export * from "./benchmark-approval-operations.js";
+export * from "./review-resume-operations.js";
+export * from "./finding-evaluator-operations.js";
+export * from "./experiment-round-operation.js";
 export * from "./review-operations.js";
 export type * from "./review-types.js";
 export * from "./climb-operations.js";
@@ -237,6 +258,7 @@ export {
   type RunTargetHost,
   type RunTargetPlan,
 } from "./suite-run-plans.js";
+export { resolveSuiteHostTargets } from "./suite-client-targets.js";
 
 export type {
   PlatformScenarioSummary,
@@ -1268,3 +1290,10 @@ export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
 export * from "./recorded-app-operations.js";
 export * from "./propose-eval-case-operation.js";
 export * from "./propose-eval-cases-operation.js";
+export * from "./eval-persona-accounts.js";
+export * from "./eval-journeys.js";
+export * from "./eval-journey-operations.js";
+
+export * from "./eval-benchmarks.js";
+
+export * from "./held-connectors.js";

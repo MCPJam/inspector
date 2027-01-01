@@ -86,6 +86,24 @@ describe("where each client in the run runs", () => {
     expect(state.check).toHaveBeenCalledWith("claude-code");
   });
 
+  it("allows replacing a local client without asking to turn telemetry back on", () => {
+    const message = "Couldn't check whether Claude Code can run on this machine because telemetry is off.";
+    const blocked = venues([{
+      harnessId: "claude-code",
+      name: "Claude Code",
+      state: { kind: "refused", message, fix: "choose-another" },
+    }]);
+    const { rerender } = render(<SuiteRunVenues disabled={false} venues={blocked} />);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    const available = venues([{ harnessId: "codex", name: "Codex", state: { kind: "cloud" } }]);
+    rerender(<SuiteRunVenues disabled={false} venues={available} />);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.getByText("Runs in the cloud")).toBeTruthy();
+    expect(blocked.check).not.toHaveBeenCalled();
+    expect(blocked.setUp).not.toHaveBeenCalled();
+  });
+
   it("renders nothing for a run without harness clients", () => {
     const { container } = render(<SuiteRunVenues disabled={false} venues={venues([])} />);
     expect(container.innerHTML).toBe("");

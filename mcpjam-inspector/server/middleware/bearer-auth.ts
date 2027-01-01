@@ -35,6 +35,7 @@ import { rateLimitResponse } from "../lib/rate-limit-contract.js";
 import { guardWorkosValidation } from "./preauth-flood-guard.js";
 import { hasServiceCredential, isServiceCredentialUnavailableError, WORKOS_API_KEY_FEATURE } from "../services/service-credential.js";
 import {
+  cachedBindingRefusal,
   evictExchangedApiKey,
   exchangeApiKey,
   type ApiKeyExchange,
@@ -540,9 +541,14 @@ async function authenticateApiKeyByExchange(
   next: Next,
   token: string,
 ): Promise<Response | void | typeof FALL_BACK_TO_LOCAL_VALIDATION> {
+  const backendValidates = usesBackendEvalAdmission(c);
   let result: ApiKeyExchange;
   try {
-    result = await exchangeApiKey(token, "rest");
+    result = await exchangeApiKey(
+      token,
+      "rest",
+      backendValidates ? "backend" : "inspector",
+    );
   } catch (error) {
     if (isServiceCredentialUnavailableError(error)) {
       return hostedOnlyResponse(c, WORKOS_API_KEY_FEATURE);
@@ -558,7 +564,7 @@ async function authenticateApiKeyByExchange(
 
   const exchanged = result.value;
   c.set("analyticsUserId", exchanged.externalId);
-  if (!usesBackendEvalAdmission(c)) {
+  if (!backendValidates) {
     const limited = refuseOverRateLimit(c, exchanged.apiKeyId, API_KEY_RATE_LIMITED);
     if (limited) return limited;
   }
@@ -582,7 +588,19 @@ async function authenticateApiKeyByExchange(
     mcpjam_organization_id: exchanged.organizationId,
   });
   await next();
-  if (c.res.status === 401) evictExchangedApiKey(token, "rest", exchanged.token);
+  if (c.res.status !== 401) return;
+  evictExchangedApiKey(token, "rest", exchanged.token);
+  if (!result.validateAtBackend) return;
+
+  // Convex has already denied the operation. Only recover the legacy reason
+  // from the binding; a failed lookup must leave that refusal intact.
+  const reason = await cachedBindingRefusal(exchanged).catch(() => {
+    logger.warn("Could not classify a refused exchanged eval token");
+    return null;
+  });
+  if (reason) {
+    c.res = refuseExchangedApiKey(c, { kind: "refused", status: 401, reason });
+  }
 }
 
 /** The backend's refusal, in the answers local validation gives. */

@@ -491,9 +491,11 @@ export function MultiModelChatCard({
               message={errorMessage.message}
               errorDetails={errorMessage.details}
               code={errorMessage.code}
+              recovery={errorMessage.recovery}
               statusCode={errorMessage.statusCode}
               isRetryable={errorMessage.isRetryable}
               isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
+              isScenarioSession={Boolean(hostedContext?.scenarioId)}
               onChangeProtocolVersion={changeProtocolVersionHandler}
             />
           </div>

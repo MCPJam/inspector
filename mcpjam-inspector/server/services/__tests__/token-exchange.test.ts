@@ -95,19 +95,42 @@ describe("exchangeApiKey", () => {
     });
   });
 
-  it("reuses the token until a minute before it expires, then exchanges again", async () => {
+  it.each(["inspector", "backend"] as const)("refreshes inside the last minute in %s validation mode", async (validation) => {
     const fetchMock = vi.fn(async () => exchanged());
     vi.stubGlobal("fetch", fetchMock);
 
-    await exchangeApiKey(KEY, "rest");
+    await exchangeApiKey(KEY, "rest", validation);
     vi.setSystemTime(NOW + 539_000);
-    await exchangeApiKey(KEY, "rest");
+    await exchangeApiKey(KEY, "rest", validation);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     vi.setSystemTime(NOW + 540_000);
     fetchMock.mockImplementationOnce(async () => exchanged(NOW + 1_140_000));
-    await exchangeApiKey(KEY, "rest");
+    const refreshed = await exchangeApiKey(KEY, "rest", validation);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(lookupBinding).toHaveBeenCalledTimes(validation === "inspector" ? 1 : 0);
+    expect(refreshed).not.toHaveProperty("validateAtBackend");
+  });
+
+  it("re-exchanges instead of serving a binding check completed after eviction", async () => {
+    const fetchMock = vi.fn(async () => exchanged());
+    vi.stubGlobal("fetch", fetchMock);
+    await exchangeApiKey(KEY, "rest");
+    const lookup = Promise.withResolvers<{ mcpjamOrganizationId: string }>();
+    lookupBinding.mockReturnValueOnce(lookup.promise);
+
+    const inspectorOnly = exchangeApiKey(KEY, "rest");
+    const forwarded = await exchangeApiKey(KEY, "rest", "backend");
+    expect(forwarded).toMatchObject({ kind: "exchanged", validateAtBackend: true });
+    evictExchangedApiKey(KEY, "rest", "exchanged-jwt");
+    fetchMock.mockImplementationOnce(async () =>
+      Response.json({ reason: "invalid_key" }, { status: 401 }),
+    );
+    lookup.resolve({ mcpjamOrganizationId: "org_1" });
+
+    expect(await inspectorOnly).toEqual({ kind: "refused", status: 401, reason: "invalid_key" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(tokenExchangeCacheForTests().values).toEqual([]);
   });
 
   it.each([

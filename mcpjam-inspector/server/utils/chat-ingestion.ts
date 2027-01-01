@@ -284,6 +284,7 @@ export function buildDirectHostConfig(input: {
 export interface PersistedTurnTrace {
   claudeInventory?: ClaudeInventory;
   clientActions?: import("@mcpjam/sdk/contract").ClientActionReceipt[];
+  clientActionsOmitted?: number;
   runUnloadedToolCalls?: boolean;
   engineVersion?: string;
   setupAtTurn?: SetupAtTurn;

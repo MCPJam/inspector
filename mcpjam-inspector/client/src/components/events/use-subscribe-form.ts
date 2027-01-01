@@ -1,12 +1,9 @@
 import { useRef, useState } from "react";
-import {
-  checkCallbackUrl,
-  DEFAULT_LOCAL_WEBHOOK_TTL_MS,
-  type ReceiverChoice,
-} from "@mcpjam/sdk/browser";
+import { DEFAULT_LOCAL_WEBHOOK_TTL_MS } from "@mcpjam/sdk/browser";
 import {
   httpsReceiverOf,
-  useCallbackPreference,
+  useCallbackForm,
+  type CallbackForm,
 } from "./use-callback-preference";
 import { preferredDeliveryModes } from "@/shared/client-events";
 import {
@@ -17,6 +14,7 @@ import {
 import type {
   EventDescriptorView,
   EventsDeliveryModeView,
+  EventsReceiverChoice,
 } from "@/shared/events-api";
 
 export interface SubscribeFormValue {
@@ -25,12 +23,12 @@ export interface SubscribeFormValue {
   maxAgeMs?: number;
   /** `null` asks for no expiry; absent leaves it to the server. */
   ttlMs?: number | null;
-  /** Local webhook only: the user acknowledged the development receiver. */
+  /** Local webhook only: the receiver is plain `http`. */
   insecureLocalReceiver?: boolean;
-  receiver?: ReceiverChoice;
+  receiver?: EventsReceiverChoice;
 }
 
-export interface SubscribeForm {
+export interface SubscribeForm extends CallbackForm {
   fields: FormField[];
   onFieldChange: (name: string, value: unknown) => void;
   onToggleField: (name: string, isSet: boolean) => void;
@@ -41,16 +39,6 @@ export interface SubscribeForm {
   setRawJson: (value: string) => void;
   mode: EventsDeliveryModeView | null;
   setMode: (mode: EventsDeliveryModeView) => void;
-  receiverKind: ReceiverChoice["kind"];
-  setReceiverKind: (kind: ReceiverChoice["kind"]) => void;
-  customCallbackUrl: string;
-  setCustomCallbackUrl: (value: string) => void;
-  callbackUrl?: string;
-  callbackUrlError: string | null;
-  /** HTTP callbacks need explicit consent for each subscription. */
-  needsAcknowledgement: boolean;
-  acknowledged: boolean;
-  setAcknowledged: (value: boolean) => void;
   maxAgeMs: string;
   setMaxAgeMs: (value: string) => void;
   ttlMs: string;
@@ -113,9 +101,8 @@ export function useSubscribeForm({
   const [rawMode, setRawMode] = useState(false);
   const [rawJson, setRawJson] = useState("{}");
   const [pickedMode, setMode] = useState<EventsDeliveryModeView | null>(null);
-  const callback = useCallbackPreference(projectId, hosted ? undefined : serverId);
-  const { draft, saved } = callback;
-  const [acknowledged, setAcknowledged] = useState(false);
+  const callback = useCallbackForm(projectId, hosted ? undefined : serverId);
+  const { saved } = callback;
   const [maxAgeMs, setMaxAgeMs] = useState("");
   const [ttlMs, setTtlMs] = useState("");
   const [noExpiry, setNoExpiry] = useState(false);
@@ -138,7 +125,6 @@ export function useSubscribeForm({
     setFields(next);
     setRawMode(next.length === 0);
     setRawJson("{}");
-    setAcknowledged(false);
     setMaxAgeMs("");
     setTtlMs("");
     setNoExpiry(false);
@@ -155,26 +141,18 @@ export function useSubscribeForm({
       : (preferredDeliveryModes(modes, {
           runtime: hosted ? "hosted" : "local",
           serverSignedIn,
-          httpsReceiver: !hosted && httpsReceiverOf(saved) !== undefined,
+          httpsReceiver: !hosted && httpsReceiverOf(saved, projectId) !== undefined,
         })[0] ?? null);
 
   const localWebhook = !hosted && mode === "webhook";
-  const custom = localWebhook && draft.kind === "custom";
-  const checked = custom ? checkCallbackUrl(draft.url) : undefined;
-  const receiver: ReceiverChoice | undefined = localWebhook
-    ? custom
-      ? checked?.ok ? { kind: "custom", baseUrl: checked.url.href } : undefined
-      : { kind: "local" }
-    : undefined;
-  const needsAcknowledgement = localWebhook && (!custom || checked?.ok === true && checked.insecure);
+  const receiver = localWebhook ? callback.receiver : undefined;
   const canSubmit =
     event !== undefined &&
     mode !== null &&
     modes.includes(mode) &&
     blockedReason === null &&
     !busy &&
-    (!localWebhook || receiver !== undefined) &&
-    (!needsAcknowledgement || acknowledged);
+    (!localWebhook || receiver !== undefined);
 
   const onFieldChange = (name: string, value: unknown) => {
     setFields((previous) =>
@@ -244,7 +222,7 @@ export function useSubscribeForm({
         ...(maxAge.value !== undefined ? { maxAgeMs: maxAge.value } : {}),
         ...(effectiveTtl !== undefined ? { ttlMs: effectiveTtl } : {}),
         ...(receiver ? { receiver } : {}),
-        ...(needsAcknowledgement ? { insecureLocalReceiver: true } : {}),
+        ...(receiver && callback.fields.plainHttp ? { insecureLocalReceiver: true } : {}),
       }),
     ).finally(() => {
       submitting.current = false;
@@ -261,25 +239,7 @@ export function useSubscribeForm({
     setRawJson,
     mode,
     setMode,
-    receiverKind: draft.kind,
-    setReceiverKind: (kind) => {
-      callback.setDraft({ ...draft, kind });
-      const previous = checkCallbackUrl(draft.url);
-      callback.remember(kind === "local"
-        ? { kind }
-        : { kind, baseUrl: previous.ok ? previous.url.href : "" });
-      setAcknowledged(false);
-    },
-    customCallbackUrl: draft.url,
-    setCustomCallbackUrl: (url) => {
-      callback.setDraft({ ...draft, url });
-      setAcknowledged(false);
-    },
-    callbackUrl: checked?.ok ? checked.url.href : undefined,
-    callbackUrlError: draft.url.trim() && checked && !checked.ok ? checked.reason : null,
-    needsAcknowledgement,
-    acknowledged,
-    setAcknowledged,
+    ...callback.fields,
     maxAgeMs,
     setMaxAgeMs,
     ttlMs,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   mergeSystemToolsIntoAvailableTools,
   systemToolsToAssertable,
+  withMcpResourceTools,
   type AssertableTool,
 } from "../harness-system-tools";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
@@ -72,5 +73,26 @@ describe("mergeSystemToolsIntoAvailableTools", () => {
     );
     expect(merged.filter((t) => t.name === "bash")).toHaveLength(1);
     expect(merged.find((t) => t.name === "bash")?.source).toBeUndefined();
+  });
+});
+
+describe("withMcpResourceTools", () => {
+  it("adds MCPJam's resource tools after the server's, marked as not callable by a pinned step", () => {
+    expect(withMcpResourceTools(MCP_TOOLS)).toEqual([
+      ...MCP_TOOLS,
+      { name: "list_mcp_resources", source: "system" },
+      { name: "list_mcp_resource_templates", source: "system" },
+      { name: "read_mcp_resource", source: "system" },
+    ]);
+  });
+
+  it("keeps a server's own tool of the same name", () => {
+    const own = { name: "list_mcp_resources", serverId: "srv_1" };
+    const tools = withMcpResourceTools([own]);
+    expect(tools.filter((t) => t.name === own.name)).toEqual([own]);
+  });
+
+  it("leaves an empty list empty, so the pickers still take a typed name", () => {
+    expect(withMcpResourceTools([])).toEqual([]);
   });
 });

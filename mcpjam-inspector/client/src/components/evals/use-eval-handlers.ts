@@ -15,7 +15,7 @@ import {
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
-import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
+import { buildEvaluatePath, navigateApp, useAppNavigate } from "@/lib/app-navigation";
 import type { EvalRoute, SuiteOverviewView } from "@/lib/eval-route-types";
 import type {
   EvalCase,
@@ -56,6 +56,7 @@ import {
   getEvalApiEndpoints,
   rethrowIfBillingError,
   runEvals,
+  runPinnedJourney,
   runEvalTestCase,
   type GenerationOptions,
 } from "@/lib/apis/evals-api";
@@ -64,6 +65,7 @@ import { serverIdsForRefs, type SharedEvalAccountSelection } from "@/lib/evals/e
 import { normalizeHostedServerNames } from "@/lib/apis/web/context";
 import { generateAndPersistEvalTests } from "@/lib/evals/generate-and-persist-tests";
 import { useConvexAccessToken } from "@/hooks/use-convex-access-token";
+import type { JourneyCapability, JourneyRunSelection } from "@/lib/evals/journey-run-selection";
 import {
   getDefaultTestCaseModelValue,
   getRunnableCaseModels,
@@ -76,6 +78,30 @@ import {
   resolveQuickRunEnvironments,
 } from "./environment-quick-run";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+
+const findJourneyRun = makeFunctionReference<
+  "query",
+  { suiteId: string; idempotencyKey: string },
+  { runId: string } | null
+>("testSuites:findSuiteRunByIdempotencyKey");
+
+export function useJourneyRunLaunch(projectId: string, onResult?: (suiteId: string, runId: string) => void) {
+  const navigate = useAppNavigate();
+  const convex = useConvex();
+  const open = (suiteId: string, runId: string) =>
+    onResult ? onResult(suiteId, runId) : navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
+  return {
+    async start(selection: JourneyRunSelection, idempotencyKey: string, capability: JourneyCapability) {
+      const runId = await runPinnedJourney(projectId, selection, idempotencyKey, capability);
+      open(selection.suiteId, runId);
+    },
+    async recover(suiteId: string, idempotencyKey: string) {
+      const match = await convex.query(findJourneyRun, { suiteId, idempotencyKey });
+      if (match) open(suiteId, match.runId);
+      return Boolean(match);
+    },
+  };
+}
 
 /**
  * What a suite launch produced. `runIds` are the run documents that were

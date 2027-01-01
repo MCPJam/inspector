@@ -7,6 +7,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
+import { Hono } from "hono";
+import { withRequestAnalytics } from "../../utils/request-analytics.js";
 
 const { createConvexClientMock, runConformanceMock } = vi.hoisted(() => ({
   createConvexClientMock: vi.fn(),
@@ -583,6 +586,7 @@ describe("executePersistedConformanceRun usage telemetry", () => {
     });
     // Start every case with server analytics on; each case sets the rest.
     vi.stubEnv("DO_NOT_TRACK", "");
+    vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
     vi.stubEnv("VITE_DISABLE_POSTHOG_LOCAL", "");
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -599,6 +603,37 @@ describe("executePersistedConformanceRun usage telemetry", () => {
     });
   };
 
+  it("carries request opt-outs through the real executor, only for that request", async () => {
+    vi.stubEnv("ENVIRONMENT", "prod");
+    const report = await checkProperty(async (draw) => {
+      const header = draw.pick(["DNT", "Sec-GPC"]);
+      const value = draw.pick(["1", "0, yes", "0"]);
+      const quiet = value !== "0";
+      const app = new Hono();
+      app.use("*", withRequestAnalytics);
+      app.post("/", async (c) => {
+        await run("api");
+        return c.json({ ok: true });
+      });
+      for (const headers of [{ [header]: value }, {}]) {
+        runConformanceMock.mockClear();
+        const res = await app.request("/", { method: "POST", headers });
+        expect(res.status).toBe(200);
+        expect(runConformanceMock).toHaveBeenCalledTimes(1);
+        const config = runConformanceMock.mock.calls[0]![0];
+        if (quiet && header in headers) {
+          expect(config).toMatchObject({ __suppressTelemetry: true });
+          expect(config).not.toHaveProperty("__telemetryRunSource");
+        } else {
+          expect(config).toMatchObject({ __telemetryRunSource: "api" });
+          expect(config).not.toHaveProperty("__suppressTelemetry");
+        }
+      }
+      draw.saw(quiet ? "suppressed" : "enabled");
+    }, { everyCase: true, maxCases: 6 });
+    expect(report.saw).toEqual({ suppressed: 4, enabled: 2 });
+  });
+
   it.each(["api", "github_app", "benchmark"] as const)(
     "labels a prod %s run for the SDK to count",
     async (source) => {
@@ -613,6 +648,7 @@ describe("executePersistedConformanceRun usage telemetry", () => {
   it.each([
     ["a staging api run", "staging", {}, "api"],
     ["a prod run with DO_NOT_TRACK", "prod", { DO_NOT_TRACK: "1" }, "api"],
+    ["a prod run with the MCPJam opt-out", "prod", { MCPJAM_TELEMETRY_DISABLED: "true" }, "api"],
     [
       "a prod run with local analytics off",
       "prod",

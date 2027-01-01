@@ -18,7 +18,7 @@ import type { FormField } from "@/lib/tool-form";
 import type { SavedRequest } from "@/lib/types/request-types";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { BrowserToolsState } from "@/hooks/useBrowserTools";
-import { LoggerView } from "../logger-view";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import {
   ResizablePanelGroup,
   ResizablePanel,
@@ -104,6 +104,8 @@ export function PlaygroundLeft({
   onAddServerRequested,
   connectServerControl,
 }: PlaygroundLeftProps) {
+  // The inline logger comes only from the Playground's devtools handle.
+  const LoggerView = useClientPageDevtools()?.view("logs");
   const [isListExpanded, setIsListExpanded] = useState(!selectedToolName);
   const [activeTab, setActiveTab] = useState<"tools" | "saved">("tools");
   const [searchQuery, setSearchQuery] = useState("");
@@ -382,7 +384,7 @@ export function PlaygroundLeft({
       <PlaygroundAuthChallengeCards />
 
       {/* Middle Content Area + Logger */}
-      {showLogger ? (
+      {showLogger && LoggerView ? (
         <ResizablePanelGroup
           direction="vertical"
           className="flex-1 min-h-0"
