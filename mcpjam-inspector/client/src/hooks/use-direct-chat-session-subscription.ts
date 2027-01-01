@@ -1,10 +1,15 @@
-import { useArtifactQuery } from "@/lib/artifact-query";
+import { useArtifactQueryResult } from "@/lib/artifact-query";
+import { isHistoryAccessLimitedError } from "@/lib/billing-entitlements";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import type {
   ChatHistoryDetailSession,
   ChatHistoryWidgetSnapshot,
 } from "@/lib/apis/web/chat-history-api";
 
+/**
+ * `isHistoryLimited` is true when the plan's history window hides this chat.
+ * Any other failure is thrown during render, as `useQuery` would.
+ */
 export function useDirectChatSessionSubscription({
   sessionId,
   projectId,
@@ -18,7 +23,7 @@ export function useDirectChatSessionSubscription({
   const canQuery = enabled && isUserReady;
   // Both results carry short-lived artifact links (the transcript and each
   // widget's HTML / tool output), so they re-run when a link expires.
-  const session = useArtifactQuery<ChatHistoryDetailSession | null>(
+  const session = useArtifactQueryResult<ChatHistoryDetailSession | null>(
     "directChatHistory:getCurrentSession",
     canQuery && sessionId
       ? {
@@ -28,7 +33,7 @@ export function useDirectChatSessionSubscription({
       : "skip",
   );
 
-  const widgetSnapshots = useArtifactQuery<ChatHistoryWidgetSnapshot[]>(
+  const widgetSnapshots = useArtifactQueryResult<ChatHistoryWidgetSnapshot[]>(
     "directChatHistory:getCurrentSessionWidgetSnapshots",
     canQuery && sessionId ? { sessionId } : "skip",
   );
@@ -39,5 +44,15 @@ export function useDirectChatSessionSubscription({
   // we pass `undefined` for turnTraces to loadChatSession, which treats it as
   // "preserve existing trace state" rather than wiping it. This keeps the
   // component safe to render when the paired backend function isn't deployed.
-  return { session, widgetSnapshots };
+  const errors = [session.error, widgetSnapshots.error].filter(
+    (error) => error !== undefined,
+  );
+  const failure = errors.find((error) => !isHistoryAccessLimitedError(error));
+  if (failure) throw failure;
+
+  return {
+    session: session.data,
+    widgetSnapshots: widgetSnapshots.data,
+    isHistoryLimited: errors.length > 0,
+  };
 }

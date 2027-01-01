@@ -2,6 +2,7 @@ import type { CaseRunLaunchOptions } from "./types";
 import { useRunGroupSummaries } from "./use-run-group-summaries";
 import { useSelectedRun } from "./use-selected-run";
 import { JudgeInstructionsEditor } from "./judge-instructions-editor";
+import { HistoryAccessBlocked } from "@/components/billing/HistoryAccessNotice";
 import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
 import {
   formatDeletedServerActionReason,
@@ -2562,6 +2563,8 @@ export function SuiteIterationsView({
               />
             ) : selectedRunId && selectedRunState.isLoading ? (
               <RowsLoading key={contentKey} label="Loading run..." />
+            ) : selectedRunState.isHistoryLimited ? (
+              <HistoryAccessBlocked key={contentKey} surface="evals" />
             ) : selectedRunId && selectedRunState.isUnavailable ? (
               <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
                 Run unavailable.
@@ -2980,6 +2983,10 @@ export function SuiteIterationsView({
             ) : viewMode === "run-detail" &&
               (selectedRunState.isLoading || compareBase.isLoading) ? (
               <RowsLoading key={contentKey} label="Loading run..." />
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isHistoryLimited ||
+                compareBase.isHistoryLimited) ? (
+              <HistoryAccessBlocked key={contentKey} surface="evals" />
             ) : viewMode === "run-detail" &&
               (selectedRunState.isUnavailable ||
                 compareBase.isUnavailable ||

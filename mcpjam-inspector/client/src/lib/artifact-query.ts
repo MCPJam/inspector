@@ -1,5 +1,7 @@
 import { useQuery } from "convex/react";
+import type { Value } from "convex/values";
 import { useEffect, useRef } from "react";
+import { useSoftQuery, type SoftQueryResult } from "@/hooks/use-soft-query";
 import { registerArtifactUrls, useArtifactUrlEpoch } from "./artifact-urls";
 
 /**
@@ -17,12 +19,39 @@ export function useArtifactQuery<T>(
   name: string,
   args: Record<string, unknown> | "skip",
 ): T | undefined {
-  const epoch = useArtifactUrlEpoch();
-  const queryArgs =
-    args === "skip" || epoch === undefined
-      ? args
-      : { ...args, urlEpoch: epoch };
+  const queryArgs = useArtifactQueryArgs(args);
   const result = useQuery(name as never, queryArgs as never) as T | undefined;
+  return useRetainedArtifactResult(args, result);
+}
+
+/**
+ * `useArtifactQuery` for a caller that renders some refusals itself: the error
+ * is returned instead of thrown during render. The caller must rethrow the
+ * errors it does not handle.
+ */
+export function useArtifactQueryResult<T>(
+  name: string,
+  args: Record<string, Value> | "skip",
+): SoftQueryResult<T> {
+  const queryArgs = useArtifactQueryArgs(args);
+  const { data, error } = useSoftQuery<T>(name, queryArgs);
+  const retained = useRetainedArtifactResult(args, data);
+  return { data: error ? undefined : retained, error };
+}
+
+function useArtifactQueryArgs<A extends Record<string, unknown>>(
+  args: A | "skip",
+): (A & { urlEpoch?: number }) | "skip" {
+  const epoch = useArtifactUrlEpoch();
+  return args === "skip" || epoch === undefined
+    ? args
+    : { ...args, urlEpoch: epoch };
+}
+
+function useRetainedArtifactResult<T>(
+  args: Record<string, unknown> | "skip",
+  result: T | undefined,
+): T | undefined {
   useEffect(() => {
     if (result !== undefined) registerArtifactUrls(result);
   }, [result]);

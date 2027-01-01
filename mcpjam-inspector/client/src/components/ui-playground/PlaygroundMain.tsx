@@ -1,11 +1,7 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
-import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { showHistoryAccessBlockedToast } from "@/components/billing/HistoryAccessNotice";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
-import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
-import {
-  HISTORY_ACCESS_EXPIRED_LINK_COPY,
-  HISTORY_ACCESS_LIMITED_ERROR_CODE,
-} from "@/lib/billing-entitlements";
+import { HISTORY_ACCESS_LIMITED_ERROR_CODE } from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { useEventSwitch } from "@/components/playground/events/event-return";
@@ -4013,6 +4009,7 @@ export function PlaygroundMain({
   const {
     session: reactiveHistorySession,
     widgetSnapshots: reactiveHistoryWidgetSnapshots,
+    isHistoryLimited: reactiveHistoryLimited,
   } = useDirectChatSessionSubscription({
     sessionId: activeHistorySessionId,
     projectId: convexProjectId,
@@ -4068,7 +4065,8 @@ export function PlaygroundMain({
   suppressHistoryConflictToastRef.current = suppressHistoryConflictToast;
 
   const detachHistorySession = useCallback(
-    (toastMessage: string, opts?: { silent?: boolean }) => {
+    // A null message means the caller already told the user why.
+    (toastMessage: string | null, opts?: { silent?: boolean }) => {
       resumedThreadSendBaselineRef.current = null;
       cancelPendingHistorySelection({ stay: true });
       // The fork re-mints the session id with an empty transcript, so with no
@@ -4083,8 +4081,8 @@ export function PlaygroundMain({
       // mutates the session (e.g. a replayed "Add to cart" click fires a tool
       // call), so a "changed elsewhere" alarm there is self-inflicted noise. The
       // detach still happens; we just skip the user-facing toast.
-      const notify = (message: string) => {
-        if (!opts?.silent) {
+      const notify = (message: string | null) => {
+        if (message && !opts?.silent) {
           toast.error(message);
         }
       };
@@ -4137,6 +4135,12 @@ export function PlaygroundMain({
     }
 
     if (loadingHistorySessionId === activeHistorySessionId) {
+      return;
+    }
+
+    if (reactiveHistoryLimited) {
+      showHistoryAccessBlockedToast("playground");
+      detachHistorySession(null);
       return;
     }
 
@@ -4202,6 +4206,7 @@ export function PlaygroundMain({
     isStreaming,
     loadingHistorySessionId,
     loadHistorySession,
+    reactiveHistoryLimited,
     reactiveHistorySession,
     reactiveHistoryWidgetSnapshots,
     resumedVersion,
@@ -4486,6 +4491,13 @@ export function PlaygroundMain({
           setViewingHistoryReplay(false);
           clearOpenedColumn();
         }
+        if (
+          err instanceof WebApiError &&
+          err.code === HISTORY_ACCESS_LIMITED_ERROR_CODE
+        ) {
+          showHistoryAccessBlockedToast("playground");
+          return;
+        }
         console.error("[PlaygroundMain] Failed to load chat session", err);
         toast.error("Failed to load chat history.");
       } finally {
@@ -4589,31 +4601,7 @@ export function PlaygroundMain({
         ) {
           if (error.status === 403) {
             if (error.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
-              const { organizationId } = getFreeHistoryAccessState();
-              track("plan_limit_history_expired_link_shown", {
-                location: "playground",
-                organization_id: organizationId,
-                surface: "playground",
-              });
-              toast.error(HISTORY_ACCESS_EXPIRED_LINK_COPY, {
-                action: organizationId
-                  ? {
-                      label: "Upgrade",
-                      onClick: () => {
-                        track("plan_limit_history_upgrade_clicked", {
-                          location: "playground",
-                          organization_id: organizationId,
-                          surface: "playground",
-                          variant: "expired_link",
-                          context: "expired_link",
-                        });
-                        navigateApp(
-                          buildOrganizationPath(organizationId, "plans"),
-                        );
-                      },
-                    }
-                  : undefined,
-              });
+              showHistoryAccessBlockedToast("playground");
             } else {
               toast.error("You no longer have access to that chat.");
             }

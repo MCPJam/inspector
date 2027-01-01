@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { isHistoryAccessLimitedError } from "@/lib/billing-entitlements";
 import type { EvalSuiteRun } from "./types";
 
 const selectedRunQuery = makeFunctionReference<
@@ -32,5 +33,8 @@ export function useSelectedRun(suiteId: string, runId: string | null) {
       Boolean(runId) &&
       result !== undefined &&
       (!result || result instanceof Error || result.suiteId !== suiteId),
+    /** Unavailable because the plan's history window hides this run. */
+    isHistoryLimited:
+      result instanceof Error && isHistoryAccessLimitedError(result),
   };
 }

@@ -8,6 +8,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { reportCaught } from "./error-reporting";
 import { isEnvironmentErrorPayload } from "./environment-error";
+import { isHistoryAccessLimitedError } from "./billing-entitlements";
 import {
   isAuthorizationRefusal,
   isSessionRevokedError,
@@ -85,6 +86,7 @@ export function traceConvexQueries(
         if (
           isAuthorizationRefusal(error) ||
           isParentDeletedRefusal(error) ||
+          isHistoryAccessLimitedError(error) ||
           isEnvironmentRefusal(error)
         )
           return;
