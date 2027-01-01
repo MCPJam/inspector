@@ -112,7 +112,7 @@ export function useGatewayDraft({
       setDirty(true);
     };
 
-  // A Test answers for the URL, key and runtime it ran with. Editing any of
+  // A Test answers for its URL, key, runtime and configured APIs. Editing any of
   // them makes a pending answer stale, drops a finished one, and a new Test
   // can start.
   const editProbe =
@@ -133,7 +133,7 @@ export function useGatewayDraft({
   };
 
   const runTest = async (runtimeLocation: GatewayRuntimeLocation = runtime) => {
-    if (!baseUrl.trim() || testing) return;
+    if (!baseUrl.trim() || testing || (editProvider && !apis.length)) return;
     const needsKey = inspectorTestKeyOutcome(
       editProvider,
       runtimeLocation,
@@ -154,7 +154,7 @@ export function useGatewayDraft({
         runtimeLocation,
         baseUrl: baseUrl.trim(),
         ...(secret.trim() ? { secret: secret.trim() } : {}),
-        ...(editProvider ? { providerKey: editProvider.providerKey } : {}),
+        ...(editProvider ? { providerKey: editProvider.providerKey, apis } : {}),
       });
     } finally {
       if (run === testRun.current) setTesting(false);
@@ -171,8 +171,10 @@ export function useGatewayDraft({
         }
         answeredBaseKey.current = baseKey;
       }
-      const answered = apisFromTest(response);
-      if (answered.length > 0) setApis(answered);
+      if (!editProvider) {
+        const answered = apisFromTest(response);
+        if (answered.length > 0) setApis(answered);
+      }
       if (response.models.length > 0) {
         setModels((current) => modelsFromTest(response, current));
       }
@@ -181,13 +183,13 @@ export function useGatewayDraft({
     showOutcome(next);
   };
 
-  // The saved provider's last Test speaks only for its saved URL, key and
-  // runtime; once any of them is edited it says nothing about the draft.
   const asSaved =
     !!editProvider &&
     baseUrl.trim() === (editProvider.baseUrl ?? "") &&
     !secret.trim() &&
-    runtime === (editProvider.runtimeLocation ?? "cloud");
+    runtime === (editProvider.runtimeLocation ?? "cloud") &&
+    apis.length === (editProvider.apis?.length ?? 0) &&
+    apis.every((api) => editProvider.apis?.includes(api));
   // What the latest Test said of each API, else the saved provider's last Test.
   const results: Partial<Record<GatewayApi, GatewayApiTestResult>> = tested
     ? Object.fromEntries(
@@ -214,14 +216,14 @@ export function useGatewayDraft({
     testing,
     keyRequested,
     answered,
-    /** The URL, key and runtime are still the saved provider's. */
+    /** The probe inputs still match the saved provider. */
     asSaved,
     dirty,
     keyProblem: baseUrlKeyProblem(editProvider, baseUrl, secret),
     setBaseUrl: editProbe(setBaseUrl),
     setSecret: editProbe(setSecret),
     setRuntime: editProbe(setRuntime),
-    setApis: edit(setApis),
+    setApis: editProvider ? editProbe(setApis) : edit(setApis),
     setModels: edit(setModels),
     runTest,
     /** The fix for a private address MCPJam's servers refuse. */

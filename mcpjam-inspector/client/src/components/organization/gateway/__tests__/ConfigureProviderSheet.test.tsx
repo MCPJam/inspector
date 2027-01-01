@@ -64,7 +64,6 @@ const PASSED: GatewayConnectionTestResult = {
   status: 200,
   apis: {
     chatCompletions: { result: "ok", status: 200 },
-    responses: { result: "ok", status: 200 },
     anthropicMessages: { result: "ok", status: 200 },
   },
   models: [{ nativeModelId: "claude-sonnet-4.5", suggestedModelId: "anthropic/claude-sonnet-4.5", suggestionSource: "name" }],
@@ -207,18 +206,124 @@ describe("ConfigureProviderSheet", () => {
     );
   });
 
+  it.each(["cloud", "local"] as const)(
+    "retests a chat-only provider without warning about unchecked APIs (%s)",
+    async (runtimeLocation) => {
+      testConnection.mockImplementation(async ({ apis }) => ({
+        ...PASSED,
+        origin: runtimeLocation === "local" ? "inspector" : "backend",
+        apis: {
+          chatCompletions: { result: "ok", status: 200 },
+          ...(!apis && {
+            responses: { result: "failed" as const, status: 404 },
+            anthropicMessages: { result: "failed" as const, status: 404 },
+          }),
+        },
+      }));
+      render(
+        sheet({
+          ...SAVED,
+          hasSecret: false,
+          runtimeLocation,
+          apis: ["chatCompletions"],
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Test again" }));
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Connected. Found 3 models and 1 API.",
+      );
+      expect(testConnection).toHaveBeenCalledWith({
+        runtimeLocation,
+        baseUrl: SAVED.baseUrl,
+        providerKey: SAVED.providerKey,
+        apis: ["chatCompletions"],
+      });
+      expect(section("APIs")).not.toHaveTextContent("didn't answer");
+    },
+  );
+
+  it("does not fall back to discovery when every API is unchecked", () => {
+    render(
+      sheet(
+        { ...SAVED, apis: ["chatCompletions"] },
+        {
+          initialSection: "apis",
+        },
+      ),
+    );
+    fireEvent.click(field("gateway-api-chatCompletions"));
+    expect(screen.getByRole("button", { name: "Test again" })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
+    expect(
+      screen.queryByText("Responses didn't answer the last test"),
+    ).toBeNull();
+  });
+
+  it("shows the saved chat-only result until the selection changes", () => {
+    render(
+      sheet(
+        {
+          ...SAVED,
+          apis: ["chatCompletions"],
+          lastTest: {
+            at: 1,
+            origin: "backend",
+            ok: true,
+            apis: { chatCompletions: "ok" },
+          },
+        },
+        { initialSection: "apis" },
+      ),
+    );
+    expect(screen.getByText("Last test passed.")).toBeVisible();
+    fireEvent.click(field("gateway-api-responses"));
+    expect(screen.queryByText("Last test passed.")).toBeNull();
+    expect(screen.getByText(/The connection changed/)).toBeVisible();
+  });
+
+  it("keeps a newly selected API checked and saved when it fails", async () => {
+    testConnection.mockResolvedValue({
+      ...PASSED,
+      apis: {
+        chatCompletions: { result: "ok", status: 200 },
+        responses: { result: "failed", status: 404 },
+      },
+    });
+    render(
+      sheet(
+        { ...SAVED, apis: ["chatCompletions"], lastTest: undefined },
+        {
+          initialSection: "apis",
+        },
+      ),
+    );
+    fireEvent.click(field("gateway-api-responses"));
+    fireEvent.click(screen.getByRole("button", { name: "Test again" }));
+    expect(await screen.findByText("Responses didn't answer")).toBeVisible();
+    const apis = ["chatCompletions", "responses"];
+    expect(testConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ apis }),
+    );
+    expect(field("gateway-api-responses")).toBeChecked();
+    fireEvent.click(saveButton());
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ apis }));
+  });
+
   it("tests again with the saved key, and keeps the admin's mappings", async () => {
     testConnection.mockResolvedValue(PASSED);
     render(sheet(SAVED));
     fireEvent.click(screen.getByRole("button", { name: "Test again" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Connected. Found 3 models and 3 APIs.");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Connected. Found 3 models and 2 APIs.",
+    );
     expect(testConnection).toHaveBeenCalledWith({
       runtimeLocation: "cloud",
       baseUrl: "https://litellm.acme.example/v1",
       providerKey: "custom:litellm",
+      apis: SAVED.apis,
     });
-    expect(section("APIs")).toHaveTextContent("3 APIs on");
-    expect(section("Works with")).toHaveTextContent("OpenCode unavailable");
+    expect(section("APIs")).toHaveTextContent("2 APIs on");
+    expect(section("Works with")).toHaveTextContent("3 features unavailable");
     expect(saveButton()).toBeEnabled();
   });
 
@@ -240,6 +345,7 @@ describe("ConfigureProviderSheet", () => {
       baseUrl: "http://10.0.0.8:4000",
       secret: "sk-lan",
       providerKey: "custom:lan",
+      apis: SAVED.apis,
     });
   });
 
@@ -251,7 +357,7 @@ describe("ConfigureProviderSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test again" }));
     fireEvent.click(await screen.findByRole("button", { name: "Make calls from each user's Inspector" }));
     expect(await screen.findByRole("status")).toBeInTheDocument();
-    expect(testConnection).toHaveBeenLastCalledWith({ runtimeLocation: "local", baseUrl: "http://10.0.0.8:4000", providerKey: "custom:litellm" });
+    expect(testConnection).toHaveBeenLastCalledWith({ runtimeLocation: "local", baseUrl: "http://10.0.0.8:4000", providerKey: "custom:litellm", apis: SAVED.apis });
     expect(section("Calls come from")).toHaveTextContent("Each user's Inspector");
   });
 

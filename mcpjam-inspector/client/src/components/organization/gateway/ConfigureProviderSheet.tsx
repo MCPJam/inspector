@@ -170,7 +170,7 @@ export function ConfigureProviderSheet({
               variant="outline"
               size="sm"
               onClick={() => void draft.runTest()}
-              disabled={!baseUrl.trim() || draft.testing}
+              disabled={!baseUrl.trim() || draft.testing || apis.length === 0}
             >
               {draft.testing ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -349,7 +349,6 @@ function TestStatus({
       />
     );
   }
-  // The saved Test says nothing once the URL, key or runtime is edited.
   if (!draft.asSaved) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
