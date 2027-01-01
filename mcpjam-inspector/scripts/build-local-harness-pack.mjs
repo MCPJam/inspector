@@ -68,6 +68,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPackHarness, packAssetStem } from "./local-harness-pack-harnesses.mjs";
+import { extractPackZip } from "./local-harness-pack-zip.mjs";
 
 /**
  * The SBOM generator, at an exact version: it is fetched by `npx` at build
@@ -243,18 +244,7 @@ function installBundledNode(packRoot, nodeTarball, platformKey) {
     const staging = mkdtempSync(join(tmpdir(), "mcpjam-node-"));
     try {
       if (nodeTarball.endsWith(".zip")) {
-        // `tar` first: Windows 10+ ships bsdtar, which reads zip, and Git Bash
-        // on the runner does not reliably have `unzip`. Falling back the other
-        // way round would fail on the platform this branch exists for.
-        try {
-          execFileSync("tar", ["-xf", nodeTarball, "-C", staging], {
-            stdio: "inherit",
-          });
-        } catch {
-          execFileSync("unzip", ["-q", nodeTarball, "-d", staging], {
-            stdio: "inherit",
-          });
-        }
+        extractPackZip(nodeTarball, staging);
       } else {
         execFileSync("tar", ["-xf", nodeTarball, "-C", staging], {
           stdio: "inherit",
