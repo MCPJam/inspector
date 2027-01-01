@@ -6,6 +6,7 @@ GnuPG (``gpg`` and ``gpgv``), which Linux runners have.
 
 from __future__ import annotations
 
+import asyncio
 import http.client
 import importlib.util
 import io
@@ -330,6 +331,53 @@ def test_bundled_node_below_the_floor_names_it(monkeypatch: pytest.MonkeyPatch) 
         driver_module.Driver.start_sync()
     message = str(raised.value)
     assert floor in message and "MCPJAM_NODE_PATH" in message and "GLIBC_2.28" in message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake Node is a shell script")
+@pytest.mark.usefixtures("broken_bundled_node")
+def test_the_startup_error_has_stderr_read_after_the_process_exits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Holds the stderr reader back until the exit status is in, the order that
+    lost Node's output on macOS CI."""
+    monkeypatch.setattr(driver_module, "node_floor", lambda: "The floor.")
+    finish, drain = driver_module.Driver._finish, driver_module.Driver._drain_stderr  # noqa: SLF001
+    exited = asyncio.Event()
+
+    async def finish_after_exit(driver: driver_module.Driver, problem: str | None) -> None:
+        process = driver._process  # noqa: SLF001
+        assert process is not None
+        wait = process.wait
+
+        async def wait_then_release() -> int:
+            code = await wait()
+            asyncio.get_running_loop().call_soon(exited.set)  # runs once the caller yields
+            return code
+
+        monkeypatch.setattr(process, "wait", wait_then_release)
+        await finish(driver, problem)
+
+    async def late_drain(driver: driver_module.Driver) -> None:
+        await exited.wait()
+        await drain(driver)
+
+    monkeypatch.setattr(driver_module.Driver, "_finish", finish_after_exit)
+    monkeypatch.setattr(driver_module.Driver, "_drain_stderr", late_drain)
+    with pytest.raises(mcpjam.NodeStartError) as raised:
+        driver_module.Driver.start_sync()
+    assert "GLIBC_2.28" in str(raised.value)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake Node is a shell script")
+@pytest.mark.usefixtures("broken_bundled_node")
+def test_a_stderr_pipe_that_never_closes_does_not_hold_the_startup_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A process that inherited the driver's stderr can keep it open."""
+    monkeypatch.setattr(driver_module, "node_floor", lambda: None)
+
+    async def endless_drain(driver: driver_module.Driver) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(driver_module.Driver, "_drain_stderr", endless_drain)
+    with pytest.raises(mcpjam.DriverExitedError, match="exited with code 1"):
+        driver_module.Driver.start_sync()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake Node is a shell script")
