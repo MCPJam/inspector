@@ -91,9 +91,14 @@ const launched: EmbeddedInspector[] = [];
 const servers: Server[] = [];
 
 async function freePort(): Promise<number> {
-  for (let port = 41_000 + Math.floor(Math.random() * 4_000); ; port += 1) {
+  // Stay below Linux's default ephemeral range: another socket can claim
+  // a probed port before the fake Inspector children start listening.
+  const start = Math.floor(Math.random() * 10_000);
+  for (let offset = 0; offset < 10_000; offset += 1) {
+    const port = 20_000 + ((start + offset) % 10_000);
     if (await isPortFree(port)) return port;
   }
+  throw new Error("No free Inspector test port in 20000–29999");
 }
 
 function launch(overrides: Partial<Parameters<typeof embedInspector>[0]> = {}) {
