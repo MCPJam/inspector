@@ -548,7 +548,3 @@ export function createEventAgentToolExecutor(
     },
   };
 }
-
-export type EventAgentToolExecutor = ReturnType<
-  typeof createEventAgentToolExecutor
->;
