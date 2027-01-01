@@ -1,6 +1,8 @@
+import { selectReviewTargets } from "./select-review-targets";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { convexErrMessage } from "@/lib/convex-error";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import {
   EvalServerConnectionError,
   launchReasonOf,
@@ -12,6 +14,7 @@ import {
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
 import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-list";
+import { CreditRecoveryButton } from "@/components/billing/CreditRecoveryButton";
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -145,43 +148,20 @@ export function suiteReviewTargets(
   ];
 }
 
-export function selectReviewTargets(
-  suite: EvalSuite,
-  selected: readonly string[],
-): EvalSuite {
-  if (selected.length === 0)
-    throw new Error("Select at least one client and model.");
-  const filtered = suite.environmentIds?.length
-    ? {
-        ...suite,
-        environmentIds: suite.environmentIds.filter((id) =>
-          selected.includes(id),
-        ),
-      }
-    : suite.hostAttachments?.length
-      ? {
-          ...suite,
-          hostAttachments: suite.hostAttachments.filter((host) =>
-            selected.includes(host.namedHostId),
-          ),
-        }
-      : suite;
-  if (
-    (suite.environmentIds?.length && !filtered.environmentIds?.length) ||
-    (suite.hostAttachments?.length &&
-      !suite.environmentIds?.length &&
-      !filtered.hostAttachments?.length)
-  )
-    throw new Error(
-      "The selected targets are no longer attached to this suite.",
-    );
-  return filtered;
-}
-
 export function SuiteRunReview(props: SuiteRunReviewProps) {
   const projectId = props.projectId ?? props.suite.projectId;
+  // Configured runs check credits for the targets selected in the sheet.
+  const configuredDisabledReason = props.disabledReason?.startsWith(
+    OUT_OF_CREDITS_LABEL,
+  )
+    ? undefined
+    : props.disabledReason;
   return projectId ? (
-    <ConfiguredSuiteRunReview {...props} projectId={projectId} />
+    <ConfiguredSuiteRunReview
+      {...props}
+      projectId={projectId}
+      disabledReason={configuredDisabledReason}
+    />
   ) : (
     <SuiteRunReviewContent {...props} />
   );
@@ -323,6 +303,8 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const hasOtherBlocker =
+    blockedReason && !blockedReason.startsWith(OUT_OF_CREDITS_LABEL);
   const activeLimitRefusal =
     limitRefusal ??
     (!blockedReason && scopedPreflight?.outOfCreditsReason
@@ -719,6 +701,7 @@ export function SuiteRunReviewContent({
           {activeLimitRefusal ? (
             <SurfaceLimitNotice
               refusal={activeLimitRefusal}
+              organizationId={scopedPreflight?.organizationId}
               activity="evaluate"
               onRetry={() => { setLimitRefusal(null); void start(lastActionRef.current); }}
             />
@@ -750,6 +733,14 @@ export function SuiteRunReviewContent({
               <p role="status" className="text-sm text-foreground">
                 Choose an organization model for the flagged clients.
               </p>
+            )}
+          {!limitRefusal && !hasOtherBlocker &&
+            scopedPreflight?.outOfCreditsReason &&
+            scopedPreflight.organizationId &&
+            !starting && (
+              <CreditRecoveryButton
+                organizationId={scopedPreflight.organizationId}
+              />
             )}
           <Button
             className="w-full"
