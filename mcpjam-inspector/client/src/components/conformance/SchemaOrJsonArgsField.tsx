@@ -1,13 +1,11 @@
 import { useState } from "react";
-import { Button } from "@mcpjam/design-system/button";
-import { ChevronRight, Code2 } from "lucide-react";
 import { EventJsonEditor } from "@/components/events/SubscribeForm";
-import { FieldInput } from "@/components/ui-playground/ParametersForm";
 import {
   buildParametersFromFields,
   generateFormFieldsFromSchema,
   type FormField,
 } from "@/lib/tool-form";
+import { ArgumentFields, ArgumentsBlock } from "./ArgumentFields";
 import { parseJsonObject } from "./events-conformance-draft";
 
 function fieldsFromSchemaAndJson(
@@ -133,34 +131,26 @@ export function SchemaOrJsonArgsField({
   };
 
   return (
-    <div className="space-y-2 border-l-2 border-border pl-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-card-foreground">
-          {label}
-        </span>
-        {hasSchemaForm && (
-          <Button
-            type="button"
-            disabled={
-              !!invalidField ||
-              (showRaw && !parseJsonObject(valueJson, label).ok)
+    <ArgumentsBlock
+      label={label}
+      raw={
+        hasSchemaForm
+          ? {
+              on: showRaw,
+              disabled:
+                !!invalidField ||
+                (showRaw && !parseJsonObject(valueJson, label).ok),
+              onToggle: () => {
+                if (showRaw) {
+                  setFormState(fieldsFromSchemaAndJson(schema, valueJson));
+                  setInvalidField(null);
+                }
+                setRawMode((prev) => !prev);
+              },
             }
-            variant="ghost"
-            size="sm"
-            className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground"
-            onClick={() => {
-              if (showRaw) {
-                setFormState(fieldsFromSchemaAndJson(schema, valueJson));
-                setInvalidField(null);
-              }
-              setRawMode((prev) => !prev);
-            }}
-          >
-            <Code2 className="size-3" />
-            {showRaw ? "Form" : "Raw JSON"}
-          </Button>
-        )}
-      </div>
+          : undefined
+      }
+    >
       {showRaw ? (
         <EventJsonEditor
           label={label}
@@ -171,104 +161,12 @@ export function SchemaOrJsonArgsField({
           }}
         />
       ) : (
-        <div className="space-y-1">
-          <ArgumentFields
-            fields={fields}
-            onChange={(name, value) =>
-              updateFields(
-                fields.map((f) =>
-                  f.name === name
-                    ? { ...f, value, isSet: f.required || value !== "" }
-                    : f,
-                ),
-              )
-            }
-          />
-          {invalidField && (
-            <p className="text-[11px] text-destructive">
-              Field "{invalidField}" must be valid JSON before it is applied.
-            </p>
-          )}
-        </div>
+        <ArgumentFields
+          fields={fields}
+          invalidField={invalidField}
+          onChange={updateFields}
+        />
       )}
-    </div>
-  );
-}
-
-function ArgumentFields({
-  fields,
-  onChange,
-}: {
-  fields: FormField[];
-  onChange: (name: string, value: unknown) => void;
-}) {
-  const optional = fields.filter((field) => !field.required);
-  const populated = optional.filter((field) => field.isSet).length;
-  const [open, setOpen] = useState(populated > 0);
-
-  function renderField(field: FormField) {
-    return (
-      <label key={field.name} className="block min-w-0 space-y-1 text-xs">
-        <span className="block break-words">
-          <code>{field.name}</code>
-          {!field.required && (
-            <span className="ml-2 text-muted-foreground">(optional)</span>
-          )}
-        </span>
-        {!field.required &&
-        (field.type === "boolean" || field.type === "enum") ? (
-          <select
-            className="h-8 w-full rounded-md border border-input bg-background px-2"
-            value={field.isSet ? String(field.value) : ""}
-            onChange={(e) => {
-              const value = e.target.value;
-              onChange(
-                field.name,
-                field.type === "boolean" && value ? value === "true" : value,
-              );
-            }}
-          >
-            <option value="">Not set</option>
-            {(field.type === "boolean" ? ["true", "false"] : field.enum)?.map(
-              (value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ),
-            )}
-          </select>
-        ) : (
-          <FieldInput field={field} disabled={false} onFieldChange={onChange} />
-        )}
-        {field.description && (
-          <span className="block text-[11px] text-muted-foreground">
-            {field.description}
-          </span>
-        )}
-      </label>
-    );
-  }
-
-  return (
-    <div className="@container space-y-3">
-      {fields.filter((field) => field.required).map(renderField)}
-      {optional.length > 0 && (
-        <details
-          className="group/arguments"
-          open={open}
-          onToggle={(e) => setOpen(e.currentTarget.open)}
-        >
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
-            <ChevronRight className="size-3.5 group-open/arguments:rotate-90" />
-            {open ? "Hide" : "Show"} optional{" "}
-            {optional.length === 1 ? "field" : "fields"} ({optional.length})
-            {!open && populated > 0 && <span>· {populated} set</span>}
-          </summary>
-          <div className="mt-2 grid gap-3 @sm:grid-cols-2">
-            {optional.map(renderField)}
-          </div>
-        </details>
-      )}
-    </div>
+    </ArgumentsBlock>
   );
 }

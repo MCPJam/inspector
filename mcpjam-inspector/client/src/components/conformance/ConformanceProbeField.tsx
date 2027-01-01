@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Tool } from "@modelcontextprotocol/client";
 import { Badge } from "@mcpjam/design-system/badge";
 import { ConformanceToolNameInput } from "./ConformanceToolNameInput";
 import { Label } from "@mcpjam/design-system/label";
@@ -32,6 +33,7 @@ import {
   useServerToolsData,
   type ToolsDataStatus,
 } from "@/lib/host-compat/use-host-compat";
+import { FIELD_BOX } from "./ArgumentFields";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
 import { linksUiResource } from "@/shared/conformance-apps-probe";
@@ -123,6 +125,15 @@ interface ToolOption {
   linksUi?: boolean;
 }
 
+/** What a tool's annotations say about calling it. */
+export function toolSafety({ annotations }: Pick<Tool, "annotations">) {
+  const readOnly = annotations?.readOnlyHint === true;
+  return {
+    readOnly,
+    destructive: !readOnly && annotations?.destructiveHint !== false,
+  };
+}
+
 /** Read-only tools first: they are the likeliest safe choice. */
 function sortForSafety(tools: ToolOption[]): ToolOption[] {
   return [...tools].sort(
@@ -160,10 +171,7 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
           : undefined;
       return {
         name: tool.name,
-        readOnly: tool.annotations?.readOnlyHint === true,
-        destructive:
-          tool.annotations?.readOnlyHint !== true &&
-          tool.annotations?.destructiveHint !== false,
+        ...toolSafety(tool),
         argProperties: tool.inputSchema?.properties,
         inputSchema: tool.inputSchema,
         hasOutputSchema: tool.outputSchema !== undefined,
@@ -193,9 +201,6 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
     differentHeaderCatalog: server?.initializationInfo?.protocolVersion !== "2026-07-28",
   };
 }
-
-export const FIELD_BOX =
-  "space-y-2 rounded-md border border-border/60 bg-muted/20 p-3";
 
 /**
  * The level the log level filtering advice asks the log tool for. Kept on the
@@ -336,7 +341,7 @@ export function TaskAnswersField({
 }
 
 /** A tool's name, with what its annotations say about safety as a badge. */
-function ToolOptionLabel({
+export function ToolOptionLabel({
   tool,
 }: {
   tool: { name: string; readOnly: boolean; destructive: boolean };
@@ -445,7 +450,7 @@ export function ConformanceProbeField({
     });
 
   return (
-    <div className={FIELD_BOX}>
+    <div className={`${FIELD_BOX} space-y-2`}>
       <Label htmlFor={id} className="text-xs">
         {copy.label}
       </Label>

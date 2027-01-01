@@ -57,7 +57,7 @@ it("shows required fields first and keeps optional values when collapsed", () =>
   expect(screen.getByDisplayValue("demo")).toBeVisible();
   const topic = screen.getByPlaceholderText("Enter topic");
   expect(topic).not.toBeVisible();
-  const toggle = screen.getByText("Show optional fields (2)");
+  const toggle = screen.getByText("Show optional arguments (2)");
   fireEvent.click(toggle);
   expect(screen.getByText("Only matching events")).toBeVisible();
   expect(screen.getAllByText("(optional)")).toHaveLength(2);

@@ -1,13 +1,14 @@
 /**
- * The arguments a conformance check sends with its tool. When the tool's
+ * The arguments a conformance check sends with its tool or prompt. When the
  * input schema lists its arguments, they are filled in as a form, one field
- * per argument, like the Playground and the Tools tab; nobody has to know the
- * names or write JSON. A tool whose schema takes no arguments shows nothing;
- * one with no schema at all (a saved tool the server no longer lists), or
- * saved arguments the schema does not list, keep the free-form editor.
+ * per argument, the same form the Events checks use; nobody has to know the
+ * names or write JSON, but Raw JSON is one click away. A tool whose schema
+ * takes no arguments shows nothing; one with no schema at all (a saved tool
+ * the server no longer lists), or saved arguments the schema does not list,
+ * keep the free-form editor.
  */
 import { useEffect, useRef, useState } from "react";
-import { ParametersForm } from "@/components/ui-playground/ParametersForm";
+import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { ToolCallArgsEditor } from "@/components/evals/checks-section";
 import {
   applyParametersToFields,
@@ -15,6 +16,8 @@ import {
   generateFormFieldsFromSchema,
   type FormField,
 } from "@/lib/tool-form";
+import { ArgumentFields, ArgumentsBlock } from "./ArgumentFields";
+import { formatOptionalJson, parseJsonObject } from "./events-conformance-draft";
 
 function listedArguments(schema: Record<string, unknown> | undefined) {
   const properties = schema?.properties;
@@ -43,6 +46,8 @@ function unparsable(field: FormField): boolean {
 }
 
 export function ConformanceToolArgs({
+  label = "Tool arguments",
+  stringsOnly = false,
   inputSchema,
   argProperties,
   value,
@@ -50,6 +55,9 @@ export function ConformanceToolArgs({
   onChange,
   onInvalidChange,
 }: {
+  label?: string;
+  /** Prompt arguments are always strings, so Raw JSON takes nothing else. */
+  stringsOnly?: boolean;
   inputSchema?: Record<string, unknown>;
   argProperties?: Record<string, unknown>;
   value: Record<string, unknown>;
@@ -57,6 +65,7 @@ export function ConformanceToolArgs({
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
+  const [raw, setRaw] = useState(false);
   const listed = listedArguments(inputSchema);
   const saved = Object.keys(value);
   // A tool whose schema takes no arguments gets nothing to fill in. One that
@@ -72,71 +81,123 @@ export function ConformanceToolArgs({
   )
     return null;
   // Saved arguments the form has no field for would still be sent, so the
-  // free-form editor stays until they are renamed or removed.
-  if (listed.length === 0 || saved.some((key) => !listed.includes(key))) {
+  // free-form editor stays until they are renamed or removed. Not while one
+  // is being typed as Raw JSON: that editor must not change mid-word.
+  if (
+    listed.length === 0 ||
+    (!raw && saved.some((key) => !listed.includes(key)))
+  ) {
     return (
-      <ToolCallArgsEditor
-        value={value}
-        onChange={onChange}
-        argProperties={argProperties}
-        onInvalidChange={onInvalidChange}
-      />
+      <ArgumentsBlock label={label}>
+        <ToolCallArgsEditor
+          value={value}
+          onChange={onChange}
+          argProperties={argProperties}
+          onInvalidChange={onInvalidChange}
+        />
+      </ArgumentsBlock>
     );
   }
   return (
     <SchemaArgsForm
+      label={label}
+      stringsOnly={stringsOnly}
       inputSchema={inputSchema!}
       value={value}
       includeOptionalDefaults={includeOptionalDefaults}
+      raw={raw}
+      onRawChange={setRaw}
       onChange={onChange}
       onInvalidChange={onInvalidChange}
     />
   );
 }
 
+/**
+ * The schema's fields holding `value`. A tool just picked also shows its
+ * schema defaults; after that, an argument missing from `value` was left out,
+ * so its field is empty.
+ */
+function fieldsFor(
+  inputSchema: Record<string, unknown>,
+  value: Record<string, unknown>,
+  defaults: { required: boolean; optional: boolean },
+): FormField[] {
+  return applyParametersToFields(
+    generateFormFieldsFromSchema(inputSchema).map((field) => {
+      if (field.required) {
+        return defaults.required || field.type === "boolean"
+          ? field
+          : { ...field, value: "" };
+      }
+      return defaults.optional && field.isSet
+        ? field
+        : { ...field, value: "", isSet: false };
+    }),
+    value,
+  );
+}
+
+const NO_DEFAULTS = { required: false, optional: false };
+
+const jsonOf = (value: Record<string, unknown>) =>
+  formatOptionalJson(Object.keys(value).length > 0 ? value : undefined);
+
 function SchemaArgsForm({
+  label,
+  stringsOnly,
   inputSchema,
   value,
   includeOptionalDefaults,
+  raw,
+  onRawChange,
   onChange,
   onInvalidChange,
 }: {
+  label: string;
+  stringsOnly: boolean;
   inputSchema: Record<string, unknown>;
   value: Record<string, unknown>;
   includeOptionalDefaults: boolean;
+  raw: boolean;
+  onRawChange: (raw: boolean) => void;
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
-  // Fields keep their own drafts (a half-typed number, a JSON box mid-edit),
-  // so they live here and the saved arguments follow them. The draft
-  // remembers which arguments it is FOR: arguments replaced from elsewhere
-  // (a reset, another row's choice) re-derive the fields, as
+  // The fields and the Raw JSON text keep their own drafts (a half-typed
+  // number, a JSON box mid-edit), so they live here and the saved arguments
+  // follow them. The draft remembers which arguments it is FOR: arguments
+  // replaced from elsewhere (a reset, another row's choice) re-derive it, as
   // `RawArgsJsonEditor` does with its text.
   const valueKey = JSON.stringify(value);
-  const fromValue = () => {
-    const fields = generateFormFieldsFromSchema(inputSchema);
-    return applyParametersToFields(
-      includeOptionalDefaults
-        ? fields
-        : fields.map((field) =>
-            field.required ? field : { ...field, isSet: false },
-          ),
-      value,
-    );
-  };
-  const [draft, setDraft] = useState(() => ({
-    fields: fromValue(),
+  const draftFor = (defaults = NO_DEFAULTS) => ({
+    fields: fieldsFor(inputSchema, value, defaults),
+    text: jsonOf(value),
     forValue: valueKey,
-  }));
-  if (draft.forValue !== valueKey) {
-    setDraft({ fields: fromValue(), forValue: valueKey });
-  }
-  const fields = draft.forValue === valueKey ? draft.fields : fromValue();
+  });
+  const [saved, setDraft] = useState(() =>
+    draftFor(
+      Object.keys(value).length === 0
+        ? { required: true, optional: includeOptionalDefaults }
+        : NO_DEFAULTS,
+    ),
+  );
+  const draft = saved.forValue === valueKey ? saved : draftFor();
+  if (draft !== saved) setDraft(draft);
+  const { fields, text } = draft;
   const onInvalidChangeRef = useRef(onInvalidChange);
   useEffect(() => {
     onInvalidChangeRef.current = onInvalidChange;
   });
-  const invalid = fields.some(unparsable);
+  const invalidField = fields.find(unparsable);
+  const parsedText = parseJsonObject(text, label);
+  const notStrings = (args: Record<string, unknown> = {}) =>
+    stringsOnly &&
+    Object.values(args).some((entry) => typeof entry !== "string");
+  const textNotStrings = parsedText.ok && notStrings(parsedText.value);
+  const invalid = raw
+    ? !parsedText.ok || textNotStrings
+    : invalidField !== undefined;
   useEffect(() => {
     onInvalidChangeRef.current(invalid);
   }, [invalid]);
@@ -151,7 +212,25 @@ function SchemaArgsForm({
     );
   const update = (next: FormField[]) => {
     const args = argsFrom(next);
-    setDraft({ fields: next, forValue: JSON.stringify(args) });
+    setDraft({
+      fields: next,
+      text: jsonOf(args),
+      forValue: JSON.stringify(args),
+    });
+    onChange(args);
+  };
+  const updateText = (next: string) => {
+    const parsed = parseJsonObject(next, label);
+    if (!parsed.ok || notStrings(parsed.value)) {
+      setDraft({ ...draft, text: next });
+      return;
+    }
+    const args = parsed.value ?? {};
+    setDraft({
+      fields: fieldsFor(inputSchema, args, NO_DEFAULTS),
+      text: next,
+      forValue: JSON.stringify(args),
+    });
     onChange(args);
   };
   // A tool picked with nothing saved shows its schema defaults as set, so
@@ -165,24 +244,38 @@ function SchemaArgsForm({
   }, []);
 
   return (
-    <ParametersForm
-      fields={fields}
-      onFieldChange={(name, fieldValue) =>
-        update(
-          fields.map((field) =>
-            field.name === name
-              ? { ...field, value: fieldValue, isSet: true }
-              : field,
-          ),
-        )
-      }
-      onToggleField={(name, isSet) =>
-        update(
-          fields.map((field) =>
-            field.name === name ? { ...field, isSet } : field,
-          ),
-        )
-      }
-    />
+    <ArgumentsBlock
+      label={label}
+      raw={{
+        on: raw,
+        disabled: invalid,
+        onToggle: () => {
+          // The text may name arguments the fields were not made with.
+          if (raw) setDraft(draftFor());
+          onRawChange(!raw);
+        },
+      }}
+    >
+      {raw ? (
+        <>
+          <EventJsonEditor label={label} value={text} onChange={updateText} />
+          {textNotStrings && (
+            <p className="text-[11px] text-destructive">
+              Prompt argument values must be strings.
+            </p>
+          )}
+        </>
+      ) : (
+        <ArgumentFields
+          fields={fields}
+          invalidField={
+            invalidField?.type === "array" || invalidField?.type === "object"
+              ? invalidField.name
+              : undefined
+          }
+          onChange={update}
+        />
+      )}
+    </ArgumentsBlock>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from "@mcpjam/design-system/select";
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { type ModeDraft, type TriggerKind } from "./events-conformance-draft";
+import { ToolOptionLabel, toolSafety } from "./ConformanceProbeField";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 const CUSTOM_TOOL_VALUE = "__custom_tool__";
@@ -118,8 +119,9 @@ export function EventsModeTriggerFields({
                     }
                   }}
                 >
+                  {/* The value and item text stretch so a tool's badge sits at the right. */}
                   <SelectTrigger
-                    className="h-8 w-full text-xs"
+                    className="h-8 w-full text-xs *:data-[slot=select-value]:flex-1"
                     aria-label={`${label} MCP tool`}
                     {...(toolSelectValue ? {} : invalid)}
                   >
@@ -127,8 +129,14 @@ export function EventsModeTriggerFields({
                   </SelectTrigger>
                   <SelectContent>
                     {serverTools.map((tool) => (
-                      <SelectItem key={tool.name} value={tool.name}>
-                        {tool.name}
+                      <SelectItem
+                        key={tool.name}
+                        value={tool.name}
+                        className="*:[span]:last:flex-1"
+                      >
+                        <ToolOptionLabel
+                          tool={{ name: tool.name, ...toolSafety(tool) }}
+                        />
                       </SelectItem>
                     ))}
                     <SelectItem value={CUSTOM_TOOL_VALUE}>

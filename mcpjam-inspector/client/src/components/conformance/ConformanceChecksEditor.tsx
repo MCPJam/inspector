@@ -265,9 +265,10 @@ export function ConformanceChecksEditor({
                 // The Protocol suite runs only over HTTP, so a stdio pick
                 // would never be used.
                 <PromptCheckOverride
-                  key={`${promptValidationContext}${checkId}:${probes.promptOverrides?.[checkId]?.promptName ?? ""}`}
+                  key={`${promptValidationContext}${checkId}`}
                   server={probeServer}
                   picked={shown(checkId)}
+                  opened={opened}
                   override={probes.promptOverrides?.[checkId]}
                   onChange={(override) => {
                     const promptOverrides = { ...(probes.promptOverrides ?? {}) };

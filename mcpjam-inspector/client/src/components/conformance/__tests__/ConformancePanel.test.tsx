@@ -3153,8 +3153,7 @@ describe("ConformanceTab", () => {
           screen.getByRole("option", { name: toolOption("echo", "read-only") }),
         );
         expect(checkRow).toHaveTextContent("Input set");
-        // An optional argument: untick skip, then fill it in.
-        fireEvent.click(fieldOf(tool).getByRole("checkbox", { name: "skip" }));
+        // An optional argument starts unset; typing in it sets it.
         fireEvent.change(fieldOf(tool).getByPlaceholderText("Enter d"), {
           target: { value: "2026-11" },
         });
@@ -3350,8 +3349,7 @@ describe("ConformanceTab", () => {
       );
 
       // A form from the tool's input schema; message is optional, so it
-      // starts skipped.
-      fireEvent.click(fieldOf(logs).getByRole("checkbox", { name: "skip" }));
+      // starts unset.
       fireEvent.change(fieldOf(logs).getByPlaceholderText("Enter message"), {
         target: { value: "hi" },
       });
