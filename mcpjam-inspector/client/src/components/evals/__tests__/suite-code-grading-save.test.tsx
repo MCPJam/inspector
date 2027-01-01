@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  findScriptEditor,
+  writeScript,
+} from "../code-grading/__tests__/script-editor-driver";
 import { baseSuite, renderSettingsSheet } from "./settings-sheet-harness";
 
 // The judge model picker's logo reads the preferences store.
@@ -97,29 +101,31 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
     renderSettingsSheet({
       suite: { ...baseSuite, scripts: { runSetup: "echo before" } },
     });
-    const runSetup = screen.getByRole("textbox", { name: "Prepare the run" });
-    const iterationSetup = screen.getByRole("textbox", {
-      name: "Prepare each iteration",
-    });
-    const runLabel = screen.getByText("Prepare the run", { selector: "label" });
-    const iterationLabel = screen.getByText("Prepare each iteration", {
-      selector: "label",
-    });
     expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
 
-    await user.clear(runSetup);
-    expect(runLabel.parentElement).toHaveTextContent("Unsaved");
-    expect(screen.getAllByText("Unsaved")).toHaveLength(1);
+    await writeScript("Before the run", "");
+    expect(screen.getByText("Unsaved")).toBeVisible();
 
-    await user.type(iterationSetup, "echo iteration");
-    expect(iterationLabel.parentElement).toHaveTextContent("Unsaved");
-    expect(screen.getAllByText("Unsaved")).toHaveLength(2);
+    await user.click(
+      screen.getByRole("button", { name: "Before each iteration, no script" }),
+    );
+    expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
+    await writeScript("Before each iteration", "echo iteration");
+    expect(screen.getByText("Unsaved")).toBeVisible();
 
-    await user.type(runSetup, "echo before");
-    expect(runLabel.parentElement).not.toHaveTextContent("Unsaved");
-    expect(screen.getAllByText("Unsaved")).toHaveLength(1);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Before the run, no script, unsaved",
+      }),
+    );
+    await writeScript("Before the run", "echo before");
+    expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
 
-    await saveAndReadArgs(user);
+    const args = await saveAndReadArgs(user);
+    expect(args.scripts).toEqual({
+      runSetup: "echo before",
+      iterationSetup: "echo iteration",
+    });
     await waitFor(() =>
       expect(screen.queryByText("Unsaved")).not.toBeInTheDocument(),
     );
@@ -128,10 +134,7 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
   it("saves a new script in the settings save", async () => {
     const user = userEvent.setup();
     renderSettingsSheet();
-    await user.type(
-      screen.getByRole("textbox", { name: "Prepare each iteration" }),
-      "reset-db --seed",
-    );
+    await writeScript("Before each iteration", "reset-db --seed");
     const args = await saveAndReadArgs(user);
     expect(args).toMatchObject({
       suiteId: "suite-1",
@@ -163,11 +166,12 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
     renderSettingsSheet({
       suite: { ...baseSuite, scripts: { runCleanup: "drop-db" } },
     });
-    expect(
-      screen.getByRole("textbox", { name: "Clean up after the run" }),
-    ).toHaveAttribute("readonly");
+    expect(await findScriptEditor("After the run")).toHaveAttribute(
+      "aria-readonly",
+      "true",
+    );
     await user.click(
-      screen.getByRole("button", { name: "Clear script: Clean up after the run" }),
+      screen.getByRole("button", { name: "Remove script: After the run" }),
     );
     const args = await saveAndReadArgs(user);
     expect(args).toMatchObject({ suiteId: "suite-1", scripts: null });

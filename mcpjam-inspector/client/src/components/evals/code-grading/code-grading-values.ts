@@ -63,41 +63,82 @@ export type CodeGradingConfig = {
   codeEvaluators?: ReadonlyArray<{ role?: string; script?: string }> | null;
 };
 
+/**
+ * Each example works as written and shows the pairing cleanup depends on: no
+ * script sees another's files, so both derive the same name from an ID.
+ */
+function exampleScript(
+  variable: "MCPJAM_RUN_ID" | "MCPJAM_ITERATION_ID",
+  phase: "setup" | "cleanup",
+): string {
+  const setup = phase === "setup";
+  return [
+    "set -e",
+    setup
+      ? "# The ID in the name lets the cleanup script find this account."
+      : "# Use the same name as the setup script.",
+    `account="test-$${variable}"`,
+    `echo "${setup ? "Creating" : "Deleting"} $account"`,
+    "# Replace echo with your own command. For example:",
+    setup
+      ? '# curl -fsS -X POST https://api.example.com/accounts -d "name=$account"'
+      : '# curl -fsS -X DELETE "https://api.example.com/accounts/$account"',
+  ].join("\n");
+}
+
 /** The four slots, in the order they run, with the words the row shows. */
-export const SCRIPT_SLOTS: ReadonlyArray<{
-  key: ScriptSlot;
-  title: string;
-  note: string;
-  placeholder: string;
-}> = [
-  {
+export const SCRIPT_SLOTS = {
+  runSetup: {
     key: "runSetup",
-    title: "Prepare the run",
-    note: "Runs once, before the first iteration.",
-    placeholder: "# Create a test account for the run",
+    title: "Before the run",
+    action: "Set up",
+    onFailure: "If it fails, the run stops.",
+    about:
+      "The agent can't see files created here. Times out after 5 minutes. Use $MCPJAM_RUN_ID to name test data.",
+    example: exampleScript("MCPJAM_RUN_ID", "setup"),
   },
-  {
+  iterationSetup: {
     key: "iterationSetup",
-    title: "Prepare each iteration",
-    note: "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
-    placeholder: "# Create a fresh test account",
+    title: "Before each iteration",
+    action: "Set up",
+    onFailure: "If it fails, the iteration is left out of the pass rate.",
+    about:
+      "An agent with a sandbox can use files created here. Times out after 5 minutes. Use $MCPJAM_ITERATION_ID to name test data.",
+    example: exampleScript("MCPJAM_ITERATION_ID", "setup"),
   },
-  {
+  iterationCleanup: {
     key: "iterationCleanup",
-    title: "Clean up each iteration",
-    note: "Runs after grading. If it fails, the iteration shows a warning.",
-    placeholder: "# Remove this iteration's test account",
+    title: "After each iteration",
+    action: "Clean up",
+    onFailure: "If it fails, the iteration shows a warning.",
+    about:
+      "Runs after code evaluators and can't read the agent's files. Times out after 2 minutes. Use $MCPJAM_ITERATION_ID to find test data.",
+    example: exampleScript("MCPJAM_ITERATION_ID", "cleanup"),
   },
-  {
+  runCleanup: {
     key: "runCleanup",
-    title: "Clean up after the run",
-    note: "Runs once, after the last iteration.",
-    placeholder: "# Remove the run's test account",
+    title: "After the run",
+    action: "Clean up",
+    onFailure: "If it fails, the run shows a warning.",
+    about:
+      "Can't read files from earlier scripts. Times out after 2 minutes. Use $MCPJAM_RUN_ID to find test data.",
+    example: exampleScript("MCPJAM_RUN_ID", "cleanup"),
   },
-];
+} satisfies {
+  [Slot in ScriptSlot]: {
+    key: Slot;
+    title: string;
+    action: string;
+    onFailure: string;
+    about: string;
+    example: string;
+  };
+};
+
+export const SCRIPT_SLOTS_IN_RUN_ORDER = Object.values(SCRIPT_SLOTS);
 
 export function scriptSlotTitle(slot: ScriptSlot): string {
-  return SCRIPT_SLOTS.find((entry) => entry.key === slot)?.title ?? slot;
+  return SCRIPT_SLOTS[slot]?.title ?? slot;
 }
 
 /** Rebuilt in run order, so two equal values always compare equal. */
@@ -105,7 +146,7 @@ function inRunOrder(
   read: (slot: ScriptSlot) => string | undefined,
 ): SuiteScripts | undefined {
   const out: SuiteScripts = {};
-  for (const { key } of SCRIPT_SLOTS) {
+  for (const { key } of SCRIPT_SLOTS_IN_RUN_ORDER) {
     const text = read(key);
     if (text) out[key] = text;
   }
@@ -207,7 +248,7 @@ export function totalSizeHint(
   codeEvaluators: CodeGradingConfig["codeEvaluators"],
 ): string | undefined {
   const bodies = [
-    ...SCRIPT_SLOTS.map(({ key }) => scripts?.[key] ?? ""),
+    ...SCRIPT_SLOTS_IN_RUN_ORDER.map(({ key }) => scripts?.[key] ?? ""),
     ...(codeEvaluators ?? []).map((evaluator) => evaluator.script ?? ""),
   ];
   const total = bodies.reduce((sum, body) => sum + utf8Bytes(body), 0);
@@ -238,7 +279,7 @@ function describeScripts(
   value: SuiteScripts | undefined,
   previous?: SuiteScripts,
 ): string {
-  const slots = SCRIPT_SLOTS.filter(({ key }) => value?.[key]).map(
+  const slots = SCRIPT_SLOTS_IN_RUN_ORDER.filter(({ key }) => value?.[key]).map(
     ({ key, title }) =>
       previous?.[key] && previous[key] !== value?.[key]
         ? `${title} (edited)`
