@@ -77,3 +77,22 @@ it("reveals saved optional arguments on opening the form", () => {
   show({ properties: { topic: { type: "string" } } }, '{"topic":"orders"}');
   expect(screen.getByDisplayValue("orders")).toBeVisible();
 });
+
+it("sends an empty choice picked from the list", () => {
+  const onChangeJson = vi.fn();
+  render(
+    <SchemaOrJsonArgsField
+      label="Arguments"
+      schema={{ properties: { mode: { type: "string", enum: ["", "fast"] } } }}
+      valueJson='{"mode":"fast"}'
+      onChangeJson={onChangeJson}
+    />,
+  );
+  const empty = screen.getByRole<HTMLOptionElement>("option", {
+    name: "(empty)",
+  });
+  fireEvent.change(screen.getByRole("combobox"), {
+    target: { value: empty.value },
+  });
+  expect(JSON.parse(onChangeJson.mock.lastCall![0])).toEqual({ mode: "" });
+});

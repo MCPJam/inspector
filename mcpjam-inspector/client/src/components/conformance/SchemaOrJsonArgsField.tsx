@@ -5,7 +5,7 @@ import {
   generateFormFieldsFromSchema,
   type FormField,
 } from "@/lib/tool-form";
-import { ArgumentFields, ArgumentsBlock } from "./ArgumentFields";
+import { ArgumentFields, ArgumentsBlock, pickedEmpty } from "./ArgumentFields";
 import { parseJsonObject } from "./events-conformance-draft";
 
 function fieldsFromSchemaAndJson(
@@ -65,6 +65,9 @@ function serializeFormFields(
   const built = {
     ...extraArgs,
     ...buildParametersFromFields(validFields),
+    ...Object.fromEntries(
+      validFields.filter(pickedEmpty).map((field) => [field.name, ""]),
+    ),
   };
   return {
     json: Object.keys(built).length > 0 ? JSON.stringify(built, null, 2) : "",

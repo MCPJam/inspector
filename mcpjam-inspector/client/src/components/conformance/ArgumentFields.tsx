@@ -12,6 +12,13 @@ import type { FormField } from "@/lib/tool-form";
 /** The box around a check's inputs, the same one in every suite. */
 export const FIELD_BOX = "rounded-lg border border-border bg-card p-4 text-xs";
 
+/** The option for a listed "": its own value, since "" means not set. */
+const EMPTY_CHOICE = "__empty__";
+
+/** "" picked from a list that has it: an answer, not an empty box. */
+export const pickedEmpty = (field: FormField) =>
+  field.isSet && field.value === "" && Boolean(field.enum?.includes(""));
+
 /** The arguments' heading and side line, with the Raw JSON switch if any. */
 export function ArgumentsBlock({
   label,
@@ -62,17 +69,52 @@ export function ArgumentFields({
   invalidField?: string | null;
   onChange: (fields: FormField[]) => void;
 }) {
-  const onChange = (name: string, value: unknown) =>
+  const onChange = (name: string, value: unknown, isSet = value !== "") =>
     onFieldsChange(
       fields.map((field) =>
         field.name === name
-          ? { ...field, value, isSet: field.required || value !== "" }
+          ? { ...field, value, isSet: field.required || isSet }
           : field,
       ),
     );
   const optional = fields.filter((field) => !field.required);
   const populated = optional.filter((field) => field.isSet).length;
   const [open, setOpen] = useState(populated > 0);
+
+  function renderChoice(field: FormField) {
+    const current = String(field.value);
+    const choices = (
+      field.type === "boolean" ? ["true", "false"] : (field.enum ?? [])
+    ).map(String);
+    // A saved value the list does not have is still sent, so it is shown.
+    if (field.isSet && !choices.includes(current)) choices.unshift(current);
+    return (
+      <select
+        className="h-8 w-full rounded-md border border-input bg-background px-2"
+        aria-required={field.required}
+        value={field.isSet ? current || EMPTY_CHOICE : ""}
+        onChange={(e) => {
+          const picked = e.target.value;
+          if (picked === "") return onChange(field.name, "", false);
+          const value = picked === EMPTY_CHOICE ? "" : picked;
+          onChange(
+            field.name,
+            field.type === "boolean" ? value === "true" : value,
+            true,
+          );
+        }}
+      >
+        <option value="" disabled={field.required}>
+          {field.required ? "Select an option" : "Not set"}
+        </option>
+        {choices.map((choice) => (
+          <option key={choice} value={choice || EMPTY_CHOICE}>
+            {choice || "(empty)"}
+          </option>
+        ))}
+      </select>
+    );
+  }
 
   function renderField(field: FormField) {
     return (
@@ -85,30 +127,8 @@ export function ArgumentFields({
         </span>
         {/* A tick box cannot say "not set", so it would show an answer that
             is not sent. */}
-        {field.type === "boolean" ||
-        (field.type === "enum" && !field.required) ? (
-          <select
-            className="h-8 w-full rounded-md border border-input bg-background px-2"
-            value={field.isSet ? String(field.value) : ""}
-            onChange={(e) => {
-              const value = e.target.value;
-              onChange(
-                field.name,
-                field.type === "boolean" && value ? value === "true" : value,
-              );
-            }}
-          >
-            <option value="" disabled={field.required}>
-              {field.required ? "Select an option" : "Not set"}
-            </option>
-            {(field.type === "boolean" ? ["true", "false"] : field.enum)?.map(
-              (value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ),
-            )}
-          </select>
+        {field.type === "boolean" || field.type === "enum" ? (
+          renderChoice(field)
         ) : (
           <FieldInput field={field} disabled={false} onFieldChange={onChange} />
         )}

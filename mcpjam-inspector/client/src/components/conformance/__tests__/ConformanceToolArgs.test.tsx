@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ProbeCheckExtra } from "../ConformanceProbeField";
 import { ConformanceToolArgs } from "../ConformanceToolArgs";
@@ -324,6 +324,7 @@ it("shows a required yes/no argument left out of Raw JSON as not picked", () => 
   fireEvent.click(screen.getByRole("button", { name: "Form" }));
   const enabled = screen.getByRole("combobox", { name: /enabled/ });
   expect(enabled).toHaveDisplayValue("Select an option");
+  expect(enabled).toBeRequired();
 
   fireEvent.change(screen.getByRole("textbox", { name: /message/ }), {
     target: { value: "hello" },
@@ -351,4 +352,59 @@ it("keeps an empty text saved on purpose when another argument changes", () => {
   fireEvent.change(message, { target: { value: "hi" } });
   fireEvent.change(message, { target: { value: "" } });
   expect(sent()).toEqual({ tone: "cold" });
+});
+
+it.each([[[]], [["mode"]]])(
+  "tells an empty choice from one not made (required: %j)",
+  (required) => {
+    render(
+      <Editor
+        initial={{ message: "hi" }}
+        inputSchema={{
+          type: "object",
+          properties: {
+            message: { type: "string" },
+            mode: { type: "string", enum: ["", "fast"] },
+          },
+          required: ["message", ...required],
+        }}
+      />,
+    );
+    const mode = screen.getByRole("combobox", { name: /mode/, hidden: true });
+    const unset = required.length > 0 ? "Select an option" : "Not set";
+    expect(mode).toHaveDisplayValue(unset);
+    const pick = (name: string) =>
+      fireEvent.change(mode, {
+        target: {
+          value: within(mode).getByRole<HTMLOptionElement>("option", {
+            name,
+            hidden: true,
+          }).value,
+        },
+      });
+
+    pick("(empty)");
+    expect(sent()).toEqual({ message: "hi", mode: "" });
+    expect(mode).toHaveDisplayValue("(empty)");
+    fireEvent.change(screen.getByRole("textbox", { name: /message/ }), {
+      target: { value: "hello" },
+    });
+    expect(sent()).toEqual({ message: "hello", mode: "" });
+    if (required.length > 0) return;
+    pick("Not set");
+    expect(sent()).toEqual({ message: "hello" });
+  },
+);
+
+it("shows a saved value its list does not have, since it is sent", () => {
+  render(
+    <Editor
+      initial={{ mode: "slow" }}
+      inputSchema={{
+        type: "object",
+        properties: { mode: { type: "string", enum: ["fast"] } },
+      }}
+    />,
+  );
+  expect(screen.getByRole("combobox")).toHaveDisplayValue("slow");
 });
