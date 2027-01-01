@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { RunErrorBreakdownCard } from "@/components/evaluate/run-error-breakdown";
 import { describeSwarmAttemptFailure } from "@/components/swarms/session-rate-limit";
 import { SwarmSessionNotRun } from "@/components/swarms/swarm-session-not-run";
 import { ErrorCard } from "@/components/ui/error-card";
+import { ThemePair } from "../_support/theme-pair";
 import { BeforeAfter, Panel, SurfaceFrame } from "./_support/layout";
 import { normalizedError, useToastSpecimen } from "./_support/specimens";
 
@@ -47,6 +49,36 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const EvaluateRunErrorBreakdown: Story = {
+  name: "Evaluate: run error breakdown",
+  render: () => (
+    <ThemePair>
+      <RunErrorBreakdownCard
+        className="px-0 pb-0"
+        breakdown={{
+          errored: 1,
+          finished: 1,
+          headline: "The only result in this run ended in an error.",
+          groups: [
+            {
+              cause: "serverError",
+              title: "Your MCP server returned an error",
+              count: 1,
+              errors: [
+                {
+                  message:
+                    '[{"message":"\\nFIND {c_disposable@mcpjam-sf-20261209.invalid} IN EMAIL\\n ^\\nERROR at Row:1:Column:25\\nline 1:25 mismatched character \'-\' expecting \'}\'","errorCode":"[REDACTED]"}]',
+                  count: 1,
+                },
+              ],
+            },
+          ],
+        }}
+      />
+    </ThemePair>
+  ),
+};
 
 export const SwarmUnknownError: Story = {
   name: "Swarm: unknown session failure",
