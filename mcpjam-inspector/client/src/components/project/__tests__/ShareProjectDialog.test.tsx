@@ -60,6 +60,11 @@ vi.mock("sonner", () => ({
   },
 }));
 
+const openUpgradePageMock = vi.fn();
+vi.mock("@/components/billing/upgrade/open-upgrade-page", () => ({
+  openUpgradePage: (href: string) => openUpgradePageMock(href),
+}));
+
 vi.mock("@/hooks/useOrganizationBilling", () => ({
   useOrganizationBilling: (...args: unknown[]) =>
     mockUseOrganizationBilling(...args),
@@ -672,6 +677,42 @@ describe("ShareProjectDialog", () => {
       screen.getByText("Enter a valid email address."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
+  });
+
+  it.each([
+    ["pro", true],
+    ["team", true],
+    ["enterprise", false],
+  ])("routes the %s member-limit upsell", (plan, opensUpgrade) => {
+    openUpgradePageMock.mockClear();
+    mockUseOrganizationBilling.mockReturnValue({
+      billingStatus: { canManageBilling: true },
+      organizationPremiumness: null,
+      planCatalog: null,
+      isLoadingBilling: false,
+      isLoadingOrganizationPremiumness: false,
+    });
+    mockResolveBillingGateState.mockReturnValue({
+      isDenied: true,
+      isLoading: false,
+      denialMessage: "Member limit reached",
+      upgradePlan: plan,
+      organizationId: "org-1",
+    });
+    renderDialog();
+    fireEvent.change(screen.getByPlaceholderText("Add people, emails..."), {
+      target: { value: "invitee@example.com" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("member-limit-upsell")).getByRole("button"),
+    );
+    if (opensUpgrade) {
+      expect(openUpgradePageMock).toHaveBeenCalledWith(
+        expect.stringContaining(`/upgrade?plan=${plan}&`),
+      );
+    } else {
+      expect(openUpgradePageMock).not.toHaveBeenCalled();
+    }
   });
 
   it("shows the member limit upsell and re-enables Invite when the gate clears", () => {

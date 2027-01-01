@@ -78,12 +78,9 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
   useDbUserReady: () => mocks.isUserReady.value,
 }));
 
-vi.mock("@/lib/error-reporting", () => ({
-  reportBoundaryError: (...args: unknown[]) =>
-    mocks.reportBoundaryError(...args),
-}));
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { withPageServices } from "@/test/page-services";
 import { ConvexError } from "convex/values";
 import {
   useGithubChecksAvailability,
@@ -104,7 +101,13 @@ function renderProbe(organizationId: string | null | undefined = "org-1") {
   return render(
     <ErrorBoundary name="integrations_github_checks" fallback={null}>
       <AvailabilityProbe organizationId={organizationId} />
-    </ErrorBoundary>
+    </ErrorBoundary>,
+    // The boundary reports through its surface's telemetry sink.
+    {
+      wrapper: withPageServices({
+        telemetry: { reportError: (...args) => mocks.reportBoundaryError(...args) },
+      }),
+    }
   );
 }
 
@@ -220,8 +223,8 @@ describe("useGithubChecksAvailability", () => {
       );
       expect(mocks.reportBoundaryError).toHaveBeenCalledTimes(1);
       expect(mocks.reportBoundaryError.mock.calls[0]?.[0]).toBe(refusal);
-      expect(mocks.reportBoundaryError.mock.calls[0]?.[2]).toBe(
-        "integrations_github_checks"
+      expect(mocks.reportBoundaryError.mock.calls[0]?.[1].source).toBe(
+        "react_boundary:integrations_github_checks"
       );
     } finally {
       consoleError.mockRestore();

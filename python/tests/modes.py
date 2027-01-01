@@ -65,3 +65,24 @@ async def connected(api: Api, fixtures: dict[str, str]) -> Any:
     config = {"url": fixtures["mrtr"], "mcp_protocol_version": "2026-07-28", "timeout": 10_000}
     await api.call(manager.connect_to_server, "fixture", config)
     return manager
+
+
+def fixture_calls(fixtures: dict[str, str]) -> dict[str, Any]:
+    """What the fake MCPJam backend has received."""
+    import json
+    import urllib.request
+
+    with urllib.request.urlopen(f"{fixtures['mcpjam']}/__calls") as response:  # noqa: S310 - local fixture
+        return json.load(response)
+
+
+def fail_next(fixtures: dict[str, str], status: int, times: int = 1) -> None:
+    """Makes the fake backend refuse its next ``times`` reporting requests."""
+    import json
+    import urllib.request
+
+    body = json.dumps({"status": status, "times": times}).encode()
+    request = urllib.request.Request(f"{fixtures['mcpjam']}/__fail-next", data=body, method="POST")  # noqa: S310
+    request.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(request):  # noqa: S310 - local fixture
+        pass

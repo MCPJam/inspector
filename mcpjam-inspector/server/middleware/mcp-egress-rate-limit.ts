@@ -121,7 +121,12 @@ function coordinatorFor(
   };
 }
 
-function refused(c: Context, reason: string, status: 409 | 429 | 503) {
+function refused(
+  c: Context,
+  reason: string,
+  status: 409 | 429 | 503,
+  source: "queue" | "downstream" = "queue",
+) {
   const message =
     status === 409
       ? "Automatic check queued to make room for a manual connection."
@@ -134,12 +139,26 @@ function refused(c: Context, reason: string, status: 409 | 429 | 503) {
       : status === 429
         ? "RATE_LIMITED"
         : "INTERNAL_ERROR";
-  c.set("webErrorMeta", { status, code, message });
+  const validation = c.req.path === "/api/web/servers/validate";
+  const owned = validation && status !== 409 && source === "queue";
+  c.set("webErrorMeta", {
+    status,
+    code,
+    message,
+    ...(owned ? { origin: "mcpjam" as const } : {}),
+  });
   logger.info("[server-check.queue] refused", { reason, status });
   const response = c.json({ code, message, details: { reason } }, status, {
     "Retry-After": "2",
   });
   c.res = response;
+  if (validation) {
+    // Hono copies the replaced route's headers when assigning c.res.
+    // Only the origin of the final refusal belongs on the wire.
+    if (owned) c.res.headers.set("x-mcpjam-error-origin", "mcpjam");
+    else c.res.headers.delete("x-mcpjam-error-origin");
+    return c.res;
+  }
   return response;
 }
 
@@ -178,6 +197,7 @@ export function createServerCheckMiddleware(makeCoordinator = coordinatorFor) {
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let renewing: Promise<void> | undefined;
     let done = false;
+    let enteredHandler = false;
     let leaseFailed = false;
     let preempted = false;
     let preemptedAt: number | undefined;
@@ -301,6 +321,7 @@ export function createServerCheckMiddleware(makeCoordinator = coordinatorFor) {
         resumed: metadata?.resumed ?? false,
       });
       c.set("serverCheckStartedAt", arrivedAt);
+      enteredHandler = true;
       await serverCheckScope.run(signal, next);
       if (preempted) return refused(c, "SERVER_CHECK_PREEMPTED", 409);
       if (leaseFailed) return refused(c, "SERVER_CHECK_QUEUE_UNAVAILABLE", 503);
@@ -310,7 +331,14 @@ export function createServerCheckMiddleware(makeCoordinator = coordinatorFor) {
       logger.warn("[server-check.queue] unavailable", {
         error: error instanceof Error ? error.message : String(error),
       });
-      return refused(c, "SERVER_CHECK_QUEUE_UNAVAILABLE", 503);
+      // A downstream throw shares this catch. Only a confirmed lease loss
+      // lets us attribute it to the queue after admission.
+      return refused(
+        c,
+        "SERVER_CHECK_QUEUE_UNAVAILABLE",
+        503,
+        enteredHandler && !leaseFailed ? "downstream" : "queue",
+      );
     } finally {
       done = true;
       clearTimeout(queueWindowTimer);

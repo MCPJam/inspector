@@ -12,6 +12,7 @@ export {
   sentryInjectedDebugId,
   rebuildSentryClientReport,
   sentryDropCategory,
+  recordSentryDrops,
   type SentryBoundaryOptions,
   type SentryDropCounter,
 } from "@mcpjam/sdk/internal/telemetry";

@@ -1852,6 +1852,30 @@ describe("HostRunner", () => {
       expect(toolNames).toContain("noVisibilityTool");
     });
 
+    it("records raw Tool[] definitions without the call-facts reader", async () => {
+      mockGenerateText.mockResolvedValueOnce({
+        text: "OK",
+        steps: [],
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      } as any);
+
+      const tools: Tool[] = [
+        { ...createMockTool("factsTool"), _mcpCallFacts: () => undefined },
+      ];
+      const agent = new HostRunner({
+        tools,
+        model: "openai/gpt-4o",
+        apiKey: "test-key",
+      });
+
+      const result = await agent.run("Test");
+
+      const [definition] = result.recordedContext?.toolDefinitions ?? [];
+      expect(definition).toMatchObject({ name: "factsTool" });
+      expect(definition).not.toHaveProperty("_mcpCallFacts");
+      expect(() => structuredClone(result.toEvalResult())).not.toThrow();
+    });
+
     it("should map direct MCP image results for raw Tool[] conversion", async () => {
       mockGenerateText.mockResolvedValueOnce({
         text: "OK",

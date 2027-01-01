@@ -10,6 +10,8 @@
  * the selection is real. The local venue keeps the iteration off a hosted box.
  * The last block follows the turn's routing record back out to the persist.
  */
+import { runningEvalRow, mockEvalCheckpoints, mockLocalEvalInstallation } from "../../../test/support/native-eval-turn.js";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
@@ -58,6 +60,7 @@ const TARGET = {
   machineId: "machine-1",
   runtimeId: "runtime-1",
   targetId: "target-1",
+  workspaceGrantId: "grant-1",
   localSessionId: "local-run-1",
 };
 
@@ -76,7 +79,7 @@ function manager() {
 
 function convexClient() {
   return {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(async (name: string) =>
       name === "testSuites:startQuickRunIteration"
@@ -86,7 +89,11 @@ function convexClient() {
   };
 }
 
+let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
+
 beforeEach(() => {
+  checkpoint = mockEvalCheckpoints();
+  mockLocalEvalInstallation("machine-1");
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   localVenue.prepare.mockReset();
   localVenue.prepare.mockResolvedValue({
@@ -94,7 +101,8 @@ beforeEach(() => {
     cleanup: vi.fn(async () => {}),
   });
   assistantTurn.mockReset();
-  assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => ({
+  assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => ({
+    ...checkpoint(opts),
     messages: [...opts.messages, { role: "assistant", content: "Done." }],
     turnTrace: { spans: [] },
     usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -102,6 +110,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -266,14 +275,16 @@ describe("a harness eval case's routing records", () => {
 
   it("reach the persist call for their own prompt index, and a turn without one sends none", async () => {
     let engineTurn = 0;
-    assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => {
+    assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => {
       const harnessMcpAtTurn = engineTurn++ === 0 ? ROUTE : undefined;
       return {
+        ...checkpoint(opts),
         messages: [...opts.messages, { role: "assistant", content: "Done." }],
         turnTrace: {
           spans: [],
           ...(harnessMcpAtTurn ? { harnessMcpAtTurn } : {}),
         },
+        turnResult: { state: "finished", dispatch: "not-started" },
         usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
       };
     });

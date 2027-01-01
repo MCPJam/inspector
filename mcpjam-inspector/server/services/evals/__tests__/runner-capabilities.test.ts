@@ -24,6 +24,7 @@ describe("runnerCapabilities", () => {
   it("declares harness execution, always", () => {
     expect(runnerCapabilities({} as NodeJS.ProcessEnv)).toEqual([
       "harness-execution",
+      "case-concurrency-limit",
     ]);
   });
 
@@ -44,7 +45,11 @@ describe("runnerCapabilities", () => {
       runnerCapabilities({
         MCPJAM_BROWSER_SECRET_PLACEHOLDERS: "1",
       } as NodeJS.ProcessEnv),
-    ).toEqual(["harness-execution", "browser-materialized-secrets"]);
+    ).toEqual([
+      "harness-execution",
+      "case-concurrency-limit",
+      "browser-materialized-secrets",
+    ]);
   });
 
   it("reads the flag at CALL time, not at import time", () => {
@@ -75,6 +80,14 @@ describe("runnerCapabilities", () => {
         MCPJAM_BROWSER_SECRET_PLACEHOLDERS: "1",
       } as NodeJS.ProcessEnv),
     ).toContain("browser-materialized-secrets");
+  });
+
+  it("declares the case limit the backend gates capped runs on", () => {
+    // The backend refuses a run whose suite sets maxConcurrentCases unless
+    // the runner sends this exact string (EFTW-105).
+    expect(runnerCapabilities({} as NodeJS.ProcessEnv)).toContain(
+      "case-concurrency-limit",
+    );
   });
 });
 

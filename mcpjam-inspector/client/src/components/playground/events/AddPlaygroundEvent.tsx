@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   describeNoSubscribableMode,
   subscribableModes,
@@ -22,7 +22,7 @@ import {
 import { useSubscribeForm } from "@/components/events/use-subscribe-form";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import type { EventDescriptorView } from "@/shared/events-api";
-import { serverHasSignIn } from "@/components/connection/server-auth";
+import { eventServerHasSignIn, LIVE_EVENTS_UNAVAILABLE } from "./event-target";
 import {
   usePlaygroundEvents,
   type ServerEventCatalog,
@@ -37,21 +37,19 @@ export function AddPlaygroundEvent({
   onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
-  const connectedServers = Object.entries(runtime.servers)
-    .filter(([, server]) => server.connectionStatus === "connected")
-    .map(([name]) => name)
-    .sort()
-    .join("\n");
-  const refresh = useRef(runtime.refresh);
-  refresh.current = runtime.refresh;
-  useEffect(() => {
-    void refresh.current();
-  }, [connectedServers]);
-
-  const [selected, setSelected] = useState<{
+  const hasEvents = runtime.catalogs.some(
+    (server) => !server.error && server.catalog?.events.length,
+  );
+  const [picked, setSelected] = useState<{
     server: ServerEventCatalog;
     event: EventDescriptorView;
   } | null>(null);
+  const currentServer = runtime.catalogs.find((server) =>
+    server.serverName === picked?.server.serverName &&
+    server.serverId === picked.server.serverId,
+  );
+  const currentEvent = currentServer?.catalog?.events.find((event) => event.name === picked?.event.name);
+  const selected = currentServer && currentEvent ? { server: currentServer, event: currentEvent } : picked;
   return (
     <Dialog
       open
@@ -75,17 +73,20 @@ export function AddPlaygroundEvent({
             key={`${selected.server.serverName}:${selected.event.name}`}
             runtime={runtime}
             {...selected}
+            stale={!currentEvent || runtime.loading || !!runtime.unavailable}
             onBack={() => setSelected(null)}
             onClose={onClose}
           />
         ) : (
           <>
-            <Input
-              aria-label="Search event types"
-              placeholder="Search event types or servers…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+            {hasEvents && (
+              <Input
+                aria-label="Search event types"
+                placeholder="Search event types or servers…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            )}
             {runtime.loading ? (
               <p className="text-sm text-muted-foreground">Loading events…</p>
             ) : runtime.catalogs.length === 0 ? (
@@ -151,12 +152,14 @@ function ConfigureEvent({
   server,
   event,
   onBack,
+  stale,
   onClose,
 }: {
   runtime: Runtime;
   server: ServerEventCatalog;
   event: EventDescriptorView;
   onBack: () => void;
+  stale: boolean;
   onClose: () => void;
 }) {
   const [instructions, setInstructions] = useState("");
@@ -170,7 +173,10 @@ function ConfigureEvent({
         runtime: runtime.hosted ? "hosted" : "local",
       })
     : undefined;
-  const blocked = !runtime.host
+  const noFeed = server.liveDeliveryConfigured === false;
+  const blocked = noFeed
+    ? LIVE_EVENTS_UNAVAILABLE
+    : !runtime.host
     ? "Loading client settings…"
     : runtime.host.missing
       ? "Select an available client to connect an event."
@@ -182,13 +188,13 @@ function ConfigureEvent({
           )
         : null;
   const testOnly =
-    !!runtime.host && !runtime.host.missing && availability?.modes.length === 0;
+    !!runtime.host && !runtime.host.missing && (noFeed || availability?.modes.length === 0);
   const form = useSubscribeForm({
     event,
-    modes: availability?.modes ?? [],
+    modes: noFeed ? [] : availability?.modes ?? [],
     blockedReason: blocked,
     hosted: runtime.hosted,
-    serverSignedIn: serverHasSignIn(runtime.servers[server.serverName]),
+    serverSignedIn: eventServerHasSignIn(runtime.servers[server.serverName]),
     projectId: runtime.projectId,
     serverId: server.serverName,
     busy,
@@ -265,13 +271,18 @@ function ConfigureEvent({
         <EventDataView data={event} />
       </details>
       <p className="text-xs text-muted-foreground">
-        {testOnly
+        {noFeed ? "Test data stays in this chat." : testOnly
           ? "Test data runs as a Playground message. This client does not receive live MCP events."
           : "The agent runs in this conversation while Playground is open. The server subscription stays available in Events."}
       </p>
       {error || form.formError ? (
         <p role="alert" className="text-xs text-destructive">
           {error ?? form.formError}
+        </p>
+      ) : null}
+      {stale ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {runtime.loading ? "Refreshing events…" : "This event is no longer available. Go back and select an event."}
         </p>
       ) : null}
       {runtime.agentBlockedReason ? (
@@ -297,7 +308,7 @@ function ConfigureEvent({
             : form.submit
         }
         disabled={
-          (!testOnly && !form.canSubmit) ||
+          stale || (!testOnly && !form.canSubmit) ||
           !instructions.trim() ||
           !!runtime.agentBlockedReason
         }

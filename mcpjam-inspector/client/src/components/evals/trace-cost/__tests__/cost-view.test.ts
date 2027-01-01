@@ -111,8 +111,8 @@ describe("rollupLlmSpanCosts", () => {
     expect(view).toMatchObject({
       amountUsd: 0,
       completeness: "complete",
-      coverage: "1 of 1 call priced",
     });
+    expect(view.coverage).toBeUndefined();
   });
 
   it("marks a sum with any estimate and names mixed sources", () => {
@@ -152,7 +152,7 @@ describe("describeRowCost for one call", () => {
     expect(describeRowCost({ kind: "call", cost: estimate })).toEqual({
       amountUsd: 0.0045,
       estimated: true,
-      sourceLabel: "Estimated at list price",
+      sourceLabel: "Estimated from public prices",
       completeness: "partial",
       note: "Excludes cache writes, web searches.",
       parts: [
@@ -177,7 +177,7 @@ describe("describeRowCost for one call", () => {
   it("names customer rates and runner reports", () => {
     const label = (source: ModelCallCostEvidence["source"]) =>
       describeRowCost({ kind: "call", cost: { ...reported, source } }).sourceLabel;
-    expect(label("customer_rate")).toBe("Estimated at your rates");
+    expect(label("customer_rate")).toBe("Estimated from your prices");
     expect(label("runner_reported")).toBe("Runner-reported");
   });
 });

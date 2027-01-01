@@ -137,12 +137,17 @@ export function scanSurfaceTests(root, surfaces) {
       if (harness) linkSpecifiers(harness, importSpecifiers(read(harness)), into);
     }
   };
-  const linkByImports = (rel, source, into) => {
+  // Every test file's tags are checked, skipped or not; only a file that runs
+  // a test turns its known tags into coverage.
+  const knownTags = (rel, source) =>
+    surfaceTags(source).filter((tag) => {
+      if (ids.has(tag)) return true;
+      unknownTags.push(`${rel}: @surface ${tag}`);
+      return false;
+    });
+  const linkByImports = (rel, source, tags, into) => {
     linkSpecifiers(rel, exercisedImportSpecifiers(source), into);
-    for (const tag of surfaceTags(source)) {
-      if (ids.has(tag)) into.add(tag);
-      else unknownTags.push(`${rel}: @surface ${tag}`);
-    }
+    for (const tag of tags) into.add(tag);
   };
 
   const e2e = new Map(surfaces.map((s) => [s.id, []]));
@@ -152,10 +157,11 @@ export function scanSurfaceTests(root, surfaces) {
     if (!isE2ESpec(rel)) continue;
     e2eFiles += 1;
     const source = read(rel);
+    const tags = knownTags(rel, source);
     if (!runsTests(source)) continue;
     const linked = navigatedSurfaces(source, surfaces);
     linkHarnesses(source, linked);
-    linkByImports(rel, source, linked);
+    linkByImports(rel, source, tags, linked);
     for (const id of linked) e2e.get(id).push(rel);
   }
 
@@ -167,9 +173,10 @@ export function scanSurfaceTests(root, surfaces) {
       if (!isComponentTest(rel)) continue;
       componentFiles += 1;
       const source = read(rel);
+      const tags = knownTags(rel, source);
       if (!runsTests(source)) continue;
       const linked = new Set();
-      linkByImports(rel, source, linked);
+      linkByImports(rel, source, tags, linked);
       for (const id of linked) component.get(id).push(rel);
     }
   }

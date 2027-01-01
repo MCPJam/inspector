@@ -181,13 +181,13 @@ describe("coverageDetail", () => {
 
   it("prints the configuration line the suite table prints", () => {
     expect(coverageDetail({ ...empty, required: 2, advisory: 1 }, 0).label).toBe(
-      "2 required · 1 advisory",
+      "2 must pass · 1 report only",
     );
   });
 
   it("names the judge alongside the checks", () => {
     expect(coverageDetail({ ...empty, required: 1, judge: true }, 0).label).toBe(
-      "1 required · judge",
+      "1 must pass · judge",
     );
   });
 

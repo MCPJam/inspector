@@ -1,12 +1,17 @@
+import { checkProperty, type Property } from "@mcpjam/testing/property";
+import { itWithClock } from "@/test/clock";
+import { delay } from "@/lib/delay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 const post = vi.hoisted(() => vi.fn());
+const context = vi.hoisted(() => ({ revision: 0 }));
 vi.mock("../base", () => ({ webPost: post }));
 vi.mock("../context", () => ({
   tryGetHostedServerDisplayName: () => undefined,
+  getApiContextRevision: () => context.revision,
   buildServerRequest: vi.fn(),
 }));
-import { validateHostedServer } from "../servers-api";
+import { validateHostedServer, type HostedServerValidateContext } from "../servers-api";
 import { serverCheckQueue } from "@/lib/server-check-queue";
 afterEach(() => {
   serverCheckQueue.cancelAll();
@@ -221,5 +226,154 @@ describe.each(["native", "fallback"])("hosted validation scheduling (%s)", (supp
     controller.abort();
     await rejected;
     expect(observed.aborted).toBe(true);
+  });
+});
+
+describe("validation identity", () => {
+  const rule =
+    (advance: (ms: number) => Promise<void>): Property =>
+    async (draw) => {
+      const change = draw.pick([
+        "target",
+        "oauth",
+        "credential-first",
+        "both-credentials",
+        "scenario",
+        "version",
+        "scope",
+        "capabilities",
+        "client",
+        "protocols",
+        "features",
+        "revision",
+        "same",
+        "reordered",
+        "mutation",
+        "repeat-credential",
+      ]);
+      const phase = draw.pick(["queued", "active"]);
+      const compatible = change === "same" || change === "reordered";
+      const original: HostedServerValidateContext = {
+        projectId: "project",
+        serverName: "same display",
+        serverId: "first",
+        accessScope: "chat_v2",
+        scenarioId: "scenario",
+        accessVersion: 1,
+        clientInfo: { name: "fixture" },
+        supportedProtocolVersions: ["a", "b"],
+      };
+      const next = { ...original };
+      if (change === "target") next.serverId = "second";
+      if (change === "scenario") next.scenarioId = "another";
+      if (change === "version") next.accessVersion = 2;
+      if (change === "scope") next.accessScope = "project_member";
+      if (change === "client") next.clientInfo = { name: "other" };
+      if (change === "protocols") next.supportedProtocolVersions = ["b", "a"];
+      if (change === "features") next.firstPageOnly = true;
+      const capabilities = {
+        experimental: { enabled: true, private: "private-marker" },
+      };
+      const changed =
+        change === "reordered"
+          ? { experimental: { private: "private-marker", enabled: true } }
+          : {
+              experimental: {
+                ...capabilities.experimental,
+                enabled: change !== "capabilities",
+              },
+            };
+      const enqueue = vi.spyOn(serverCheckQueue, "run");
+      const enabled: boolean[] = [];
+      let sends = 0;
+      post.mockImplementation(async (_path, body, options) => {
+        enabled.push(body.clientCapabilities.experimental.enabled);
+        const attempt = ++sends;
+        await delay(20, options.signal);
+        return { success: true, status: attempt === 1 ? "first" : "second" };
+      });
+      const credential = () => "fixture-only-" + crypto.randomUUID();
+      try {
+        const repeated =
+          change === "repeat-credential" ? credential() : undefined;
+        context.revision = 1;
+        const first = validateHostedServer(
+          original.serverId,
+          change === "credential-first" || change === "both-credentials"
+            ? credential()
+            : repeated,
+          capabilities,
+          original,
+        );
+        if (phase === "active") await advance(1);
+        if (change === "revision") context.revision++;
+        if (change === "mutation") {
+          capabilities.experimental.enabled = false;
+          changed.experimental.enabled = false;
+        }
+        const second = validateHostedServer(
+          next.serverId,
+          change === "oauth" || change === "both-credentials"
+            ? credential()
+            : repeated,
+          changed,
+          next,
+        );
+        const both = Promise.all([first, second]);
+        await advance(25);
+        const [a, b] = await both;
+        expect(sends).toBe(compatible ? 1 : 2);
+        expect(enabled).toEqual(
+          compatible ? [true] : [true, changed.experimental.enabled],
+        );
+        expect([a.status, b.status]).toEqual([
+          "first",
+          compatible ? "first" : "second",
+        ]);
+        expect(enqueue.mock.calls.length).toBe(2);
+        // Assert the shape without printing request or credential material.
+        expect(
+          enqueue.mock.calls.every(([options]) =>
+            /^(?:[a-f0-9]{64}|[a-f0-9-]{36})$/.test(options.identity),
+          ),
+        ).toBe(true);
+        draw.saw(compatible ? "joined" : "separate");
+        draw.saw(phase);
+        draw.saw(change);
+      } finally {
+        enqueue.mockRestore();
+        post.mockReset();
+        context.revision = 0;
+        serverCheckQueue.cancelAll();
+      }
+    };
+  itWithClock("only shares equivalent validations", async ({ advance }) => {
+    const { cases, saw } = await checkProperty(rule(advance), {
+      everyCase: true,
+      maxCases: 32,
+    });
+    expect(cases).toBe(32);
+    expect(saw).toEqual({
+      joined: 4,
+      separate: 28,
+      queued: 16,
+      active: 16,
+      "repeat-credential": 2,
+      mutation: 2,
+      client: 2,
+      protocols: 2,
+      features: 2,
+      reordered: 2,
+      same: 2,
+      target: 2,
+      oauth: 2,
+      "both-credentials": 2,
+      "credential-first": 2,
+      scenario: 2,
+      version: 2,
+      scope: 2,
+      capabilities: 2,
+      revision: 2,
+    });
   });
 });

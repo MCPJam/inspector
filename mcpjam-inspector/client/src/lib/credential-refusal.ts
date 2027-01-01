@@ -13,8 +13,8 @@
  *   with Allow credential export under Organization settings > Security.
  *   With `policy: "hostedOnlyAccount"` the refusal is the account's own rule
  *   (an API-uploaded or project account), and the backend's sentence is kept.
- *   Its `cause` says which part refused: `not_acknowledged` is the one a
- *   project admin fixes, by allowing local runs for the shared server.
+ *   Its `cause` says which part refused, such as `private_server` for a
+ *   shared account whose server MCPJam can't reach.
  *
  * The decision is always the backend's. This module only recognises the
  * refusal on a connect result and turns it into something a person can act on.
@@ -101,15 +101,11 @@ export function credentialRefusalMessage(
     );
   }
   if (refusal.kind === "hosted_only") {
-    if (refusal.cause === "not_acknowledged") {
-      return (
-        `${server} uses the project's shared sign-in, and local runs aren't ` +
-        "allowed for it yet. Ask a project admin to turn on Allow local " +
-        "runs in its sharing settings."
-      );
-    }
     if (refusal.cause === "client_upgrade_required") {
       return `${server} signs in with a shared or uploaded account. Update MCPJam to use it locally.`;
+    }
+    if (refusal.cause === "private_server") {
+      return `${server} is on a private network, so a shared account can't be used for it in a local app. Sign in with your own account instead.`;
     }
     return `${server} signs in with a shared or uploaded account this app can't use. Run it from MCPJam instead.`;
   }
@@ -166,10 +162,10 @@ function credentialRefusalNormalized(
       refusal.kind === "export_denied"
         ? "Blocked by organization policy"
         : refusal.kind === "hosted_only"
-          ? refusal.cause === "not_acknowledged"
-            ? "Local runs not allowed yet"
-            : refusal.cause === "client_upgrade_required"
-              ? "Update MCPJam to use this account"
+          ? refusal.cause === "client_upgrade_required"
+            ? "Update MCPJam to use this account"
+            : refusal.cause === "private_server"
+              ? "Shared account can't reach this server"
               : "Account can't run locally"
           : "Saved credentials not sent",
     oneLine: message,
@@ -218,6 +214,7 @@ export function credentialFailureMessage(source: unknown): string | undefined {
   const record = asRecord(source);
   if (!record || typeof record.error !== "string") return undefined;
   return readCredentialRefusal(record) || record.uploadedAccount === true ||
-    record.credentialRefusal === "insecure_transport"
+    record.credentialRefusal === "insecure_transport" ||
+    record.credentialRefusal === "shared_sign_in_proxy"
     ? record.error : undefined;
 }

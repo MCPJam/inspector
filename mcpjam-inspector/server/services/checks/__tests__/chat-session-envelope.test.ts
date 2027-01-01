@@ -29,4 +29,25 @@ describe("extractToolCallsFromEnvelopeMessages", () => {
 
     expect(extractToolCallsFromEnvelopeMessages([call, call])).toHaveLength(1);
   });
+
+  it("keeps the mark on a web client call whose arguments were not read whole", () => {
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "e1",
+            toolName: "draw",
+            input: { _truncated: true },
+            providerOptions: { mcpjam: { webClientMatch: "wire-only", inexactArguments: true } },
+          },
+        ],
+      },
+    ];
+
+    expect(extractToolCallsFromEnvelopeMessages(messages)).toEqual([
+      { toolName: "draw", toolCallId: "e1", arguments: { _truncated: true }, inexactArguments: true },
+    ]);
+  });
 });

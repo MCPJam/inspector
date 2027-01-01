@@ -1,3 +1,6 @@
+export const STOPPED_HARNESS_APPROVAL_REASON = "Stopped by user.";
+export const REVOKED_LOCAL_FOLDER_APPROVAL_REASON = "Local folder consent was revoked.";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

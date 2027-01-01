@@ -125,6 +125,18 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
       content: [{ type: "text", text: "create a file called empty.txt" }],
     } as unknown as ModelMessage,
   ];
+  const evalOwner =
+    overrides.sourceType === undefined || overrides.sourceType === "eval"
+      ? {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+          harnessSandboxBinding: {
+            sandboxRowId: "sandbox-row-1",
+            sandboxId: "sandbox-1",
+          },
+        }
+      : {};
 
   return {
     messages,
@@ -138,6 +150,7 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     requireToolApproval: false,
     sourceType: "eval",
     harness: "claude-code",
+    ...evalOwner,
     ...overrides,
   };
 }

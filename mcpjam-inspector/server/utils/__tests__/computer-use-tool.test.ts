@@ -355,6 +355,39 @@ describe("buildComputerUseTools", () => {
     expect(executeAction).not.toHaveBeenCalled();
   });
 
+  it("signals an App handoff after a wire-format computer action", async () => {
+    const { harness, executeAction } = stubHarness();
+    const simulateAction = executeAction.getMockImplementation()!;
+    executeAction.mockImplementationOnce(async (action) => ({
+      ...await simulateAction(action),
+      appFollowUpQueued: true,
+    }));
+    const { computer } = buildComputerUseTools({
+      harness,
+      wireFormat: true,
+      trackAppFollowUps: true,
+      getActiveToolCallId: () => "tc-active",
+      viewport: { width: 1024, height: 768 },
+    });
+    const abortSignal = new AbortController().signal;
+    const toolCallId = "host-call";
+    const input = { action: "left_click", coordinate: [10, 20] };
+    const output = await computer.execute!(input, { abortSignal, toolCallId, messages: [] });
+    const projection = await computer.toModelOutput!({ input, output, toolCallId });
+    expect(executeAction).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: "tc-active" }), abortSignal);
+    expect(projection).toMatchObject({
+      type: "json",
+      value: {
+        "mcpjam/nativeAppHandoff": {
+          queued: true,
+          result: { type: "content", value: expect.arrayContaining([
+            expect.objectContaining({ type: "image-data" }),
+          ]) },
+        },
+      },
+    });
+  });
+
   it("onAction fires once per real action with the harness result + toolCallId", async () => {
     const { harness } = stubHarness();
     const onAction = vi.fn();

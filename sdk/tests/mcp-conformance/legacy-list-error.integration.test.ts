@@ -118,6 +118,22 @@ describe("2025 list checks through the real client manager", () => {
     }
   );
 
+  // The manager turns the -32601 into an empty list. Tool Input Schemas Valid
+  // must not read that as "the server lists no tools" (not applicable): the
+  // list was refused, so the schemas went unchecked.
+  it("Tool Input Schemas Valid could not run when the declared tools/list is refused", async () => {
+    const url = await serve({
+      "tools/list": { error: { code: -32601, message: "Method not found" } },
+    });
+    const check = await run(url, "tools-input-schemas-valid");
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(check.error?.message).toContain("refused tools/list");
+    expect(check.error?.message).not.toMatch(/lists no tools/);
+  });
+
   it("could not run when the declared list answers an internal error", async () => {
     const url = await serve({
       "tools/list": { error: { code: -32603, message: "Internal error" } },

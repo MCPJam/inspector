@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Loader2, LogIn, RotateCw } from "lucide-react";
+import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
@@ -18,23 +18,12 @@ import {
   passRateSegmentColorClass,
 } from "./suite-overview-presentation";
 import type { EvalIteration, EvalSuiteRun } from "./types";
-import { useInsightSignIn } from "./use-insight-sign-in";
 
 export interface AiTriageCardProps {
   run: EvalSuiteRun;
   iterations: EvalIteration[];
-  serverQuality: EvalSuiteRun["serverQuality"] | null;
-  pending: boolean;
-  requested: boolean;
-  failedGeneration: boolean;
-  error: string | null;
-  /**
-   * The backend refused an anonymous caller (`SIGN_IN_REQUIRED`). `error` then
-   * holds the refusal's own copy, and the card offers Sign in, not Retry:
-   * pressing again asks the same way and is refused the same way.
-   */
-  signInRequired?: boolean;
-  onRetry: () => void;
+  /** Existing reports remain readable after legacy generation was retired. */
+  serverQuality: NonNullable<EvalSuiteRun["serverQuality"]>;
   source?: "ui" | "sdk";
   hostNamesById?: Map<string, string | null>;
   /** Flush layout inside the run-detail split (no nested card chrome). */
@@ -85,7 +74,7 @@ function TriageRowItem({ row }: { row: TriageRow }) {
           onClick={() =>
             copyWithToast(
               buildFixPrompt(row),
-              "Fix prompt copied — paste into your agent",
+              "Fix prompt copied. Paste it into your agent.",
             )
           }
         >
@@ -100,12 +89,6 @@ export function AiTriageCard({
   run,
   iterations,
   serverQuality,
-  pending,
-  requested,
-  failedGeneration,
-  error,
-  signInRequired = false,
-  onRetry,
   source,
   hostNamesById,
   embedded = false,
@@ -136,10 +119,8 @@ export function AiTriageCard({
   const metricLabel =
     (source ?? run.source) === "sdk" ? "Pass Rate" : "Accuracy";
 
-  // Host attribution: the snapshot persisted with the analysis is authoritative
-  // (it reflects the run's pinned config). Fall back to the run's named-host id
-  // only as a label when no analysis snapshot exists yet.
-  const host = serverQuality?.host;
+  // Use the client recorded with the report, even if the run defaults changed.
+  const host = serverQuality.host;
   const hostLabel = (() => {
     if (!host || host.source === "unknown") return null;
     const name =
@@ -155,7 +136,6 @@ export function AiTriageCard({
   // usually a truncated/failed parse that fell back to summary-only). The latter
   // must NOT be reported as "all good".
   const noInsights =
-    !!serverQuality &&
     (serverQuality.toolInsights?.length ?? 0) === 0 &&
     (serverQuality.workflowInsights?.length ?? 0) === 0;
   const topRows = rows.slice(0, TOP_N);
@@ -163,17 +143,12 @@ export function AiTriageCard({
 
   useEffect(() => {
     setShowAllSuggestions(false);
-  }, [run._id, serverQuality?.generatedAt]);
+  }, [run._id, serverQuality.generatedAt]);
 
   const visibleRows = showAllSuggestions ? rows : topRows;
   const hasMoreSuggestions = rows.length > TOP_N;
 
   const headerSubtitle = (() => {
-    if (pending) return "Analyzing…";
-    if (signInRequired) return "Sign in to analyze";
-    if (error || failedGeneration) return "Analysis failed";
-    if (!serverQuality && requested) return "Requesting analysis…";
-    if (!serverQuality) return "Waiting for analysis…";
     if (!hasRows) return noInsights ? "Summary only" : "All clean";
     if (embedded) {
       if (rows.length > TOP_N) {
@@ -199,13 +174,12 @@ export function AiTriageCard({
         "h-7 shrink-0 gap-1 text-xs text-muted-foreground hover:text-foreground",
         embedded ? "px-2" : "gap-1.5",
       )}
-      disabled={pending}
       title={`Copy the top ${topRows.length} fix prompt${topRows.length === 1 ? "" : "s"} to paste into your coding agent`}
       aria-label={copyTopFixPromptsLabel(topRows.length)}
       onClick={() =>
         copyWithToast(
           buildTopNPrompt(topRows),
-          `Copied ${topRows.length} fix prompt${topRows.length === 1 ? "" : "s"} — paste into your agent`,
+          `Copied ${topRows.length} fix prompt${topRows.length === 1 ? "" : "s"}. Paste it into your agent.`,
         )
       }
     >
@@ -220,41 +194,17 @@ export function AiTriageCard({
 
   const statusBody = (
     <>
-      {pending ? (
-        <div className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Analyzing server quality…
-        </div>
-      ) : signInRequired ? (
-        <div className="px-3 py-3 text-sm text-muted-foreground">
-          {error ?? "Sign in to see server quality suggestions."}
-        </div>
-      ) : error ? (
-        <div className="px-3 py-3 text-sm text-destructive">{error}</div>
-      ) : failedGeneration ? (
-        <div className="px-3 py-3 text-sm text-muted-foreground">
-          We could not finish this analysis. Retry above, or open a test for the
-          full trace.
-        </div>
-      ) : !serverQuality ? (
-        <div className="px-3 py-3 text-sm text-muted-foreground">
-          {requested
-            ? "Requesting server quality analysis…"
-            : "Tool and workflow suggestions will appear here after analysis."}
-        </div>
-      ) : !hasRows ? (
+      {!hasRows ? (
         noInsights ? (
           <div className="px-3 py-3 text-sm text-muted-foreground">
-            {serverQuality.summary?.trim() ||
-              "The analysis produced no per-tool or per-workflow insights."}
+            {serverQuality.summary?.trim()}
             <p className="mt-1 text-xs text-warning">
-              No per-tool/workflow breakdown was produced — the analysis may
-              have been truncated. Re-run to retry.
+              The analysis did not return a breakdown by tool or workflow.
             </p>
           </div>
         ) : (
           <div className="px-3 py-3 text-sm text-muted-foreground">
-            No actionable issues — all tools rated good and workflows optimal.
+            No actionable issues. All tools rated good and all workflows rated optimal.
           </div>
         )
       ) : (
@@ -305,23 +255,7 @@ export function AiTriageCard({
               </p>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {signInRequired ? (
-              <TriageSignInButton />
-            ) : error || failedGeneration ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
-                onClick={() => onRetry()}
-              >
-                <RotateCw className="h-3 w-3" />
-                Retry
-              </Button>
-            ) : null}
-            {copyAllButton}
-          </div>
+          {copyAllButton}
         </div>
         {!embedded && hostLabel ? (
           <p
@@ -393,21 +327,5 @@ export function AiTriageCard({
         </p>
       ) : null}
     </section>
-  );
-}
-
-function TriageSignInButton() {
-  const signIn = useInsightSignIn("server_quality_card");
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
-      onClick={signIn}
-    >
-      <LogIn className="h-3 w-3" />
-      Sign in
-    </Button>
   );
 }

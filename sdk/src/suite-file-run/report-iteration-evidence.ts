@@ -142,20 +142,63 @@ export const LOCAL_RUN_EVIDENCE_STYLE = `
   details.case-evidence ol { padding-left: 1.25rem; }
 `;
 
+function formatArgumentValue(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}
+
 function toolCallHtml(
   call: LocalToolCall,
   escapeHtml: LocalRunHtmlEscaper
 ): string {
-  const shown = cap(argumentText(call, true), LIMITS.htmlArgumentChars);
-  const raw =
-    call.rawArguments !== undefined
-      ? ' <span class="note">(not a JSON object; shown as the model sent it)</span>'
-      : "";
-  const cut =
-    shown.omitted > 0
-      ? `<p class="note">Arguments ${truncationNote(shown)}.</p>`
-      : "";
-  return `<li><code>${escapeHtml(call.toolName)}</code>${raw}<pre class="details">${escapeHtml(shown.text)}</pre>${cut}</li>`;
+  if (call.rawArguments !== undefined) {
+    const shown = cap(call.rawArguments, LIMITS.htmlArgumentChars);
+    const cut =
+      shown.omitted > 0
+        ? `<p class="note">Arguments ${truncationNote(shown)}.</p>`
+        : "";
+    return `<li><code>${escapeHtml(call.toolName)}</code> <span class="note">(not a JSON object; shown as the model sent it)</span><pre class="details">${escapeHtml(shown.text)}</pre>${cut}</li>`;
+  }
+  const entries = Object.entries(call.arguments ?? {});
+  if (entries.length === 0) {
+    return `<li><code>${escapeHtml(call.toolName)}</code> <span class="note">(no arguments)</span></li>`;
+  }
+  const rows = entries
+    .map(([key, value]) => {
+      const shown = cap(formatArgumentValue(value), LIMITS.htmlArgumentChars);
+      const cut =
+        shown.omitted > 0
+          ? ` <span class="note">(${truncationNote(shown)})</span>`
+          : "";
+      return `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(shown.text)}${cut}</dd>`;
+    })
+    .join("");
+  return `<li><code>${escapeHtml(call.toolName)}</code><dl class="tool-args">${rows}</dl></li>`;
+}
+
+export function formatScorerLabel(scorerId: string): string {
+  if (scorerId === "legacy:test") return "Test check";
+  const cleaned = scorerId
+    .replace(/^(?:platform|predicate|code|legacy):/u, "")
+    .replace(/#\d+$/u, "");
+  const words = cleaned
+    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+    .replace(/[_-]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : scorerId;
+}
+
+export function formatLocalFailureText(text: string): string {
+  return text.replace(
+    /(^|[;:]\s*)((?:platform|predicate|code|legacy):[A-Za-z0-9_#-]+)(?=:\s)/gu,
+    (_full, prefix: string, scorerId: string) =>
+      `${prefix}${formatScorerLabel(scorerId)}`
+  );
 }
 
 function scoreRowHtml(
@@ -168,7 +211,7 @@ function scoreRowHtml(
   const reasonCell = reason
     ? `${escapeHtml(reason.text)}${reason.omitted > 0 ? ` <span class="note">(${truncationNote(reason)})</span>` : ""}`
     : "";
-  return `<tr><td>${escapeHtml(score.scorerId)}</td><td>${escapeHtml(score.role ?? "—")}</td><td>${escapeHtml(score.status.replace(/_/gu, " "))}</td><td>${scoreResult(score)}</td><td>${reasonCell}</td></tr>`;
+  return `<tr><td>${escapeHtml(formatScorerLabel(score.scorerId))}</td><td>${escapeHtml(score.role ?? "—")}</td><td>${escapeHtml(score.status.replace(/_/gu, " "))}</td><td>${scoreResult(score)}</td><td>${reasonCell}</td></tr>`;
 }
 
 function iterationHtml(

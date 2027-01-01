@@ -47,7 +47,15 @@ function createWindow(id: number) {
   return {
     webContents: {
       id,
+      mainFrame: { routingId: id * 10 },
     },
+  };
+}
+
+function createMainFrameEvent(id: number) {
+  return {
+    sender: { id },
+    senderFrame: { parent: null, routingId: id * 10 },
   };
 }
 
@@ -73,7 +81,7 @@ describe("registerAppListeners", () => {
     const openExternal = getOpenExternalHandler();
 
     await expect(
-      openExternal({ sender: { id: 1 } }, "https://example.com/oauth"),
+      openExternal(createMainFrameEvent(1), "https://example.com/oauth"),
     ).resolves.toBeUndefined();
 
     expect(openExternalMock).toHaveBeenCalledWith("https://example.com/oauth");
@@ -86,7 +94,7 @@ describe("registerAppListeners", () => {
     currentMainWindow = createWindow(2);
 
     await expect(
-      openExternal({ sender: { id: 2 } }, "https://example.com/oauth"),
+      openExternal(createMainFrameEvent(2), "https://example.com/oauth"),
     ).resolves.toBeUndefined();
 
     expect(openExternalMock).toHaveBeenCalledWith("https://example.com/oauth");
@@ -99,7 +107,7 @@ describe("registerAppListeners", () => {
     currentMainWindow = createWindow(2);
 
     await expect(
-      openExternal({ sender: { id: 1 } }, "https://example.com/oauth"),
+      openExternal(createMainFrameEvent(1), "https://example.com/oauth"),
     ).rejects.toThrow("Refusing external open from untrusted renderer");
 
     expect(openExternalMock).not.toHaveBeenCalled();
@@ -114,7 +122,7 @@ describe("registerAppListeners", () => {
     const openExternal = getOpenExternalHandler();
 
     await expect(
-      openExternal({ sender: { id: 1 } }, "https://example.com/oauth"),
+      openExternal(createMainFrameEvent(1), "https://example.com/oauth"),
     ).rejects.toThrow("Forced open-external failure for OAuth fallback test");
 
     expect(openExternalMock).not.toHaveBeenCalled();

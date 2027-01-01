@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { Hono } from "hono";
 import * as Sentry from "@sentry/node";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +14,8 @@ import {
   initializeDesktopSentryIdentity,
   setDesktopSentryActor,
 } from "../../../shared/desktop-sentry-state.js";
+
+enableMockTelemetry();
 
 type Captured = {
   message?: string;

@@ -43,6 +43,9 @@ import {
 import { hostManagerArgs } from "../events/host-connection.js";
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { loadSuiteHostConfig } from "./compat-runtime.js";
+import { ownedMrtrFormCapabilities } from "../plugin-host/owned-mrtr.js";
+import { answeredPluginForms, type AnsweredPluginForms } from "../plugin-host/form-setup.js";
+import { evalPluginForms } from "./eval-plugin-forms.js";
 import {
   buildEvalRunManager,
   connectReplayManagerServers,
@@ -236,12 +239,18 @@ function appConnections(
   resolved: ResolvedEnvironmentForLaunch | undefined,
 ): LocalEvalRun {
   const app = c.mcpClientManager;
-  registerInputAnswerConnection(app, async (answers, names) => {
-    const manager = buildEvalRunManager({});
+  registerInputAnswerConnection(app, async (answers, names, options) => {
+    const forms = options && answeredPluginForms({
+      host: options.host,
+      clientCapabilities: undefined,
+      answer: answers.answerPluginForm,
+      negotiatedVersion: (id) => manager.getInitializationInfo(id)?.protocolVersion,
+    });
+    const manager = buildEvalRunManager({}, forms?.extensionRequestHandlers(names));
     manager.setElicitationCallback(answers.elicitationCallback);
     registerInputAnswerResolver(manager, answers);
     try {
-      await connectLocalServers(app, manager, names, answers);
+      await connectLocalServers(app, manager, names, answers, forms);
       return manager;
     } catch (error) {
       await manager.disconnectAllServers();
@@ -257,19 +266,32 @@ function appConnections(
 }
 
 /** Servers only this app has, connected again on the run's own manager. */
-async function connectLocalServers(
+export async function connectLocalServers(
   app: MCPClientManager,
   run: MCPClientManager,
   names: readonly string[],
   answers?: InputAnswerResolver,
+  forms?: AnsweredPluginForms,
 ) {
   await Promise.all(
     names.map(async (name) => {
       // A name this app lacks fails where the run resolves its servers.
       const config = app.getServerConfig(name);
       if (!config) return;
-      if (answers) run.setMrtrInputCollector(name, answers.collectorFor(name));
-      await run.connectToServer(name, config).catch((error: unknown) => {
+      if (answers) {
+        run.setMrtrInputCollector(name, answers.collectorFor(name, forms), forms?.mrtrOptions(name));
+      }
+      // Preserve exact and merge-style declarations without changing the app's connection.
+      const runConfig = forms && answers ? {
+        ...config,
+        ...(config.clientCapabilities
+          ? { clientCapabilities: ownedMrtrFormCapabilities(config.clientCapabilities) }
+          : { capabilities: ownedMrtrFormCapabilities(config.capabilities ?? {}) }),
+        ...(config.modernClientCapabilities
+          ? { modernClientCapabilities: ownedMrtrFormCapabilities(config.modernClientCapabilities) }
+          : {}),
+      } : config;
+      await run.connectToServer(name, runConfig).catch((error: unknown) => {
         // Reported where the run lists its tools, like any server that's down.
         logger.debug(
           "[local evals] connecting a server on this computer failed",
@@ -292,6 +314,7 @@ export async function openLocalEvalRun(
     suiteId?: string;
     /** A quick run names only its case. */
     testCaseId?: string;
+    hostConfigOverride?: Record<string, unknown>;
     /** A quick run's unsaved edits to its case. */
     testCaseOverrides?: unknown;
     caseIds?: string[];
@@ -299,9 +322,11 @@ export async function openLocalEvalRun(
     serverIds?: string[];
     storageServerIds?: string[];
     environmentId?: string;
+    retryTarget?: { venue: "hosted" | "local" };
     namedHostId?: string;
     /** A suite run connects as its suite's host even when it names none. */
     suiteHost?: boolean;
+    suiteServerSkills?: boolean;
   },
 ): Promise<LocalEvalRun> {
   const convex = createConvexClient(target.convexAuthToken);
@@ -314,13 +339,15 @@ export async function openLocalEvalRun(
   const projectId = await runProjectId(convex, target);
   let resolved: ResolvedEnvironmentForLaunch | undefined;
   if (target.environmentId && projectId) {
-    const local = await anyUnattendedLocalHarness(
-      target.convexAuthToken,
-      projectId,
-    );
+    const runtimeVenue =
+      target.retryTarget?.venue ??
+      ((await anyUnattendedLocalHarness(target.convexAuthToken, projectId))
+        ? "local"
+        : undefined);
     resolved = await resolveEnvironmentForLaunch(convex, {
       serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-      ...(local ? { runtimeVenue: "local" as const } : {}),
+      ...(target.suiteServerSkills ? { suiteServerSkills: true } : {}),
+      ...(runtimeVenue ? { runtimeVenue } : {}),
       projectId,
       environmentId: target.environmentId,
     }).catch((error) => {
@@ -361,6 +388,11 @@ export async function openLocalEvalRun(
         options: {},
       };
   const inputAnswers = await inputAnswerResolverFor(convex, target);
+  const pluginForms = await evalPluginForms(
+    target.convexAuthToken,
+    host,
+    target.environmentId ? undefined : target.hostConfigOverride,
+  );
   const openHosted = (
     connectionIdSets: ConnectionIdSets | undefined,
     answers: InputAnswerResolver | undefined,
@@ -377,7 +409,10 @@ export async function openLocalEvalRun(
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       // Loaded before connect: the capability to be asked is declared there.
-      ...(answers ? { inputAnswers: answers } : {}),
+      ...(answers ? {
+        inputAnswers: answers,
+        pluginForms: pluginForms && { ...pluginForms, localServerNames: servers.localNames },
+      } : {}),
       serverNames: servers.serverNames,
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       ...(host ? { xaaPolicy: xaaPolicyFromMcpProfile(host.mcpProfile) } : {}),
@@ -385,9 +420,9 @@ export async function openLocalEvalRun(
     },
   );
   const open = async (sets?: ConnectionIdSets, answers = inputAnswers): Promise<MCPClientManager> => {
-    const { manager } = await openHosted(sets, answers);
+    const { manager, pluginForms: forms } = await openHosted(sets, answers);
     try {
-      await connectLocalServers(c.mcpClientManager, manager, servers.localNames, answers);
+      await connectLocalServers(c.mcpClientManager, manager, servers.localNames, answers, forms);
       registerInputAnswerConnection(manager, (replies) => open(sets, replies));
     } catch (error) {
       await manager.disconnectAllServers();

@@ -11,6 +11,9 @@ export const EXTENSION_OPERATION_PROPERTIES = {
   host_profile: ["chatgpt", "codex", "unknown"],
   outcome: ["success", "failure", "declined", "cancelled"],
   deployment: ["hosted", "self_hosted"],
+  // The build's VITE_ENVIRONMENT, else Vite's mode. Staging is hosted too, so
+  // without it staging failures count toward the production alert.
+  environment: ["production", "staging", "preview", "development"],
   source: ["client"],
 } as const;
 

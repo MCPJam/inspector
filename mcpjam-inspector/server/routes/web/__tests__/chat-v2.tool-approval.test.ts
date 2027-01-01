@@ -69,6 +69,7 @@ vi.mock("@mcpjam/sdk", async () => {
             : {},
       );
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: vi.fn(),
         hasServer: (id: string) => id === "server-1",
         getInitializationInfo: vi.fn(() => undefined),
@@ -530,6 +531,23 @@ describe.each([true])(
         (id) => !isReadOnlyMcpjamToolId(id),
       );
 
+      // The deferred path validates arguments before it can present approval.
+      const WRITE_INPUTS: Record<string, Record<string, unknown>> = {
+        backtest_eval_run: {
+          project: PROJECT_ID,
+          runId: "run-for-backtest",
+          draft: { assertions: { mode: "inherit", list: [] } },
+        },
+        continue_report: {
+          project: PROJECT_ID,
+          report: "report-1",
+          step: "goals_review",
+          action: "approve",
+          expectedPlanningRevision: 1,
+          testAccount: true,
+        },
+      };
+
       it("include the persona, goal, swarm, finding, backtest and cancel writes", () => {
         expect(WRITES).toEqual(
           expect.arrayContaining([
@@ -559,12 +577,7 @@ describe.each([true])(
             builtInToolIds: [toolName],
             requireToolApproval: false,
           });
-          const input = toolName === "backtest_eval_run" ? {
-            project: PROJECT_ID,
-            runId: "run-for-backtest",
-            draft: { assertions: { mode: "inherit", list: [] } },
-          } : {};
-          modelSteps = [callsTool(toolName, "call-write", input)];
+          modelSteps = [callsTool(toolName, "call-write", WRITE_INPUTS[toolName] ?? {})];
 
           const chunks = await send(
             turn(newChatId(), {

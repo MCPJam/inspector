@@ -74,6 +74,12 @@ const sdkWidgetRuntimeEntry = path.resolve(
   rootDir,
   "../sdk/src/widget-runtime/index.ts",
 );
+// A mock definition's types, the diff of two versions and a climb's hand-over
+// (browser-safe by design), resolved from source like the entries above.
+const sdkMockDefinitionEntry = path.resolve(
+  rootDir,
+  "../sdk/src/mocks/definition.ts",
+);
 // Shared OpenAI plugin-bundle parser (browser-safe by design). Resolved from
 // source so dev/build never depend on a prior SDK build (mirrors the SDK
 // subpath aliases above).
@@ -174,7 +180,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       // `loadEnv` with no prefix reads the shell's variables as well as `.env*`.
-      devDoNotTrack(env.DO_NOT_TRACK),
+      devDoNotTrack(env.DO_NOT_TRACK, env.MCPJAM_TELEMETRY_DISABLED),
       lexerSafeMinify(),
       // PostHog has no other way to get maps: Sentry deletes them from
       // `dist/client` before deploy, so PostHog followed `sourceMappingURL` and
@@ -229,6 +235,7 @@ export default defineConfig(({ mode }) => {
         "@mcpjam/sdk/assertions": sdkAssertionsEntry,
         "@mcpjam/sdk/widget-runtime": sdkWidgetRuntimeEntry,
         "@mcpjam/sdk/plugin-bundle": sdkPluginBundleEntry,
+        "@mcpjam/sdk/mocks/definition": sdkMockDefinitionEntry,
         "@mcpjam/sdk/host-compat": sdkHostCompatEntry,
         "@mcpjam/sdk/host-config/templates": sdkHostConfigTemplatesEntry,
         "@mcpjam/sdk/host-config/internal": sdkHostConfigInternalEntry,

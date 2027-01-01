@@ -33,7 +33,29 @@ test("buildAppsConformanceConfig expands categories into check ids", () => {
     category: ["tools"],
   });
 
-  assert.deepEqual(config.checkIds, ["ui-tool-metadata-valid"]);
+  assert.deepEqual(config.checkIds, [
+    "ui-tool-metadata-valid",
+    "ui-tool-result-content-present",
+  ]);
+});
+
+test("buildAppsConformanceConfig turns --fixture-tool into tool-call fixtures", () => {
+  const config = buildAppsConformanceConfig({
+    url: "https://example.com/mcp",
+    checkId: ["ui-tool-result-content-present"],
+    fixtureTool: ["hello-app", " ", "show-chart"],
+  });
+
+  assert.deepEqual(config.checkIds, ["ui-tool-result-content-present"]);
+  // A blank name is dropped, not sent as a tool to call.
+  assert.deepEqual(config.fixtures, {
+    toolCalls: [{ toolName: "hello-app" }, { toolName: "show-chart" }],
+  });
+  // Without the option no tool is ever called.
+  assert.equal(
+    buildAppsConformanceConfig({ url: "https://example.com/mcp" }).fixtures,
+    undefined,
+  );
 });
 
 test("buildAppsConformanceConfig lets explicit check ids override categories", () => {

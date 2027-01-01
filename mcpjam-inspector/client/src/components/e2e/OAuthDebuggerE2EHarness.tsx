@@ -1,3 +1,4 @@
+import { Toaster } from "@mcpjam/design-system/sonner";
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 import {
   OAuthFlowTab,
@@ -321,6 +322,7 @@ export function OAuthDebuggerE2EHarness() {
 
   return (
     <div className="h-screen w-screen bg-background text-foreground flex flex-col">
+      <Toaster />
       <div
         data-testid="oauth-e2e-status"
         data-status={status}

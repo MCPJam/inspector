@@ -44,11 +44,49 @@ function open(onAdd = vi.fn(), predicates = []) {
       {...libraryProps}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "From library" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
   return onAdd;
 }
 
 describe("EvaluatorLibraryButton", () => {
+  it("keeps the same dialog frame when browsing, previewing, and editing", () => {
+    renderWithProviders(
+      <EvaluatorLibraryButton
+        suite={{ predicates: [] }}
+        support={{ canAskYesNo: true }}
+        onAdd={() => undefined}
+        judgeLimit={5}
+        pause={{}}
+        authoring={{
+          methods: { ...libraryProps.authoring.methods, assertions: null },
+          render: () => <p>Assertion editor</p>,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
+    const dialog = screen.getByRole("dialog", { name: "Evaluator library" });
+    const frame = dialog.className;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Valid Tool Arguments" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Valid Tool Arguments" })).toBe(
+      dialog,
+    );
+    expect(dialog.className).toBe(frame);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Assertions" }));
+    expect(screen.getByText("Assertion editor")).toBeInTheDocument();
+    expect(dialog.className).toBe(frame);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByRole("dialog", { name: "Evaluator library" })).toBe(
+      dialog,
+    );
+    expect(dialog.className).toBe(frame);
+  });
+
   it("renders nothing while the flag is off or loading", () => {
     flag.on = undefined;
     renderWithProviders(
@@ -61,7 +99,7 @@ describe("EvaluatorLibraryButton", () => {
       />,
     );
     expect(
-      screen.queryByRole("button", { name: "From library" }),
+      screen.queryByRole("button", { name: "Add evaluator" }),
     ).not.toBeInTheDocument();
     flag.on = true;
   });
@@ -116,7 +154,7 @@ describe("EvaluatorLibraryButton", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     fireEvent.click(
       screen.getByRole("button", {
         name: "Add Actionable Tool Errors to suite",
@@ -149,7 +187,7 @@ describe("EvaluatorLibraryButton", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     expect(screen.getByText("Actionable Tool Errors")).toBeInTheDocument();
     expect(screen.queryByText("No Wasted Calls")).not.toBeInTheDocument();
   });
@@ -176,7 +214,7 @@ describe("EvaluatorLibraryButton", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     expect(
       screen.getByRole("button", { name: "Add Reports Tool Errors to suite" }),
     ).toBeDisabled();
@@ -444,7 +482,7 @@ describe("yes/no capability", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     expect(screen.getByText("No Wasted Calls")).toBeInTheDocument();
     expect(screen.queryByText("Reports Tool Errors")).not.toBeInTheDocument();
   });
@@ -499,7 +537,7 @@ describe("judge evaluators", () => {
       />
     );
     const { rerender } = renderWithProviders(library(judgeConfig));
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Add Answers the Question to suite" }),
     );
@@ -536,7 +574,7 @@ describe("judge evaluators", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     expect(screen.queryByText("Answers the Question")).not.toBeInTheDocument();
   });
 
@@ -561,7 +599,7 @@ describe("judge evaluators", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     fireEvent.click(screen.getByRole("button", { name: "Answers the Question" }));
     const addFromDetails = screen.getByRole("button", { name: "Add to suite" });
     expect(addFromDetails).toBeDisabled();
@@ -613,7 +651,7 @@ describe("question cap", () => {
         {...libraryProps}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
     expect(
       screen.getByRole("button", { name: "Add Reports Tool Errors to suite" }),
     ).toBeDisabled();

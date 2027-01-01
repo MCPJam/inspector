@@ -17,7 +17,6 @@ import type { ListToolsResultWithMetadata } from "@/lib/apis/mcp-tools-api";
 import { evaluateAllHosts } from "@/lib/host-compat/engine";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
 import { useWidgetUsageState } from "@/lib/host-compat/use-widget-usage";
-import { ConformanceGate } from "@/components/compat/ConformanceGate";
 import {
   COMPAT_DISPLAY_META,
   getCompatDisplayLabel,
@@ -264,8 +263,6 @@ export function HostCompatContent({
 
   return (
     <div className="pb-4">
-      <ConformanceGate server={server} location={source} />
-
       {analysisStatus === "analyzing" ? (
         <div className="mb-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Loader2 className="h-3 w-3 animate-spin" />

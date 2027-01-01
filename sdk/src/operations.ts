@@ -118,6 +118,8 @@ export interface ListAllResourceTemplatesResult {
 
 export interface ListAllServerSkillsParams extends WithCacheMode {
   serverId: string;
+  /** Distinguish interrupted pagination from a failure before any response. */
+  onPage?: () => void;
 }
 
 export interface ListAllServerSkillsResult {
@@ -473,12 +475,17 @@ export async function listAllServerSkills(
     { skills: SkillEntry[]; nextCursor?: string }
   >(
     async (cursor) => {
-      const page = await manager.listServerSkills(
-        params.serverId,
-        // Presence, not truthiness: `""` is a valid continuation cursor.
-        cursor !== undefined ? { cursor } : undefined,
-        cacheOptions(params.cacheMode, params.signal)
+      params.signal?.throwIfAborted();
+      const page = await awaitWithSignal(
+        manager.listServerSkills(
+          params.serverId,
+          // Presence, not truthiness: `""` is a valid continuation cursor.
+          cursor !== undefined ? { cursor } : undefined,
+          cacheOptions(params.cacheMode, params.signal)
+        ),
+        params.signal
       );
+      params.onPage?.();
       if (page.ttlMs !== undefined) ttlMs = page.ttlMs;
       else omitted.add("ttlMs");
       if (page.cacheScope !== undefined) cacheScope = page.cacheScope;

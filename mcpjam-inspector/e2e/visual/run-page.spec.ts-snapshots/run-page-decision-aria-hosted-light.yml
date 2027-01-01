@@ -1,0 +1,17 @@
+- text: What is the weather in San Francisco?
+- paragraph: It is sunny and 18°C in San Francisco. A light jacket should be enough for your walk.
+- text: And in Oakland?
+- textbox "Message" [disabled]:
+  - /placeholder: Run in progress
+- region "Pending client action":
+  - button "Get weather get_weather"
+  - button "Approve"
+  - button "Deny"
+  - text: Input
+  - button "Toggle root" [expanded]
+  - text: "{"
+  - button "Copy root"
+  - text: "\"city\": \"Oakland\""
+  - button "Copy root.city"
+  - text: "}"
+  - button "Expand JSON"
