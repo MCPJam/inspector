@@ -7,9 +7,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkPluginLaunch } from "../launch-guards.js";
 
 const posixOnly = process.platform === "win32" ? it.skip : it;
@@ -91,6 +92,204 @@ describe("checkPluginLaunch", () => {
       command: "definitely-not-a-runtime",
     });
   });
+
+  // PATHEXT shims are how Windows installs runtimes such as `uvx` and `npx`.
+  it.skipIf(process.platform !== "win32")(
+    "finds a runtime installed as a PATHEXT shim",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(path.join(shims, "uvx.cmd"), "@echo off\r\n");
+      const shimmed = { command: "uvx", env: { PATH: shims }, workingDirectory: root };
+      expect(
+        await checkPluginLaunch(shimmed, { root, dataDir }, {
+          remote: false,
+          declaredCommand: "uvx",
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "finds a runtime in a quoted PATH entry",
+    async () => {
+      const shims = path.join(base, "runtime tools");
+      await mkdir(shims);
+      await writeFile(path.join(shims, "uvx.cmd"), "@echo off\r\n");
+      const quoted = {
+        command: "uvx",
+        env: { PATH: `"${shims}"` },
+        workingDirectory: root,
+      };
+      expect(
+        await checkPluginLaunch(quoted, { root, dataDir }, {
+          remote: false,
+          declaredCommand: "uvx",
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "reads the PATH from a server environment that spells it Path",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "path-key-runtime.cmd"),
+        "@echo off\r\n",
+      );
+      expect(
+        await checkPluginLaunch(
+          {
+            command: "path-key-runtime",
+            env: { Path: shims },
+            workingDirectory: root,
+          },
+          { root, dataDir },
+          { remote: false, declaredCommand: "path-key-runtime" },
+        ),
+      ).toBeNull();
+    },
+  );
+
+  // cross-spawn's `which` treats an empty PATH or PATHEXT as unset.
+  it.skipIf(process.platform !== "win32")(
+    "searches this process's PATH and PATHEXT when the server's are empty",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "empty-path-runtime.cmd"),
+        "@echo off\r\n",
+      );
+      vi.stubEnv("PATH", shims);
+      vi.stubEnv("PATHEXT", "");
+      try {
+        expect(
+          await checkPluginLaunch(
+            {
+              command: "empty-path-runtime",
+              env: { Path: "" },
+              workingDirectory: root,
+            },
+            { root, dataDir },
+            { remote: false, declaredCommand: "empty-path-runtime" },
+          ),
+        ).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  // The transport lays the server's environment over this process's, so both
+  // `PATH` and `Path` can reach the spawn, which then searches each of them.
+  it.skipIf(process.platform !== "win32")(
+    "finds a runtime on this process's PATH when the server sets Path",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "two-path-runtime.cmd"),
+        "@echo off\r\n",
+      );
+      vi.stubEnv("PATH", shims);
+      try {
+        expect(
+          await checkPluginLaunch(
+            {
+              command: "two-path-runtime",
+              env: { Path: root },
+              workingDirectory: root,
+            },
+            { root, dataDir },
+            { remote: false, declaredCommand: "two-path-runtime" },
+          ),
+        ).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "tries the suffixes in the server's own PATHEXT",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "pathext-runtime.xyz"),
+        "#!/usr/bin/env node\n",
+      );
+      expect(
+        await checkPluginLaunch(
+          {
+            command: "pathext-runtime",
+            env: { PATH: shims, PATHEXT: ".XYZ" },
+            workingDirectory: root,
+          },
+          { root, dataDir },
+          { remote: false, declaredCommand: "pathext-runtime" },
+        ),
+      ).toBeNull();
+    },
+  );
+
+  // An app execution alias cannot be made by a test, so this uses one the
+  // machine already has, such as winget.exe or python.exe.
+  const windowsApps = path.join(
+    process.env.LOCALAPPDATA ?? "",
+    "Microsoft",
+    "WindowsApps",
+  );
+  const appAlias =
+    process.platform === "win32" && existsSync(windowsApps)
+      ? readdirSync(windowsApps, { withFileTypes: true }).find(
+          (entry) => entry.isSymbolicLink() && entry.name.endsWith(".exe"),
+        )
+      : undefined;
+  it.skipIf(appAlias === undefined)(
+    "finds a runtime installed as an app execution alias",
+    async () => {
+      const command = path.basename(appAlias!.name, ".exe");
+      expect(
+        await checkPluginLaunch(
+          { command, env: { PATH: windowsApps }, workingDirectory: root },
+          { root, dataDir },
+          { remote: false, declaredCommand: command },
+        ),
+      ).toBeNull();
+    },
+  );
+
+  // cross-spawn retries without a suffix and runs the file by its shebang.
+  it.skipIf(process.platform !== "win32")(
+    "finds an extensionless script on the PATH",
+    async () => {
+      const scripts = path.join(base, "scripts");
+      await mkdir(scripts);
+      await writeFile(path.join(scripts, "server"), "#!/usr/bin/env node\n");
+      const bare = {
+        command: "server",
+        env: { PATH: scripts },
+        workingDirectory: root,
+      };
+      expect(
+        await checkPluginLaunch(bare, { root, dataDir }, {
+          remote: false,
+          declaredCommand: "server",
+        }),
+      ).toBeNull();
+      expect(
+        await checkPluginLaunch(
+          { ...bare, command: "other-server" },
+          { root, dataDir },
+          { remote: false, declaredCommand: "other-server" },
+        ),
+      ).toEqual({ reason: "runtime_not_found", command: "other-server" });
+    },
+  );
 
   posixOnly("runs a bundle executable only once it is executable", async () => {
     const server = path.join(root, "bin", "server");
