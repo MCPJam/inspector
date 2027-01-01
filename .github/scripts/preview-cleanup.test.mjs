@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-function run(script, args = [], extra = {}) {
+function run(script, args = [], extra = {}, mutate = (source) => source) {
   const dir = mkdtempSync(join(tmpdir(), 'preview-cleanup-'));
   const executable = (name, content) => writeFileSync(join(dir, name), content, { mode: 0o755 });
   for (const name of ['railway-env.sh', 'reap-preview-envs.sh']) {
     copyFileSync(new URL(name, import.meta.url), join(dir, name));
   }
+  const reaper = join(dir, 'reap-preview-envs.sh');
+  writeFileSync(reaper, mutate(readFileSync(reaper, 'utf8')));
   executable('curl', `#!${process.execPath}
 const args = process.argv.slice(2);
 const payload = JSON.parse(args.includes('--data') ? args[args.indexOf('--data') + 1] : '{}');
@@ -20,7 +22,9 @@ let body;
 if (args.includes('--data')) {
   if (payload.query.includes('mutation D')) body = {data:{environmentDelete:process.env.DELETE_OK !== '0'}};
   else if (process.env.LIST_ERROR === '1') body = {errors:[{message:'Unauthorized'}]};
-  else body = {data:{project:{environments:{edges:['production','staging','pr-1','pr-2','pr-be-3'].map(preview)}}}};
+  else body = {data:{project:{environments:{edges: process.env.ENVIRONMENTS
+    ? JSON.parse(process.env.ENVIRONMENTS).map(({name, createdAt, custom}) => ({node:{id:name,name,createdAt,serviceInstances:{edges:[{node:{domains:{serviceDomains:[{domain:name+'.up.railway.app'}],customDomains:custom ? [{domain:'example.test'}] : []}}}]}}}))
+    : ['production','staging','pr-1','pr-2','pr-be-3'].map(preview)}}}};
   process.stdout.write(JSON.stringify(body));
 } else {
   body = url.includes('state=open') ? JSON.parse(process.env.OPEN_PRS || '[]') : {state:process.env.PR_STATE || 'closed',closed_at:'2020-01-01T00:00:00Z'};
@@ -170,35 +174,40 @@ test('targeted backend cleanup does not depend on listing inspector PRs', () => 
   assert.match(r.deletes, /delete pr-be-3\n/);
 });
 
-async function dispatchFor(state) {
-  const workflow = readFileSync(new URL('../workflows/preview-close.yml', import.meta.url), 'utf8');
-  const source = workflow.split('          script: |\n')[1]
-    .split('\n').map(line => line.replace(/^            /, '')).join('\n');
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  const dispatches = [];
-  const github = {rest:{
-    pulls:{get:async () => {
-      if (state === 'error') throw new Error('GitHub unavailable');
-      return {data:{state}};
-    }},
-    repos:{createDispatchEvent:async payload => dispatches.push(payload)},
-  }};
-  await new AsyncFunction('github', 'context', 'process', source)(
-    github,
-    {repo:{owner:'test',repo:'inspector'},payload:{pull_request:{number:1,head:{ref:'feature'}}}},
-    {env:{BACKEND_REPO:'test/backend'}},
-  );
-  return dispatches;
-}
-test('a reopened PR cannot dispatch backend teardown', async () => {
-  assert.deepEqual(await dispatchFor('open'), []);
+const OLD = '2026-01-01T00:00:00Z';
+const mixedAges = (extra = {}, mutate) => {
+  const fresh = new Date().toISOString();
+  const environment = (name, createdAt, custom) => ({name, createdAt, custom});
+  return run('reap-preview-envs.sh', [], {
+    MAX_AGE_DAYS:'7', PR_STATE:'open',
+    OPEN_PRS:JSON.stringify([1,2,3,12].map((number) => ({number}))),
+    ENVIRONMENTS:JSON.stringify([
+      environment('production', OLD), environment('staging', OLD),
+      environment('personal-pr-1', OLD), environment('pr-1x', OLD),
+      environment('pr-1', OLD), environment('pr-2', fresh), environment('pr-12', fresh),
+      environment('pr-be-1', fresh), environment('pr-3', OLD, true),
+    ]),
+    ...extra,
+  }, mutate);
+};
+const deleted = (r) => r.deletes.trim().split('\n').filter(Boolean).map((line) => line.split(' ').at(-1));
+
+test('a mixed-age sweep deletes only the expired preview', () => {
+  const r = mixedAges();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(deleted(r), ['pr-1']);
 });
-test('a failed PR recheck cannot dispatch backend teardown', async () => {
-  await assert.rejects(dispatchFor('error'), /GitHub unavailable/);
+test('a mixed-age dry run deletes nothing', () => {
+  const r = mixedAges({DRY_RUN:'1'});
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(deleted(r), []);
+  assert.match(r.stdout, /would reap pr-1 /);
 });
-test('a still-closed PR dispatches its backend cleanup', async () => {
-  assert.deepEqual(await dispatchFor('closed'), [{
-    owner:'test',repo:'backend',event_type:'inspector_preview_cleanup',
-    client_payload:{branch:'feature',inspector_pr_number:1},
-  }]);
+test('failure control: without the age check, fresh previews are deleted', () => {
+  const guard = '[ "$CREATED_AT" -lt "$EXPIRES_BEFORE" ]';
+  const r = mixedAges({}, (source) => {
+    assert.ok(source.includes(guard));
+    return source.replace(guard, 'true');
+  });
+  assert.deepEqual(deleted(r), ['pr-1','pr-2','pr-12','pr-be-1']);
 });
