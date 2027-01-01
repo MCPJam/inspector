@@ -153,7 +153,7 @@ function uniqueEnvironmentName(
 }
 
 /** The backend's own sentence, when it sent one. */
-function backendErrorMessage(err: unknown): string | undefined {
+export function backendErrorMessage(err: unknown): string | undefined {
   const data = (err as { data?: unknown } | null)?.data;
   if (typeof data === "string" && data) return data;
   if (data && typeof data === "object") {

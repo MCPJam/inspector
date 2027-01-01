@@ -107,6 +107,18 @@ it("waits for matching inventory instead of accepting an unrelated server", asyn
   expect(f.runtime.request).toHaveBeenCalledTimes(2);
 });
 
+it("does not release a managed prompt on a partial inventory", async () => {
+  const f = fixture();
+  const inventory = new Map();
+  f.runtime.request.mockResolvedValueOnce({ ...ready, nextCursor: "more" }).mockResolvedValue(ready);
+  const pending = waitForNativeMcpServers({ ...f.options, inventory });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(inventory.get("server")?.listed).toBe(false);
+  await vi.advanceTimersByTimeAsync(100);
+  await pending;
+  expect(inventory.get("server")).toEqual({ name: "server", status: "connected", listed: true });
+});
+
 it("rejects failed tool discovery without exposing its error", async () => {
   const f = fixture();
   f.runtime.request.mockResolvedValue({

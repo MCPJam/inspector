@@ -23,6 +23,8 @@ import {
   type RealUiPageModule,
   type RealUiStep,
   type SavedConversation,
+  type TurnModule,
+  type TurnConversation,
   type WebAccountIdentity,
 } from "./page-module.js";
 
@@ -50,6 +52,7 @@ export type SendJournalEntry =
 
 /** Where a turn records its send. Hosted runs need a durable one. */
 export interface SendJournal {
+  notSent?(turnKey: string): Promise<void>;
   read(turnKey: string): Promise<SendJournalEntry | undefined>;
   write(turnKey: string, entry: SendJournalEntry): Promise<void>;
   /**
@@ -115,9 +118,9 @@ export type RealUiTurnInput = {
   beforeSend?: () => void | Promise<void>;
 };
 
-export type RealUiTurnResult = {
+export type RealUiTurnResult<Conversation extends TurnConversation = SavedConversation> = {
   account: WebAccountIdentity;
-  conversation: SavedConversation;
+  conversation: Conversation;
   approvalsAnswered: number;
   finishedSignals: string[];
   /** The prompt was found already sent by an earlier attempt. */
@@ -143,7 +146,39 @@ const REPLY_POLL_MS = 500;
 export async function driveRealUiTurn(
   input: RealUiTurnInput,
 ): Promise<RealUiTurnResult> {
-  const { module, driver, signal } = input;
+  const page = input.module;
+  return driveClientTurn({
+    ...input,
+    continueRef: input.continueConversationUrl,
+    module: {
+      ...page,
+      resume: (driver, ref) => driver.navigate(ref),
+      currentRef: (driver) => driver.url(),
+      waitFor: (driver, condition, options) => driver.waitFor(condition, options),
+      async send(driver, prompt, ctx) {
+        const { conversationUrl, repliesBefore } = await page.send(driver, prompt, ctx);
+        return { conversationRef: conversationUrl, repliesBefore };
+      },
+      async findSent(driver, prompt, ctx, since) {
+        const found = await page.findSent(driver, prompt, ctx, since);
+        return found && { conversationRef: found.conversationUrl };
+      },
+    },
+  });
+}
+
+export type ClientTurnInput<Driver, Conversation extends TurnConversation> =
+  Omit<RealUiTurnInput, "driver" | "module" | "continueConversationUrl"> & {
+    driver: Driver;
+    module: TurnModule<Driver, Conversation>;
+    continueRef?: string;
+    now?: () => Date;
+  };
+
+export async function driveClientTurn<Driver, Conversation extends TurnConversation>(
+  input: ClientTurnInput<Driver, Conversation>,
+): Promise<RealUiTurnResult<Conversation>> {
+  const { module, driver, signal, now = () => new Date() } = input;
   const ctx = { signal, timeoutMs: input.stepTimeoutMs ?? STEP_TIMEOUT_MS };
   let step: RealUiStep = "sign_in_check";
   let pending: PendingStep | undefined;
@@ -152,10 +187,14 @@ export async function driveRealUiTurn(
   let sendUnconfirmed = false;
   const enter = (next: RealUiStep) => {
     step = next;
-    pending = { stepId: next, startedAt: new Date().toISOString(), turnId: input.turnKey };
+    pending = { stepId: next, startedAt: now().toISOString(), turnId: input.turnKey };
     input.onStep?.(next, pending);
   };
   try {
+    if (module.checkIdentity) {
+      enter("identity");
+      await module.checkIdentity(driver, ctx);
+    }
     enter("sign_in_check");
     const account = await module.signedIn(driver, ctx);
     if (
@@ -174,7 +213,7 @@ export async function driveRealUiTurn(
       await module.ensureConnector(driver, connector, ctx, selected);
     }
 
-    let conversationUrl: string | undefined;
+    let conversationRef: string | undefined;
     let resumed = false;
     let model: string | undefined;
     let modelPinned = false;
@@ -193,7 +232,7 @@ export async function driveRealUiTurn(
       // and one from before the send began always is.
       const found =
         journaled.state === "sent" && journaled.conversationUrl
-          ? { conversationUrl: journaled.conversationUrl }
+          ? { conversationRef: journaled.conversationUrl }
           : await module.findSent(driver, input.prompt, ctx, journaled.at);
       if (!found) {
         throw new RealUiError({
@@ -203,7 +242,7 @@ export async function driveRealUiTurn(
             "An earlier attempt may have sent this prompt, and no chat shows it. It was not sent again.",
         });
       }
-      conversationUrl = found.conversationUrl;
+      conversationRef = found.conversationRef;
       resumed = true;
       ({ model, effort, chatStart, repliesBefore } = journaled);
       modelPinned = journaled.modelPinned === true;
@@ -212,13 +251,13 @@ export async function driveRealUiTurn(
       await input.journal.write(input.turnKey, {
         state: "sent",
         at: journaled.at,
-        conversationUrl,
+        conversationUrl: conversationRef,
         ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
-      await driver.navigate(conversationUrl);
+      await module.resume(driver, conversationRef);
     } else {
       enter("new_chat");
-      chatStart = await openChat(module, driver, input.continueConversationUrl, ctx);
+      chatStart = await openChat(module, driver, input.continueRef, ctx);
       ({ model, pinned: modelPinned } = await chatModel(module, driver, input.modelId, ctx));
       effort = await chatEffort(module, driver, input.reasoningEffort, ctx);
       enter("enable_connector");
@@ -226,7 +265,7 @@ export async function driveRealUiTurn(
         await module.enableConnector(driver, connector.name, ctx);
       }
       enter("send");
-      const sendingAt = new Date().toISOString();
+      const sendingAt = now().toISOString();
       // A run stopped by now, by its step callback too, records nothing and
       // sends nothing.
       signal?.throwIfAborted();
@@ -245,22 +284,28 @@ export async function driveRealUiTurn(
             "Another attempt at this turn already sent the prompt or is sending it, so it was not sent again.",
         });
       }
-      await input.beforeSend?.();
-      // A stop that came while the send was recorded still comes before the
-      // click. The record stays, so no later attempt sends it either.
-      signal?.throwIfAborted();
+      try {
+        await input.beforeSend?.();
+        signal?.throwIfAborted();
+        await module.checkIdentity?.(driver, ctx);
+        signal?.throwIfAborted();
+      } catch (error) {
+        // After entering send even a driver error may mean the click landed.
+        await input.journal.notSent?.(input.turnKey);
+        throw error;
+      }
       sendUnconfirmed = true;
       const sent = await module.send(driver, input.prompt, ctx);
-      conversationUrl = sent.conversationUrl;
+      conversationRef = sent.conversationRef;
       repliesBefore = sent.repliesBefore;
       await input.journal.write(input.turnKey, {
         state: "sent",
         at: sendingAt,
-        ...(conversationUrl ? { conversationUrl } : {}),
+        ...(conversationRef ? { conversationUrl: conversationRef } : {}),
         ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
       sendUnconfirmed = false;
-      if (!conversationUrl) sentWithoutChatAt = sendingAt;
+      if (!conversationRef) sentWithoutChatAt = sendingAt;
     }
 
     enter("reply");
@@ -268,7 +313,8 @@ export async function driveRealUiTurn(
     let finishedSignals: string[] = [];
     let personHasBrowser = false;
     try {
-      await driver.waitFor(
+      await module.waitFor(
+        driver,
         async () => {
           try {
             const blocked = await module.blocker(driver);
@@ -313,14 +359,14 @@ export async function driveRealUiTurn(
       }
       throw error;
     }
-    conversationUrl ??= await driver.url();
+    conversationRef ??= await module.currentRef(driver);
     if (sentWithoutChatAt) {
       // With its chat and the send's own time, so a restart comes straight
       // back here rather than search and maybe stop as ambiguous.
       await input.journal.write(input.turnKey, {
         state: "sent",
         at: sentWithoutChatAt,
-        conversationUrl,
+        conversationUrl: conversationRef,
         ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
     }
@@ -328,7 +374,7 @@ export async function driveRealUiTurn(
     enter("read_conversation");
     const conversation = await module.readConversation(
       driver,
-      conversationUrl,
+      conversationRef,
       ctx,
     );
     return {
@@ -362,14 +408,14 @@ export async function driveRealUiTurn(
  * has it, and otherwise opens a new chat. A module that can't reopen a chat
  * always opens a new one, which is no sign the earlier chat was gone.
  */
-async function openChat(
-  module: RealUiPageModule,
-  driver: PageDriver,
-  conversationUrl: string | undefined,
+async function openChat<D, C extends TurnConversation>(
+  module: TurnModule<D, C>,
+  driver: D,
+  conversationRef: string | undefined,
   ctx: { signal?: AbortSignal; timeoutMs: number },
 ): Promise<ChatStart> {
-  if (conversationUrl && module.openConversation) {
-    if (await module.openConversation(driver, conversationUrl, ctx)) return "continued";
+  if (conversationRef && module.openConversation) {
+    if (await module.openConversation(driver, conversationRef, ctx)) return "continued";
     await module.openNewChat(driver, ctx);
     return "reopen_failed";
   }
@@ -383,9 +429,9 @@ async function openChat(
  * vendor's) leaves the chat as it opened, and the turn records that one; an
  * id of the site's own its catalog doesn't name stops the turn instead.
  */
-async function chatModel(
-  module: RealUiPageModule,
-  driver: PageDriver,
+async function chatModel<D, C extends TurnConversation>(
+  module: TurnModule<D, C>,
+  driver: D,
   modelId: string | undefined,
   ctx: { signal?: AbortSignal; timeoutMs: number },
 ): Promise<{ model?: string; pinned: boolean }> {
@@ -415,9 +461,9 @@ function journaledChat(chat: Omit<JournaledChat, "modelPinned"> & { modelPinned:
  * Sets a new chat to the run's effort where the module can, and says which
  * effort the chat has. A run that names none leaves the chat's own.
  */
-async function chatEffort(
-  module: RealUiPageModule,
-  driver: PageDriver,
+async function chatEffort<D, C extends TurnConversation>(
+  module: TurnModule<D, C>,
+  driver: D,
   effort: ModelReasoningEffort | undefined,
   ctx: { signal?: AbortSignal; timeoutMs: number },
 ): Promise<string | undefined> {

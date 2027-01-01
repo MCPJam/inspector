@@ -81,6 +81,7 @@ import {
   sessionAuthMiddleware,
   scrubTokenFromUrl,
 } from "./middleware/session-auth.js";
+import { mountCaniuseMcp } from "./routes/caniuse-mcp.js";
 import { originValidationMiddleware } from "./middleware/origin-validation.js";
 import { localHostAllowlistMiddleware } from "./middleware/local-host-allowlist.js";
 import { mountLocalSandboxViewHost } from "./middleware/local-sandbox-view-host.js";
@@ -88,6 +89,7 @@ import {
   createLocalConnectorRoutes,
   mountInspectorWebConnectors,
 } from "./services/web-clients/inspector-endpoint.js";
+import { createLocalSignInRoutes } from "./services/web-clients/local-sign-in.js";
 import { mountWebClientRuntime } from "./services/web-clients/runtime-mount.js";
 import {
   documentScriptNonce,
@@ -327,6 +329,9 @@ export async function createHonoApp() {
   // 1c. Host allowlist (blocks DNS rebinding), local mode only.
   if (!HOSTED_MODE) app.use("*", localHostAllowlistMiddleware);
 
+  // This host-scoped, read-only endpoint accepts cross-origin MCP clients.
+  if (HOSTED_MODE) mountCaniuseMcp(app);
+
   // 2. Origin validation (blocks CSRF/DNS rebinding)
   app.use("*", originValidationMiddleware);
 
@@ -377,6 +382,7 @@ export async function createHonoApp() {
       "/api/web-clients/local-connectors",
       createLocalConnectorRoutes(),
     );
+    app.route("/api/web-clients/local", createLocalSignInRoutes());
   } else {
     // Only the hosted-open paths (health + public model catalog) are mounted;
     // the rest of /api/mcp and /api/apps stays 410'd by applyHostedPartition.

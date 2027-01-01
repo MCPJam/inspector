@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { SuiteRunReview, selectReviewTargets } from "../suite-run-review";
+import { SuiteRunReview, SuiteRunReviewContent } from "../suite-run-review";
+import { selectReviewTargets } from "../select-review-targets";
+import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
+import { supportsLiveSkillCases } from "@/lib/evals/case-run-steps";
 import type { EvalSuite, EvalCase } from "../../evals/types";
 import { toast } from "sonner";
 import { useCaseLaunches } from "../case-workspace/pending-case-launches";
@@ -26,6 +29,68 @@ const environments = [
 const names = new Map([["claude", "Claude"]]);
 
 describe("suite run review", () => {
+  it("opens credit recovery only when credits are the launch blocker", async () => {
+    const notifyLimitHit = vi.spyOn(useMCPJamLimitDialogStore.getState(), "notifyLimitHit").mockImplementation(() => {});
+    const props = {
+      suite,
+      cases,
+      environments,
+      hostNamesById: names,
+      onStart: vi.fn(),
+      onClose: vi.fn(),
+      preflight: {
+        disconnected: [],
+        removed: [],
+        refused: [],
+        disabledProviders: [],
+        organizationId: "org-eval",
+        serverName: (ref: string) => ref,
+        outOfCreditsReason: "Out of MCPJam credits",
+      },
+    };
+    const { rerender } = render(<SuiteRunReviewContent {...props} />);
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "See credit options" }));
+    expect(notifyLimitHit).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId: "org-eval",
+      limitKind: "total",
+      userInitiated: true,
+    }));
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    rerender(
+      <SuiteRunReviewContent
+        {...props}
+        preflight={{ ...props.preflight, organizationId: undefined }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
+    rerender(<SuiteRunReviewContent {...props} disabledReason="A run is already in progress." />);
+    expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
+    notifyLimitHit.mockRestore();
+  });
+
+  it("does not offer live skills for a mixed suite", () => {
+    expect(supportsLiveSkillCases(cases)).toBe(true);
+    expect(
+      supportsLiveSkillCases([
+        cases[0],
+        {
+          steps: [
+            {
+              kind: "toolCall",
+              id: "step",
+              serverName: "Widget",
+              toolName: "render",
+              arguments: {},
+            },
+          ],
+        },
+      ]),
+    ).toBe(false);
+  });
+
   beforeEach(() => {
     localStorage.clear();
     useCaseLaunches.setState({ launches: [] });
@@ -133,10 +198,43 @@ describe("suite run review", () => {
       preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
         outOfCreditsReason: reason, serverName: (ref) => ref }}
       onStart={onStart} onClose={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByText("Out of MCPJam credits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Run test case" });
     expect(button).toBeDisabled();
     await userEvent.setup().click(button);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("blocks launch with the specific setup notice and no repeated footer alert", async () => {
+    const onStart = vi.fn();
+    const reason = "Choose a judge model from an organization provider.";
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[cases[0]]}
+        caseTitle=""
+        environments={environments}
+        hostNamesById={names}
+        preflight={{
+          disconnected: [],
+          removed: [],
+          refused: [],
+          disabledProviders: [],
+          orgConfigProblems: [reason],
+          serverName: (ref) => ref,
+        }}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
+      "Choose an organization judge model in suite settings.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    const button = screen.getByRole("button", { name: "Run test case" });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
     expect(onStart).not.toHaveBeenCalled();
   });
 
@@ -462,7 +560,7 @@ describe("suite run review", () => {
     );
     const servers = screen.getByTestId("run-review-servers");
     expect(servers).toHaveTextContent("everything");
-    expect(servers.parentElement).toContainElement(
+    expect(servers).toContainElement(
       screen.getByRole("button", { name: "Suite settings" }),
     );
   });

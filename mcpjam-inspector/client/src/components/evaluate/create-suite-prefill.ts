@@ -1,3 +1,5 @@
+import { groupDeletedServerReason } from "@/components/hosts/server-picker-model";
+
 /**
  * Exact "Suite 1", "Suite 2", … names. Anything else (including
  * "Suite 1 extra" or a server-card prefill) is ignored when incrementing.
@@ -45,15 +47,23 @@ export function seedCreateSuiteName(
 
 /**
  * Prefer an exact single-server group for `serverId`; otherwise the
- * smallest group that includes it. Returns null when nothing matches so
- * callers do not silently attach a different server's group.
+ * smallest group that includes it. Ignores groups with deleted servers and
+ * returns null when nothing matches so callers do not silently attach a
+ * broken or unrelated group.
  */
 export function pickServerAttachmentIdForServer(
-  attachments: ReadonlyArray<{ _id: string; serverIds: string[] }>,
+  attachments: ReadonlyArray<{
+    _id: string;
+    serverIds: string[];
+    resolvedServerNames?: string[];
+    deletedServerNames?: string[];
+  }>,
   serverId: string,
 ): string | null {
-  const containing = attachments.filter((attachment) =>
-    attachment.serverIds.includes(serverId),
+  const containing = attachments.filter(
+    (attachment) =>
+      attachment.serverIds.includes(serverId) &&
+      !groupDeletedServerReason(attachment),
   );
   if (containing.length === 0) {
     return null;

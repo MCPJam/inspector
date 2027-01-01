@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "fs";
 import { join, resolve } from "path";
 import { tryGetGuestAuthority } from "./utils/guest-authority.js";
 import { logger as appLogger, printForOperator } from "./utils/logger.js";
-import { telemetryOptedOut } from "../shared/sentry-identity.js";
+import { serverOptsOutOfTelemetry } from "./utils/telemetry-environment.js";
 import { sandboxOriginOf } from "../shared/sandbox-origin.js";
 import { isPlatformAgentEnabled } from "./utils/platform-agent.js";
 
@@ -21,12 +21,14 @@ export interface InspectorClientRuntimeConfig {
   convexSiteUrl?: string;
   workosClientId?: string;
   workosApiHostname?: string;
-  /** Present only under DO_NOT_TRACK: the browser then starts no Sentry and sends PostHog nothing. */
+  /** Present only under a server telemetry opt-out: the browser then starts no Sentry and sends PostHog nothing. */
   doNotTrack?: boolean;
   /** `MCPJAM_SANDBOX_ORIGIN`; the browser prefers it to its build-time sandbox origin. */
   sandboxOrigin?: string;
   /** Present only under `MCPJAM_PLATFORM_AGENT=off`: the browser then hides the agent. */
   platformAgentDisabled?: boolean;
+  /** Explicit public origin (`MCPJAM_HOSTED_ORIGIN`, `MCPJAM_PUBLIC_ORIGIN`, or `MCPJAM_INSPECTOR_PUBLIC_URL`). */
+  publicOrigin?: string;
 }
 
 function getInspectorEnvMode(): InspectorEnvMode {
@@ -129,6 +131,30 @@ function normalizeUrlOrigin(url: string | undefined): string | undefined {
   }
 }
 
+/** Values last reported as invalid, so a bad one is logged once rather than per document. */
+const reportedPublicOrigins = new Map<string, string>();
+
+function parsePublicOriginEnv(name: string): string | undefined {
+  const raw = getNonEmptyEnv(name);
+  if (!raw) return undefined;
+  const origin = sandboxOriginOf(raw) ?? undefined;
+  if (!origin && reportedPublicOrigins.get(name) !== raw) {
+    reportedPublicOrigins.set(name, raw);
+    const warning = `[runtime-config] ${name} is not an http(s) origin, so setup snippets fall back to the next configured origin or the browser URL. Set it to one like https://mcpjam.example.com.`;
+    appLogger.warn(warning);
+    printForOperator(warning);
+  }
+  return origin;
+}
+
+function getRuntimePublicOrigin(): string | undefined {
+  return (
+    parsePublicOriginEnv("MCPJAM_HOSTED_ORIGIN") ??
+    parsePublicOriginEnv("MCPJAM_PUBLIC_ORIGIN") ??
+    parsePublicOriginEnv("MCPJAM_INSPECTOR_PUBLIC_URL")
+  );
+}
+
 function replaceConvexHostnameSuffix(
   url: string | undefined,
   fromSuffix: string,
@@ -213,6 +239,8 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
     getNonEmptyEnv("WORKOS_API_HOSTNAME") ??
     getNonEmptyEnv("VITE_WORKOS_API_HOSTNAME");
 
+  const publicOrigin = getRuntimePublicOrigin();
+
   return {
     convexUrl,
     convexSiteUrl,
@@ -220,11 +248,10 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
     workosApiHostname,
     // The server's opt-out reaches the browser here rather than as a build
     // argument, so one image serves installs that opt out and ones that do not.
-    ...(telemetryOptedOut(process.env.DO_NOT_TRACK)
-      ? { doNotTrack: true }
-      : {}),
+    ...(serverOptsOutOfTelemetry() ? { doNotTrack: true } : {}),
     sandboxOrigin: getRuntimeSandboxOrigin(),
     ...(isPlatformAgentEnabled() ? {} : { platformAgentDisabled: true }),
+    ...(publicOrigin ? { publicOrigin } : {}),
   };
 }
 

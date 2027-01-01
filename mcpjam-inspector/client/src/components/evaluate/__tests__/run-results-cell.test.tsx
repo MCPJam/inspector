@@ -28,16 +28,22 @@ function iteration(
 }
 
 describe("CellResults", () => {
-  it("shows a case that has not started as Queued, muted, with an empty bar", () => {
+  it("treats a saved setup failure as terminal without a verdict", () => {
+    const setup = iteration("setup", { status: "setup_failed", result: "pending" });
+    const { rerender } = render(<CellResults items={[setup]} />);
+    expect(screen.getByText("Setup failed")).toBeVisible();
+    expect(screen.queryByText("Running")).toBeNull();
+    expect(screen.getByLabelText("No verdict")).toBeVisible();
+    rerender(<CellResults items={[setup, iteration("ok", { status: "completed", result: "passed" })]} />);
+    expect(screen.getByText("1 of 1 passed")).toBeVisible();
+    expect(screen.queryByText("Running")).toBeNull();
+  });
+
+  it("shows a case that has not started as Queued with an empty bar", () => {
     render(<CellResults items={[iteration("a"), iteration("b")]} />);
-    const status = screen.getByText("Queued");
-    expect(status).toHaveClass("text-muted-foreground");
-    expect(status).not.toHaveClass("text-pending");
-    const dot = status.querySelector("[aria-hidden='true']");
-    expect(dot).toHaveClass("border", "border-current");
-    expect(dot).not.toHaveClass("bg-current");
-    expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveClass(
-      "text-muted-foreground",
+    expect(screen.getByText("Queued")).toBeVisible();
+    expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveTextContent(
+      "0 of 2 passed",
     );
     const bar = screen.getByRole("img", {
       name: "0 passed, 0 failed, 2 queued, 0 cancelled",
@@ -60,67 +66,45 @@ describe("CellResults", () => {
       />,
     );
     expect(screen.getByText("Left the recording")).toBeVisible();
-    expect(
-      screen.getByRole("img", {
-        name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
-      }),
-    ).toBeVisible();
+    const bar = screen.getByRole("img", {
+      name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
+    });
+    expect([...bar.children].map((segment) => segment.getAttribute("data-outcome")))
+      .toEqual(["passed", "leftRecording"]);
   });
 
-  it("keeps a started case amber and Running", () => {
+  it("shows completed passes and failures while a case runs", () => {
     render(
       <CellResults
         items={[
           iteration("a", { status: "completed", result: "passed" }),
-          iteration("b"),
+          iteration("b", { status: "completed", result: "failed" }),
+          iteration("c"),
+          iteration("d"),
         ]}
       />,
     );
-    const status = screen.getByText("Running");
-    expect(status).toHaveClass("text-pending");
-    expect(status.querySelector("[aria-hidden='true']")).toHaveClass(
-      "bg-current",
+    expect(screen.getByText("Running")).toBeVisible();
+    expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveTextContent(
+      "1 of 4 passed",
     );
-    expect(screen.getByLabelText("1 of 2 iterations passed")).toHaveClass(
-      "text-card-foreground",
-    );
+    expect(screen.queryByText("1 failed")).toBeNull();
     const bar = screen.getByRole("img", {
-      name: "1 passed, 0 failed, 1 in progress, 0 cancelled",
+      name: "1 passed, 1 failed, 2 in progress, 0 cancelled",
     });
     expect(
-      [...bar.children].map((segment) => segment.className),
-    ).toEqual(["bg-success", "bg-pending"]);
-  });
-
-  it("labels a cell that left the recording apart from a failure", () => {
-    render(
-      <CellResults
-        items={[
-          iteration("a", { status: "left_recording", result: "failed" }),
-          iteration("b", { status: "completed", result: "passed" }),
-        ]}
-      />,
-    );
-    expect(screen.getByText("Left the recording")).toHaveClass("text-warning");
-    const bar = screen.getByRole("img", {
-      name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
-    });
-    expect([...bar.children].map((segment) => segment.className)).toEqual([
-      "bg-success",
-      "bg-warning",
-    ]);
+      [...bar.children].map((segment) => segment.getAttribute("style")),
+    ).toEqual(["width: 25%;", "width: 25%;"]);
+    expect([...bar.children].map((segment) => segment.getAttribute("data-outcome")))
+      .toEqual(["passed", "failed"]);
   });
 
   it.each([
-    [{ status: "completed", result: "passed" }, "Pass", "text-success"],
-    [{ status: "completed", result: "failed" }, "Fail", "text-destructive"],
-    [
-      { status: "cancelled", result: "cancelled" },
-      "Cancelled",
-      "text-muted-foreground",
-    ],
-  ] as const)("keeps a finished result: %j", (overrides, word, tone) => {
+    [{ status: "completed", result: "passed" }, "Passed"],
+    [{ status: "completed", result: "failed" }, "1 failed"],
+    [{ status: "cancelled", result: "cancelled" }, "Cancelled"],
+  ] as const)("keeps a finished result: %j", (overrides, word) => {
     render(<CellResults items={[iteration("a", overrides)]} />);
-    expect(screen.getByText(word)).toHaveClass(tone);
+    expect(screen.getByText(word)).toBeVisible();
   });
 });

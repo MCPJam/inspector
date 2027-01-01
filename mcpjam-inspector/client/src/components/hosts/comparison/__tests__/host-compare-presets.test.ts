@@ -15,7 +15,7 @@ import {
   remapShadowedSelection,
   resolveCompareHostStyle,
 } from "../host-compare-presets";
-import { getCaniuseCapabilityBySlug } from "../caniuse-capability-catalog";
+import { hostConfigField } from "@/lib/host-config-field-schema";
 import { capabilityCoverage } from "../caniuse-coverage";
 import { getCapabilityCaveats } from "../support-level";
 
@@ -25,16 +25,15 @@ describe("host-compare-presets", () => {
   it("reports interactive CLI skills without adding them to the Agent SDK config", () => {
     const catalog = bundledHostCompatCatalog();
     const { subjects } = buildPresetCompareEntries(catalog);
-    const capability = getCaniuseCapabilityBySlug("skills-extension");
-    if (!capability) throw new Error("Missing Skills over MCP capability");
+    const field = hostConfigField("capabilities.skillsExtension");
     const config = subjects[`${PRESET_HOST_ID_PREFIX}claude-code`].config;
-    const coverage = capabilityCoverage(capability.field, Object.values(subjects));
+    const coverage = capabilityCoverage(field, Object.values(subjects));
     expect(coverage.rows).toContainEqual({
       subject: subjects[`${PRESET_HOST_ID_PREFIX}claude-code`],
       status: "partial",
       evidence: null,
     });
-    expect(getCapabilityCaveats(capability.field, config)).toEqual([
+    expect(getCapabilityCaveats(field, config)).toEqual([
       "Beta in interactive terminal sessions on v2.1.331 and later with supported models.",
     ]);
     expect(getCatalogTemplate(catalog, "claude-code")?.clientCapabilities).toEqual({
@@ -47,13 +46,12 @@ describe("host-compare-presets", () => {
   });
 
   it("reads the wire Skills extension ahead of the catalog's interactive CLI fact", () => {
-    const capability = getCaniuseCapabilityBySlug("skills-extension");
-    if (!capability) throw new Error("Missing Skills over MCP capability");
+    const field = hostConfigField("capabilities.skillsExtension");
     const config = buildPresetCompareEntries(bundledHostCompatCatalog())
       .subjects[`${PRESET_HOST_ID_PREFIX}claude-code`].config;
     const wire = { digest: "sha256" };
     expect(
-      capability.field.read({
+      field.read({
         ...config,
         clientCapabilities: {
           ...config.clientCapabilities,

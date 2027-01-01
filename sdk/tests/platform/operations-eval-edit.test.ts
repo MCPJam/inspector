@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { PlatformApiClient } from "../../src/platform/client.js";
 import {
@@ -243,6 +244,47 @@ describe("eval-edit operation execution", () => {
     // claim is a NATIVE case, and a native case needs no approval — so an
     // approximated case would run and gate on evidence nobody reviewed.
     expect(post?.body?.import).toEqual(claim);
+  });
+
+  it("create_eval_case and create_eval_cases send a case's source session", async () => {
+    const { client, calls } = makeClient();
+    const source = {
+      chatSessionId: "cs_goal_run_1",
+      promptIndex: 1,
+      contentTransferAcknowledged: true,
+    };
+    const single = createEvalCaseOperation.inputSchema.parse({
+      suite: "s1",
+      title: "From a session",
+      source,
+    });
+    await createEvalCaseOperation.execute(single, { client });
+    const post = calls.find(
+      (c) => c.method === "POST" && c.path.endsWith("/cases")
+    );
+    expect(post?.body?.source).toEqual(source);
+
+    const batch = createEvalCasesOperation.inputSchema.parse({
+      suite: "s1",
+      cases: [
+        { title: "a", source: { chatSessionId: "cs_a" } },
+        { title: "b" },
+      ],
+    });
+    await createEvalCasesOperation.execute(batch, { client });
+    const sent = calls.find((c) => c.path.endsWith("/cases/batch"))?.body;
+    expect(sent.cases[0].source).toEqual({ chatSessionId: "cs_a" });
+    expect(sent.cases[1]).not.toHaveProperty("source");
+  });
+
+  it("update_eval_case takes no source: a saved case keeps where it came from", () => {
+    expect(
+      updateEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        case: "c2",
+        source: { chatSessionId: "cs_a" },
+      }).data
+    ).not.toHaveProperty("source");
   });
 
   it("update_eval_case forwards a claim, and null to clear one", async () => {
@@ -930,6 +972,16 @@ describe("judge rubric parity", () => {
 });
 
 describe("update_eval_suite grading scope", () => {
+  it("explains that repetitions cannot upgrade a legacy suite", () => {
+    const schema = z.toJSONSchema(updateEvalSuiteOperation.inputSchema, {
+      io: "input",
+    });
+    expect(schema).toHaveProperty(
+      "properties.settings.properties.repetitions.description",
+      expect.stringContaining("rejects repetitions even with passThreshold")
+    );
+  });
+
   it.each([
     {
       settings: { policy: "legacy" },

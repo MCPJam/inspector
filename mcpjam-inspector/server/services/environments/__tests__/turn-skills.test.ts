@@ -266,7 +266,8 @@ describe("resolveTurnSkills", () => {
 
 describe("toSkillsAtTurn", () => {
   it("records each delivered pin's metadata row and nothing else", async () => {
-    const run = await preparedRunSkills([authoredPin(), serverPin()]);
+    const capture = serverPin();
+    const run = await preparedRunSkills([authoredPin(), capture]);
     const rows = toSkillsAtTurn(
       resolveTurnSkills({ source: run.pinnedSkillSource, runtime: AGENT }),
     );
@@ -293,7 +294,7 @@ describe("toSkillsAtTurn", () => {
         serverSkillCapturedAt: 1_700_000_000_000,
         name: "search",
         description: "Search the docs server.",
-        contentHash: "hash-search",
+        contentHash: capture.contentHash,
         modelRef: "docs/search",
         sharing: "project",
         channels: ["mcp-server"],

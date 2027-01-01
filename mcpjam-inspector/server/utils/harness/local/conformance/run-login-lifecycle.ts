@@ -45,6 +45,8 @@ import { createSupervisedLocalHarnessProvider, sessionStateDirFor } from "../sup
 import { LocalHarnessSupervisor } from "../supervisor.js";
 import { localPackTarget, LOCAL_HARNESS_POLICY_VERSION, type LocalPlatform } from "../targets.js";
 import { descendants, freePort, isLoopbackListener, running, treeListeners } from "./process-checks.js";
+import { failedRunExitCode, HarnessStartFailure, rethrowAsStartFailure } from "./start-failure.js";
+import { checkLoginLog } from "./login-log.js";
 
 const HARNESS_ID = process.argv[2] ?? "";
 const runtime = localRuntimeOf(HARNESS_ID);
@@ -202,8 +204,8 @@ async function main() {
   const errors: string[] = [];
   let text = "";
   let session: Awaited<ReturnType<typeof agent.createSession>> | null = null;
-  const turn = (async () => {
-    const created = await agent.createSession({ sessionId });
+  const turn = (async (): Promise<HarnessStartFailure | undefined> => {
+    const created = await agent.createSession({ sessionId }).catch(rethrowAsStartFailure);
     session = created;
     mark("session_ready");
     const result = await agent.stream({ session: created, prompt: "HELLO", options: undefined });
@@ -211,8 +213,10 @@ async function main() {
       if (part.type === "text-delta") text += part.text;
       if (part.type === "error") errors.push(describe(part.error));
     }
+    return undefined;
   })().catch((error: unknown) => {
     errors.push(describe(error));
+    return error instanceof HarnessStartFailure ? error : undefined;
   });
   const timedOut = await Promise.race([
     turn.then(() => false),
@@ -220,6 +224,10 @@ async function main() {
   ]);
   mark("turn_ended");
   say(`errors=${JSON.stringify(errors.slice(0, 3))} text=${JSON.stringify(text.slice(0, 200))}`);
+  // A bridge that never came up ran no scenario, so no assertion below could
+  // pass or fail. CI runs such a leg once more (`start-failure.ts`).
+  const notStarted = timedOut ? undefined : await turn;
+  if (notStarted !== undefined) throw notStarted;
   if (timedOut) failures.push(`the turn with a refused login was still running after ${TURN_TIMEOUT_MS}ms`);
   if (bridgePid < 0) failures.push("the bridge never started");
   if (errors.length === 0) failures.push("a refused login produced no error");
@@ -229,9 +237,11 @@ async function main() {
   }
   // The CLI's own log, in the session's home: it checked the login it was
   // started with, and never opened a browser to replace it.
-  const cliLog = (await Promise.all((await filesUnder(sessionStateDir)).filter((file) => /cursor-agent-logs/.test(file)).map((file) => readFile(file, "utf8")))).join("\n");
-  if (!/login check result: false/.test(cliLog)) failures.push("the CLI never checked the login it was started with");
-  if (/Browser opened for login|Waiting for login result/.test(cliLog)) failures.push("the CLI opened a browser to sign in");
+  const loginFailures = await checkLoginLog(async () => {
+    const files = (await filesUnder(sessionStateDir)).filter((file) => /cursor-agent-logs/.test(file));
+    return Promise.all(files.map((file) => readFile(file, "utf8")));
+  }, PLATFORM, say);
+  failures.push(...loginFailures);
 
   if (bridgePid > 0) {
     const tree = [bridgePid, ...(await descendants(bridgePid))];
@@ -279,5 +289,6 @@ main().catch(async (error: unknown) => {
   report(`FAILED: ${error instanceof Error ? error.stack : String(error)}`);
   report(`marks: ${JSON.stringify(marks)}`);
   for (const outcome of cleanup) if (outcome.status === "rejected") report(`cleanup failed: ${String(outcome.reason)}`);
-  process.exit(1);
+  // A failed cleanup is a failure of its own, so that run is never retried.
+  process.exit(cleanup.some((outcome) => outcome.status === "rejected") ? 1 : failedRunExitCode(error));
 });

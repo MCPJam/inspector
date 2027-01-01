@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { describe, expect, it } from "vitest";
 import {
   HOSTED_MRTR_DATA_PART_TYPE,
@@ -6,6 +7,7 @@ import {
   isMrtrContinuationDataPart,
   isMrtrContinuationEvent,
   isMrtrResumeSubmission,
+  parseMrtrChatResumeRequest,
   type MrtrInputRequiredEvent,
 } from "../mrtr-continuation";
 
@@ -154,5 +156,40 @@ describe("isMrtrResumeSubmission", () => {
         responses: {},
       }),
     ).toBe(false);
+  });
+});
+
+describe("parseMrtrChatResumeRequest", () => {
+  const request = {
+    toolCallId: "call-1",
+    serverId: "srv-1",
+    continuationId: "cont-1",
+    round: 0,
+    responses: { q1: { action: "decline" } },
+  };
+
+  it("keeps the account that asked, and refuses one it can't use", async () => {
+    const report = await checkProperty(
+      (draw) => {
+        const length = draw.pick([0, 1, 512, 513, draw.choice(600)]);
+        const id = "a".repeat(length);
+        const connectionId = draw.pick([undefined, id, null, 7, true, [id], { id }]);
+        const parsed = parseMrtrChatResumeRequest({ ...request, connectionId });
+        if (connectionId === undefined) {
+          draw.saw("not named");
+          expect(parsed).toStrictEqual(request);
+        } else if (connectionId === id && length >= 1 && length <= 512) {
+          draw.saw("kept");
+          expect(parsed).toStrictEqual({ ...request, connectionId });
+        } else {
+          draw.saw(connectionId === id ? "wrong length" : "not text");
+          expect(parsed).toBeNull();
+        }
+      },
+      { runs: 300, seed: 42, maxMs: 1_000 },
+    );
+    for (const kind of ["not named", "kept", "wrong length", "not text"]) {
+      expect(report.saw[kind]).toBeGreaterThan(0);
+    }
   });
 });

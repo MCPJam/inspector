@@ -4,16 +4,19 @@
  * A case's iterations used to run strictly one after another. On a local
  * Inspector they may overlap, up to `MCPJAM_EVAL_ITERATION_CONCURRENCY`
  * (default 1, the old behaviour, and never more than 8). The limit is per
- * case; the run's own case gates (Max concurrent cases, render checks, box
- * slots) still sit in front.
+ * case; Max concurrent cases and render checks still sit in front.
  *
  * Iterations stay one at a time wherever overlapping would share something
- * that only one iteration may hold: a booted box (the run's box slots assume
- * one per case), a local harness (one workspace per case), a web client (one
- * signed-in browser), or a streamed single case (its events would interleave).
+ * that only one iteration may hold: a booted box, a local harness
+ * (one workspace per case), a web client (one signed-in browser),
+ * or a streamed single case (its events would interleave).
  */
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { needsEphemeralEvalSandbox } from "./needs-ephemeral-sandbox.js";
+import {
+  hasIterationPhases,
+  type FrozenCodeGrading,
+} from "./sandbox-phases/frozen-config.js";
 
 const ENV_NAME = "MCPJAM_EVAL_ITERATION_CONCURRENCY";
 /**
@@ -35,20 +38,23 @@ export function configuredIterationConcurrency(
     : 1;
 }
 
-export function iterationConcurrencyFor(args: {
-  hosted: boolean;
-  streaming: boolean;
+export type IterationHost = {
   harness: string | undefined;
   harnessRuntimeVenue?: "local" | "hosted";
   suiteHostConfig: Record<string, unknown> | null | undefined;
   environment: unknown;
   runId: string | null;
-  env?: NodeJS.ProcessEnv;
-}): number {
-  if (args.hosted || args.streaming || isWebClientRuntimeId(args.harness)) return 1;
-  if (args.harnessRuntimeVenue === "local") return 1;
+  codeGrading?: FrozenCodeGrading;
+};
+
+export function bootsIterationBox(args: IterationHost): boolean {
+  // Even a local harness can use a hosted advisory grader.
+  if (args.runId && args.codeGrading && hasIterationPhases(args.codeGrading)) {
+    return true;
+  }
+  if (args.harnessRuntimeVenue === "local") return false;
   const host = args.suiteHostConfig ?? {};
-  const bootsBox = needsEphemeralEvalSandbox({
+  return needsEphemeralEvalSandbox({
     pinnedEnvironmentId: (
       args.environment as { computerEnvironmentId?: string } | undefined
     )?.computerEnvironmentId,
@@ -59,7 +65,18 @@ export function iterationConcurrencyFor(args: {
     browserToolPolicy: host.browserToolPolicy,
     runId: args.runId,
   }).needed;
-  return bootsBox ? 1 : configuredIterationConcurrency(args.env);
+}
+
+export function iterationConcurrencyFor(
+  args: IterationHost & {
+    hosted: boolean;
+    streaming: boolean;
+    env?: NodeJS.ProcessEnv;
+  },
+): number {
+  if (args.hosted || args.streaming || isWebClientRuntimeId(args.harness)) return 1;
+  if (args.harnessRuntimeVenue === "local") return 1;
+  return bootsIterationBox(args) ? 1 : configuredIterationConcurrency(args.env);
 }
 
 /**

@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
-import { Streamdown, type StreamdownProps } from "streamdown";
 import {
   Tabs,
   TabsContent,
@@ -20,16 +19,6 @@ import {
 import { CopyValueButton } from "./shared/CopyValueButton";
 
 const EMPTY_TOOLS: ListToolsResultWithMetadata["tools"] = [];
-const DESCRIPTION_MARKDOWN_COMPONENTS: NonNullable<
-  StreamdownProps["components"]
-> = {
-  img: ({ alt, src }) => (
-    <span className="break-all text-xs text-muted-foreground">
-      {alt || "Image"}
-      {src ? ` (${src})` : ""}
-    </span>
-  ),
-};
 
 interface ServerToolsTableInspectorContentProps {
   toolsData: ListToolsResultWithMetadata | null;
@@ -53,6 +42,22 @@ const DETAIL_VIEWS: { value: DetailView; label: string }[] = [
 
 function isDetailView(value: string): value is DetailView {
   return DETAIL_VIEWS.some((view) => view.value === value);
+}
+
+function ToolDescription({ description }: { description: string }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <CopyValueButton value={description} subject="description" />
+      </div>
+      <p
+        data-testid="tool-description"
+        className="whitespace-pre-wrap break-words text-sm"
+      >
+        {description}
+      </p>
+    </div>
+  );
 }
 
 export function ServerToolsTableInspectorContent({
@@ -266,7 +271,13 @@ export function ServerToolsTableInspectorContent({
                 data-testid="tool-details-scroll"
                 className="min-h-0 flex-1 overflow-y-auto pr-1"
               >
-                <SchemaSummary schema={selectedTool.inputSchema} />
+                <div className="space-y-6">
+                  <SchemaSummary schema={selectedTool.inputSchema} />
+                  <SchemaSummary
+                    schema={selectedTool.outputSchema}
+                    kind="output"
+                  />
+                </div>
               </TabsContent>
 
               <TabsContent
@@ -275,30 +286,7 @@ export function ServerToolsTableInspectorContent({
                 className="min-h-0 flex-1 overflow-y-auto pr-1"
               >
                 {typeof selectedTool.description === "string" ? (
-                  <div className="space-y-3">
-                    <div className="flex justify-end">
-                      <CopyValueButton
-                        value={selectedTool.description}
-                        subject="description"
-                      />
-                    </div>
-                    <div className="mcpjam-chat-markdown [overflow-wrap:anywhere] text-sm">
-                      <Streamdown components={DESCRIPTION_MARKDOWN_COMPONENTS}>
-                        {selectedTool.description}
-                      </Streamdown>
-                    </div>
-                    <details className="border-t border-border/60 pt-3">
-                      <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                        Raw description
-                      </summary>
-                      <pre
-                        data-testid="tool-description"
-                        className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
-                      >
-                        {selectedTool.description}
-                      </pre>
-                    </details>
-                  </div>
+                  <ToolDescription description={selectedTool.description} />
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     No description is provided.

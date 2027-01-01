@@ -282,14 +282,43 @@ describe("trialVerdict", () => {
 });
 
 describe("trialActivity", () => {
-  it("is Grading only from run context", () => {
-    expect(trialActivity({ run: { status: "grading" } })).toBe("Grading");
+  it("is Grading while the selected trial waits on the judge", () => {
+    expect(trialActivity({ status: "running", reason: null })).toBe("Grading");
+    expect(trialActivity({ status: "running", reason: "regrade" })).toBe(
+      "Grading",
+    );
+  });
+
+  it("is Grading until the trial's score reaches its stage", () => {
+    const verdict = {
+      score: 1,
+      passed: true,
+      threshold: 0.7,
+      model: null,
+      explanation: null,
+      gradedAt: 2,
+    };
+    expect(
+      trialActivity({ status: "scored", verdict, stageDelivery: "pending" }),
+    ).toBe("Grading");
+    // Another trial in the run may still be grading; this one is done.
+    expect(
+      trialActivity({ status: "scored", verdict, stageDelivery: "applied" }),
+    ).toBeNull();
+  });
+
+  it("is nothing without an answer, or when grading can't start", () => {
+    expect(trialActivity(undefined)).toBeNull();
+    expect(
+      trialActivity({ status: "not_applicable", reason: "quick_run" }),
+    ).toBeNull();
     expect(
       trialActivity({
-        run: { status: "running", goalCompletionStatus: "pending" },
+        status: "error",
+        errorCode: "org_keys_required",
+        stageDelivery: "pending",
       }),
-    ).toBe("Grading");
-    expect(trialActivity({})).toBeNull();
+    ).toBeNull();
   });
 });
 
@@ -309,6 +338,31 @@ describe("caseSnapshotSignature", () => {
     });
     expect(a).toBe(b);
     expect(a).not.toBe(c);
+  });
+
+  it("reads the same case however its fields are ordered or filled in", () => {
+    const signature = caseSnapshotSignature({
+      steps: [promptStep],
+      predicates: [{ type: "toolCalledAtLeastOnce", toolName: "search" }],
+    });
+    const stored = {
+      predicates: [
+        { toolName: "search", type: "toolCalledAtLeastOnce" as const },
+      ],
+      steps: [promptStep],
+    };
+    const matchOptions = {
+      argumentMatching: "partial" as const,
+      maxExtraToolCalls: null,
+      toolCallOrder: "ignore" as const,
+    };
+    expect(caseSnapshotSignature({ ...stored, matchOptions })).toBe(signature);
+    expect(
+      caseSnapshotSignature({
+        ...stored,
+        matchOptions: { ...matchOptions, maxExtraToolCalls: 0 },
+      }),
+    ).not.toBe(signature);
   });
 
   it("matches a launch snapshot to the same case", () => {

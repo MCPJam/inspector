@@ -40,6 +40,7 @@ import {
   type RunPinnedSkill,
 } from "../evals/run-plugin-snapshot.js";
 import type { LiveServerSkills } from "../../utils/computers/live-server-skills.js";
+import type { EvalSkillPin } from "../evals/server-skill-manifest.js";
 import {
   allEffectiveSkills,
   buildLiveEffectiveCapabilities,
@@ -152,6 +153,7 @@ export interface PinnedSkillSource {
   kind: "pins";
   /** The pins, content joined, in pin order. */
   pins: readonly RunPinnedSkill[];
+  evalSkillPins?: readonly EvalSkillPin[];
   /** The pins as one capability set (`buildRunCapabilitySet`). */
   set: EffectiveCapabilitySet;
   /** The copies a harness writes to its box, file bodies inline: one per pin,
@@ -193,7 +195,7 @@ export function resolveTurnSkills({
   if (source.kind === "environment" || source.kind === "live") {
     return planSource(source, runtime, modelContextTokens);
   }
-  if (source.kind === "none" || source.pins.length === 0) {
+  if (source.kind === "none" || (!source.pins.length && !source.evalSkillPins?.length)) {
     return {
       runtime,
       set:
@@ -227,7 +229,13 @@ export function resolveTurnSkills({
       ...(provenance ? { provenance } : {}),
     };
   });
+  for (const skill of source.set.serverSkills) {
+    if (skill.frozenManifest) refs.push({ skillId: skill.skillId, ref: skill.ref, name: skill.name });
+  }
   if (runtime.kind === "harness") {
+    if (source.evalSkillPins?.length) {
+      throw new Error("This run requires shared server skills. Run it with MCPJam’s built-in agent.");
+    }
     return planBox(runtime, source.set, refs, pinnedBox(source.harnessSkills));
   }
   return planAgentSet(source.set, refs, { kind: "frozen" }, modelContextTokens);

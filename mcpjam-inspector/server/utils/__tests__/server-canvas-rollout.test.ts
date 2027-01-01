@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +41,8 @@ import {
   resolveServerCanvasRollout,
 } from "../server-canvas-rollout.js";
 import { shutdownAnalytics } from "../analytics.js";
+
+enableMockTelemetry();
 
 const MEMBER = "user_01H00000000000000000000000";
 

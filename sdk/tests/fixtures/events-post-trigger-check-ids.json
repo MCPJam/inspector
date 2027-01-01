@@ -1,0 +1,19 @@
+{
+  "__readme": "The Events conformance checks that can use a POST URL trigger: every SDK rule check with `usesTrigger`. Hosted Inspector saves that trigger through convex/conformancePostsNode.ts in mcpjam-backend, which refuses a check it does not list, so a check missing there cannot run with a POST URL. Copied byte for byte between sdk/tests/fixtures/ in the Inspector repo, where sdk/tests/events-conformance/post-trigger-check-ids.test.ts compares it with the SDK catalog, and tests/convex/fixtures/ in mcpjam-backend, where tests/convex/conformancePosts.test.ts saves against it. Registered in convex/lib/mirrors.json.",
+  "checkIds": [
+    "events-1",
+    "events-3",
+    "events-5",
+    "events-11",
+    "events-12",
+    "events-13",
+    "events-14",
+    "events-15",
+    "events-16",
+    "events-17",
+    "events-19",
+    "events-20",
+    "events-21",
+    "events-23"
+  ]
+}

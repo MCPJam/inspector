@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { JsonHighlighter } from "../json-highlighter";
+import { JsonHighlighter, JsonText } from "../json-highlighter";
 
 describe("JsonHighlighter search matches", () => {
   it("keeps JSON token colors around active and inactive search matches", () => {
@@ -49,5 +49,23 @@ describe("JsonHighlighter search matches", () => {
     expect(container.querySelectorAll("[data-search-match]")).toHaveLength(
       searchMatches.length,
     );
+  });
+});
+
+describe("JsonText", () => {
+  it("preserves the exact text without nesting copy controls in clickable rows", () => {
+    const text = '  {"count": 2, "title": "<img src=x>", "items": [false, null]}';
+    const { container } = render(<button type="button"><JsonText text={text} /></button>);
+    expect(container.textContent).toBe(text);
+    expect(container.querySelector(".json-key")).toHaveTextContent('"count"');
+    expect(container.querySelector("img, button button")).toBeNull();
+  });
+
+  it("keeps prose and oversized messages intact without creating token spans", () => {
+    for (const text of ["Error 404", JSON.stringify(["x".repeat(100_000)])]) {
+      const { container } = render(<JsonText text={text} />);
+      expect(container.textContent).toBe(text);
+      expect(container.childElementCount).toBe(0);
+    }
   });
 });

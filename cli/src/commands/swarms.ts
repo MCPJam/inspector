@@ -20,9 +20,15 @@
  * better answer than a command that does not exist. `mcpjam cloud projects capabilities` asks
  * the question directly.
  */
+import {
+  addSwarmComposeOptions,
+  swarmComposeField,
+  type SwarmComposeOptions,
+} from "../lib/compose.js";
 import type { Command } from "commander";
 import { foldSwarmRunId, goalIdOf } from "./goals.js";
 import { registerSwarmRunLaunchCommands } from "./swarm-run-launch.js";
+import { registerSwarmRunJudgeCommand } from "./swarm-run-judge.js";
 import {
   addGoalLineageOptions,
   goalLineageCreateInput,
@@ -425,7 +431,7 @@ export function registerSwarmAuthoringCommands(
   bindOperation(
     addConfigOptions(
       addProjectOption(
-        addGoalLineageOptions(goals.command("create"), "create")
+        addGoalLineageOptions(addSwarmComposeOptions(goals.command("create")), "create")
           .description(
             "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — `goals run` does, and that is the call that spends."
           )
@@ -447,7 +453,7 @@ export function registerSwarmAuthoringCommands(
     ),
     createGoalOperation,
     (
-      options: GoalWriteOptions & {
+      options: GoalWriteOptions & SwarmComposeOptions & {
         goal: string;
         persona: string;
         name?: string;
@@ -461,6 +467,7 @@ export function registerSwarmAuthoringCommands(
     ) => ({
       project: options.project,
       goal: options.goal,
+      ...swarmComposeField(options),
       persona: options.persona,
       iterations: requiredIterationsOf(options),
       maxTurns: parseRequiredIntegerOption(
@@ -948,4 +955,5 @@ export function registerSwarmAuthoringCommands(
   );
 
   registerSwarmRunLaunchCommands(swarms);
+  registerSwarmRunJudgeCommand(swarms);
 }

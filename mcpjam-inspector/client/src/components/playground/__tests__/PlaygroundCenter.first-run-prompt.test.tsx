@@ -54,10 +54,13 @@ vi.mock("@/components/ui-playground/PlaygroundMain", () => ({
 }));
 
 vi.mock("@/components/tools/SaveRequestDialog", () => ({
-  default: () => null,
+  default: () => <div data-testid="save-request-dialog" />,
 }));
 
 import { PlaygroundCenter } from "../PlaygroundCenter";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
+import { withDevtools } from "@/test/devtools";
 import {
   readHomeChecklistAutorun,
   writeHomeChecklistAutorun,
@@ -68,6 +71,28 @@ describe("PlaygroundCenter first-run prompt handoff", () => {
     mockPlaygroundMain.mockClear();
     completeOnboarding.mockClear();
     playgroundState.onboarding.completeOnboarding = completeOnboarding;
+  });
+
+  it("gives the chat the handle the Playground tab makes for its rails too", () => {
+    const tabDevtools = createPlaygroundTools("playground", {});
+    render(<PlaygroundCenter enableMultiModelChat />, {
+      wrapper: withDevtools(tabDevtools),
+    });
+    const { devtools } = mockPlaygroundMain.mock.lastCall![0];
+    expect(devtools).toBe(tabDevtools);
+  });
+
+  it("draws the Tools tab's Save request dialog only from the tab's handle", () => {
+    const bare = render(<PlaygroundCenter enableMultiModelChat />);
+    expect(screen.queryByTestId("save-request-dialog")).toBeNull();
+    bare.unmount();
+
+    render(<PlaygroundCenter enableMultiModelChat />, {
+      wrapper: withDevtools(
+        createPlaygroundTools("playground", PLAYGROUND_TOOL_VIEWS),
+      ),
+    });
+    expect(screen.getByTestId("save-request-dialog")).toBeInTheDocument();
   });
 
   it("prefills and highlights the general prompt without auto-sending it", () => {

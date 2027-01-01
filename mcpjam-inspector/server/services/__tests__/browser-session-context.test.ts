@@ -82,6 +82,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
     }) {
       const instance = {
         onFollowUp: options.onFollowUp,
+        getModelContexts: () => [{ content: [{ type: "text", text: "context marker" }] }],
         getMountedWidgetId: vi.fn().mockReturnValue(null),
         viewTools: {
           list: vi.fn().mockResolvedValue(null),
@@ -98,6 +99,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         executeAction: vi.fn(),
         captureSnapshot: vi.fn(),
         visibleHostAppControl: vi.fn().mockResolvedValue(undefined),
+        workspaceEntries: vi.fn().mockReturnValue([]),
         runScriptedStep: async (...args: unknown[]) => {
           const result = await runScriptedStepImpl(...args);
           if (result && typeof result === "object" && "followUps" in result && Array.isArray(result.followUps)) {
@@ -147,6 +149,24 @@ beforeEach(() => {
     followUps: [],
     elapsedMs: 1,
   });
+});
+
+it.each([undefined, true, false])("gates eval context at the next turn with delivery %s", async (contextDelivery) => {
+  const ctx = await createBrowserSessionContext({
+    model: CLAUDE_MODEL,
+    enableComputerUse: true,
+    mcpClientManager: new MCPClientManager(),
+    hostCapabilities: { updateModelContext: {} },
+    contextDelivery,
+  });
+  try {
+    const options = vi.mocked(McpAppBrowserHarness).mock.calls[0][0];
+    expect(options.hostCapabilities).toEqual({ updateModelContext: {} });
+    if (contextDelivery === false) expect(ctx.getModelContext()).toBeUndefined();
+    else expect(JSON.stringify(ctx.getModelContext())).toContain("context marker");
+  } finally {
+    await ctx.dispose();
+  }
 });
 
 it("forwards profile capabilities and reads through the session manager", async () => {
@@ -538,6 +558,31 @@ describe("createBrowserSessionContext — interaction steps", () => {
 
     expect(ctx.browserInteractionSteps).toHaveLength(1);
     expect(ctx.browserInteractionSteps[0]!.note).toBeUndefined();
+  });
+
+  it("records a model action refused outside its App, with its note", async () => {
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      mcpClientManager: stubManager(),
+    });
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-w");
+    harness.executeAction.mockResolvedValue({
+      action: { action: "left_click", coordinate: [10, 10] },
+      widgetToolCalls: [],
+      elapsedMs: 1,
+      note: "outside_app",
+    });
+
+    const computer = ctx.computerWidgetTools.computer as {
+      execute: (input: unknown, opts: unknown) => Promise<unknown>;
+    };
+    await computer.execute({ action: "left_click", coordinate: [10, 10] }, {});
+
+    expect(ctx.browserInteractionSteps).toMatchObject([
+      { toolCallId: "tc-w", action: "left_click", actor: "model", note: "outside_app", widgetToolCalls: [] },
+    ]);
   });
 
   it("stamps videoOffsetMs on a Computer Use step once recording is live", async () => {

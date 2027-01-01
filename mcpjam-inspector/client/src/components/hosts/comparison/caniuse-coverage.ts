@@ -4,17 +4,19 @@ import type {
   HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLevel } from "./caniuse-capability-catalog";
-import { fieldExtensionEvidence } from "./caniuse-extension-probes";
+import { EVENT_DELIVERY_MODES } from "@mcpjam/sdk/browser";
+import { eventModes, extensionFieldId, fieldExtensionEvidence } from "./caniuse-extension-probes";
 import { NOT_SUPPORTED } from "@/lib/host-config-field-schema";
 
 const BASELINE = "preset:mcpjam";
 const PROTOCOL = "supportedProtocolVersions";
-const EVENTS = "eventsDeliveryModes";
+const EVENTS = extensionFieldId("events");
 
 export function capabilitySlices(
   field: HostConfigFieldDef,
   subjects: readonly HostComparisonSubject[],
 ) {
+  if (field.id === EVENTS) return ["any", ...EVENT_DELIVERY_MODES];
   if (field.kind.kind === "mode-set") return ["any", ...field.kind.modes];
   if (field.id !== PROTOCOL) return [];
   const versions = subjects.flatMap(({ config }) => {
@@ -27,7 +29,13 @@ export function capabilitySlices(
 }
 
 export function sliceLabel(slice: string) {
-  return slice === "any" ? "Any mode" : slice;
+  switch (slice) {
+    case "any": return "Any mode";
+    case "poll": return "Poll";
+    case "push": return "Push";
+    case "webhook": return "Webhooks";
+    default: return slice;
+  }
 }
 
 export function capabilityResults(
@@ -35,11 +43,14 @@ export function capabilityResults(
   subjects: readonly HostComparisonSubject[],
   slice?: string,
 ) {
-  const eventsMode = field.id === EVENTS ? slice || "any" : null;
+  const eventsMode = field.id === EVENTS || field.id === "eventsDeliveryModes"
+    ? slice || "any"
+    : null;
   const reporting =
     field.id === "clientInfo.version" || field.id.startsWith("styles.");
+  const byMethod = field.id === EVENTS && eventsMode !== "any";
   const rows = subjects.map((subject) => {
-    const value = field.read(subject.config);
+    const value = byMethod ? eventModes(subject.config) : field.read(subject.config);
     if (reporting) {
       const status =
         value === NOT_SUPPORTED
@@ -51,7 +62,8 @@ export function capabilityResults(
     }
     if (
       field.id === PROTOCOL ||
-      eventsMode !== null ||
+      field.id === "eventsDeliveryModes" ||
+      byMethod ||
       (field.kind.kind === "mode-set" && slice && slice !== "any")
     ) {
       const status = Array.isArray(value)
@@ -77,9 +89,14 @@ export function capabilityCoverage(
   subjects: readonly HostComparisonSubject[],
   slice?: string,
 ) {
+  const isFrameNesting = field.id === "sandbox.doubleIframed";
   const results = capabilityResults(
     field,
-    subjects.filter(({ hostId }) => hostId !== BASELINE),
+    subjects.filter(({ hostId, config }) =>
+      isFrameNesting
+        ? (config as HostConfigDtoWithCatalogFacts).rendersMcpApps === true
+        : hostId !== BASELINE,
+    ),
     slice,
   );
   const { reporting, eventsMode } = results;
@@ -89,9 +106,12 @@ export function capabilityCoverage(
     evidence: "evidence" in row ? row.evidence : null,
   }));
   // Provenance identifies clients we've probed. An individual capability
-  // can still have no published result for a client in that cohort.
+  // can still have no published result for a client in that cohort. An
+  // extension row also counts any client with its own probe result, whatever
+  // the catalog provenance of the rest of its profile.
   const probedRows = rows.filter(
-    ({ subject }) =>
+    ({ subject, evidence }) =>
+      evidence !== null ||
       (subject.config as HostConfigDtoWithCatalogFacts).provenance === "probe",
   );
   const probed = probedRows.length;
@@ -99,12 +119,17 @@ export function capabilityCoverage(
   const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
+    messageField: field.id.startsWith("appsCap.messageContent.") ? field.id : undefined,
+    isContextDelivery: field.id === "appsCap.contextDelivery",
+    isFrameNesting,
     probedRows,
     full,
     probed,
     published,
     unpublished: probed - published,
     protocolVersion: field.id === PROTOCOL ? slice || "" : null,
+    /** Results come from per-client extension probe runs, not the catalog. */
+    extensionProbe: field.kind.kind === "extension-probe",
     reporting,
     eventsMode,
     score: published ? Math.round((full / probed) * 100) : null,
@@ -113,7 +138,8 @@ export function capabilityCoverage(
 
 export type CapabilityCoverage = ReturnType<typeof capabilityCoverage>;
 
-export function capabilityClientAction({ reporting, protocolVersion, eventsMode }: CapabilityCoverage) {
+export function capabilityClientAction({ reporting, protocolVersion, eventsMode, messageField }: CapabilityCoverage) {
+  if (messageField) return "declare this content type";
   if (reporting) return "report a value";
   if (protocolVersion !== null) {
     return protocolVersion ? "support this protocol version" : "list a supported version";
@@ -126,12 +152,12 @@ export function capabilityClientAction({ reporting, protocolVersion, eventsMode 
 
 export function eventsSupportSummary({ full, probed, eventsMode }: CapabilityCoverage) {
   const mode = eventsMode === "any" ? "at least one delivery mode" : `${eventsMode} delivery`;
-  return `${full} of ${probed} probed clients have confirmed support for ${mode}.`;
+  return `${full} of ${probed} probed clients support ${mode}.`;
 }
 
 export function caniuseTitle(field: HostConfigFieldDef) {
   if (field.id === PROTOCOL) return "Protocol versions";
-  if (field.id === EVENTS) return "Event delivery";
+  if (field.id === "eventsDeliveryModes") return "Event delivery";
   if (field.id === "capabilities.uiExtension") return "MCP Apps";
   return field.label;
 }
@@ -151,9 +177,11 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
             : id;
   const cli = id.endsWith("-cli") || id === "claude-code" || id === "opencode";
   const desktop = id.includes("-desktop") || id === "goose";
+  const mobile = id.endsWith("-ios") || id.endsWith("-android");
   const web =
     !cli &&
     !desktop &&
+    !mobile &&
     ["claude", "claude-code", "chatgpt", "codex", "gemini", "mistral"].includes(
       family,
     );
@@ -162,11 +190,13 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
     ? "CLI"
     : desktop
       ? "Desktop"
-      : web
-        ? "Web"
-        : ide
-          ? "IDE"
-          : "Apps & platforms";
+      : mobile
+        ? "Mobile"
+        : web
+          ? "Web"
+          : ide
+            ? "IDE"
+            : "Apps & platforms";
   const mode =
     family === "chatgpt"
       ? id.includes("-work")
@@ -181,7 +211,7 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
 }
 
 export function orderPublicClients(subjects: readonly HostComparisonSubject[]) {
-  const order = ["Web", "Desktop", "IDE", "CLI", "Apps & platforms"];
+  const order = ["Web", "Desktop", "Mobile", "IDE", "CLI", "Apps & platforms"];
   return [...subjects].sort((a, b) => {
     const first = publicClientIdentity(a),
       second = publicClientIdentity(b);

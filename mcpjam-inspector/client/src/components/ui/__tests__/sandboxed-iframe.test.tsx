@@ -28,6 +28,20 @@ function getOuterIframeSandbox(container: HTMLElement): string[] {
 }
 
 describe("SandboxedIframe — outer sandbox attribute", () => {
+  it("omits allow-popups-to-escape-sandbox from the default sandbox baseline", () => {
+    const { container } = render(
+      <SandboxedIframe html={null} onMessage={() => {}} />,
+    );
+    const tokens = getOuterIframeSandbox(container);
+    expect(tokens).toEqual([
+      "allow-forms",
+      "allow-popups",
+      "allow-same-origin",
+      "allow-scripts",
+    ]);
+    expect(tokens).not.toContain("allow-popups-to-escape-sandbox");
+  });
+
   it("preserves the caller's permissive baseline when sandboxAttrs is undefined", () => {
     // No profile opinion → legacy callers (which pass a wide permissive
     // baseline) keep their pre-feature behavior. Spec-mandated tokens are

@@ -390,6 +390,7 @@ class EvalSuiteRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    on_event: Any | None = Field(default=None, alias="onEvent")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
@@ -463,6 +464,7 @@ class EvalTestRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    on_event: Any | None = Field(default=None, alias="onEvent")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
@@ -806,14 +808,38 @@ class HttpServerConfig(_Model):
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
 
 
+class MCPAppsConformanceSuiteConfigDefaultsFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPAppsConformanceSuiteConfigDefaultsFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPAppsConformanceSuiteConfigDefaultsFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+
+
 class MCPAppsConformanceSuiteConfigDefaults(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid", "ui-tool-result-content-present"]] | None = Field(default=None, alias="checkIds")
+    fixtures: MCPAppsConformanceSuiteConfigDefaultsFixtures | None = Field(default=None)
+
+
+class MCPAppsConformanceSuiteConfigRunsItemFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPAppsConformanceSuiteConfigRunsItemFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPAppsConformanceSuiteConfigRunsItemFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
 
 
 class MCPAppsConformanceSuiteConfigRunsItem(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid", "ui-tool-result-content-present"]] | None = Field(default=None, alias="checkIds")
+    fixtures: MCPAppsConformanceSuiteConfigRunsItemFixtures | None = Field(default=None)
     label: str | None = Field(default=None)
 
 
@@ -837,6 +863,17 @@ class MCPAppsConformanceConfigStdioToolCallCancellation(_Model):
     modern: bool | None = Field(default=None)
 
 
+class MCPAppsConformanceConfigStdioFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigStdioFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPAppsConformanceConfigStdioFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+
+
 class MCPAppsConformanceConfigStdio(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     timeout: int | None = Field(default=None)
@@ -856,7 +893,8 @@ class MCPAppsConformanceConfigStdio(_Model):
     env: dict[str, str] | None = Field(default=None)
     cwd: str | None = Field(default=None)
     stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
-    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid", "ui-tool-result-content-present"]] | None = Field(default=None, alias="checkIds")
+    fixtures: MCPAppsConformanceConfigStdioFixtures | None = Field(default=None)
 
 
 class MCPAppsConformanceConfigHttpClientInfo(_Model):
@@ -882,6 +920,17 @@ class MCPAppsConformanceConfigHttpReconnectionOptions(_Model):
     initial_reconnection_delay: float = Field(alias="initialReconnectionDelay")
     reconnection_delay_grow_factor: float = Field(alias="reconnectionDelayGrowFactor")
     max_retries: int = Field(alias="maxRetries")
+
+
+class MCPAppsConformanceConfigHttpFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigHttpFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPAppsConformanceConfigHttpFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
 
 
 class MCPAppsConformanceConfigHttp(_Model):
@@ -913,7 +962,8 @@ class MCPAppsConformanceConfigHttp(_Model):
     reconnection_options: MCPAppsConformanceConfigHttpReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid", "ui-tool-result-content-present"]] | None = Field(default=None, alias="checkIds")
+    fixtures: MCPAppsConformanceConfigHttpFixtures | None = Field(default=None)
 
 
 class RequestOptions(_Model):
@@ -1083,7 +1133,7 @@ class MCPConformanceSuiteConfigDefaults(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-missing-name-header-error-code", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-param-header-mismatch-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-name-header-status", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid", "modern-missing-client-capabilities-rejected", "modern-missing-envelope-status-400", "modern-missing-meta-rejected", "modern-missing-protocol-version-rejected", "notification-refusal-http-error", "protocol-version-header-invalid-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"] | Literal["readiness-protocol-version-header-required"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1151,7 +1201,7 @@ class MCPConformanceSuiteConfigRunsItem(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-missing-name-header-error-code", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-param-header-mismatch-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-name-header-status", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid", "modern-missing-client-capabilities-rejected", "modern-missing-envelope-status-400", "modern-missing-meta-rejected", "modern-missing-protocol-version-rejected", "notification-refusal-http-error", "protocol-version-header-invalid-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"] | Literal["readiness-protocol-version-header-required"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1229,7 +1279,7 @@ class MCPConformanceConfig(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-missing-name-header-error-code", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-param-header-mismatch-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-name-header-status", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid", "modern-missing-client-capabilities-rejected", "modern-missing-envelope-status-400", "modern-missing-meta-rejected", "modern-missing-protocol-version-rejected", "notification-refusal-http-error", "protocol-version-header-invalid-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"] | Literal["readiness-protocol-version-header-required"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1279,7 +1329,7 @@ class MCPTasksConformanceConfigStdio(_Model):
     env: dict[str, str] | None = Field(default=None)
     cwd: str | None = Field(default=None)
     stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
-    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered", "tasks-undeclared-unknown-task-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
     tool_name: str | None = Field(default=None, alias="toolName")
     tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
@@ -1349,7 +1399,7 @@ class MCPTasksConformanceConfigHttp(_Model):
     reconnection_options: MCPTasksConformanceConfigHttpReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered", "tasks-undeclared-unknown-task-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
     tool_name: str | None = Field(default=None, alias="toolName")
     tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
@@ -1860,6 +1910,15 @@ class ConnectionFacts(_Model):
     protocol_version: str | None = Field(default=None, alias="protocolVersion")
 
 
+class McpAppsCapabilitiesMessageContent(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    text: bool | None = Field(default=None)
+    image: bool | None = Field(default=None)
+    audio: bool | None = Field(default=None)
+    resource: bool | None = Field(default=None)
+    resource_link: bool | None = Field(default=None, alias="resourceLink")
+
+
 class McpAppsCapabilitiesCspConnectDomains(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     fetch: bool | None = Field(default=None)
@@ -1902,9 +1961,12 @@ class McpAppsCapabilities(_Model):
     open_links: bool | None = Field(default=None, alias="openLinks")
     server_tools: bool | None = Field(default=None, alias="serverTools")
     server_resources: bool | None = Field(default=None, alias="serverResources")
+    server_resources_list: bool | None = Field(default=None, alias="serverResourcesList")
     logging: bool | None = Field(default=None)
     update_model_context: bool | None = Field(default=None, alias="updateModelContext")
+    context_delivery: bool | None = Field(default=None, alias="contextDelivery")
     message: bool | None = Field(default=None)
+    message_content: McpAppsCapabilitiesMessageContent | None = Field(default=None, alias="messageContent")
     sandbox_permissions: bool | None = Field(default=None, alias="sandboxPermissions")
     csp_frame_domains: bool | None = Field(default=None, alias="cspFrameDomains")
     csp_base_uri_domains: bool | None = Field(default=None, alias="cspBaseUriDomains")
@@ -2192,6 +2254,61 @@ class ReportEvalResultsInput(_Model):
     mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
 
 
+class EventsConformanceTriggerWait(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["wait"]
+
+
+class EventsConformanceTriggerTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["tool"]
+    delay_ms: int | None = Field(default=None, alias="delayMs")
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EventsConformanceTriggerUrl(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["url"]
+    delay_ms: int | None = Field(default=None, alias="delayMs")
+    url: str
+    headers: dict[str, str] | None = Field(default=None)
+    body: dict[str, Any] | None = Field(default=None)
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+
+
+class EventsConformanceModeTarget(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    event_name: str = Field(alias="eventName")
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
+    arguments: dict[str, Any] | None = Field(default=None)
+    trigger: EventsConformanceTrigger | None = Field(default=None)
+
+
+class EventsConformanceTargets(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    webhook: EventsConformanceModeTarget | None = Field(default=None)
+    poll: EventsConformanceModeTarget | None = Field(default=None)
+    push: EventsConformanceModeTarget | None = Field(default=None)
+
+
+class RunConformanceConfigEvents(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"] | None = Field(default=None)
+    receiver: Any | None = Field(default=None)
+    targets: EventsConformanceTargets | None = Field(default=None)
+    check_inputs: dict[str, EventsConformanceModeTarget] | None = Field(default=None, alias="checkInputs")
+    event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
+    trigger_event: Any | None = Field(default=None, alias="triggerEvent")
+    run_timeout_seconds: int | None = Field(default=None, alias="runTimeoutSeconds")
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
+    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-poll-delivery", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-delivery", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"] | str] | None = Field(default=None, alias="checkIds")
+    push_heartbeat_wait_ms: int | None = Field(default=None, alias="pushHeartbeatWaitMs")
+    cleanup_timeout_ms: int | None = Field(default=None, alias="cleanupTimeoutMs")
+
+
 class RunConformanceConfigProtocolInputRequiredProbe(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
@@ -2248,7 +2365,7 @@ class RunConformanceConfigProtocol(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "meta-key-prefix-format", "meta-key-prefix-label-edges", "meta-key-prefix-label-chars", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "messages-utf8-encoded", "meta-key-name-edges", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "prompt-embedded-resource-uri-valid", "prompt-embedded-resource-mime-type", "prompt-embedded-resource-text-or-blob", "prompt-image-data-base64", "prompt-audio-data-base64", "prompt-image-mime-type-valid", "prompt-audio-mime-type-valid", "resources-list", "resource-uri-valid", "resource-custom-uri-scheme-rfc3986", "protocol-invalid-method-error", "error-response-echoes-request-id", "late-cancellation-tolerated", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-input-required-only-on-mrtr-methods", "modern-no-server-requests-on-stream", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-mismatch", "modern-param-header-base64-decoded", "modern-param-header-missing-rejected", "modern-missing-name-header-error-code", "modern-param-header-not-expected-when-absent", "progress-values-increase", "progress-token-from-active-request", "progress-only-while-in-progress", "modern-param-header-mismatch-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-missing-name-header-status", "modern-missing-version-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-input-requests-known-kinds", "modern-server-requests-use-mrtr", "modern-input-request-keys-unique", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-stream-notifications-relate-to-request", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "modern-no-requests-on-listen-stream", "wire-schema-valid", "modern-missing-client-capabilities-rejected", "modern-missing-envelope-status-400", "modern-missing-meta-rejected", "modern-missing-protocol-version-rejected", "notification-refusal-http-error", "protocol-version-header-invalid-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"] | Literal["readiness-protocol-version-header-required"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -2362,6 +2479,17 @@ class RunConformanceConfigAppsReconnectionOptions(_Model):
     max_retries: int = Field(alias="maxRetries")
 
 
+class RunConformanceConfigAppsFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class RunConformanceConfigAppsFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[RunConformanceConfigAppsFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+
+
 class RunConformanceConfigApps(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     timeout: int | None = Field(default=None)
@@ -2391,7 +2519,8 @@ class RunConformanceConfigApps(_Model):
     reconnection_options: RunConformanceConfigAppsReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid", "ui-tool-result-content-present"]] | None = Field(default=None, alias="checkIds")
+    fixtures: RunConformanceConfigAppsFixtures | None = Field(default=None)
 
 
 class RunConformanceConfigTasksClientInfo(_Model):
@@ -2455,7 +2584,7 @@ class RunConformanceConfigTasks(_Model):
     reconnection_options: RunConformanceConfigTasksReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements", "tasks-created-task-readable", "tasks-get-status-valid", "tasks-input-request-key-not-reused", "tasks-input-request-key-one-request", "tasks-input-request-keys-unique", "tasks-input-requests-complete", "tasks-listen-no-progress-or-log", "tasks-partial-update-keeps-unanswered", "tasks-undeclared-unknown-task-rejected"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
     tool_name: str | None = Field(default=None, alias="toolName")
     tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
@@ -2467,7 +2596,9 @@ class RunConformanceConfigTasks(_Model):
 class RunConformanceConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server: StdioServerConfig | HttpServerConfig
-    suites: list[Literal["protocol", "apps", "tasks", "oauth"]] | None = Field(default=None)
+    suites: list[Literal["protocol", "apps", "tasks", "oauth", "events"]] | None = Field(default=None)
+    run_timeout_seconds: int | None = Field(default=None, alias="runTimeoutSeconds")
+    events: RunConformanceConfigEvents | None = Field(default=None)
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     protocol: RunConformanceConfigProtocol | None = Field(default=None)
     oauth: RunConformanceConfigOauth | None = Field(default=None)
@@ -2604,11 +2735,16 @@ class EventsConformanceConfig(_Model):
     server_id: str = Field(alias="serverId")
     profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"]
     receiver: Any | None = Field(default=None)
+    targets: EventsConformanceTargets | None = Field(default=None)
+    check_inputs: dict[str, EventsConformanceModeTarget] | None = Field(default=None, alias="checkInputs")
     event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
     trigger_event: Any | None = Field(default=None, alias="triggerEvent")
+    run_timeout_seconds: int | None = Field(default=None, alias="runTimeoutSeconds")
     wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
-    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"]] | None = Field(default=None, alias="checkIds")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
+    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-poll-delivery", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-delivery", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"] | str] | None = Field(default=None, alias="checkIds")
     push_heartbeat_wait_ms: int | None = Field(default=None, alias="pushHeartbeatWaitMs")
+    cleanup_timeout_ms: int | None = Field(default=None, alias="cleanupTimeoutMs")
 
 
 class SuiteFileServerBinding(_Model):
@@ -2643,6 +2779,7 @@ class RunSuiteFileOptions(_Model):
     max_steps: int | None = Field(default=None, alias="maxSteps")
     setup_timeout_ms: int | None = Field(default=None, alias="setupTimeoutMs")
     on_progress: Any | None = Field(default=None, alias="onProgress")
+    on_event: Any | None = Field(default=None, alias="onEvent")
 
 
 class EventsConformanceReceiverOptionsTls(_Model):
@@ -2752,6 +2889,9 @@ OAuthProfile = OAuthProfileV1 | OAuthProfileV2
 
 
 EvalTraceInput = str | list[EvalTraceInput1Item] | dict[str, Any]
+
+
+EventsConformanceTrigger = EventsConformanceTriggerWait | EventsConformanceTriggerTool | EventsConformanceTriggerUrl
 
 
 RunConformanceConfigOauthAuth = RunConformanceConfigOauthAuthInteractive | RunConformanceConfigOauthAuthHeadless | RunConformanceConfigOauthAuthClientCredentials

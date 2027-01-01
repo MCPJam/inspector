@@ -34,6 +34,7 @@ import {
   type KeysCovered,
 } from "./common.js";
 import { appsOptions, tasksOptions } from "./conformance-apps-tasks.js";
+import { eventsRunOptions, runTimeoutSeconds } from "./events.js";
 import {
   httpServerConfig,
   serverConfig,
@@ -131,7 +132,11 @@ const mcpOptions = {
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
  * `loggingCapabilityProbe`, `streamNotificationsProbe`, `serverRequestsProbe`,
- * `inputRequestKeysProbe`, and `absentParamHeaderProbe` are Inspector inputs.
+ * `inputRequestKeysProbe`, `inputRequestKindsProbe`,
+ * `progressTokenFromActiveRequestProbe`, `progressOnlyWhileInProgressProbe`,
+ * `absentParamHeaderProbe`, `missingNameHeaderErrorCodeProbe`,
+ * `missingNameHeaderStatusProbe`, and `paramHeaderMismatchRejectedProbe` are
+ * Inspector inputs.
  */
 type JsOnly =
   | "signal"
@@ -141,7 +146,13 @@ type JsOnly =
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
   | "inputRequestKeysProbe"
-  | "absentParamHeaderProbe";
+  | "inputRequestKindsProbe"
+  | "progressTokenFromActiveRequestProbe"
+  | "progressOnlyWhileInProgressProbe"
+  | "absentParamHeaderProbe"
+  | "missingNameHeaderErrorCodeProbe"
+  | "missingNameHeaderStatusProbe"
+  | "paramHeaderMismatchRejectedProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })
@@ -318,6 +329,8 @@ export const runConformanceConfig = z
   .object({
     server: serverConfig,
     suites: z.array(z.enum(CONFORMANCE_SUITE_KINDS)).optional(),
+    runTimeoutSeconds: runTimeoutSeconds.optional(),
+    events: eventsRunOptions.optional(),
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     protocol: z.object(mcpOptions).strict().optional(),
     oauth: z
@@ -356,7 +369,7 @@ type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "login" | "__suppressTelemetry" | "__telemetryRunSource"
+    "signal" | "login" | "onTaskProgress" | "__suppressTelemetry" | "__telemetryRunSource"
   >
 >;
 

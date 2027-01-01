@@ -492,7 +492,7 @@ export const claudeWebPageModule: RealUiPageModule = {
       throw new RealUiError({
         kind: "driver",
         step: "connector",
-        message: "MCPJam can't use claude.ai in the hosted browser yet. Run this client from the local app.",
+        message: "MCPJam can't use claude.ai in the hosted browser yet. To use it, run npx @mcpjam/inspector@latest on your computer.",
       });
     }
     const origin = URL.canParse(connector.url) ? new URL(connector.url).origin : "";

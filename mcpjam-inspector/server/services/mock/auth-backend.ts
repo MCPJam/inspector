@@ -34,6 +34,8 @@ export type MockSignInDescriptor =
       baseScopes: string[];
       registration: { dynamic: boolean; clientIdMetadataDocuments: boolean };
       refreshTokens: boolean;
+      /** The mock's `auth.faults`; the SDK builders read only the faults they play. */
+      faults: string[];
     };
 
 /** The person a mock token names. `userId` is the WorkOS user id, `orgId` the MCPJam organization id. */
@@ -102,6 +104,7 @@ export function readDescriptor(raw: unknown, mockId: string): MockSignInDescript
       clientIdMetadataDocuments: registration.clientIdMetadataDocuments !== false,
     },
     refreshTokens: obj(d.tokens).refreshTokens !== false,
+    faults: strings(d.faults),
   };
 }
 
@@ -170,7 +173,7 @@ function readRealAccount(raw: unknown): { realAccount?: MockRealAccount } {
 }
 
 /** The token door. `resource` is this door's address; the backend checks the token's audience against it. */
-export async function resolveMockToken(input: { token: string; resource: string }): Promise<TokenAnswer> {
+export async function resolveMockToken(input: { token: string; resource: string; version?: number }): Promise<TokenAnswer> {
   const body = await resolveAsService(input);
   const { userId, orgId, subject, email, name, scopes, realAccount } = obj(body.signIn);
   if (typeof userId !== "string" || typeof orgId !== "string" || typeof subject !== "string") {

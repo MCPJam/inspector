@@ -919,7 +919,15 @@ export class LocalHarnessSupervisor {
               }),
             });
           }
-          const after = await probeProcessGroup(entry.pid, this.platform);
+          let after = await probeProcessGroup(entry.pid, this.platform);
+          // A helper outside the exit snapshot may still be winding down.
+          // Give it one bounded grace period, never a group signal.
+          if (after === "live" && members.length > 0) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, Math.min(this.limits.terminationGraceMs, 500)),
+            );
+            after = await probeProcessGroup(entry.pid, this.platform);
+          }
           logger.debug("[local-harness] settled an unanchored process group", {
             sessionId,
             members: settled.length,

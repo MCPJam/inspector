@@ -54,10 +54,9 @@ import type {
 import type {
   MCPTasksConformanceResult,
 } from "./tasks-conformance/types.js";
+import type { EventsConformanceResult } from "./events-conformance/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
-  OAUTH_PENDING_CHECK_IDS,
-  OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceResult as OAuthConformanceResult,
 } from "./oauth-conformance/types.js";
 
@@ -348,7 +347,8 @@ export function scoreFromAppsResult(
   return scoreFromWarningChecks(
     result.checks,
     result.protocolVersion,
-    undefined,
+    // The `mcp-apps` profile stamp; absent on results saved before it.
+    result.profile,
     // The typed advice channel, read like the Tasks suite's. A "Deprecation
     // Notice" costs 0 points only because it is `informational`; without
     // that flag the tier mapping below would charge it as a SHOULD.
@@ -395,11 +395,6 @@ export function scorableOAuthIds(ids: readonly string[] | undefined): string[] {
   );
 }
 
-export function isAlwaysUnscoredOAuthStep(id: string): boolean {
-  const pendingIds: ReadonlySet<string> = OAUTH_PENDING_CHECK_IDS;
-  return pendingIds.has(id);
-}
-
 /**
  * OAuth is the outlier twice over.
  *
@@ -427,17 +422,7 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = new Set(
-    scorableOAuthIds(options?.unscoredCheckIds).filter(
-      (id) => !isAlwaysUnscoredOAuthStep(id)
-    )
-  );
-  for (const step of result.steps) {
-    if (step.status !== "skipped" && isAlwaysUnscoredOAuthStep(step.step)) {
-      unscored.add(step.step);
-    }
-  }
-  unscored.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
@@ -458,14 +443,12 @@ export function scoreFromOAuthResult(
     );
   }
 
-  const checks: OutcomeCheckLike[] = result.steps
-    .map((step) => ({
-      id: step.step,
-      status: step.status,
-      ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-      ...(step.error?.message ? { error: { message: step.error.message } } : {}),
-    }))
-    .filter((check) => !isUnrunCheck(check) || !isAlwaysUnscoredOAuthStep(check.id));
+  const checks: OutcomeCheckLike[] = result.steps.map((step) => ({
+    id: step.step,
+    status: step.status,
+    ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+    ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+  }));
   return computeConformanceScore(
     checks,
     // The typed advice channel, read like the protocol suite's readiness.
@@ -477,5 +460,46 @@ export function scoreFromOAuthResult(
       })),
     result.protocolVersion,
     { pendingCheckIds: [...unscored] }
+  );
+}
+
+/**
+ * Score an Events conformance result.
+ *
+ * MUST checks map directly into passed / failed / couldNotRun / notApplicable.
+ * SHOULD warnings are recorded as advisories (0 points, never failures).
+ * A missing receiver is a setup gap. Only exercised requirements affect the grade.
+ */
+export function scoreFromEventsResult(
+  result: EventsConformanceResult,
+): ConformanceScore {
+  let passed = 0;
+  let failed = 0;
+  let couldNotRun = 0;
+  let notApplicable = 0;
+  const advisories: ScoredAdvisory[] = [];
+
+  for (const check of result.checks) {
+    if (check.status === "warned") {
+      advisories.push({ id: check.id, tier: "should" });
+      continue;
+    }
+    if (check.status === "passed") {
+      passed += 1;
+    } else if (check.status === "failed") {
+      failed += 1;
+    } else if (check.skipReason === "not-applicable") {
+      notApplicable += 1;
+    } else {
+      couldNotRun += 1;
+    }
+  }
+
+  return scoreFromCounts(
+    { passed, failed, couldNotRun, notApplicable, pending: 0 },
+    advisories,
+    result.outcome,
+    result.protocolVersion,
+    passed + failed + couldNotRun - result.checks.filter(isMissingInputCheck).length,
   );
 }

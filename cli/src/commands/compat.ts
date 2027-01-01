@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { listTools, readResource } from "@mcpjam/sdk";
+import { listTools, nodeBackendFetch, readResource } from "@mcpjam/sdk";
 import {
   buildHostProfilesFromCatalog,
   buildMarketHostProfiles,
@@ -10,7 +10,6 @@ import {
   type HostCompatToolsInput,
   type ReadResourceResult,
 } from "@mcpjam/sdk/host-compat";
-import { backendFetch } from "@mcpjam/sdk/internal/deployment";
 import {
   declareMcpjamUse,
   serverOf,
@@ -65,7 +64,7 @@ async function resolveHostCatalog(options: {
   return fetchHostCompatCatalog({
     baseUrl: apiUrl,
     timeoutMs: CATALOG_FETCH_TIMEOUT_MS,
-    fetchImpl: backendFetch(),
+    fetchImpl: nodeBackendFetch(),
   });
 }
 

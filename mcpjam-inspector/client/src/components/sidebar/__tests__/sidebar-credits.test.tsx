@@ -59,6 +59,23 @@ vi.mock("@/hooks/useOrganizationBilling", () => ({
   isPaidPlan: (plan: string) => plan !== "free",
 }));
 
+vi.mock("@/hooks/useAutoTopup", () => ({
+  useAutoTopup: () => ({ view: undefined }),
+}));
+
+vi.mock("@/hooks/useOrganizations", () => ({
+  useOrganizationQueries: () => ({ sortedOrganizations: [] }),
+  canManageOrgCredits: () => false,
+}));
+
+vi.mock("@/hooks/use-upgrade-request-recipients", () => ({
+  useUpgradeRequestRecipients: () => ({ recipients: [], isLoading: false }),
+}));
+
+vi.mock("@/components/sidebar/sidebar-credits-spotlight", () => ({
+  SidebarCreditsSpotlight: ({ anchor }: { anchor: ReactNode }) => <>{anchor}</>,
+}));
+
 // The hover card renders through a portal in a real browser; keep the content
 // inline so the assertions can read it without opening a popover.
 vi.mock("@mcpjam/design-system/hover-card", () => ({
@@ -156,7 +173,7 @@ describe("SidebarCredits", () => {
     ).not.toBeInTheDocument();
   });
 
-  it.each([75, 100, 5])(
+  it.each([75, 21, 20, 5])(
     "shows credit balance at %s percent and the upsell only when low",
     (percent) => {
       balanceState = {
@@ -173,7 +190,7 @@ describe("SidebarCredits", () => {
       );
       expect(screen.queryByText("Low credits")).not.toBeInTheDocument();
       expect(Boolean(screen.queryByTestId("sidebar-credits-upsell"))).toBe(
-        percent <= 10,
+        percent <= 20,
       );
     },
   );

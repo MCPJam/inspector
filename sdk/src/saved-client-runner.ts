@@ -1,4 +1,4 @@
-import { backendFetch } from "./deployment/address.js";
+import { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
 import { resolveDeployment } from "./deployment/resolve.js";
 import { PlatformApiClient } from "./platform/client.js";
 import type { MCPClientManager } from "./mcp-client-manager/MCPClientManager.js";
@@ -110,7 +110,7 @@ export async function createSavedClientRunner(
   const api = new PlatformApiClient({
     getAuth: () => input.apiKey,
     baseUrl: deployment.apiUrl,
-    fetch: backendFetch(),
+    fetch: nodeBackendFetch(),
   });
   const client = await abortableSetup(
     api.getClient(

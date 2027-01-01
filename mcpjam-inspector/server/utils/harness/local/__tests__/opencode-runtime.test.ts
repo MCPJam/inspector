@@ -146,9 +146,9 @@ describe("the bridge a local session runs", () => {
     expect(patchOpenCodeLocalLaunch(bridge)).toBe(bridge);
   });
 
-  it("gives only the macOS x64 server a minute to cold-start", async () => {
+  it("gives only the macOS x64 server 90 seconds to cold-start", async () => {
     const bridge = await bridgeOf();
-    expect(bridge).toMatch(/createOpencodeServer\(\{\s*hostname: "127\.0\.0\.1",\s*port: 0,\s*timeout: process\.platform === "darwin" && process\.arch === "x64" \? 60_000 : 30_000,/);
+    expect(bridge).toMatch(/createOpencodeServer\(\{\s*hostname: "127\.0\.0\.1",\s*port: 0,\s*timeout: process\.platform === "darwin" && process\.arch === "x64" \? 90_000 : 30_000,/);
   });
 
   it("refuses a bridge whose launch code moved", async () => {

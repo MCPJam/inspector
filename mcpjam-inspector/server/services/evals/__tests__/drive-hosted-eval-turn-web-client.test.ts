@@ -128,6 +128,7 @@ const CALLS: WebToolCall[] = [
     toolName: "create_view",
     match: "tool-use-id",
     toolUseId: "toolu_draw",
+    state: "result",
     ledgerEntryId: "entry-1",
     serverId: "srv",
     input: { elements: "[box MCPJam]" },
@@ -136,6 +137,7 @@ const CALLS: WebToolCall[] = [
   {
     toolName: "read_me",
     match: "wire-only",
+    state: "result",
     ledgerEntryId: "entry-2",
     serverId: "srv",
     input: { _truncated: true },
