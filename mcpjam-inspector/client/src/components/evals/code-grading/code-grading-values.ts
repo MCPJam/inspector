@@ -63,47 +63,74 @@ export type CodeGradingConfig = {
   codeEvaluators?: ReadonlyArray<{ role?: string; script?: string }> | null;
 };
 
+/**
+ * Each example works as written and shows the pairing cleanup depends on: no
+ * script sees another's files, so both derive the same name from an ID.
+ */
+function exampleScript(
+  variable: "MCPJAM_RUN_ID" | "MCPJAM_ITERATION_ID",
+  phase: "setup" | "cleanup",
+): string {
+  const setup = phase === "setup";
+  return [
+    "set -e",
+    setup
+      ? "# Name test data after this ID so the cleanup script can find it."
+      : "# Use the same name as the setup script.",
+    `account="test-$${variable}"`,
+    `echo "${setup ? "Creating" : "Deleting"} $account"`,
+    "# Replace the echo with your own command, such as:",
+    setup
+      ? '# curl -fsS -X POST https://api.example.com/accounts -d "name=$account"'
+      : '# curl -fsS -X DELETE "https://api.example.com/accounts/$account"',
+  ].join("\n");
+}
+
 /** The four slots, in the order they run, with the words the row shows. */
 export const SCRIPT_SLOTS = {
   runSetup: {
     key: "runSetup",
-    title: "Prepare the run",
-    shortTitle: "Run setup",
-    note: "Runs once before the first iteration. If it fails, the run stops.",
-    placeholder: "# Create a test account for the run",
-    example: "echo 'suite:start'",
+    title: "Before the run",
+    action: "Set up",
+    onFailure: "If it fails, the run stops.",
+    about:
+      "Runs in its own sandbox, so the agent can't see files it creates. Stops after 5 minutes. $MCPJAM_RUN_ID is set.",
+    example: exampleScript("MCPJAM_RUN_ID", "setup"),
   },
   iterationSetup: {
     key: "iterationSetup",
-    title: "Prepare each iteration",
-    shortTitle: "Iteration setup",
-    note: "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
-    placeholder: "# Create a fresh test account",
-    example: "echo 'case:start'",
+    title: "Before each iteration",
+    action: "Set up",
+    onFailure: "If it fails, the iteration is left out of the pass rate.",
+    about:
+      "Runs in the agent's sandbox when it has one, so the agent can use files it creates. Stops after 5 minutes. $MCPJAM_RUN_ID and $MCPJAM_ITERATION_ID are set.",
+    example: exampleScript("MCPJAM_ITERATION_ID", "setup"),
   },
   iterationCleanup: {
     key: "iterationCleanup",
-    title: "Clean up each iteration",
-    shortTitle: "Iteration cleanup",
-    note: "Runs after the agent and any code evaluators. If it fails, the iteration shows a warning.",
-    placeholder: "# Remove this iteration's test account",
-    example: "echo 'case:end'",
+    title: "After each iteration",
+    action: "Clean up",
+    onFailure: "If it fails, the iteration shows a warning.",
+    about:
+      "Runs after the agent and any code evaluators, in its own sandbox without the agent's files. Stops after 2 minutes. $MCPJAM_RUN_ID and $MCPJAM_ITERATION_ID are set.",
+    example: exampleScript("MCPJAM_ITERATION_ID", "cleanup"),
   },
   runCleanup: {
     key: "runCleanup",
-    title: "Clean up after the run",
-    shortTitle: "Run cleanup",
-    note: "Runs once as the run ends. If it fails, the run shows a warning.",
-    placeholder: "# Remove the run's test account",
-    example: "echo 'suite:end'",
+    title: "After the run",
+    action: "Clean up",
+    onFailure: "If it fails, the run shows a warning.",
+    about:
+      "Runs in its own sandbox, without files from earlier scripts. Stops after 2 minutes. $MCPJAM_RUN_ID is set.",
+    example: exampleScript("MCPJAM_RUN_ID", "cleanup"),
   },
 } satisfies {
   [Slot in ScriptSlot]: {
     key: Slot;
     title: string;
-    shortTitle: string;
-    note: string;
-    placeholder: string;
+    action: string;
+    onFailure: string;
+    about: string;
     example: string;
   };
 };

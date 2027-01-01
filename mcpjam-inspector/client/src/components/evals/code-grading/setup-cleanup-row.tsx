@@ -1,40 +1,26 @@
-import { useId, useRef, type Dispatch, type ReactNode } from "react";
-import { Repeat2, Trash2 } from "lucide-react";
-import { Button } from "@mcpjam/design-system/button";
-import { cn } from "@mcpjam/design-system/cn";
+import { type Dispatch, type ReactNode } from "react";
 import { FieldError } from "@mcpjam/design-system/field-error";
-import { Textarea } from "@mcpjam/design-system/textarea";
 import { CloudUnreachableNotice } from "@/components/computer/CloudUnreachableNotice";
 import { HOSTED_MODE } from "@/lib/config";
 import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
-import {
-  SuiteSettingsRow,
-  SuiteSettingsUnsavedBadge,
-} from "../suite-settings-row";
+import { SuiteSettingsRow } from "../suite-settings-row";
 import type {
   SuiteSettingsAction,
   SuiteSettingsDraft,
 } from "../suite-settings-draft";
 import type { EvalSuite } from "../types";
 import { readOnlyNote, type CodeGradingGate } from "./code-grading-flags";
-import { GuidedScriptSetup } from "./guided-script-setup";
+import { ScriptRunMap } from "./script-run-map";
 import {
-  SCRIPT_SLOTS,
   hasScripts,
-  scriptSizeHint,
   totalSizeHint,
   withScript,
   type ScriptSlot,
   type SuiteScripts,
 } from "./code-grading-values";
 
-const SCRIPT_DESCRIPTION = "Use Bash to prepare test data and clean it up.";
-const SCRIPT_ENVIRONMENT = "Scripts run in an MCPJam cloud sandbox.";
-const SCRIPT_TIME_LIMITS =
-  "Setup scripts have a 5-minute limit. Cleanup scripts have a 2-minute limit.";
-const SETUP_CLEANUP_HINT = `${SCRIPT_ENVIRONMENT} ${SCRIPT_TIME_LIMITS}`;
-
-type ScriptSlotDetails = (typeof SCRIPT_SLOTS)[ScriptSlot];
+const SCRIPT_DESCRIPTION =
+  "Bash that prepares test data and cleans it up.";
 
 /** Monospace with ligatures off: JetBrains Mono would draw `!=` as one glyph. */
 export const SCRIPT_TEXT_CLASS =
@@ -62,7 +48,6 @@ export function SetupCleanupRow({
   runRefusal?: string | null;
   accessory?: ReactNode;
 }) {
-  const iterationGroupId = useId();
   const scripts = draft.current.scripts;
   const saved = draft.base.scripts;
   const stored = hasScripts(scripts) || hasScripts(saved);
@@ -77,72 +62,32 @@ export function SetupCleanupRow({
     });
   };
   const editable = gate.canEdit && !locked;
-  const canClear = !gate.canEdit && !locked;
   const note = readOnlyNote(gate, stored ? "scripts" : null, {
-    canRemove: canClear,
+    canRemove: !locked,
   });
   // Code evaluators share the cap, as drafted beside these scripts.
   const totalHint = totalSizeHint(scripts, draft.current.codeEvaluators);
-  const renderSlot = (key: ScriptSlot) => {
-    const slot = SCRIPT_SLOTS[key];
-    const text = scripts?.[slot.key];
-    const dirty = text !== saved?.[slot.key];
-    if (!editable && text === undefined && !dirty) return null;
-    return (
-      <ScriptSlotEditor
-        slot={slot}
-        text={text}
-        editable={editable}
-        canClear={canClear}
-        dirty={dirty}
-        onChange={(next) => edit(slot.key, next)}
-      />
-    );
-  };
-  const iterationSetup = !editable && renderSlot("iterationSetup");
-  const iterationCleanup = !editable && renderSlot("iterationCleanup");
 
   return (
     <SuiteSettingsRow
       settingKey="scripts"
       chained={false}
       data-subsection-id="scripts"
-      description={`${SCRIPT_DESCRIPTION} ${SETUP_CLEANUP_HINT}`}
-      hint={SETUP_CLEANUP_HINT}
+      description={SCRIPT_DESCRIPTION}
       accessory={accessory}
       {...(note ? { "data-read-only-reason": note } : {})}
     >
       <div className="min-w-0 space-y-5">
         {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-        {editable ? (
-          <GuidedScriptSetup
+        {editable || stored ? (
+          <ScriptRunMap
             scripts={scripts}
             saved={saved}
-            renderSlot={renderSlot}
+            editable={editable}
+            canRemove={!locked}
+            onChange={edit}
           />
-        ) : (
-          <>
-            {renderSlot("runSetup")}
-            {iterationSetup || iterationCleanup ? (
-              <div
-                role="group"
-                aria-labelledby={iterationGroupId}
-                className="space-y-4 border-l-2 border-border pl-3 sm:pl-4"
-              >
-                <p
-                  id={iterationGroupId}
-                  className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-                >
-                  <Repeat2 className="size-3.5 shrink-0" aria-hidden="true" />
-                  For each iteration
-                </p>
-                {iterationSetup}
-                {iterationCleanup}
-              </div>
-            ) : null}
-            {renderSlot("runCleanup")}
-          </>
-        )}
+        ) : null}
         <FieldError className="text-xs">{totalHint}</FieldError>
         {runRefusal && hasScripts(saved) ? (
           <CloudUnreachableNotice
@@ -165,115 +110,5 @@ export function SetupCleanupRow({
         ) : null}
       </div>
     </SuiteSettingsRow>
-  );
-}
-
-function ScriptSlotEditor({
-  slot,
-  text,
-  editable,
-  canClear,
-  dirty,
-  onChange,
-}: {
-  slot: ScriptSlotDetails;
-  text: string | undefined;
-  editable: boolean;
-  canClear: boolean;
-  dirty: boolean;
-  onChange: (text: string | undefined) => void;
-}) {
-  const fieldId = useId();
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const sizeHint = scriptSizeHint(text);
-  const showField = editable || text !== undefined;
-  const describedBy = [
-    `${fieldId}-note`,
-    dirty && `${fieldId}-unsaved`,
-    sizeHint && `${fieldId}-hint`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <div className="space-y-2" data-script-slot={slot.key}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {showField ? (
-              <label
-                htmlFor={fieldId}
-                className="text-sm font-medium text-foreground"
-              >
-                {slot.title}
-              </label>
-            ) : (
-              <span className="text-sm font-medium text-foreground">
-                {slot.title}
-              </span>
-            )}
-            {dirty ? (
-              <SuiteSettingsUnsavedBadge id={`${fieldId}-unsaved`} />
-            ) : null}
-          </div>
-          {showField ? (
-            <p id={`${fieldId}-note`} className="text-xs text-muted-foreground">
-              {slot.note}
-            </p>
-          ) : null}
-        </div>
-        {canClear && showField ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0 text-muted-foreground"
-            aria-label={`Clear script: ${slot.title}`}
-            onClick={() => onChange(undefined)}
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
-        ) : null}
-      </div>
-      {showField ? (
-        <>
-          <Textarea
-            ref={editorRef}
-            id={fieldId}
-            value={text ?? ""}
-            placeholder={editable ? slot.placeholder : undefined}
-            readOnly={!editable}
-            spellCheck={false}
-            aria-invalid={sizeHint ? true : undefined}
-            aria-describedby={describedBy}
-            onChange={(event) => onChange(event.target.value || undefined)}
-            className={cn(SCRIPT_TEXT_CLASS, "resize-y")}
-          />
-          <FieldError id={`${fieldId}-hint`} className="text-xs">
-            {sizeHint}
-          </FieldError>
-        </>
-      ) : null}
-      {editable ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-xs text-muted-foreground">Bash example</p>
-            <code className={SCRIPT_TEXT_CLASS}>{slot.example}</code>
-          </div>
-          {!text ? (
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={() => {
-                editorRef.current?.focus();
-                onChange(slot.example);
-              }}
-            >
-              Insert example
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
   );
 }

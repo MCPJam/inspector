@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Guide suite authors through setup and cleanup scripts in execution order with Bash examples and a review step.
+Show setup and cleanup scripts on a map of the run, and write each one in a Bash editor with line numbers, highlighting and an example to start from.
