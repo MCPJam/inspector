@@ -34,6 +34,11 @@ export class BranchWatch {
     BranchWatch.started = true;
   }
 
+  /** Forgets what ran since the last read, including where branches start. */
+  drop(): void {
+    this.ask("Profiler.takePreciseCoverage");
+  }
+
   /** The footprint since the last read. */
   read(): Footprint {
     const { result } = this.ask(

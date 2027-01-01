@@ -59,6 +59,38 @@ async function failureOf(property: Property, options: PropertyOptions) {
   return thrown;
 }
 
+/**
+ * Every case a guided search ran to its end. Run number `call` stalls once,
+ * after the followed code, or inside it while it reads digit `within`.
+ */
+async function search(call = -1, within?: number) {
+  const { turn } = await import("./fixtures/combination-lock");
+  // Its own, because one that is used again already knows where branches start.
+  const follow = followBranches("fixtures/combination-lock");
+  const ran: string[] = [];
+  let calls = 0;
+  const report = await checkProperty(
+    (draw) => {
+      let stalls = calls++ === call;
+      const digits = draw.many(6, () => draw.choice(20));
+      const seen = [...digits];
+      if (stalls && within !== undefined && within < seen.length) {
+        Object.defineProperty(seen, within, {
+          get: () => {
+            while (true);
+          },
+        });
+        stalls = false;
+      }
+      turn(seen);
+      if (stalls) while (true);
+      ran.push(digits.join());
+    },
+    { runs: 300, seed: 1, maxMs, follow },
+  );
+  return { ran, followed: report.followed };
+}
+
 describe("retries after maxMs", () => {
   it("run the same cases wherever one run stalls", async () => {
     for (const mode of MODES) {
@@ -74,6 +106,18 @@ describe("retries after maxMs", () => {
             ).toEqual(control);
           }
         }
+      }
+    }
+  }, 120_000);
+
+  it("keep a guided search the same after followed code ran", async () => {
+    const control = await search();
+    for (const call of [0, 1, 5, 20]) {
+      for (const within of [undefined, 0, 1]) {
+        expect(
+          await search(call, within),
+          `run ${call}, stalled ${within === undefined ? "after the code" : `at digit ${within}`}`,
+        ).toEqual(control);
       }
     }
   }, 120_000);
@@ -130,7 +174,6 @@ describe("retries after maxMs", () => {
 
   it.each<[string, (first: boolean) => [max: number, skips: boolean]]>([
     ["another limit", (first) => [first ? 5 : 7, false]],
-    ["another number", (first) => [first ? 0 : 5, false]],
     ["a skip after another limit", (first) => [first ? 5 : 7, !first]],
   ])("refuse a retry that makes %s", async (_, change) => {
     let calls = 0;
@@ -146,6 +189,25 @@ describe("retries after maxMs", () => {
       { runs: 1, seed: 1, maxMs },
     );
     await expect(result).rejects.toThrow("not deterministic");
+  });
+
+  it("refuse a retry that changes only a number", async () => {
+    let calls = 0;
+    await expect(
+      checkProperty(
+        (draw) => {
+          // Both record a limit of 1. A list goes on for two of three, so the
+          // first number of seed 5 means 1 there and 0 as a choice.
+          if (calls++ === 0) {
+            draw.list(1, () => {
+              while (true);
+            });
+          }
+          draw.choice(1);
+        },
+        { runs: 1, seed: 5, maxMs },
+      ),
+    ).rejects.toThrow("not deterministic");
   });
 
   it("refuse a retry that changes only a limit", async () => {

@@ -21,7 +21,11 @@ export function followBranches(...files: string[]): Follow {
     const saved = new SavedCases();
     const branches = new Set<string>();
     const run = async (start: Start, where: string) => {
-      const outcome = await judge(start, where);
+      const outcome = await judge(() => {
+        // A stopped try ran only part of the case, so what it did is no news.
+        watch.drop();
+        return start();
+      }, where);
       const did = watch.read();
       for (const label of outcome.draw.labels) did.add(`saw:${label}`);
       // Reaching a branch in a case that applies is news of its own, or the
