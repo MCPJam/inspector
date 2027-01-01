@@ -80,6 +80,7 @@ const base = (over: Partial<CaseStepsDraft> = {}): CaseStepsDraft => ({
 function Harness({
   initial,
   onChange,
+  onValidityChange,
   judgeConfig = judge,
   authorableKinds,
   checkPolicy,
@@ -87,6 +88,7 @@ function Harness({
 }: {
   initial: CaseStepsDraft;
   onChange?: (draft: CaseStepsDraft) => void;
+  onValidityChange?: (invalid: boolean) => void;
   judgeConfig?: EvalJudgeConfig;
   authorableKinds?: PredicateKind[];
   checkPolicy?: boolean;
@@ -138,6 +140,7 @@ function Harness({
       openKey={openKey}
       onOpenKeyChange={setOpenKey}
       onOpenSuiteSettings={() => {}}
+      onDraftValidityChange={onValidityChange}
     />
   );
 }
@@ -287,6 +290,36 @@ describe("CaseStepsEditor editing", () => {
       },
     );
     expect(onChange.mock.lastCall![0].expectedOutput).toBe("Two boxes");
+  });
+
+  it("keeps an invalid assertion reported while editing the prompt and outcome", async () => {
+    const user = userEvent.setup();
+    const onValidityChange = vi.fn();
+    render(<Harness initial={base()} onValidityChange={onValidityChange} />);
+    await user.click(screen.getByRole("button", { name: /read_me/ }));
+    await user.click(
+      screen.getByRole("switch", { name: "Use raw JSON editor" }),
+    );
+    const args = screen.getByRole("textbox", { name: "Arguments" });
+    fireEvent.change(args, { target: { value: '{"mode":' } });
+    expect(onValidityChange).toHaveBeenLastCalledWith(true);
+    onValidityChange.mockClear();
+
+    const prompt = screen.getByRole("textbox", {
+      name: "What does the user ask?",
+    });
+    const outcome = screen.getByRole("textbox", { name: "Expected outcome" });
+    await user.type(prompt, " with labels");
+    await user.type(outcome, " Include labels.");
+    expect(prompt).toHaveValue("Sketch a tiny flow with labels");
+    expect(outcome).toHaveValue(
+      "Composition: two boxes and an arrow. Include labels.",
+    );
+    expect(args).toHaveValue('{"mode":');
+    expect(onValidityChange).not.toHaveBeenCalled();
+
+    fireEvent.change(args, { target: { value: '{"mode":"quick"}' } });
+    expect(onValidityChange.mock.calls).toEqual([[false]]);
   });
 
   it("removing a step with assertions asks first and both choices give the right list", async () => {
