@@ -63,8 +63,8 @@ let result = password.withCString {
   SecKeychainCreate(file, UInt32(password.utf8.count), $0, false, nil, &created)
 }
 guard result == errSecSuccess, let fixture = created else { exit(13) }
-guard pathStatus(fixture) == 0 else { exit(15) }
-let status = defaultStatus()
+let createdPath = pathStatus(fixture)
+let status = createdPath == 0 ? defaultStatus() : createdPath
 guard status == 0 else {
   guard SecKeychainDelete(fixture) == errSecSuccess else { exit(15) }
   exit(status)

@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import test from "node:test";
 import { join } from "node:path";
 // The same runner as @mcpjam/testing/property, before installing dependencies.
 import { checkProperty, PropertyFailure } from "../../testing/src/property.ts";
-import { prepareKeychain } from "./released-desktop-keychain.mjs";
+import {
+  fixtureSource,
+  prepareKeychain,
+} from "./released-desktop-keychain.mjs";
 import { verifyLaunch, watchLaunch } from "./released-desktop.mjs";
 
 const env = {
@@ -22,6 +27,77 @@ const env = {
 
 const dir = "/private/tmp/mj-aBcd12";
 const relativeFile = "Library/Keychains/login.keychain-db";
+
+test(
+  "failed setup deletes only the reference creation returned",
+  {
+    skip: process.platform !== "darwin",
+  },
+  async () => {
+    // Run only the post-creation decisions, with an integer standing in for
+    // the owned reference. Return each exit code to the test instead of exiting.
+    const [, tail] = fixtureSource.split(
+      "guard result == errSecSuccess, let fixture = created else { exit(13) }\n",
+    );
+    assert.ok(tail);
+    assert.doesNotMatch(tail, /import|SecKeychain(?!Delete)|[."']/);
+    const code = `
+func check(_ path: Int32, _ selected: Int32, _ removal: Int32) {
+  let fixture = 73
+  let errSecSuccess: Int32 = 0
+  var deleted = [Int]()
+  var lookups = 0
+  func pathStatus(_ key: Int) -> Int32 { return key == fixture ? path : -1 }
+  func defaultStatus() -> Int32 { lookups += 1; return selected }
+  func SecKeychainDelete(_ key: Int) -> Int32 { deleted.append(key); return removal }
+  func setup() -> Int32 {
+    ${tail.replaceAll(/exit\((\w+)\)/g, "return $1")}
+  }
+  let result = setup()
+  print(result, lookups, deleted)
+}
+`;
+    const inputs = [];
+    const expected = [];
+    const result = await checkProperty(
+      (draw) => {
+        const path = draw.pick([22, 23, 0]);
+        const selected = draw.pick([0, 20, 25]);
+        const removal = draw.pick([0, 1]);
+        const failure = path || selected;
+        inputs.push(`check(${path}, ${selected}, ${removal})`);
+        expected.push(
+          `${failure && removal ? 15 : failure} ${path ? 0 : 1} ${failure ? "[73]" : "[]"}`,
+        );
+        draw.saw(failure ? "cleanup" : "keep");
+      },
+      { everyCase: true, maxCases: 18 },
+    );
+    assert.deepEqual({ ...result.saw }, { cleanup: 16, keep: 2 });
+    const home = mkdtempSync("/private/tmp/fixture-check-");
+    try {
+      const run = spawnSync(
+        "/usr/bin/swift",
+        ["-e", code + inputs.join("\n")],
+        {
+          cwd: home,
+          env: {
+            HOME: home,
+            CFFIXED_USER_HOME: home,
+            TMPDIR: home,
+            CLANG_MODULE_CACHE_PATH: home,
+          },
+          timeout: 60000,
+          encoding: "utf8",
+        },
+      );
+      assert.equal(run.status, 0, "synthetic Swift fixture failed to run");
+      assert.deepEqual(run.stdout.trim().split("\n"), expected);
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
+  },
+);
 
 test("a hosted Mac with no default keychain exercises the signed build without a mock", async () => {
   const events = [];
