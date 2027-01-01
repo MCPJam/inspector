@@ -4,6 +4,17 @@ import { ModelResolutionRefusalError } from "../../../utils/model-resolution-loc
 import type { InfraFailureEvidence } from "../../../utils/infra-failure-evidence.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { registerChatStopCases, registerBrowserStop } from "./chat-turn-stop-cases.js";
+
+const stopRows = vi.hoisted(() => new Array<Record<string, unknown>>());
+vi.mock("@axiomhq/js", () => ({
+  Axiom: class {
+    ingest(_dataset: string, events: Record<string, unknown>[]) {
+      stopRows.push(...events);
+    }
+    async flush() {}
+  },
+}));
 
 /**
  * HOST TARGETING on `POST /v1/chat-sessions/messages` — which ENGINE ran.
@@ -339,6 +350,22 @@ beforeEach(() => {
 afterEach(() => {
   process.env = { ...ORIGINAL_ENV };
   __resetHostedModelCatalogForTests();
+});
+
+registerChatStopCases({
+  rows: stopRows,
+  firstTurn,
+  engine: runUnifiedAssistantTurnMock,
+  prepare: prepareChatV2Mock,
+  tools: getToolsMock,
+  runtime: resolveTurnRuntimeMock,
+  connection: createManualHostedConnectionMock,
+  harness: () => {
+    resolveEnvironmentForRuntimeMock.mockResolvedValueOnce(
+      environmentSpec({ harness: "claude-code", modelId: MODEL }),
+    );
+    return firstTurn({ environmentId: ENVIRONMENT });
+  },
 });
 
 describe("host targeting dispatches the real harness", () => {
@@ -2328,6 +2355,7 @@ describe("browser turn integration", () => {
     prepareChatV2Mock.mockImplementation(async args => ({ allTools: args.builtInTools ?? {}, enhancedSystemPrompt: "system" }));
     return firstTurn({ environmentId: ENVIRONMENT, browser: { policy: { mode: "allow_all" } } });
   }
+  registerBrowserStop(stopRows, browserFixture, runUnifiedAssistantTurnMock);
   it.each(["claude-sonnet-5", "cursor/auto"])("rejects unrunnable shell model %s before claiming or provisioning", async (modelId) => {
     const input = browserFixture();
     const response = await turn({ ...input, sessionId: "cs_1", modelId });
