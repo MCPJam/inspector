@@ -1,281 +1,139 @@
-import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
+import { deferred, type Deferred } from "@mcpjam/testing/unit";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SwarmStreamEvent } from "@/shared/swarm-stream-events";
 import { useJourneyRunStream } from "../use-journey-run-stream";
 
-const streams = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/swarm-api", () => ({ streamJourneyRun: streams }));
+type Open = {
+  at: number;
+  emit: (event: SwarmStreamEvent) => void;
+  signal: AbortSignal;
+  end: Deferred;
+};
+const server = vi.hoisted(() => ({ opens: [] as unknown[] }));
+vi.mock("@/lib/swarm-api", () => ({
+  streamJourneyRun: (_run: string, emit: Open["emit"], signal: AbortSignal) => {
+    const open = { at: Date.now(), emit, signal, end: deferred() };
+    server.opens.push(open);
+    return open.end.promise;
+  },
+}));
 
-describe("selected run stream lifecycle", () => {
-  beforeEach(() => {
-    streams.mockReset();
-  });
-
-  it("aborts a deselected stream and ignores events delivered after cleanup", async () => {
-    let emit!: (event: SwarmStreamEvent) => void;
-    let finish!: () => void;
-    let signal!: AbortSignal;
-    streams.mockImplementation((_id, onEvent, abortSignal) => {
-      emit = onEvent;
-      signal = abortSignal;
-      return new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    });
-    const { result, rerender } = renderHook(
-      ({ enabled }) => useJourneyRunStream("run-1", enabled),
-      { initialProps: { enabled: true } },
-    );
-    expect(streams).toHaveBeenCalledTimes(1);
-    rerender({ enabled: false });
-    expect(signal.aborted).toBe(true);
-    await act(async () => {
-      emit({
-        type: "attempt_status",
-        status: "running",
-        runId: "run-1",
-        hostId: "host",
-        sessionIndex: 0,
-        chatSessionId: "session",
-      });
-      finish();
-    });
-    expect(result.current.sessions).toEqual({});
-    expect(result.current.connected).toBe(false);
-    expect(result.current.error).toBeNull();
-  });
-});
-
-describe("stream answered by a server without the run's runner", () => {
-  const runLevel = {
-    runId: "run-1",
+const event = (type: string, extra: object = {}) =>
+  ({
+    type,
+    runId: "r",
     hostId: "",
     chatSessionId: "",
     sessionIndex: -1,
-  };
+    ...extra,
+  }) as SwarmStreamEvent;
+const RUNNING = event("attempt_status", {
+  hostId: "h",
+  chatSessionId: "s",
+  sessionIndex: 0,
+  status: "running",
+});
+/** What one connection says before it ends. */
+const SAYS = {
+  nothing: [],
+  "not here": [event("run_remote")],
+  "the run": [RUNNING],
+  "all done": [event("run_complete")],
+  "the run, all done": [RUNNING, event("run_complete")],
+};
+/** The wait before each reopen; there is no seventh. */
+const WAITS = [1_000, 2_000, 4_000, 8_000, 15_000, 15_000];
 
-  /**
-   * Each open emits one run-level event, then the server closes the stream.
-   * Returns when each open happened, in fake-clock milliseconds.
-   */
-  function answerEveryOpenWith(type: "run_remote" | "run_complete") {
-    const start = Date.now();
-    const openedAt: number[] = [];
-    streams.mockImplementation(async (_id, onEvent) => {
-      openedAt.push(Date.now() - start);
-      onEvent({ ...runLevel, type } as SwarmStreamEvent);
-    });
-    return openedAt;
-  }
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
 
-  beforeEach(() => {
-    streams.mockReset();
-    vi.useFakeTimers();
-  });
+// Only "not here" says another server owns the run, so only that earns another
+// try. The saved view still shows the run once the tries are used up.
+it("looks for a run on other servers a bounded number of times, and reads it once", async () => {
+  const report = await checkProperty(
+    async (draw) => {
+      const opens = server.opens as Open[];
+      opens.length = 0;
+      const view = renderHook(
+        ({ on, group }: { on: boolean; group?: string }) =>
+          useJourneyRunStream("r", on, group),
+        { initialProps: { on: true } },
+      );
+      // The page often learns the run's group after the stream has opened.
+      const groupLoadsAt = draw.choice(3);
+      let group: string | undefined;
+      try {
+        let looking = false;
+        for (let at = 0; ; at += 1) {
+          // Mostly "not here", so that some cases use up every reopen.
+          const says = draw.pick([
+            ...(Object.keys(SAYS) as (keyof typeof SAYS)[]),
+            "not here",
+            "not here",
+          ]);
+          const fails = draw.pick([false, true]);
+          const leaves = draw.choice(9) === 9;
+          draw.note(
+            `${says}${fails ? ", then fails" : ""}${leaves ? ", reader leaves" : ""}`,
+          );
+          const open = opens[at]!;
+          await act(async () => SAYS[says].forEach(open.emit));
+          const live = says.startsWith("the run");
+          if (view.result.current.connected !== live)
+            return "live only with the run's events";
+          if (view.result.current.error)
+            return "shows no error while it is still trying";
+          if (at === groupLoadsAt) {
+            group = "g";
+            view.rerender({ on: true, group });
+            if (opens.length !== at + 1 || open.signal.aborted)
+              return "learning the group does not start over";
+          }
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+          await act(async () =>
+            fails ? open.end.reject(new Error("502")) : open.end.resolve(),
+          );
+          looking ||= says === "not here";
+          const again =
+            looking &&
+            (says === "not here" || says === "nothing") &&
+            at < WAITS.length;
+          const { connected, error, runComplete } = view.result.current;
+          if (connected) return "is not live once the connection ends";
+          if (error !== (fails && !again ? "502" : null))
+            return "only the last failure shows";
+          if (runComplete !== says.endsWith("all done"))
+            return "knows when the run is over";
 
-  it("reopens the stream after run_remote, and stops after the bounded retries", async () => {
-    const openedAt = answerEveryOpenWith("run_remote");
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-
-    // The first open plus six reconnects 1, 2, 4, 8, 15 and 15 s apart, then
-    // the durable view alone.
-    expect(openedAt).toEqual([0, 1_000, 3_000, 7_000, 15_000, 30_000, 45_000]);
-    expect(result.current.runComplete).toBe(false);
-    expect(result.current.connected).toBe(false);
-  });
-
-  it("spends a retry on a reopen that fails instead of ending the chain", async () => {
-    streams.mockImplementationOnce(async (_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_remote" } as SwarmStreamEvent);
-    });
-    // Every reopen fails, as one landing on a replica mid-deploy would.
-    streams.mockRejectedValue(new Error("Run not found"));
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
-    });
-    expect(streams).toHaveBeenCalledTimes(2);
-    expect(result.current.error).toBeNull();
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-    // Every retry was spent; only the failure with none left is shown.
-    expect(streams).toHaveBeenCalledTimes(7);
-    expect(result.current.error).toBe("Run not found");
-  });
-
-  it("spends a retry on a reopen that closes before answering", async () => {
-    // Every reopen closes with no event, as an empty 200 from a server that
-    // is shutting down would.
-    streams.mockResolvedValue(undefined);
-    streams.mockImplementationOnce(async (_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_remote" } as SwarmStreamEvent);
-    });
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-    expect(streams).toHaveBeenCalledTimes(7);
-    expect(result.current.error).toBeNull();
-  });
-
-  it("does not reopen a stream that fails after delivering the runner's events", async () => {
-    streams.mockResolvedValue(undefined);
-    streams.mockImplementationOnce(async (_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_remote" } as SwarmStreamEvent);
-    });
-    // The reopen reaches the owner, which streams an event before the
-    // connection drops: another reopen would replay the owner's buffer.
-    streams.mockImplementationOnce(async (_id, onEvent) => {
-      onEvent({
-        type: "session_start",
-        runId: "run-1",
-        hostId: "host",
-        chatSessionId: "session",
-        sessionIndex: 0,
-      });
-      throw new Error("network error");
-    });
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-    expect(streams).toHaveBeenCalledTimes(2);
-    expect(result.current.error).toBe("network error");
-    expect(result.current.connected).toBe(false);
-  });
-
-  it("is live only once a stream delivers the runner's events", async () => {
-    let emit!: (event: SwarmStreamEvent) => void;
-    streams.mockImplementationOnce(async (_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_remote" } as SwarmStreamEvent);
-    });
-    streams.mockImplementationOnce((_id, onEvent) => {
-      emit = onEvent;
-      return new Promise<void>(() => {});
-    });
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-    expect(result.current.connected).toBe(false);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
-    });
-    // The reopen is open, but nothing has arrived on it yet.
-    expect(streams).toHaveBeenCalledTimes(2);
-    expect(result.current.connected).toBe(false);
-
-    await act(async () => {
-      emit({
-        type: "session_start",
-        runId: "run-1",
-        hostId: "host",
-        chatSessionId: "session",
-        sessionIndex: 0,
-      });
-    });
-    expect(result.current.connected).toBe(true);
-  });
-
-  it("does not reopen a stream that ended in run_complete", async () => {
-    answerEveryOpenWith("run_complete");
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-
-    expect(streams).toHaveBeenCalledTimes(1);
-    expect(result.current.runComplete).toBe(true);
-  });
-
-  it("stops reopening once a reopen answers run_complete", async () => {
-    streams.mockImplementationOnce(async (_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_remote" } as SwarmStreamEvent);
-    });
-    // The reopen reaches a server that saw the run finish.
-    streams.mockImplementation(async (_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_complete" } as SwarmStreamEvent);
-    });
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-
-    expect(streams).toHaveBeenCalledTimes(2);
-    expect(result.current.runComplete).toBe(true);
-  });
-
-  // Reopens are earned by a run_remote answer, the one sign that another
-  // replica owns the runner. A first open that ends before answering never
-  // gave that sign, so it is not retried; the durable view still carries the
-  // run.
-  it("does not reopen a first open that fails, and shows its error", async () => {
-    streams.mockRejectedValue(new Error("Bad Gateway"));
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-
-    expect(streams).toHaveBeenCalledTimes(1);
-    expect(result.current.error).toBe("Bad Gateway");
-  });
-
-  it("does not reopen a first open that closes before answering", async () => {
-    streams.mockResolvedValue(undefined);
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-
-    expect(streams).toHaveBeenCalledTimes(1);
-    expect(result.current.error).toBeNull();
-  });
-
-  it("is never live on a stream that only answers run_complete", async () => {
-    streams.mockImplementation((_id, onEvent) => {
-      onEvent({ ...runLevel, type: "run_complete" } as SwarmStreamEvent);
-      return new Promise<void>(() => {});
-    });
-    const { result } = renderHook(() => useJourneyRunStream("run-1", true));
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(result.current.runComplete).toBe(true);
-    expect(result.current.connected).toBe(false);
-  });
-
-  it("cancels a pending reconnect when the stream is disabled", async () => {
-    answerEveryOpenWith("run_remote");
-    const { rerender } = renderHook(
-      ({ enabled }) => useJourneyRunStream("run-1", enabled),
-      { initialProps: { enabled: true } },
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(streams).toHaveBeenCalledTimes(1);
-
-    rerender({ enabled: false });
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-
-    expect(streams).toHaveBeenCalledTimes(1);
-  });
+          if (leaves) {
+            view.rerender({ on: false, group });
+            draw.saw("left");
+          }
+          const before = Date.now();
+          await act(async () => vi.advanceTimersByTimeAsync(60_000));
+          if (!again || leaves) {
+            if (opens.length !== at + 1) return "asks no more";
+            if (at === WAITS.length) draw.saw("gave up");
+            if (!leaves) return;
+            if (!open.signal.aborted) return "leaving stops the request";
+            await act(async () => open.emit(RUNNING));
+            const { sessions } = view.result.current;
+            return (
+              Object.keys(sessions).length > 0 && "a late event reaches nobody"
+            );
+          }
+          if (opens.length !== at + 2) return "asks again, once";
+          if (opens[at + 1]!.at - before !== WAITS[at])
+            return "waits longer each time";
+        }
+      } finally {
+        cleanup();
+      }
+    },
+    { runs: 3_000, seed: 1 },
+  );
+  expect(report.saw.left).toBeGreaterThan(200);
+  expect(report.saw["gave up"]).toBeGreaterThan(5);
 });
