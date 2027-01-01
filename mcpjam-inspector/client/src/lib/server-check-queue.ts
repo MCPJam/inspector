@@ -96,13 +96,13 @@ export class ServerCheckQueue {
   }
   private orders = new Map<string, string[]>();
   private scopes = new Map<string, string>();
-  private automatic = new Set<string>();
+  private automatic = new Map<string, ((name: string) => void) | undefined>();
   private automaticDisabled = new Set<string>();
   setAutomaticEnabled(projectId: string, enabled: boolean) {
     if (enabled) this.automaticDisabled.delete(projectId);
     else {
       this.automaticDisabled.add(projectId);
-      for (const key of this.automatic) {
+      for (const key of this.automatic.keys()) {
         if (JSON.parse(key)[0] === projectId) this.automatic.delete(key);
       }
       this.cancelAutomatic(projectId);
@@ -141,9 +141,13 @@ export class ServerCheckQueue {
       this.cancel((j) => j.projectId === projectId);
     this.scopes.set(projectId, scope);
   }
-  markAutomatic(projectId: string, names: string[]) {
+  markAutomatic(
+    projectId: string,
+    names: string[],
+    onOwnerLoss?: (name: string) => void,
+  ) {
     for (const name of names)
-      this.automatic.add(JSON.stringify([projectId, name]));
+      this.automatic.set(JSON.stringify([projectId, name]), onOwnerLoss);
   }
   markManual(projectId: string, name: string) {
     this.automatic.delete(JSON.stringify([projectId, name]));
@@ -263,14 +267,14 @@ export class ServerCheckQueue {
       resolve = res;
       reject = rej;
     });
+    const mark = JSON.stringify([options.projectId, options.serverName]);
+    const onOwnerLoss = this.automatic.get(mark);
     const job: Job = {
       ...options,
       key,
       callers: 0,
       scope,
-      automatic: this.automatic.delete(
-        JSON.stringify([options.projectId, options.serverName]),
-      ),
+      automatic: this.automatic.delete(mark),
       manualOrder: ++this.sequence,
       controller: new AbortController(),
       state: "queued",
@@ -287,8 +291,10 @@ export class ServerCheckQueue {
     if (owner) {
       const detach = job.detach;
       const stop = () => {
-        if (connection) this.stopOperation(job);
-        else this.abortRequest(job, owner.reason);
+        if (!connection) return this.abortRequest(job, owner.reason);
+        if (job.automatic && !job.controller.signal.aborted)
+          onOwnerLoss?.(job.serverName);
+        this.stopOperation(job);
       };
       owner.addEventListener("abort", stop, { once: true });
       job.detach = () => {

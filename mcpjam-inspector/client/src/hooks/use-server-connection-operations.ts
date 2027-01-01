@@ -81,7 +81,15 @@ export function useServerConnectionOperations(
     const serverTokens = tokens.current;
     const unsubscribe = serverCheckQueue.onCancel((cancelledProjectId, name) => {
       nextOpToken(name);
-      if (tryResolveProjectServer(name)?.projectId === cancelledProjectId) {
+      // On a chat handoff the API mappings are already gone. Settle
+      // the outgoing project's connecting row before returning to it.
+      const mapped = tryResolveProjectServer(name);
+      if (
+        mapped?.projectId === cancelledProjectId ||
+        (!mapped &&
+          queueScope.current?.projectId === cancelledProjectId &&
+          appServersRef.current[name]?.connectionStatus === "connecting")
+      ) {
         dispatch({
           type: "CONNECT_CANCELLED",
           name,

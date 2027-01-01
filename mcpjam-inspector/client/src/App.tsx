@@ -7086,7 +7086,10 @@ export default function App() {
             activeHost={activeHost}
             activeHostId={activeHostId}
             isActiveHostSelectionHydrated={isActiveHostSelectionHydrated}
-            suspendAutoConnect={shouldSuspendFirstRunBackgroundConnections}
+            suspendAutoConnect={
+              shouldSuspendFirstRunBackgroundConnections ||
+              (HOSTED_MODE && isHostedChatRoute)
+            }
           />
           <AppReadyProvider
             isLoadingAppState={isLoading}
