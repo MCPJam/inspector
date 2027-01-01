@@ -1,4 +1,5 @@
 import { act, render, waitFor } from "@testing-library/react";
+import { deferred } from "@mcpjam/testing/unit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_AGENT_TOOL_NAMES } from "@/shared/event-agent-tools";
 import {
@@ -145,6 +146,48 @@ beforeEach(() => {
 });
 
 describe("Playground event discovery", () => {
+  it("shares four slots between an unfiltered agent list and manual refresh", async () => {
+    const servers = mocks.servers;
+    const expanded = {
+      ...servers,
+      trains: servers.flights,
+      buses: servers.flights,
+      ferries: servers.flights,
+      taxis: servers.flights,
+    };
+    mocks.servers = expanded;
+    agentState(null);
+    try {
+      await act(async () => { render(tree); });
+      expect(runtime?.catalogs).toHaveLength(5);
+      const gate = deferred<void>();
+      let active = 0;
+      let peak = 0;
+      mocks.catalog.mockClear().mockImplementation(async () => {
+        peak = Math.max(peak, ++active);
+        await gate.promise;
+        active--;
+        return { events: [flightEvent], support: { declared: true } };
+      });
+      await act(async () => {
+        const list = executor.execute(
+          EVENT_AGENT_TOOL_NAMES.listEventTypes,
+          crypto.randomUUID(),
+          {},
+        );
+        const refresh = runtime?.refresh();
+        gate.resolve();
+        const result = await list;
+        await refresh;
+        expect(result.content[0].text).toContain(flightEvent.name);
+      });
+      expect(peak).toBe(4);
+      expect(mocks.catalog).toHaveBeenCalledTimes(10);
+    } finally {
+      mocks.servers = servers;
+    }
+  });
+
   it("reads only the new connection, then retries all catalogs on request", async () => {
     const servers = mocks.servers;
     const view = (projectId: string) => (
