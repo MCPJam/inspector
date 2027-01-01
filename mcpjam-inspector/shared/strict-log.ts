@@ -175,7 +175,16 @@ export function buildStrictLogRow(
     ]);
     if (reason) row.reason = reason;
   }
+  // The web routes classify an HTTP answer from an MCP dependency as
+  // 424. This code is deliberately absent from the public v1 API.
+  const webDependencyFailure =
+    event === "http.request.failed" &&
+    row.statusCode === 424 &&
+    typeof row.route === "string" &&
+    row.route.startsWith("/api/web/") &&
+    !row.route.endsWith("*");
   const code = approved(payload.errorCode, [
+    ...(webDependencyFailure ? ["UPSTREAM_HTTP_ERROR"] : []),
     ...V1_ERROR_CODES,
     ...Object.keys(INTERNAL_TO_V1_CODE),
     "agent_billing_rejected",
