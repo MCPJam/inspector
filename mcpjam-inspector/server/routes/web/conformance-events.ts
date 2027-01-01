@@ -35,6 +35,12 @@ import { makeFunctionReference } from "convex/server";
 import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { startConformanceRunLifecycle } from "../../services/conformance-run-lifecycle.js";
+import {
+  backendFor,
+  stale,
+} from "../../services/conformance-autofill/backend.js";
+import { readPlan } from "../../services/conformance-autofill/prepare.js";
+import { markAutofilled } from "../../../shared/conformance-autofill-preview.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 
 export interface EventsConformanceWebDeps {
@@ -48,6 +54,7 @@ export interface EventsConformanceWebDeps {
 
 const launchSchema = projectServerSchema.extend({
   launchId: z.string().uuid(),
+  autofillPlanId: z.string().min(1).max(128).optional(),
   otherSuites: z
     .array(z.enum(["protocol", "apps", "tasks", "oauth"]))
     .max(4)
@@ -82,6 +89,7 @@ async function runBackground(
   args: Parameters<typeof executeHostedEventsConformance>[0],
   refresh: () => Promise<void>,
   requestStartedAt: number,
+  autofilled?: string[],
 ) {
   const pulse = async () =>
     (await client()).mutation(heartbeat, { runId, events: true });
@@ -99,9 +107,12 @@ async function runBackground(
         polling = false;
       }
     },
-    onHeartbeatError: (error) => reportRouteFailure("Events heartbeat failed", error, {
-      source: "web.events.heartbeat", hop: "mcpjam_internal", context: { runId },
-    }),
+    onHeartbeatError: (error) =>
+      reportRouteFailure("Events heartbeat failed", error, {
+        source: "web.events.heartbeat",
+        hop: "mcpjam_internal",
+        context: { runId },
+      }),
   });
   async function checkActive() {
     life.signal.throwIfAborted();
@@ -120,7 +131,7 @@ async function runBackground(
       suiteKind: "events",
       status,
       ...(result && {
-        report: toConformanceReport(result),
+        report: markAutofilled(toConformanceReport(result), autofilled),
         durationMs: result.durationMs,
       }),
     });
@@ -135,24 +146,31 @@ async function runBackground(
       },
       "hosted-events-conformance",
       requestStartedAt,
-      (run) => executeHostedEventsConformance({
-        ...args,
-        ...run,
-        beforeTrigger: async () => {
-          run.signal?.throwIfAborted();
-          await refresh();
-          run.signal?.throwIfAborted();
-          await checkActive();
-        },
-      }),
+      (run) =>
+        executeHostedEventsConformance({
+          ...args,
+          ...run,
+          beforeTrigger: async () => {
+            run.signal?.throwIfAborted();
+            await refresh();
+            run.signal?.throwIfAborted();
+            await checkActive();
+          },
+        }),
     );
     await save("completed", result);
   } catch {
     if (!life.cancelled()) {
       // A transport error may include a trigger credential. Keep only the run ID.
-      reportRouteFailure("Events run interrupted", new Error("Events run interrupted"), {
-        source: "web.events.run", hop: "user_server_hop", context: { runId },
-      });
+      reportRouteFailure(
+        "Events run interrupted",
+        new Error("Events run interrupted"),
+        {
+          source: "web.events.run",
+          hop: "user_server_hop",
+          context: { runId },
+        },
+      );
       await (await client()).mutation(interrupt, { runId, eventsOnly: true });
     }
   } finally {
@@ -217,13 +235,31 @@ export function createEventsConformanceWebRoute(
           account = id;
         },
       );
+      const plan = launch.autofillPlanId
+        ? await readPlan(await backendFor(c, false, {}), launch.autofillPlanId)
+        : undefined;
+      if (
+        plan &&
+        (plan.status !== "claimed" ||
+          plan.draft.source !== "inspector" ||
+          plan.draft.scope.projectId !== projectId ||
+          plan.draft.scope.serverId !== serverId ||
+          (plan.draft.scope.connectionId ?? null) !== account ||
+          !plan.draft.suites.includes("events"))
+      )
+        stale();
+      const autofilled = plan?.draft.checks
+        .filter((check) => check.suite === "events" && check.source === "ai")
+        .map((check) => check.checkId);
       const getBearer = await getBackgroundRunBearerForRequest(c, projectId, {
         requireFreshSessionOnUse: true,
       });
       const caller = callerContextFromHono(c);
       const client = async () =>
         createConvexClient(await getBearer(), AbortSignal.timeout(30_000));
-      const externalRunId = `hosted-events:${serverId}:${launchId}`;
+      const externalRunId = launch.autofillPlanId
+        ? `autofill:${launch.autofillPlanId}`
+        : `hosted-events:${serverId}:${launchId}`;
       const requestedSuites = [...new Set(otherSuites), "events"];
       const db = await client();
       const prior = await db.query(findLaunch, { projectId, externalRunId });
@@ -318,9 +354,11 @@ export function createEventsConformanceWebRoute(
           },
           refresh,
           requestStartedAt,
+          autofilled,
         ).catch((error) =>
           reportRouteFailure("Could not record Events interruption", error, {
-            source: "web.events.interrupt", hop: "mcpjam_internal",
+            source: "web.events.interrupt",
+            hop: "mcpjam_internal",
             context: { runId: started.runId },
           }),
         );

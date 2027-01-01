@@ -305,6 +305,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "downloadPublishingPack",
 
   // Persisted conformance runs
+  "post /projects/{projectId}/servers/{serverId}/conformance-autofill": "autofillConformanceInputs",
   "post /projects/{projectId}/servers/{serverId}/conformance-runs":
     "startConformanceRun",
   "get /projects/{projectId}/conformance-runs": "listConformanceRuns",

@@ -168,6 +168,7 @@ import {
   getConformanceReportOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
+  autofillConformanceInputsOperation,
   startConformanceRunOperation,
 } from "./conformance-operations.js";
 import {
@@ -2627,6 +2628,7 @@ export {
   getConformanceReportOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
+  autofillConformanceInputsOperation,
   startConformanceRunOperation,
 };
 export type {
@@ -2638,6 +2640,7 @@ export type {
   GetConformanceRunResult,
   ListConformanceRunsInput,
   ListConformanceRunsResult,
+  AutofillConformanceInputsInput,
   StartConformanceRunInput,
   StartConformanceRunResult,
 } from "./conformance-operations.js";
@@ -20146,6 +20149,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   setDirectorySubmissionEvalsOperation,
   importDirectorySubmissionTestCasesOperation,
   exportDirectorySubmissionTestCasesOperation,
+  autofillConformanceInputsOperation,
   startConformanceRunOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,

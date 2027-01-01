@@ -84,6 +84,7 @@ export interface ConformanceCheckDetail {
   title: string;
   category: string;
   status: string;
+  aiAutofilled?: true;
   skipReason?: string;
   pending: boolean;
   durationMs: number | null;
@@ -169,6 +170,7 @@ export function findConformanceCheck(
     title: String(rec.title ?? checkId),
     category: String(rec.category ?? ""),
     status: String(rec.status ?? ""),
+    ...(rec.aiAutofilled === true ? { aiAutofilled: true as const } : {}),
     ...text("skipReason"),
     pending: rec.pending === true,
     durationMs: typeof rec.durationMs === "number" ? rec.durationMs : null,

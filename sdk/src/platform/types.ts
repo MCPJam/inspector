@@ -16,6 +16,7 @@ export type {
   PlatformConformanceReportCheck,
   PlatformConformanceReportProfile,
   PlatformConformanceRun,
+  PlatformConformanceAutofill,
   PlatformConformanceRunReceipt,
   PlatformConformanceRunReportSummary,
   PlatformConformanceSettingsSource,

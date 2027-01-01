@@ -11654,6 +11654,75 @@
         }
       }
     },
+    "/projects/{projectId}/servers/{serverId}/conformance-autofill": {
+      "post": {
+        "operationId": "autofillConformanceInputs",
+        "tags": ["Conformance runs"],
+        "summary": "Prepare a private conformance plan or read its approval status",
+        "description": "MCPJam uses the selected account, prior calls and read-only lookups to suggest inputs. No checks run. Give the user the warning and approval URL. Only the signed-in user can approve the draft in Inspector. Send planId to check the decision. After approval, pass that planId to startConformanceRun.",
+        "parameters": [
+          { "$ref": "#/components/parameters/projectId" },
+          { "$ref": "#/components/parameters/serverId" }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "connectionId": { "type": "string", "description": "Saved account. Defaults to the selected connection." },
+                  "suites": { "type": "array", "minItems": 1, "items": { "type": "string", "enum": ["protocol", "apps", "tasks"] } },
+                  "protocolVersion": { "type": "string", "enum": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] },
+                  "planId": { "type": "string", "description": "Check an existing plan without running discovery again." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Plan status and check summaries. The signed-in user can review values in Inspector.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["planId", "approvalUrl", "expiresAt", "status", "warning", "checks"],
+                  "properties": {
+                    "planId": { "type": "string" },
+                    "approvalUrl": { "type": "string", "format": "uri" },
+                    "expiresAt": { "type": "integer", "description": "Unix time in milliseconds" },
+                    "status": { "type": "string", "enum": ["pending", "approved", "denied", "claimed"] },
+                    "warning": { "type": "string" },
+                    "checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["suite", "checkId", "source"],
+                        "properties": {
+                          "suite": { "type": "string" },
+                          "checkId": { "type": "string" },
+                          "source": { "type": "string", "enum": ["ai", "manual", "missing"] },
+                          "toolName": { "type": "string" },
+                          "mayWrite": { "type": "boolean" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid suites, inputs or server connection." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "The draft expired or the target changed. Prepare a new plan." },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
     "/projects/{projectId}/servers/{serverId}/conformance-runs": {
       "post": {
         "operationId": "startConformanceRun",
@@ -11689,6 +11758,10 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "planId": {
+                    "type": "string",
+                    "description": "Use the exact inputs the user approved in Inspector. Omit suites, settings, protocolVersion and engineVersion. Retries return the same run."
+                  },
                   "suites": {
                     "type": "array",
                     "minItems": 1,
@@ -11781,7 +11854,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The server's saved tool inputs could not be read. Save them again on the Conformance page, or start with `settings: \"none\"`."
+            "description": "The plan needs approval or has changed, or the server's saved tool inputs could not be read. Review the plan again or save the inputs on the Conformance page, or start with `settings: \"none\"`."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"

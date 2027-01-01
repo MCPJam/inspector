@@ -1,10 +1,5 @@
 import { useTaskServerRecovery } from "@/hooks/use-task-server-recovery";
-/**
- * The Conformance page: picks the server, opens the setup steps and a
- * server's Settings, lists servers with runs, and hands each run to
- * `ConformanceContent`.
- */
-
+import { AutofilledRunContext, type AutofilledRun } from "@/hooks/use-autofilled-run";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   mergeConformanceInputs,
@@ -172,6 +167,7 @@ export function ConformanceTab({
     selection: ConformanceSelection;
     inputs?: ConformanceProbes;
     events?: EventsStart;
+    autofill?: AutofilledRun;
   } | null>(null);
   // Which start already ran: switching servers and back must not run again.
   const startedIdRef = useRef(0);
@@ -312,6 +308,7 @@ export function ConformanceTab({
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
     events?: EventsStart,
+    autofill?: AutofilledRun,
   ): boolean => {
     // Hosted runs Events in the background. With no other suite to run here,
     // or when a retry found the run already started, its saved page shows it.
@@ -336,6 +333,7 @@ export function ConformanceTab({
       versionPin,
       resolvedProtocolVersion,
       events,
+      autofill,
       selection,
       inputs,
     }));
@@ -348,6 +346,7 @@ export function ConformanceTab({
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
     events?: EventsStart,
+    autofill?: AutofilledRun,
   ) => {
     if (
       versionPin !== "auto" &&
@@ -371,6 +370,7 @@ export function ConformanceTab({
         inputs,
         resolvedProtocolVersion,
         events,
+        autofill,
       )
     )
       changeView("overview");
@@ -442,7 +442,7 @@ export function ConformanceTab({
           version: resolvedVersion ?? pin,
           defaults,
           runTimeoutSeconds: timeoutFor(name, defaults.runTimeoutSeconds),
-          last: start?.serverName === name ? start.events : undefined,
+          last: start?.serverName === name && !start.autofill ? start.events : undefined,
         }).catch((error: unknown) => {
           message = error instanceof Error ? error.message : String(error);
           throw error;
@@ -586,9 +586,12 @@ export function ConformanceTab({
           probes,
           resolvedProtocolVersion,
           events,
+          autofill,
         ) => {
           const effectiveVersion = resolvedProtocolVersion ?? versionPin;
           setSetupTarget(null);
+          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, events, autofill);
+          if (autofill) return;
           const savedInputs = probesAfterRun(
             (setupTarget.serverName === serverName ? setupTarget.defaults?.inputs : undefined) ??
               probesFor(serverName),
@@ -597,7 +600,6 @@ export function ConformanceTab({
             effectiveVersion,
           );
           setProbes(serverName, savedInputs);
-          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, events);
           saveDefaults?.(serverName, selection, savedInputs).catch(() => {
             toast.error(
               "Could not save these checks as the server's defaults. Change them in Settings to try again.",
@@ -607,11 +609,7 @@ export function ConformanceTab({
       />
     ) : null;
 
-  // In hosted mode `selectedMCPConfig` can arrive as a stub with falsy name
-  // and/or missing config while the project is still hydrating — treat any
-  // non-connected shape as "no server selected" so the panel never runs
-  // against `undefined` (which would surface as "Hosted server not found
-  // for 'undefined'" when Apps conformance calls the hosted resolver).
+  // During hosted hydration an incomplete server stub cannot run checks.
   if (!server || !server.name || server.name === "none" || !server.config) {
     if (setup) return setup;
     // Same pre-run page as with a server; running just asks for one first.
@@ -704,9 +702,8 @@ export function ConformanceTab({
       // would start from "everything" and a change would save over them.
       settingsLoading={!serverDefaultsLoaded || loadingDefaults}
       onRunAgain={
-        onLoadServerDefaults
-          ? (pin) => void requestDefaults(server.name, pin)
-          : undefined
+        startsHere && start?.autofill ? () => setSetupTarget({ serverName: server.name })
+          : onLoadServerDefaults ? (pin) => void requestDefaults(server.name, pin) : undefined
       }
       autoStart={Boolean(
         start && startsHere && startedIdRef.current !== start.id,
@@ -763,7 +760,9 @@ export function ConformanceTab({
         hidden={Boolean(setup) || settingsOpen}
         className={setup || settingsOpen ? "hidden" : "contents"}
       >
-        {content}
+        <AutofilledRunContext.Provider value={startsHere ? start?.autofill : undefined}>
+          {content}
+        </AutofilledRunContext.Provider>
       </div>
       {setup ??
         (settingsOpen && settingsServer && saveDefaults ? (

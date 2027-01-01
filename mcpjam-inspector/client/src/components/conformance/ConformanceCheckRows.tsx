@@ -3,6 +3,7 @@
  * and the not-yet-run catalog preview.
  */
 
+import { useAutofilledRun } from "@/hooks/use-autofilled-run";
 import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState, type ReactNode } from "react";
 import {
@@ -301,6 +302,7 @@ export function NotRunTag({ label = "Not run" }: { label?: string } = {}) {
 
 /** Display fields shared by live checks and saved report cases. */
 export interface CheckRowResult {
+  aiAutofilled?: boolean;
   id: string;
   title: string;
   status: string;
@@ -310,6 +312,19 @@ export interface CheckRowResult {
   error?: { message: string };
   details?: unknown;
   warnings?: string[];
+}
+
+function AutofilledTag({ id, saved }: { id: string; saved?: boolean }) {
+  const run = useAutofilledRun();
+  if (!(saved ?? run?.checkIds.has(id))) return null;
+  return (
+    <span
+      className="shrink-0 rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+      title="Check the tool and inputs AI chose before troubleshooting this failure."
+    >
+      AI Autofilled
+    </span>
+  );
 }
 
 export function CheckRow({
@@ -359,6 +374,7 @@ export function CheckRow({
         >
           {check.title}
         </span>
+        {check.status === "failed" && <AutofilledTag id={check.id} saved={check.aiAutofilled} />}
         {/* A missing-input row already says "Not run" in its tag. */}
         {missingInput ? null : (
           <RowStatusLabel status={check.status} skipReason={check.skipReason} />
@@ -475,6 +491,7 @@ export function OAuthStepRow({
         </span>
         {pending ? <UnscoredTag /> : null}
         <span className="min-w-0 flex-1 text-sm">{step.title}</span>
+        {step.status === "failed" && <AutofilledTag id={step.step} />}
         <RowStatusLabel status={step.status} skipReason={step.skipReason} />
         {step.status !== "skipped" && (
           <span className="flex-shrink-0 pt-0.5 text-xs text-muted-foreground">

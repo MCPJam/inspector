@@ -140,6 +140,7 @@ describe("isOperationAvailable", () => {
       "launch_goal_run",
       "publish_study",
       "rotate_share_link",
+      "autofill_conformance_inputs",
       "start_conformance_run",
       "start_claude_readiness_run",
       "resume_readiness_run",

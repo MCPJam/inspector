@@ -4,6 +4,11 @@
  * and one-click Run start from it.
  */
 
+import { useOtherSuites } from "./use-saved-events-start";
+import {
+  AutofillSession,
+  type AutofillView,
+} from "./ConformanceAutofillSession";
 import { useEffect, useRef, useState } from "react";
 import { stableStringifyJson } from "@mcpjam/sdk/widget-runtime";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
@@ -15,10 +20,7 @@ import { ConformanceSettingsConnection } from "./ConformanceSettingsConnection";
 import { ConformanceTimeoutSetting } from "./ConformanceTimeout";
 import type { ConformanceSelection } from "@/hooks/use-conformance-run";
 import { toast } from "@/lib/toast";
-import {
-  useShownCheckCatalogs,
-  nothingPicked,
-} from "./ConformanceCheckPicker";
+import { useShownCheckCatalogs, nothingPicked } from "./ConformanceCheckPicker";
 
 export function ConformanceSettings({
   serverName,
@@ -52,6 +54,7 @@ export function ConformanceSettings({
   backDisabled?: boolean;
 }) {
   const catalogs = useShownCheckCatalogs("auto");
+  const suitesFor = useOtherSuites(server ? [server] : undefined);
   // A timeout that is not valid holds Back, as an invalid input does. Its
   // save in flight does not (see `ConformanceTimeoutSetting`).
   const [timeoutInvalid, setTimeoutInvalid] = useState(false);
@@ -105,15 +108,21 @@ export function ConformanceSettings({
     setDraft((prev) => ({ ...prev, selection: next }));
   };
 
-  return (
+  const render = (autofill: AutofillView) => (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* The same header as a run, which Settings opens from: its Back
           looks and moves like every other Back in Conformance. */}
       <DetailPageHeader
         backLabel="Back"
-        onBack={onBack}
+        onBack={() => autofill.saveAndBack(onBack)}
         backTestId="conformance-settings-back"
-        backDisabled={backDisabled || pending > 0 || touched || !inputsValid}
+        backDisabled={
+          backDisabled ||
+          autofill.busy ||
+          pending > 0 ||
+          touched ||
+          !inputsValid
+        }
         title={
           <h2
             className="truncate text-xl font-bold tracking-tight text-foreground"
@@ -147,23 +156,44 @@ export function ConformanceSettings({
               onConnectServer={onConnectServer}
               onEditServer={onEditServer}
             />
-            <ConformanceChecksEditor
-              key={editorVersion}
-              server={server}
-              versionPin="auto"
-              selection={draft.selection}
-              onChange={change}
-              probes={draft.inputs}
-              onProbesChange={(next) => {
-                setTouched(true);
-                setDraft((prev) => ({ ...prev, inputs: next }));
-              }}
-              onValidChange={setInputsValid}
-              defaultsMode
-            />
+            {autofill.controls && (
+              <div className="mb-4 space-y-2">{autofill.controls}</div>
+            )}
+            <div inert={autofill.busy}>
+              <ConformanceChecksEditor
+                key={editorVersion}
+                server={server}
+                versionPin="auto"
+                selection={draft.selection}
+                onChange={change}
+                probes={autofill.probes}
+                onProbesChange={
+                  autofill.privateChange ??
+                  ((next) => {
+                    setTouched(true);
+                    setDraft((prev) => ({ ...prev, inputs: next }));
+                  })
+                }
+                onValidChange={setInputsValid}
+                defaultsMode
+              />
+            </div>
           </section>
         </div>
       </div>
     </div>
+  );
+
+  return (
+    <AutofillSession
+      server={server}
+      version="auto"
+      selection={draft.selection}
+      probes={draft.inputs}
+      suites={suitesFor(serverName, draft.selection, "auto")}
+      disabled={pending > 0 || touched}
+    >
+      {render}
+    </AutofillSession>
   );
 }

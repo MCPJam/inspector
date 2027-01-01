@@ -167,6 +167,7 @@ describe("agent op registry", () => {
     // idempotency off the approval's action id instead.
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
+        "autofill_conformance_inputs",
         "backtest_eval_run",
         "export_report",
         "generate_publishing_pack",

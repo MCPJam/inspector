@@ -27,6 +27,7 @@ import tasks from "./tasks";
 import events from "./events";
 import skills from "./skills";
 import serverSkills from "./server-skills";
+import { autofillRoutes } from "../shared/conformance-autofill.js";
 import conformance from "./conformance";
 import xaa from "./xaa";
 import command from "./command";
@@ -167,6 +168,7 @@ mcp.route("/skills", skills);
 mcp.route("/server-skills", serverSkills);
 
 // Conformance endpoints - Protocol, Apps, OAuth checks
+mcp.route("/conformance/autofill", autofillRoutes(true));
 mcp.route("/conformance", conformance);
 
 // Server canvas: MCP Apps bridge observations from the browser

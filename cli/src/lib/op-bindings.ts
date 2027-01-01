@@ -553,6 +553,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   // Hosted conformance, beside the local `mcpjam conformance` commands: those
   // grade what this machine reaches and record nothing in a project, these
   // run on the platform against a saved server and leave a run to poll.
+  autofill_conformance_inputs: { command: "cloud conformance autofill" },
   start_conformance_run: { command: "cloud conformance run" },
   get_conformance_run: { command: "cloud conformance status" },
   list_conformance_runs: { command: "cloud conformance runs" },

@@ -284,6 +284,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   start_openai_readiness_run: null,
   start_muse_readiness_run: null,
   get_readiness_report: null,
+  autofill_conformance_inputs: null,
   start_conformance_run: null,
   get_conformance_run: null,
   list_conformance_runs: null,

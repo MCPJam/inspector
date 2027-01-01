@@ -3,6 +3,7 @@ import {
   MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS,
 } from "@/shared/conformance-timeout";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAutofilledRun } from "./use-autofilled-run";
 import type { ConformanceRunBudget } from "@/lib/apis/mcp-conformance-api";
 
 /** Owns one deadline across the concurrent suites and interactive OAuth wait. */
@@ -63,6 +64,7 @@ export function useConformanceDeadline(onExpire: (message: string, seconds: numb
     run.controller.abort(new Error(message));
     return true;
   }, []);
+  const connectionId = useAutofilledRun()?.connectionId;
   const budget = useCallback((): ConformanceRunBudget => {
     const run = current.current;
     if (!run) return {};
@@ -72,8 +74,9 @@ export function useConformanceDeadline(onExpire: (message: string, seconds: numb
       runTimeoutSeconds: run.seconds,
       remainingRunTimeoutMs: Math.max(1, run.endsAt - Date.now()),
       signal: run.controller.signal,
+      ...(connectionId ? { connectionId } : {}),
     };
-  }, [isExpired]);
+  }, [isExpired, connectionId]);
   useEffect(() => clear, [clear]);
   return { start, clear, budget, isExpired, runTimeoutSeconds };
 }

@@ -1,3 +1,5 @@
+import { markAutofilled } from "@/shared/conformance-autofill-preview";
+import { useAutofilledRun } from "@/hooks/use-autofilled-run";
 import { useConformanceHeartbeat } from "./use-conformance-heartbeat";
 import type {TaskStore} from "@/hooks/task-conformance-recovery";
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
@@ -57,16 +59,18 @@ function suiteReport(
     result?: unknown;
   },
   /** OAuth steps this run leaves out of its score; marked pending in the report. */
-  oauthUnscored?: readonly string[]
+  oauthUnscored?: readonly string[],
+  autofilled?: ReadonlySet<string>,
 ): ConformanceReport {
   if (state.result) {
     try {
-      const report = toConformanceReport(
+      const generated = toConformanceReport(
         state.result as never,
         kind === "oauth" && oauthUnscored?.length
           ? { oauthUnscoredCheckIds: oauthUnscored }
           : undefined
       );
+      const report = markAutofilled(generated, autofilled);
       if (state.status === "error" && report.outcome === "passed") {
         return {
           ...report,
@@ -214,6 +218,7 @@ export function PersistConformanceRun({
   onSavedRunRef.current = onSavedRun;
   const upsertReport = useAction("conformanceRuns:upsertReportAction" as any);
 
+  const autofill = useAutofilledRun();
   const [runId, setRunId] = useState<string | null>(null);
   const attachedBackground = useRef<string | null>(null);
   const runIdRef = useRef<string | null>(null);
@@ -304,6 +309,7 @@ export function PersistConformanceRun({
       projectId: persist.projectId,
       target,
       source: "ui",
+      ...(autofill ? { externalRunId: `autofill:${autofill.planId}` } : {}),
       runTimeoutSeconds: snapshot.runTimeoutSeconds ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
       requestedSuites: suites,
       actorLabel: "Inspector UI",
@@ -416,7 +422,7 @@ export function PersistConformanceRun({
           runId,
           suiteKind: kind,
           status: "completed",
-          report: suiteReport(kind, state, snapshotRef.current.oauthUnscored),
+          report: suiteReport(kind, state, snapshotRef.current.oauthUnscored, autofill?.checkIds),
         });
         return;
       }
@@ -426,7 +432,7 @@ export function PersistConformanceRun({
           runId,
           suiteKind: kind,
           status: state.status === "error" ? "failed" : "completed",
-          report: suiteReport(kind, state, snapshotRef.current.oauthUnscored),
+          report: suiteReport(kind, state, snapshotRef.current.oauthUnscored, autofill?.checkIds),
         });
       }
     };

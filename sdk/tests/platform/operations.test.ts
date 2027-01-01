@@ -2721,6 +2721,7 @@ describe("operation catalog consistency", () => {
     set_directory_submission_evals: { submission: "sub", suite: "suite", expectedRevision: 1 },
     import_directory_submission_test_cases: { submission: "sub" },
     export_directory_submission_test_cases: { submission: "sub" },
+    autofill_conformance_inputs: { server: "s" },
     start_conformance_run: { server: "s" },
     get_conformance_run: { run: "r" },
     list_conformance_runs: {},
@@ -3157,6 +3158,7 @@ describe("operation catalog consistency", () => {
       "start_claude_readiness_run",
       "start_openai_readiness_run",
       "start_muse_readiness_run",
+      "autofill_conformance_inputs",
       "start_conformance_run",
       // Stops one. A write because it changes the row, spending nothing.
       "cancel_readiness_run",

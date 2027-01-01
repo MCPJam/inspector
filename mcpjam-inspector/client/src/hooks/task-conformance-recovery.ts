@@ -1,5 +1,7 @@
 import type { MCPTasksConformanceResult } from "@mcpjam/sdk";
 import { toConformanceReport } from "@mcpjam/sdk/browser";
+import { markAutofilled } from "@/shared/conformance-autofill-preview";
+import type { AutofilledRun } from "./use-autofilled-run";
 import { delay } from "@/lib/delay";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
@@ -66,10 +68,12 @@ export class TaskRecovery {
   detached = false;
   retained = false;
 
-  constructor(identity: string, target?: Target) {
+  constructor(identity: string, target?: Target, private readonly autofill?: AutofilledRun) {
     this.remote = isHostedMode() ? target : undefined;
     this.hasHistory = !!target;
-    this.key = isHostedMode()
+    // Local recovery is keyed by server, not account. A later user of this
+    // browser must never see or replay a previous account's private inputs.
+    this.key = isHostedMode() || autofill
       ? undefined
       : localKey(
           JSON.stringify([identity, target?.projectId, target?.serverId]),
@@ -165,7 +169,7 @@ export class TaskRecovery {
           const saved = await this.store!.save({
             ...this.remote,
             ...data,
-            report: JSON.stringify(toConformanceReport(preview)),
+            report: JSON.stringify(markAutofilled(toConformanceReport(preview), this.autofill?.checkIds)),
             ...(group
               ? {
                   request: JSON.stringify({

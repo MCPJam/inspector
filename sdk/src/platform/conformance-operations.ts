@@ -14,12 +14,13 @@ import {
   toServerInfo,
   type ResolvedServerInfo,
 } from "./operation-support.js";
-import { derivePermalinks } from "./permalinks.js";
+import { derivePermalinks, noPermalink } from "./permalinks.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
 import type {
   PlatformConformanceCheck,
   PlatformConformanceReport,
   PlatformConformanceRun,
+  PlatformConformanceAutofill,
   PlatformConformanceRunReceipt,
 } from "./conformance-types.js";
 
@@ -37,7 +38,15 @@ export type ConformanceRunScopedInput = z.infer<
   typeof conformanceRunScopedInput
 >;
 
+const planId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .optional()
+  .describe("The exact input plan returned by autofill_conformance_inputs.");
 const startConformanceRunInput = serverScopedInput.extend({
+  planId,
   suites: z
     .array(z.enum(["protocol", "apps", "tasks"]))
     .min(1)
@@ -64,6 +73,62 @@ const startConformanceRunInput = serverScopedInput.extend({
     ),
 });
 
+const autofillInput = startConformanceRunInput
+  .pick({
+    project: true,
+    server: true,
+    suites: true,
+    protocolVersion: true,
+    planId: true,
+  })
+  .extend({
+    connectionId: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("The saved account to use. Defaults to the current account."),
+  });
+
+export type AutofillConformanceInputsInput = z.infer<typeof autofillInput>;
+
+export const autofillConformanceInputsOperation: PlatformOperation<
+  AutofillConformanceInputsInput,
+  PlatformConformanceAutofill
+> = {
+  name: "autofill_conformance_inputs",
+  title: "Autofill conformance inputs",
+  description:
+    "Prepare conformance checks for a saved server with MCPJam AI and authorized read-only lookups. No checks run. Show the warning and approvalUrl to the user. Only the user may approve in Inspector. Pass planId here to check their decision without regenerating. After approval call start_conformance_run with that planId and the same server.",
+  readOnly: false,
+  risk: "none",
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "The private preview expires. Its approvalUrl is returned directly."
+  ),
+  inputSchema: autofillInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const server = await resolveLiveServer(
+      context.client,
+      project,
+      input.server,
+      context.signal
+    );
+    return context.client.autofillConformanceInputs(
+      {
+        projectId: project.id,
+        serverId: server.id,
+        suites: input.suites,
+        connectionId: input.connectionId,
+        protocolVersion: input.protocolVersion,
+        planId: input.planId,
+      },
+      { signal: context.signal }
+    );
+  },
+};
+
 export type StartConformanceRunInput = z.infer<typeof startConformanceRunInput>;
 
 export type StartConformanceRunResult = {
@@ -79,7 +144,7 @@ export const startConformanceRunOperation: PlatformOperation<
   name: "start_conformance_run",
   title: "Start a conformance run",
   description:
-    "Run the protocol, apps, and tasks conformance suites against a saved MCP server, with the checks and tool inputs saved for it. Starts a durable run and returns its id; the verdict is available on the run after completion, not in this response. OAuth is not available here. Status, outcome, and score are three different answers.",
+    "Run the protocol, apps, and tasks conformance suites against a saved MCP server, with its saved inputs or a user-approved planId. Pass planId alone with server and project to run exactly what was approved. Starts a durable run and returns its id; the verdict is available on the run after completion, not in this response. OAuth is not available here. Status, outcome, and score are three different answers.",
   readOnly: false,
   risk: "none",
   permalink: derivePermalinks((result) => [
@@ -105,6 +170,7 @@ export const startConformanceRunOperation: PlatformOperation<
       {
         projectId: project.id,
         serverId: server.id,
+        ...(input.planId ? { planId: input.planId } : {}),
         ...(input.suites ? { suites: input.suites } : {}),
         ...(input.idempotencyKey
           ? { idempotencyKey: input.idempotencyKey }

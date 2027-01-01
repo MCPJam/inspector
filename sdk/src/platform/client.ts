@@ -226,6 +226,7 @@ import type {
   PlatformConformanceCheck,
   PlatformConformanceReport,
   PlatformConformanceRun,
+  PlatformConformanceAutofill,
   PlatformConformanceRunReceipt,
   PlatformConformanceSuiteKind,
   PlatformServerRevision,
@@ -3690,6 +3691,26 @@ export class PlatformApiClient extends ReportClient {
     );
   }
 
+  autofillConformanceInputs(
+    params: {
+      projectId: string;
+      serverId: string;
+      connectionId?: string;
+      suites?: PlatformConformanceSuiteKind[];
+      protocolVersion?: string;
+      planId?: string;
+    },
+    options?: RequestOptions
+  ): Promise<PlatformConformanceAutofill> {
+    const { projectId, serverId, ...body } = params;
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/servers/${encodeURIComponent(serverId)}/conformance-autofill`,
+      { body },
+      options
+    );
+  }
+
   /**
    * Start a persisted conformance run against a saved server.
    *
@@ -3706,6 +3727,7 @@ export class PlatformApiClient extends ReportClient {
       engineVersion?: string;
       /** `saved`, the default, runs the server's saved conformance settings. */
       settings?: "saved" | "none";
+      planId?: string;
     },
     options?: RequestOptions
   ): Promise<PlatformConformanceRunReceipt> {
@@ -3724,6 +3746,7 @@ export class PlatformApiClient extends ReportClient {
     if (protocolVersion !== undefined) body.protocolVersion = protocolVersion;
     if (engineVersion !== undefined) body.engineVersion = engineVersion;
     if (settings !== undefined) body.settings = settings;
+    if (params.planId !== undefined) body.planId = params.planId;
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/servers/${encodeURIComponent(

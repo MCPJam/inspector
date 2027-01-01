@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PlatformApiClient,
+  autofillConformanceInputsOperation,
   getConformanceCheckOperation,
   getConformanceReportOperation,
   listConformanceRunsOperation,
@@ -54,6 +55,37 @@ function clientWith(routes: Record<string, unknown>) {
 const CONTEXT = { signal: new AbortController().signal };
 
 describe("conformance operations", () => {
+  it("prepares, polls and starts the same plan without resending inputs", async () => {
+    const path = "POST /api/v1/projects/project-1/servers/server-1/";
+    const routes = {
+      [path + "conformance-autofill"]: { planId: "preview", status: "pending" },
+      [path + "conformance-runs"]: { runId: "run-1", status: "queued" },
+    };
+    const { client, requested } = clientWith(routes);
+    const context = { client, ...CONTEXT };
+    const server = "payments";
+    const { planId } = await autofillConformanceInputsOperation.execute(
+      { server, connectionId: "account", suites: ["protocol"] },
+      context
+    );
+    expect(requested().at(-1)?.body).toEqual({
+      connectionId: "account",
+      suites: ["protocol"],
+    });
+    expect(
+      requested().some(({ url }) => url.pathname.endsWith("/conformance-runs"))
+    ).toBe(false);
+    routes[path + "conformance-autofill"].status = "approved";
+    const decision = await autofillConformanceInputsOperation.execute(
+      { server, planId },
+      context
+    );
+    expect(decision.status).toBe("approved");
+    expect(requested().at(-1)?.body).toEqual({ planId: "preview" });
+    await startConformanceRunOperation.execute({ server, planId }, context);
+    expect(requested().at(-1)?.body).toEqual({ planId: "preview" });
+  });
+
   it("starts a run on a server named in the project, asking for its saved settings", async () => {
     const { client, requested } = clientWith({
       "POST /api/v1/projects/project-1/servers/server-1/conformance-runs": {

@@ -106,6 +106,7 @@ import {
   getDirectorySubmissionEvalsOperation,
   importDirectorySubmissionTestCasesOperation,
   setDirectorySubmissionEvalsOperation,
+  autofillConformanceInputsOperation,
   startConformanceRunOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
@@ -1771,6 +1772,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: recordDirectorySubmissionSnapshotOperation, tier: "direct" },
   { operation: importDirectoryFindingOperation, tier: "direct" },
+  { operation: autofillConformanceInputsOperation, tier: "direct" },
   {
     operation: startConformanceRunOperation,
     tier: "gated",
@@ -1793,7 +1795,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
           // Best-effort by contract: an unresolved name stays a name.
           () => input,
         )),
-        settings: "none",
+        ...(input.planId ? {} : { settings: "none" }),
       }),
     },
     promptNotes: [

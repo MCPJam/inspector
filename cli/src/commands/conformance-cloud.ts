@@ -4,11 +4,13 @@ import {
   getConformanceReportOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
+  autofillConformanceInputsOperation,
   startConformanceRunOperation,
   type ConformanceRunScopedInput,
   type GetConformanceCheckInput,
   type GetConformanceReportInput,
   type ListConformanceRunsInput,
+  type AutofillConformanceInputsInput,
   type StartConformanceRunInput,
 } from "@mcpjam/sdk/platform";
 import {
@@ -28,6 +30,8 @@ import { parsePositiveInteger } from "../lib/server-config.js";
 interface RunOptions extends PlatformOptions {
   project?: string;
   server: string;
+  plan?: string;
+  connectionId?: string;
   suite?: Array<"protocol" | "apps" | "tasks">;
   protocolVersion?: string;
   settings?: "saved" | "none";
@@ -64,6 +68,35 @@ export function registerCloudConformanceCommands(cloud: Command): Command {
       "Hosted conformance runs on saved servers: start, poll, read failures",
     );
 
+  const autofill = addProjectOption(
+    conformance
+      .command("autofill")
+      .description(
+        "Prepare inputs and get a link for user approval. Runs no checks.",
+      )
+      .requiredOption("--server <id-or-name>", "Saved server to check")
+      .option("--connection-id <id>", "Saved account to use")
+      .option(
+        "--suite <suite>",
+        "Protocol, apps or tasks (repeatable)",
+        collect,
+      )
+      .option("--protocol-version <version>", "Pin one MCP protocol version")
+      .option("--plan <id>", "Check a prepared plan without generating again"),
+  );
+  bindOperation<RunOptions, AutofillConformanceInputsInput>(
+    autofill,
+    autofillConformanceInputsOperation,
+    ({ project, server, plan, connectionId, suite, protocolVersion }) => ({
+      project,
+      server,
+      connectionId,
+      suites: suite,
+      protocolVersion,
+      planId: plan,
+    }),
+  );
+
   const run = addProjectOption(
     conformance
       .command("run")
@@ -81,6 +114,10 @@ export function registerCloudConformanceCommands(cloud: Command): Command {
         "--settings <mode>",
         "saved (default) runs the server's saved checks and tool inputs; none runs every check with no tool inputs",
       )
+      .option(
+        "--plan <id>",
+        "Use the exact inputs the user approved in Inspector",
+      )
       .option("--idempotency-key <key>", "Replay guard for a retried start"),
   );
   bindOperation<RunOptions, StartConformanceRunInput>(
@@ -89,6 +126,7 @@ export function registerCloudConformanceCommands(cloud: Command): Command {
     (options) => ({
       project: options.project,
       server: options.server,
+      ...(options.plan ? { planId: options.plan } : {}),
       ...(options.suite ? { suites: options.suite } : {}),
       ...(options.protocolVersion
         ? { protocolVersion: options.protocolVersion }

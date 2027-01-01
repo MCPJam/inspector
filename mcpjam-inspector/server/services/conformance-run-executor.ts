@@ -10,6 +10,7 @@
  * started the run: see {@link guardPersistedConformanceTransport}.
  */
 
+import { markAutofilled } from "../../shared/conformance-autofill-preview.js";
 import {
   redactConformanceReportForSharing,
   runConformance,
@@ -129,6 +130,7 @@ export type ExecutePersistedConformanceArgs = {
    * check with no tool inputs, the way the GitHub and benchmark workers run.
    */
   settings?: ConformanceRunSettings;
+  autofilled?: readonly { suite: string; checkId: string }[];
   /**
    * Each suite's config for those settings, at the protocol version the start
    * resolved before the run existed. Absent: every suite's SDK defaults.
@@ -153,7 +155,7 @@ export type ExecutePersistedConformanceArgs = {
    */
   onRunStarted?: (
     runId: string,
-    meta?: { reused?: boolean; status?: string },
+    meta?: { reused?: boolean; status?: string }
   ) => Promise<void>;
 };
 
@@ -591,14 +593,19 @@ export async function executePersistedConformanceRun(
   const persistProgress = async (
     event: ConformanceRunProgress
   ): Promise<void> => {
-    const body = prepareReportForPersistence(
-      event.suiteKind,
-      event.report ??
-        syntheticIncompleteReport(
-          event.suiteKind,
-          event.error ?? "suite did not produce a report"
-        ),
-      args.oauthHeadlessCheckIds
+    const body = markAutofilled(
+      prepareReportForPersistence(
+        event.suiteKind,
+        event.report ??
+          syntheticIncompleteReport(
+            event.suiteKind,
+            event.error ?? "suite did not produce a report"
+          ),
+        args.oauthHeadlessCheckIds
+      ),
+      args.autofilled
+        ?.filter((check) => check.suite === event.suiteKind)
+        .map((check) => check.checkId)
     );
     const status = event.status === "completed" ? "completed" : "failed";
     try {

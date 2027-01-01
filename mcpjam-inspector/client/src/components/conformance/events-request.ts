@@ -237,6 +237,8 @@ export function useHostedEventsLaunch() {
         protocolVersion?: McpProtocolVersion;
         otherSuites: BrowserSuite[];
         runTimeoutSeconds?: number;
+        connectionId?: string;
+        autofillPlanId?: string;
       },
     ): Promise<Extract<EventsStart, { runId: string }>> => {
       const input = {

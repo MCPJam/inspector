@@ -5,6 +5,10 @@
  */
 
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { AutofillSession, type AutofillView } from "./ConformanceAutofillSession";
+import { useOtherSuites } from "./use-saved-events-start";
+import { approvedRun, type AutofilledRun } from "@/hooks/use-autofilled-run";
+import type { ConformanceAutofillPreview } from "@/shared/conformance-autofill-preview";
 import { Button } from "@mcpjam/design-system/button";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -103,6 +107,7 @@ export function ConformanceSetup({
     probes: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
     events?: EventsStart,
+    autofill?: AutofilledRun,
   ) => void;
 }) {
   // The tools the checks that must call one may use, set in step 2's list,
@@ -312,24 +317,34 @@ export function ConformanceSetup({
     }
   };
 
-  const run = async () => {
+  const otherSuitesFor = useOtherSuites(servers);
+  const run = async (plan?: ConformanceAutofillPreview) => {
     if (!serverName) return;
     const form = eventsForm.current;
     if (hasEvents && isHostedMode()) setStartingEvents(true);
-    const collected =
-      form && (await form.collect(otherSuites, timeoutFor?.(serverName)));
+    const active = plan?.probes ?? probes;
+    const collected = form && (await form.collect(
+      plan ? otherSuitesFor(serverName, plan.selection, effectiveVersion) : otherSuites,
+      timeoutFor?.(serverName),
+      plan ? { autofillPlanId: plan.planId, connectionId: plan.connectionId } : undefined,
+    ));
     setStartingEvents(false);
     // The Events form says what to fix.
     if (form && !collected) return;
     onRun(
       serverName,
       versionPin,
-      selection,
-      collected?.input ? { ...probes, eventsInput: collected.input } : probes,
+      plan?.selection ?? selection,
+      collected?.input ? { ...active, eventsInput: collected.input } : active,
       resolvedVersion,
       collected?.events,
+      ...(plan ? [approvedRun(plan)] : []),
     );
   };
+
+  const ready = canContinue && !(eventsEnabled && picked && eventsPicked === undefined) &&
+    !!(hasEvents || hasOtherChecks);
+  const canRun = ready && (!hasOtherChecks || inputsValid);
 
   const protocolNotice = (
     <ConformanceProtocolConnection
@@ -345,13 +360,13 @@ export function ConformanceSetup({
     />
   );
 
-  return (
+  const render = (autofill: AutofillView) => (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <div className="mx-auto w-full max-w-2xl px-8 py-6">
         <ProgressStepper
           steps={STEPS}
           activeIndex={step}
-          onStepSelect={setStep}
+          onStepSelect={(index) => { if (!autofill.busy && !startingEvents) setStep(index); }}
           ariaLabel="Conformance setup"
         />
 
@@ -457,15 +472,17 @@ export function ConformanceSetup({
                 : "Pick the suites and checks this run covers."}
             </p>
 
+            {autofill.controls && <div className="mt-3 space-y-2">{autofill.controls}</div>}
+
             {/* The protocol list follows the revision picked in step 1. */}
-            <div className="mt-3" inert={startingEvents}>
+            <div className="mt-3" inert={startingEvents || autofill.busy}>
               <ConformanceChecksEditor
                 server={picked}
                 versionPin={effectiveVersion}
                 selection={selection}
                 onChange={setSelection}
-                probes={probes}
-                onProbesChange={setProbes}
+                probes={autofill.probes}
+                onProbesChange={autofill.privateChange ?? setProbes}
                 onValidChange={setInputsValid}
               >
                 {eventsEnabled && picked && (
@@ -476,7 +493,7 @@ export function ConformanceSetup({
                     onSelectionChange={setEventsPicked}
                     server={picked}
                     persist={persistFor?.(picked.name)}
-                    savedInput={probes.eventsInput}
+                    savedInput={autofill.probes.eventsInput}
                   />
                 )}
               </ConformanceChecksEditor>
@@ -489,17 +506,12 @@ export function ConformanceSetup({
                 </Button>
               ) : (
                 <>
-                  <Button variant="ghost" onClick={() => setStep(0)}>
+                  <Button variant="ghost" disabled={autofill.busy} onClick={() => setStep(0)}>
                     Back
                   </Button>
                   <Button
-                    disabled={
-                      !canContinue ||
-                      (eventsEnabled && !!picked && eventsPicked === undefined) ||
-                      (!hasEvents && !hasOtherChecks) ||
-                      (hasOtherChecks && !inputsValid)
-                    }
-                    onClick={() => void run()}
+                    disabled={!canRun || autofill.busy}
+                    onClick={autofill.review ?? (() => void run())}
                   >
                     {RUN_LABEL}
                   </Button>
@@ -510,5 +522,26 @@ export function ConformanceSetup({
         )}
       </div>
     </div>
+  );
+
+  return (
+    <AutofillSession
+      server={step === 1 ? picked : undefined}
+      version={effectiveVersion}
+      selection={selection}
+      probes={probes}
+      suites={[
+        ...otherSuitesFor(serverName ?? "", selection, effectiveVersion),
+        ...(hasEvents ? ["events"] : []),
+      ]}
+      events={() => eventsForm.current}
+      disabled={!ready || startingEvents}
+      canRun={canRun}
+      hasRunnableChecks={(selected) => !!hasEvents ||
+        otherSuitesFor(serverName ?? "", selected, effectiveVersion).length > 0}
+      onRun={run}
+    >
+      {render}
+    </AutofillSession>
   );
 }

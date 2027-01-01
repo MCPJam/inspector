@@ -7,6 +7,18 @@
  * them, or fetch a bounded failing-check projection of the stored reports.
  */
 
+import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
+import {
+  backendFor,
+  invalid,
+  stale,
+} from "../../services/conformance-autofill/backend.js";
+import {
+  agentPlan,
+  prepareInputs,
+  preview,
+  readPlan,
+} from "../../services/conformance-autofill/prepare.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { MCP_PROTOCOL_VERSIONS } from "@mcpjam/sdk";
@@ -51,6 +63,7 @@ function createConvexClient(convexAuthToken: string): ConvexHttpClient {
 }
 
 const startConformanceSchema = z.strictObject({
+  planId: z.string().trim().min(1).max(256).optional(),
   suites: z.array(z.enum(HOSTED_CONFORMANCE_SUITES)).min(1).optional(),
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
   // Refused here, before a run exists: an unknown version used to start a
@@ -160,6 +173,63 @@ async function loadRun(
   return run;
 }
 
+const prepareSchema = startConformanceSchema
+  .pick({
+    suites: true,
+    protocolVersion: true,
+    planId: true,
+  })
+  .extend({ connectionId: z.string().trim().min(1).max(256).optional() });
+
+conformanceRuns.post(
+  "/projects/:projectId/servers/:serverId/conformance-autofill",
+  async (c) => {
+    const body = parseWithSchema(prepareSchema, await readBody(c));
+    const { projectId, serverId } = c.req.param();
+    const api = await backendFor(c, false, {});
+    const plan = body.planId
+      ? preview(await readPlan(api, body.planId))
+      : await prepareInputs(
+          c,
+          api,
+          {
+            projectId,
+            serverId,
+            serverName: serverId,
+            probes: {},
+            selection: {},
+            suites: body.suites ?? [...HOSTED_CONFORMANCE_SUITES],
+            version: body.protocolVersion ?? "auto",
+            connectionId: body.connectionId,
+          },
+          "agent",
+        );
+    if (plan.serverId !== serverId || plan.projectId !== projectId) stale();
+    const url = new URL(
+      `/p/${encodeURIComponent(projectId)}/conformance`,
+      MCPJAM_HOSTED_ORIGIN,
+    );
+    url.searchParams.set("approval", plan.planId);
+    c.header("Cache-Control", "no-store");
+    return v1Resource(c, {
+      planId: plan.planId,
+      status: plan.status,
+      expiresAt: plan.expiresAt,
+      warning: plan.warning,
+      approvalUrl: url.toString(),
+      checks: plan.checks.map(
+        ({ suite, checkId, source, toolName, mayWrite }) => ({
+          suite,
+          checkId,
+          source,
+          toolName,
+          mayWrite,
+        }),
+      ),
+    });
+  },
+);
+
 // ── Start ───────────────────────────────────────────────────────────────
 
 conformanceRuns.post(
@@ -169,21 +239,61 @@ conformanceRuns.post(
     const projectId = c.req.param("projectId");
     const serverId = c.req.param("serverId");
     const convexAuthToken = await getConvexBearerForRequest(c);
+    if (
+      body.planId &&
+      (body.suites ||
+        body.settings ||
+        body.protocolVersion ||
+        body.engineVersion)
+    ) {
+      return invalid(
+        "A prepared plan already determines the suites, settings and version.",
+      );
+    }
+    const plan = body.planId
+      ? await agentPlan(
+          c,
+          await backendFor(c, false, {}),
+          projectId,
+          serverId,
+          body.planId,
+        )
+      : undefined;
     const authorized = await authorizeServer(
       c,
       convexAuthToken,
       projectId,
       serverId,
+      ...(plan ? [{ connectionId: plan.scope.connectionId }] : []),
     );
+    if (
+      plan &&
+      (authorized.oauthCredentialId !== plan.scope.connectionId ||
+        authorized.oauthCredentialAuthorizedAt !== plan.scope.authorizedAt ||
+        authorized.serverConfig.updatedAt !== plan.scope.serverUpdatedAt)
+    )
+      stale();
     const receipt = await startHostedConformanceRun({
       convexToken: convexAuthToken,
       projectId,
       serverId,
       authorized,
-      suites: body.suites,
+      ...(plan
+        ? {
+            prepared: plan,
+            externalRunId: `autofill:${body.planId}`,
+            suites: z
+              .array(z.enum(HOSTED_CONFORMANCE_SUITES))
+              .parse(plan.suites),
+          }
+        : { suites: body.suites }),
       // The header wins, in the order the eval launch routes read it.
       idempotencyKey: readAnyIdempotencyKey(c) ?? body.idempotencyKey,
-      protocolVersion: body.protocolVersion,
+      protocolVersion: plan
+        ? plan.version === "auto"
+          ? undefined
+          : plan.version
+        : body.protocolVersion,
       engineVersion: body.engineVersion,
       settings: body.settings,
       launcher: readLaunchContext(c)?.launcher,

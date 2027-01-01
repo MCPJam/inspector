@@ -32,6 +32,8 @@ import {
 // ── Types ───────────────────────────────────────────────────────────────
 
 export interface ConformanceRunBudget {
+  /** Use the account that supplied the reviewed inputs throughout the run. */
+  connectionId?: string;
   runTimeoutSeconds?: number;
   remainingRunTimeoutMs?: number;
   signal?: AbortSignal;
@@ -119,6 +121,7 @@ export async function runProtocolConformance(
       const request = buildServerRequest(serverNameOrId);
       return webPost("/api/web/conformance/protocol", {
         ...request,
+        ...(options?.connectionId ? { connectionId: options.connectionId } : {}),
         ...versionFields,
       }, ...(options?.signal ? [{ signal: options.signal }] : []));
     },
@@ -154,6 +157,7 @@ export async function runAppsConformance(
       const request = buildServerRequest(serverNameOrId);
       return webPost("/api/web/conformance/apps", {
         ...request,
+        ...(options?.connectionId ? { connectionId: options.connectionId } : {}),
         ...checkFields,
       }, ...(options?.signal ? [{ signal: options.signal }] : []));
     },
@@ -208,6 +212,7 @@ export async function runTasksConformance(
       const request = buildServerRequest(serverNameOrId);
       return webPost("/api/web/conformance/tasks", {
         ...request,
+        ...(options?.connectionId ? { connectionId: options.connectionId } : {}),
         ...optionFields,
       }, ...(options?.signal ? [{ signal: options.signal }] : []));
     },
@@ -233,6 +238,7 @@ export async function startOAuthConformance(
       const request = buildServerRequest(input.serverNameOrId);
       return webPost("/api/web/conformance/oauth/start", {
         ...request,
+        ...(input.connectionId ? { connectionId: input.connectionId } : {}),
         ...conformanceBudgetFields(input),
         oauthProfile: input.oauthProfile,
         callbackOrigin: input.callbackOrigin,
@@ -303,6 +309,7 @@ export type EventsStart = (EventsRunRequest & { runTimeoutSeconds?: number }) | 
 export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
 
 export interface RunEventsConformanceInput extends ConformanceRunBudget {
+  autofillPlanId?: string;
   protocolVersion?: McpProtocolVersion;
   launchId?: string;
   otherSuites?: BrowserSuite[];
@@ -398,6 +405,8 @@ export async function runEventsConformanceApi(
         "/api/web/conformance/events",
         {
           ...request, ...payload,
+          ...(options?.connectionId ? { connectionId: options.connectionId } : {}),
+          ...(options?.autofillPlanId ? { autofillPlanId: options.autofillPlanId } : {}),
           launchId: options?.launchId ?? crypto.randomUUID(),
           otherSuites: options?.otherSuites ?? [],
         },

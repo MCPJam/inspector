@@ -14,6 +14,7 @@ import { reportAdviceGroups } from "./ConformanceAdvice";
 
 /** One check of a saved suite, as its report stores it. */
 export type SavedReportCase = {
+  aiAutofilled?: boolean;
   id: string;
   title: string;
   status: string;

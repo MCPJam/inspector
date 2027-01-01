@@ -12,6 +12,22 @@ export type PlatformConformanceSuiteKind = "protocol" | "apps" | "tasks";
  */
 export type PlatformConformanceSettingsSource = "saved" | "defaults" | "none";
 
+/** A private preview. The member approves it in Inspector. */
+export interface PlatformConformanceAutofill {
+  planId: string;
+  status: "pending" | "approved" | "denied" | "claimed";
+  expiresAt: number;
+  approvalUrl: string;
+  warning: string;
+  checks: Array<{
+    suite: string;
+    checkId: string;
+    source: "manual" | "ai" | "missing";
+    toolName?: string;
+    mayWrite?: boolean;
+  }>;
+}
+
 /** The `202` receipt. Poll the run detail; do not re-POST. */
 export interface PlatformConformanceRunReceipt {
   runId: string;
@@ -83,6 +99,7 @@ export interface PlatformConformanceReportCheck {
   groupId: string;
   status: string;
   pending: boolean;
+  aiAutofilled?: true;
   skipReason?: string;
   error?: string;
 }
@@ -120,6 +137,7 @@ export interface PlatformConformanceCheck {
   title: string;
   category: string;
   status: string;
+  aiAutofilled?: true;
   skipReason?: string;
   pending: boolean;
   durationMs: number | null;

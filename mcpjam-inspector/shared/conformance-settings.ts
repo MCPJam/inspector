@@ -496,7 +496,7 @@ export function pinToLead(
   return next;
 }
 
-function leadCopy(key: OwnInputProbeKey, lead: ConformanceProbe) {
+export function leadCopy(key: OwnInputProbeKey, lead: ConformanceProbe) {
   return key === "logLevelOverride" && lead.level
     ? { ...copyTool(lead), level: lead.level }
     : copyTool(lead);
@@ -565,7 +565,7 @@ function probeRuns(
 }
 
 /** Whether one protocol check or advice runs with this pin and these picks. */
-function runsWithPin(
+export function runsWithPin(
   id: MCPCheckId | MCPReadinessId,
   pin: ProtocolVersionPin,
   checkIds?: readonly string[],

@@ -170,6 +170,20 @@ describe("What Run takes from the Events form", () => {
     ),
   });
 
+  it("previews untouched Events checks without starting them and discards the private draft", async () => {
+    render(<Form savedInput={picked("events-3")} />);
+    const generated = {
+      enabled: true,
+      eventName: "order",
+      arguments: { workspace: "current" },
+    };
+    act(() => formRef.current!.applyAutofill({ checkInputs: { "events-3": generated } }));
+    expect(formRef.current!.snapshot(false).input.checkInputs?.["events-3"]).toMatchObject(generated);
+    expect(run).not.toHaveBeenCalled();
+    act(() => formRef.current!.discardAutofill());
+    expect(formRef.current!.snapshot(false).input.checkInputs?.["events-3"]?.eventName).toBeUndefined();
+  });
+
   it("defaults to checks 1 and 2 on Push and remembers clearing both", async () => {
     flags.add("conformance-events-push-and-shoulds");
     vi.mocked(loadEventsCatalog).mockResolvedValue({

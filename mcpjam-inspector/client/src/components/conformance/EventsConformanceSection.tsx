@@ -43,6 +43,7 @@ import {
   type ModeDraft,
 } from "./events-conformance-draft";
 import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
+import { editedEvent } from "./autofill-inputs";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
 import { NeedsInputTag } from "./ConformanceCheckRows";
@@ -69,6 +70,10 @@ export interface EventsFormResult {
 }
 
 export interface EventsFormHandle {
+  /** Capture safe drafts without saving POST credentials or launching Events. */
+  snapshot: (omitDefaults: boolean) => { input: EventsConformanceInput; checkIds: string[] };
+  applyAutofill: (input?: EventsConformanceInput) => void;
+  discardAutofill: () => void;
   /**
    * Reads the form for a run that also covers `otherSuites`. Hosted starts its
    * Events checks here, in the background. Undefined when something must be
@@ -77,6 +82,7 @@ export interface EventsFormHandle {
   collect: (
     otherSuites: BrowserSuite[],
     runTimeoutSeconds?: number,
+    autofill?: { autofillPlanId: string; connectionId?: string },
   ) => Promise<EventsFormResult | undefined>;
 }
 
@@ -275,6 +281,7 @@ function EventsSection({
   const collect: EventsFormHandle["collect"] = async (
     otherSuites,
     runTimeoutSeconds,
+    autofill,
   ) => {
     if (pendingDefaults) return undefined;
     setError(null);
@@ -312,6 +319,7 @@ function EventsSection({
         {
           ...(protocolVersion ? { protocolVersion } : {}),
           otherSuites,
+          ...autofill,
           ...(runTimeoutSeconds ? { runTimeoutSeconds } : {}),
         },
       );
@@ -322,7 +330,42 @@ function EventsSection({
     }
   };
 
-  useImperativeHandle(formRef, () => ({ collect }));
+  // A user may have typed an unsaved POST URL. Keep it in the browser even
+  // when Autofill supplies the missing event or arguments for the same row.
+  const beforeAutofill = useRef<Record<string, ModeDraft> | null>(null);
+  useImperativeHandle(formRef, () => ({
+    applyAutofill(input) {
+      beforeAutofill.current ??= drafts;
+      const merged = { ...drafts };
+      for (const [id, value] of Object.entries(input?.checkInputs ?? {})) {
+        if (!value?.enabled) continue;
+        const current = draftFor(id);
+        const generated = savedEventsDraft(id, value, hosted);
+        merged[id] = {
+          ...generated,
+          ...(current.triggerKind === "url" && value.trigger?.kind === "url" ? current : {}),
+          eventName: generated.eventName,
+          argumentsJson: generated.argumentsJson,
+          replayLimit: generated.replayLimit,
+        };
+      }
+      setDrafts(merged);
+    },
+    discardAutofill() {
+      if (beforeAutofill.current) setDrafts(beforeAutofill.current);
+      beforeAutofill.current = null;
+    },
+    collect,
+    snapshot: (omitDefaults) => ({
+      input: {
+        profile,
+        checkInputs: omitDefaults
+          ? Object.fromEntries(checkIds.map((id) => [id, drafts[id] ? editedEvent(savedInput?.checkInputs?.[id], savedChecks[id]) : { enabled: true }]))
+          : savedChecks,
+      },
+      checkIds: [...checkIds],
+    }),
+  }));
 
   return (
     <div data-testid="conformance-events-section">

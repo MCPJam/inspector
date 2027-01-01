@@ -764,6 +764,45 @@ describe("v1 persisted conformance runs", () => {
       expect(checkConformanceConnectionMock).toHaveBeenCalledTimes(1);
     });
 
+    it("claims an approved plan only once, after rate limiting, without reading newer defaults", async () => {
+      const claim = vi.fn(async () => {});
+      const toolCallProbe = { toolName: "echo", arguments: { message: "approved" } };
+      const args: Parameters<typeof startHostedConformanceRun>[0] = {
+        convexToken: "tok",
+        projectId: RUN_ROW.projectId,
+        serverId: "s1",
+        authorized: HTTP_SERVER,
+        externalRunId: "autofill:plan",
+        startLimitKey: "user",
+        suites: ["protocol"],
+        protocolVersion: "2025-11-25",
+        prepared: {
+          claim,
+          checks: [],
+          probes: { toolCallProbe },
+          selection: {},
+          runTimeoutSeconds: 45,
+        },
+        translateError: (error) => new Error(String(error)),
+      };
+      takeConformanceStartSlotMock.mockReturnValueOnce({ retryAfterSeconds: 2 });
+      await expect(startHostedConformanceRun(args)).rejects.toMatchObject({ status: 429 });
+      expect(claim).not.toHaveBeenCalled();
+      expect(await startHostedConformanceRun(args)).toMatchObject({ deduped: false });
+      convexQueryMock.mockResolvedValueOnce(RUN_ROW);
+      expect(await startHostedConformanceRun(args)).toMatchObject({ deduped: true });
+      expect(claim).toHaveBeenCalledOnce();
+      expect(executePersistedConformanceRunMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          runTimeoutSeconds: 45,
+          settings: expect.objectContaining({ probes: { toolCallProbe } }),
+        }),
+      );
+      expect(convexQueryMock).not.toHaveBeenCalledWith(
+        "conformanceSettings:getServerSettings", expect.anything(),
+      );
+    });
+
     it("starts a caller's own external run ID as given, over an idempotency key", async () => {
       const receipt = await startHostedConformanceRun({
         convexToken: "tok",

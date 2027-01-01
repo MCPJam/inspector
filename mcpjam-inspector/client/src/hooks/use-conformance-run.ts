@@ -1,3 +1,4 @@
+import { useAutofilledRun } from "./use-autofilled-run";
 import { TaskRecovery } from "./task-conformance-recovery";
 import { useTaskConformance } from "./use-task-conformance";
 import { useShownSelectionRef } from "./use-shown-selection-ref";
@@ -158,9 +159,10 @@ export function useConformanceRun({
 }: UseConformanceRunOptions): UseConformanceRunResult {
   const httpServer = isHttpServer(server);
   const serverConfigKey = conformanceTargetKey(server);
+  const autofill = useAutofilledRun();
   const taskRecovery=useMemo(()=>new TaskRecovery(serverConfigKey,
-    taskTarget && {projectId:taskTarget.projectId,serverId:taskTarget.serverId}),
-    [serverConfigKey,taskTarget?.projectId,taskTarget?.serverId]);
+    taskTarget && {projectId:taskTarget.projectId,serverId:taskTarget.serverId}, autofill),
+    [serverConfigKey,taskTarget?.projectId,taskTarget?.serverId,autofill]);
   const [protocol, setProtocol] = useState<ProtocolSuiteState>(() =>
     createProtocolState(server),
   );

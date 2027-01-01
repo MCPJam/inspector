@@ -137,6 +137,9 @@ async function resolveHostedHttpConfig(
     wsBody.projectId,
     wsBody.serverId,
     {
+      ...(typeof body.connectionId === "string"
+        ? { connectionId: body.connectionId }
+        : {}),
       accessScope: wsBody.accessScope,
       scenarioId: wsBody.scenarioId,
       accessVersion: wsBody.accessVersion,
@@ -144,6 +147,13 @@ async function resolveHostedHttpConfig(
   );
 
   assertCheckable(auth);
+  if (body.connectionId && auth.oauthCredentialId !== body.connectionId) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.CONFLICT,
+      "The selected account changed. Review your inputs again."
+    );
+  }
   if (auth.serverConfig.transportType !== "http") {
     throw new WebRouteError(
       400,
@@ -236,6 +246,9 @@ async function resolveHostedServerConfig(
     wsBody.projectId,
     wsBody.serverId,
     {
+      ...(typeof body.connectionId === "string"
+        ? { connectionId: body.connectionId }
+        : {}),
       accessScope: wsBody.accessScope,
       scenarioId: wsBody.scenarioId,
       accessVersion: wsBody.accessVersion,
@@ -243,6 +256,13 @@ async function resolveHostedServerConfig(
   );
 
   assertCheckable(auth);
+  if (body.connectionId && auth.oauthCredentialId !== body.connectionId) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.CONFLICT,
+      "The selected account changed. Review your inputs again."
+    );
+  }
   onAccount?.(auth.oauthCredentialId ?? null);
   const revealed =
     auth.serverConfig.transportType === "http" && !auth.serverConfig.mock

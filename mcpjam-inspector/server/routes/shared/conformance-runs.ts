@@ -12,6 +12,8 @@
  * this surface into an authenticated fetch primitive.
  */
 
+import type { Draft } from "../../services/conformance-autofill/backend.js";
+import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "../../../shared/conformance-timeout.js";
 import type { ConvexHttpClient } from "convex/browser";
 import type { McpProtocolVersion } from "@mcpjam/sdk";
 import type { RunLauncher } from "../../utils/launch-context.js";
@@ -101,6 +103,10 @@ export interface StartHostedConformanceRunInput {
   engineVersion?: string;
   /** The server's saved settings (the default), or none. */
   settings?: ConformanceSettingsMode;
+  /** Only the frozen inputs needed by the runner, never the account history. */
+  prepared?: Pick<Draft, "selection" | "probes" | "checks" | "runTimeoutSeconds"> & {
+    claim: () => Promise<void>;
+  };
   /** The client's declared launcher, from the launch headers. */
   launcher?: RunLauncher;
   /**
@@ -139,6 +145,7 @@ export type ConformanceReportCheck = {
   groupId: string;
   status: string;
   pending: boolean;
+  aiAutofilled?: true;
   skipReason?: string;
   error?: string;
 };
@@ -259,13 +266,22 @@ export async function startHostedConformanceRun(
     fetchFn: mockTransport ?? createConformanceFetch("MCP server"),
     baseFetch: mockTransport ?? createConformanceFetch("MCP server"),
   };
-  const settings = await readConformanceRunSettings(convex, {
-    projectId: input.projectId,
-    serverId: input.serverId,
-    mode: input.settings ?? "saved",
-  }).catch((error: unknown) => {
-    throw input.translateError(error);
-  });
+  const settings = input.prepared
+    ? {
+        source: "saved" as const,
+        probes: input.prepared.probes,
+        selection: input.prepared.selection,
+        runTimeoutSeconds:
+          input.prepared.runTimeoutSeconds ??
+          DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
+      }
+    : await readConformanceRunSettings(convex, {
+        projectId: input.projectId,
+        serverId: input.serverId,
+        mode: input.settings ?? "saved",
+      }).catch((error: unknown) => {
+        throw input.translateError(error);
+      });
   // Resolved before the run exists, as the app does before Run: which suites
   // have checks to run, and which tools they call, depend on the version.
   const suiteConfigs = await suiteConfigsForRun(
@@ -273,6 +289,17 @@ export async function startHostedConformanceRun(
     server,
     input.protocolVersion,
   );
+  if (
+    input.prepared &&
+    input.protocolVersion &&
+    suiteConfigs.protocolVersion !== input.protocolVersion
+  ) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.CONFLICT,
+      "The server protocol changed. Prepare the inputs again.",
+    );
+  }
   const requestedSuites = suitesKeptBySettings(
     input.suites && input.suites.length > 0 ? input.suites : DEFAULT_SUITES,
     settings,
@@ -302,6 +329,14 @@ export async function startHostedConformanceRun(
     if (limitKey !== undefined) releaseConformanceStartSlot(limitKey);
   };
 
+  if (input.prepared) {
+    try {
+      await input.prepared.claim();
+    } catch (error) {
+      giveBackSlot();
+      throw error;
+    }
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     void executePersistedConformanceRun({
@@ -317,8 +352,16 @@ export async function startHostedConformanceRun(
       actorLabel: "MCPJam API",
       settings,
       suiteConfigs,
+      ...(input.prepared
+        ? {
+            autofilled: input.prepared.checks.filter(
+              (check) => check.source === "ai",
+            ),
+          }
+        : {}),
       ...(input.launcher ? { launcher: input.launcher } : {}),
-      runTimeoutSeconds: settings.runTimeoutSeconds ?? input.defaultRunTimeoutSeconds,
+      runTimeoutSeconds:
+        settings.runTimeoutSeconds ?? input.defaultRunTimeoutSeconds,
       externalRunId,
       onRunStarted: async (runId, meta) => {
         if (settled) return;
@@ -461,6 +504,7 @@ function flattenCases(
         title: String(rec.title ?? rec.id ?? ""),
         groupId,
         status: String(rec.status ?? ""),
+        ...(rec.aiAutofilled === true ? { aiAutofilled: true as const } : {}),
         pending: rec.pending === true,
         ...(typeof rec.skipReason === "string"
           ? { skipReason: rec.skipReason }

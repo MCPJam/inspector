@@ -105,6 +105,7 @@ import { TracingTab } from "./components/TracingTab";
 import { WebmcpInspectorTab } from "./components/webmcp-inspector/WebmcpInspectorTab";
 import { OAuthFlowTab } from "./components/OAuthFlowTab";
 import { createConformanceConnector } from "./components/conformance/connect-conformance-server";
+import { ConformanceAutofillScope } from "./components/conformance/ConformanceAutofill";
 import { ConformanceTab } from "./components/conformance/ConformanceTab";
 import { conformanceRunOriginState } from "./components/conformance/conformance-run-origin";
 import { ServerDetailModal } from "./components/connection/ServerDetailModal";
@@ -1809,7 +1810,7 @@ export function ConformanceRoute() {
     reconnectServerWithResult,
   });
   return (
-    <>
+    <ConformanceAutofillScope projectId={convexProjectId} serversByName={serversByName}>
       <ConformanceTab
         key={convexProjectId ?? "local"}
         server={selectedServerEntry ?? null}
@@ -1878,7 +1879,7 @@ export function ConformanceRoute() {
           hostedServerId={editingServerId}
         />
       ) : null}
-    </>
+    </ConformanceAutofillScope>
   );
 }
 
@@ -1913,40 +1914,42 @@ export function ConformanceRunDetailRoute() {
   const raw =
     params.runId ?? pathname.replace(/\/+$/, "").split("/").pop() ?? "";
   return (
-    <ConformanceRunDetailPage
-      runId={decodeParam(raw) ?? raw}
-      projectId={convexProjectId}
-      serverNames={serversById}
-      serversLoading={isLoading || isBootstrapping}
-      serverSettings={
-        saveDefaults
-          ? {
-              defaults: defaultsByServer,
-              loaded: true,
-              inputs: inputsByServer,
-              load: loadDefaults,
-              // Runtime entries drop saved auth flags, which CI export needs.
-              servers: projectServers,
-              connect: async (name, options) => {
-                const result = await ensureServersReady(
-                  [name],
-                  options?.signIn
-                    ? { allowInteractiveOAuthFlow: true }
-                    : undefined,
-                );
-                return result.readyServerNames.includes(name)
-                  ? "ready"
-                  : result.reauthServerNames.includes(name)
-                    ? "reauth"
-                    : "failed";
-              },
-              save: saveDefaults,
-              timeouts: timeoutsByServer,
-              saveTimeout,
-            }
-          : undefined
-      }
-    />
+    <ConformanceAutofillScope projectId={convexProjectId} serversByName={serversByName}>
+      <ConformanceRunDetailPage
+        runId={decodeParam(raw) ?? raw}
+        projectId={convexProjectId}
+        serverNames={serversById}
+        serversLoading={isLoading || isBootstrapping}
+        serverSettings={
+          saveDefaults
+            ? {
+                defaults: defaultsByServer,
+                loaded: true,
+                inputs: inputsByServer,
+                load: loadDefaults,
+                // Runtime entries drop saved auth flags, which CI export needs.
+                servers: projectServers,
+                connect: async (name, options) => {
+                  const result = await ensureServersReady(
+                    [name],
+                    options?.signIn
+                      ? { allowInteractiveOAuthFlow: true }
+                      : undefined,
+                  );
+                  return result.readyServerNames.includes(name)
+                    ? "ready"
+                    : result.reauthServerNames.includes(name)
+                      ? "reauth"
+                      : "failed";
+                },
+                save: saveDefaults,
+                timeouts: timeoutsByServer,
+                saveTimeout,
+              }
+            : undefined
+        }
+      />
+    </ConformanceAutofillScope>
   );
 }
 

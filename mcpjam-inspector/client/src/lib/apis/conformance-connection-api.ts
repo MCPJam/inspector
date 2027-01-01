@@ -23,6 +23,7 @@ export function checkConformanceConnection(
     hosted: () =>
       webPost("/api/web/conformance/connection-check", {
         ...buildServerRequest(serverName),
+        ...(budget?.connectionId ? { connectionId: budget.connectionId } : {}),
         protocolVersion,
         ...conformanceBudgetFields(budget),
       }, ...(budget?.signal ? [{ signal: budget.signal }] : [])),

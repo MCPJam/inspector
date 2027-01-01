@@ -56,6 +56,7 @@ import guestSession from "./guest-session.js";
 import serverConnectionsWeb from "./server-connections.js";
 import guestToken from "./guest-token.js";
 import chatHistory from "./chat-history.js";
+import { autofillRoutes } from "../shared/conformance-autofill.js";
 import conformanceWeb from "./conformance.js";
 import conformanceShared from "./conformance-shared.js";
 import sharedResources from "./shared-resources.js";
@@ -382,6 +383,7 @@ web.route("/server-connections", serverConnectionsWeb);
 // `sessionAuthMiddleware` bypasses `/api/web/*` entirely.
 web.route("/guest-token", guestToken);
 web.route("/chat-history", chatHistory);
+web.route("/conformance/autofill", autofillRoutes(false));
 web.route("/conformance", conformanceWeb);
 web.route("/server-features", hostedServerFeatureRoutes);
 web.route("/mrtr", mrtrContinuation);

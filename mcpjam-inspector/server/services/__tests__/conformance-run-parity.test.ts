@@ -10,9 +10,13 @@
  * of input), and a protocol pin that filters a legacy-only check out.
  */
 import http from "node:http";
+import { Hono } from "hono";
+import { withCatalog } from "../conformance-autofill/catalog.js";
+import { planConformanceAutofill } from "../../../shared/conformance-autofill.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import {
+  MCPClientManager,
   scoreFromProtocolResult,
   toConformanceReport,
   type ConformanceReport,
@@ -147,7 +151,7 @@ async function runAsTheAppDoes() {
   };
 }
 
-async function runAsAHostedStartDoes() {
+async function runAsAHostedStartDoes(autofilled?: string) {
   const reports = new Map<string, ConformanceReport>();
   const client = {
     query: vi.fn(async () => ROW),
@@ -192,12 +196,93 @@ async function runAsAHostedStartDoes() {
     protocolVersion: PIN,
     settings,
     suiteConfigs,
+    autofilled: autofilled ? [{ suite: "protocol", checkId: autofilled }] : [],
     runTimeoutSeconds: settings.runTimeoutSeconds,
   });
   return { suites, report: reports.get("protocol") };
 }
 
 describe("hosted runs and the app run the same saved settings the same way", () => {
+  it("waits for a real server catalog and discovers tools and prompts without calling them", async () => {
+    toolCalls.length = 0;
+    const manager = new MCPClientManager({
+      fixture: { url: new URL(url), mcpProtocolVersion: PIN },
+    });
+    const app = new Hono();
+    app.onError((error) => { throw error; });
+    app.post("/", async (c) => {
+      c.mcpClientManager = manager;
+      return withCatalog(
+        c,
+        {
+          token: "fixture",
+          post: async () => {
+            throw new Error("Unexpected backend call");
+          },
+        },
+        {
+          projectId: "p1",
+          serverName: "fixture",
+          version: "auto",
+          local: true,
+          suites: ["protocol"],
+        },
+        async (catalog, scope) => {
+          const plan = planConformanceAutofill({
+            ...catalog,
+            suites: ["protocol"],
+            selection: {
+              protocol: ["progress-values-increase"],
+              protocolAdvice: [],
+            },
+            history: [
+              {
+                toolName: "echo",
+                arguments: { message: "test" },
+                behaviors: ["progress-multiple"],
+              },
+            ],
+          });
+          return c.json({
+            scope,
+            version: catalog.version,
+            prompts: catalog.prompts,
+            probes: plan.probes,
+          });
+        },
+      );
+    });
+    try {
+      const res = await app.request("/", { method: "POST" });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        version: PIN,
+        scope: { projectId: "p1" },
+        prompts: expect.arrayContaining([
+          expect.objectContaining({ name: "welcome" }),
+        ]),
+        probes: {
+          progressProbe: { toolName: "echo", arguments: { message: "test" } },
+        },
+      });
+      expect(toolCalls).toHaveLength(0);
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  }, 30_000);
+
+  it("preserves the verdict and score when an input came from Autofill", async () => {
+    const id = "modern-tool-output-schema-conformant";
+    const app = await runAsTheAppDoes();
+    const { report } = await runAsAHostedStartDoes(id);
+    if (!report) throw new Error("Expected a persisted report");
+    expect(summarize(report)).toEqual(summarize(app));
+    const cases = report.groups.flatMap((group) => group.cases);
+    expect(cases.filter((entry) => "aiAutofilled" in entry)).toEqual([
+      expect.objectContaining({ id, aiAutofilled: true }),
+    ]);
+  }, 120_000);
+
   it("calls the same tools, selects the same checks and scores the same", async () => {
     toolCalls.length = 0;
     const app = await runAsTheAppDoes();
