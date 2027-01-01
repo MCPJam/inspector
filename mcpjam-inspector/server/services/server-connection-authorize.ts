@@ -64,6 +64,7 @@ export interface PreparedAuthorization {
   state: string;
   clientId: string;
   clientSecret?: string;
+  tokenEndpointAuthMethod?: string;
   /** Recorded before the redirect so the callback's RFC 9207 `iss` has an
    * authoritative comparison target. Rediscovering it at redemption time would
    * compare the value against itself. */
@@ -366,6 +367,7 @@ async function prepare(
 
   let clientId: string;
   let clientSecret: string | undefined;
+  let tokenEndpointAuthMethod: string | undefined;
   try {
     const registered = await registerClient(info.authorizationServerUrl, {
       metadata,
@@ -382,6 +384,11 @@ async function prepare(
     });
     clientId = registered.client_id;
     clientSecret = registered.client_secret;
+    // If the registration response omits the method, keep the requested method
+    // for confidential clients so redemption doesn't fall back to HTTP Basic.
+    tokenEndpointAuthMethod =
+      registered.token_endpoint_auth_method ??
+      (clientSecret ? authMethod : undefined);
   } catch (error) {
     if (error instanceof BlockedEgressTargetError) {
       throw new AuthorizationPrepareError(error.message, "URL_NOT_ALLOWED");
@@ -412,6 +419,7 @@ async function prepare(
     state,
     clientId,
     clientSecret,
+    tokenEndpointAuthMethod,
     issuer,
     oauthResourceUrl: resource ? String(resource) : undefined,
   };
