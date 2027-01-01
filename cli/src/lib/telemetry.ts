@@ -399,24 +399,26 @@ export function captureUsageErrorEvent(
 }
 
 /**
- * The forced quit of a long-running command (its second Ctrl+C). Records the
- * run as interrupted, waits at most 1s for telemetry, then exits with 130.
- * Called again while that wait is running, it exits at once.
+ * Quit on a signal: a long-running command's second Ctrl+C, or a signal no
+ * command handles. Records the run as interrupted, waits at most 1s for
+ * telemetry, then exits. Called again while that wait is running, it exits at
+ * once.
  */
 export async function exitInterrupted(
   exit: (code: number) => void = (code) => process.exit(code),
+  exitCode = INTERRUPTED_EXIT_CODE,
 ): Promise<void> {
   const run = activeRun;
   if (!run || run.forcedExitStarted) {
-    exit(INTERRUPTED_EXIT_CODE);
+    exit(exitCode);
     return;
   }
 
   run.forcedExitStarted = true;
   recordCommandOutcome("interrupted");
-  captureCommandEvent(INTERRUPTED_EXIT_CODE, "interrupted");
+  captureCommandEvent(exitCode, "interrupted");
   await flushRun(run, FORCED_EXIT_FLUSH_TIMEOUT_MS);
-  exit(INTERRUPTED_EXIT_CODE);
+  exit(exitCode);
 }
 
 /**
