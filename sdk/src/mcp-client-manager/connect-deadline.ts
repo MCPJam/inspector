@@ -7,7 +7,8 @@ import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
  */
 export async function withConnectDeadline<T>(
   connect: Promise<T>,
-  timeout: number
+  timeout: number,
+  wait: (pending: Promise<T>) => Promise<T>
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
@@ -22,7 +23,9 @@ export async function withConnectDeadline<T>(
     }, timeout);
   });
   try {
-    return await Promise.race([connect, deadline]);
+    // Keep cancellation inside the timer's lifetime. The transport can
+    // stay pending after abort. A timeout must also release the abort listener.
+    return await wait(Promise.race([connect, deadline]));
   } finally {
     clearTimeout(timer);
   }

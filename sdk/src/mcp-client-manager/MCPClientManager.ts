@@ -4177,12 +4177,10 @@ export class MCPClientManager {
       signal?.throwIfAborted();
       state.transport = sseTransport;
       this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
-      await this.awaitWithAbort(
-        withConnectDeadline(
-          client.connect(wrapped, { timeout, signal }),
-          timeout
-        ),
-        signal
+      await withConnectDeadline(
+        client.connect(wrapped, { timeout, signal }),
+        timeout,
+        (attempt) => this.awaitWithAbort(attempt, signal)
       );
       return sseTransport;
     } catch (error) {
