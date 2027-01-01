@@ -1,11 +1,10 @@
 /**
  * The arguments a conformance check sends with its tool or prompt. When the
  * input schema lists its arguments, they are filled in as a form, one field
- * per argument, the same form the Events checks use; nobody has to know the
- * names or write JSON, but Raw JSON is one click away. A tool whose schema
- * takes no arguments shows nothing; one with no schema at all (a saved tool
- * the server no longer lists), or saved arguments the schema does not list,
- * keep the free-form editor.
+ * per argument, as in the Events checks; nobody has to know the
+ * names or write JSON. A tool whose schema takes no arguments shows nothing;
+ * one with no schema at all (a saved tool the server no longer lists), or
+ * saved arguments the schema does not list, keep the free-form editor.
  */
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { EventJsonEditor } from "@/components/events/SubscribeForm";
@@ -160,10 +159,10 @@ function SchemaArgsForm({
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
-  // The fields and the Raw JSON text keep their own drafts (a half-typed
-  // number, a JSON box mid-edit), so they live here and the saved arguments
-  // follow them. The draft remembers which arguments it is FOR: arguments
-  // replaced from elsewhere (a reset, another row's choice) re-derive it, as
+  // Fields keep their own drafts (a half-typed number, a JSON box mid-edit),
+  // so they live here and the saved arguments follow them. The draft
+  // remembers which arguments it is FOR: arguments replaced from elsewhere
+  // (a reset, another row's choice) re-derive the fields, as
   // `RawArgsJsonEditor` does with its text.
   const valueKey = JSON.stringify(value);
   const draftFor = (defaults = NO_DEFAULTS) => ({
@@ -205,11 +204,8 @@ function SchemaArgsForm({
   const argsFrom = (next: FormField[]) => ({
     ...Object.fromEntries(
       next
-        .filter(
-          (field) =>
-            pickedEmpty(field) ||
-            (field.isSet && field.value === "" && value[field.name] === ""),
-        )
+        .filter((field) => field.isSet && field.value === "")
+        .filter((field) => pickedEmpty(field) || value[field.name] === "")
         .map((field) => [field.name, ""]),
     ),
     ...buildParametersFromFields(
@@ -218,11 +214,7 @@ function SchemaArgsForm({
   });
   const update = (next: FormField[]) => {
     const args = argsFrom(next);
-    setDraft({
-      fields: next,
-      text: jsonOf(args),
-      forValue: JSON.stringify(args),
-    });
+    setDraft({ ...draft, fields: next, forValue: JSON.stringify(args) });
     onChange(args);
   };
   const updateText = (next: string) => {
@@ -232,11 +224,7 @@ function SchemaArgsForm({
       return;
     }
     const args = parsed.value ?? {};
-    setDraft({
-      fields: fieldsFor(inputSchema, args, NO_DEFAULTS),
-      text: next,
-      forValue: JSON.stringify(args),
-    });
+    setDraft({ ...draft, text: next, forValue: JSON.stringify(args) });
     onChange(args);
   };
   // A tool picked with nothing saved shows its schema defaults as set, so
@@ -256,8 +244,8 @@ function SchemaArgsForm({
         on: raw,
         disabled: invalid,
         onToggle: () => {
-          // The text may name arguments the fields were not made with.
-          if (raw) setDraft(draftFor());
+          // Only the side in view follows the edits, so the other starts over.
+          setDraft(draftFor());
           onRawChange(!raw);
         },
       }}
