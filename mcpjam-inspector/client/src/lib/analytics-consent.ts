@@ -74,6 +74,10 @@ export function hasAnalyticsConsent(): boolean {
   return !isAnalyticsConsentRequired();
 }
 
+function mustStillAnswer(): boolean {
+  return isAnalyticsConsentRequired() && getAnalyticsConsent() === null;
+}
+
 export function setAnalyticsConsent(
   client: AnalyticsConsentClient,
   consent: AnalyticsConsent,
@@ -203,10 +207,11 @@ export function predatesAnalyticsConsent(timestamp: number): boolean {
  * Call before posthog-js initializes. A grant posthog-js stored for an
  * earlier document turns its persistence on before `loaded` runs, and it
  * reads back this tab's window id from an earlier visit, while this visitor
- * has not yet allowed analytics.
+ * has not yet allowed analytics. Where the visitor need not opt in, an opt-out
+ * stored by posthog-js alone is left in force.
  */
 export function prepareAnalyticsConsentStorage(token: string): void {
-  if (getAnalyticsConsent() === null) {
+  if (mustStillAnswer()) {
     try {
       window.localStorage.removeItem(`__ph_opt_in_out_${token}`);
     } catch (error) {
@@ -256,8 +261,8 @@ export function followAnalyticsConsentAcrossTabs(
 ): void {
   followedClient = client;
   // A choice posthog-js stored for an earlier document, possibly in another
-  // region, must not outlive the visitor's own choice being cleared.
-  if (getAnalyticsConsent() === null) client.clear_opt_in_out_capturing();
+  // region, must not stand in for the answer this visitor still owes.
+  if (mustStillAnswer()) client.clear_opt_in_out_capturing();
 }
 
 // Some test and embedded hosts stand in a `window` without events.

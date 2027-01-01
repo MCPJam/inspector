@@ -336,6 +336,18 @@ describe("analytics consent", () => {
     expect(posthog.capture("before_answer")).toBeUndefined();
   });
 
+  it("keeps an opt-out only posthog-js stored where the server would not ask", async () => {
+    window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = false;
+    const token = "phc_consent_sdk_refusal_test";
+    window.localStorage.setItem(`__ph_opt_in_out_${token}`, "0");
+
+    prepareAnalyticsConsentStorage(token);
+    const posthog = await initPostHog(token);
+
+    expect(posthog.is_capturing()).toBe(false);
+    expect(posthog.capture("opted_out")).toBeUndefined();
+  });
+
   it("starts capturing after a grant storage refused over an earlier refusal", async () => {
     window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
     const posthog = await initPostHog("phc_consent_regrant_readonly_test");
