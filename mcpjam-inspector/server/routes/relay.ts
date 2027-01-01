@@ -1836,8 +1836,10 @@ relayRoutes.all("*", async (c) => {
     // Every query parameter but the payload and the project key loses its
     // credentials (relay-credentials.ts).
     // Consent can change while a batch waits for its policy lookup.
-    if (serverOptsOutOfTelemetry())
+    if (serverOptsOutOfTelemetry()) {
+      recordResponseStatus(403);
       return c.json({ error: "telemetry_disabled" }, 403);
+    }
     const target = `${upstreamBase}${subpath}${scrubForwardedSearch(search)}`;
     try {
       upstream = await fetch(target, {

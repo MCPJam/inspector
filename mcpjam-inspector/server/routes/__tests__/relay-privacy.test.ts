@@ -293,6 +293,19 @@ describe("relay privacy gate", () => {
       backend({ [PUBLIC_ORG]: FULL });
       expect((await send()).status).toBe(200);
       expect(fetch).toHaveBeenCalledOnce();
+      loggedEvents.length = 0;
+      flushRelayStats();
+      expect(loggedEvents).toEqual([{
+        name: "relay.stats",
+        fields: expect.objectContaining({
+          requests: 2,
+          res2xx: 1,
+          res3xx: 0,
+          res4xx: 1,
+          res5xx: 0,
+          upstream4xx: 0,
+        }),
+      }]);
     },
   );
 
