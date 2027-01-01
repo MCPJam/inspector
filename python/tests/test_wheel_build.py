@@ -342,7 +342,7 @@ def test_the_startup_error_has_stderr_read_after_the_process_exits(monkeypatch: 
     finish, drain = driver_module.Driver._finish, driver_module.Driver._drain_stderr  # noqa: SLF001
     exited = asyncio.Event()
 
-    async def finish_after_exit(driver: driver_module.Driver, problem: str | None) -> None:
+    async def finish_after_exit(driver: driver_module.Driver, *args: Any) -> None:
         process = driver._process  # noqa: SLF001
         assert process is not None
         wait = process.wait
@@ -353,7 +353,7 @@ def test_the_startup_error_has_stderr_read_after_the_process_exits(monkeypatch: 
             return code
 
         monkeypatch.setattr(process, "wait", wait_then_release)
-        await finish(driver, problem)
+        await finish(driver, *args)
 
     async def late_drain(driver: driver_module.Driver) -> None:
         await exited.wait()
