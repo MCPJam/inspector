@@ -50,6 +50,9 @@ STDERR_TAIL_BYTES = 2048
 _FORWARD_LIMIT = 64 * 1024
 DEFAULT_CALL_TIMEOUT = 300.0
 _START_TIMEOUT = 60.0
+#: How long the exit error waits for the rest of stderr. Another process can hold
+#: the pipe open, and this must stay under ``_shutdown``'s wait for the readers.
+_STDERR_DRAIN_TIMEOUT = 0.5
 # One JSON message per line; results such as a suite run can be large.
 _LINE_LIMIT = 256 * 1024 * 1024
 
@@ -169,10 +172,8 @@ class Driver:
             )
         except OSError as error:
             raise _start_failure(error, str(error)) from error
-        self._readers = [
-            self._loop.create_task(self._read_stdout()),
-            self._loop.create_task(self._drain_stderr()),
-        ]
+        stderr = self._loop.create_task(self._drain_stderr())
+        self._readers = [self._loop.create_task(self._read_stdout(stderr)), stderr]
         try:
             self.hello = await asyncio.wait_for(
                 self._request(
@@ -307,7 +308,7 @@ class Driver:
         except DriverError as error:
             _log.warning("Couldn't release %d driver handles: %s", len(handles), error)
 
-    async def _read_stdout(self) -> None:
+    async def _read_stdout(self, stderr: asyncio.Task[None]) -> None:
         assert self._process is not None and self._process.stdout is not None
         stream = self._process.stdout
         problem: str | None = None
@@ -319,7 +320,7 @@ class Driver:
         except Exception as error:  # noqa: BLE001 - any reader failure ends the connection; callers get the reason
             problem = f"{type(error).__name__}: {error}"
         finally:
-            await self._finish(problem)
+            await self._finish(problem, stderr)
 
     def _dispatch(self, line: bytes) -> None:
         message: object = json.loads(line)
@@ -339,11 +340,14 @@ class Driver:
         else:
             future.set_result(body.get("result"))
 
-    async def _finish(self, problem: str | None) -> None:
+    async def _finish(self, problem: str | None, stderr: asyncio.Task[None]) -> None:
         assert self._process is not None
         if problem is not None and self._process.returncode is None:
             self._process.kill()
         code = await self._process.wait()
+        # The exit can be seen before the last of stderr is read. Not ``wait_for``:
+        # a drain that outlasts the wait must keep forwarding, not be cancelled.
+        await asyncio.wait({stderr}, timeout=_STDERR_DRAIN_TIMEOUT)
         self._exit = (DriverProtocolError if problem else DriverExitedError)(code, self.stderr_tail(), problem)
         for future in list(self._pending.values()):
             if not future.done():
