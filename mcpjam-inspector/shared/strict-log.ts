@@ -294,12 +294,14 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     typeof context.route === "string"
       ? context.route.replace(/\/$/, "") || "/"
       : "";
+  // Hono dispatches HEAD through the GET handler but logs the original method.
+  const handlerMethod = context.method === "HEAD" ? "GET" : context.method;
   const approvedRoute = (pattern: string, handlerOnly = false) =>
     catalog.routeEntries.some(
       (entry) =>
         entry.path === pattern &&
         (!handlerOnly || !entry.middleware) &&
-        (entry.method === "ALL" || entry.method === context.method),
+        (entry.method === "ALL" || entry.method === handlerMethod),
     );
   row.route = approvedRoute(path) ? path : "unknown_route";
   // Early middleware replies carry the mount and the intended handler.

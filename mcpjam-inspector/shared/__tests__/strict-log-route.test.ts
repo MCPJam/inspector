@@ -61,7 +61,7 @@ it("keeps environment handler templates and rejects raw paths for every method",
     "/api/web/environments/:environmentId/:surface{(?:tools|events)}";
   const result = await checkProperty(
     (draw) => {
-      const method = draw.pick(["GET", "POST", "DELETE"]);
+      const method = draw.pick(["GET", "POST", "HEAD", "DELETE"]);
       const early = draw.pick([false, true]);
       const kind = draw.pick(["template", "concrete", "suffixed"]);
       const target =
@@ -79,6 +79,7 @@ it("keeps environment handler templates and rejects raw paths for every method",
         },
         { statusCode: early ? 503 : 200, targetRoute: pattern },
       );
+      expect(row.method).toBe(method);
       const allowed = kind === "template" && method !== "DELETE";
       draw.saw(allowed ? "kept" : "rejected");
       expect(row.route).toBe(
@@ -87,10 +88,10 @@ it("keeps environment handler templates and rejects raw paths for every method",
       expect(row).not.toHaveProperty("targetRoute");
       expect(JSON.stringify(row)).not.toContain("PRIVATE");
     },
-    { everyCase: true, maxCases: 18 },
+    { everyCase: true, maxCases: 24 },
   );
-  expect(result.cases).toBe(18);
-  expect(result.saw).toEqual({ kept: 4, rejected: 14 });
+  expect(result.cases).toBe(24);
+  expect(result.saw).toEqual({ kept: 6, rejected: 18 });
 });
 
 it("keeps the exact Bench middleware route unless the method and target agree", async () => {
@@ -128,7 +129,7 @@ it("keeps the exact Bench middleware route unless the method and target agree", 
 it("distinguishes an all-method handler from an exact middleware registration", async () => {
   const result = await checkProperty(
     (draw) => {
-      const method = draw.pick(["POST", "DELETE", "GET"]);
+      const method = draw.pick(["POST", "DELETE", "GET", "HEAD"]);
       const route = "/api/web/*";
       const kind = draw.pick(["check", "all", "raw"]);
       const targetRoute = {
@@ -146,8 +147,8 @@ it("distinguishes an all-method handler from an exact middleware registration", 
       expect(JSON.stringify(row)).not.toContain("PRIVATE");
       draw.saw(allowed ? "handler" : "mount");
     },
-    { everyCase: true, maxCases: 9 },
+    { everyCase: true, maxCases: 12 },
   );
-  expect(result.cases).toBe(9);
-  expect(result.saw).toEqual({ handler: 4, mount: 5 });
+  expect(result.cases).toBe(12);
+  expect(result.saw).toEqual({ handler: 5, mount: 7 });
 });
