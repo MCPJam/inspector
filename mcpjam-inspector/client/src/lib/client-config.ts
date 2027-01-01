@@ -1,7 +1,6 @@
 import type { ClientCapabilityOptions } from "@mcpjam/sdk/browser";
 import {
   getDefaultClientCapabilities,
-  mergeClientCapabilities,
   normalizeClientCapabilities,
 } from "@mcpjam/sdk/browser";
 // `stableStringifyJson` relocated to the SDK widget-runtime (Phase 3d-ii);
@@ -275,16 +274,6 @@ export function mergeProjectConnectionHeaders(
   };
 }
 
-export function mergeProjectClientCapabilities(
-  projectCapabilities?: Record<string, unknown>,
-  serverCapabilities?: Record<string, unknown>,
-): ClientCapabilityOptions {
-  return mergeClientCapabilities(
-    projectCapabilities as ClientCapabilityOptions | undefined,
-    serverCapabilities as ClientCapabilityOptions | undefined,
-  );
-}
-
 export function getEffectiveProjectClientCapabilities(
   projectClientConfig?: Pick<
     ProjectClientConfig,
@@ -297,58 +286,6 @@ export function getEffectiveProjectClientCapabilities(
       | undefined) ??
       (getDefaultClientCapabilities() as Record<string, unknown>),
   );
-}
-
-export function getEffectiveServerClientCapabilities(args: {
-  projectClientConfig?: Pick<
-    ProjectClientConfig,
-    "clientCapabilities"
-  > | null;
-  projectCapabilities?: Record<string, unknown>;
-  serverCapabilities?: Record<string, unknown>;
-}): ClientCapabilityOptions {
-  const projectCapabilities =
-    args.projectCapabilities ??
-    getEffectiveProjectClientCapabilities(args.projectClientConfig);
-
-  return normalizeProjectClientCapabilities(
-    mergeProjectClientCapabilities(
-      projectCapabilities as Record<string, unknown>,
-      args.serverCapabilities,
-    ) as Record<string, unknown>,
-  );
-}
-
-/**
- * @deprecated Use `resolveEffectiveClientCapabilities` from
- * `lib/effective-host.ts` instead. This shim only exists to keep older call
- * sites compiling during the migration; new code MUST go through the host.
- *
- * Behavior is preserved: per-server explicit > project clientConfig (which
- * is itself a shadow-mirror of the project default host).
- */
-export function resolveEffectiveServerClientCapabilities(args: {
-  serverConfig?: {
-    clientCapabilities?: unknown;
-    capabilities?: unknown;
-  } | null;
-  projectClientConfig?: Pick<
-    ProjectClientConfig,
-    "clientCapabilities"
-  > | null;
-}): ClientCapabilityOptions {
-  const explicit = args.serverConfig?.clientCapabilities as
-    | Record<string, unknown>
-    | undefined;
-  if (explicit) {
-    return normalizeProjectClientCapabilities(explicit);
-  }
-  return getEffectiveServerClientCapabilities({
-    projectClientConfig: args.projectClientConfig,
-    serverCapabilities: args.serverConfig?.capabilities as
-      | Record<string, unknown>
-      | undefined,
-  });
 }
 
 export function normalizeProjectClientCapabilities(
