@@ -6,6 +6,7 @@ export interface FormField {
   value: any;
   enum?: string[];
   enumLabels?: string[]; // Display labels for enum values (from oneOf/anyOf titles)
+  enumRawValues?: unknown[]; // Schema values behind `enum`, which the form handles as strings
   minimum?: number;
   maximum?: number;
   pattern?: string;
@@ -103,6 +104,7 @@ function resolvePropertyType(
 function extractEnumFromOneOfAnyOf(prop: any): {
   values: string[];
   labels: string[];
+  rawValues: unknown[];
 } | null {
   const options = prop.oneOf || prop.anyOf;
   if (!Array.isArray(options)) return null;
@@ -124,7 +126,11 @@ function extractEnumFromOneOfAnyOf(prop: any): {
     labels.push(opt.title ?? val);
   }
 
-  return { values, labels };
+  return {
+    values,
+    labels,
+    rawValues: constOptions.map((opt: any) => opt.const),
+  };
 }
 
 /**
@@ -136,7 +142,7 @@ function extractEnumFromOneOfAnyOf(prop: any): {
 function extractEnumFromProperty(
   prop: any,
   rootSchema: any,
-): { values: string[]; labels?: string[] } | null {
+): { values: string[]; labels?: string[]; rawValues?: unknown[] } | null {
   // Pattern 1: Direct enum array
   if (prop.enum) {
     const labels = Array.isArray(prop.enumNames) ? prop.enumNames : undefined;
@@ -191,11 +197,13 @@ export function generateFormFieldsFromSchema(schema: any): FormField[] {
     // Check for enum values - supports multiple patterns including $ref to $defs
     let enumValues: string[] | undefined;
     let enumLabels: string[] | undefined;
+    let enumRawValues: unknown[] | undefined;
 
     const extracted = extractEnumFromProperty(prop, schema);
     if (extracted) {
       enumValues = extracted.values;
       enumLabels = extracted.labels;
+      enumRawValues = extracted.rawValues ?? extracted.values;
     }
 
     const fieldType = enumValues ? "enum" : resolvePropertyType(prop, schema);
@@ -224,6 +232,7 @@ export function generateFormFieldsFromSchema(schema: any): FormField[] {
       value,
       enum: enumValues,
       enumLabels,
+      enumRawValues,
       minimum: prop.minimum,
       maximum: prop.maximum,
       pattern: prop.pattern,
@@ -276,6 +285,12 @@ export function buildParametersFromFields(
             value: field.value,
           });
         }
+      } else if (field.type === "enum" && field.enumRawValues) {
+        // The select hands back strings: send the schema's own value (1, not "1").
+        const idx = (field.enum ?? []).findIndex(
+          (v) => String(v) === String(field.value),
+        );
+        if (idx !== -1) processedValue = field.enumRawValues[idx];
       } else if (field.type === "boolean") {
         processedValue = Boolean(field.value);
       } else if (field.type === "array" || field.type === "object") {
