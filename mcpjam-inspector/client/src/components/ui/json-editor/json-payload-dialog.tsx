@@ -48,7 +48,7 @@ export function JsonPayloadDialog({
       <DialogContent
         data-ph-no-capture
         onClick={(event) => event.stopPropagation()}
-        className="flex h-[80dvh] w-[80vw] max-w-none flex-col gap-3 overflow-hidden p-4 data-[state=open]:zoom-in-50 motion-reduce:animate-none"
+        className="ph-no-capture flex h-[80dvh] w-[80vw] max-w-none flex-col gap-3 overflow-hidden p-4 data-[state=open]:zoom-in-50 motion-reduce:animate-none"
         style={{
           transformOrigin: `calc(${origin.left}px - 10vw) calc(${origin.top}px - 10dvh)`,
         }}

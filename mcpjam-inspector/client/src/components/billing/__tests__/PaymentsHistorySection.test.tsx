@@ -196,6 +196,8 @@ describe("PaymentsHistorySection", () => {
       expect(link).toHaveAttribute("rel", "noopener noreferrer");
       expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
       expect(link).toHaveAttribute("data-ph-no-capture");
+      // PostHog autocapture skips an element by this class, not the attribute.
+      expect(link).toHaveClass("ph-no-capture");
       expect(link.getAttribute("aria-label")).toMatch(/opens in new tab/);
     });
 
@@ -406,6 +408,9 @@ describe("PaymentsHistorySection", () => {
       render(<PaymentsHistorySection organizationId="org-1" canViewInvoices />);
 
       expect(screen.getAllByText("+1 Team seat · prorated")).toHaveLength(2);
+      for (const link of screen.getAllByRole("link", { name: /View invoice/ })) {
+        expect(link).toHaveClass("ph-no-capture");
+      }
       expect(screen.getAllByText("$359.97")).toHaveLength(2);
       expect(
         screen.queryByText(/Unused time on MCPJam Team/)
