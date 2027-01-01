@@ -36,7 +36,7 @@
  * Changing a harness's delivery mode is therefore a ONE-LINE change that moves
  * the server behavior and the editor's promise about it together.
  */
-import { RUNNABLE_HARNESS_IDS, type Harness, type RunnableHarness } from "@mcpjam/sdk/host-config/internal";
+import type { Harness, RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 
 import { HARNESS_DESCRIPTORS } from "./harness-descriptors";
 export type HarnessMcpDelivery = "harness" | "mcpjam";
@@ -52,4 +52,3 @@ export const HARNESS_MCP_DELIVERY = {
 export function harnessMcpDelivery(harness: Harness): HarnessMcpDelivery | null {
   return HARNESS_DESCRIPTORS[harness].mcpClient;
 }
-export const HARNESS_MCP_DELIVERY_IDS: readonly Harness[] = RUNNABLE_HARNESS_IDS;
