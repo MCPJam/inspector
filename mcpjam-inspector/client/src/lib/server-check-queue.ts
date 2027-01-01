@@ -2,11 +2,14 @@ import { useSyncExternalStore } from "react";
 import { describeError } from "@mcpjam/sdk/browser";
 import type { ConnectFailureError } from "@/shared/connect-failure";
 import {
+  isPreemptedCheck,
   isRetryableQueueRefusal,
   type QueueRefusal,
 } from "./server-check-refusal";
 import { inheritConnectionOrigin } from "./connection-origin";
 import { composeAbortSignals } from "./compose-abort-signals";
+import { hostedValidationScope } from "./hosted-validation-scope";
+import { HOSTED_MODE } from "./config";
 
 export type CheckQueueState = "queued" | "connecting" | undefined;
 type Job = {
@@ -39,9 +42,7 @@ export const preemptedCheck = () =>
     status: 409,
     details: { reason: "SERVER_CHECK_PREEMPTED" },
   });
-export const isPreemptedCheck = (error: unknown) =>
-  (error as { details?: { reason?: string } } | null)?.details?.reason ===
-  "SERVER_CHECK_PREEMPTED";
+export { isPreemptedCheck };
 const cancelError = () =>
   new DOMException("Server check cancelled", "AbortError");
 
@@ -173,10 +174,10 @@ export class ServerCheckQueue {
   cancelAutomatic(projectId: string) {
     for (const job of this.jobs.values())
       if (job.projectId === projectId && job.automatic && job.state === "queued")
-        this.stopAutomatic(job);
+        this.stopOperation(job);
   }
-  // Ordinary preemption may resume. Disabling automatic retries ends the job.
-  private stopAutomatic(job: Job) {
+  // Preemption can resume. Losing the actor or disabling retries ends the job.
+  private stopOperation(job: Job) {
     if (job.controller.signal.aborted) return;
     this.abort(job);
     job.onAutomaticStop?.();
@@ -234,12 +235,14 @@ export class ServerCheckQueue {
       projectId: string;
       serverName: string;
       identity: string;
+      owner?: AbortSignal;
       signal?: AbortSignal;
       onAutomaticStop?: () => void;
     },
     run: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason);
+    if (options.owner?.aborted) return Promise.reject(options.owner.reason);
     const scope = this.scopes.get(options.projectId) ?? "-";
     const key = JSON.stringify([
       options.projectId,
@@ -278,6 +281,21 @@ export class ServerCheckQueue {
       promise,
     };
     const caller = this.join<T>(job, options.signal);
+    const connection = job.identity === "connection-operation";
+    const owner =
+      connection && HOSTED_MODE ? hostedValidationScope() : options.owner;
+    if (owner) {
+      const detach = job.detach;
+      const stop = () => {
+        if (connection) this.stopOperation(job);
+        else this.abortRequest(job, owner.reason);
+      };
+      owner.addEventListener("abort", stop, { once: true });
+      job.detach = () => {
+        detach?.();
+        owner.removeEventListener("abort", stop);
+      };
+    }
     if (job.automatic && this.automaticDisabled.has(job.projectId)) {
       this.abort(job);
       return caller;
@@ -320,7 +338,7 @@ export class ServerCheckQueue {
       const requeuePreempted = () => {
         if (job.controller.signal.aborted) return false;
         if (job.automatic && this.automaticDisabled.has(job.projectId)) {
-          this.stopAutomatic(job);
+          this.stopOperation(job);
           return false;
         }
         for (const listener of this.cancelListeners)
@@ -361,7 +379,7 @@ export class ServerCheckQueue {
               this.automaticDisabled.has(job.projectId) &&
               isServerCheckQueueError(error)
             ) {
-              this.stopAutomatic(job);
+              this.stopOperation(job);
               this.finish(job, undefined, job.controller.signal.reason);
               return;
             }

@@ -1,6 +1,7 @@
 import { canonicalDigest } from "@mcpjam/sdk/contract";
 import { isRetryableQueueRefusal } from "@/lib/server-check-refusal";
 import { HOSTED_MODE } from "@/lib/config";
+import { hostedValidationScope } from "@/lib/hosted-validation-scope";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import {
   isServerCheckQueueError,
@@ -206,6 +207,7 @@ export async function validateHostedServer(
   // The first caller's request can wait through several attempts. Keep its
   // wire values stable even if the caller edits its capabilities meanwhile.
   const validation: Record<string, unknown> = JSON.parse(JSON.stringify(request));
+  const owner = hostedValidationScope();
   const execute = async (checkSignal: AbortSignal) => {
     // Browser waiting has no timeout. Once dispatched, allow the backend's
     // 30-second queue window plus a 20-second connection budget. The server
@@ -229,9 +231,9 @@ export async function validateHostedServer(
     };
     const promotionDone = new AbortController();
     const { signal: promotionSignal, dispose: disposePromotion } =
-      composeAbortSignals([checkSignal, deadline.signal, promotionDone.signal]);
+      composeAbortSignals([checkSignal, deadline.signal, promotionDone.signal, owner]);
     const { signal: requestSignal, dispose: disposeRequest } =
-      composeAbortSignals([checkSignal, deadline.signal]);
+      composeAbortSignals([checkSignal, deadline.signal, owner]);
     const detachPromotion = serverCheckQueue.bindPromotion(
       checkSignal,
       async () => {
@@ -297,6 +299,7 @@ export async function validateHostedServer(
         identity: validation.oauthAccessToken
           ? crypto.randomUUID()
           : canonicalDigest([getApiContextRevision(), validation]),
+        owner,
         signal,
       },
       execute,

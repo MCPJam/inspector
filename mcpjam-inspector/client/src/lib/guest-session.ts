@@ -525,13 +525,11 @@ export async function getOrCreateGuestSession(): Promise<GuestSession | null> {
   }
 }
 
-/**
- * Get just the guest bearer token string, or null if unavailable.
- */
+/** Expose the generation so caches can detect a refresh during the first lookup. */
 export async function getGuestBearerToken(): Promise<string | null> {
-  const session = await getOrCreateGuestSession();
-  return session?.token ?? null;
+  return (await getOrCreateGuestSession())?.token ?? null;
 }
+getGuestBearerToken.getGeneration = () => sessionGeneration;
 
 /**
  * Synchronous read of the in-memory cached guest session. Returns null when no

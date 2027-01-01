@@ -40,6 +40,9 @@ import {
   type HostedServerValidateContext,
 } from "@/lib/apis/web/servers-api";
 import { describeHostedOAuthFailure } from "@/lib/hosted-oauth-failure";
+import { ServerCheckQueueExhausted } from "@/lib/server-check-queue";
+import { queueRetryExcluded } from "@/lib/server-check-refusal";
+import { hostedValidationScope } from "@/lib/hosted-validation-scope";
 import { toast } from "@/lib/toast";
 import { slugify } from "@/lib/scenario-session";
 import { captureCurrentReturnPath, routePaths } from "@/lib/app-navigation";
@@ -256,6 +259,7 @@ async function waitForStoredAccessToken(
 }
 
 async function validateWithRetry(
+  owner: AbortSignal,
   serverId: string,
   oauthAccessToken?: string,
   hostedContext?: HostedServerValidateContext
@@ -263,6 +267,7 @@ async function validateWithRetry(
   let lastError: unknown = null;
 
   for (let attempt = 1; attempt <= VALIDATION_RETRY_ATTEMPTS; attempt++) {
+    if (owner.aborted) break;
     try {
       await validateHostedServer(
         serverId,
@@ -273,7 +278,10 @@ async function validateWithRetry(
       return { ok: true };
     } catch (error) {
       lastError = error;
-      if (attempt < VALIDATION_RETRY_ATTEMPTS) {
+      // The OAuth retry cannot restart a completed queue window or
+      // turn an unverified refusal into another validation.
+      if (error instanceof ServerCheckQueueExhausted || queueRetryExcluded(error)) break;
+      if (!owner.aborted && attempt < VALIDATION_RETRY_ATTEMPTS) {
         await new Promise((resolve) =>
           window.setTimeout(resolve, VALIDATION_RETRY_MS)
         );
@@ -455,6 +463,7 @@ export function useHostedOAuthGate({
       }
 
       processingServerIdsRef.current.add(server.serverId);
+      const owner = hostedValidationScope();
       try {
         const isResume = status === "resuming";
         const accessToken = isVaultBacked
@@ -468,7 +477,7 @@ export function useHostedOAuthGate({
           : getStoredTokens(server.serverName, server.serverUrl ?? undefined)
               ?.access_token ?? null;
 
-        if (isUnmountedRef.current) return;
+        if (isUnmountedRef.current || owner.aborted) return;
 
         if (!accessToken && !isVaultBacked) {
           clearHostedOAuthResumeMarker();
@@ -505,6 +514,7 @@ export function useHostedOAuthGate({
           runtimeRequiredEpochRef.current.get(server.serverId) ?? 0;
 
         const validation = await validateWithRetry(
+          owner,
           server.serverId,
           accessToken ?? undefined,
           scenarioId && projectId
@@ -517,7 +527,7 @@ export function useHostedOAuthGate({
               }
             : undefined
         );
-        if (isUnmountedRef.current) return;
+        if (isUnmountedRef.current || owner.aborted) return;
 
         // A 401 landed while this verification was in flight. Its prompt is the
         // newer truth about the credential; leave it standing.
@@ -572,6 +582,19 @@ export function useHostedOAuthGate({
         );
       } finally {
         processingServerIdsRef.current.delete(server.serverId);
+        if (owner.aborted && !isUnmountedRef.current) {
+          // Stop the old verification without erasing the new actor's token
+          // or replacing a newer prompt with a stale verdict.
+          setOAuthStateByServerId((previous) => {
+            const current = previous[server.serverId];
+            if (current?.status !== "verifying" && current?.status !== "resuming")
+              return previous;
+            return {
+              ...previous,
+              [server.serverId]: { ...current, status: "needs_auth", errorMessage: null },
+            };
+          });
+        }
       }
     };
 

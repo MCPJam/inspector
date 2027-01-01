@@ -26,7 +26,7 @@ export function stampConnectionOrigin(
   response: Response,
   error: ConnectFailureError | Error,
   routeCode?: unknown,
-): void {
+): true | undefined {
   if (response.ok || response.redirected) return;
   const hosted = path === "/api/web/servers/validate";
   if (
@@ -48,7 +48,7 @@ export function stampConnectionOrigin(
         : response.status >= 500;
     if (confirmed) {
       Object.assign(error, { [verifiedOrigin]: "mcpjam" });
-      return;
+      return true;
     }
   }
   if (error instanceof Error) return;

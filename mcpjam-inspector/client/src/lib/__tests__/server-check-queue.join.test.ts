@@ -70,7 +70,7 @@ itWithClock(
                         code: "RATE_LIMITED",
                         details: { reason: "SERVER_CHECK_QUEUE_TIMEOUT" },
                       },
-                      { status: 429, headers: { "Retry-After": "2" } },
+                      { status: 429, headers: { "Retry-After": "2", "x-mcpjam-error-origin": "mcpjam" } },
                     );
                   return Response.json({ success: true });
                 },

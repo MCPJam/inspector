@@ -1,6 +1,7 @@
 import { checkProperty, type Property } from "@mcpjam/testing/property";
 import { Hono } from "hono";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+import { itWithClock } from "../../../client/src/test/clock";
 import {
   createServerCheckMiddleware,
   type CheckCoordinator,
@@ -20,7 +21,6 @@ vi.mock("@axiomhq/js", () => ({
 }));
 
 beforeEach(() => {
-  vi.useFakeTimers();
   vi.stubEnv("AXIOM_TOKEN", "fixture");
   vi.stubEnv("DO_NOT_TRACK", "0");
   vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "0");
@@ -28,13 +28,12 @@ beforeEach(() => {
   vi.stubEnv("ENVIRONMENT", "prod");
 });
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
 const validation = "/api/web/servers/validate";
 const origin = "x-mcpjam-error-origin";
-const ownership: Property = async (draw) => {
+const ownership = (advance: (ms: number) => Promise<void>): Property => async (draw) => {
   rows.length = 0;
   const path = draw.pick([
     validation,
@@ -143,7 +142,7 @@ const ownership: Property = async (draw) => {
     body: "{}",
     headers: { [origin]: "mcpjam" },
   });
-  await vi.advanceTimersByTimeAsync(scenario === "waiting" ? 30_001 : 1_101);
+  await advance(scenario === "waiting" ? 30_001 : 1_101);
   const result = await response;
   const owned = path === validation && queueFailure;
   expect(result.status).toBe(status);
@@ -171,8 +170,8 @@ const ownership: Property = async (draw) => {
   draw.saw(scenario);
 };
 
-it("attributes only verified hosted validation queue failures in responses and strict logs", async () => {
-  const report = await checkProperty(ownership, {
+itWithClock("attributes only verified hosted validation queue failures in responses and strict logs", async ({ advance }) => {
+  const report = await checkProperty(ownership(advance), {
     everyCase: true,
     maxCases: 70,
   });

@@ -1,4 +1,10 @@
-import { isRetryableQueueRefusal } from "@/lib/server-check-refusal";
+import {
+  excludeQueueRetry,
+  hasQueueReason,
+  isPreemptedCheck,
+  isRetryableQueueRefusal,
+  queueRetryExcluded,
+} from "@/lib/server-check-refusal";
 import { stampConnectionOrigin } from "@/lib/connection-origin";
 import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { authFetch } from "@/lib/session-token";
@@ -231,21 +237,6 @@ async function webPostAttempt<TRequest, TResponse>(
       errBody && typeof errBody.details === "object" && errBody.details
         ? (errBody.details as Record<string, unknown>)
         : undefined;
-    const retryMs =
-      retriesLeft > 0 ? rateLimitRetryMs(response, code, details) : null;
-    if (
-      retryMs !== null &&
-      !retryInQueue?.({ status: response.status, details })
-    ) {
-      await waitBeforeRetry(retryMs, signal);
-      return webPostAttempt(
-        path,
-        payload,
-        { signal, onAttemptDispatch, retryInQueue },
-        retriesLeft - 1,
-      );
-    }
-    reportServerOAuthRequired({ details, message, startedAt });
     const requestId = requestIdOfResponse(response);
     const error = new WebApiError(
       response.status,
@@ -257,12 +248,41 @@ async function webPostAttempt<TRequest, TResponse>(
     );
     // The queue keeps the refusal and discards any normalized response body.
     // Bind the verified decision to the value that survives that boundary.
-    stampConnectionOrigin(
+    const queueResponse = path === "/api/web/servers/validate" &&
+      hasQueueReason(details?.reason);
+    const refusal = isRetryableQueueRefusal(error);
+    // A malformed queue reason must not fall back to the ordinary 5xx
+    // attribution rule. A real preemption carries its own exact wire code.
+    const confirmed = (!queueResponse || refusal) && stampConnectionOrigin(
       path,
       response,
-      isRetryableQueueRefusal(error) ? error : normalized ?? error,
+      refusal ? error : normalized ?? error,
       errBody?.code,
     );
+    const preempted = isPreemptedCheck(error) && !response.redirected &&
+      errBody?.code === "SERVER_CHECK_PREEMPTED";
+    if (queueResponse && !confirmed && !preempted) {
+      // A check-queue envelope never carries upstream diagnostics. An
+      // unverified one cannot identify an upstream status or cause either.
+      error.normalized = undefined;
+      excludeQueueRetry(error);
+    }
+    const retryMs =
+      retriesLeft > 0 ? rateLimitRetryMs(response, code, details) : null;
+    if (
+      retryMs !== null &&
+      !queueRetryExcluded(error) &&
+      !retryInQueue?.({ status: response.status, details })
+    ) {
+      await waitBeforeRetry(retryMs, signal);
+      return webPostAttempt(
+        path,
+        payload,
+        { signal, onAttemptDispatch, retryInQueue },
+        retriesLeft - 1,
+      );
+    }
+    reportServerOAuthRequired({ details, message, startedAt });
     const retryAfter = response.headers?.get?.("Retry-After");
     if (retryAfter) {
       const seconds = Number(retryAfter);

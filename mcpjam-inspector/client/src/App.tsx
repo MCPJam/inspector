@@ -5391,6 +5391,7 @@ export default function App() {
     appState.servers,
   ]);
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId:
       typeof currentUser?._id === "string" ? currentUser._id : undefined,
     projectId: convexProjectId,

@@ -365,7 +365,7 @@ itWithClock(
                   "absent", "trusted", "redirected", "normalized",
                   "forged", "wrong-code", "wrong-header",
                 ])
-              : "absent";
+              : "trusted";
           const confirmed = verdict === "trusted" || verdict === "normalized";
           const slow = reason === "TIMEOUT" && wait === "2";
           const started = Date.now();
@@ -430,7 +430,9 @@ itWithClock(
           const result = await pending;
           expect(result).toMatchObject({
             success: false,
-            error: "Server checks are still busy. Click Connect to retry.",
+            error: confirmed
+              ? "Server checks are still busy. Click Connect to retry."
+              : "private.invalid",
           });
           if (slow) {
             expect([...attempts.values()]).toEqual([
@@ -442,7 +444,7 @@ itWithClock(
             wait === "120" ? 1 : slow ? 5 : 60,
           );
           checkOutcome(flow === "outer" ? "reconnect" : flow, result, {
-            failure_step: status === 429 ? "setup" : "connect",
+            failure_step: confirmed && status === 429 ? "setup" : "connect",
             failure_origin: confirmed ? "mcpjam" : "unknown",
             error_type: "http",
             error_slug: "inspector/http_error",
@@ -462,8 +464,8 @@ itWithClock(
         connect: 24,
         reconnect: 24,
         outer: 24,
-        absent: 18,
-        trusted: 9,
+        absent: 9,
+        trusted: 18,
         normalized: 9,
         forged: 9,
         "wrong-code": 9,
@@ -545,7 +547,7 @@ itWithClock(
                     reason: refusal ? "SERVER_CHECK_QUEUE_TIMEOUT" : "OTHER",
                   },
                 },
-                { status: 429, headers: { "Retry-After": "2" } },
+                { status: 429, headers: { "Retry-After": "2", "x-mcpjam-error-origin": "mcpjam" } },
               );
             },
           );
