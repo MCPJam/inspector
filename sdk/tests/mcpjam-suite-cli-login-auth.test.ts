@@ -3,7 +3,8 @@
  * `EvalSuite` / `EvalTest` vs standalone `HostRunner`:
  *
  *   1. Inside a suite/test: explicit `mcpjamAuth`/`apiKey` on the runner,
- *      then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`.
+ *      then explicit `mcpjam.apiKey`/`mcpjamAuth` on the run, then
+ *      `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`.
  *   2. Standalone `HostRunner`: stays key-only (never reads the saved CLI login)
  *      and keeps today's missing-key error message.
  *   3. Inside a suite with no credential at all: missing-key error mentions
