@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import test from "node:test";
 // Same runner as @mcpjam/testing/property, before npm install.
 import { checkProperty, PropertyFailure } from "../../testing/src/property.ts";
@@ -206,6 +207,10 @@ const hosted = {
 };
 
 function compareCases(verify) {
+  // The runner builds these paths even when the case simulates another OS.
+  const dir = "/disposable";
+  const home = join(dir, "home");
+  const comparison = join(dir, "comparison");
   return async (draw) => {
     const platform = draw.pick(["darwin", "win32"]);
     const inspect = draw.pick(["true", "false", undefined]);
@@ -219,7 +224,7 @@ function compareCases(verify) {
     let reads = 0;
     const run = () =>
       verify(
-        { platform, env, dir: "/disposable" },
+        { platform, env, dir },
         async (options, blank) => {
           attempts.push(options);
           if (attempts.length === 1) {
@@ -244,15 +249,15 @@ function compareCases(verify) {
     const retry = eligible && framework === "43.8.3";
     assert.equal(reads, Number(eligible));
     assert.equal(attempts.length, retry ? 2 : 1);
-    assert.equal(attempts[0].home, "/disposable/home");
+    assert.equal(attempts[0].home, home);
     assert.deepEqual(attempts[0].args, [
-      "--user-data-dir=/disposable/home/profile",
+      `--user-data-dir=${join(home, "profile")}`,
       ...(inspect === "true" ? ["--remote-debugging-pipe"] : []),
     ]);
     if (retry) {
-      assert.equal(attempts[1].home, "/disposable/comparison");
+      assert.equal(attempts[1].home, comparison);
       assert.deepEqual(attempts[1].args, [
-        "--user-data-dir=/disposable/comparison/profile",
+        `--user-data-dir=${join(comparison, "profile")}`,
         "--remote-debugging-pipe",
         "--use-mock-keychain",
       ]);
@@ -291,6 +296,18 @@ test("only an opted-in blank Mac failure gets one isolated comparison and still 
       verifyLaunch({ ...config, platform: "win32" }, launch, version, report),
     (config, launch, version, report) =>
       verifyLaunch(config, launch, version, report).catch(() => "real"),
+    (config, launch, version, report) =>
+      verifyLaunch(
+        config,
+        (options, blank) => {
+          if (options.comparison) {
+            options.args[0] = `--user-data-dir=${join(config.dir, "home", "profile")}`;
+          }
+          return launch(options, blank);
+        },
+        version,
+        report,
+      ),
   ]) {
     const fail = await checkProperty(compareCases(broken), opts).catch(
       (error) => error,
