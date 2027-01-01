@@ -1,6 +1,7 @@
 import { createInspectorDelivery } from "./inspector-delivery.js";
 import { buildLegacyLogRow, buildStrictLogRow } from "../../shared/strict-log.js";
 import * as Sentry from "@sentry/node";
+import { readChatTurnStop } from "./chat-turn-stop.js";
 import { readAxiomRequestTrace } from "./request-trace.js";
 import { desktopBatch, desktopSurfaces } from "../../shared/desktop-operation.js";
 import { telemetryOptedOut } from "../../shared/sentry-identity.js";
@@ -406,7 +407,11 @@ function emit(
   const axiom = getAxiom();
   if (axiom) {
     const trace = readAxiomRequestTrace(base, eventName);
-    axiom.ingest(dataset(), [trace ? { ...fullPayload, ...trace } : fullPayload]);
+    axiom.ingest(dataset(), [
+      trace
+        ? { ...fullPayload, ...trace, ...readChatTurnStop(trace, fullPayload) }
+        : fullPayload,
+    ]);
   }
 
   if (HOSTED_MODE && eventName === "telemetry_canary" && !isTrackingDisabled()) {
