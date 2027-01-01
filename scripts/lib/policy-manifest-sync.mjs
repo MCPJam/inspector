@@ -263,8 +263,12 @@ export function readRecordedRevisions(source, begin, end) {
       [
         ...source
           .slice(beginIndex, endIndex)
-          .matchAll(/"([^"]+)":\s*"([0-9a-f]+)"/g),
-      ].map((match) => [match[1], match[2]])
+          // A key is quoted by the sync itself and may be bare after
+          // formatting or a hand edit: `"build/skills":` or `docs:`.
+          .matchAll(
+            /(?:^|[{,])\s*(?:"([^"]+)"|([A-Za-z_$][\w$]*))\s*:\s*"([0-9a-f]+)"/gm
+          ),
+      ].map((match) => [match[1] ?? match[2], match[3]])
     ),
   };
 }
