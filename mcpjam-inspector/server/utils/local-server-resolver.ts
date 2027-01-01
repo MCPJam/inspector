@@ -138,7 +138,11 @@ import {
   WORKOS_API_KEY_FEATURE,
 } from "../services/service-credential.js";
 import { recordConnectionEffectiveAuth } from "./connection-effective-auth.js";
-import { dialMockOr, type MockAuthorizeEntry } from "./mock-servers.js";
+import {
+  dialMockOr,
+  mockTransportOf,
+  type MockAuthorizeEntry,
+} from "./mock-servers.js";
 
 type LocalAuthorizeServerConfig =
   | {
@@ -2259,6 +2263,13 @@ async function executeLocalServerConnectAttempt(
     if (error instanceof WebRouteError && (credentialFailureMessage(error) || error.details?.oauthRequired === true)) {
       return respondWithLocalRouteError(c, error);
     }
+    // Keep primary transport evidence even when a fallback 401 needs the
+    // existing OAuth response and error card.
+    const normalized = withConnectFailure(
+      describeError(error, { surface: "mcpServer" }),
+      error,
+      { step: "connect", inProcessMock: Boolean(mockTransportOf(connectConfig)) },
+    );
     if (isUnauthorized401(error)) {
       const serverUrl =
         resolved.config &&
@@ -2278,7 +2289,7 @@ async function executeLocalServerConnectAttempt(
               serverName: serverDisplayName,
               serverUrl,
             },
-            describeError(error, { surface: "mcpServer" })
+            normalized
           )
         );
       }
@@ -2303,7 +2314,7 @@ async function executeLocalServerConnectAttempt(
               serverName: serverDisplayName,
               serverUrl,
             },
-            describeError(error, { surface: "mcpServer" })
+            normalized
           )
         );
       }
@@ -2327,11 +2338,7 @@ async function executeLocalServerConnectAttempt(
         error: failureMessage,
         serverName: serverDisplayName,
         details: failureMessage,
-        normalized: withConnectFailure(
-          describeError(error, { surface: "mcpServer" }),
-          error,
-          "connect",
-        ),
+        normalized,
       },
       500
     );

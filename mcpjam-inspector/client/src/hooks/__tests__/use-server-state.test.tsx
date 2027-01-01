@@ -1,4 +1,6 @@
 import { deferred } from "@mcpjam/testing/unit";
+import { describeError } from "@mcpjam/sdk/browser";
+import { stampConnectionOrigin } from "@/lib/connection-origin";
 import { deleteServer } from "@/state/mcp-api";
 import { serverCheckQueue } from "@/lib/server-check-queue";
 import { startTransition, useEffect, useState } from "react";
@@ -4678,10 +4680,29 @@ describe("useServerState auth mode regressions", () => {
   });
 
   it("lets an inline surface own Auto's OAuth authorization prompt", async () => {
+    // A failed primary transport can precede the fallback's 401. Its
+    // diagnostics must not end the attempt while authorization is pending.
+    const normalized = {
+      ...describeError(new Error("HTTP 401")),
+      inspectorStatus: 401,
+      connectFailure: {
+        primaryAttempt: true,
+        step: "reach",
+        origin: "network",
+        causeSlug: "transport/fetch_failed",
+        errorType: "error",
+      },
+    } as const;
+    stampConnectionOrigin(
+      "/api/mcp/connect",
+      new Response(null, { status: 401 }),
+      normalized,
+    );
     testConnectionMock.mockResolvedValueOnce({
       success: false,
-      error: "Authorization required",
+      error: "Connection failed",
       oauthRequired: true,
+      normalized,
     });
     initiateOAuthMock.mockResolvedValueOnce({ success: true });
     const requestOAuthAuthorization = vi.fn().mockResolvedValue(true);
@@ -4705,9 +4726,21 @@ describe("useServerState auth mode regressions", () => {
       );
     });
 
+    expect(testConnectionMock).toHaveBeenCalledOnce();
     expect(requestOAuthAuthorization).toHaveBeenCalledOnce();
     expect(requestOAuthAuthorization).toHaveBeenCalledWith("auto-server");
     expect(initiateOAuthMock).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_REQUEST", name: "auto-server" }),
+    );
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+    expect(
+      analyticsTrackMock.mock.calls.filter(
+        ([event]) => event === "server_connect_outcome",
+      ),
+    ).toEqual([]);
     expect(toastError).not.toHaveBeenCalled();
     expect(toastSuccess).not.toHaveBeenCalled();
   });

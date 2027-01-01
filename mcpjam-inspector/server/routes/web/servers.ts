@@ -1,4 +1,5 @@
 import { mockDialForRequest } from "./mock-dial.js";
+import type { ConnectAttempt } from "../../utils/connect-failure.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { Hono } from "hono";
 import {
@@ -71,7 +72,7 @@ const validateServerSchema = projectServerSchema.extend({
 // `withEphemeralConnection`), and a successful connect's log envelope reports
 // received frames by their envelope as well.
 servers.post("/validate", async (c) => {
-  let step: "setup" | "reach" | "list_tools" | "connect" = "setup";
+  const attempt: ConnectAttempt = { step: "setup", inProcessMock: false };
   return withEphemeralConnection(
     c,
     validateServerSchema,
@@ -80,14 +81,12 @@ servers.post("/validate", async (c) => {
     // connection's cleanup stops the stuck connect.
     (manager, body) =>
       withinToolListingBudget(
-        validateServerCore(c, manager, body, (next) => {
-          step = next;
-        }),
+        validateServerCore(c, manager, body, attempt),
         remainingServerCheckBudget(c.get("serverCheckStartedAt")),
         () => `"${body.serverId}"`,
       ),
     {
-      failureStep: () => step,
+      connectAttempt: attempt,
       timeoutMs: WEB_CONNECT_TIMEOUT_MS,
       ...(HOSTED_MODE
         ? { redactSuccessLogs: projectHostedConnectFailureLogs }
@@ -126,9 +125,9 @@ export async function validateServerCore(
     serverId: string;
     oauthFlowSummary?: OAuthFlowSummary;
   },
-  onStep?: (step: "reach" | "list_tools" | "connect") => void,
+  attempt?: ConnectAttempt,
 ) {
-  onStep?.("connect");
+  if (attempt) attempt.step = "connect";
   const bearer: string | undefined = c.req.header("authorization");
   // Asked now so the answer is ready when the tools are listed.
   const canvasRollout = resolveServerCanvasRollout(bearer);
@@ -140,17 +139,18 @@ export async function validateServerCore(
   // through the in-process door as the caller, so there is no target to judge
   // and nothing downstream may read the address.
   const isMock = Boolean(config && mockTransportOf(config));
+  if (attempt) attempt.inProcessMock = isMock;
   const configuredUrl = isMock ? undefined : config?.url;
   if (typeof configuredUrl === "string" || configuredUrl instanceof URL) {
-    onStep?.("reach");
+    if (attempt) attempt.step = "reach";
     await assertHostedServerTarget(String(configuredUrl));
   }
   // The Connect button's own listing is not observed use.
-  onStep?.("list_tools");
+  if (attempt) attempt.step = "list_tools";
   await suppressFeatureObservation(manager, body.serverId, () =>
     manager.getToolsForAiSdk([body.serverId]),
   );
-  onStep?.("connect");
+  if (attempt) attempt.step = "connect";
   // Captured before returning: the ephemeral manager disconnects as soon as
   // this function does. Only the Convex write runs after the response. A shared
   // or uploaded account's identity is captured beside the inspection, while
