@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent } from "@testing-library/react";
+import { act, render, fireEvent } from "@testing-library/react";
+import { itWithClock } from "@/test/clock";
 import { JsonTreeView } from "../json-tree-view";
 import { copyToClipboard } from "@/lib/clipboard";
 
@@ -109,6 +110,21 @@ describe("JsonTreeView", () => {
     const expected = JSON.stringify(value, null, 2);
     expect(copyToClipboard).toHaveBeenCalledWith(expected);
     await vi.waitFor(() => expect(onCopy).toHaveBeenCalledWith(expected));
+  });
+
+  itWithClock("clears the copy feedback timer on unmount", async ({ advance }) => {
+    const { container, unmount } = render(<JsonTreeView value="text" />);
+    const copy = copyButtons(container)[0];
+    const baseline = vi.getTimerCount();
+    await act(async () => fireEvent.click(copy));
+    expect(vi.getTimerCount()).toBe(baseline + 1);
+    await act(() => advance(1500));
+    expect(vi.getTimerCount()).toBe(baseline);
+
+    await act(async () => fireEvent.click(copy));
+    expect(vi.getTimerCount()).toBe(baseline + 1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(baseline);
   });
 
   it("skips the copy when the subtree cannot be serialized", () => {
