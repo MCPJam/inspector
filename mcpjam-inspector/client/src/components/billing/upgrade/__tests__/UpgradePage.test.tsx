@@ -185,10 +185,19 @@ describe("UpgradePage", () => {
     const { result } = renderHook(() =>
       useBillingIntervalPreference("user-1", "org-1"),
     );
-    renderPage("?plan=pro&interval=annual&source=pricing_page");
+    const first = renderPage("?plan=pro&interval=annual&source=pricing_page");
     expect(result.current[0]).toBe("monthly");
     await userEvent.click(screen.getByRole("radio", { name: /Monthly/ }));
     await userEvent.click(screen.getByRole("radio", { name: /Annual/ }));
+    expect(result.current[0]).toBe("annual");
+    first.unmount();
+
+    const sidebar = renderPage("?plan=pro&source=sidebar_cta");
+    expect(screen.getByRole("radio", { name: /Annual/ })).toBeChecked();
+    sidebar.unmount();
+
+    renderPage("?plan=pro&interval=monthly&source=pricing_page");
+    expect(screen.getByRole("radio", { name: /Monthly/ })).toBeChecked();
     expect(result.current[0]).toBe("annual");
   });
 

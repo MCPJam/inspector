@@ -141,9 +141,19 @@ export function UpgradePage() {
         (paidFrom.plan === tier && paidFrom.interval === candidate)),
   );
   const [paying, setPaying] = useState(false);
+  const [preferredInterval, saveInterval] = useBillingIntervalPreference(
+    billingStatus?.plan === "free" &&
+      billingStatus.canManageBilling &&
+      !billingStatus.staffPlan &&
+      !paidFrom
+      ? userId
+      : null,
+    organizationId,
+  );
   const requested = defaultUpgradeInterval(
     params.interval,
     paidFrom?.interval,
+    preferredInterval,
   );
   const interval: BillingInterval = available.includes(requested)
     ? requested
@@ -187,15 +197,6 @@ export function UpgradePage() {
 
   const completedRef = useRef(false);
 
-  const [, saveInterval] = useBillingIntervalPreference(
-    billingStatus?.plan === "free" &&
-      billingStatus.canManageBilling &&
-      !billingStatus.staffPlan &&
-      !isPaid
-      ? userId
-      : null,
-    organizationId,
-  );
   const changeInterval = useCallback(
     (next: BillingInterval) => {
       if (next === interval) return;
