@@ -3,148 +3,92 @@
  *
  * This key decides whether previously resolved environments and already-created
  * journeys can be reused. Getting it wrong is SILENT: the flow still runs, it
- * just runs the wrong thing — which is why the invariant is tested directly.
+ * just runs the wrong thing.
  */
-import { describe, expect, it } from "vitest";
+import { checkProperty, type Draw } from "@mcpjam/testing/property";
+import { expect, it } from "vitest";
 import { buildEnvironmentSelectionKey } from "../new-swarm-flow-draft";
 
-const BASE = {
-  composeMode: false,
-  environmentIds: [] as string[],
-  hostIds: ["host-1"],
-  serverAttachmentId: null,
-  computerEnvironmentId: null,
-  customized: false,
-};
+type Selection = Parameters<typeof buildEnvironmentSelectionKey>[0];
 
-describe("buildEnvironmentSelectionKey", () => {
-  it("changes when a selected skill is pinned to a different revision", () => {
-    // The regression this exists for: `skillIds` is identical on both sides, so
-    // a key built from ids alone would compare equal and the flow would reuse
-    // journeys created against the OLD revision.
-    const latest = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: { skillIds: ["skill-refunds"] },
-    });
-    const pinned = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: {
-        skillIds: ["skill-refunds"],
-        versionPins: [{ skillId: "skill-refunds", versionId: "ver-1" }],
-      },
-    });
-    expect(pinned).not.toBe(latest);
-  });
+const subset = (draw: Draw, ids: string[]) =>
+  ids.filter(() => draw.pick([false, true]));
 
-  it("changes when a pin moves from one revision to another", () => {
-    const v1 = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: {
-        skillIds: ["skill-refunds"],
-        versionPins: [{ skillId: "skill-refunds", versionId: "ver-1" }],
-      },
-    });
-    const v2 = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: {
-        skillIds: ["skill-refunds"],
-        versionPins: [{ skillId: "skill-refunds", versionId: "ver-2" }],
-      },
-    });
-    expect(v2).not.toBe(v1);
-  });
+function selection(draw: Draw): Selection {
+  const skillIds = draw.pick([
+    [],
+    ["skill-a"],
+    ["skill-a", "skill-b"],
+    ["skill-b", "skill-a"],
+  ]);
+  return {
+    composeMode: draw.pick([false, true]),
+    environmentIds: subset(draw, ["env-1", "env-2"]),
+    hostIds: subset(draw, ["host-1", "host-2"]),
+    serverAttachmentId: draw.pick([null, "group-1", "group-2"]),
+    computerEnvironmentId: draw.pick([null, "image-1", "image-2"]),
+    skillSelection: {
+      skillIds,
+      versionPins: skillIds.flatMap((skillId) => {
+        const versionId = draw.pick([null, "v1", "v2"]);
+        return versionId ? [{ skillId, versionId }] : [];
+      }),
+    },
+    customized: draw.pick([false, true]),
+  };
+}
 
-  it("is stable across pin ORDER — which revision each skill runs is the identity", () => {
-    const a = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: {
-        skillIds: ["skill-a", "skill-b"],
-        versionPins: [
-          { skillId: "skill-a", versionId: "ver-1" },
-          { skillId: "skill-b", versionId: "ver-9" },
-        ],
-      },
-    });
-    const b = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: {
-        skillIds: ["skill-a", "skill-b"],
-        versionPins: [
-          { skillId: "skill-b", versionId: "ver-9" },
-          { skillId: "skill-a", versionId: "ver-1" },
-        ],
-      },
-    });
-    expect(a).toBe(b);
-  });
+it("changes whenever another setup is picked, whichever part of it moved", async () => {
+  const report = await checkProperty(
+    (draw) => {
+      const before = selection(draw);
+      const other = selection(draw);
+      const part = draw.pick(Object.keys(before) as (keyof Selection)[]);
+      // One part at a time: the edit most easily missed.
+      const after = draw.pick([{ ...before, [part]: other[part] }, other]);
+      const same = JSON.stringify(before) === JSON.stringify(after);
+      const keys = [before, after].map(buildEnvironmentSelectionKey);
+      draw.note(`${JSON.stringify(before)}\n${JSON.stringify(after)}`);
+      if (!same) draw.saw(part);
+      if ((keys[0] === keys[1]) !== same) return "one key for one setup";
+    },
+    { runs: 10_000, seed: 1 },
+  );
+  expect(Object.keys(report.saw)).toHaveLength(7);
+  for (const count of Object.values(report.saw))
+    expect(count).toBeGreaterThan(300);
+});
 
-  it("treats no pins and an empty pin list as the same selection", () => {
-    // A picker mid-edit can produce `[]`; the backend stores absent. Neither
-    // pins anything, so neither should invalidate the cache.
-    const absent = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: { skillIds: ["skill-refunds"] },
-    });
-    const empty = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: { skillIds: ["skill-refunds"], versionPins: [] },
-    });
-    expect(empty).toBe(absent);
-  });
-
-  it("still distinguishes everything it distinguished before", () => {
-    const base = buildEnvironmentSelectionKey({
-      ...BASE,
-      skillSelection: null,
-    });
-    expect(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        composeMode: true,
-      }),
-    ).not.toBe(base);
-    expect(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        hostIds: ["host-2"],
-      }),
-    ).not.toBe(base);
-    expect(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        serverAttachmentId: "att-1",
-      }),
-    ).not.toBe(base);
-    expect(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        computerEnvironmentId: "img-1",
-      }),
-    ).not.toBe(base);
-    expect(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        customized: true,
-      }),
-    ).not.toBe(base);
-    // Host ids are a SET; their order must not invalidate the cache.
-    expect(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        hostIds: ["host-1", "host-2"],
-      }),
-    ).toBe(
-      buildEnvironmentSelectionKey({
-        ...BASE,
-        skillSelection: null,
-        hostIds: ["host-2", "host-1"],
-      }),
-    );
-  });
+it("stays the same when only the way the setup is written changes", async () => {
+  await checkProperty(
+    (draw) => {
+      const setup = selection(draw);
+      const { skillIds, versionPins = [] } = setup.skillSelection!;
+      const rewritten: Selection = {
+        ...setup,
+        // These run as a set. Skills do not: their order is how they are read.
+        environmentIds: [...setup.environmentIds].reverse(),
+        hostIds: [...setup.hostIds].reverse(),
+        serverAttachmentId: setup.serverAttachmentId ?? undefined,
+        computerEnvironmentId: setup.computerEnvironmentId ?? undefined,
+        skillSelection:
+          skillIds.length === 0
+            ? draw.pick([null, undefined])
+            : {
+                skillIds,
+                ...(versionPins.length > 0 && {
+                  versionPins: [...versionPins].reverse(),
+                }),
+              },
+      };
+      draw.note(`${JSON.stringify(setup)}\n${JSON.stringify(rewritten)}`);
+      if (
+        buildEnvironmentSelectionKey(setup) !==
+        buildEnvironmentSelectionKey(rewritten)
+      ) {
+        return "the same setup keeps its key";
+      }
+    },
+    { runs: 2_000, seed: 1 },
+  );
 });
