@@ -43,6 +43,10 @@ export type SwarmPersonaIdentity = {
   notes: string;
 };
 
+type ProfileDraft = Partial<
+  Record<keyof SwarmPersonaIdentity, { value: string; edited: boolean }>
+>;
+
 export type SwarmPersona = SwarmPersonaIdentity & {
   _id: string;
   personaId: string;
@@ -63,19 +67,27 @@ export function PersonaProfileForm({
   validate?: (fields: SwarmPersonaIdentity) => Partial<SwarmPersonaIdentity>;
   onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
 }) {
-  const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
+  const [drafts, setDrafts] = useState<Record<string, ProfileDraft>>({});
   const [saving, setSaving] = useState(false);
-  const setDraft = (draft: Partial<SwarmPersonaIdentity>) =>
+  const setDraft = (draft: ProfileDraft) =>
     setDrafts((current) => ({ ...current, [persona._id]: draft }));
 
   const formId = useId();
   const [saveError, setSaveError] = useState<{ personaId: string; message: string }>();
   const draft = drafts[persona._id];
-  const fields = { ...persona, notes: persona.notes ?? "", ...draft };
+  const saved = { name: persona.name, role: persona.role, notes: persona.notes ?? "" };
+  const fields = { ...saved };
+  for (const field of ["name", "role", "notes"] as const) {
+    const entry = draft?.[field];
+    // Preserve whitespace while typing without masking a later server update.
+    if (entry && (entry.edited || entry.value.trim() === saved[field].trim())) {
+      fields[field] = entry.value;
+    }
+  }
   const customErrors = validate?.(fields);
   const error = saveError?.personaId === persona._id && saveError.message;
   const changed = (["name", "role", "notes"] as const).filter(
-    (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
+    (field) => fields[field].trim() !== saved[field].trim(),
   );
   const fieldErrors = {
     name: customErrors?.name || textLimitError(fields.name, PERSONA_TEXT_LIMITS.name),
@@ -85,7 +97,10 @@ export function PersonaProfileForm({
   const overLimit = Object.values(fieldErrors).some(Boolean);
   const setField = (field: keyof SwarmPersonaIdentity, value: string) => {
     setSaveError(undefined);
-    setDraft({ ...draft, [field]: value });
+    const next = { ...draft };
+    if (value === saved[field]) delete next[field];
+    else next[field] = { value, edited: value.trim() !== saved[field].trim() };
+    setDraft(next);
   };
   const resetProfile = (target: HTMLFormElement | null) => {
     setSaveError(undefined);

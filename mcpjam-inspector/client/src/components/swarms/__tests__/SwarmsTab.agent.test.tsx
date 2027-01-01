@@ -222,6 +222,24 @@ describe("SwarmsTab — agent bridge handlers", () => {
     });
   });
 
+  it.each(["", "Book a flight to Tokyo"])(
+    "openJourneyForm preserves edits when repeating prefill %j",
+    async (goal) => {
+      await renderAndSelectPersona();
+      const command = { type: "openJourneyForm", payload: { goal } } as const;
+
+      await dispatch(command);
+      fireEvent.change(await screen.findByLabelText("Goal"), {
+        target: { value: "Book a flight with checked baggage" },
+      });
+      await dispatch(command);
+
+      expect(screen.getByLabelText("Goal")).toHaveValue(
+        "Book a flight with checked baggage",
+      );
+    },
+  );
+
   it("openJourneyForm rejects an unknown persona as invalid_request", async () => {
     render(<SwarmsTab projectId="proj-1" isAuthenticated />);
     openPersonasTab();
