@@ -319,6 +319,16 @@ describe("ExtensionProbeCell", () => {
     expect(queries.searchCapabilities({ query: slug }).total).toBe(1);
   });
 
+  it("includes interactive CLI requirements in the public Skills query", () => {
+    const queries = createCaniuseQueries(bundledHostCompatCatalog());
+    const { clients } = queries.getSupport({ capability: "skills-over-mcp" });
+    expect(clients.find(({ name }) => name === "Claude Code")).toMatchObject({
+      status: "partial",
+      probe: null,
+      notes: ["Beta in interactive terminal sessions on v2.1.331 and later with supported models."],
+    });
+  });
+
   it("shows partial CLI support until a Skills probe supplies a result", () => {
     const cli = withResults(presets.subjects["preset:claude-code"], []);
     const [row] = capabilityCoverage(SKILLS, [cli]).rows;

@@ -302,9 +302,11 @@ export function getCapabilityCaveats(
   cfg: HostConfigDtoV2
 ): string[] {
   if (field.kind.kind === "extension-probe") {
-    return extensionProbeNotes(
-      field.read(cfg) as ExtensionProbeResult | undefined
-    );
+    const result = field.read(cfg) as ExtensionProbeResult | undefined;
+    if (!result && field.kind.extension === "skills") {
+      return getCapabilityCaveats(hostConfigField("capabilities.skillsExtension"), cfg);
+    }
+    return extensionProbeNotes(result);
   }
   const caveats: string[] = [];
   if (field.kind.kind !== "capability") return caveats;
