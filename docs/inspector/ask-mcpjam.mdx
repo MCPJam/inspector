@@ -1,0 +1,103 @@
+---
+title: "Ask MCPJam"
+description: "Ask questions about MCPJam and MCP, and let the agent operate MCPJam for you while you approve what it does. About 3 minutes."
+icon: "sparkles"
+---
+
+Ask MCPJam is an agent in a side panel. It answers questions from the MCPJam docs, the MCP docs and the web, and it can operate MCPJam for you: open pages, add and connect servers, and run tools in the Playground. Everything it does happens on your screen.
+
+## Before you start
+
+- **MCPJam open,** in the web app or a local install. Guests can use Ask MCPJam too.
+- **For actions on servers: a project selected.** The message box reads "Loading project…" until one is ready.
+- **For the last step: a connected server with at least one tool.** See [Connect a server](/inspector/connecting-servers).
+
+<Steps titleSize="h3">
+  <Step title="Open the panel" id="open-the-panel">
+    In the top-right corner, select **Ask**, or press **⌘\\** (Mac) or **Ctrl+\\** (Windows and Linux). The shortcut doesn't work while you're typing in a field.
+
+    <Check>
+      The panel opens with the message box "Ask a question or give a task…" and three suggestions below it.
+    </Check>
+  </Step>
+  <Step title="Ask a question" id="ask-a-question">
+    Select the suggestion **How do I run an eval?**. It fills the message box without sending. Press **Enter** to send it.
+
+    <Check>
+      Your message appears in the panel, followed by the agent's answer.
+    </Check>
+  </Step>
+  <Step title="Have it act for you" id="have-it-act">
+    Select **+ New chat**, then the suggestion **Show my servers and check their health**, and press **Enter**.
+
+    <Check>
+      The agent reports your servers and their status.
+    </Check>
+  </Step>
+  <Step title="Approve an action" id="approve-an-action">
+    Below the message box, turn on **Tool approval**. Then send "Run one of my server's tools in the Playground".
+
+    When the agent shows **Run** with the tool's name, select **&#123;n&#125; parameters** to check them if the tool has any, then select **Approve**.
+
+    <Check>
+      The tool runs in the Playground and the agent replies with the result. If you select **Deny** instead, the agent says the action didn't happen.
+    </Check>
+  </Step>
+</Steps>
+
+## What you did
+
+You asked a question, had the agent check your servers, and approved a tool call.
+
+**Next:** [Connect your own server](/inspector/connecting-servers), then ask the agent to test it.
+
+## What it can do
+
+- **Answer questions** about MCPJam and MCP, from the docs and the web.
+- **Navigate** to pages and panels, and read what's on screen before it acts.
+- **Manage servers:** add, connect, disconnect and remove servers. Adding and connecting are separate steps. If a server needs OAuth, the agent stops and waits for you to select **Authorize**.
+- **Use the Playground:** open it, pick a tool, model or system prompt, and run tool calls.
+- **Ask you to choose:** when your request is unclear, it shows two to four choices plus **Something else** for your own answer. Sending a new message instead dismisses the question.
+
+On the **Evaluate** tab, Ask MCPJam is available only while you work on a case. It isn't available in Settings.
+
+## Approvals
+
+The **Tool approval** switch, below the message box after your first message, decides whether the agent asks before it acts. Reading the screen never asks.
+
+| Tool approval | What happens |
+| --- | --- |
+| **Off** (default) | Actions run right away, including running a tool or removing a server. |
+| **On** | Every action that changes something asks first. |
+
+When the agent asks, it shows **Run** with the action's name and parameters, plus **Approve** and **Deny**. Your choice for the switch is saved in this browser.
+
+## Cost and limits
+
+Ask MCPJam doesn't use MCPJam credits or need a paid plan. It runs on a model MCPJam chooses, not the one selected in the Playground. If your organization requires its own provider keys, it runs on the organization's default model and that provider bills your organization.
+
+| Message | What it means | What to do |
+| --- | --- | --- |
+| "Ask MCPJam has reached today's limit. It resets at 00:00 UTC." | Your daily limit, or MCPJam's daily budget for the feature, is used up. Nothing is charged. | Wait until 00:00 UTC. |
+| "Too many Ask MCPJam turns in a row. Try again in &#123;n&#125;s." | You sent many messages quickly. | Wait the number of seconds shown. |
+| "This reply reached its step limit, so it was stopped. Send a message to continue." | The task needed more steps than one reply allows. | Send a message, such as "continue". |
+| "This conversation is too large to continue. Start a new chat to keep going." | The chat is too long for the model. | Select **Start new chat**. |
+| "Ask MCPJam needs an organization default model. Choose one in Organization → AI providers." | Your organization requires its own keys and has no default model. | Ask an organization admin to set one. |
+| "Ask MCPJam is temporarily unavailable." | A problem on MCPJam's side. | Try again shortly. |
+
+## Panel controls
+
+- **+ New chat** or the back arrow returns to the start screen for a new conversation.
+- **Recent chat** on the start screen reopens your last conversation. Conversations are saved, so closing the panel doesn't lose them.
+- **Resize** the panel by dragging its left edge. Drag it narrower than its minimum to close it.
+- **Close** with the **✕** in the panel header or the keyboard shortcut.
+
+The panel remembers whether it was open, its width and your last chat in this browser. On screens narrower than 1024 px, it opens over the page.
+
+## Ask from Home
+
+[Home](/inspector/home) has the same message box below your organization's counts. Sending a message there turns Home into a full-page chat. Select the back arrow to return to the dashboard.
+
+## Use MCPJam actions from a browser agent
+
+The actions Ask MCPJam uses are also published to the page through WebMCP (`document.modelContext`), so a browser agent that supports WebMCP can navigate, connect servers and run Playground actions without the panel.
