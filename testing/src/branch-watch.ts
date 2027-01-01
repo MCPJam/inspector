@@ -6,6 +6,37 @@ import { Session, type Profiler } from "node:inspector";
  */
 export type Footprint = Set<string>;
 
+/** Node's counts for the followed files. */
+export type Coverage = Profiler.ScriptCoverage[];
+
+/** How often the code at `offset` of a function ran. */
+function countAt(ranges: Profiler.CoverageRange[], offset: number): number {
+  let count = 0;
+  // Outer ranges come first, so the last one that fits is the closest.
+  for (const range of ranges) {
+    if (range.startOffset <= offset && offset < range.endOffset) {
+      count = range.count;
+    }
+  }
+  return count;
+}
+
+/** Whether `part` ran any code more often than `whole` did. */
+function ranMore(part: Coverage, whole: Coverage): boolean {
+  return part.some((script) => {
+    const same = whole.find(({ scriptId }) => scriptId === script.scriptId);
+    return script.functions.some(({ ranges }) => {
+      const other =
+        same?.functions.find(
+          (fn) => fn.ranges[0]?.startOffset === ranges[0]?.startOffset,
+        )?.ranges ?? [];
+      return [...ranges, ...other]
+        .flatMap(({ startOffset, endOffset }) => [startOffset, endOffset])
+        .some((at) => countAt(ranges, at) > countAt(other, at));
+    });
+  });
+}
+
 /** 1, 2-3, 4-7, 8-15 and so on: ten loops and eleven are the same news. */
 const roughly = (count: number) => 32 - Math.clz32(count);
 
@@ -34,19 +65,31 @@ export class BranchWatch {
     BranchWatch.started = true;
   }
 
-  /** Forgets what ran since the last read, including where branches start. */
-  drop(): void {
-    this.ask("Profiler.takePreciseCoverage");
-  }
-
-  /** The footprint since the last read. */
-  read(): Footprint {
+  /** Takes the counts since the last take, without reading them. */
+  take(): Coverage {
     const { result } = this.ask(
       "Profiler.takePreciseCoverage",
     ) as Profiler.TakePreciseCoverageReturnType;
+    return result.filter(({ url }) =>
+      this.files.some((file) => url.includes(file)),
+    );
+  }
+
+  /**
+   * The footprint since the last take. `stopped` are the counts of tries that
+   * were stopped before it. Each ran only a part of the case, so none may have
+   * run any code more often. If one did, the code does not repeat itself, as
+   * with a table it builds once, and what the case does cannot be known.
+   */
+  read(stopped: readonly Coverage[] = []): Footprint {
+    const result = this.take();
+    if (stopped.some((part) => ranMore(part, result))) {
+      throw new Error(
+        "Recovery from a slow case was not deterministic: the stopped try ran followed code that the retry did not, such as code that runs once. Run that code before the check, or raise maxMs.",
+      );
+    }
     const footprint: Footprint = new Set();
     for (const script of result) {
-      if (!this.files.some((file) => script.url.includes(file))) continue;
       for (const {
         functionName,
         isBlockCoverage,
@@ -86,13 +129,7 @@ export class BranchWatch {
       if (range !== ranges[0]) starts.add(range.endOffset);
     }
     for (const start of starts) {
-      let count = 0;
-      // Outer ranges come first, so the last one that fits is the closest.
-      for (const range of ranges) {
-        if (range.startOffset <= start && start < range.endOffset) {
-          count = range.count;
-        }
-      }
+      const count = countAt(ranges, start);
       if (!count) continue;
       footprint.add(`${name}:${start}:${roughly(count)}`);
     }

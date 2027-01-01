@@ -122,20 +122,58 @@ describe("retries after maxMs", () => {
   }, 120_000);
 
   it.each(FOLLOWED)(
-    "keep a guided search of %s the same after followed code ran",
+    "keep a guided search of %s the same after followed code ran, or say it cannot",
     async (name) => {
       const control = await search(name);
       for (const call of [0, 1, 5, 20]) {
         for (const within of [undefined, 0, 1]) {
-          expect(
-            await search(name, call, within),
-            `run ${call}, stalled ${within === undefined ? "after the code" : `at digit ${within}`}`,
-          ).toEqual(control);
+          const where = `run ${call}, stalled ${within === undefined ? "after the code" : `at digit ${within}`}`;
+          const stalled = search(name, call, within);
+          // Only the first run sets code up, and its retry cannot do it again.
+          if (name === "one-time-setup" && call === 0) {
+            await expect(stalled, where).rejects.toThrow("not deterministic");
+          } else expect(await stalled, where).toEqual(control);
         }
       }
     },
     120_000,
   );
+
+  it("refuse a retry that runs followed code less often", async () => {
+    const follow = followBranches("fixtures/combination-lock");
+    vi.resetModules();
+    const { turn } = await import("./fixtures/combination-lock");
+    let calls = 0;
+    await expect(
+      checkProperty(
+        () => {
+          turn([1]);
+          if (calls++ === 0) {
+            turn([1]);
+            while (true);
+          }
+        },
+        { runs: 1, seed: 1, maxMs, follow },
+      ),
+    ).rejects.toThrow("not deterministic");
+  });
+
+  it("leave a guided search of code set up once as it was", async () => {
+    const follow = followBranches("fixtures/one-time-setup");
+    vi.resetModules();
+    const { turn } = await import("./fixtures/one-time-setup");
+    const failure = await failureOf(
+      (draw) => {
+        const digits = draw.many(6, () => draw.choice(20));
+        turn(digits);
+        if (digits.length === 1) draw.skip();
+        return digits.join() === "15,15,17,4,1,12" ? "hit" : undefined;
+      },
+      { runs: 100, seed: 1, follow, maxMs: 10_000 },
+    );
+    // What the search found before retries changed.
+    expect(failure.replay).toEqual([1, 15, 1, 15, 1, 17, 1, 4, 1, 1, 1, 12]);
+  }, 120_000);
 
   it.each<[number, number, number[]]>([
     [1, -1, [94]],

@@ -32,6 +32,11 @@ export class SavedCases {
     return new Set(this.owners.values()).size;
   }
 
+  /** What this case did that no case did before. */
+  news(footprint: Footprint): string[] {
+    return [...footprint].filter((name) => !this.owners.has(name));
+  }
+
   learn(done: SavedCase, footprint: Footprint): void {
     for (const name of footprint) {
       this.timesSeen.set(name, (this.timesSeen.get(name) ?? 0) + 1);
