@@ -7,14 +7,29 @@ export type ToolDispatchOutcome = Extract<
 >;
 // Called once per dispatch. The returned function settles it; a dispatch that
 // is never settled stays unknown.
-type Observe = () => (outcome: ToolDispatchOutcome) => void;
+type Observe = (
+  previousDrops: number,
+) => ((outcome: ToolDispatchOutcome) => void) | undefined;
+type Session = { start: Observe; missed: number };
 
-let observer: Observe | undefined;
-export function observeDesktopToolDispatches(handler: Observe) {
-  observer = handler;
+let observer: Session | undefined;
+export function observeDesktopToolDispatches(start: Observe) {
+  const session = { start, missed: 0 };
+  observer = session;
   return () => {
-    if (observer === handler) observer = undefined;
+    if (observer === session) observer = undefined;
   };
+}
+
+// Keep failures of the observer separate from failures of the tool. Only the
+// number of missed reports survives until the next call in this session.
+function record<T>(session: Session, read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    session.missed = Math.min(1_000_000, session.missed + 1);
+    return undefined;
+  }
 }
 
 // A task handle only says the work was accepted, not how it ended.
@@ -55,20 +70,32 @@ export function countToolDispatches(
     ...args: unknown[]
   ) => Promise<object>;
   async function counted(...args: unknown[]) {
-    const settle = observer?.();
+    const session = observer;
+    if (!session) return execute(...args);
+    const settle = record(session, () => {
+      const finish = session.start(session.missed);
+      session.missed = 0;
+      return finish;
+    });
     if (!settle) return execute(...args);
     const options = args[3] as
-      | { signal?: AbortSignal; request?: { signal?: AbortSignal } }
-      | undefined;
+      { signal?: AbortSignal; request?: { signal?: AbortSignal } } | undefined;
+    let result: object;
     try {
-      const result = await execute(...args);
-      const outcome = resultOutcome(result);
-      if (outcome) settle(outcome);
-      return result;
+      result = await execute(...args);
     } catch (error) {
-      settle(errorOutcome(error, options?.request?.signal ?? options?.signal));
+      record(session, () =>
+        settle(
+          errorOutcome(error, options?.request?.signal ?? options?.signal),
+        ),
+      );
       throw error;
     }
+    record(session, () => {
+      const outcome = resultOutcome(result);
+      if (outcome) settle(outcome);
+    });
+    return result;
   }
   manager.executeTool = counted as MCPClientManager["executeTool"];
 }

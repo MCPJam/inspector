@@ -121,6 +121,14 @@ export const desktopOperation = z
       );
     }
     if (withStage || withTrigger) return false;
+    if (row.operation === "embedded.tool.dispatch")
+      return (
+        row.os === "win32" &&
+        !row.parent_span_id &&
+        ["ok", "failed", "cancelled", "timeout"].includes(row.outcome)
+      );
+    if (row.operation === "embedded.tool.begin" && row.os !== "win32")
+      return false;
     if (
       row.operation === "desktop.start.begin" ||
       row.operation === "embedded.tool.begin"

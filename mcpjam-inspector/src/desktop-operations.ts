@@ -248,9 +248,14 @@ export function createDesktopOperations(
     // Windows only until the macOS owner opts in.
     const stopDispatches =
       os === "win32"
-        ? observeDesktopToolDispatches(() => {
+        ? observeDesktopToolDispatches((missed) => {
+            if (!eligible()) {
+              discard();
+              return;
+            }
             const call = begin("embedded.tool.dispatch");
             call.dispatched();
+            dropped += missed;
             return (outcome) => void call.end(outcome);
           })
         : undefined;
