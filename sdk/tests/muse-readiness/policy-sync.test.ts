@@ -9,33 +9,50 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// @ts-expect-error — a maintenance script, deliberately plain JS with no types.
-import {
+// A maintenance script in plain JS. Imported through a variable so that the
+// signatures used here are stated once, below.
+const here = dirname(fileURLToPath(import.meta.url));
+const SYNC_MODULE = pathToFileURL(
+  join(here, "../../../scripts/lib/policy-manifest-sync.mjs"),
+).href;
+const {
   extractText,
   hashPolicyText,
   readRecordedRevisions,
   syncPolicyManifest,
-} from "../../../scripts/lib/policy-manifest-sync.mjs";
+} =
+  (await import(SYNC_MODULE)) as {
+    extractText: (html: string) => string;
+    hashPolicyText: (text: string) => string;
+    readRecordedRevisions: (
+      source: string,
+      begin: string,
+      end: string,
+    ) => { recorded: Record<string, string> };
+    syncPolicyManifest: (options: {
+      manifestPath: string;
+      begin: string;
+      end: string;
+      revisionsDeclaration: string;
+      pages: { page: string; url: string }[];
+      checkOnly: boolean;
+      syncCommand: string;
+    }) => Promise<number>;
+  };
 
 const BEGIN = "// BEGIN GENERATED — sync via `npm run muse-policy:sync`";
 const END = "// END GENERATED";
 
-const here = dirname(fileURLToPath(import.meta.url));
-
 const recordedIn = (source: string): Record<string, string> =>
-  (
-    readRecordedRevisions(source, BEGIN, END) as {
-      recorded: Record<string, string>;
-    }
-  ).recorded;
+  readRecordedRevisions(source, BEGIN, END).recorded;
 
 const page = (words: string): string => `<html><body>${words}</body></html>`;
 const SAVED = page("Made-up connector rules.");
-const SAVED_HASH = hashPolicyText(extractText(SAVED)) as string;
+const SAVED_HASH = hashPolicyText(extractText(SAVED));
 
 const manifest = (entries: string): string =>
   `${BEGIN}\nconst PAGE_REVISIONS: Partial<Record<Page, string>> = {\n${entries}\n};\n${END}\n`;
@@ -95,7 +112,7 @@ describe.each([
     const source = manifest(entries);
     writeFileSync(manifestPath, source);
     vi.stubGlobal("fetch", async () => response);
-    const code = (await syncPolicyManifest({
+    const code = await syncPolicyManifest({
       manifestPath,
       begin: BEGIN,
       end: END,
@@ -103,7 +120,7 @@ describe.each([
       pages: [{ page: name, url: "https://policy.invalid/page" }],
       checkOnly: true,
       syncCommand: "npm run example:sync",
-    })) as number;
+    });
     expect(readFileSync(manifestPath, "utf8")).toBe(source);
     return { code, output: errors.join("\n") };
   };
