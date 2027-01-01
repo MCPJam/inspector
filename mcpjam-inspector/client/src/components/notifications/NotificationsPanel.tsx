@@ -24,7 +24,7 @@ import { accessRequestPath } from "@/components/access-requests/access-request-a
 /** Notifications that ask the reader to act, and so open a page on click. */
 function actionPath(notification: Notification): string | null {
   return notification.type === "project_access_requested"
-    ? accessRequestPath(notification.entityId)
+    ? accessRequestPath(notification.entityId, { via: "bell" })
     : null;
 }
 

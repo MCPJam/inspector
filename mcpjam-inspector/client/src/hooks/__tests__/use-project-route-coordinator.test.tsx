@@ -4,8 +4,18 @@ import { MemoryRouter } from "react-router";
 import type { ReactNode } from "react";
 import { useProjectRouteCoordinator } from "../use-project-route-coordinator";
 import { track } from "@/lib/analytics";
+import {
+  readPendingAccessRequest,
+  readSentRequests,
+  rememberSentRequest,
+  savePendingAccessRequest,
+  sha256HexClient,
+} from "@/components/access-requests/pending-access-request";
 
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/lib/analytics", () => ({
+  track: vi.fn(),
+  getAnalyticsAnonymousId: vi.fn(() => null),
+}));
 
 const A = "k5700000000000000000000000a";
 const B = "k5700000000000000000000000b";
@@ -48,6 +58,8 @@ const RESOLUTION_TIMEOUT = { timeout: 5_000 } as const;
 describe("useProjectRouteCoordinator", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
+    window.localStorage.clear();
     // The history-driving test below leaves the window on a scoped path. Reset
     // it so isolation does not depend on every later test supplying a router.
     window.history.replaceState({}, "", "/");
@@ -335,5 +347,119 @@ describe("useProjectRouteCoordinator", () => {
     );
     // Bounded: the cap, not an unbounded retry loop.
     expect(switchProject.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  it("reports already_member when a signed-out resume lands on an accessible project", async () => {
+    savePendingAccessRequest(A, "anon_before_signin");
+
+    renderHook(
+      () => useProjectRouteCoordinator(inputFor({ userId: "user_a" })),
+      { wrapper: wrapperFor(`/p/${A}/servers`) },
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(track)).toHaveBeenCalledWith(
+        "project_access_request_resumed",
+        expect.objectContaining({
+          outcome: "already_member",
+          project_id_hash: sha256HexClient(A),
+          pre_signin_anon_id: "anon_before_signin",
+        }),
+      );
+    });
+    expect(readPendingAccessRequest(A)).toBeNull();
+  });
+
+  it("tags project_route_resolved with after_access_grant on reload for the requesting user only", async () => {
+    rememberSentRequest(`user_a:${A}`);
+
+    // User B opening the same project in the same browser must not claim
+    // user A's grant or clear user A's remembered entry.
+    const { unmount } = renderHook(
+      () => useProjectRouteCoordinator(inputFor({ userId: "user_b" })),
+      { wrapper: wrapperFor(`/p/${A}/servers`) },
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(track)).toHaveBeenCalledWith(
+        "project_route_resolved",
+        expect.objectContaining({ outcome: "ready" }),
+      );
+    });
+    expect(vi.mocked(track)).not.toHaveBeenCalledWith(
+      "project_route_resolved",
+      expect.objectContaining({ after_access_grant: true }),
+    );
+    expect(readSentRequests()[`user_a:${A}`]).toBeTypeOf("number");
+    unmount();
+
+    vi.mocked(track).mockClear();
+
+    // When user A opens the project, after_access_grant fires and clears their entry.
+    renderHook(
+      () => useProjectRouteCoordinator(inputFor({ userId: "user_a" })),
+      { wrapper: wrapperFor(`/p/${A}/servers`) },
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(track)).toHaveBeenCalledWith(
+        "project_route_resolved",
+        expect.objectContaining({
+          outcome: "ready",
+          after_access_grant: true,
+          project_id_hash: sha256HexClient(A),
+        }),
+      );
+    });
+    expect(readSentRequests()[`user_a:${A}`]).toBeUndefined();
+  });
+
+  it("reports after_access_grant when access arrives while the inaccessible screen stays open", async () => {
+    let currentInput = inputFor({
+      userId: "user_a",
+      projects: {},
+      allProjects: [],
+      activeProjectId: null,
+    });
+
+    const { rerender } = renderHook(
+      () => useProjectRouteCoordinator(currentInput),
+      { wrapper: wrapperFor(`/p/${A}/servers`) },
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(track)).toHaveBeenCalledWith(
+        "project_route_inaccessible",
+        expect.objectContaining({ reason: "not-a-member", signed_in: true }),
+      );
+    });
+
+    // Requester clicks Ask for access on the open page, then the owner grants access.
+    rememberSentRequest(`user_a:${A}`);
+    vi.mocked(track).mockClear();
+
+    currentInput = inputFor({
+      userId: "user_a",
+      projects: { [A]: {} },
+      allProjects: [{ _id: A, organizationId: "org_a" }],
+      activeProjectId: A,
+    });
+    rerender();
+
+    await waitFor(() => {
+      expect(vi.mocked(track)).toHaveBeenCalledWith(
+        "project_route_recovered",
+        expect.objectContaining({ cause: "late-ready" }),
+      );
+      expect(vi.mocked(track)).toHaveBeenCalledWith(
+        "project_route_resolved",
+        expect.objectContaining({
+          outcome: "ready",
+          after_access_grant: true,
+          project_id_hash: sha256HexClient(A),
+        }),
+      );
+    });
+    expect(readSentRequests()[`user_a:${A}`]).toBeUndefined();
   });
 });

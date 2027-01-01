@@ -13,7 +13,10 @@ import { ProjectRouteBoundary } from "../project-route-boundary";
 import type { ProjectRouteState } from "@/lib/project-route-state";
 import { readAppSignInReturnPath } from "@/lib/app-signin-return-path";
 
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/lib/analytics", () => ({
+  track: vi.fn(),
+  getAnalyticsAnonymousId: vi.fn(() => null),
+}));
 
 const authState = vi.hoisted(() => ({
   user: null as { id: string } | null,

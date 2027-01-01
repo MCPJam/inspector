@@ -56,12 +56,18 @@ export function GuestSignInButton({
   size,
   className,
   label = "Sign in",
+  extraEventProps,
+  onBeforeSignIn,
 }: {
   location?: string;
   size?: ComponentProps<typeof Button>["size"];
   className?: string;
   /** Names what signing in unlocks, when the surface has one action. */
   label?: string;
+  /** Optional extra telemetry properties for `login_button_clicked`. */
+  extraEventProps?: Record<string, unknown>;
+  /** Synchronous hook invoked immediately before redirecting to sign-in. */
+  onBeforeSignIn?: () => void;
 }) {
   const { signIn } = useInspectorAuth();
 
@@ -69,7 +75,9 @@ export function GuestSignInButton({
     // track() adds standard event props; the ratchet forbids raw PostHog calls.
     track("login_button_clicked", {
       location: location ?? "guest_signin_message",
+      ...extraEventProps,
     });
+    onBeforeSignIn?.();
     captureAppSignInReturnPath();
     signIn(permalinkSignInOptions());
   };

@@ -23,7 +23,7 @@ export type DecisionResult = {
 
 export const requestProjectAccessRef = makeFunctionReference<
   "mutation",
-  { projectId: string },
+  { projectId: string; fromSigninResume?: boolean },
   { status: "sent" }
 >("projectAccessRequests:requestProjectAccess");
 
@@ -39,6 +39,10 @@ export const decideProjectAccessRequestRef = makeFunctionReference<
   DecisionResult
 >("projectAccessRequests:decideProjectAccessRequest");
 
-export function accessRequestPath(requestId: string): string {
-  return `/access-requests/${encodeURIComponent(requestId)}`;
+export function accessRequestPath(
+  requestId: string,
+  options?: { via?: "bell" | "email" },
+): string {
+  const base = `/access-requests/${encodeURIComponent(requestId)}`;
+  return options?.via ? `${base}?via=${options.via}` : base;
 }
