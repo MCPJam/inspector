@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { MCPPrompt } from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
@@ -96,9 +96,9 @@ export function PromptCheckOverride({
   // A prompt picked earlier needs the list to know its arguments.
   const needsList =
     picked && opened && connected && Boolean(override) && listStatus === "idle";
+  const loadForPick = useEffectEvent(loadPrompts);
   useEffect(() => {
-    if (needsList) loadPrompts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (needsList) loadForPick();
   }, [needsList]);
 
   if (!picked) return null;

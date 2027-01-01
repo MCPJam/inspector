@@ -7,7 +7,7 @@
  * the server no longer lists), or saved arguments the schema does not list,
  * keep the free-form editor.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { ToolCallArgsEditor } from "@/components/evals/checks-section";
 import {
@@ -185,10 +185,7 @@ function SchemaArgsForm({
   const draft = saved.forValue === valueKey ? saved : draftFor();
   if (draft !== saved) setDraft(draft);
   const { fields, text } = draft;
-  const onInvalidChangeRef = useRef(onInvalidChange);
-  useEffect(() => {
-    onInvalidChangeRef.current = onInvalidChange;
-  });
+  const reportInvalid = useEffectEvent(onInvalidChange);
   const invalidField = fields.find(unparsable);
   const parsedText = parseJsonObject(text, label);
   const notStrings = (args: Record<string, unknown> = {}) =>
@@ -199,9 +196,9 @@ function SchemaArgsForm({
     ? !parsedText.ok || textNotStrings
     : invalidField !== undefined;
   useEffect(() => {
-    onInvalidChangeRef.current(invalid);
+    reportInvalid(invalid);
   }, [invalid]);
-  useEffect(() => () => onInvalidChangeRef.current(false), []);
+  useEffect(() => () => reportInvalid(false), []);
 
   // An empty box is not an answer: a required one left empty stays out, so
   // the check keeps saying it needs input instead of sending "". A box that

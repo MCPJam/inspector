@@ -139,14 +139,12 @@ it("lists the arguments of a prompt picked earlier once its row is open", async 
 it("has nothing to fill in for a prompt without arguments, and keeps the list after a pick", async () => {
   const user = userEvent.setup();
   render(<Editor initial={withPick("plain-prompt")} />);
-  await waitFor(() =>
-    expect(screen.queryByText("Loading prompts…")).toBeNull(),
-  );
+  await user.click(screen.getByRole("combobox", { name: "Prompt" }));
+  const other = await screen.findByRole("option", { name: "hello-prompt" });
   expect(screen.queryByText("Prompt arguments")).toBeNull();
 
   vi.mocked(listPrompts).mockClear();
-  await user.click(screen.getByRole("combobox", { name: "Prompt" }));
-  await user.click(screen.getByRole("option", { name: "hello-prompt" }));
+  await user.click(other);
   expect(screen.getByPlaceholderText("Enter name")).toBeInTheDocument();
   expect(listPrompts).not.toHaveBeenCalled();
 });
