@@ -53,6 +53,29 @@ describe("useSwarmFundingPreview", () => {
     await waitFor(() => expect(result.current.status).toBe("error"));
   });
 
+  it("never returns an older plan's preview for a new plan, even on the first render", async () => {
+    const renders: { id: string; status: string }[] = [];
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => {
+        const state = useSwarmFundingPreview({
+          projectId: "p",
+          runs: [{ journeyRefId: id }],
+        });
+        renders.push({ id, status: state.status });
+        return state;
+      },
+      { initialProps: { id: "old" } },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    fetchPreviewMock.mockReturnValue(new Promise(() => {}));
+    renders.length = 0;
+    rerender({ id: "new" });
+
+    expect(renders.length).toBeGreaterThan(0);
+    expect(renders.filter((r) => r.status !== "loading")).toEqual([]);
+  });
+
   it("does not let a slower answer to an older plan paint over a newer one", async () => {
     let releaseOld!: (value: unknown) => void;
     fetchPreviewMock

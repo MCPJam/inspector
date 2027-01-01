@@ -37,9 +37,12 @@ export function useSwarmFundingPreview({
   /** Bump to force a fresh read of an unchanged plan (after a 409). */
   refreshKey?: number;
 }): SwarmFundingPreviewState {
-  const [state, setState] = useState<SwarmFundingPreviewState>({
-    status: "idle",
-  });
+  // The state is stored with the plan it answers: the effect below only runs
+  // after a render, and that render must not read the previous plan's preview.
+  const [stored, setStored] = useState<{
+    argsKey: string | null;
+    state: SwarmFundingPreviewState;
+  }>({ argsKey: null, state: { status: "idle" } });
   const requestIdRef = useRef(0);
   const argsKey =
     projectId && runs && runs.length > 0
@@ -50,26 +53,29 @@ export function useSwarmFundingPreview({
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
     if (argsKey === null) {
-      setState({ status: "idle" });
+      setStored({ argsKey, state: { status: "idle" } });
       return;
     }
     const [id, plan] = JSON.parse(argsKey) as [
       string,
       SwarmFundingPreviewRunInput[],
     ];
-    setState({ status: "loading" });
+    setStored({ argsKey, state: { status: "loading" } });
     const controller = new AbortController();
     fetchSwarmFundingPreview(id, plan, controller.signal)
       .then((preview) => {
         if (requestId === requestIdRef.current) {
-          setState({ status: "ready", preview });
+          setStored({ argsKey, state: { status: "ready", preview } });
         }
       })
       .catch(() => {
-        if (requestId === requestIdRef.current) setState({ status: "error" });
+        if (requestId === requestIdRef.current) {
+          setStored({ argsKey, state: { status: "error" } });
+        }
       });
     return () => controller.abort();
   }, [argsKey]);
 
-  return state;
+  if (argsKey === null) return { status: "idle" };
+  return stored.argsKey === argsKey ? stored.state : { status: "loading" };
 }
