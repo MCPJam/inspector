@@ -50,7 +50,7 @@ function invalid(): never {
  * drives a real page keeps the desk's time with the turn's.
  */
 export function fixtureDesk(options: { realTime?: boolean } = {}) {
-  const { gate, holds, ledger, rows } = fixtureHolds();
+  const { gate, holds, ledger, rows, refused } = fixtureHolds();
   const clock = new FixtureClock();
   const now = () => (options.realTime ? Date.now() : clock.now().getTime());
   const leases = new Map<string, Lease>();
@@ -372,6 +372,7 @@ export function fixtureDesk(options: { realTime?: boolean } = {}) {
     holds,
     gate,
     rows,
+    refused,
     sends,
     service,
     upload,
