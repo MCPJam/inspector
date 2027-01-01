@@ -32,6 +32,7 @@
  */
 
 import { checkSandboxSettings } from "../../utils/computers/connection-settings.js";
+import { InitializeResultSchema } from "@modelcontextprotocol/core";
 import { Sandbox } from "e2b";
 import { hasBearerChallenge } from "@mcpjam/sdk/browser";
 import {
@@ -1617,7 +1618,12 @@ function ssePayloads(text: string): string[] {
   // stripped before parsing — that is what the transport's EventSource parser
   // does, so a server it can drive must not be turned away here. Splitting on LF
   // alone left a CR-separated frame unrecognised and the probe timed out.
-  const segments = text.replace(/^﻿/, "").split(/\r\n|\r|\n/);
+  // A CR that is the last thing received ends nothing yet: it may be half of a
+  // CRLF, and the parser waits for the next character to tell.
+  const segments = text
+    .replace(/^﻿/, "")
+    .replace(/\r$/, "")
+    .split(/\r\n|\r|\n/);
   // The final segment is whatever follows the last separator, so it is a PARTIAL
   // line, not a line — a half-written `data:` field, or the empty tail left by a
   // trailing separator. Neither is a line the parser has seen, and treating the
@@ -1698,57 +1704,16 @@ function sseField(line: string): [string, string] {
  *   - a `result`, not an `error`;
  *   - `protocolVersion` the client can speak IN THIS ERA — a modern revision here
  *     is refused by the legacy handshake, so it is not usable evidence;
- *   - `capabilities` and `serverInfo`, both required by `InitializeResultSchema`.
+ *   - the rest of the result as `InitializeResultSchema` types it. The client runs
+ *     that schema over the reply, so it is used here rather than copied.
  */
 function isUsableInitializeResponse(parsed: unknown): boolean {
-  const result = jsonRpcResultFor(parsed, LEGACY_PROBE_REQUEST_ID);
-  if (!result) return false;
-  const initialize = result as {
-    protocolVersion?: unknown;
-    capabilities?: unknown;
-    serverInfo?: unknown;
-  };
-  if (
-    typeof initialize.protocolVersion !== "string" ||
-    !LEGACY_PROBE_ACCEPTED_VERSIONS.has(initialize.protocolVersion)
-  ) {
-    return false;
-  }
-  if (!isUsableCapabilities(initialize.capabilities)) return false;
-  return isServerIdentity(initialize.serverInfo);
-}
-
-/**
- * The capability fields typed as objects by the shape a server is expected to send.
- *
- * This is the LEGACY arm's check, and it is deliberately shallow. `_legacyHandshake`
- * assigns `result.capabilities` straight through without running a schema over it
- * — the JSON-RPC envelope validates `result` as a loose object and stops there — so
- * nothing below is forced by the client on this path. Nested field types are
- * mirrored only on the discover arm, where the client really does run
- * `ServerCapabilitiesSchema`.
- *
- * A closed list rather than "every value must be an object": the capabilities shape
- * passes unknown keys through untouched, so a server advertising some extension as
- * a bare string is still one the eval run can drive. Rejecting it here would be
- * stricter than the client — a false `server_unhealthy` on a working PR, which is
- * the failure this whole predicate exists to avoid.
- */
-const TYPED_CAPABILITY_FIELDS = [
-  "tools",
-  "prompts",
-  "resources",
-  "logging",
-  "completions",
-  "experimental",
-] as const;
-
-function isUsableCapabilities(value: unknown): boolean {
-  if (!isPlainObject(value)) return false;
-  const capabilities = value as Record<string, unknown>;
-  return TYPED_CAPABILITY_FIELDS.every(
-    (field) =>
-      capabilities[field] === undefined || isPlainObject(capabilities[field])
+  const result = InitializeResultSchema.safeParse(
+    jsonRpcResultFor(parsed, LEGACY_PROBE_REQUEST_ID)
+  );
+  return (
+    result.success &&
+    LEGACY_PROBE_ACCEPTED_VERSIONS.has(result.data.protocolVersion)
   );
 }
 
@@ -1764,8 +1729,7 @@ function isUsableCapabilities(value: unknown): boolean {
  *   - `capabilities` and `instructions` as the MODERN discover result schema types
  *     them, which is not the same schema the legacy arm's era uses.
  *
- * Unlike the legacy arm, this one has a schema to mirror and mirrors it. The client
- * runs the discover result through `codecForVersion(...).validateResult`, and a
+ * The client runs the discover result through `codecForVersion(...).validateResult`, and a
  * result that FAILS is classified `legacy` — the connection falls back to
  * `initialize` rather than erroring. So a payload rejected here is not necessarily
  * a dead server; it is a server the client will not drive in the modern era, which
@@ -1921,15 +1885,6 @@ const RESULT_RESPONSE_KEYS = ["jsonrpc", "id", "result"] as const;
 /** An object, and not an array — `typeof [] === "object"` alone is too loose. */
 function isPlainObject(value: unknown): boolean {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** `{ name, version }`, both strings — what the client's schema requires. */
-function isServerIdentity(value: unknown): boolean {
-  if (!isPlainObject(value)) return false;
-  const identity = value as { name?: unknown; version?: unknown };
-  return (
-    typeof identity.name === "string" && typeof identity.version === "string"
-  );
 }
 
 /** Best-effort teardown. E2B's TTL + `onTimeout: "kill"` is the real backstop. */
