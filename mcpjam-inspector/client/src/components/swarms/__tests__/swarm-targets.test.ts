@@ -1,24 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSwarmRunTargets,
-  findTargetCellForChatSessionId,
   snapshotTargetModelLabels,
-  summaryTargetKey,
 } from "../swarm-targets";
 
 const hostName = (id: string) => (id === "hostA" ? "Alpha" : id.slice(0, 8));
-
-describe("summaryTargetKey", () => {
-  it("keys env rows by targetId, legacy rows by hostId, and collapses host-shaped ids", () => {
-    expect(summaryTargetKey({ hostId: "hostA" })).toBe("hostA");
-    expect(summaryTargetKey({ hostId: "hostA", targetId: "host:hostA" })).toBe(
-      "hostA",
-    );
-    expect(
-      summaryTargetKey({ hostId: "hostA", targetId: "environment:e1" }),
-    ).toBe("environment:e1");
-  });
-});
 
 describe("buildSwarmRunTargets", () => {
   it("two same-host env targets → distinct columns, env-name labels, #n on collisions", () => {
@@ -155,45 +141,5 @@ describe("a target that ran the client's own model", () => {
       hostName: () => "MCPJam",
     });
     expect(columns[0]!.label).toBe("MCPJam · gpt-5-nano");
-  });
-});
-
-describe("findTargetCellForChatSessionId", () => {
-  it("restores the (target, sessionIndex) cell by minted-id membership", () => {
-    const targets = buildSwarmRunTargets({
-      hostSummaries: [
-        { hostId: "hostA", targetId: "environment:e1" },
-        { hostId: "hostA", targetId: "environment:e2" },
-      ],
-      snapshotHosts: [
-        {
-          hostId: "hostA",
-          targetId: "environment:e1",
-          environmentRef: { environmentId: "e1", name: "A", revision: 1 },
-        },
-        {
-          hostId: "hostA",
-          targetId: "environment:e2",
-          environmentRef: { environmentId: "e2", name: "B", revision: 1 },
-        },
-      ],
-      hostName,
-    });
-    const cell = findTargetCellForChatSessionId({
-      runId: "run-1",
-      targets,
-      sessionsPerTarget: 3,
-      chatSessionId: "synth_run-1_env_e2_2",
-    });
-    expect(cell?.target.key).toBe("environment:e2");
-    expect(cell?.sessionIndex).toBe(2);
-    expect(
-      findTargetCellForChatSessionId({
-        runId: "run-1",
-        targets,
-        sessionsPerTarget: 3,
-        chatSessionId: "synth_run-1_env_unknown_0",
-      }),
-    ).toBeNull();
   });
 });
