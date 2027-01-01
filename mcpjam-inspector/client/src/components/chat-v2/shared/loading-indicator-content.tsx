@@ -9,7 +9,7 @@ import {
   type ScenarioHostStyle,
 } from "@/lib/scenario-client-style";
 import { getLoadingIndicatorForStyle } from "@/lib/client-styles";
-import { cn } from "@/lib/utils";
+import { LoadingLine } from "./loading-line";
 
 function modelProviderToHostStyle(
   provider: string | null | undefined
@@ -99,7 +99,7 @@ function useHeldStartupPhase(
 
 /**
  * Brand thinking indicator. Looks up the host's `chatUi.loadingIndicator`
- * via the registry; falls back to an animated "Thinking…" string when
+ * via the registry; falls back to a generic "Thinking" line when
  * neither scenario context nor `modelProvider` resolves to a known host.
  */
 export function LoadingIndicatorContent({
@@ -124,9 +124,7 @@ export function LoadingIndicatorContent({
 
   if (visiblePhase) {
     return (
-      <span role="status" className={className}>
-        {startupLabels[visiblePhase]}
-      </span>
+      <LoadingLine label={startupLabels[visiblePhase]} className={className} />
     );
   }
 
@@ -135,18 +133,5 @@ export function LoadingIndicatorContent({
     return <Indicator className={className} />;
   }
 
-  return (
-    <span className={cn("text-sm italic", className)}>
-      Thinking
-      <span aria-hidden="true" className="inline-flex">
-        <span className="animate-[blink_1.4s_ease-in-out_infinite]">.</span>
-        <span className="animate-[blink_1.4s_ease-in-out_0.2s_infinite]">
-          .
-        </span>
-        <span className="animate-[blink_1.4s_ease-in-out_0.4s_infinite]">
-          .
-        </span>
-      </span>
-    </span>
-  );
+  return <LoadingLine label="Thinking" className={className} />;
 }

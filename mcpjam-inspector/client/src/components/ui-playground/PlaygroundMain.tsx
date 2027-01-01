@@ -205,6 +205,8 @@ import {
   isRequestBodyTooLargeError,
 } from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
+import { quoteIntoDraft } from "@/components/chat-v2/thread/ask-about-selection";
+import { focusChatComposer } from "@/components/chat-v2/chat-input/composer-focus";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
 import { StickToBottom } from "use-stick-to-bottom";
@@ -7650,6 +7652,16 @@ export function PlaygroundMain({
                         : undefined
                     }
                     showInlineEdit={!hideInlineEdit && !tester}
+                    onAskAboutSelection={
+                      tester || composerDisabled
+                        ? undefined
+                        : (passage) => {
+                            composer.setInput(
+                              quoteIntoDraft(passage, composer.input),
+                            );
+                            focusChatComposer(document);
+                          }
+                    }
                     // Also gated on `isConvexAuthenticated`, not just compare mode
                     // and the evals panel's opt-out. Editing seeds a fresh session
                     // with the prefix and leaves the original behind, and the whole

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { HarnessPlanPart } from "../harness-plan-part";
 
 describe("HarnessPlanPart", () => {
@@ -26,6 +26,36 @@ describe("HarnessPlanPart", () => {
         .getAllByRole("listitem")
         .map((item) => item.getAttribute("data-status")),
     ).toEqual(["completed", "inProgress", "pending"]);
+  });
+
+  it("moves the current step only while the turn runs", () => {
+    const plan = {
+      steps: [{ step: "Write the fix", status: "inProgress" as const }],
+    };
+    const { rerender } = render(<HarnessPlanPart plan={plan} live />);
+    expect(screen.getByText("Write the fix")).toHaveClass(
+      "reasoning-shimmer-text",
+    );
+    expect(screen.getByLabelText("In progress")).toHaveClass("animate-spin");
+    rerender(<HarnessPlanPart plan={plan} />);
+    expect(screen.getByText("Write the fix")).not.toHaveClass(
+      "reasoning-shimmer-text",
+    );
+    expect(screen.getByLabelText("In progress")).not.toHaveClass(
+      "animate-spin",
+    );
+  });
+
+  it("folds a finished plan, and opens it again", () => {
+    render(
+      <HarnessPlanPart
+        plan={{ steps: [{ step: "Write the fix", status: "completed" }] }}
+      />,
+    );
+    const header = screen.getByRole("button", { name: /1 of 1 done/ });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
   });
 
   it("an empty plan renders nothing", () => {

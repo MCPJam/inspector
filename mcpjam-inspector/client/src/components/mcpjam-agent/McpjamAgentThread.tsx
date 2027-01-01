@@ -40,6 +40,7 @@ import { cn } from "@/lib/utils";
 import { McpjamAgentComposer } from "@/components/mcpjam-agent/McpjamAgentComposer";
 import { ErrorCard } from "@/components/ui/error-card";
 import { Thread } from "@/components/chat-v2/thread";
+import { quoteIntoDraft } from "@/components/chat-v2/thread/ask-about-selection";
 import { MarkdownLinkBaseProvider } from "@/components/chat-v2/thread/memomized-markdown";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import { LoadingIndicatorContent } from "@/components/chat-v2/shared/loading-indicator-content";
@@ -473,6 +474,10 @@ export function McpjamAgentThread({
               sendFollowUpMessage={handleSubmit}
               isLoading={isStreaming}
               onToolApprovalResponse={session.addToolApprovalResponse}
+              onAskAboutSelection={(passage) => {
+                setDraft((current) => quoteIntoDraft(passage, current));
+                textareaRef.current?.focus();
+              }}
               minimalMode
               showToolDetails
               // Match `Thread`'s standalone-thinking-indicator wrapper

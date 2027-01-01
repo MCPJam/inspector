@@ -13,6 +13,7 @@ import { UserMessageBubble } from "./user-message-bubble";
 import { UserContextCard } from "./user-context-card";
 import { getUserContextBlocks } from "@/shared/user-context-message";
 import { PartSwitch } from "./part-switch";
+import { ASSISTANT_REPLY_ATTRIBUTE } from "./ask-about-selection";
 import { ToolCallGroup } from "./parts/tool-call-group";
 import {
   lastPartShowsProgress,
@@ -505,6 +506,7 @@ function MessageViewImpl({
   senderAvatar,
   showSenderAvatar = false,
   recorder,
+  isStreaming = false,
 }: MessageViewProps) {
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostStyle = useScenarioHostStyle();
@@ -686,7 +688,10 @@ function MessageViewImpl({
             <CopilotMessageHeader />
           </div>
         ) : null}
-        <div className="space-y-6 text-sm leading-6">
+        <div
+          {...{ [ASSISTANT_REPLY_ATTRIBUTE]: "" }}
+          className="space-y-6 text-sm leading-6"
+        >
           {steps.map((stepParts, sIdx) => (
             <div key={getStepKey(stepParts, sIdx)} className="space-y-3">
               {(groupsTools
@@ -734,6 +739,7 @@ function MessageViewImpl({
                       onForwardingToolApprovalResponse
                     }
                     messageParts={message.parts}
+                    isStreaming={isStreaming}
                     toolRenderOverrides={toolRenderOverrides}
                     showInlineEdit={showInlineEdit}
                     minimalMode={minimalMode}

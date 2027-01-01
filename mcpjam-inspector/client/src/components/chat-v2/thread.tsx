@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type RefObject,
 } from "react";
@@ -35,6 +36,7 @@ import {
   type ReasoningDisplayMode,
 } from "./thread/parts/reasoning-part";
 import { TranscriptThread } from "./thread/transcript-thread";
+import { AskAboutSelection } from "./thread/ask-about-selection";
 import {
   getLastRenderableConversationMessage,
   hasRenderableConversationContent,
@@ -137,6 +139,11 @@ interface ThreadProps {
    * `undefined` on the live Playground/chat path so behavior is byte-identical.
    */
   appToolInvocationsOverride?: AppToolInvocation[];
+  /**
+   * Puts text the reader highlighted in a reply into the message box. Omit it
+   * where there is no message box to put it in.
+   */
+  onAskAboutSelection?: (passage: string) => void;
 }
 
 function getWidgetOwnershipIds(toolCallId: string, displayWidgetId?: string) {
@@ -211,7 +218,9 @@ export function Thread({
   resolveSenderAvatar,
   recorder,
   appToolInvocationsOverride,
+  onAskAboutSelection,
 }: ThreadProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [pipWidgetId, setPipWidgetId] = useState<string | null>(null);
   const [fullscreenWidgetId, setFullscreenWidgetId] = useState<string | null>(
     null
@@ -387,6 +396,7 @@ export function Thread({
   return (
     <WidgetSurfaceHostProvider>
       <div
+        ref={rootRef}
         className={cn(
           "flex-1 min-h-0 min-w-0 pb-4",
           isChatgptDark && "text-[#DFDFDF]",
@@ -397,6 +407,9 @@ export function Thread({
             : undefined
         }
       >
+        {onAskAboutSelection && (
+          <AskAboutSelection rootRef={rootRef} onAsk={onAskAboutSelection} />
+        )}
         {/* Fixed spacer to reserve space for PIP widget */}
         {pipWidgetId && (
           <div className="h-[480px] flex-shrink-0 pointer-events-none" />

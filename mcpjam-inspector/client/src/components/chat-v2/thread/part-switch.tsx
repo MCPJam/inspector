@@ -212,8 +212,11 @@ function LivePartSwitch({
   onRecorderStep,
   onRecorderReady,
   onReplayControllerReady,
+  isStreaming = false,
 }: {
   part: AnyPart;
+  /** The turn this part belongs to is still running. */
+  isStreaming?: boolean;
   role: UIMessage["role"];
   chatSessionId?: string;
   /** `app` names the App when its `ui/message` sent the text. */
@@ -1006,7 +1009,7 @@ function LivePartSwitch({
   }
   // The agent's own plan (Codex `update_plan`), as a checklist.
   if (isHarnessPlanDataPart(part)) {
-    return <HarnessPlanPart plan={part.data} />;
+    return <HarnessPlanPart plan={part.data} live={isStreaming} />;
   }
   if (isDataPart(part)) {
     return (
