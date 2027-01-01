@@ -42,6 +42,7 @@
  *     against it here rather than trusted to the browser.
  */
 import type { SerializedModelRequestTool } from "./model-request-payload";
+import { isRecord } from "./is-record";
 
 // ---------------------------------------------------------------------------
 // Bounds
@@ -884,10 +885,6 @@ const ANNOTATION_KEYWORDS = new Set([
   "contentEncoding",
 ]);
 
-function isSchemaObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Bounds a schema WITHOUT rewriting it (P1).
  *
@@ -950,7 +947,7 @@ function utf8Length(value: string): number {
 }
 
 function schemaDepth(value: unknown, depth = 1): number {
-  if (!isSchemaObject(value) && !Array.isArray(value)) return depth;
+  if (!isRecord(value) && !Array.isArray(value)) return depth;
   if (depth > WEBMCP_TOOL_INPUT_SCHEMA_MAX_DEPTH + 1) return depth;
   const children = Array.isArray(value)
     ? value
@@ -1064,10 +1061,10 @@ function resolveRef(
   let current: unknown = root;
   for (const rawSegment of pointer.slice(1).split("/")) {
     const segment = rawSegment.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!isSchemaObject(current)) return undefined;
+    if (!isRecord(current)) return undefined;
     current = (current as Record<string, unknown>)[segment];
   }
-  return isSchemaObject(current) ? current : undefined;
+  return isRecord(current) ? current : undefined;
 }
 
 /** Does `value` satisfy `schema`? Errors and diagnostics accumulate in `state`. */
@@ -1101,7 +1098,7 @@ function checkSchema(
   if (typeof value === "string") checkString(schema, value, path, state);
   if (typeof value === "number") checkNumber(schema, value, path, state);
   if (Array.isArray(value)) checkArray(schema, value, path, state, depth);
-  if (isSchemaObject(value)) checkObject(schema, value, path, state, depth);
+  if (isRecord(value)) checkObject(schema, value, path, state, depth);
   checkCombinators(schema, value, path, state, depth);
 }
 
@@ -1120,7 +1117,7 @@ function typeMatches(type: string, value: unknown): boolean {
     case "array":
       return Array.isArray(value);
     case "object":
-      return isSchemaObject(value);
+      return isRecord(value);
     default:
       return true;
   }
@@ -1282,13 +1279,13 @@ function checkArray(
     : null;
   if (prefixItems) {
     prefixItems.forEach((entry, index) => {
-      if (isSchemaObject(entry) && index < value.length) {
+      if (isRecord(entry) && index < value.length) {
         checkSchema(entry, value[index], `${path}[${index}]`, state, depth + 1);
       }
     });
   }
   const items = schema.items;
-  if (isSchemaObject(items)) {
+  if (isRecord(items)) {
     const from = prefixItems ? prefixItems.length : 0;
     for (let index = from; index < value.length; index += 1) {
       checkSchema(items, value[index], `${path}[${index}]`, state, depth + 1);
@@ -1296,7 +1293,7 @@ function checkArray(
   } else if (Array.isArray(items)) {
     // Draft-07 tuple form, still what most generators emit.
     items.forEach((entry, index) => {
-      if (isSchemaObject(entry) && index < value.length) {
+      if (isRecord(entry) && index < value.length) {
         checkSchema(entry, value[index], `${path}[${index}]`, state, depth + 1);
       }
     });
@@ -1337,10 +1334,10 @@ function checkObject(
       `${at(path)} must have at most ${schema.maxProperties} properties.`,
     );
   }
-  const properties = isSchemaObject(schema.properties) ? schema.properties : {};
+  const properties = isRecord(schema.properties) ? schema.properties : {};
   for (const [key, child] of Object.entries(value)) {
     const childSchema = (properties as Record<string, unknown>)[key];
-    if (isSchemaObject(childSchema)) {
+    if (isRecord(childSchema)) {
       checkSchema(
         childSchema,
         child,
@@ -1357,7 +1354,7 @@ function checkObject(
           Object.keys(properties).join(", ") || "(none)"
         }.`,
       );
-    } else if (isSchemaObject(additional)) {
+    } else if (isRecord(additional)) {
       checkSchema(
         additional,
         child,
@@ -1385,7 +1382,7 @@ function checkCombinators(
   depth: number,
 ): void {
   const branchOf = (entry: unknown) =>
-    isSchemaObject(entry)
+    isRecord(entry)
       ? branchResult(entry, value, path, state, depth)
       : null;
 
@@ -1414,13 +1411,13 @@ function checkCombinators(
 
   if (Array.isArray(schema.allOf)) {
     for (const branch of schema.allOf) {
-      if (isSchemaObject(branch)) {
+      if (isRecord(branch)) {
         checkSchema(branch, value, path, state, depth + 1);
       }
     }
   }
 
-  if (isSchemaObject(schema.not)) {
+  if (isRecord(schema.not)) {
     const result = branchResult(schema.not, value, path, state, depth);
     if (!result.indeterminate && result.ok) {
       state.errors.push(`${at(path)} matches a disallowed form.`);
@@ -1558,7 +1555,7 @@ function collectKeywords(
     for (const entry of schema) collectKeywords(entry, depth + 1, found);
     return found;
   }
-  if (!isSchemaObject(schema)) return found;
+  if (!isRecord(schema)) return found;
   for (const [key, value] of Object.entries(schema)) {
     found.add(key);
     collectKeywords(value, depth + 1, found);

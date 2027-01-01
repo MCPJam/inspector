@@ -12,6 +12,7 @@ import {
   type ServerFeatureEvaluation,
 } from "@mcpjam/sdk/browser";
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import { isRecord } from "@/shared/is-record";
 
 /** The Convex read behind the page. */
 export const SERVER_FEATURE_EVIDENCE_QUERY = "serverFeatureEvidence:getForServer";
@@ -69,10 +70,6 @@ export function checksFromRun(
       suites: [suite],
     }),
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function records(value: unknown): Record<string, unknown>[] {

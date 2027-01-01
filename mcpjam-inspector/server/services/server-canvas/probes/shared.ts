@@ -20,10 +20,6 @@ export type ProbeValues<P extends ServerProbeId> = Partial<
   Record<ProbeValueKeysMap[P], ProbeValue>
 >;
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function probeSummary<P extends ServerProbeId>(
   probeId: P,
   input: {

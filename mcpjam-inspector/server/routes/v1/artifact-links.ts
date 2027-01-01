@@ -15,6 +15,7 @@
  * origin.
  */
 import { getConfiguredConvexOrigins } from "../../env.js";
+import { isRecord } from "@/shared/is-record";
 
 const ARTIFACT_PATH = "/web/artifact";
 
@@ -61,10 +62,6 @@ const TRACE_ROW_LINK_FIELDS: Readonly<Record<string, readonly string[]>> = {
   widgetRenderObservations: ["screenshotUrl"],
   browserInteractionSteps: ["screenshotUrl"],
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * An eval trace envelope (`testSuites:getTestIterationBlob`) with its

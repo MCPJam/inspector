@@ -42,6 +42,7 @@ import {
 } from "@mcpjam/sdk/plugin-bundle";
 import { createZipPluginFileSource } from "./bundle-file-sources.js";
 import { MAX_PLUGIN_BUNDLE_COMPRESSED_BYTES } from "../../../shared/plugin-bundle-limits.js";
+import { isRecord } from "@/shared/is-record";
 
 export { PluginBundleCache, PluginBundleCacheError };
 
@@ -70,10 +71,6 @@ export interface PluginServerOrigin {
   name: string;
   /** `null` under deploy skew — a version without a hash cannot be cached. */
   bundleHash: string | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 /**

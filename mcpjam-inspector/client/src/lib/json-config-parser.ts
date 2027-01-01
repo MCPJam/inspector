@@ -1,5 +1,5 @@
 /**
- * MCP JSON config import/export.
+ * MCP JSON config import.
  *
  * The three compatible document shapes — a direct server map, an
  * `mcp_servers` wrapper (OpenAI plugin `.mcp.json`), and an `mcpServers`
@@ -19,20 +19,8 @@ import {
   detectPluginMcpTransport,
   selectPluginMcpServerMap,
 } from "@mcpjam/sdk/plugin-bundle";
+import { isRecord } from "@/shared/is-record";
 import { ServerFormData } from "@/shared/types.js";
-import { ServerWithName } from "@/state/app-types";
-
-export interface JsonServerConfig {
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  type?: "sse";
-  url?: string;
-}
-
-export interface JsonConfig {
-  mcpServers: Record<string, JsonServerConfig>;
-}
 
 /** The wrapper shape a pasted/uploaded config used. */
 export type JsonConfigShape = "direct" | "mcp_servers" | "mcpServers";
@@ -92,22 +80,11 @@ function messageForSelectionFailure(
   }
 }
 
-/**
- * Shared per-entry guard: a server config must be a plain object (not null,
- * not an array). Used by both `parseJsonConfig` and `validateJsonConfig` so
- * the two paths cannot silently diverge.
- */
-function isServerConfigRecord(value: unknown): value is JsonServerConfig {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
 /** Keep only string-valued entries — env/header values are always strings. */
 function stringRecord(value: unknown): Record<string, string> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
+  if (!isRecord(value)) return {};
   const out: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === "string") out[key] = entry;
   }
   return out;
@@ -152,10 +129,10 @@ function toServerFormData(
   name: string,
   config: unknown,
 ): { ok: true; server: ServerFormData } | { ok: false; error: string } {
-  if (!isServerConfigRecord(config)) {
+  if (!isRecord(config)) {
     return { ok: false, error: `Invalid server config for "${name}"` };
   }
-  const record = config as unknown as Record<string, unknown>;
+  const record = config;
 
   const detected = detectPluginMcpTransport(record, name);
   if (!detected.ok) {
@@ -222,45 +199,6 @@ function toServerFormData(
       ...secretPatchFor("headers", headers),
     },
   };
-}
-
-/**
- * Formats ServerWithName objects to JSON config format
- * @param serversObj - Record of server names to ServerWithName objects
- * @returns JsonConfig object ready for export
- */
-export function formatJsonConfig(
-  serversObj: Record<string, ServerWithName>,
-): JsonConfig {
-  const mcpServers: Record<string, JsonServerConfig> = {};
-
-  for (const [key, server] of Object.entries(serversObj)) {
-    const { config } = server;
-
-    // Check if it's an SSE type (has URL) or stdio type (has command)
-    if ("url" in config && config.url) {
-      mcpServers[key] = {
-        type: "sse",
-        url: config.url.toString(),
-      };
-    } else if ("command" in config && config.command) {
-      const serverConfig: JsonServerConfig = {
-        command: config.command,
-        args: config.args || [],
-      };
-
-      // Only add env if it exists and has properties
-      if (config.env && Object.keys(config.env).length > 0) {
-        serverConfig.env = config.env;
-      }
-
-      mcpServers[key] = serverConfig;
-    } else {
-      console.warn(`Skipping server "${key}": missing required url or command`);
-    }
-  }
-
-  return { mcpServers };
 }
 
 /**

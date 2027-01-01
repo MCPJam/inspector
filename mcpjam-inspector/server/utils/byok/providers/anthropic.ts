@@ -1,11 +1,11 @@
 import { ANTHROPIC_NATIVE_MODEL_IDS } from "@mcpjam/sdk/model-factory";
 import {
   getProviderJson,
-  isRecord,
   malformed,
   missingCredentials,
   readString,
 } from "../list-request.js";
+import { isRecord } from "@/shared/is-record";
 import {
   createNativeIdTable,
   type NativeIdMapping,

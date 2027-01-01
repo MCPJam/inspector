@@ -23,6 +23,7 @@ import type {
   HostConfigMcpProfileV1,
 } from "./client-config-v2";
 import { resolveServerConnectionSettings } from "./client-connection-resolve";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * Resolve the effective host for a surface.
@@ -141,8 +142,4 @@ export function resolveEffectiveClientCapabilities(args: {
       })
     : gated);
 
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

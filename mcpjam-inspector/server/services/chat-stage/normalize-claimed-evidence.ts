@@ -25,9 +25,7 @@ import type {
   StageSpanLike,
 } from "@mcpjam/sdk/contract";
 import { CHAT_SESSION_STAGE_SOURCES } from "@mcpjam/sdk/contract";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "@/shared/is-record";
 
 const finiteNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;

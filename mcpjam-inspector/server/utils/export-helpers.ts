@@ -7,6 +7,7 @@
 import { snapshotCaptureError } from "./listing-refusal.js";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { logger } from "./logger.js";
+import { isRecord } from "@/shared/is-record";
 
 type Manager = InstanceType<typeof MCPClientManager>;
 
@@ -346,10 +347,6 @@ export function flattenServerToolSnapshotTools(
       serverId: server.serverId,
     })),
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 // Convex rejects any object field name that starts with `$` (e.g. JSON

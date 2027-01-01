@@ -18,6 +18,7 @@ import {
   pluginInvocationOwnerHash,
   pluginReceiptHash,
 } from "./receipt-store.js";
+import { isRecord } from "@/shared/is-record";
 
 const id = z.string().min(1).max(4096);
 /**
@@ -73,8 +74,6 @@ const modelAppIdentity = (
   subject: owner.subject,
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
 const withMarker = (result: Record<string, unknown>, marker: object) => ({
   ...result,
   _meta: {

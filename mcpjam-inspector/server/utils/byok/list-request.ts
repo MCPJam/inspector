@@ -3,6 +3,7 @@ import {
   type ByokAdapterDeps,
   type ByokListResult,
 } from "./types.js";
+import { isRecord } from "@/shared/is-record";
 
 type ListFailure = Extract<ByokListResult, { ok: false }>;
 
@@ -88,9 +89,7 @@ export function missingCredentials(providerLabel: string): ListFailure {
   };
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isRecord };
 
 export function readString(
   record: Record<string, unknown>,

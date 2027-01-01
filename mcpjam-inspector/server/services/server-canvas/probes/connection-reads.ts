@@ -24,7 +24,7 @@ import {
   type MCPAppsResourceReadOutcome,
   type MCPClientManager,
 } from "@mcpjam/sdk";
-import { isRecord } from "./shared.js";
+import { isRecord } from "@/shared/is-record";
 
 export type ReadResourceResult = NonNullable<MCPAppsResourceReadOutcome["result"]>;
 

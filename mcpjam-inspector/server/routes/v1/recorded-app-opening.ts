@@ -1,15 +1,10 @@
 import { redactSensitiveValue } from "@mcpjam/sdk";
 import type { RecordedAppOpening } from "@mcpjam/sdk/platform";
 import { MAX_TOOL_PAYLOAD_CHARS } from "./chat-session-payloads.js";
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
-}
+import { asRecord } from "@/shared/is-record";
 
 function boundedArguments(input: unknown): Record<string, unknown> | undefined {
-  const args = record(input);
+  const args = asRecord(input);
   if (!args || JSON.stringify(args).length > MAX_TOOL_PAYLOAD_CHARS) return;
   const stack = [{ value: args as unknown, depth: 0 }];
   while (stack.length) {
@@ -20,7 +15,7 @@ function boundedArguments(input: unknown): Record<string, unknown> | undefined {
       stack.push({ value: child, depth: depth + 1 });
     }
   }
-  return record(redactSensitiveValue(args));
+  return asRecord(redactSensitiveValue(args));
 }
 
 /** Project one opening call from the scoped transcript, before the message
@@ -34,7 +29,7 @@ export function projectRecordedAppOpening(
   let toolCallIds: string[] = [];
   let opening: RecordedAppOpening | undefined;
   for (const item of messages) {
-    const message = record(item);
+    const message = asRecord(item);
     if (message?.role === "user") {
       if (opening) break;
       promptIndex += 1;
@@ -43,7 +38,7 @@ export function projectRecordedAppOpening(
     }
     if (promptIndex < 0 || message?.role !== "assistant" || !Array.isArray(message.content)) continue;
     for (const item of message.content) {
-      const part = record(item);
+      const part = asRecord(item);
       if (part?.type !== "tool-call" || typeof part.toolCallId !== "string") continue;
       if (toolCallIds.length >= 64) return;
       toolCallIds.push(part.toolCallId);

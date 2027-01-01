@@ -13,6 +13,7 @@ import type {
   MrtrOperationState,
 } from "@mcpjam/sdk";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * `mrtr.ts` — the LOCAL Inspector bridge for the modern multi-round-trip
@@ -288,21 +289,17 @@ export function withLocalMrtrElicitationCapability<T extends MCPServerConfig>(
         ...era?.modern,
         extensions: {
           [OPENAI_ELICITATION_EXTENSION]: { form: {} },
-          ...(isPlainObject(era?.modern?.extensions) ? era.modern.extensions : {}),
+          ...(isRecord(era?.modern?.extensions) ? era.modern.extensions : {}),
         },
         elicitation: {
           ...MRTR_ELICITATION_CAPABILITY,
-          ...(isPlainObject(era?.modern?.elicitation)
+          ...(isRecord(era?.modern?.elicitation)
             ? era.modern.elicitation
             : {}),
         },
       },
     },
   } as T;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 /**

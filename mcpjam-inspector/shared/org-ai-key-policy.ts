@@ -20,6 +20,7 @@ import {
   recognizedAiRefusalCode,
   type AiRefusalCode,
 } from "./ai-execution-refusal.js";
+import { isRecord } from "./is-record.js";
 
 /** The organization's AI key policy. */
 export type OrgAiKeyPolicy = {
@@ -41,10 +42,6 @@ export type PolicyEligibility = {
 
 /** Longest backend message kept, so a bad answer can't flood the UI. */
 const MAX_MESSAGE_LENGTH = 500;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * The policy from untrusted JSON, or `undefined` when there is none. Anything

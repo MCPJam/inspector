@@ -33,6 +33,7 @@ import { logger } from "../../utils/logger.js";
 import { canColocatePluginStdio } from "../plugins/computer-stdio.js";
 import { ORG_KEY_MISSING_MESSAGE } from "../../../shared/org-key-surfaces.js";
 import { markOnboardingPhase } from "../plugin-host/onboarding-trace.js";
+import { isRecord } from "@/shared/is-record";
 
 /** Where a connectable server in the resolved set came from. */
 export type RuntimeServerSource = "host_or_group" | "plugin" | "override";
@@ -293,10 +294,6 @@ export function translateEnvironmentRuntimeError(
     ErrorCode.INTERNAL_ERROR,
     "Environment could not be resolved"
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Where a `local`-placement plugin component would actually execute if this

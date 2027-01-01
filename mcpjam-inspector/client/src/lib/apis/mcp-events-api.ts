@@ -44,6 +44,7 @@ import type {
   EventsSupportView,
   EventsViewerTokenResponse,
 } from "@/shared/events-api";
+import { isRecord } from "@/shared/is-record";
 
 // ── errors ─────────────────────────────────────────────────────────────────
 
@@ -104,10 +105,6 @@ export function eventsErrorCode(error: unknown): string | undefined {
 
 export function isEventsUndeclaredError(error: unknown): boolean {
   return eventsErrorCode(error) === "EVENTS_UNDECLARED";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function readJson(response: Response): Promise<any> {

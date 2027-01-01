@@ -26,6 +26,7 @@ import {
   withoutIdentifyingProperties,
 } from "../../shared/telemetry-privacy.js";
 import type { TelemetryPolicyResolution } from "../services/telemetry-privacy-policy.js";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * The relay intersects each event's capture policy with the current backend
@@ -39,10 +40,6 @@ import type { TelemetryPolicyResolution } from "../services/telemetry-privacy-po
  */
 
 type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 // ── Policy per event ───────────────────────────────────────────────────
 

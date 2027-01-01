@@ -34,6 +34,7 @@ import {
   scrubEventCredentials,
   scrubForwardedSearch,
 } from "./relay-credentials.js";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * Same-origin PostHog reverse proxy.
@@ -600,10 +601,6 @@ const gzipAsync = promisify(gzip);
 const TOKEN_QUERY_PARAMS = ["token", "api_key"];
 const TOKEN_FIELDS = ["api_key", "token", "$token"];
 const TOKEN_FIELD_SET = new Set(TOKEN_FIELDS);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isCapturePath(path: string): boolean {
   return /^\/(?:e|i\/v0\/e|s)\/?$/.test(path);

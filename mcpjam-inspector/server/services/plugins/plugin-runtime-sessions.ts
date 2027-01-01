@@ -21,6 +21,7 @@ import {
   getServiceCredential,
   INSPECTOR_SERVICE_TOKEN_HEADER,
 } from "../service-credential.js";
+import { isRecord } from "@/shared/is-record";
 
 export type PluginRuntimeBoxKind = "computer" | "sandbox";
 
@@ -66,10 +67,6 @@ const TOUCH_PATH = "/plugin-runtime/session/touch";
 
 /** Above the backend's own latency and far below any connect deadline. */
 const REQUEST_TIMEOUT_MS = 10_000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * POST with the service token, or `null` when this deployment cannot make the

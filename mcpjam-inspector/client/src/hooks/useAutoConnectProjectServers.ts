@@ -6,6 +6,7 @@ import { useLogger } from "@/hooks/use-logger";
 import { useSharedAppState } from "@/state/app-state-context";
 import { useServerActions } from "@/state/server-actions-context";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+import { errorMessage } from "@/shared/error-message";
 
 /**
  * Module-level memo of "we already kicked off ensureServersReady for this
@@ -67,10 +68,6 @@ const recycleBatchByProject = new Map<
   string,
   { toastId: string | number | undefined }
 >();
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function reconnectFailureToastMessage(count: number): string {
   return count === 1
@@ -373,7 +370,7 @@ export function useAutoConnectProjectServers({
         return [
           {
             serverName: connectedNow[index],
-            error: getErrorMessage(result.reason),
+            error: errorMessage(result.reason),
           },
         ];
       });

@@ -26,13 +26,13 @@ import {
   type RunDiscoveryPreflightDependencies,
 } from "../../server-connection-discovery.js";
 import {
-  isRecord,
   probeSummary,
   storableUrl,
   stringList,
   unranProbe,
   type ProbeValues,
 } from "./shared.js";
+import { isRecord } from "@/shared/is-record";
 
 /** Per request; the guard's own deadline bounds the whole probe. */
 export const HTTP_PROBE_TIMEOUT_MS = 10_000;

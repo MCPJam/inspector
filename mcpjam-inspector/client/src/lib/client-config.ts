@@ -7,6 +7,7 @@ import {
 // `stableStringifyJson` relocated to the SDK widget-runtime (Phase 3d-ii);
 // imported for internal use and re-exported below so existing import sites stay.
 import { stableStringifyJson } from "@mcpjam/sdk/widget-runtime";
+import { isRecord } from "@/shared/is-record";
 
 export type ProjectClientConfig = {
   version: 1;
@@ -552,8 +553,4 @@ function normalizeProjectRequestTimeout(
   }
 
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

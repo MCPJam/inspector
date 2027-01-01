@@ -2,12 +2,12 @@ export { GOOGLE_NATIVE_MODEL_IDS as GOOGLE_NATIVE_IDS } from "@mcpjam/sdk/model-
 import { GOOGLE_NATIVE_MODEL_IDS } from "@mcpjam/sdk/model-factory";
 import {
   getProviderJson,
-  isRecord,
   malformed,
   missingCredentials,
   readPositiveInt,
   readString,
 } from "../list-request.js";
+import { isRecord } from "@/shared/is-record";
 import {
   createNativeIdTable,
 } from "../native-id-table.js";

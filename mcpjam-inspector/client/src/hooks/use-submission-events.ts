@@ -12,6 +12,7 @@ import {
   type SubmissionEventBody,
   type SubmissionScope,
 } from "@/lib/apis/directory-submissions-api";
+import { errorMessage } from "@/shared/error-message";
 
 /** As often as the submission itself is read. */
 const REFRESH_MS = 15_000;
@@ -21,9 +22,6 @@ interface Events {
   /** The directory's own words, never merged with MCPJam's results. */
   findings: SubmissionEvent[];
 }
-
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
 
 /** Newest first, and a replayed write in once. */
 function withEvent(events: Events, event: SubmissionEvent): Events {
@@ -64,7 +62,7 @@ export function useSubmissionEvents(
         setEvents((current) => merge(current, [...status, ...findings]));
         setError(null);
       } catch (failure) {
-        if (!signal.aborted) setError(messageOf(failure));
+        if (!signal.aborted) setError(errorMessage(failure));
       }
     },
     [projectId, submissionId],

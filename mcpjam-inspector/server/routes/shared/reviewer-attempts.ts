@@ -17,6 +17,7 @@ import {
   readinessMcpHeaders,
   type AuthorizedReadinessServer,
 } from "./readiness-runs.js";
+import { errorMessage } from "@/shared/error-message";
 
 const query = (name: string) =>
   makeFunctionReference<"query">(`directoryReviewerAttempts:${name}`);
@@ -119,8 +120,6 @@ export async function reviewerAccountForRun(
   submissionId: string,
   authorize: (connectionId: string) => Promise<AuthorizedReadinessServer>,
 ): Promise<ReadinessReviewerAccount> {
-  const reason = (error: unknown) =>
-    error instanceof Error ? error.message : String(error);
   let accountId: string | undefined;
   try {
     const newest: PlatformReviewerAttempt[] | null = await convex.query(
@@ -130,7 +129,7 @@ export async function reviewerAccountForRun(
     accountId = newest?.[0]?.reviewerAccountId;
   } catch (error) {
     return {
-      missing: `MCPJam could not read this submission's reviewer sign-in (${reason(error)}). Start the run again.`,
+      missing: `MCPJam could not read this submission's reviewer sign-in (${errorMessage(error)}). Start the run again.`,
     };
   }
   if (!accountId) return { missing: NO_REVIEWER_ACCOUNT };
@@ -142,8 +141,6 @@ export async function authorizedReviewerAccount(
   accountId: string,
   authorize: (connectionId: string) => Promise<AuthorizedReadinessServer>,
 ): Promise<ReadinessReviewerAccount> {
-  const reason = (error: unknown) =>
-    error instanceof Error ? error.message : String(error);
   try {
     const authorized = await authorize(accountId);
     assertCheckable(authorized);
@@ -155,7 +152,7 @@ export async function authorizedReviewerAccount(
         };
   } catch (error) {
     return {
-      missing: `MCPJam could not use the reviewer account (${reason(error)}). Rehearse the reviewer sign-in again, then run again.`,
+      missing: `MCPJam could not use the reviewer account (${errorMessage(error)}). Rehearse the reviewer sign-in again, then run again.`,
     };
   }
 }

@@ -14,6 +14,8 @@
  * of truth that goes stale the moment it is written.
  */
 
+import { isRecord } from "./is-record";
+
 /**
  * Version of the hosted-tasks wire contract the client speaks, sent on every
  * chat request as `hostedTasksVersion`.
@@ -86,10 +88,6 @@ export interface TaskCreatedPayload {
 export interface TaskCreatedDataPart {
   type: typeof HOSTED_TASK_CREATED_DATA_PART_TYPE;
   data: TaskCreatedPayload;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isOptionalString(value: unknown): boolean {

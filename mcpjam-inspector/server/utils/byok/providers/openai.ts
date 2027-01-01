@@ -2,11 +2,11 @@ export { OPENAI_NATIVE_MODEL_IDS as OPENAI_NATIVE_IDS } from "@mcpjam/sdk/model-
 import { OPENAI_NATIVE_MODEL_IDS } from "@mcpjam/sdk/model-factory";
 import {
   getProviderJson,
-  isRecord,
   malformed,
   missingCredentials,
   readString,
 } from "../list-request.js";
+import { isRecord } from "@/shared/is-record";
 import {
   createNativeIdTable,
 } from "../native-id-table.js";

@@ -20,7 +20,8 @@
  *
  * Nothing else from the upstream answer is added. Pure and mode-agnostic.
  */
-import { isPlainRecord, parseHttpUrl } from "./hosted-upstream-projection.js";
+import { parseHttpUrl } from "./hosted-upstream-projection.js";
+import { isPlainRecord } from "@/shared/is-record";
 
 const MAX_IDS = 32;
 const MAX_ENTRY_BYTES = 2048;

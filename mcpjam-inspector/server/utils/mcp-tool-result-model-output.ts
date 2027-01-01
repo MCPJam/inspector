@@ -33,6 +33,7 @@ import {
 import { UI_CONTEXT_PART_TYPE, renderUiContextText } from "@/shared/ui-context";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
 import { provenanceMarksOf } from "./history-provenance.js";
+import { isRecord } from "@/shared/is-record";
 
 export type McpToolResultModelOutputOptions =
   McpModelVisibleToolResultPolicy & {
@@ -129,7 +130,7 @@ function readRawMcpResultFromPart(part: unknown): unknown | undefined {
 }
 
 function readRawResultSiblingFromPart(part: unknown): unknown {
-  return isObjectRecord(part) ? part.result : undefined;
+  return isRecord(part) ? part.result : undefined;
 }
 
 function hasImageResourceLinkCandidate(result: unknown): boolean {
@@ -283,12 +284,8 @@ function stripInternalProviderOptions(part: unknown): unknown {
   return providerOptions ? { ...rest, providerOptions } : rest;
 }
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
 function stripPrivateMcpToolResultPart(part: unknown): unknown {
-  if (!isObjectRecord(part) || part.type !== "tool-result") return part;
+  if (!isRecord(part) || part.type !== "tool-result") return part;
   const rawOutput = unwrapToolOutputEnvelope(part.output, 5).value;
   const rawResult = unwrapToolOutputEnvelope(part.result, 5).value;
   const hasRawMcpResult = isCallToolResult(rawResult);
@@ -363,7 +360,7 @@ export async function mapMcpImageToolOutputs(
           value: "[tool result omitted: nesting limit exceeded]",
         };
         const strippedPart = stripInternalProviderOptions(part);
-        if (!isObjectRecord(strippedPart)) {
+        if (!isRecord(strippedPart)) {
           didChange = true;
           content.push(strippedPart);
           continue;
@@ -403,12 +400,12 @@ export async function mapMcpImageToolOutputs(
           outputEnvelope.status === "ok" &&
           outputValue !== part.output &&
           hasMcpToolResultSignature(
-            isObjectRecord(part) ? part.providerOptions : undefined,
+            isRecord(part) ? part.providerOptions : undefined,
           ) &&
-          isObjectRecord(outputValue) &&
+          isRecord(outputValue) &&
           (outputValue.type === "text" || outputValue.type === "error-text") &&
           typeof outputValue.value === "string" &&
-          isObjectRecord(stripped)
+          isRecord(stripped)
         ) {
           didChange = true;
           content.push({ ...stripped, output: outputValue });
@@ -438,7 +435,7 @@ export async function mapMcpImageToolOutputs(
               toolName,
             })
           : undefined;
-      if (isObjectRecord(toolMetadata)) {
+      if (isRecord(toolMetadata)) {
         const modelOutput = await projectMcpToolResultForModel(
           rawMcpResult,
           toolMetadata,
@@ -451,7 +448,7 @@ export async function mapMcpImageToolOutputs(
         const strippedPart = stripPrivateMcpToolResultPart(
           stripInternalProviderOptions(part),
         );
-        if (!isObjectRecord(strippedPart)) {
+        if (!isRecord(strippedPart)) {
           didChange = true;
           content.push(strippedPart);
           continue;

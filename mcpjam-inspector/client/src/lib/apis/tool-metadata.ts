@@ -1,3 +1,5 @@
+import { isRecord } from "@/shared/is-record";
+
 type ToolWithMetadata = {
   name: string;
   _meta?: Record<string, unknown>;
@@ -7,10 +9,6 @@ type ToolListWithMetadata<TTool extends ToolWithMetadata = ToolWithMetadata> = {
   tools?: TTool[];
   toolsMetadata?: Record<string, Record<string, any>>;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function attachToolMetadata<T extends ToolListWithMetadata>(
   result: T,

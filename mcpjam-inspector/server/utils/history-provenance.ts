@@ -93,6 +93,7 @@ import {
   resolveSigningKeyRing,
   type SigningKeyRing,
 } from "./signing-keys.js";
+import { isRecord } from "@/shared/is-record";
 
 /** The signature form this server issues. */
 export const PROVENANCE_SIGNATURE_PREFIX = "mjpv2";
@@ -585,10 +586,6 @@ export function verifyAppResourceSource(ctx: ProvenanceContext, source: unknown,
 }
 
 // ── metadata helpers ───────────────────────────────────────────────────────
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function readMcpjamField(metadata: unknown, field: string): unknown {
   if (!isRecord(metadata) || !isRecord(metadata.mcpjam)) return undefined;

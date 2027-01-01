@@ -43,6 +43,7 @@ import type {
   RunGroupLaunchItem,
   RunGroupLaunchRecord,
 } from "./types.js";
+import { errorMessage } from "@/shared/error-message";
 
 export const HEARTBEAT_MS = 15_000;
 /** The longest wait a launch sits through in place. */
@@ -96,10 +97,6 @@ export type FirstItemOutcome<P> =
   | { kind: "lost" }
   /** Nothing started in this call; `firstFailure` is the first item refused. */
   | { kind: "exhausted"; firstFailure?: unknown };
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export class LaunchSession<P> {
   readonly record: LaunchRecordState<P>;
@@ -160,7 +157,7 @@ export class LaunchSession<P> {
       }
       logger.warn(`[run-group-launch] ${what} was not recorded`, {
         runGroupId: this.record.runGroupId,
-        error: errorText(error),
+        error: errorMessage(error),
       });
     }
   }

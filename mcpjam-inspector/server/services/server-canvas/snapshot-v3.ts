@@ -35,6 +35,7 @@ import {
 import { stripConvexReservedKeys } from "../../utils/export-helpers.js";
 import { parseHttpUrl } from "../../utils/hosted-upstream-projection.js";
 import { fitSnapshotServer } from "./snapshot-budget.js";
+import { isRecord } from "@/shared/is-record";
 
 type JsonRecord = Record<string, unknown>;
 type Coverage = Record<CoverageKey, CoverageState>;
@@ -56,10 +57,6 @@ export interface BuildSnapshotServerInput {
 const MAX_ICON_SRC_LENGTH = 4096;
 /** An image `data:` URI: `data:image/<type>`, parameters, then the data. */
 const DATA_IMAGE_URI = /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+(?:=[^;,\s]+)?)*,\S*$/i;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function text(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;

@@ -1,10 +1,10 @@
 import {
   getProviderJson,
-  isRecord,
   malformed,
   readPositiveInt,
   readString,
 } from "../list-request.js";
+import { isRecord } from "@/shared/is-record";
 import type {
   ByokListedModel,
   ByokProviderAdapter,

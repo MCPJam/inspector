@@ -24,6 +24,8 @@
  * because an in-flight MRTR prompt is turn-scoped UI, not conversation history.
  */
 
+import { isRecord } from "./is-record";
+
 /**
  * Version of the hosted-MRTR wire contract the client speaks, sent on every
  * chat request as `hostedMrtrVersion`.
@@ -266,10 +268,6 @@ export function isMrtrSuspendSignalShape(value: unknown): boolean {
 }
 
 // ── Type guards ─────────────────────────────────────────────────────────────
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isOptionalString(value: unknown): boolean {
   return value === undefined || typeof value === "string";

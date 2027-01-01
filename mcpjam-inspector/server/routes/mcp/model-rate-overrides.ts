@@ -9,6 +9,7 @@ import {
   localRateOverrides,
 } from "../../utils/call-cost/local-rate-overrides.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * /api/mcp/model-rate-overrides: rates a person enters for the models they
@@ -24,9 +25,6 @@ import { reportRouteFailure } from "../../utils/route-error-report.js";
 const modelRateOverrides = new Hono();
 
 const STATUS = { invalid_rate: 400, not_found: 404, changed: 409 } as const;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const text = (value: unknown) =>
   typeof value === "string" ? value : undefined;

@@ -6,12 +6,9 @@ import {
   withCacheEventCapture,
 } from "../../utils/cache-events.js";
 import { reportRouteFailureForResponse } from "../../utils/route-error-report.js";
+import { isRecord } from "@/shared/is-record";
 
 const listTools = new Hono();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function mergeToolMetadata(
   toolMeta: Record<string, unknown> | undefined,
