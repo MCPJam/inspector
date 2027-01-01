@@ -21,14 +21,30 @@ import {
 } from "@/lib/apis/mcp-skills-api";
 import { getServerSkill, listServerSkills } from "@/lib/apis/server-skills-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { useShallow } from "zustand/react/shallow";
 import { useConvexAuth } from "convex/react";
 import { useSignOutStore } from "@/stores/sign-out-store";
 import { useCreditBalance } from "@/hooks/useCreditBalance";
 import { useProjectMembers } from "@/hooks/useProjects";
 import { useAppsBridgeObservations } from "@/lib/server-canvas/use-apps-bridge-observations";
 import { useAppActivityObservations } from "@/hooks/use-app-activity-capture";
+import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
+import {
+  answerAskUserQuestion,
+  useAskUserCallIsOurs,
+  useAskUserPendingQuestion,
+  wasAnsweredHere,
+} from "@/lib/webmcp/ask-user-store";
+import {
+  connectAuthChallenge,
+  dismissAuthChallenge,
+  useAuthChallengeCards,
+  useAuthChallengeNoticeStore,
+  useChatAuthChallengeCards,
+} from "@/lib/auth-challenge-lifecycle";
 import type {
   ClientPageServices,
+  MrtrElicitation,
   ProjectMemberRole,
 } from "@/components/client-workspace/client-page-services";
 
@@ -45,11 +61,25 @@ function useProjectMemberRole(
   return { isAuthenticated, authLoading, canManageMembers, roleLoading };
 }
 
+function useMrtrElicitation(): MrtrElicitation {
+  return useMrtrElicitationStore(
+    useShallow((s) => ({
+      rounds: s.rounds,
+      responding: s.responding,
+      collection: s.collection,
+      connect: s.connect,
+      respond: s.respond,
+      setCollection: s.setCollection,
+    })),
+  );
+}
+
 /**
  * The services the Inspector's own pages provide: today's analytics and
  * error reporter as the telemetry sink, its toasts and PostHog flags, its
- * session-token and bearer `authFetch`, and its API for the requests a page
- * makes of MCP servers. The app's roots provide them
+ * session-token and bearer `authFetch`, its API for the requests a page
+ * makes of MCP servers, and the app-wide stores its chat session and
+ * Playground panels keep, which those panels read too. The app's roots provide them
  * rather than the Playground alone, because whichever page loads the host
  * catalog first reports its degradation, so every page keeps sending the
  * events it sends today.
@@ -98,4 +128,18 @@ export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
   // Guests have a balance too: the composer budgets their voice input.
   useCreditBalance: () => useCreditBalance({ includeGuests: true }).balance,
   useProjectMemberRole,
+  askUser: {
+    usePendingQuestion: useAskUserPendingQuestion,
+    useCallIsOurs: useAskUserCallIsOurs,
+    answer: answerAskUserQuestion,
+    wasAnsweredHere,
+  },
+  signIn: {
+    useChatCards: useChatAuthChallengeCards,
+    useCards: useAuthChallengeCards,
+    useNotices: () => useAuthChallengeNoticeStore((s) => s.notices),
+    connect: connectAuthChallenge,
+    dismiss: dismissAuthChallenge,
+  },
+  useMrtrElicitation,
 };

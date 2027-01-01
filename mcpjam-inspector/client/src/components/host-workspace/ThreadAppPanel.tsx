@@ -104,6 +104,7 @@ import {
   type ExtensionLaunchProfile,
 } from "@/lib/extension-launch-health";
 import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { useComposerFormsApi } from "@/components/elicitation/composer-form-store";
 
 export interface WorkspaceServer {
   serverId: string;
@@ -310,6 +311,7 @@ export function useThreadAppWorkspace(
   );
   profileRef.current = options.launchProfile ?? "chatgpt";
   const { telemetry } = useClientPageServices();
+  const composerForms = useComposerFormsApi();
   const api = useMemo(
     () =>
       scope
@@ -980,8 +982,11 @@ export function useThreadAppWorkspace(
         accept();
         // Draw the App now; its result is delivered when the call completes.
         refresh();
-        const result = await api.invoke(row.handle, signal, (value, signal) =>
-          approve({ ...value, serverName: server.name }, signal),
+        const result = await api.invoke(
+          row.handle,
+          signal,
+          (value, signal) => approve({ ...value, serverName: server.name }, signal),
+          composerForms,
         );
         signal.throwIfAborted();
         if (rows.get(key) !== row) return;
@@ -1499,6 +1504,7 @@ export function AppRegistration({
 }) {
   const workspace = useWidgetWorkspace();
   const { telemetry } = useClientPageServices();
+  const composerForms = useComposerFormsApi();
   const rowHandle = row.handle!;
   // The extensions on when the App opened are the ones it negotiated: its
   // handle grants (context, messages, local files, deep links) and the
@@ -1678,6 +1684,7 @@ export function AppRegistration({
                 { ...value, serverName: row.server.name },
                 signal,
               ),
+            composerForms,
             { name, arguments: args },
             context?.onInputPending,
           )
@@ -1697,6 +1704,7 @@ export function AppRegistration({
       row.result,
       handle,
       api,
+      composerForms,
       liveSignal,
       displayMode,
       setDisplayMode,

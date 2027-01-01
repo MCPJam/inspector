@@ -55,16 +55,21 @@ import {
   __resetHostedMrtrHostElection,
 } from "../HostedMrtrHost";
 import {
-  __resetComposerFormStore,
-  cancelComposerForms,
-  registerComposerSlot,
   useComposerForms,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import { useHostedMrtrStore } from "@/stores/hosted-mrtr-store";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { PLUGIN_FORM_PREVIEW_TIMEOUT_MS } from "../form-resource-preview";
 import { PLUGIN_FORM_SUBMIT_TIMEOUT_MS } from "../OwnedPluginFormHost";
 import { CompareLaneWorkspace } from "../../host-workspace/CompareLaneWorkspace";
+
+const cancelComposerForms: ComposerFormState["cancelForms"] = (...args) =>
+  pageStore(composerFormStore).getState().cancelForms(...args);
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 /** The ChatInput contract in miniature: status lines plus the card slot. */
 function Composer({ workspaceId }: { workspaceId: string }) {
@@ -161,7 +166,6 @@ it("keeps actual Compare lane forms private and retains drafts while lanes or di
 });
 
 beforeEach(() => {
-  __resetComposerFormStore();
   state.rows = [];
   state.mutate.mockReset().mockResolvedValue({ ok: true });
   state.post.mockReset().mockResolvedValue({ ok: true, storageId: "receipt" });
@@ -169,7 +173,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  __resetComposerFormStore();
 });
 
 describe("composer form scheduling", () => {

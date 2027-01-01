@@ -98,7 +98,11 @@ import { ServerSettingsView } from "../ServerSettingsView";
 import { useSettingsDialogPresentation } from "../settings-dialog-presentation";
 import { ServerDetailModal } from "../../connection/ServerDetailModal";
 import { OwnedPluginFormHost } from "../../elicitation/OwnedPluginFormHost";
-import { __resetComposerFormStore, registerComposerSlot } from "../../elicitation/composer-form-store";
+import {
+  composerFormStore,
+  type ComposerFormState,
+} from "../../elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import { DEFAULT_HOST_STYLE, getHostStyleOrDefault } from "@/lib/client-styles";
 import {
   clampDisplayModeToAvailableModes,
@@ -107,6 +111,9 @@ import {
   extractHostTheme,
 } from "@/lib/client-config";
 import { resolveEffectiveMcpAppsCapabilities } from "@/lib/client-config-v2";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 const unexpected = async () => {
   throw new Error("Unexpected service request");
@@ -249,7 +256,6 @@ const mountedApps: App[] = [];
 afterEach(async () => {
   cleanup();
   for (const app of mountedApps.splice(0)) await app.close();
-  __resetComposerFormStore();
   f.peers = [];
   f.rows = [];
   f.mutate.mockReset();

@@ -15,6 +15,7 @@ import {
 } from "@/lib/owned-legacy-input";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
+import type { ComposerForms } from "@/components/elicitation/composer-form-store";
 
 export type ServerSettingsAction = {
   name: string;
@@ -99,7 +100,8 @@ export function createServerSettingsApi(
           signal,
         ),
       ).settings !== null,
-    open: async (signal: AbortSignal) => {
+    /** `composerForms` are the page's, where a legacy form Settings asks for waits. */
+    open: async (signal: AbortSignal, composerForms: ComposerForms) => {
       const openControl = async (active: AbortSignal) => {
         const value = accepted(
           await post("open", { ...owner, hostId: scope.hostId, serverId }, active),
@@ -145,6 +147,7 @@ export function createServerSettingsApi(
               ),
             (authorization) => {
               const stop = watchOwnedLegacyInput(
+                composerForms,
                 instanceId && generation
                   ? {
                       projectId: scope.projectId,

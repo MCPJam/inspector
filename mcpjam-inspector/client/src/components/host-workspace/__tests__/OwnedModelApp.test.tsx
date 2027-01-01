@@ -197,7 +197,7 @@ describe("owned model App boundary", () => {
     await rendered.onCallTool("cad.listParts", {});
     expect(mocks.invoke).toHaveBeenCalledOnce();
     expect(generic).not.toHaveBeenCalled();
-    expect(mocks.invoke.mock.calls[0][3]).toEqual({
+    expect(mocks.invoke.mock.calls[0][4]).toEqual({
       name: "cad.listParts",
       arguments: {},
     });

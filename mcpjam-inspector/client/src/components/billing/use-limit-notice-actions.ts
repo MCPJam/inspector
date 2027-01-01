@@ -161,11 +161,7 @@ export function executeLimitMove(
       handlers.onRetry?.();
       return;
     case "use_byok":
-      if (handlers.onUseByok) {
-        handlers.onUseByok();
-      } else {
-        useModelPickerIntentStore.getState().requestOpenProvidersTab();
-      }
+      handlers.onUseByok?.();
       return;
     case "switch_harness":
       handlers.onSwitchHarness?.();
@@ -269,6 +265,9 @@ export function useLimitNoticeActionHandler(
     onOpenBilling,
     onAskOwner,
   } = handlers;
+  const openProviders = useModelPickerIntentStore(
+    (state) => state.requestOpenProvidersTab,
+  );
 
   return useCallback(
     (move: ResolvedLimitMove) =>
@@ -277,7 +276,7 @@ export function useLimitNoticeActionHandler(
         refusal,
         plan,
         onRetry,
-        onUseByok,
+        onUseByok: onUseByok ?? openProviders,
         onSwitchHarness,
         onSignIn,
         onUpgrade,
@@ -291,6 +290,7 @@ export function useLimitNoticeActionHandler(
       plan,
       onRetry,
       onUseByok,
+      openProviders,
       onSwitchHarness,
       onSignIn,
       onUpgrade,

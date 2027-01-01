@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render as renderBare, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ResourcesTab } from "../ResourcesTab";
 import { PromptsTab } from "../PromptsTab";
 import {
@@ -8,6 +8,12 @@ import {
 } from "@/lib/auth-challenge-lifecycle";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/state/app-types";
+import type { ReactElement } from "react";
+import { inspectorSignIn, withPageServices } from "@/test/page-services";
+
+// The Inspector's sign-in, whose cards this test expects.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: withPageServices({ signIn: inspectorSignIn }) });
 
 const mockListResources = vi.fn();
 const mockReadResource = vi.fn();

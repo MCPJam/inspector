@@ -10,7 +10,14 @@ import {
   type HostedMrtrRound,
 } from "@/stores/hosted-mrtr-store";
 
-import { registerComposerSlot, __resetComposerFormStore } from "../composer-form-store";
+import {
+  composerFormStore,
+  type ComposerFormState,
+} from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 function round(overrides: Partial<HostedMrtrRound> = {}): HostedMrtrRound {
   return {
@@ -56,7 +63,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
   __resetHostedMrtrHostElection();
   useHostedMrtrStore.getState().__reset();
 });

@@ -4,6 +4,10 @@ import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { composerFormStore } from "@/components/elicitation/composer-form-store";
+
+/** The page whose composer a legacy form an App asks for waits in. */
+const forms = composerFormStore.instanceFor({});
 // This suite isolates the existing transport; the real preflight composition has its own suite.
 vi.mock("@/lib/plugin-operation-authorization", () => ({ withPluginOperationAuthorization: async (_operation: unknown, _signal: unknown, _renew: unknown, send: () => Promise<unknown>) => send() }));
 const fetch = vi.hoisted(() => vi.fn());
@@ -324,7 +328,7 @@ describe("thread App authenticated transport", () => {
       .mockResolvedValueOnce(
         response({ status: "completed", result: { content: [] } }),
       );
-    await createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn());
+    await createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn(), forms);
     expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
     expect(JSON.parse(fetch.mock.calls[0][1].body).instanceToken).toBe(
       handle.instanceToken,
@@ -332,9 +336,9 @@ describe("thread App authenticated transport", () => {
   });
   it("marks only a coded host answer as recorded by the host, never an unreadable gateway page", async () => {
     fetch.mockResolvedValueOnce(response({ code: "INVOCATION_OUTCOME_UNKNOWN" }, 409));
-    await expect(createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn())).rejects.toMatchObject({ code: "INVOCATION_OUTCOME_UNKNOWN", fromHost: true });
+    await expect(createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn(), forms)).rejects.toMatchObject({ code: "INVOCATION_OUTCOME_UNKNOWN", fromHost: true });
     fetch.mockResolvedValueOnce(new Response("<html>504 Gateway Timeout</html>", { status: 504 }));
-    const unreadable = await createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn()).catch((error: unknown) => error);
+    const unreadable = await createThreadAppApi(requests, scope).invoke(handle, signal(), vi.fn(), forms).catch((error: unknown) => error);
     expect(unreadable).toMatchObject({ code: "INSTANCE_RESPONSE_INVALID" });
     expect((unreadable as { fromHost?: true }).fromHost).toBeUndefined();
   });
@@ -361,7 +365,7 @@ describe("thread App authenticated transport", () => {
       expect(waiting).toHaveBeenLastCalledWith(true);
       return true;
     });
-    await createThreadAppApi(requests, scope).invoke(handle, signal(), approve, {
+    await createThreadAppApi(requests, scope).invoke(handle, signal(), approve, forms, {
       name: "read",
       arguments: { path: "synthetic" },
     }, waiting);
@@ -403,6 +407,7 @@ describe("thread App authenticated transport", () => {
         handle,
         signal(),
         vi.fn().mockResolvedValue(false),
+        forms,
       ),
     ).rejects.toThrow("INVOCATION_DENIED");
     expect(JSON.parse(fetch.mock.calls[1][1].body).approval.approved).toBe(
@@ -414,7 +419,7 @@ describe("thread App authenticated transport", () => {
     abort.abort();
     fetch.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
     await expect(
-      createThreadAppApi(requests, scope).invoke(handle, abort.signal, vi.fn()),
+      createThreadAppApi(requests, scope).invoke(handle, abort.signal, vi.fn(), forms),
     ).rejects.toThrow();
     expect(fetch).toHaveBeenCalledTimes(1);
     fetch.mockResolvedValueOnce(

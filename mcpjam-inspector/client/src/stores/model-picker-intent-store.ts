@@ -1,5 +1,11 @@
-import { create } from "zustand";
+import { createStore } from "zustand/vanilla";
+import {
+  definePageStore,
+  usePageStore,
+  usePageStoreApi,
+} from "@/components/client-workspace/page-stores";
 
+/** Asks for the composer's model picker to open, within one page. */
 interface ModelPickerIntentState {
   /**
    * Bumped to ask the chat model picker to open on its "Your providers"
@@ -29,8 +35,8 @@ interface ModelPickerIntentState {
   registerProvidersTabResponder: () => () => void;
 }
 
-export const useModelPickerIntentStore = create<ModelPickerIntentState>(
-  (set) => ({
+export const modelPickerIntentStore = definePageStore("Model picker intent", () =>
+  createStore<ModelPickerIntentState>()((set) => ({
     openProvidersTabNonce: 0,
     requestOpenProvidersTab: () =>
       set((state) => ({
@@ -62,5 +68,17 @@ export const useModelPickerIntentStore = create<ModelPickerIntentState>(
         }));
       };
     },
-  }),
+  })),
 );
+
+/** Selects from this page's model picker intent. */
+export function useModelPickerIntentStore<T>(
+  selector: (state: ModelPickerIntentState) => T,
+): T {
+  return usePageStore(modelPickerIntentStore, selector);
+}
+
+/** This page's model picker intent, for handlers. */
+export function useModelPickerIntentApi() {
+  return usePageStoreApi(modelPickerIntentStore);
+}

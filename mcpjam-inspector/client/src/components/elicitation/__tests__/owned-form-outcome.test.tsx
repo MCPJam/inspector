@@ -42,7 +42,10 @@ import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import { createInlineFormOutcomes } from "@/lib/mrtr-chat-resume";
 import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
-import { __resetComposerFormStore } from "../composer-form-store";
+import {
+  composerFormStore,
+} from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
 
 const schema = {
   type: "object",
@@ -80,7 +83,6 @@ describe("owned form response outcome", () => {
   });
   afterEach(() => {
     cleanup();
-    __resetComposerFormStore();
   });
 
   async function answer(
@@ -303,6 +305,7 @@ describe("owned form response outcome", () => {
 
     it("records an App or Settings answer once its call returns", async () => {
       const stop = watchOwnedLegacyInput(
+        pageStore(composerFormStore),
         operation,
         new AbortController().signal,
       );
@@ -319,7 +322,11 @@ describe("owned form response outcome", () => {
 
     it("does not count an answer whose call was stopped", async () => {
       const controller = new AbortController();
-      watchOwnedLegacyInput(operation, controller.signal);
+      watchOwnedLegacyInput(
+        pageStore(composerFormStore),
+        operation,
+        controller.signal,
+      );
       await answer("Accept", "chatgpt", 0);
       controller.abort();
       await settled();

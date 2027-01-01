@@ -2,10 +2,72 @@
  * Global test setup for client-side tests.
  * This file is automatically loaded before all tests run.
  */
-import { vi, afterAll, afterEach } from "vitest";
+import { vi, afterAll, afterEach, beforeEach } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { transferableAbortController } from "node:util";
 import "@testing-library/jest-dom/vitest";
+import {
+  StrictMode,
+  createElement,
+  isValidElement,
+  useEffect,
+  type ReactNode,
+} from "react";
+import type { RenderHookOptions, RenderOptions } from "@testing-library/react";
+import { startTestPage } from "./page-stores";
+
+/**
+ * Every Inspector route renders under one page of page stores (`router.tsx`),
+ * so a component a test renders gets a page too: one per test, shared by its
+ * renders as a route's parts share one. A test drives that page's stores
+ * through `pageStore`. The page goes inside a test's StrictMode and wrapper,
+ * because React double-invokes effects only under a StrictMode at the root.
+ */
+beforeEach(startTestPage);
+vi.mock("@testing-library/react", async (importOriginal) => {
+  const library = await importOriginal<typeof import("@testing-library/react")>();
+  const { PageStoresProvider } = await import(
+    "@/components/client-workspace/page-stores"
+  );
+  const { currentTestPage } = await import("./page-stores");
+  const inPage = (ui: ReactNode): ReactNode =>
+    isValidElement<{ children?: ReactNode }>(ui) && ui.type === StrictMode
+      ? createElement(StrictMode, null, inPage(ui.props.children))
+      : createElement(PageStoresProvider, { page: currentTestPage() }, ui);
+  const render = (ui: ReactNode, options?: RenderOptions) => {
+    const view = library.render(inPage(ui), options);
+    return {
+      ...view,
+      rerender: (next: ReactNode) => view.rerender(inPage(next)),
+    };
+  };
+  // Testing Library's own, rendered through the page above: its wrapper
+  // stays the root, as a test's StrictMode wrapper needs.
+  function renderHook<Result, Props>(
+    callback: (props?: Props) => Result,
+    { initialProps, ...options }: RenderHookOptions<Props> = {},
+  ) {
+    const result: { current?: Result } = {};
+    function HookProbe({ props }: { props?: Props }) {
+      const latest = callback(props);
+      useEffect(() => {
+        result.current = latest;
+      });
+      return null;
+    }
+    const view = render(
+      createElement(HookProbe, { props: initialProps }),
+      options,
+    );
+    return {
+      result,
+      rerender: (props?: Props) =>
+        view.rerender(createElement(HookProbe, { props })),
+      unmount: view.unmount,
+    };
+  }
+  return { ...library, render, renderHook };
+});
 
 /**
  * Bridge jsdom's `AbortSignal` across to Node's `Request`.

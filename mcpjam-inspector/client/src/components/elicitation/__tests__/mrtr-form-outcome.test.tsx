@@ -18,9 +18,13 @@ import {
   type HostedMrtrRound,
 } from "@/stores/hosted-mrtr-store";
 import {
-  registerComposerSlot,
-  __resetComposerFormStore,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 // The page's telemetry sink records each outcome.
 const track = vi.fn();
@@ -76,7 +80,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
   __resetHostedMrtrHostElection();
   useHostedMrtrStore.getState().__reset();
 });

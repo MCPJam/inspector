@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { OwnedPluginFormHost } from "@/components/elicitation/OwnedPluginFormHost";
 import type { ExtensionOperationProfile } from "@/lib/extension-operation-health";
-import { registerComposerSlot } from "@/components/elicitation/composer-form-store";
+import { useComposerFormStore } from "@/components/elicitation/composer-form-store";
 import { HostWorkspace } from "./HostWorkspace";
 import { WorkspaceFileActionsProvider } from "./file-actions";
 import type { ThreadAppWorkspace } from "./ThreadAppPanel";
@@ -33,10 +33,11 @@ export function CompareLaneWorkspace({
 }) {
   const slot = useRef<HTMLDivElement>(null);
   const workspaceId = apps?.scope?.pluginWorkspace.workspaceId;
+  const registerComposerSlot = useComposerFormStore((s) => s.registerSlot);
   useLayoutEffect(() => {
     if (workspaceId && slot.current)
       return registerComposerSlot(workspaceId, slot.current);
-  }, [workspaceId]);
+  }, [workspaceId, registerComposerSlot]);
   if (!apps?.scope) return <>{showDiagnostics ? diagnostics : children}</>;
   return (
     <>

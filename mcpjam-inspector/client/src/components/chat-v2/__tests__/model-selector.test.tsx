@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { defaultFilter } from "cmdk";
 import { ModelSelector, modelFilter } from "../chat-input/model-selector";
 import type { ModelDefinition } from "@/shared/types";
-import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { modelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { pageStore } from "@/test/page-stores";
 import { noRunnableHarnessModel } from "@/lib/harness-model-locks";
 
 vi.mock("posthog-js/react", () => ({
@@ -214,7 +215,7 @@ function ProviderIntentControlledModelSelector({
 
 describe("ModelSelector", () => {
   beforeEach(() => {
-    useModelPickerIntentStore.setState({
+    pageStore(modelPickerIntentStore).setState({
       openProvidersTabNonce: 0,
       openModelPickerNonce: 0,
       providersTabResponderCount: 0,
@@ -229,7 +230,7 @@ describe("ModelSelector", () => {
     const before = screen.getByTestId("current-model-id").textContent ?? "";
 
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenModelPicker();
+      pageStore(modelPickerIntentStore).getState().requestOpenModelPicker();
     });
 
     await waitFor(() => {
@@ -244,11 +245,11 @@ describe("ModelSelector", () => {
     // dropping the prop must show up here rather than as a silent no-op.
     const opted = render(<ProviderIntentControlledModelSelector />);
     expect(
-      useModelPickerIntentStore.getState().providersTabResponderCount
+      pageStore(modelPickerIntentStore).getState().providersTabResponderCount
     ).toBe(1);
     opted.unmount();
     expect(
-      useModelPickerIntentStore.getState().providersTabResponderCount
+      pageStore(modelPickerIntentStore).getState().providersTabResponderCount
     ).toBe(0);
 
     render(
@@ -260,7 +261,7 @@ describe("ModelSelector", () => {
       />
     );
     expect(
-      useModelPickerIntentStore.getState().providersTabResponderCount
+      pageStore(modelPickerIntentStore).getState().providersTabResponderCount
     ).toBe(0);
   });
 
@@ -528,7 +529,7 @@ describe("ModelSelector", () => {
     render(<ProviderIntentControlledModelSelector />);
 
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenProvidersTab();
+      pageStore(modelPickerIntentStore).getState().requestOpenProvidersTab();
     });
 
     await waitFor(() => {
@@ -551,7 +552,7 @@ describe("ModelSelector", () => {
     );
 
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenProvidersTab();
+      pageStore(modelPickerIntentStore).getState().requestOpenProvidersTab();
     });
 
     // The BYOK Haiku, not `anthropic/claude-haiku-4.5` (the disabled free row
@@ -573,7 +574,7 @@ describe("ModelSelector", () => {
     );
 
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenProvidersTab();
+      pageStore(modelPickerIntentStore).getState().requestOpenProvidersTab();
     });
 
     await waitFor(() => {
@@ -598,7 +599,7 @@ describe("ModelSelector", () => {
     );
 
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenProvidersTab();
+      pageStore(modelPickerIntentStore).getState().requestOpenProvidersTab();
     });
 
     await waitFor(() => expect(onChange).toHaveBeenCalled());
@@ -620,7 +621,7 @@ describe("ModelSelector", () => {
     // out-of-credits intent is what opens. That hand-off is the first call;
     // the menu click below is the one under test.
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenProvidersTab();
+      pageStore(modelPickerIntentStore).getState().requestOpenProvidersTab();
     });
     await user.click(
       await screen.findByRole("option", { name: /gpt-5 mini/i })
@@ -649,7 +650,7 @@ describe("ModelSelector", () => {
     );
 
     act(() => {
-      useModelPickerIntentStore.getState().requestOpenProvidersTab();
+      pageStore(modelPickerIntentStore).getState().requestOpenProvidersTab();
     });
 
     await waitFor(() => {

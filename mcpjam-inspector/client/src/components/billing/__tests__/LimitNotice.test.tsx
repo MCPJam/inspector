@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LimitRefusal } from "@/shared/limit-refusal";
 import { CooldownRetryButton } from "../CooldownRetryButton";
 import { LimitNotice, showLimitToast } from "../LimitNotice";
-import { resolveOwnerLimitRequestKind } from "../use-limit-notice-actions";
+import { pageStore } from "@/test/page-stores";
+import { modelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { resolveOwnerLimitRequestKind, useLimitNoticeActionHandler } from "../use-limit-notice-actions";
 import { toast } from "@/lib/toast";
 
 vi.mock("@/lib/toast", () => ({
@@ -13,6 +15,16 @@ vi.mock("@/lib/toast", () => ({
     dismiss: vi.fn(),
   },
 }));
+
+it("opens the provider picker only on the page with the limit notice", () => {
+  const other = modelPickerIntentStore.instanceFor({});
+  const { result } = renderHook(() => useLimitNoticeActionHandler({}));
+
+  result.current({ action: "use_byok", label: "Use your own provider key" });
+
+  expect(pageStore(modelPickerIntentStore).getState().openProvidersTabNonce).toBe(1);
+  expect(other.getState().openProvidersTabNonce).toBe(0);
+});
 
 describe("CooldownRetryButton", () => {
   afterEach(() => {

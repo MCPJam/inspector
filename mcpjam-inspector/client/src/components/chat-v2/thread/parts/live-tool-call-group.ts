@@ -20,7 +20,7 @@ import {
 import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
 import { hasMcpToolResultImageCandidate } from "../../shared/mcp-tool-result-image-preview";
 import type { ToolRenderOverride } from "../tool-render-overrides";
-import { ASK_USER_TOOL_NAME } from "@/lib/webmcp/ask-user-store";
+import { ASK_USER_TOOL_NAME } from "@/lib/webmcp/ask-user-answer";
 import {
   describeHarnessToolStep,
   isHarnessActivityToolName,

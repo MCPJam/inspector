@@ -11,6 +11,10 @@ import type { AppTrafficFrame } from "@/lib/app-activity/frame-reader";
 import type { BridgeLogEvent } from "@/lib/server-canvas/apps-bridge-observer";
 import type { CreditBalanceState } from "@/hooks/useCreditBalance";
 import type { ClientFeatureFlagKey } from "@/shared/client-feature-flags";
+import type { MrtrElicitationState } from "@/stores/mrtr-elicitation-store";
+import type * as AskUser from "@/lib/webmcp/ask-user-store";
+import type * as SignIn from "@/lib/auth-challenge-lifecycle";
+import type { AuthChallengeNoticeEvent } from "@/shared/auth-challenge";
 
 /** How the surface files a report: what an error tracker indexes. */
 export interface TelemetryReport {
@@ -92,12 +96,24 @@ export interface ProjectMemberRole {
   roleLoading: boolean;
 }
 
+/** The local server's multi-round input requests, one answered at a time. */
+export type MrtrElicitation = Pick<
+  MrtrElicitationState,
+  | "rounds"
+  | "responding"
+  | "collection"
+  | "connect"
+  | "respond"
+  | "setCollection"
+>;
+
 /**
- * What a surface provides its client page that isn't session state. The
- * session says what the user sees and can do; these are how the page reaches
- * the surface around it. Each surface's adapter supplies them beside its
- * session, so no part of the page imports the app-wide module a service
- * stands for. A field joins when a part of the page needs it.
+ * What a surface provides its client page. The session says what the user
+ * sees and can do; these are how the page reaches the surface around it, and
+ * the state the surface's chat session keeps outside its messages until the
+ * page reads that from its session. Each surface's adapter supplies them
+ * beside its session, so no part of the page imports the app-wide module a
+ * service stands for. A field joins when a part of the page needs it.
  *
  * Members named `use…` are hooks: the page calls them while it renders, so
  * a surface's reads subscribe where the page reads them. A surface passes
@@ -128,6 +144,22 @@ export interface ClientPageServices {
     projectId: string | null,
     ask: boolean,
   ) => ProjectMemberRole;
+  /** Questions the session parked; each outlives the page that shows it. */
+  askUser: {
+    usePendingQuestion: typeof AskUser.useAskUserPendingQuestion;
+    useCallIsOurs: typeof AskUser.useAskUserCallIsOurs;
+    answer: typeof AskUser.answerAskUserQuestion;
+    wasAnsweredHere: typeof AskUser.wasAnsweredHere;
+  };
+  /** Servers' sign-in challenges, and the surface's OAuth that answers them. */
+  signIn: {
+    useChatCards: typeof SignIn.useChatAuthChallengeCards;
+    useCards: typeof SignIn.useAuthChallengeCards;
+    useNotices: () => Readonly<Record<string, AuthChallengeNoticeEvent>>;
+    connect: typeof SignIn.connectAuthChallenge;
+    dismiss: typeof SignIn.dismissAuthChallenge;
+  };
+  useMrtrElicitation: () => MrtrElicitation;
 }
 
 /**
@@ -146,6 +178,19 @@ const NO_ROLE: ProjectMemberRole = {
   authLoading: false,
   canManageMembers: false,
   roleLoading: false,
+};
+
+const ignore = () => undefined;
+const NO_CARDS: SignIn.AuthChallengeCard[] = [];
+const NO_NOTICES: Readonly<Record<string, AuthChallengeNoticeEvent>> = {};
+
+const NO_MRTR: MrtrElicitation = {
+  rounds: [],
+  responding: false,
+  collection: null,
+  connect: () => ignore,
+  respond: async () => undefined,
+  setCollection: ignore,
 };
 
 /**
@@ -188,6 +233,21 @@ const NO_SERVICES: ClientPageServices = {
   useObservedAppTraffic: (addLog) => addLog,
   useCreditBalance: () => undefined,
   useProjectMemberRole: () => NO_ROLE,
+  // No session parks a question or a sign-in here, so none is pending.
+  askUser: {
+    usePendingQuestion: () => null,
+    useCallIsOurs: () => false,
+    answer: () => false,
+    wasAnsweredHere: () => false,
+  },
+  signIn: {
+    useChatCards: () => NO_CARDS,
+    useCards: () => NO_CARDS,
+    useNotices: () => NO_NOTICES,
+    connect: async () => ({ kind: "refused" }),
+    dismiss: ignore,
+  },
+  useMrtrElicitation: () => NO_MRTR,
 };
 
 /** Exported for class components, which read it as their `contextType`. */

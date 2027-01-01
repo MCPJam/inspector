@@ -69,6 +69,7 @@ import { NotFoundRoute } from "./components/routing/not-found-route";
 import { WebAccountReconnectPage } from "./components/web-clients/WebAccountReconnectPage";
 import { getAppRouter, setAppRouter } from "./router-ref";
 import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { PageStoresProvider } from "./components/client-workspace/page-stores";
 import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import {
   buildHostsPath,
@@ -623,7 +624,12 @@ export function AppRouterProvider() {
   const router = createAppRouter();
   return (
     <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
-      <RouterProvider router={router} />
+      {/* One page for every Inspector route, as when these stores were
+          app-wide: a form the Tools tab, a server's settings or a Playground
+          rail registers meets the same composer. */}
+      <PageStoresProvider>
+        <RouterProvider router={router} />
+      </PageStoresProvider>
     </ClientPageServicesProvider>
   );
 }

@@ -23,10 +23,7 @@ import { ToolPart } from "./parts/tool-part";
 import { AskUserPart } from "./parts/ask-user-part";
 import { HarnessPlanPart } from "./parts/harness-plan-part";
 import { isHarnessPlanDataPart } from "@/shared/harness-session";
-import {
-  ASK_USER_TOOL_NAME,
-  useAskUserCallIsOurs,
-} from "@/lib/webmcp/ask-user-store";
+import { ASK_USER_TOOL_NAME } from "@/lib/webmcp/ask-user-answer";
 import {
   ReasoningPart,
   type ReasoningDisplayMode,
@@ -269,7 +266,7 @@ function LivePartSwitch({
   void messageParts;
 
   const appState = useSharedAppState();
-  const { servers, telemetry, notifyError } = useClientPageServices();
+  const { servers, telemetry, notifyError, askUser } = useClientPageServices();
   const { callTool, executeToolApi } = servers;
   const widgetContext =
     readMcpWidgetContext(
@@ -309,7 +306,7 @@ function LivePartSwitch({
   // null" stays distinct from pristine (null = pristine).
   // Unconditional (hook rules): whether THIS call is a question we asked.
   // Per call, not per page — see the ownership gate below.
-  const askUserCallIsOurs = useAskUserCallIsOurs(
+  const askUserCallIsOurs = askUser.useCallIsOurs(
     toolInfoFromPart?.toolCallId,
     toolInfoFromPart?.output ?? toolInfoFromPart?.rawOutput,
   );

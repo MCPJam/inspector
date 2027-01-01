@@ -6,11 +6,16 @@ import { compilePluginForm } from "@/shared/plugin-extensions/form-plan";
 import { useRetainedFormPortal } from "../use-retained-form-portal";
 import { TakeoverFormSlot } from "../TakeoverFormSlot";
 import {
-  __resetComposerFormStore,
-  registerComposerForm,
-  registerComposerSlot,
   useComposerSlot,
+  composerFormStore,
+  type ComposerFormState,
 } from "../composer-form-store";
+import { pageStore } from "@/test/page-stores";
+
+const registerComposerForm: ComposerFormState["registerForm"] = (...args) =>
+  pageStore(composerFormStore).getState().registerForm(...args);
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 function FormOwner({ workspaceId }: { workspaceId: string }) {
   const slot = useComposerSlot(workspaceId);
@@ -20,7 +25,6 @@ function FormOwner({ workspaceId }: { workspaceId: string }) {
 
 afterEach(() => {
   cleanup();
-  __resetComposerFormStore();
 });
 
 describe("global App pending form presentation", () => {

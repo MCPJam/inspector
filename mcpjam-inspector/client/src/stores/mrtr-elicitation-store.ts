@@ -36,7 +36,7 @@ interface MrtrCollection {
   answers: Record<string, MrtrKeyAnswer>;
 }
 
-interface MrtrElicitationState {
+export interface MrtrElicitationState {
   rounds: MrtrRound[];
   responding: boolean;
   /** Shared per-round collection progress (survives host promotion/unmount). */

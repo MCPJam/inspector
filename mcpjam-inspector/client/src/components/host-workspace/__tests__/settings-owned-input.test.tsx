@@ -98,9 +98,9 @@ import { useSignOutStore } from "@/stores/sign-out-store";
 import { ServerSettingsPanel } from "../ServerSettingsPanel";
 import { settingsFixture } from "@/shared/__tests__/plugin-settings-fixture";
 import {
-  __resetComposerFormStore,
-  useComposerFormStore,
+  composerFormStore,
 } from "../../elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import { __resetHostedMrtrHostElection } from "../../elicitation/HostedMrtrHost";
 const scope = {
   projectId: "p",
@@ -114,7 +114,6 @@ afterEach(async () => {
   await f.close?.();
   f.close = undefined;
   f.app = undefined;
-  __resetComposerFormStore();
   __resetHostedMrtrHostElection();
   vi.useRealTimers();
   vi.resetAllMocks();
@@ -283,7 +282,7 @@ it.each(cases)(
       await advance(0);
     });
     await vi.waitFor(() =>
-      expect(useComposerFormStore.getState().forms[0]?.operation).toBeDefined(),
+      expect(pageStore(composerFormStore).getState().forms[0]?.operation).toBeDefined(),
     );
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     if (close) {
@@ -292,7 +291,7 @@ it.each(cases)(
       await act(async () => advance(0));
       expect(await result).toHaveProperty("error");
       expect(f.mutate).not.toHaveBeenCalled();
-      expect(useComposerFormStore.getState().forms).toHaveLength(0);
+      expect(pageStore(composerFormStore).getState().forms).toHaveLength(0);
     } else {
       await act(async () => advance(61000));
       expect(settled).toBe(false);

@@ -4,6 +4,10 @@ vi.mock("@/lib/session-token", () => ({ authFetch: f.fetch }));
 import { createServerSettingsApi } from "../server-settings-api";
 import { settingsFixture } from "@/shared/__tests__/plugin-settings-fixture";
 import { PLUGIN_APP_REPLY_MAX_BYTES, PLUGIN_APP_UI_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
+import { composerFormStore } from "@/components/elicitation/composer-form-store";
+
+/** The page whose composer a legacy form Settings asks for waits in. */
+const forms = composerFormStore.instanceFor({});
 const scope = {
   projectId: "project",
   hostId: "host",
@@ -40,7 +44,7 @@ beforeEach(() => {
 describe("settings transport ownership", () => {
   it("checks a retained panel without reading or saving over its draft", async () => {
     const signal = new AbortController().signal;
-    const session = await createServerSettingsApi(scope, "server", vi.fn()).open(signal);
+    const session = await createServerSettingsApi(scope, "server", vi.fn()).open(signal, forms);
     session.controller.edit("count", 7);
     expect(await session.isCurrent(signal)).toBe(true);
     f.fetch.mockResolvedValueOnce(response({ instanceToken: "replacement" }));
@@ -62,7 +66,7 @@ describe("settings transport ownership", () => {
       scope,
       "server",
       vi.fn(),
-    ).open(new AbortController().signal);
+    ).open(new AbortController().signal, forms);
     expect(session.actions).toEqual([
       { name: "reset", title: "Reset library", kind: "app" },
     ]);
@@ -84,7 +88,7 @@ describe("settings transport ownership", () => {
       scope,
       "server",
       vi.fn(),
-    ).open(new AbortController().signal);
+    ).open(new AbortController().signal, forms);
     const reads = calls.filter((call) => call.path.endsWith("/read"));
     expect(reads).toHaveLength(2);
     expect(reads[0].body).toEqual(reads[1].body);
@@ -118,7 +122,7 @@ describe("settings transport ownership", () => {
       scope,
       "server",
       approve,
-    ).open(new AbortController().signal);
+    ).open(new AbortController().signal, forms);
     session.controller.edit("count", 0);
     await session.controller.save();
     expect(approve.mock.calls[0]?.[0]).toMatchObject({
@@ -148,6 +152,7 @@ describe("settings transport ownership", () => {
     });
     const session = await createServerSettingsApi(scope, "server", vi.fn()).open(
       new AbortController().signal,
+      forms,
     );
     session.controller.edit("count", 0);
     await expect(session.controller.save()).rejects.toThrow(failure.code);
@@ -182,6 +187,7 @@ describe("settings transport ownership", () => {
     });
     const session = await createServerSettingsApi(scope, "server", vi.fn()).open(
       new AbortController().signal,
+      forms,
     );
     session.controller.edit("count", 0);
     await expect(session.controller.save()).rejects.toThrow("APPROVAL_DENIED");
@@ -198,7 +204,7 @@ describe("settings transport ownership", () => {
       scope,
       "server",
       vi.fn(),
-    ).open(new AbortController().signal);
+    ).open(new AbortController().signal, forms);
     const first = await session.openApp("reset", new AbortController().signal);
     await first.close();
     const second = await session.openApp("reset", new AbortController().signal);
@@ -241,6 +247,7 @@ it.each(["read", "update", "action"] as const)(
     });
     const opening = createServerSettingsApi(scope, "server", vi.fn()).open(
       new AbortController().signal,
+      forms,
     );
     let session: Awaited<typeof opening> | undefined;
     let result: Promise<unknown> = opening;
@@ -304,7 +311,7 @@ describe("Settings App reply bounds", () => {
       scope,
       "server",
       vi.fn(),
-    ).open(new AbortController().signal);
+    ).open(new AbortController().signal, forms);
     const app = await session.openApp("reset", new AbortController().signal);
     expect(app.widgetContent.html).toBe(html);
     expect(calls.filter((call) => call.path.endsWith("/action"))).toHaveLength(
@@ -327,7 +334,7 @@ describe("Settings App reply bounds", () => {
       scope,
       "server",
       vi.fn(),
-    ).open(new AbortController().signal);
+    ).open(new AbortController().signal, forms);
     const app = await session.openApp("reset", new AbortController().signal);
     const result = await app.call("inspect", {}, new AbortController().signal);
     expect(result.structuredContent).toEqual(value);
@@ -356,6 +363,7 @@ describe("Settings App reply bounds", () => {
       );
       const opening = createServerSettingsApi(scope, "server", vi.fn()).open(
         new AbortController().signal,
+        forms,
       );
       if (kind === "ordinary")
         await expect(opening).rejects.toThrow("SETTINGS_RESPONSE_LIMIT");

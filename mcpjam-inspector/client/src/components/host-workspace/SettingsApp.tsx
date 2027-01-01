@@ -40,7 +40,7 @@ import { useClientPageServices } from "@/components/client-workspace/client-page
 import type { ThreadAppScope } from "./thread-app-api";
 import type { ServerSettingsApp } from "./server-settings-api";
 import {
-  registerComposerSlot,
+  useComposerFormStore,
   useComposerForms,
 } from "../elicitation/composer-form-store";
 import { useFormDialogFocus } from "../elicitation/use-form-dialog-focus";
@@ -259,12 +259,13 @@ export function SettingsApp({
     return () => release(app.childToken);
   }, [claim, release, app.childToken, mode, dismiss, valid, hasPendingForm]);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const registerComposerSlot = useComposerFormStore((s) => s.registerSlot);
   useLayoutEffect(
     () =>
       !dialog && slot
         ? registerComposerSlot(scope.pluginWorkspace.workspaceId, slot)
         : undefined,
-    [!!dialog, slot, scope.pluginWorkspace.workspaceId],
+    [!!dialog, slot, scope.pluginWorkspace.workspaceId, registerComposerSlot],
   );
   const returnFocus = useFormDialogFocus(
     app.childToken,

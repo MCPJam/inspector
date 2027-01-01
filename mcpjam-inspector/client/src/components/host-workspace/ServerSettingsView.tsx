@@ -18,6 +18,7 @@ import {
   settingsToolReplyText,
 } from "./plugin-settings-errors";
 import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
+import { useComposerFormsApi } from "../elicitation/composer-form-store";
 
 /** The same private settings view belongs in Connect details and the workspace panel. */
 export function ServerSettingsView({
@@ -48,6 +49,7 @@ export function ServerSettingsView({
   const launchHealth = useExtensionLaunchHealth(launchOwner);
   const launch = launchHealth.begin("settings", "settings", launchProfile);
   const approveRef = useRef(approve);
+  const composerForms = useComposerFormsApi();
   approveRef.current = approve;
   const [app, setApp] = useState<{
     value: ServerSettingsApp;
@@ -134,7 +136,7 @@ export function ServerSettingsView({
       (...args) => approveRef.current(...args),
       launchProfile,
     )
-      .open(abort.signal)
+      .open(abort.signal, composerForms)
       .then((value) => {
         current = value;
         if (abort.signal.aborted) {
@@ -167,6 +169,7 @@ export function ServerSettingsView({
     scope.pluginWorkspace.workspaceId,
     serverId,
     attempt,
+    composerForms,
   ]);
   return (
     <section

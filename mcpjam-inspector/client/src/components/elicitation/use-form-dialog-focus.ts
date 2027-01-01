@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useId, useRef } from "react";
 import { useClientPageServices } from "@/components/client-workspace/client-page-services";
-import { useComposerFormStore } from "./composer-form-store";
+import { useComposerFormsApi, type ComposerForms } from "./composer-form-store";
 
 type ReturnPoint = {
   opener: HTMLElement | null;
@@ -39,9 +39,12 @@ function parentDialogs(element: Element | null = document.activeElement) {
       parents.push(node);
   return parents;
 }
-function composer(workspaceId?: string): ReturnPoint["composer"] {
+function composer(
+  forms: ComposerForms,
+  workspaceId?: string,
+): ReturnPoint["composer"] {
   const candidates: NonNullable<ReturnPoint["composer"]>[] = [];
-  for (const slot of useComposerFormStore.getState().slots) {
+  for (const slot of forms.getState().slots) {
     if (workspaceId && slot.workspaceId !== workspaceId) continue;
     for (
       let root = slot.element.parentElement;
@@ -80,6 +83,7 @@ export function useFormDialogFocus(
 ) {
   const token = useId();
   const { isSigningOut } = useClientPageServices();
+  const composerForms = useComposerFormsApi();
   const key = workspaceId ?? token;
   const activeScope = useRef(workspaceId);
   const holder = useMemo<{ current: ReturnPoint }>(
@@ -95,13 +99,15 @@ export function useFormDialogFocus(
             : null),
         href: location.href,
         parentDialogs: parentDialogs(returnTo ?? document.activeElement),
-        composer: composer(fallbackWorkspaceId) ?? composer(),
+        composer:
+          composer(composerForms, fallbackWorkspaceId) ??
+          composer(composerForms),
         owners: new Set(),
         holders: new Set(),
         canRestore,
       },
     }),
-    [key, fallbackWorkspaceId, canRestore, returnTo],
+    [key, fallbackWorkspaceId, canRestore, returnTo, composerForms],
   );
   const lastOpen = useRef(holder);
   useLayoutEffect(() => {
@@ -169,7 +175,7 @@ export function useFormDialogFocus(
       fallback &&
       visible(fallback.input) &&
       insideParents(fallback.input) &&
-      useComposerFormStore
+      composerForms
         .getState()
         .slots.some(
           (slot) =>

@@ -655,7 +655,7 @@ describe("a model App with pending user input", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     let finish: (() => void) | undefined;
     let signal: AbortSignal | undefined;
-    host.invoke.mockImplementation(async (_handle, active, _approve, _call, inputPending) => {
+    host.invoke.mockImplementation(async (_handle, active, _approve, _forms, _call, inputPending) => {
       signal = active;
       inputPending(true);
       try {

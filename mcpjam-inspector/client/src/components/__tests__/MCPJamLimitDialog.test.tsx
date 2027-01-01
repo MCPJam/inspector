@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { MCPJamLimitDialog } from "../mcpjam-limit-dialog";
 import { notifyMCPJamLimitErrorFromResponse } from "@/lib/mcpjam-limit";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
-import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { modelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import { pageStore } from "@/test/page-stores";
 
 const signIn = vi.fn();
 const signUp = vi.fn();
@@ -164,7 +165,7 @@ beforeEach(() => {
     backendCode: null,
     pendingInput: null,
   });
-  useModelPickerIntentStore.setState({ openProvidersTabNonce: 0 });
+  pageStore(modelPickerIntentStore).setState({ openProvidersTabNonce: 0 });
 });
 
 afterEach(() => {

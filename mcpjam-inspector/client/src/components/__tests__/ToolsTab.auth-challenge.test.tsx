@@ -6,7 +6,7 @@ import {
 import { CHAT_AUTH_RECOVERY_MESSAGE } from "@/lib/chat-auth-recovery";
 import { saveRequest } from "@/lib/request-storage";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render as renderBare, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ToolsTab } from "../ToolsTab";
 import {
   connectAuthChallenge,
@@ -16,6 +16,12 @@ import {
 } from "@/lib/auth-challenge-lifecycle";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 import type { TasksSupport } from "@/lib/apis/mcp-tasks-api";
+import type { ReactElement } from "react";
+import { inspectorSignIn, withPageServices } from "@/test/page-services";
+
+// The Inspector's sign-in, whose cards this test expects.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: withPageServices({ signIn: inspectorSignIn }) });
 
 // Mock posthog
 vi.mock("posthog-js/react", () => ({

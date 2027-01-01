@@ -1,8 +1,10 @@
 import { parseElicitationSchema } from "@/components/elicitation/schema";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
+import type { ReactNode } from "react";
 import { ToolApprovalCard } from "@/components/chat-v2/thread/parts/tool-approval-card";
 import { ElicitationRequestDialog } from "@/components/elicitation/ElicitationRequestDialog";
+import { PageStoresProvider } from "@/components/client-workspace/page-stores";
 import type {
   RunClientControl,
   RunClientControlView,
@@ -42,6 +44,11 @@ function withoutUnansweredDefaults(
   };
 }
 
+/** The decision page is a page of its own: its dialog reads its stores. */
+function decisionPage(control: ReactNode) {
+  return <PageStoresProvider>{control}</PageStoresProvider>;
+}
+
 function mountRunClientControls(): RunClientControlView {
   const container = document.createElement("section");
   container.setAttribute("aria-label", "Pending client action");
@@ -67,7 +74,7 @@ function mountRunClientControls(): RunClientControlView {
           : [];
       flushSync(() =>
         root.render(
-          control.kind === "question" ? (
+          decisionPage(control.kind === "question" ? (
             <ElicitationRequestDialog
               key={control.request.rendezvousId}
               request={
@@ -110,7 +117,7 @@ function mountRunClientControls(): RunClientControlView {
                 };
               }}
             />
-          ),
+          )),
         ),
       );
     },

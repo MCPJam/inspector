@@ -31,13 +31,22 @@ import {
 import { useCompareLaneModelApps } from "../use-compare-lane-model-apps";
 import { ALL_EXTENSION_CAPABILITIES, compareLaneWorkspace } from "../extension-owners";
 import { HostedMrtrHost } from "../../elicitation/HostedMrtrHost";
-import { registerComposerForm, registerComposerSlot } from "../../elicitation/composer-form-store";
+import {
+  composerFormStore,
+  type ComposerFormState,
+} from "../../elicitation/composer-form-store";
+import { pageStore } from "@/test/page-stores";
 import { useHostedMrtrStore } from "@/stores/hosted-mrtr-store";
 import {
   ContextAttachmentChip,
   ContextGroupChip,
   groupContextAttachments,
 } from "../../chat-v2/chat-input/attachments/context-attachment-chip";
+
+const registerComposerForm: ComposerFormState["registerForm"] = (...args) =>
+  pageStore(composerFormStore).getState().registerForm(...args);
+const registerComposerSlot: ComposerFormState["registerSlot"] = (...args) =>
+  pageStore(composerFormStore).getState().registerSlot(...args);
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
