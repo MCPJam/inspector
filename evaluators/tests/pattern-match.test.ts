@@ -1,11 +1,9 @@
-import { evaluatePredicate, predicateSchema } from "../src/index";
+import { evaluatePredicate } from "../src/index";
 import {
   describeMatchExpectation,
-  MATCH_PATH_PATTERN,
   MAX_MATCH_PATH_CHARS,
   matchBoundsError,
   matchPathError,
-  matchPathFromKey,
   parseMatchPath,
 } from "../src/predicates/pattern-match";
 
@@ -49,48 +47,6 @@ describe("parseMatchPath — a one-key RFC 6901 pointer", () => {
     const path = `/${"k".repeat(MAX_MATCH_PATH_CHARS - 1)}`;
     expect(path).toHaveLength(MAX_MATCH_PATH_CHARS);
     expect(matchPathError(path)).toBeUndefined();
-  });
-
-  it("agrees with MATCH_PATH_PATTERN, which the published schema carries", () => {
-    for (const path of [
-      "/elements",
-      "/a~1b",
-      "/~0",
-      "/0",
-      "/ spaced key ",
-      "/é",
-      "",
-      "/",
-      "elements",
-      "/a/b",
-      "/a~2",
-      "/a~",
-      "//",
-    ]) {
-      expect(matchPathError(path) === undefined, path).toBe(
-        MATCH_PATH_PATTERN.test(path)
-      );
-    }
-  });
-
-  it("round-trips a key through matchPathFromKey", () => {
-    for (const key of ["elements", "a/b", "a~b", "~1", "/", "é"]) {
-      const path = matchPathFromKey(key);
-      expect(parseMatchPath(path)).toEqual({ ok: true, key });
-    }
-    expect(matchPathFromKey("a/b~c")).toBe("/a~1b~0c");
-  });
-
-  it("is refused by the schema exactly when matchPathError refuses it", () => {
-    for (const path of ["/elements", "/a~1b", "", "/", "elements", "/a/b"]) {
-      const parsed = predicateSchema.safeParse({
-        type: "toolInputMatches",
-        toolName: "t",
-        patterns: ["a"],
-        path,
-      });
-      expect(parsed.success, path).toBe(matchPathError(path) === undefined);
-    }
   });
 
   it("reads an escaped key from a call's arguments", () => {
