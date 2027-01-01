@@ -448,6 +448,80 @@ describe("useUnifiedConvexAuth", () => {
       );
     });
 
+    it.each([
+      {
+        label: "local host allowlist 403",
+        status: 403,
+        refusalSource: "host_not_allowed",
+        expectedCode: "guest_session/host_not_allowed",
+      },
+      {
+        label: "local origin validation 403",
+        status: 403,
+        refusalSource: "origin_not_allowed",
+        expectedCode: "guest_session/origin_not_allowed",
+      },
+      {
+        label: "revoked guest 403",
+        status: 403,
+        refusalSource: "revoked",
+        expectedCode: "guest_session/revoked",
+      },
+      {
+        label: "bare external 403",
+        status: 403,
+        refusalSource: undefined,
+        expectedCode: "guest_session/http_403",
+      },
+      {
+        label: "bare external 401",
+        status: 401,
+        refusalSource: undefined,
+        expectedCode: "guest_session/http_401",
+      },
+    ])(
+      "reports distinct code for $label",
+      async ({ status, refusalSource, expectedCode }) => {
+        mockState.getCachedGuestSession.mockReturnValue(null);
+        mockState.getOrCreateGuestSessionOrThrow.mockResolvedValue(null);
+
+        const result = await mountGuest();
+        const refusedError = Object.assign(
+          new Error(`guest-session request failed: ${status}`),
+          {
+            status,
+            ...(refusalSource ? { refusalSource } : {}),
+          },
+        );
+        mockState.getOrCreateGuestSessionOrThrow.mockReset();
+        mockState.getOrCreateGuestSessionOrThrow.mockRejectedValue(
+          refusedError,
+        );
+
+        let pending: Promise<string | null>;
+        await act(async () => {
+          pending = result.current.fetchAccessToken();
+          await vi.advanceTimersByTimeAsync(500 + 1500 + 3000);
+        });
+
+        await act(async () => {
+          await expect(pending).resolves.toBeNull();
+        });
+        expect(mockState.reportCaught).toHaveBeenCalledWith(
+          new Error("guest_token_refresh failed"),
+          {
+            source: "guest_token_refresh",
+            level: "warning",
+            extra: {
+              attempts: 4,
+              httpStatus: status,
+              code: expectedCode,
+            },
+          },
+        );
+      },
+    );
+
     // What `requestGuestSession` throws when `fetch` itself rejected: its own
     // wrapper, no status, the browser's error as `cause`.
     function unansweredFetch(thrown: Error): Error {

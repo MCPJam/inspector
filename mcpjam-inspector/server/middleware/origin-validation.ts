@@ -301,6 +301,7 @@ export async function originValidationMiddleware(
     return c.json(
       {
         error: "Forbidden",
+        code: "ORIGIN_NOT_ALLOWED",
         // Names the origin, so a refusal reported from the client says what
         // was refused. It is the request's own header, echoed as JSON.
         message: `Request origin not allowed: ${origin}.`,

@@ -493,6 +493,82 @@ describe("guest-session module", () => {
         }
       });
     });
+
+    describe("401/403 refusal classification", () => {
+      async function mintError() {
+        return (await guestSession
+          .getOrCreateGuestSessionOrThrow()
+          .catch((e: unknown) => e)) as Error & {
+          status?: number;
+          refusalSource?: unknown;
+        };
+      }
+
+      it("marks a local host-allowlist 403 as host_not_allowed", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ error: "Forbidden", code: "HOST_NOT_ALLOWED" }),
+            { status: 403, statusText: "Forbidden" },
+          ),
+        );
+        const error = await mintError();
+        expect(error.status).toBe(403);
+        expect(error.refusalSource).toBe("host_not_allowed");
+      });
+
+      it("marks a local origin-validation 403 as origin_not_allowed", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ error: "Forbidden", code: "ORIGIN_NOT_ALLOWED" }),
+            { status: 403, statusText: "Forbidden" },
+          ),
+        );
+        const error = await mintError();
+        expect(error.status).toBe(403);
+        expect(error.refusalSource).toBe("origin_not_allowed");
+      });
+
+      it("marks a revoked-guest 403 header as revoked", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              code: "FORBIDDEN",
+              message: "Guest session revoked.",
+            }),
+            {
+              status: 403,
+              statusText: "Forbidden",
+              headers: { "x-mcpjam-guest-refusal": "GUEST_SESSION_REVOKED" },
+            },
+          ),
+        );
+        const error = await mintError();
+        expect(error.status).toBe(403);
+        expect(error.refusalSource).toBe("revoked");
+      });
+
+      it("leaves bare 403 and bare 401 without a refusalSource", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(
+          new Response("<html>Forbidden by proxy</html>", {
+            status: 403,
+            statusText: "Forbidden",
+          }),
+        );
+        const bare403 = await mintError();
+        expect(bare403.status).toBe(403);
+        expect(bare403.refusalSource).toBeUndefined();
+
+        vi.mocked(global.fetch).mockResolvedValueOnce(
+          new Response("Unauthorized", {
+            status: 401,
+            statusText: "Unauthorized",
+          }),
+        );
+        const bare401 = await mintError();
+        expect(bare401.status).toBe(401);
+        expect(bare401.refusalSource).toBeUndefined();
+      });
+    });
   });
 
   describe("legacy migration", () => {

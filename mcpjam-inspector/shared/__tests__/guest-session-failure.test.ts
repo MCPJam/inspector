@@ -8,6 +8,7 @@ import {
   GUEST_SESSION_FAILURE_REASONS,
   guestSessionFailureCode,
   sanitizeGuestSessionFailureDetails,
+  sanitizeGuestSessionRefusalSource,
 } from "../guest-session-failure";
 
 describe("sanitizeGuestSessionFailureDetails", () => {
@@ -101,11 +102,48 @@ describe("guestSessionFailureCode", () => {
     expect(guestSessionFailureCode({ httpStatus: 200 })).toBe(
       "guest_session/bad_response",
     );
-    expect(guestSessionFailureCode({ httpStatus: 403 })).toBe(
+    expect(guestSessionFailureCode({ httpStatus: 400 })).toBe(
       "guest_session/http_4xx",
+    );
+    expect(guestSessionFailureCode({ httpStatus: 401 })).toBe(
+      "guest_session/http_401",
+    );
+    expect(guestSessionFailureCode({ httpStatus: 403 })).toBe(
+      "guest_session/http_403",
     );
     expect(guestSessionFailureCode({ httpStatus: 502 })).toBe(
       "guest_session/http_5xx",
     );
+  });
+
+  it("distinguishes local middleware and revoked 403 refusals from bare 401/403", () => {
+    const cases = [
+      ["host_not_allowed", "guest_session/host_not_allowed"],
+      ["origin_not_allowed", "guest_session/origin_not_allowed"],
+      ["revoked", "guest_session/revoked"],
+    ] as const;
+    for (const [refusalSource, expected] of cases) {
+      expect(
+        guestSessionFailureCode({ httpStatus: 403, refusalSource }),
+      ).toBe(expected);
+      expect(GUEST_SESSION_FAILURE_CODES).toContain(expected);
+    }
+    expect(GUEST_SESSION_FAILURE_CODES).toContain("guest_session/http_401");
+    expect(GUEST_SESSION_FAILURE_CODES).toContain("guest_session/http_403");
+  });
+});
+
+describe("sanitizeGuestSessionRefusalSource", () => {
+  it("keeps closed refusal sources and drops arbitrary values", () => {
+    expect(sanitizeGuestSessionRefusalSource("host_not_allowed")).toBe(
+      "host_not_allowed",
+    );
+    expect(sanitizeGuestSessionRefusalSource("origin_not_allowed")).toBe(
+      "origin_not_allowed",
+    );
+    expect(sanitizeGuestSessionRefusalSource("revoked")).toBe("revoked");
+    expect(sanitizeGuestSessionRefusalSource("proxy_waf")).toBeUndefined();
+    expect(sanitizeGuestSessionRefusalSource(403)).toBeUndefined();
+    expect(sanitizeGuestSessionRefusalSource(undefined)).toBeUndefined();
   });
 });

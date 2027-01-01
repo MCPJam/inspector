@@ -1,7 +1,28 @@
-import type { GuestSessionFailureDetails } from "@/shared/guest-session-failure";
+import {
+  GUEST_SESSION_REVOKED_CODE,
+  type GuestSessionFailureDetails,
+  type GuestSessionRefusalSource,
+} from "@/shared/guest-session-failure";
 
 export type GuestSessionRefusalReason =
   "rate_limited" | "guest_access_disabled";
+
+/**
+ * Identify which Inspector layer issued a 403 refusal on
+ * `POST /api/web/guest-session`. Bare 401/403 from an external proxy/WAF
+ * returns `undefined`.
+ */
+export function classifyGuestSessionRefusalSource(
+  status: number,
+  refusalHeader: string | null | undefined,
+  bodyCode: unknown,
+): GuestSessionRefusalSource | undefined {
+  if (status !== 403) return undefined;
+  if (refusalHeader === GUEST_SESSION_REVOKED_CODE) return "revoked";
+  if (bodyCode === "HOST_NOT_ALLOWED") return "host_not_allowed";
+  if (bodyCode === "ORIGIN_NOT_ALLOWED") return "origin_not_allowed";
+  return undefined;
+}
 
 export class GuestSessionRequestError extends Error {
   /**
@@ -16,6 +37,11 @@ export class GuestSessionRequestError extends Error {
    * this is the only place the cause shows up.
    */
   readonly upstreamFailure?: GuestSessionFailureDetails;
+  /**
+   * Recognized 403 refusal layer (local host/origin middleware or revoked
+   * guest header). Absent for bare 401/403 from an external proxy/WAF.
+   */
+  readonly refusalSource?: GuestSessionRefusalSource;
   constructor(
     message: string,
     status?: number,
@@ -23,11 +49,13 @@ export class GuestSessionRequestError extends Error {
     // What `fetch` threw when there is no status. Kept as `cause` so a report
     // can name the browser's own error class instead of this wrapper's.
     cause?: unknown,
+    refusalSource?: GuestSessionRefusalSource,
   ) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "GuestSessionRequestError";
     this.status = status;
     this.upstreamFailure = upstreamFailure;
+    this.refusalSource = refusalSource;
   }
 }
 
@@ -36,7 +64,16 @@ export class GuestSessionRequestError extends Error {
  * parent's name, so error reports group as before; a mint still retries,
  * since a new guest replaces the revoked one.
  */
-export class GuestSessionRevokedError extends GuestSessionRequestError {}
+export class GuestSessionRevokedError extends GuestSessionRequestError {
+  constructor(
+    message: string,
+    status?: number,
+    upstreamFailure?: GuestSessionFailureDetails,
+    cause?: unknown,
+  ) {
+    super(message, status, upstreamFailure, cause, "revoked");
+  }
+}
 
 /** The server refused to create a guest. Not transient: do not retry. */
 export class GuestSessionRefusedError extends GuestSessionRequestError {
