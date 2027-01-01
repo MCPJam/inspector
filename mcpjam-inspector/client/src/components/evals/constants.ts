@@ -95,9 +95,6 @@ export const EVAL_DESTRUCTIVE_BUTTON_CLASS =
 /** Pastel fail fill for stacked iteration bars. */
 export const EVAL_FAIL_BAR_CLASS = "bg-destructive/50";
 
-/** Compact failed-outcome badges — pastel surface `/50`, neutral foreground. */
-export const EVAL_FAILED_BADGE_CLASS = "bg-destructive/50 text-foreground";
-
 /** Authored Warn/Report severity — not a computed verdict. */
 export const EVAL_WARN_BADGE_STRONG_CLASS = "bg-warning/15 text-warning";
 
