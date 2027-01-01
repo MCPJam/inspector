@@ -14,12 +14,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Badge } from "@mcpjam/design-system/badge";
+import { ChevronRight } from "lucide-react";
 import { ConformanceToolNameInput } from "./ConformanceToolNameInput";
 import { Label } from "@mcpjam/design-system/label";
-import { Textarea } from "@mcpjam/design-system/textarea";
 import {
   Select,
   SelectContent,
@@ -33,6 +34,7 @@ import {
   useServerToolsData,
   type ToolsDataStatus,
 } from "@/lib/host-compat/use-host-compat";
+import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { FIELD_BOX } from "./ArgumentFields";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
@@ -244,15 +246,17 @@ function LogLevelField({
   );
 }
 
-/**
- * The answers `tasks/update` sends when the task asks for input, as raw JSON:
- * what a task asks is server-defined, so there is no form to build. Empty
- * means none, and then the update acknowledgement check is not applicable.
- * Kept on the Tasks probe, so it needs a tool first.
- */
 /** The Tasks routes refuse answers that serialize past this (a 400). */
 const MAX_ANSWERS_CHARS = 10_000;
 
+const ANSWERS_LABEL = "Answers to the task's questions (optional)";
+
+/**
+ * The answers `tasks/update` sends when the task asks for input, as raw JSON:
+ * what a task asks is server-defined, so there is no form to build and no
+ * example to show. Empty means none, and then the update acknowledgement
+ * check is not applicable. Kept on the Tasks probe, so it needs a tool first.
+ */
 export function TaskAnswersField({
   probe,
   onChange,
@@ -262,8 +266,7 @@ export function TaskAnswersField({
   onChange: (probe: ConformanceProbe) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
-  const id = useId();
-  const messageId = `${id}-message`;
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState(() =>
     probe.inputResponses ? JSON.stringify(probe.inputResponses, null, 2) : "",
   );
@@ -311,32 +314,38 @@ export function TaskAnswersField({
     onChange(withAnswers(parsed as Record<string, unknown>));
   };
 
+  const answered = Object.keys(probe.inputResponses ?? {}).length;
   return (
-    <>
-      <Label htmlFor={id} className="text-xs">
-        Answers to the task's questions (optional)
-      </Label>
-      <Textarea
-        id={id}
-        value={text}
-        onChange={(event) => change(event.target.value)}
-        placeholder={
-          '{ "confirm": { "action": "accept", "content": { "ok": true } } }'
-        }
-        className="min-h-20 font-mono text-xs"
-        aria-invalid={error !== null}
-        aria-describedby={messageId}
-      />
-      {error ? (
-        <p id={messageId} className="text-xs text-destructive">
+    <div className="space-y-2">
+      <details
+        className="group/answers"
+        open={open}
+        onToggle={(event) => setOpen(event.currentTarget.open)}
+      >
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
+          <ChevronRight className="size-3.5 group-open/answers:rotate-90" />
+          {ANSWERS_LABEL}
+          {!open && !error && answered > 0 && <span>· {answered} set</span>}
+        </summary>
+        <div className="mt-2 space-y-2 border-l-2 border-border pl-3">
+          <p className="text-xs text-muted-foreground">
+            The client sends matching answers when the MCP server asks for
+            input.
+          </p>
+          <EventJsonEditor
+            label={ANSWERS_LABEL}
+            value={text}
+            onChange={change}
+          />
+        </div>
+      </details>
+      {/* Outside the fold: it blocks Run, so it must show while closed too. */}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
-      ) : (
-        <p id={messageId} className="text-xs text-muted-foreground">
-          The client sends matching answers when the MCP server asks for input.
-        </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -378,6 +387,7 @@ export function ConformanceProbeField({
   showLevel = false,
   forCheck,
   hideNone = false,
+  children,
 }: (
   | { probeKey: ConformanceProbeKey; copy?: never }
   // A field outside the protocol and Tasks probes brings its own words.
@@ -394,6 +404,8 @@ export function ConformanceProbeField({
   showLevel?: boolean;
   /** The check this field belongs to, so each row's dropdown has its own name. */
   forCheck?: string;
+  /** More inputs for the same tool, at the end of its box. */
+  children?: ReactNode;
 }) {
   const id = useId();
   // The props require one of the two.
@@ -549,6 +561,8 @@ export function ConformanceProbeField({
       {showLevel && probe ? (
         <LogLevelField probe={probe} onChange={onChange} />
       ) : null}
+      {/* A fragment, so a child keyed by tool never clashes with the form above. */}
+      <>{children}</>
     </div>
   );
 }
@@ -569,6 +583,7 @@ export function CheckToolField({
   keepAnswers = false,
   onOverrideChange,
   onValidChange,
+  children,
 }: {
   probeKey: ConformanceProbeKey;
   tools: ProbeTools;
@@ -582,6 +597,8 @@ export function CheckToolField({
   onOverrideChange: (probe: ConformanceProbe | undefined) => void;
   /** False while this check's arguments draft does not parse. */
   onValidChange: (valid: boolean) => void;
+  /** More inputs for the same tool, at the end of its box. */
+  children?: ReactNode;
 }) {
   // Only the extras this check sends: answers for the update check.
   const own = ({ level: _level, inputResponses, ...rest }: ConformanceProbe) => ({
@@ -599,7 +616,9 @@ export function CheckToolField({
         onValidChange={onValidChange}
         forCheck={checkTitle}
         hideNone={Boolean(inherited)}
-      />
+      >
+        {children}
+      </ConformanceProbeField>
     </div>
   );
 }

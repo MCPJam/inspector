@@ -69,7 +69,6 @@ const editorTheme = EditorView.theme({
     fontFamily: "var(--font-code)",
     fontSize: "12px",
     lineHeight: "20px",
-    paddingTop: "12px",
   },
   ".cm-lineNumbers .cm-gutterElement": {
     minWidth: "2.5rem",
