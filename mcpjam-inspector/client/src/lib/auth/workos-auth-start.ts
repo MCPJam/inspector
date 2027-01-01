@@ -25,8 +25,9 @@ export async function startWorkosAuth(
   userAgent = globalThis.navigator?.userAgent ?? "",
 ): Promise<WorkosAuthStartResult> {
   const attemptId = trackSignInStarted(attempt);
-  // WorkOS production callbacks require HTTPS outside loopback, even if a
-  // browser exposes Web Crypto on an explicitly trusted HTTP origin.
+  // Production WorkOS only accepts localhost and 127.0.0.1 callbacks, so HTTP
+  // elsewhere cannot sign in even when a browser trusts the origin and exposes
+  // Web Crypto.
   if (isUnsupportedWorkosAuthOrigin(origin)) {
     trackSignInFailedBeforeRedirect(attemptId, attempt, "insecure_origin");
     useWorkosAuthUnavailableStore.getState().show();

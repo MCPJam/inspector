@@ -28,11 +28,11 @@ import {
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
-  APPS_CATALOG,
+  appsCatalog,
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
+  oauthCatalog,
   TASKS_ADVICE_CATALOG,
-  TASKS_CATALOG,
+  tasksCatalog,
   protocolAdviceCatalog,
   protocolCatalog,
   shownTasksCatalog,
@@ -50,8 +50,16 @@ export function checkCatalogs(
 ): Record<CheckSuite, CatalogEntry[]> {
   return {
     protocol: protocolCatalog(versionPin),
-    apps: APPS_CATALOG,
-    tasks: TASKS_CATALOG,
+    apps: appsCatalog(),
+    tasks: tasksCatalog(),
+  };
+}
+
+// Keep hidden picks in saved defaults, but only count checks the picker shows.
+export function useShownCheckCatalogs(versionPin: ProtocolVersionPin) {
+  return {
+    ...checkCatalogs(versionPin),
+    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled()),
   };
 }
 
@@ -182,13 +190,13 @@ export function withOAuthStep(
   // counting, as the other suites' rows do.
   const unscored = new Set(
     selection.oauth === false
-      ? OAUTH_CATALOG.map((entry) => entry.id)
+      ? oauthCatalog().map((entry) => entry.id)
       : (selection.oauthUnscored ?? []),
   );
   if (scored) unscored.delete(id);
   else unscored.add(id);
   // Nothing left counting: the flow would run for no score, so leave it out.
-  if (OAUTH_CATALOG.every((entry) => unscored.has(entry.id))) {
+  if (oauthCatalog().every((entry) => unscored.has(entry.id))) {
     return withOAuthSuite(selection, false);
   }
   const next: ConformanceSelection = { ...selection, oauth: true };
@@ -198,6 +206,7 @@ export function withOAuthStep(
 }
 
 export function ConformanceCheckPicker({
+  children,
   versionPin,
   selection,
   onChange,
@@ -206,11 +215,13 @@ export function ConformanceCheckPicker({
   showAdvice = false,
   renderCheckExtra,
   renderSuiteExtra,
+  renderOAuthCheckExtra,
   checkInputStatus,
   checkNotApplicable,
   allowMissingDeselect,
   inputsSettling = false,
 }: {
+  children?: ReactNode;
   versionPin: ProtocolVersionPin;
   selection: ConformanceSelection;
   onChange: (selection: ConformanceSelection) => void;
@@ -234,9 +245,11 @@ export function ConformanceCheckPicker({
     opened: boolean,
   ) => ReactNode;
   renderSuiteExtra?: (suite: CheckSuite) => ReactNode;
+  /** What an OAuth check shows under it: the inputs it reads, if any. */
+  renderOAuthCheckExtra?: (checkId: string, opened: boolean) => ReactNode;
   /** Whether a check that needs an input (a tool to call) has it. */
   checkInputStatus?: (
-    suite: CheckSuite,
+    suite: CheckSuite | "oauth",
     checkId: string,
   ) => "missing" | "set" | undefined;
   /** Whether a picked check missing input can be deselected from its row. */
@@ -256,10 +269,7 @@ export function ConformanceCheckPicker({
    */
   inputsSettling?: boolean;
 }) {
-  const catalogs = {
-    ...checkCatalogs(versionPin),
-    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled()),
-  };
+  const catalogs = useShownCheckCatalogs(versionPin);
   const advice = adviceCatalogs(versionPin);
   const adviceCatalog = (suite: AdviceSuite) =>
     showAdvice ? advice[suite] : [];
@@ -305,6 +315,10 @@ export function ConformanceCheckPicker({
       : next;
   };
   const oauthAdvice = adviceSection("oauth", selection.oauth !== false);
+  const oauthChecks = oauthCatalog();
+  const isOAuthPicked = (id: string) => isOAuthStepScored(selection, id);
+  const oauthInputStatus = (checkId: string) =>
+    checkInputStatus?.("oauth", checkId);
   return (
     // A pinned run is graded against that revision's pages, so the rows link
     // them; on "auto" the revision is not known yet and they link the current.
@@ -397,7 +411,7 @@ export function ConformanceCheckPicker({
         <SuiteChecks
           title={SUITE_COPY.oauth.title}
           description={SUITE_COPY.oauth.description}
-          catalog={OAUTH_CATALOG}
+          catalog={oauthChecks}
           countLabel={countLabel}
           defaultOpen={defaultOpen}
           onSuiteChange={(value) =>
@@ -405,13 +419,36 @@ export function ConformanceCheckPicker({
               withAllAdvice(withOAuthSuite(selection, value), "oauth", value),
             )
           }
-          isPicked={(id) => isOAuthStepScored(selection, id)}
+          isPicked={isOAuthPicked}
+          needsInput={(id) => oauthInputStatus(id) === "missing"}
           onCheckChange={(id, value) =>
             onChange(withOAuthStep(selection, id, value))
           }
           listNote=". They run together as one sign-in flow, so an unchecked check still runs but does not count toward the score."
+          renderExtra={
+            renderOAuthCheckExtra
+              ? (entry, opened) => renderOAuthCheckExtra(entry.id, opened)
+              : undefined
+          }
+          renderTag={(entry) => {
+            const status = oauthInputStatus(entry.id);
+            return status ? (
+              <NeedsInputTag
+                status={status}
+                picked={isOAuthPicked(entry.id)}
+              />
+            ) : null;
+          }}
+          needsInputCount={
+            oauthChecks.filter(
+              (entry) =>
+                isOAuthPicked(entry.id) &&
+                oauthInputStatus(entry.id) === "missing",
+            ).length
+          }
           advice={oauthAdvice.prop}
         />
+        {children}
       </div>
     </ConformanceSourceVersion>
   );
@@ -422,7 +459,9 @@ export function ConformanceCheckPicker({
  * it runs. With `isPicked`, each check shows a checkbox, which the user can
  * change only when `onCheckChange` is set.
  */
-function SuiteChecks({
+export function SuiteChecks({
+  onOpenChange,
+  isDisabled,
   title,
   description,
   catalog,
@@ -442,6 +481,8 @@ function SuiteChecks({
   advice,
   countPending = false,
 }: {
+  onOpenChange?: (open: boolean) => void;
+  isDisabled?: (id: string) => boolean;
   title: string;
   description: string;
   catalog: CatalogEntry[];
@@ -485,9 +526,8 @@ function SuiteChecks({
     ((id: string) =>
       isRowPicked(id) && (!missing(id) || Boolean(allowMissingDeselect?.(id))));
   const lockedIn = (isRowPicked?: (id: string) => boolean) => (id: string) =>
-    Boolean(isRowPicked?.(id)) &&
-    missing(id) &&
-    !allowMissingDeselect?.(id);
+    Boolean(isDisabled?.(id)) ||
+    (Boolean(isRowPicked?.(id)) && missing(id) && !allowMissingDeselect?.(id));
   const pickedCount = catalog.filter(
     (entry) => picked(entry.id) && !missing(entry.id),
   ).length;
@@ -496,11 +536,13 @@ function SuiteChecks({
   // count says fewer will run; a click on it leaves the suite out. A click on
   // an unchecked box picks every check, and when some of them still need
   // input the needs-input tag shakes as it appears, to say what is left.
-  const allPicked = catalog.every((entry) => picked(entry.id));
+  const allPicked = catalog.every(
+    (entry) => isDisabled?.(entry.id) || picked(entry.id),
+  );
   const checked = pickedCount === catalog.length;
   const boxState: boolean | "indeterminate" = checked
     ? true
-    : allPicked
+    : allPicked || (isDisabled && pickedCount > 0)
       ? "indeterminate"
       : false;
   const onSuiteBox = () => {
@@ -510,6 +552,10 @@ function SuiteChecks({
     }
     if (catalog.some((entry) => missing(entry.id))) {
       setShakes((count) => count + 1);
+    }
+    if (onOpenChange && !open) {
+      setOpen(true);
+      onOpenChange(true);
     }
     onSuiteChange(true);
   };
@@ -526,7 +572,10 @@ function SuiteChecks({
         </label>
         <button
           type="button"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            onOpenChange?.(!open);
+            setOpen(!open);
+          }}
           aria-expanded={open}
           className="flex min-w-0 grow items-start gap-3 text-left"
         >

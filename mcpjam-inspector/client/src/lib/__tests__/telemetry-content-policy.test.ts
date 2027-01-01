@@ -9,6 +9,7 @@ import {
   subscribeTelemetryPolicy,
 } from "../telemetry-context";
 import { setSessionPrivacy, syncSessionRecording } from "../session-privacy";
+import { liveTelemetryContentPolicy, liveTelemetryTransportPolicy } from "../telemetry-transport-policy";
 import {
   decodeCaptureContext,
   TELEMETRY_CONTEXT_PROPERTY,
@@ -39,6 +40,40 @@ it("permits answered product content before replay settles", () => {
   });
   setSessionPrivacy("full");
   expect(currentTelemetryCaptureContext().policy.recording).toBe("full");
+});
+
+it("retains a location-only restriction on a queued event after the current policy changes", () => {
+  setSessionPrivacy("full");
+  setTelemetryContentPolicy(actor, "full", true);
+  const properties: Record<string, unknown> = {};
+  const queued = stampPostHogEvent({ event: "app_launched", properties });
+  setTelemetryContentPolicy(actor, "full");
+  expect(
+    decodeCaptureContext(queued.properties[TELEMETRY_CONTEXT_PROPERTY])?.policy,
+  ).toEqual({
+    content: "full",
+    identity: "full",
+    recording: "full",
+    suppressClientLocation: true,
+  });
+  expect(currentTelemetryCaptureContext().policy).toEqual({
+    content: "full",
+    identity: "full",
+    recording: "full",
+  });
+});
+
+it("tightens queued traffic on entering an enterprise project without changing content permission", () => {
+  setSessionPrivacy("full");
+  setTelemetryContentPolicy(actor, "full");
+  expect(liveTelemetryTransportPolicy()).toBe("full");
+  setTelemetryCaptureContext({ projectIds: ["project_2"], organizationIds: [] });
+  expect(liveTelemetryTransportPolicy()).toBe("strict");
+  setTelemetryContentPolicy(actor, "full", true);
+  expect(liveTelemetryTransportPolicy()).toBe("full-no-location");
+  expect(liveTelemetryContentPolicy()).toBe("full");
+  setTelemetryActor(null);
+  expect(liveTelemetryTransportPolicy()).toBe("strict");
 });
 
 it("keeps local replay off while permitting authenticated content", () => {

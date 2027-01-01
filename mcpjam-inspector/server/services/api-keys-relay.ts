@@ -1,5 +1,6 @@
 import { HOSTED_MODE } from "../config.js";
 import { hasServiceCredential } from "./service-credential.js";
+import { isWorkosKeyRelayConfigured } from "./workos-key-relay.js";
 
 /**
  * Local builds (npx, Docker, Electron) cannot mint API keys themselves: doing
@@ -31,14 +32,17 @@ const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after"];
  * True when this server cannot administer keys itself and should hand the
  * request to the hosted app instead. A hosted deployment never relays (it
  * would loop onto itself); a local one relays unless an operator has supplied
- * BOTH secrets, in which case it behaves exactly as before.
+ * the service credential AND either the WorkOS admin key or a WorkOS key relay
+ * (workos-key-relay.ts), in which case it behaves exactly as before.
  */
 export function shouldRelayApiKeys(
   env: NodeJS.ProcessEnv = process.env,
   hosted: boolean = HOSTED_MODE,
 ): boolean {
   if (hosted) return false;
-  return !env.WORKOS_API_KEY?.trim() || !hasServiceCredential(env);
+  const administers =
+    Boolean(env.WORKOS_API_KEY?.trim()) || isWorkosKeyRelayConfigured(env);
+  return !administers || !hasServiceCredential(env);
 }
 
 /**

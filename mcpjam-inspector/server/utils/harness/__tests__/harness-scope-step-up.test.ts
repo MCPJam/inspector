@@ -59,6 +59,20 @@ describe("harness scope step-up correlation", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it("requires the selected server and authenticated turn origin on a managed subscription", () => {
+    const listener = vi.fn();
+    subscribeHarnessScopeStepUp(TURN_A, listener, ["orders"], true);
+    const event = { serverId: "orders", boundTurnId: TURN_A, requiredScope: "orders:write" };
+    publishHarnessScopeStepUp(undefined, event);
+    publishHarnessScopeStepUp(TURN_B, event);
+    publishHarnessScopeStepUp(TURN_A, { ...event, boundTurnId: undefined });
+    publishHarnessScopeStepUp(TURN_A, { ...event, boundTurnId: TURN_B });
+    publishHarnessScopeStepUp(TURN_A, { ...event, serverId: "another" });
+    expect(listener).not.toHaveBeenCalled();
+    publishHarnessScopeStepUp(TURN_A, event);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(event);
+  });
+
   it("also notifies the active local Inspector client", () => {
     const sendEvent = vi.fn();
     const unregister = inspectorCommandBus.registerSubscriber({

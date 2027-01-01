@@ -30,8 +30,25 @@ import {
 import { evaluateAllHosts } from "../engine";
 import { getHostProfiles } from "../profiles";
 import { HostCatalogProvider, useHostCatalog, resetHostCatalogForTests } from "../use-host-catalog";
+import { ClientPageServicesProvider } from "@/components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "@/lib/inspector-page-services";
+import {
+  beginCaniuseCatalogAnalytics,
+  resetCaniuseAnalyticsForTests,
+  settleCaniuseCatalogAnalytics,
+} from "../caniuse-analytics";
 
 const fetchMock = vi.mocked(fetchHostCompatCatalog);
+
+// The Inspector's pages report through the services its app roots provide.
+const inspectorPages = ({ children }: { children: ReactNode }) =>
+  createElement(
+    ClientPageServicesProvider,
+    { value: INSPECTOR_PAGE_SERVICES },
+    children,
+  );
+const renderCatalog = () =>
+  renderHook(() => useHostCatalog(), { wrapper: inspectorPages });
 
 // Client-side live-catalog plumbing: the logo join over catalog-built
 // profiles (incl. the unknown-host placeholder) and the engine's
@@ -115,17 +132,27 @@ describe("evaluateAllHosts catalog threading", () => {
 
 describe("useHostCatalog", () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
+  let telemetrySpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     resetHostCatalogForTests();
     fetchMock.mockReset();
     trackMock.mockReset();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    telemetrySpy = vi.spyOn(INSPECTOR_PAGE_SERVICES.telemetry, "track");
   });
   afterEach(() => {
     resetHostCatalogForTests();
+    resetCaniuseAnalyticsForTests();
     warnSpy.mockRestore();
+    telemetrySpy.mockRestore();
   });
+
+  /** Each event went through the page's sink and reached `track` unchanged. */
+  function expectSentThroughSink(...events: unknown[][]) {
+    expect(telemetrySpy.mock.calls).toEqual(events);
+    expect(trackMock.mock.calls).toEqual(events);
+  }
 
   it("uses an explicit isolated catalog without fetching or changing other consumers", async () => {
     const supplied = { status: "fallback", source: "bundled", version: 0, catalog: cloneCatalog() } as const;
@@ -135,7 +162,7 @@ describe("useHostCatalog", () => {
     expect(result.current).toBe(supplied);
     expect(fetchMock).not.toHaveBeenCalled();
     fetchMock.mockResolvedValue(liveResult(7));
-    const ordinary = renderHook(() => useHostCatalog());
+    const ordinary = renderCatalog();
     await waitFor(() => expect(ordinary.result.current.version).toBe(7));
     expect(result.current).toBe(supplied);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -143,27 +170,74 @@ describe("useHostCatalog", () => {
 
   it("starts loading, then exposes the live catalog once the fetch resolves", async () => {
     fetchMock.mockResolvedValue(liveResult(5));
-    const { result } = renderHook(() => useHostCatalog());
+    const { result } = renderCatalog();
     expect(result.current.status).toBe("loading");
     await waitFor(() => expect(result.current.status).toBe("live"));
     expect(result.current.source).toBe("live");
     expect(result.current.version).toBe(5);
   });
 
+  it.each(["fallback", "error"])(
+    "flushes one early caniuse %s after consent",
+    async (status) => {
+      beginCaniuseCatalogAnalytics();
+      fetchMock.mockResolvedValue(
+        status === "fallback"
+          ? { ...liveResult(0), source: "bundled" }
+          : { ok: false, reason: "network" },
+      );
+      const { result } = renderCatalog();
+      renderCatalog();
+      await waitFor(() => expect(result.current.status).toBe(status));
+      expect(trackMock).not.toHaveBeenCalled();
+      settleCaniuseCatalogAnalytics(true);
+      settleCaniuseCatalogAnalytics(true);
+      expectSentThroughSink([
+        "host_catalog_degraded",
+        { location: "host_catalog" },
+      ]);
+    },
+  );
+
+  it("discards a pending error on opt-out or failed initialization", async () => {
+    beginCaniuseCatalogAnalytics();
+    fetchMock.mockResolvedValue({ ok: false, reason: "network" });
+    const { result } = renderCatalog();
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    settleCaniuseCatalogAnalytics(false);
+    settleCaniuseCatalogAnalytics(true);
+    expectSentThroughSink();
+  });
+
+  it("captures a late fallback immediately without catalog details", async () => {
+    beginCaniuseCatalogAnalytics();
+    settleCaniuseCatalogAnalytics(true);
+    fetchMock.mockResolvedValue({ ...liveResult(0), source: "bundled" });
+    const { result } = renderCatalog();
+    await waitFor(() => expect(result.current.status).toBe("fallback"));
+    expectSentThroughSink([
+      "host_catalog_degraded",
+      { location: "host_catalog" },
+    ]);
+  });
+
   it("exposes fallback status when the proxy served its bundled fallback", async () => {
     fetchMock.mockResolvedValue({ ...liveResult(0), source: "bundled" });
-    const { result } = renderHook(() => useHostCatalog());
+    const { result } = renderCatalog();
     await waitFor(() => expect(result.current.status).toBe("fallback"));
     expect(result.current.source).toBe("bundled");
     expect(
       getCatalogTemplate(result.current.catalog!, "mcpjam")?.hostStyle
     ).toBe("mcpjam");
-    expect(trackMock).toHaveBeenCalledWith("host_catalog_degraded", {
-      location: "host_catalog",
-      status: "fallback",
-      source: "bundled",
-      version: 0,
-    });
+    expectSentThroughSink([
+      "host_catalog_degraded",
+      {
+        location: "host_catalog",
+        status: "fallback",
+        source: "bundled",
+        version: 0,
+      },
+    ]);
     expect(warnSpy).toHaveBeenCalledWith(
       "[host-catalog] client catalog degraded",
       expect.objectContaining({ status: "fallback" })
@@ -172,20 +246,30 @@ describe("useHostCatalog", () => {
 
   it("exposes error status when the fetch fails", async () => {
     fetchMock.mockResolvedValue({ ok: false, reason: "network" });
-    const { result } = renderHook(() => useHostCatalog());
+    const { result } = renderCatalog();
     await waitFor(() => expect(result.current.status).toBe("error"));
     expect(result.current.catalog).toBeNull();
-    expect(trackMock).toHaveBeenCalledWith("host_catalog_degraded", {
-      location: "host_catalog",
-      status: "error",
-      reason: "network",
-    });
+    expectSentThroughSink([
+      "host_catalog_degraded",
+      { location: "host_catalog", status: "error", reason: "network" },
+    ]);
+  });
+
+  it("records nothing on a page that provides no services", async () => {
+    fetchMock.mockResolvedValue({ ok: false, reason: "network" });
+    const { result } = renderHook(() => useHostCatalog());
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[host-catalog] client catalog degraded",
+      { status: "error", reason: "network" },
+    );
+    expectSentThroughSink();
   });
 
   it("dedupes the fetch across concurrent consumers", async () => {
     fetchMock.mockResolvedValue(liveResult(5));
-    const a = renderHook(() => useHostCatalog());
-    const b = renderHook(() => useHostCatalog());
+    const a = renderCatalog();
+    const b = renderCatalog();
     await waitFor(() => expect(a.result.current.status).toBe("live"));
     await waitFor(() => expect(b.result.current.status).toBe("live"));
     // Module-level in-flight dedup: one fetch served both consumers.
@@ -194,23 +278,23 @@ describe("useHostCatalog", () => {
 
   it("a consumer mounting after the cache is populated sees live immediately", async () => {
     fetchMock.mockResolvedValue(liveResult(7));
-    const first = renderHook(() => useHostCatalog());
+    const first = renderCatalog();
     await waitFor(() => expect(first.result.current.status).toBe("live"));
     // Second mount reads the populated module cache synchronously.
-    const second = renderHook(() => useHostCatalog());
+    const second = renderCatalog();
     expect(second.result.current.version).toBe(7);
   });
 
   it("resetHostCatalogForTests clears the memo between cases", async () => {
     fetchMock.mockResolvedValue(liveResult(5));
-    const first = renderHook(() => useHostCatalog());
+    const first = renderCatalog();
     await waitFor(() => expect(first.result.current.status).toBe("live"));
 
     resetHostCatalogForTests();
     // A fresh mount after reset starts from loading again (memo cleared) rather
     // than leaking the prior catalog.
     fetchMock.mockResolvedValue({ ok: false, reason: "network" });
-    const second = renderHook(() => useHostCatalog());
+    const second = renderCatalog();
     expect(second.result.current.status).toBe("loading");
   });
 });

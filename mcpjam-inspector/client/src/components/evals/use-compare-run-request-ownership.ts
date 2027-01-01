@@ -6,6 +6,7 @@ const compareRequestGenerationKey = (requestKey: string, generation: number) =>
   `${requestKey}\u0000${generation}`;
 
 type CompareRunController = {
+  attemptId: string;
   generation: number;
   controller: AbortController;
 };
@@ -27,14 +28,15 @@ export function useCompareRunRequestOwnership() {
       ...previous,
       [requestKey]: generation,
     }));
+    delete controllersRef.current[requestKey];
     previousController?.abort();
     return { requestKey, generation };
   }, []);
 
   const createController = useCallback(
-    (requestKey: string, generation: number) => {
+    (requestKey: string, generation: number, attemptId: string) => {
       const controller = new AbortController();
-      controllersRef.current[requestKey] = { controller, generation };
+      controllersRef.current[requestKey] = { controller, generation, attemptId };
       return controller;
     },
     [],
@@ -53,30 +55,31 @@ export function useCompareRunRequestOwnership() {
     [],
   );
 
-  const isPending = useCallback(
-    (compareRunId: string, modelValue: string) =>
-      pendingGenerations[compareRunModelKey(compareRunId, modelValue)] != null,
+  const ownedController = useCallback(
+    (compareRunId: string, modelValue: string, attemptId: string) => {
+      const requestKey = compareRunModelKey(compareRunId, modelValue);
+      const request = controllersRef.current[requestKey];
+      return request &&
+        request.attemptId === attemptId &&
+        request.generation === pendingGenerations[requestKey] &&
+        !request.controller.signal.aborted
+        ? request
+        : undefined;
+    },
     [pendingGenerations],
   );
 
   const stop = useCallback(
-    (compareRunId: string, modelValue: string) => {
+    (compareRunId: string, modelValue: string, attemptId: string) => {
+      const request = ownedController(compareRunId, modelValue, attemptId);
+      if (!request) return;
       const requestKey = compareRunModelKey(compareRunId, modelValue);
-      const generation = pendingGenerations[requestKey];
-      const requestController = controllersRef.current[requestKey];
-      if (
-        generation == null ||
-        !requestController ||
-        requestController.generation !== generation
-      ) {
-        return;
-      }
       stoppedGenerationsRef.current.add(
-        compareRequestGenerationKey(requestKey, generation),
+        compareRequestGenerationKey(requestKey, request.generation),
       );
-      requestController.controller.abort();
+      request.controller.abort();
     },
-    [pendingGenerations],
+    [ownedController],
   );
 
   const wasStopped = useCallback(
@@ -115,7 +118,7 @@ export function useCompareRunRequestOwnership() {
     finish,
     invalidate,
     isCurrent,
-    isPending,
+    ownedController,
     stop,
     wasStopped,
   };

@@ -46,7 +46,9 @@ import {
 } from "./lib/feature-cache.js";
 import { hideUnavailableCommands } from "./lib/feature-visibility.js";
 import { installProxyDispatcher } from "./lib/network-proxy.js";
+import { installExitPaths } from "./lib/process-exit-paths.js";
 import { addGlobalOptions } from "./lib/server-config.js";
+import { installUnknownSubcommandHelpGuard } from "./lib/unknown-subcommand-help.js";
 import {
   captureCommandEvent,
   captureUsageErrorEvent,
@@ -73,6 +75,43 @@ export interface CliMainDependencies {
 
 export interface CliEntrypointDependencies extends CliMainDependencies {
   checkForUpdates?: (currentVersion: string) => void;
+}
+
+/**
+ * Every command the `mcpjam` binary exposes, in help order. Split from `main`
+ * so tests can walk the real command tree without parsing argv.
+ */
+export function registerCliCommands(
+  program: Command,
+  dependencies: CliMainDependencies = {},
+): void {
+  program.commandsGroup("Local MCP testing:");
+  registerTestCommand(program, dependencies.localTest);
+  registerServerCommands(program);
+  registerToolsCommands(program);
+  registerResourcesCommands(program);
+  registerServerSkillsCommands(program);
+  registerSubscriptionsCommands(program);
+  registerCompatCommands(program);
+  registerPromptCommands(program);
+  registerAppsCommands(program);
+  registerTasksCommands(program);
+  registerEventsCommands(program);
+  registerOAuthCommands(program);
+  registerXaaCommands(program);
+  registerProtocolCommands(program);
+  registerConformanceRunCommand(program);
+  registerReadinessCommands(program);
+
+  program.commandsGroup("MCPJam Cloud:");
+  registerCloudCommands(program);
+  registerRegistryCommands(program);
+
+  program.commandsGroup("CLI:");
+  registerInspectorCommands(program);
+  registerBrowserCommands(program);
+  registerMcpCommands(program);
+  registerTelemetryCommands(program, dependencies.telemetry);
 }
 
 export async function main(
@@ -108,34 +147,9 @@ export async function main(
   });
   const telemetry = initTelemetry(program, pkgVersion, dependencies.telemetry);
   installDeploymentPreflight(program);
+  installUnknownSubcommandHelpGuard(program);
 
-  program.commandsGroup("Local MCP testing:");
-  registerTestCommand(program, dependencies.localTest);
-  registerServerCommands(program);
-  registerToolsCommands(program);
-  registerResourcesCommands(program);
-  registerServerSkillsCommands(program);
-  registerSubscriptionsCommands(program);
-  registerCompatCommands(program);
-  registerPromptCommands(program);
-  registerAppsCommands(program);
-  registerTasksCommands(program);
-  registerEventsCommands(program);
-  registerOAuthCommands(program);
-  registerXaaCommands(program);
-  registerProtocolCommands(program);
-  registerConformanceRunCommand(program);
-  registerReadinessCommands(program);
-
-  program.commandsGroup("MCPJam Cloud:");
-  registerCloudCommands(program);
-  registerRegistryCommands(program);
-
-  program.commandsGroup("CLI:");
-  registerInspectorCommands(program);
-  registerBrowserCommands(program);
-  registerMcpCommands(program);
-  registerTelemetryCommands(program, dependencies.telemetry);
+  registerCliCommands(program, dependencies);
 
   // Betas the cached features report leaves off are hidden from help, and the
   // cache is kept in step after each cloud command (see `feature-cache.ts`).
@@ -155,7 +169,7 @@ export async function main(
   try {
     const restoreConsole = routeConsoleToStderr();
     try {
-      await program.parseAsync(argv as string[]);
+      await telemetry.run(() => program.parseAsync(argv));
     } finally {
       restoreConsole();
     }
@@ -227,6 +241,7 @@ export async function runCliEntrypoint(
   // Here and not in `main`: a program embedding the CLI keeps its own
   // process-wide networking.
   installProxyDispatcher();
+  installExitPaths();
   const result = await main(argv, dependencies);
   process.exitCode = result.exitCode;
 

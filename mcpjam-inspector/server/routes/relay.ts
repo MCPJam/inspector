@@ -1,12 +1,13 @@
-import { TELEMETRY_POLICY_HEADER } from "../../shared/strict-posthog.js";
+import { TELEMETRY_POLICY_HEADER } from "../../shared/posthog-project.js";
 import { launchEngagementSchema } from "../../shared/launch-engagement.js";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { Hono, type Context, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { HOSTED_MODE } from "../config.js";
+import { CANIUSE_LANDING_HOSTS, HOSTED_MODE } from "../config.js";
 import { POSTHOG_PROJECT_KEY } from "../utils/analytics.js";
-import { telemetryOptedOut } from "../../shared/sentry-identity.js";
+import { requestOptsOutOfAnalytics } from "../utils/request-analytics.js";
+import { serverOptsOutOfTelemetry } from "../utils/telemetry-environment.js";
 import { createFixedWindowMap } from "../middleware/passthrough-rate-limit.js";
 import {
   edgeAttestationConfigured,
@@ -15,11 +16,14 @@ import {
   ipRateLimitKey,
   resolveTrustedClientIpHeader,
 } from "../utils/client-ip.js";
+import { queueDesktopOperations } from "../utils/logger.js";
 import { getSystemLogger } from "../utils/request-logger.js";
 import { resolveTelemetryPolicy } from "../services/telemetry-privacy-policy.js";
 import {
   applyEventPolicy,
   disableEventGeoip,
+  isLocationField,
+  stripLocationFields,
   restrictPoliciesAtSend,
   decideEventPolicies,
   isRestricted,
@@ -1305,10 +1309,14 @@ async function readCaptureJson(
   return await parseByLayout(json, layout);
 }
 
-async function serializeCapture(payload: CapturePayload): Promise<string> {
+async function serializeCapture(
+  payload: CapturePayload,
+  restricted: boolean,
+): Promise<string> {
   const parts: string[] = [];
   let pending = 0;
   for (const event of payload.events) {
+    if (restricted) disableEventGeoip(event);
     const json = JSON.stringify(event);
     parts.push(json);
     pending += json.length;
@@ -1334,6 +1342,21 @@ function queryTokens(subpath: string, url: URL): unknown[] {
   const configToken = /^\/array\/([^/]+)\/config(?:\.js)?$/.exec(subpath)?.[1];
   if (configToken !== undefined) tokens.push(configToken);
   return tokens;
+}
+
+function removeLocationParams(params: URLSearchParams): void {
+  for (const key of [...params.keys()]) {
+    if (key.toLowerCase() === "ip" || isLocationField(key)) params.delete(key);
+  }
+}
+
+// Edge providers add address and location headers under different names.
+function keepDiagnosticHeaders(headers: Headers): void {
+  const remove: string[] = [];
+  headers.forEach((_, key) => {
+    if (key !== "user-agent" && key !== "x-request-id") remove.push(key);
+  });
+  for (const key of remove) headers.delete(key);
 }
 
 // Project pinning for everything that is not a capture payload.
@@ -1439,11 +1462,11 @@ async function rewriteCapture(
   method: string,
   payload: CapturePayload,
   decision: PolicyDecision,
+  landingHost?: string,
 ): Promise<CaptureOutcome> {
   const events: Record<string, unknown>[] = [];
   const replay = new ReplayCredentialInspector(scanJsonStrings);
   let dropped = 0;
-  let credentialDropped = 0;
   let envelope: Record<string, unknown>;
   try {
     envelope = decision.policies.some((policy) => policy.content === "strict")
@@ -1455,14 +1478,16 @@ async function rewriteCapture(
     const event = applyEventPolicy(
       payload.events[i],
       decision.policies[i],
-      decision.declared[i], decision.actorIds[i]);
+      decision.declared[i],
+      decision.actorIds[i],
+      landingHost,
+    );
     if (event === null) {
       dropped++;
     } else if ((event as Record<string, unknown>).event === "$snapshot") {
       const verdict = await replay.inspect(event);
       if (verdict === "clean") events.push(event as Record<string, unknown>);
       else {
-        credentialDropped++;
         if (verdict === "credential") stats.replayCredentialDrops++;
         else stats.replayUndecodableDrops++;
       }
@@ -1475,13 +1500,19 @@ async function rewriteCapture(
     }
     if (i > 0 && i % 64 === 0) await yieldToEventLoop();
   }
-  if (events.length === 0 && dropped + credentialDropped > 0) {
+  if (events.length === 0) {
     return { kind: "restricted" };
   }
-  if (decision.policies.some(isRestricted)) events.forEach(disableEventGeoip);
-  const serialized = await serializeCapture({ ...payload, envelope, events });
+  const restricted = decision.policies.some(isRestricted);
+  if (restricted) stripLocationFields(envelope);
+  const serialized = await serializeCapture(
+    { ...payload, envelope, events },
+    restricted,
+  );
   const isGet = method === "GET" || method === "HEAD";
-  const params = new URLSearchParams(decision.policies.some((policy) => policy.content === "strict") ? "" : url.search);
+  const strict = decision.policies.some((policy) => policy.content === "strict");
+  const params = new URLSearchParams(strict ? "" : url.search);
+  if (restricted) removeLocationParams(params);
   if (isGet) {
     params.delete("compression");
     params.set("data", serialized);
@@ -1499,7 +1530,7 @@ async function rewriteCapture(
       ? undefined
       : new Uint8Array(await gzipAsync(Buffer.from(serialized))),
     search: query ? `?${query}` : "",
-    restricted: decision.policies.some(isRestricted),
+    restricted,
     unresolved: decision.unresolved > 0,
   };
 }
@@ -1513,6 +1544,7 @@ async function processCapture(
   body: ArrayBuffer | undefined,
   token: string | null,
   livePolicy: string | undefined,
+  landingHost?: string,
 ): Promise<CaptureOutcome> {
   const tokens = queryTokens(subpath, url);
   const payloadTokens: unknown[] = [];
@@ -1566,17 +1598,31 @@ async function processCapture(
   if (decision === BUSY) return { kind: "busy" };
 
   const policy = restrictPoliciesAtSend(decision, livePolicy);
-  const outcome = await admitted(large, () => rewriteCapture(url, method, read, policy));
+  const outcome = await admitted(large, () =>
+    rewriteCapture(url, method, read, policy, landingHost),
+  );
   return outcome === BUSY ? { kind: "busy" } : outcome;
+}
+
+// Use the routed authority, never a forwarded host or client event property.
+// TLS terminates at the edge, so check the public HTTPS origin explicitly.
+function caniuseRelayHost(c: Context, url: URL): string | undefined {
+  if (!HOSTED_MODE || !CANIUSE_LANDING_HOSTS.has(url.host)) return;
+  if (c.req.header("host")?.toLowerCase() !== url.host) return;
+  if (c.req.header("origin") !== `https://${url.host}`) return;
+  return url.host;
 }
 
 const relayRoutes = new Hono();
 
-// DO_NOT_TRACK: the relay forwards nothing, whatever a page sends it. The
-// browser learns the opt-out from its runtime config and sends nothing; this
-// holds for a page that did not. A 4xx, which posthog-js does not retry.
+// A stale client can still send captures after the browser has opted out.
+// Reject before reading the capture or asking about its contexts. A 4xx
+// stops posthog-js retrying it.
 relayRoutes.use("*", async (c, next) => {
-  if (telemetryOptedOut(process.env.DO_NOT_TRACK)) {
+  if (
+    serverOptsOutOfTelemetry() ||
+    requestOptsOutOfAnalytics(c)
+  ) {
     return c.json({ error: "telemetry_disabled" }, 403);
   }
   await next();
@@ -1594,6 +1640,28 @@ relayRoutes.post("/launch-engagement", makeBodyLimit(2048), async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_launch_event" }, 400);
   getSystemLogger("platform-launch").event("launch.engagement", parsed.data);
   return c.body(null, 204);
+});
+
+// A 202 acknowledges the hosted queue only. The desktop does not hold an
+// Axiom token and cannot set trusted server fields.
+relayRoutes.post("/desktop-operations", async (c) => {
+  if (!HOSTED_MODE) return c.body(null, 404);
+  const limited = relayRateLimit(c, true);
+  if (limited) return limited;
+  const hold = bufferHold(relayClientKey(c));
+  try {
+    const body = await readRelayBody(c, 16384, hold);
+    if (typeof body === "string") return refuseBody(c, body);
+    let input: unknown;
+    try {
+      input = JSON.parse(new TextDecoder().decode(body));
+    } catch {
+      return c.body(null, 400);
+    }
+    return c.body(null, queueDesktopOperations(input));
+  } finally {
+    hold.release();
+  }
 });
 
 relayRoutes.all("*", async (c) => {
@@ -1667,8 +1735,7 @@ relayRoutes.all("*", async (c) => {
       body = read;
     }
 
-    // Preserve the subpath verbatim (trailing slashes matter to PostHog) and
-    // the query string (ver, ip flags); a capture request's is rewritten.
+    // Preserve the subpath verbatim. Trailing slashes matter to PostHog.
     let search = url.search;
     if (isCapturePath(subpath)) {
       const capture = await processCapture(
@@ -1678,6 +1745,7 @@ relayRoutes.all("*", async (c) => {
         body as ArrayBuffer | undefined,
         token,
         c.req.header(TELEMETRY_POLICY_HEADER),
+        caniuseRelayHost(c, url),
       );
       if (capture.kind === "busy") {
         stats.busyRejects++;
@@ -1711,7 +1779,10 @@ relayRoutes.all("*", async (c) => {
           status,
         );
       }
-      if (capture.restricted) stats.privacyMasked++;
+      if (capture.restricted) {
+        stats.privacyMasked++;
+        keepDiagnosticHeaders(headers);
+      }
       if (capture.unresolved) stats.privacyUnresolved++;
       stats.privacyReplayDropped += capture.dropped;
       body = capture.body;
@@ -1745,6 +1816,10 @@ relayRoutes.all("*", async (c) => {
           status,
         );
       }
+      // SDK reads have no event stamp or trusted policy permitting location.
+      keepDiagnosticHeaders(headers);
+      removeLocationParams(url.searchParams);
+      search = url.search;
     }
 
     // Only /static/* goes to the assets host. Everything else — including
@@ -1760,6 +1835,11 @@ relayRoutes.all("*", async (c) => {
     // Update the supported request set alongside SDK endpoint changes.
     // Every query parameter but the payload and the project key loses its
     // credentials (relay-credentials.ts).
+    // Consent can change while a batch waits for its policy lookup.
+    if (serverOptsOutOfTelemetry()) {
+      recordResponseStatus(403);
+      return c.json({ error: "telemetry_disabled" }, 403);
+    }
     const target = `${upstreamBase}${subpath}${scrubForwardedSearch(search)}`;
     try {
       upstream = await fetch(target, {

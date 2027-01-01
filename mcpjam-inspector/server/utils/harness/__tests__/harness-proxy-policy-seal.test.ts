@@ -14,6 +14,11 @@ import { verifyHarnessProxyToken } from "../harness-proxy-token.js";
 import { harnessConnectionProfileSchema } from "../harness-connection-profile.js";
 import { sessionPolicyDigest } from "../session-mcp-config.js";
 import { signTestProxyToken } from "./sign-test-token.js";
+import {
+  evalCaseApprovalForTurn,
+  withEvalNativeModelApprovals,
+  withModelToolApprovals,
+} from "../../../services/evals/model-tool-approvals.js";
 
 const SECRET = "test-harness-proxy-secret-32-chars-min";
 
@@ -49,6 +54,73 @@ afterEach(() => {
 });
 
 describe("harness proxy policy seal", () => {
+  it("binds swarm admission to both hosted proxy modes", () => {
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account" };
+    const turn = { laneId: "lane", leaseId: "lease" };
+    const token = seal({ swarmMcpTraffic, turn, scopeTurn: "scope-step-up" });
+    expect(isSealedHarnessProxyToken(token)).toBe(true);
+    expect(token).toMatch(/^mcpjps8\./);
+    expect(unsealHarnessProxyToken(token, "srv-a")).toMatchObject({
+      swarmMcpTraffic,
+      turn,
+      scopeTurn: "scope-step-up",
+    });
+    expect(unsealHarnessProxyToken(token, "srv-b")).toBeNull();
+    const profile = { timeout: 17_000 };
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    const session = sealHarnessSessionEnvelope({
+      handle: "session",
+      serverId: "srv-a",
+      policy: snapshot,
+      swarmMcpTraffic,
+      profile,
+      delivery: "bridge",
+      correlationKey: "call-id",
+      harnessEvidence,
+    });
+    expect(isSealedHarnessProxyToken(session)).toBe(true);
+    expect(session).toMatch(/^mcpjps9\./);
+    expect(unsealHarnessProxyToken(session, "srv-a")).toMatchObject({
+      swarmMcpTraffic,
+      session: true,
+      profile,
+      delivery: "bridge",
+      correlationKey: "call-id",
+      harnessEvidence,
+    });
+  });
+
+  it("keeps a bridge without a correlation key, and refuses an out-of-range rate", () => {
+    const profile = { timeout: 17_000 };
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", requestsPerMinute: 6 };
+    const session = (traffic: {
+      swarmRunId: string;
+      requestsPerMinute: number;
+    }) =>
+      sealHarnessSessionEnvelope({
+        handle: "session",
+        serverId: "srv-a",
+        policy: snapshot,
+        swarmMcpTraffic: traffic,
+        profile,
+        delivery: "bridge",
+      });
+    expect(
+      unsealHarnessProxyToken(session(swarmMcpTraffic), "srv-a"),
+    ).toMatchObject({
+      swarmMcpTraffic,
+      delivery: "bridge",
+      profile,
+    });
+    for (const requestsPerMinute of [0, 601, 1.5])
+      expect(
+        unsealHarnessProxyToken(
+          session({ ...swarmMcpTraffic, requestsPerMinute }),
+          "srv-a",
+        ),
+      ).toBeNull();
+  });
+
   it("binds a versioned connection profile without exposing it or changing v1 reads", () => {
     const profile = {
       clientCapabilities: {
@@ -271,6 +343,24 @@ describe("sealHarnessSessionEnvelope (one value for a whole session)", () => {
     );
   });
 
+  it("seals the backend-frozen Eval evidence decision with the session handle", () => {
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    const sealed = session({ harnessEvidence });
+    expect(sealed).toMatch(/^mcpjps7\./);
+    expect(session({ harnessEvidence })).toBe(sealed);
+    expect(unsealHarnessProxyToken(sealed, "srv-a")?.harnessEvidence).toEqual(
+      harnessEvidence,
+    );
+    expect(
+      unsealHarnessProxyToken(
+        session({
+          harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+        }),
+        "srv-a",
+      )?.harnessEvidence,
+    ).toEqual({ captureEnabled: false, gradingSource: "narration" });
+  });
+
   it("refuses a tampered envelope", () => {
     const [prefix, iv, body] = session().split(".");
     const flipped = body!.slice(0, -2) + (body!.endsWith("A") ? "BB" : "AA");
@@ -345,5 +435,87 @@ describe("a profile's negotiation across a mixed fleet", () => {
     expect(sessionPolicyDigest("srv-a", snapshot, profile)).not.toBe(
       sessionPolicyDigest("srv-a", snapshot, { ...older, timeout: 60_000 }),
     );
+  });
+
+  it("round-trips chatSessionId on both per-turn and deterministic session envelopes", () => {
+    const perTurn = sealHarnessProxyToken({
+      token: "proxy-token",
+      serverId: "srv-a",
+      policy: snapshot,
+      expiresAtMs: Date.now() + 60_000,
+      chatSessionId: "chat-session-123",
+    });
+    expect(unsealHarnessProxyToken(perTurn, "srv-a")?.chatSessionId).toBe(
+      "chat-session-123",
+    );
+
+    const sessionA = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      chatSessionId: "chat-session-123",
+    });
+    const sessionB = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      chatSessionId: "chat-session-123",
+    });
+    expect(sessionA).toBe(sessionB);
+    expect(unsealHarnessProxyToken(sessionA, "srv-a")?.chatSessionId).toBe(
+      "chat-session-123",
+    );
+  });
+
+  it("seals a compact reference when Eval case rules carry large argument matchers", () => {
+    const largeRules = [0, 1, 2].map((index) => ({
+      server: "fixture",
+      tool: "create_item",
+      arguments: { payload: `${index}-${"x".repeat(3000)}` },
+      action: index === 0 ? ("deny" as const) : ("approve" as const),
+      times: 1,
+    }));
+    const scoped = withModelToolApprovals(
+      {
+        rules: largeRules,
+        selectedServerIds: ["srv-a", "srv-b"],
+        serverName: (id) => (id === "srv-a" ? "fixture" : "other"),
+        requireToolApproval: false,
+        browser: undefined,
+      },
+      () =>
+        withEvalNativeModelApprovals(0, () => {
+          const approval = evalCaseApprovalForTurn()!;
+          return {
+            matching: approval.proxyScope("srv-a"),
+            unrelated: approval.proxyScope("srv-b"),
+          };
+        }),
+    );
+
+    expect(scoped.matching).toBeDefined();
+    const caseToolScope = {
+      ...scoped.matching!,
+      iterationId: "iteration_large_rules",
+      attemptId: "attempt_1",
+    };
+
+    const perTurn = seal({ caseToolScope });
+    expect(perTurn).toMatch(/^mcpjps12\./);
+    expect(unsealHarnessProxyToken(perTurn, "srv-a")?.caseToolScope).toEqual(
+      caseToolScope,
+    );
+
+    const sessionToken = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      caseToolScope,
+    });
+    expect(sessionToken).toMatch(/^mcpjps13\./);
+    expect(
+      unsealHarnessProxyToken(sessionToken, "srv-a")?.caseToolScope,
+    ).toEqual(caseToolScope);
+    expect(scoped.unrelated).toBeUndefined();
   });
 });

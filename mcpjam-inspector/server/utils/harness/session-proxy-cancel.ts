@@ -6,7 +6,8 @@
  * request open. The proxy is stateless, so only the instance running the call
  * can stop it: a cancel that reaches that instance aborts the call, and
  * MCPJam's MCP client then sends the server its own cancel. A cancel that lands
- * on another instance cannot reach the call, which then runs to completion.
+ * on another instance cannot reach the call. Playground Stop can still revoke
+ * the shared turn lease, which the running tool's liveness check observes.
  */
 const running = new Map<string, AbortController>();
 

@@ -26,6 +26,14 @@ import { describePluginError } from "../../shared/plugin-diagnostics.js";
 
 export const DEFAULT_WEB_BODY_LIMIT = 1024 * 1024; // 1MB
 
+// Hosted Playground turns POST the full conversation `messages[]` array,
+// including prior MCP tool results. A 1MB cap rejected normal multi-turn tool
+// sessions (e.g. travel/API JSON responses), while 5MB matches backend chat
+// ingestion (`MAX_CHAT_INGEST_REQUEST_BYTES` in convex/chatIngestion/http.ts)
+// and stays within Convex's 5 MiB action argument ceiling.
+export const CHAT_V2_WEB_BODY_LIMIT = 5 * 1024 * 1024; // 5MB
+export const CHAT_V2_PATH = "/api/web/chat-v2";
+
 // Audio transcription carries base64-encoded audio (~4/3 the raw size), so it
 // needs more than the generic 1MB JSON cap. It does NOT need the 25MB this was
 // originally set to: that number came from matching the Convex route's own cap
@@ -102,6 +110,22 @@ export function webBodyLimit() {
             {
               code: "PLUGIN_CONTEXT_TOO_LARGE",
               description: describePluginError("PLUGIN_CONTEXT_TOO_LARGE"),
+            },
+            413,
+          ),
+      })(c, next);
+    }
+    if (c.req.method === "POST" && c.req.path === CHAT_V2_PATH) {
+      return bodyLimit({
+        maxSize: CHAT_V2_WEB_BODY_LIMIT,
+        onError: (ctx) =>
+          ctx.json(
+            {
+              code: "request_body_too_large",
+              message: "Chat request body exceeds 5MB limit",
+              error: "Chat request body exceeds 5MB limit",
+              limitBytes: CHAT_V2_WEB_BODY_LIMIT,
+              isRetryable: false,
             },
             413,
           ),

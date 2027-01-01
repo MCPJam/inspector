@@ -70,11 +70,53 @@ describe("resolveMrtrChatResume", () => {
       result,
     );
     if (res.kind === "complete") {
+      // The span reads the tool's own result (KES-1101).
+      expect(res.result).toBe(result);
       const content = (res.toolResultMessage as any).content[0];
       expect(content.type).toBe("tool-result");
       expect(content.toolCallId).toBe("call-9");
       expect(content.serverId).toBe("srv-1");
     }
+  });
+
+  it.each([
+    ["keeps a small read whole", "short", false],
+    ["cuts the middle out of a large read", "x".repeat(60_000), true],
+  ])("%s, in the shape read_mcp_resource returns", async (_label, text, cut) => {
+    const manager = makeManager();
+    const contents = [{ uri: "manual://setup", text }];
+    const resume = async (): Promise<ResumeMrtrOutcome> => ({
+      outcome: "completed",
+      result: { resultType: "complete", contents },
+    });
+
+    const res = await resolveMrtrChatResume({
+      ...baseDeps(resume, manager),
+      call: {
+        toolName: "read_mcp_resource",
+        input: { server: "Docs", uri: "manual://setup" },
+      },
+    });
+
+    if (res.kind !== "complete") throw new Error(`got ${res.kind}`);
+    const [part] = (res.toolResultMessage as any).content;
+    expect(part).toMatchObject({
+      toolCallId: "call-9",
+      toolName: "read_mcp_resource",
+    });
+    if (cut) {
+      expect(part.output.value).toMatchObject({ truncated: true });
+      // Neither copy may carry the full text into the chat.
+      expect(JSON.stringify(part).length).toBeLessThan(60_000);
+    } else {
+      expect(part.output.value).toEqual({
+        server: "Docs",
+        uri: "manual://setup",
+        contents,
+      });
+    }
+    // A read has no tool output schema to check.
+    expect(manager.assertMrtrToolOutputSchema).not.toHaveBeenCalled();
   });
 
   it("classifies a schema-validation failure as a RECOVERABLE tool error, not indeterminate", async () => {
@@ -340,6 +382,45 @@ describe("resolveMrtrChatResume — Mcp-Param-* on a resume leg", () => {
 
     expect(manager.mrtrToolParamHeaders).toHaveBeenCalled();
     expect(requestWithSchema.mock.calls[0]?.[2]?.headers).toBeUndefined();
+  });
+
+  it("names the pause the user's answer ends, on that leg only (KES-1101)", async () => {
+    const { manager } = managerWithClient({});
+    const onPause = vi.fn();
+    const traceparent =
+      "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+    const sent = {
+      ...toolCallState,
+      originalParams: { ...toolCallState.originalParams, _meta: { traceparent } },
+    };
+    const resume = async (deps: any): Promise<ResumeMrtrOutcome> => {
+      await deps.driveLeg(sent, submission.responses, { suspendedAt: 1_000 });
+      // A later automatic leg in the same request is not the user's answer.
+      const leg = await deps.driveLeg(sent, submission.responses);
+      return { outcome: "completed", result: leg.result } as ResumeMrtrOutcome;
+    };
+
+    await resolveMrtrChatResume({ ...baseDeps(resume, manager), onPause });
+
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith({
+      reason: "question",
+      pausedAt: 1_000,
+      traceparent,
+    });
+  });
+
+  it("names the pause without a time or traceparent it does not have", async () => {
+    const { manager } = managerWithClient({});
+    const onPause = vi.fn();
+    const resume = async (deps: any): Promise<ResumeMrtrOutcome> => {
+      const leg = await deps.driveLeg(toolCallState, submission.responses, {});
+      return { outcome: "completed", result: leg.result } as ResumeMrtrOutcome;
+    };
+
+    await resolveMrtrChatResume({ ...baseDeps(resume, manager), onPause });
+
+    expect(onPause).toHaveBeenCalledWith({ reason: "question" });
   });
 
   it("does not resolve param headers for a non-tools/call verb", async () => {

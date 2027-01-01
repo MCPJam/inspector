@@ -17,6 +17,8 @@
 import type { Context } from "hono";
 import { mcpClientFamily } from "@mcpjam/sdk/internal/telemetry";
 import { HOSTED_MODE } from "../config.js";
+import { getRequestLocal } from "../middleware/request-local.js";
+import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { captureServerEventForActor } from "./analytics.js";
 import { readClientDeclaration } from "./launch-context.js";
 import type { RequestLogContext } from "./log-events.js";
@@ -77,6 +79,7 @@ function resolveDistinctId(c: Context): string | undefined {
 
 export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
   if (!HOSTED_MODE || !isV1Path(c.req.path)) return;
+  if (requestOptsOutOfAnalytics(c)) return;
   const distinctId = resolveDistinctId(c);
   if (!distinctId) return;
 
@@ -87,6 +90,7 @@ export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
   const organizationId = c.get("mcpjamOrganizationId") ?? ctx?.orgId;
   const projectId = ctx?.projectId;
   const agent = mcpClientFamily(client?.client);
+  const chat = getRequestLocal(c, "chatSendTelemetry");
 
   captureServerEventForActor(
     { distinctId },
@@ -105,6 +109,7 @@ export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
       is_guest: c.get("authMethod") === "guest",
       ...(organizationId ? { organization_id: organizationId } : {}),
       ...(projectId ? { project_id: projectId } : {}),
+      ...(chat ? { ...chat, chat_observed_at_ms: Date.now() } : {}),
     },
     { batched: true },
   );

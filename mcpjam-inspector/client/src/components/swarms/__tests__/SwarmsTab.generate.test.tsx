@@ -3,6 +3,7 @@
  * ordinary mutations, partial-journey-failure copy, and inline quota (429)
  * rendering.
  */
+import { ConvexError } from "convex/values";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -479,6 +481,43 @@ describe("SwarmsTab — generate persona", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(createPersonaMutation).not.toHaveBeenCalled();
   });
+
+  it("shows readable inline copy for ConvexError and plain server errors after generating", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "Generated", role: "Analyst" },
+      journeys: [{ goal: "Check invoices" }],
+    });
+    createPersonaMutation.mockRejectedValueOnce(
+      new ConvexError("This project has reached its persona limit"),
+    );
+
+    await openGeneratePersona();
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    const convexAlert = await screen.findByRole("alert");
+    expect(convexAlert).toHaveTextContent(
+      "This project has reached its persona limit",
+    );
+    expect(convexAlert.textContent).not.toContain("[CONVEX");
+    expect(convexAlert.textContent).not.toContain("Called by client");
+
+    createPersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:createPersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).not.toHaveTextContent(
+        "This project has reached its persona limit",
+      );
+    });
+    const serverAlert = screen.getByRole("alert");
+    expect(serverAlert.textContent).not.toContain("[CONVEX");
+    expect(serverAlert.textContent).not.toContain("Called by client");
+    expect(serverAlert.textContent).not.toMatch(/\b[45]\d{2}\b/);
+  });
 });
 
 describe("SwarmsTab — generate journeys", () => {
@@ -591,5 +630,51 @@ describe("GenerateSwarmDialog — latch release on early rejection", () => {
     await waitFor(() => {
       expect(generatePersonaMock).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("punctuates ConvexError and plain server reasons when generated goals fail to save", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "P", role: "R" },
+      journeys: [{ goal: "goal one" }],
+    });
+
+    const convexReject = vi
+      .fn()
+      .mockRejectedValue(new ConvexError('Environment "Staging" is archived'));
+    const { unmount } = render(
+      <GenerateSwarmDialog
+        {...baseProps}
+        personaCount={1}
+        onCreateJourney={convexReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    const convexAlert = await screen.findByRole("alert");
+    expect(convexAlert).toHaveTextContent(
+      'Created the persona, but no goals could be saved. Environment "Staging" is archived. Close this dialog and use Generate goals on the new persona to retry.',
+    );
+    unmount();
+
+    const serverReject = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          "[CONVEX M(journeys:createJourney)] [Request ID: da0bbc6cf9261481] Server Error\nCalled by client",
+        ),
+      );
+    render(
+      <GenerateSwarmDialog
+        {...baseProps}
+        personaCount={1}
+        onCreateJourney={serverReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    const serverAlert = await screen.findByRole("alert");
+    expect(serverAlert).toHaveTextContent(
+      "Created the persona, but no goals could be saved. Something went wrong (ref da0bbc6cf9261481). Close this dialog and use Generate goals on the new persona to retry.",
+    );
+    expect(serverAlert.textContent).not.toContain("[CONVEX");
+    expect(serverAlert.textContent).not.toContain("Called by client");
   });
 });

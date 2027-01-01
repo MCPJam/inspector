@@ -72,6 +72,17 @@ describe("reviewer emulator checks", () => {
     ).toBe("Blue");
   });
 
+  it("uses the selected client preference for conflicting answers without a widget", () => {
+    const result = {
+      content: [{ type: "text", text: "Blue" }],
+      structuredContent: { color: "Green" },
+      _meta: { color: "Private" },
+    };
+    expect(visibleReviewerText(result, "openai")).toBe("Green");
+    expect(visibleReviewerText(result, "claude")).toBe("Blue");
+    expect(visibleReviewerText({ content: result.content }, "openai")).toBe("Blue");
+  });
+
   it("keeps origins and checks the applicable CSP directive", () => {
     const monitor = new WidgetNetworkObservation();
     monitor.begin();
@@ -142,8 +153,8 @@ describe("reviewer emulator checks", () => {
         const result =
           method === "tools/call"
             ? {
-                content: [{ type: "text", text: "Blue" }],
-                structuredContent: { count: repaired ? 1 : "bad" },
+                content: [{ type: "text", text: "Color selected" }],
+                structuredContent: { color: "Blue", count: repaired ? 1 : "bad" },
                 _meta: { local: 5 },
               }
             : {
@@ -191,7 +202,10 @@ describe("reviewer emulator checks", () => {
             _meta: { ui: { resourceUri: uri } },
             outputSchema: {
               type: "object",
-              properties: { count: { type: "integer" } },
+              properties: {
+                color: { type: "string" },
+                count: { type: "integer" },
+              },
             },
           },
           args: {},

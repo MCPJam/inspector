@@ -1,12 +1,15 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import {
   describeLaunchFailures,
   NeverRanTag,
+  SwarmSessionAttemptFailure,
   SwarmSessionNotRun,
   threadNeverRan,
 } from "../swarm-session-not-run";
 import type { RunLaunchFailures } from "@/lib/swarm-api";
+import { humanizeSwarmAttemptError } from "@/shared/swarm-attempt-error";
 
 /**
  * #5188: a swarm session whose attempt ended without recording a message
@@ -23,6 +26,11 @@ const CODE_ONLY_FAILURES = [
   {
     code: "native_harness_trial_exhausted",
     guidance: "Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+  },
+  {
+    code: "persona_approval_unavailable",
+    guidance:
+      "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
   },
 ];
 
@@ -76,9 +84,9 @@ describe("SwarmSessionNotRun", () => {
     "shows recovery for $code alone",
     ({ code, guidance }) => {
       render(<SwarmSessionNotRun status="failed" errorCode={code} />);
-      expect(screen.getByTestId("swarm-session-not-run-reason")).toHaveTextContent(
-        guidance,
-      );
+      expect(
+        screen.getByTestId("swarm-session-not-run-reason"),
+      ).toHaveTextContent(guidance);
     },
   );
 
@@ -99,7 +107,9 @@ describe("SwarmSessionNotRun", () => {
     const reason = screen.getByTestId("swarm-session-not-run-reason");
     expect(reason).toHaveTextContent("Couldn't complete the session");
     expect(reason).not.toHaveTextContent(IDENTITY_400);
-    fireEvent.click(within(reason).getByRole("button", { name: "Show details" }));
+    fireEvent.click(
+      within(reason).getByRole("button", { name: "Show details" }),
+    );
     expect(reason).toHaveTextContent(IDENTITY_400);
   });
 
@@ -138,6 +148,82 @@ describe("SwarmSessionNotRun", () => {
   });
 });
 
+// A saved spend-budget refusal as the attempt row keeps it: the runner's
+// humanized sentence, which drops the link, and the structured recovery the
+// session detail now carries beside it.
+describe("Sessions detail cards with a stored credit recovery", () => {
+  const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+  const recovery: CreditRecovery = {
+    version: 1,
+    reason: "budget_reached",
+    action: "raise_budget",
+    actor: "owner_or_admin",
+    url: budgetUrl,
+  };
+  const errorCode = "spend_budget_reached";
+  const errorMessage = humanizeSwarmAttemptError(
+    `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify({
+      ok: false,
+      code: errorCode,
+      error: "This organization's spend budget is reached.",
+      refusalReason: "budget_reached",
+      recovery,
+    })}`,
+  ).message;
+
+  it("the not-run card links the step", () => {
+    render(
+      <SwarmSessionNotRun
+        status="rate_limited"
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+        recovery={recovery}
+      />,
+    );
+    const card = screen.getByTestId("swarm-session-not-run-reason");
+    fireEvent.click(within(card).getByRole("button", { name: "Show details" }));
+    expect(card).toHaveTextContent(budgetUrl);
+  });
+
+  it("the not-run card keeps the message without a stored recovery", () => {
+    render(
+      <SwarmSessionNotRun
+        status="rate_limited"
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+      />,
+    );
+    const reason = screen.getByTestId("swarm-session-not-run-reason");
+    expect(reason).toHaveTextContent(/spend budget/i);
+    expect(reason).not.toHaveTextContent(budgetUrl);
+  });
+
+  it("the attempt-failure card links the step", () => {
+    render(
+      <SwarmSessionAttemptFailure
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+        recovery={recovery}
+      />,
+    );
+    const card = screen.getByTestId("swarm-session-attempt-failure");
+    fireEvent.click(within(card).getByRole("button", { name: "Show details" }));
+    expect(card).toHaveTextContent(budgetUrl);
+  });
+
+  it("the attempt-failure card keeps the message without a stored recovery", () => {
+    render(
+      <SwarmSessionAttemptFailure
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+      />,
+    );
+    const card = screen.getByTestId("swarm-session-attempt-failure");
+    expect(card).toHaveTextContent(/spend budget/i);
+    expect(card).not.toHaveTextContent(budgetUrl);
+  });
+});
+
 describe("describeLaunchFailures", () => {
   const run = (
     runId: string,
@@ -150,13 +236,16 @@ describe("describeLaunchFailures", () => {
     reasons,
   });
 
-  it.each(CODE_ONLY_FAILURES)("summarizes $code alone", ({ code, guidance }) => {
-    expect(
-      describeLaunchFailures([
-        run("a", 1, [{ errorCode: code, errorMessage: null, count: 1 }]),
-      ]),
-    ).toContain(guidance);
-  });
+  it.each(CODE_ONLY_FAILURES)(
+    "summarizes $code alone",
+    ({ code, guidance }) => {
+      expect(
+        describeLaunchFailures([
+          run("a", 1, [{ errorCode: code, errorMessage: null, count: 1 }]),
+        ]),
+      ).toContain(guidance);
+    },
+  );
 
   it("is null when no session was refused", () => {
     expect(describeLaunchFailures(undefined)).toBeNull();

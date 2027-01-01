@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
-import { ErrorCode } from "../routes/web/errors.js";
 import { getClientIp } from "../utils/client-ip.js";
 import { HOSTED_MODE } from "../config.js";
+import { createFixedWindow, rateLimited } from "./fixed-window.js";
 
 /**
  * Per-IP ceiling on org-registry URL derivation.
@@ -32,29 +32,12 @@ import { HOSTED_MODE } from "../config.js";
 const DERIVE_RATE_LIMIT = 20;
 const DERIVE_WINDOW_MS = 10 * 60_000;
 
-/**
- * Bounded, and FAILS CLOSED when full rather than evicting. The key comes from
- * a client-supplied forwarding header, so sustained IP churn would otherwise
- * grow this map until the replica died — and evicting the oldest entry would
- * hand a churner a way to reset their own exhausted bucket, defeating the
- * ceiling exactly where it matters.
- */
-const IP_WINDOW_MAX_ENTRIES = 10_000;
-const ipWindows = new Map<string, { count: number; windowStart: number }>();
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, entry] of ipWindows) {
-    if (now - entry.windowStart > DERIVE_WINDOW_MS * 2) {
-      ipWindows.delete(ip);
-    }
-  }
-}, 5 * 60_000).unref();
+const window = createFixedWindow(DERIVE_WINDOW_MS);
 
 export const REGISTRY_DERIVE_RATE_LIMIT = DERIVE_RATE_LIMIT;
 
 export function resetRegistryDeriveRateLimitForTests(): void {
-  ipWindows.clear();
+  window.reset();
 }
 
 export function consumeRegistryDeriveRateLimit(c: Context): Response | null {
@@ -64,37 +47,14 @@ export function consumeRegistryDeriveRateLimit(c: Context): Response | null {
   const ip = getClientIp(c);
   if (!ip) return null;
 
-  const now = Date.now();
-  const entry = ipWindows.get(ip);
-  const tooMany = (retryAfterMs: number) =>
-    c.json(
-      {
-        code: ErrorCode.RATE_LIMITED,
-        message:
-          "Too many servers derived from this address. Try again in a few minutes.",
-      },
-      429,
-      { "Retry-After": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) }
-    );
-
-  if (entry) {
-    if (now - entry.windowStart < DERIVE_WINDOW_MS) {
-      if (entry.count >= DERIVE_RATE_LIMIT) {
-        return tooMany(entry.windowStart + DERIVE_WINDOW_MS - now);
-      }
-      entry.count++;
-    } else {
-      entry.count = 1;
-      entry.windowStart = now;
-    }
-  } else {
-    if (ipWindows.size >= IP_WINDOW_MAX_ENTRIES) {
-      return tooMany(DERIVE_WINDOW_MS);
-    }
-    ipWindows.set(ip, { count: 1, windowStart: now });
-  }
-
-  return null;
+  const wait = window.charge(ip, DERIVE_RATE_LIMIT);
+  return wait === null
+    ? null
+    : rateLimited(
+        c,
+        "Too many servers derived from this address. Try again in a few minutes.",
+        wait,
+      );
 }
 
 export async function registryDeriveRateLimitMiddleware(

@@ -117,9 +117,15 @@ async function main() {
   ]).workflow_runs[0]?.head_sha;
   let commits = [];
   if (lastGreen && lastGreen !== sha) {
-    commits = ghJson(["api", `repos/${repo}/compare/${lastGreen}...${sha}`]).commits ?? [];
+    // File patches alone can exceed execFileSync's buffer after a long red streak.
+    commits = ghJson([
+      "api", `repos/${repo}/compare/${lastGreen}...${sha}`,
+      "--jq", '[.commits[] | {sha, commit: {message: (.commit.message | split("\\n")[0])}}]',
+    ]);
   }
-  if (commits.length === 0) commits = [ghJson(["api", `repos/${repo}/commits/${sha}`])];
+  if (commits.length === 0) {
+    commits = [ghJson(["api", `repos/${repo}/commits/${sha}`, "--jq", "{sha, commit: {message: .commit.message}}"])];
+  }
 
   const body = issueBody({ repo, server, runUrl, sha, lastGreen, failedJobs, commits });
   if (open) {

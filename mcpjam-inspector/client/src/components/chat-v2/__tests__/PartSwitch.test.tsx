@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MCP_UI_EXTENSION_ID } from "@mcpjam/sdk/browser";
 import { PartSwitch } from "../thread/part-switch";
-import { callTool, executeToolApi } from "@/lib/apis/mcp-tools-api";
+import { withPageServices } from "@/test/page-services";
 import { ActiveHostCapsResolverProvider } from "@/contexts/active-host-client-capabilities-context";
 import { setApiContext } from "@/lib/apis/web/context";
 import type { UIMessage } from "@ai-sdk/react";
@@ -245,6 +245,8 @@ describe("PartSwitch", () => {
       },
       parentExecutionId: "parent",
     };
+    // The part reaches servers only through the page's services.
+    const servers = { callTool: vi.fn(), executeToolApi: vi.fn() };
     render(
       <PartSwitch
         {...defaultProps}
@@ -258,6 +260,7 @@ describe("PartSwitch", () => {
           resultProviderMetadata: { mcpjam: { widgetContext: context, originalResult } },
         }}
       />,
+      { wrapper: withPageServices({ servers }) },
     );
     const rendered = mockWidgetReplay.mock.calls.at(-1)?.[0];
     expect(rendered).toBeDefined();
@@ -269,7 +272,33 @@ describe("PartSwitch", () => {
       "qa_write",
       {},
     );
-    expect(callTool).not.toHaveBeenCalled();
+    expect(servers.callTool).not.toHaveBeenCalled();
+  });
+
+  it("names the App when its ui/message sends a follow-up", () => {
+    mockDetectUIType.mockReturnValue("mcp-apps");
+    const onSendFollowUp = vi.fn();
+    render(
+      <PartSwitch
+        {...defaultProps}
+        onSendFollowUp={onSendFollowUp}
+        part={{
+          type: "dynamic-tool",
+          toolName: "create_view",
+          toolCallId: "toolu_open",
+          state: "output-available",
+          input: {},
+          output: { content: [] },
+          callProviderMetadata: { mcpjam: { serverId: "srv_1" } },
+        }}
+      />,
+    );
+    mockWidgetReplay.mock.calls.at(-1)?.[0].onSendFollowUp("Explain this");
+    expect(onSendFollowUp).toHaveBeenCalledWith("Explain this", {
+      toolCallId: "toolu_open",
+      toolName: "create_view",
+      serverId: "srv_1",
+    });
   });
 
   it("opens an attributed App result without a current catalog entry", () => {
@@ -351,6 +380,7 @@ describe("PartSwitch", () => {
       const fetch = vi.spyOn(globalThis, "fetch");
       const sendFollowUp = vi.fn();
       const modelContextUpdate = vi.fn();
+      const servers = { callTool: vi.fn(), executeToolApi: vi.fn() };
       const { container } = render(
         <PartSwitch
           {...defaultProps}
@@ -379,6 +409,7 @@ describe("PartSwitch", () => {
             } as any
           }
         />,
+        { wrapper: withPageServices({ servers }) },
       );
       expect(
         container.querySelector('[data-widget-placeholder="true"]'),
@@ -388,8 +419,8 @@ describe("PartSwitch", () => {
       expect(mockWidgetReplay).not.toHaveBeenCalled();
       expect(container.querySelector("iframe, img")).toBeNull();
       expect(fetch).not.toHaveBeenCalled();
-      expect(callTool).not.toHaveBeenCalled();
-      expect(executeToolApi).not.toHaveBeenCalled();
+      expect(servers.callTool).not.toHaveBeenCalled();
+      expect(servers.executeToolApi).not.toHaveBeenCalled();
       expect(sendFollowUp).not.toHaveBeenCalled();
       expect(modelContextUpdate).not.toHaveBeenCalled();
       fetch.mockRestore();

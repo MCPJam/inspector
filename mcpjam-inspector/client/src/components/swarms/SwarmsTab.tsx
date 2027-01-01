@@ -39,10 +39,13 @@ import { useQuery, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Plus, Sparkles } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { toast } from "@/lib/toast";
+import { convexErrMessage } from "@/lib/convex-error";
 import { isNamedEnvironment } from "@/lib/environment-label";
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -55,6 +58,7 @@ import { newGoalErrorMessage } from "./new-goal-server-setup";
 import { SwarmPersonaWorkspace, type SwarmPersona as Persona } from "./swarm-persona-workspace";
 import { SwarmPersonaGoals } from "./swarm-persona-goals";
 import { SwarmPersonaConversations } from "./swarm-persona-conversations";
+import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
 import {
   launchJourneyRun,
   LaunchJourneyRunError,
@@ -85,15 +89,14 @@ import { RunScorecardSection } from "@/components/swarms/run-scorecard";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import {
   buildSwarmPath,
-  buildSwarmSessionPath,
   parseSwarmSessionParams,
   routePaths,
   swarmsCreatePath,
   useAppNavigate,
 } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { SwarmOverviewPanel } from "@/components/swarms/swarm-overview-workspace";
+import { useResumeRequests } from "./use-resume-swarm-launch";
 import { RepairableSwarmRunDetail } from "./swarm-rerun-repair";
 import type { SwarmRerunRequest } from "./swarm-run-detail";
 import {
@@ -113,8 +116,6 @@ import {
   runStatusChipClass,
   runSummaryLine,
 } from "@/components/swarms/journey-run-format";
-// Re-exported for the goal-score unit test, which imports from `../SwarmsTab`.
-export { goalScoreAvgLabel } from "@/components/swarms/journey-run-format";
 import {
   SwarmsTabHeader,
   type SwarmViewMode,
@@ -277,6 +278,7 @@ export function SwarmsTab({
   // Don't subscribe to project-scoped Convex reads until auth is ready — a
   // signed-out/loading mount with a persisted project would otherwise surface
   // authorization errors instead of holding the screen.
+  const resumeRequests = useResumeRequests();
   const effectiveProjectId = isAuthenticated ? projectId : null;
   const navigate = useAppNavigate();
   const [overviewRunId, setOverviewRunId] = useState<string>();
@@ -372,7 +374,7 @@ export function SwarmsTab({
         await updatePersona({ personaRefId, ...patch } as any);
       } catch (error) {
         toast.error(
-          error instanceof Error ? error.message : "Failed to update persona",
+          convexErrMessage(error, "Couldn't update this persona. Try again."),
         );
         throw error;
       }
@@ -438,7 +440,7 @@ export function SwarmsTab({
       setSelectedPersonaId(row._id);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to create persona",
+        convexErrMessage(error, "Couldn't create a persona. Try again."),
       );
     } finally {
       setCreatingPersona(false);
@@ -922,6 +924,7 @@ export function SwarmsTab({
           />
         </ErrorBoundary>
         <RepairableSwarmRunDetail
+          resumeRequests={resumeRequests}
           organizationId={organizationId}
           // Remount per wave. Every piece of state in here is about the wave
           // being looked at — the persona filter, the stop confirmation, and
@@ -962,6 +965,11 @@ export function SwarmsTab({
         // anything in it.
         showCreate={personas !== undefined && personas.length > 0}
         onNewSwarm={() => navigate(swarmsCreatePath)}
+      />
+      <HistoryAccessNotice
+        organizationId={organizationId}
+        surface="swarms"
+        className="mx-6 mt-3 shrink-0"
       />
       <div className="flex min-h-0 flex-1">
         {viewMode === "overview" ? (
@@ -1209,7 +1217,6 @@ function RunDetailPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <RunSessionsView
-          personaRefId={journey.personaRefId}
           runId={run._id}
           goalScoreSummary={run.goalScoreSummary}
         />
@@ -1219,11 +1226,9 @@ function RunDetailPanel({
 }
 
 function RunSessionsView({
-  personaRefId,
   runId: scorecardRunId,
   goalScoreSummary,
 }: {
-  personaRefId: string;
   runId: string;
   goalScoreSummary?: GoalScoreRollup;
 }) {
@@ -1293,6 +1298,7 @@ function RunSessionsView({
         targets={runSessions.targets}
         sessionsPerTarget={runSessions.sessionsPerTarget}
         sessions={runSessions.sessions}
+        attempts={run.attempts}
         hostSummaries={runSessions.hostSummaries}
         stream={stream}
         runStatus={String(runStatus)}
@@ -1331,12 +1337,15 @@ function RunSessionsView({
           <div className="h-[420px] overflow-hidden rounded-lg border">
             <ShareUsageThreadDetail
               threadId={detailSession.id}
-              sessionLink={`${getShareableAppOrigin()}${buildSwarmSessionPath({
-                personaRefId,
-                runId,
-                hostId: detailSession.hostId,
-                threadId: detailSession.id,
-              })}`}
+              shareTarget={{
+                projectId: detailSession.projectId,
+                resourceType: "swarm session",
+                resourceName: `${detailSession.visitorDisplayName ?? detailSession.personaLabel ?? "Swarm"} session`,
+                path: buildSwarmPath(runId, {
+                  tab: "sessions",
+                  session: detailSession.id,
+                }),
+              }}
               hideInternalScreenshotCalls
               promote={
                 detailSession.projectId
@@ -1438,6 +1447,7 @@ function NewJourneyForm({
   goalSeed: string;
 }) {
   const [goal, setGoal] = useState(goalSeed);
+  const limitError = textLimitError(goal, GOAL_MAX_CHARS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const goalsLoading = siblingGoals === undefined;
@@ -1473,8 +1483,11 @@ function NewJourneyForm({
             setError(null);
           }}
           rows={2}
+          aria-invalid={limitError !== null}
+          aria-describedby={limitError ? "swarm-journey-goal-error" : undefined}
           className="min-h-[56px] resize-none leading-relaxed"
         />
+        <FieldError id="swarm-journey-goal-error">{limitError}</FieldError>
       </div>
 
       {error ? (
@@ -1498,7 +1511,7 @@ function NewJourneyForm({
         <Button
           type="button"
           size="sm"
-          disabled={!goal.trim() || goalsLoading || saving}
+          disabled={!goal.trim() || limitError !== null || goalsLoading || saving}
           onClick={async () => {
             setSaving(true);
             setError(null);

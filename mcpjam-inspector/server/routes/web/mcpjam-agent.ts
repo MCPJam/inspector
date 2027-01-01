@@ -70,7 +70,7 @@ import {
  *     DOES accept is `uiTools` (WebMCP UI tools, validated at the boundary):
  *     the agent panel is the primary surface for driving the inspector UI.
  */
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
   MCPClientManager,
@@ -82,6 +82,7 @@ import { isMCPAuthError } from "@mcpjam/sdk";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { HOSTED_MODE, WEB_STREAM_TIMEOUT_MS } from "../../config.js";
 import { INSPECTOR_MCP_RETRY_POLICY } from "../../utils/mcp-retry-policy.js";
+import { hostedAgentRuntimeOptions } from "../../utils/hosted-agent-runtime.js";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import {
   checkAgentLoopGuard,
@@ -98,6 +99,7 @@ import { injectOpenAICompat } from "../../utils/widget-helpers.js";
 import { resolveUiResourceMeta } from "../../utils/ui-resource-meta.js";
 import { viewOriginLabel } from "../../utils/view-origin-label.js";
 import { logger } from "../../utils/logger.js";
+import { platformMcpPrivacyFetch } from "../../utils/platform-mcp-privacy.js";
 import { resolvePlatformMcpUrl } from "../../utils/platform-mcp-url.js";
 import { MCPJAM_PLATFORM_SERVER_ID } from "../../../shared/mcpjam-agent-widgets";
 import { buildAppAtlas } from "../../../shared/app-surfaces";
@@ -258,9 +260,11 @@ function buildSpecConfig(): HttpServerConfig {
   );
 }
 
-function buildPlatformConfig(bearerToken: string): HttpServerConfig {
+function buildPlatformConfig(c: Context, bearerToken: string): HttpServerConfig {
+  const url = resolvePlatformMcpUrl();
   return {
-    url: resolvePlatformMcpUrl(),
+    url,
+    baseFetch: platformMcpPrivacyFetch(c, url),
     timeout: 30_000,
     // The caller's own AuthKit bearer — the worker verifies it against the
     // shared issuer and executes platform operations with the caller's
@@ -356,7 +360,7 @@ mcpjamAgent.post("/", async (c) => {
         [DOCS_SERVER_ID]: buildDocsConfig(),
         [SPEC_SERVER_ID]: buildSpecConfig(),
         ...(platformToolsEnabled
-          ? { [PLATFORM_SERVER_ID]: buildPlatformConfig(bearerToken) }
+          ? { [PLATFORM_SERVER_ID]: buildPlatformConfig(c, bearerToken) }
           : {}),
       },
       {
@@ -558,28 +562,17 @@ mcpjamAgent.post("/", async (c) => {
           // entirely.
           captureToolSnapshot: false,
         },
-        runtime: {
+        runtime: hostedAgentRuntimeOptions({
           authHeader,
           clientIp: getSpendClientIp(c),
           abortSignal: c.req.raw.signal as AbortSignal | undefined,
           rpcCollector,
-          // The step ceiling is a product property of Ask MCPJam, not a
-          // billing decision — the same reasoning that pins the model for
-          // guests too. Gating it on the claim would hand a guest on the
-          // customer rail a LONGER agent loop (30, the chat default) than a
-          // signed-in user gets on MCPJam's, and would make the same agent
-          // behave differently here than on the v1 Slack/Discord route, which
-          // sends it unconditionally.
+          isGuest,
           maxSteps: AGENT_MAX_STEPS,
-          // The claim itself IS a billing decision. Sent on every per-step
-          // Convex request, which authorizes it on the signed-in user's own
-          // login. Absent for guests, whose steps stay on the customer rail
-          // exactly as before.
           ...(billingFeature ? { billingFeature } : {}),
-          // Every failure of this turn reaches Sentry, guests' included.
           failureCapture: MCPJAM_AGENT_FAILURE_CAPTURE,
           c,
-        },
+        }),
       });
     } catch (error) {
       await manager.disconnectAllServers();
@@ -598,7 +591,7 @@ mcpjamAgent.post("/", async (c) => {
       );
     }
     const routeError = mapRuntimeError(error, {
-      capture: agentRouteCapture("web.mcpjam-agent"),
+      capture: agentRouteCapture("web.mcpjam-agent", c.req.raw),
     });
     return webError(
       c,
@@ -678,7 +671,7 @@ mcpjamAgent.post("/widget-content", async (c) => {
     }
 
     manager = new MCPClientManager(
-      { [PLATFORM_SERVER_ID]: buildPlatformConfig(bearerToken) },
+      { [PLATFORM_SERVER_ID]: buildPlatformConfig(c, bearerToken) },
       {
         defaultTimeout: WEB_STREAM_TIMEOUT_MS,
         baseFetch: hostedMcpBaseFetch(),
@@ -781,7 +774,7 @@ mcpjamAgent.post("/widget-content", async (c) => {
     }
   } catch (error) {
     const routeError = mapRuntimeError(error, {
-      capture: agentRouteCapture("web.mcpjam-agent.widget-content"),
+      capture: agentRouteCapture("web.mcpjam-agent.widget-content", c.req.raw),
     });
     return webError(
       c,

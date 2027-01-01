@@ -5,7 +5,7 @@
  * Written after `cloud login`, refreshed after any other cloud command run
  * with that login once it is an hour old, and removed by `cloud logout`. No cache, or one for
  * another deployment, means nothing on: help lists released commands only.
- * Hiding is cosmetic; the backend refuses a beta's call on its own.
+ * Evals preview expires with the refresh window. The backend checks every call.
  */
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
@@ -71,7 +71,13 @@ export function readCachedFeatures(
   const cached = readCache(featureCachePath(env));
   const apiUrl = readStoredAuth(getAuthFilePath({ env }))?.apiUrl;
   if (!cached || (apiUrl !== undefined && cached.apiUrl !== apiUrl)) return {};
-  return featureAvailabilityFromReport(cached);
+  const age = Date.now() - cached.savedAt;
+  const previewIsFresh = apiUrl !== undefined && age >= 0 && age < STALE_AFTER_MS;
+  return featureAvailabilityFromReport({
+    enabled: previewIsFresh
+      ? cached.enabled
+      : cached.enabled.filter((key) => key !== "evals-preview"),
+  });
 }
 
 /** `cloud eval run` for `mcpjam cloud eval run`. */

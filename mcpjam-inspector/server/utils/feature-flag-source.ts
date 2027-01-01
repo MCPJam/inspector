@@ -9,7 +9,7 @@
  *   2. Otherwise, `MCPJAM_FEATURE_FLAGS` holds the same JSON object inline,
  *      with the same meaning. A host that sets variables but can't add a file
  *      uses it; Jamroom previews get their environment's flags this way.
- *   3. Otherwise, under `DO_NOT_TRACK`: every flag off, and PostHog is never
+ *   3. Otherwise, under either telemetry opt-out: every flag off, and PostHog is never
  *      asked. Evaluating a flag sends PostHog the actor's id, so the opt-out
  *      covers it.
  *   4. Otherwise: PostHog, which already answers every flag off when it
@@ -29,7 +29,12 @@
  * the first evaluation. A report never quotes the file.
  */
 import { readFileSync } from "node:fs";
-import { telemetryOptedOut } from "../../shared/sentry-identity.js";
+import {
+  CLIENT_FEATURE_FLAG_KEYS,
+  EVALS_PREVIEW_FLAG,
+  pickClientFeatureFlags,
+} from "../../shared/client-feature-flags.js";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
 import { logger } from "./logger.js";
 
 export type FeatureFlagAnswers = Readonly<Record<string, boolean | string>>;
@@ -142,7 +147,7 @@ function loadInlineFlags(text: string, report: Report): FeatureFlagAnswers {
  * Reads `MCPJAM_FEATURE_FLAGS_FILE`, or else `MCPJAM_FEATURE_FLAGS`, at boot,
  * when it is set, so missing or malformed answers are reported before the
  * first flag is evaluated. On stderr, because the logger prints in production
- * only with `VERBOSE_LOGS=true`, and under DO_NOT_TRACK, where fixed answers
+ * only with `VERBOSE_LOGS=true`, and under a telemetry opt-out, where fixed answers
  * are used, it reports nowhere else.
  */
 export function loadFeatureFlagFileAtBoot(): void {
@@ -166,7 +171,7 @@ export function resolveFeatureFlagSource(): FeatureFlagSource {
   if (path) return { kind: "file", answers: loadFlagFile(path, report) };
   const inline = inlineFlagText();
   if (inline) return { kind: "file", answers: loadInlineFlags(inline, report) };
-  return telemetryOptedOut(process.env.DO_NOT_TRACK)
+  return serverOptsOutOfTelemetry()
     ? { kind: "off" }
     : { kind: "posthog" };
 }
@@ -179,4 +184,16 @@ export function rolloutAnswerWithoutPostHog(key: string): boolean | undefined {
   const source = resolveFeatureFlagSource();
   if (source.kind === "posthog") return undefined;
   return source.kind === "file" && source.answers[key] === true;
+}
+
+// The app's actor-wide bootstrap survives project switches. Only the backend's
+// project query can supply Evals preview, including on Jamroom.
+export const ACTOR_CLIENT_FEATURE_FLAG_KEYS = CLIENT_FEATURE_FLAG_KEYS.filter(
+  (key) => key !== EVALS_PREVIEW_FLAG,
+);
+
+export function pickActorClientFeatureFlags(values: unknown) {
+  const flags = pickClientFeatureFlags(values);
+  delete flags[EVALS_PREVIEW_FLAG];
+  return flags;
 }

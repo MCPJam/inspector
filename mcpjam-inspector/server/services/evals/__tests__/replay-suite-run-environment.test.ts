@@ -8,10 +8,10 @@ import { ConvexError } from "convex/values";
 // Replays use the frozen client and environment; old backends fail closed
 // when they cannot identify the environment whose secrets would be delivered.
 
-const runEvalSuiteWithAiSdkMock = vi.fn(async (_options: Record<string, unknown>) => undefined);
+const runEvalSuiteWithAiSdkMock = vi.fn(async (_options: RunEvalSuiteOptions) => undefined);
 vi.mock("../../evals-runner.js", () => ({
-  runEvalSuiteWithAiSdk: (...args: unknown[]) =>
-    runEvalSuiteWithAiSdkMock(args[0] as Record<string, unknown>),
+  runEvalSuiteWithAiSdk: (options: RunEvalSuiteOptions) =>
+    runEvalSuiteWithAiSdkMock(options),
 }));
 
 const startSuiteRunWithRecorderMock = vi.fn(async () => ({
@@ -67,7 +67,13 @@ vi.mock("../../../utils/org-model-config.js", async (importOriginal) => ({
 
 import { prepareSuiteReplayFromRun, executeSuiteReplayFromRun } from "../replay-suite-run.js";
 import { buildReplayManager, fetchReplayConfig, storeReplayConfig } from "../route-helpers.js";
-import { namePin } from "../../../test/support/skill-delivery.js";
+import {
+  agentLoads,
+  namePin,
+  serverPinWithFile,
+} from "../../../test/support/skill-delivery.js";
+import { resolveTurnSkills } from "../../environments/turn-skills.js";
+import type { RunEvalSuiteOptions } from "../../evals-runner.js";
 import type { RunPinnedSkill } from "../run-plugin-snapshot.js";
 
 /** A source run that WAS environment-backed, replayed by an ordinary caller. */
@@ -322,6 +328,33 @@ describe("prepareSuiteReplayFromRun — the source run's skills", () => {
         (skill: { name: string }) => skill.name,
       ),
     ).toEqual(["deploy"]);
+  });
+
+  it("loads the replay's frozen server skill without changing its snapshot identity", async () => {
+    const pin = await serverPinWithFile();
+    const { client } = clientWithPins([pin]);
+    const prepared = await prepareSuiteReplayFromRun({
+      convexClient: client,
+      convexAuthToken: "token",
+      sourceRunId: "source-run-1",
+    });
+    await prepared.execute();
+
+    const { pinnedSkillSource }: RunEvalSuiteOptions =
+      runEvalSuiteWithAiSdkMock.mock.calls[0]![0];
+    expect(pinnedSkillSource?.pins).toEqual([pin]);
+    expect(pinnedSkillSource?.harnessSkills[0]?.contentHash).toBe(
+      pin.aggregateHash,
+    );
+    expect(pinnedSkillSource?.set.serverSkills[0]?.aggregateHash).toBe(
+      pin.aggregateHash,
+    );
+    if (!pinnedSkillSource) throw new Error("Replay did not prepare its pins");
+    const plan = resolveTurnSkills({
+      source: pinnedSkillSource,
+      runtime: { kind: "agent" },
+    });
+    expect(await agentLoads(plan, "docs/search")).toContain(pin.content);
   });
 
   it("hands a replay of a run without skills an empty set, never the project's", async () => {

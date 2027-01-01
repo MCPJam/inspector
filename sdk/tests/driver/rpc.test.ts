@@ -98,6 +98,41 @@ describe("RpcConnection", () => {
     await failed;
   });
 
+  it("cancels only the incoming request named by a notification", async () => {
+    const { connection, replies, send } = rawPeer();
+    const control = Promise.withResolvers<void>();
+    connection.handle("run", async (_, { requestId, abortSignal }) => {
+      if (requestId === 1) {
+        await new Promise<void>((resolve) =>
+          abortSignal.addEventListener("abort", () => resolve(), { once: true })
+        );
+      } else {
+        await control.promise;
+      }
+      return abortSignal.aborted ? "cancelled" : "completed";
+    });
+    const rpc = (message: Record<string, unknown>) =>
+      send(JSON.stringify({ jsonrpc: "2.0", ...message }));
+    const cancel = (requestId: number) =>
+      rpc({ method: "driver.cancel", params: { requestId } });
+
+    await rpc({ id: 1, method: "run" });
+    await rpc({ id: 2, method: "run" });
+    await cancel(99);
+    expect(replies).toEqual([]);
+    await cancel(1);
+    await cancel(1);
+    expect(replies.map(({ id, result }) => [id, result])).toEqual([
+      [1, "cancelled"],
+    ]);
+    control.resolve();
+    await cancel(99);
+    expect(replies.map(({ id, result }) => [id, result])).toEqual([
+      [1, "cancelled"],
+      [2, "completed"],
+    ]);
+  });
+
   it("ignores an error reply with no id instead of answering it", async () => {
     const { replies, send } = rawPeer();
     await send(

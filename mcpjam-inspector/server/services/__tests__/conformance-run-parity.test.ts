@@ -28,13 +28,15 @@ vi.mock("../evals/route-helpers.js", () => ({
 
 import { runProtocolConformance } from "../../routes/shared/conformance.js";
 import {
-  decodeStoredProbes,
   protocolProbeFields,
   protocolRunOptions,
   runnableSelection,
   storedSelection,
   type ConformanceProbes,
 } from "../../../shared/conformance-settings.js";
+import {
+  decodeStoredProbes,
+} from "../../../shared/conformance-stored-probes.js";
 import { executePersistedConformanceRun } from "../conformance-run-executor.js";
 import {
   readConformanceRunSettings,

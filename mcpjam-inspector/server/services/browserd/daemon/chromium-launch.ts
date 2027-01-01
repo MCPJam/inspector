@@ -729,6 +729,7 @@ export function registerCdpAttacher(
 }
 
 export interface LaunchBrowserdContextOptions {
+  daemonHandlesSignals?: boolean;
   /** Present only on local managed browsers; hosted policy is unchanged. */
   securityPolicy?: LocalBrowserSecurityPolicy;
   /**
@@ -927,6 +928,9 @@ export async function launchBrowserdContext(
           })
         : undefined;
     const launchArgs = {
+      ...(options.daemonHandlesSignals
+        ? { handleSIGINT: false, handleSIGTERM: false }
+        : {}),
       ...(proxy ? { proxy: proxy.proxy } : {}),
       headless: options.headless ?? false,
       ...(options.channel ? { channel: options.channel } : {}),

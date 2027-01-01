@@ -33,6 +33,7 @@ import {
 } from "../host-config/host-connection.js";
 import {
   HOST_TEMPLATE_IDS,
+  retiredTemplateError,
   seedHostTemplate,
   type HostTemplateId,
 } from "../host-config/templates/index.js";
@@ -605,19 +606,19 @@ export function preflightSuiteFile(
   }
 
   let host: ResolvedLocalHost | undefined;
-  if (options.hostTemplateId !== undefined) {
-    if (
-      !(HOST_TEMPLATE_IDS as readonly string[]).includes(options.hostTemplateId)
-    ) {
+  const id = options.hostTemplateId;
+  if (id !== undefined) {
+    if (!(HOST_TEMPLATE_IDS as readonly string[]).includes(id)) {
       throw refusal({
         code: "HOST_TEMPLATE_UNKNOWN",
         phase: "validation",
         category: "usage",
-        summary: `Unknown host template "${options.hostTemplateId}". Valid hosts: ${HOST_TEMPLATE_IDS.join(", ")}.`,
+        summary: retiredTemplateError(id) ??
+          `Unknown host template "${id}". Valid hosts: ${HOST_TEMPLATE_IDS.join(", ")}.`,
         problems: [],
       });
     }
-    host = resolveHost(options.hostTemplateId);
+    host = resolveHost(id);
   }
 
   const modelProblems: SuiteFileRunProblem[] = [];
