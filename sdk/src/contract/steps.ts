@@ -57,7 +57,9 @@
  *
  *  - `toolCallStep.arguments` — the tool's OWN argument object. Its keys come
  *    from the server's input schema, not from this contract; closing it would
- *    mean this file had to know every tool's arguments.
+ *    mean this file had to know every tool's arguments. `viewToolReturned`'s
+ *    `arguments` and `fields` are open for the same reason: the view tool's
+ *    schema owns their keys.
  *  - The reused `predicateSchema` inside an `assert` step. That union is a
  *    separate contract module (`../predicates/types.ts`) with its own Convex
  *    mirror and its own parity fixtures, and it is authored from many more
@@ -185,6 +187,13 @@ const toolCallArgumentsSchema = z.record(z.string(), z.unknown()).refine(
   }
 );
 
+/**
+ * Where a client opens an App from instead of calling its tool: `global` is
+ * its App sidebar, `thread` the conversation panel. Absent, the tool is called
+ * with `arguments`.
+ */
+export const TOOL_CALL_ENTRYPOINTS = ["global", "thread"] as const;
+
 export const toolCallStepSchema = z
   .object({
     id: z.string(),
@@ -209,8 +218,19 @@ export const toolCallStepSchema = z
       .positive()
       .max(MAX_PROBE_RENDER_TIMEOUT_MS)
       .optional(),
+    /** The client opens the App itself, so it is sent no arguments. */
+    entrypoint: z.enum(TOOL_CALL_ENTRYPOINTS).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (step) =>
+      step.entrypoint === undefined || Object.keys(step.arguments).length === 0,
+    {
+      path: ["arguments"],
+      message:
+        "toolCall step arguments must be {} when entrypoint is set. Remove the arguments, or remove entrypoint to call the tool with them.",
+    }
+  );
 export type ToolCallStep = z.infer<typeof toolCallStepSchema>;
 
 // ── interact (PURE actions — never an assertion) ─────────────────────────────
@@ -366,6 +386,29 @@ export const widgetAssertionSchema = z.discriminatedUnion("kind", [
       calledToolName: z.string().min(1),
     })
     .strict(),
+  // What the App's read-only view tool returns when called with `arguments`
+  // (default `{}`): `fields` each deep-equal `structuredContent[key]`, or the
+  // result's text `contains` a string. Exactly one of the two.
+  z
+    .object({
+      kind: z.literal("viewToolReturned"),
+      toolName: z.string().min(1),
+      viewToolName: z.string().min(1),
+      arguments: toolCallArgumentsSchema.optional(),
+      fields: z
+        .record(z.string(), z.unknown())
+        .refine((fields) => Object.keys(fields).length > 0, {
+          message:
+            "viewToolReturned fields must have at least one key. Add the keys to compare, or use contains.",
+        })
+        .optional(),
+      contains: z.string().min(1).max(MAX_SCRIPTED_STEP_TEXT_CHARS).optional(),
+    })
+    .strict()
+    .refine((a) => (a.fields === undefined) !== (a.contains === undefined), {
+      message:
+        "viewToolReturned needs exactly one of fields or contains. Use fields to compare values, or contains to look for text.",
+    }),
 ]);
 export type WidgetAssertion = z.infer<typeof widgetAssertionSchema>;
 

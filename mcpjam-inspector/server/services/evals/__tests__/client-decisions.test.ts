@@ -113,7 +113,7 @@ describe("the decisions channel", () => {
     const { state } = await runIteration();
     expect(state.clientDecisionLog?.decisions).toEqual([
       { kind: "approval", server: "flights", tool: "book_flight", outcome: "approved" },
-      { kind: "question", server: "flights", tool: "book_flight", message: "Which city?", outcome: "accepted" },
+      { kind: "question", server: "flights", tool: "book_flight", message: "Which city?", outcome: "accepted", content: { city: "Lima" } },
       { kind: "question", server: "flights", tool: "book_flight", message: "Seat preference?", outcome: "declined", offRecording: true },
       // Past the rule's cap of one.
       { kind: "approval", server: "flights", tool: "book_flight", outcome: "denied", offRecording: true },
@@ -138,8 +138,22 @@ describe("the decisions channel", () => {
     ])).toEqual([
       ["serverAsked", true, 'asked 1 question containing "Which city" from flights'],
       ["approvalDecided", true, "1 call to book_flight approved"],
-      ["serverAsked", false, 'asked 0 question containing "passport"; expected at least 1'],
+      ["serverAsked", false, 'asked 0 questions containing "passport"; expected at least 1'],
       ["approvalDecided", false, "1 call to book_flight approved; expected at least 2"],
+    ]);
+  });
+
+  it("counts a question toward serverAsked only when it was answered as the check says", async () => {
+    const { state } = await runIteration();
+    const asked = { type: "serverAsked", server: "flights", messageContains: "Which city" } as const;
+    expect(grade(state.clientDecisionLog?.decisions, [
+      { ...asked, answer: { action: "accept", fields: { city: "Lima" } } },
+      { ...asked, answer: { action: "accept", fields: { city: "Cusco" } } },
+      { ...asked, answer: { action: "decline" } },
+    ])).toEqual([
+      ["serverAsked", true, 'asked 1 question containing "Which city" from flights; 1 answered accept with city = "Lima"'],
+      ["serverAsked", false, 'asked 1 question containing "Which city" from flights; 0 answered accept with city = "Cusco"; expected at least 1'],
+      ["serverAsked", false, 'asked 1 question containing "Which city" from flights; 0 answered decline; expected at least 1'],
     ]);
   });
 

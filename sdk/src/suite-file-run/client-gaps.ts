@@ -1,7 +1,7 @@
 /**
  * What a local run cannot do for want of a client: apply a case's approval
- * rules, or record the questions and approvals two checks read. A hosted run's
- * client does both.
+ * rules, record the questions and approvals two checks read, or record what an
+ * App put in the model's context. A hosted run's client does all three.
  */
 
 import { CLIENT_DECISION_PREDICATE_KINDS } from "../predicates/types.js";
@@ -19,6 +19,14 @@ function decisionCheck(
     typeof assertion === "object" && assertion !== null
       ? (assertion as { type?: unknown }).type
       : undefined;
+  if (type === "viewContextSent") {
+    return {
+      caseId,
+      ...where,
+      reason: "viewContextAssertion",
+      message: `asserts viewContextSent, which reads what an App put in the model's context, and a local run opens no App. Remove it, or ${HOSTED}.`,
+    };
+  }
   if (
     typeof type !== "string" ||
     !(CLIENT_DECISION_PREDICATE_KINDS as readonly string[]).includes(type)

@@ -10,6 +10,7 @@ import {
 } from "@mcpjam/sdk/contract";
 import {
   PREDICATE_KIND_LABELS,
+  UNOFFERED_ASSERTION_KINDS,
   blankPredicate,
 } from "@/shared/predicate-kinds";
 import { WIDGET_ASSERTION_LABELS } from "@/shared/steps";
@@ -64,6 +65,7 @@ it("covers every predicate, widget assertion and action once, each with an icon"
       .sort(),
   ).toEqual(
     Object.keys(PREDICATE_KIND_LABELS)
+      .filter((k) => !UNOFFERED_ASSERTION_KINDS.has(k as never))
       .map((k) => `check:${k}`)
       .sort(),
   );
@@ -73,6 +75,7 @@ it("covers every predicate, widget assertion and action once, each with an icon"
       .sort(),
   ).toEqual(
     Object.keys(WIDGET_ASSERTION_LABELS)
+      .filter((k) => k !== "viewToolReturned")
       .map((k) => `widget:${k}`)
       .sort(),
   );
@@ -84,6 +87,11 @@ it("covers every predicate, widget assertion and action once, each with an icon"
     if (entry.choice.kind === "check")
       expect(blankPredicate(entry.choice.predicateKind).role).toBe("advisory");
   }
+});
+it("leaves out the App view checks until their editors exist", () => {
+  const keys = EVAL_ADD_CATALOG.map((entry) => entry.key);
+  expect(keys).not.toContain("check:viewContextSent");
+  expect(keys).not.toContain("widget:viewToolReturned");
 });
 it("files every assertion under the chain stage the contract reports it at", () => {
   // The heading a reader picks an assertion from must be the heading its

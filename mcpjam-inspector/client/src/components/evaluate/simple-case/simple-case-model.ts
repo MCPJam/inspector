@@ -661,6 +661,9 @@ export function inAppStepLabel(step: InAppStep): string {
   if (step.assertion.kind === "widgetToolCalled") {
     return `${kindLabel} · ${step.assertion.calledToolName}`;
   }
+  if (step.assertion.kind === "viewToolReturned") {
+    return `${kindLabel} · ${step.assertion.viewToolName}`;
+  }
   const target = locatorTarget({
     kind: "click",
     target: step.assertion.target,

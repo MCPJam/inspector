@@ -73,6 +73,7 @@ function ellipsisOperand(predicate: Predicate): string {
       return trimmed(predicate.toolName);
     case "responseContains":
     case "toolResultContains":
+    case "viewContextSent":
       return trimmed(predicate.needle);
     case "responseCloseTo":
       return trimmed(predicate.reference);
@@ -170,6 +171,8 @@ function widgetValue(assertion: WidgetAssertion): string {
     }
     case "widgetToolCalled":
       return trimmed(assertion.calledToolName);
+    case "viewToolReturned":
+      return trimmed(assertion.viewToolName);
     case "elementVisible":
     case "elementHidden":
       return where(assertion.target);

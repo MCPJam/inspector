@@ -454,6 +454,7 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                       exclusiveMinimum: 0,
                       maximum: 120000,
                     },
+                    entrypoint: { type: "string", enum: ["global", "thread"] },
                   },
                   required: [
                     "id",
@@ -788,6 +789,34 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                                 },
                               },
                               required: ["kind", "toolName", "calledToolName"],
+                              additionalProperties: false,
+                            },
+                            {
+                              type: "object",
+                              properties: {
+                                kind: {
+                                  type: "string",
+                                  const: "viewToolReturned",
+                                },
+                                toolName: { type: "string", minLength: 1 },
+                                viewToolName: { type: "string", minLength: 1 },
+                                arguments: {
+                                  type: "object",
+                                  propertyNames: { type: "string" },
+                                  additionalProperties: {},
+                                },
+                                fields: {
+                                  type: "object",
+                                  propertyNames: { type: "string" },
+                                  additionalProperties: {},
+                                },
+                                contains: {
+                                  type: "string",
+                                  minLength: 1,
+                                  maxLength: 5000,
+                                },
+                              },
+                              required: ["kind", "toolName", "viewToolName"],
                               additionalProperties: false,
                             },
                           ],
@@ -1459,6 +1488,32 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                                   type: "integer",
                                   exclusiveMinimum: 0,
                                   maximum: 9007199254740991,
+                                },
+                                answer: {
+                                  type: "object",
+                                  properties: {
+                                    action: {
+                                      type: "string",
+                                      enum: ["accept", "decline", "cancel"],
+                                    },
+                                    fields: {
+                                      type: "object",
+                                      propertyNames: { type: "string" },
+                                      additionalProperties: {
+                                        anyOf: [
+                                          { type: "string" },
+                                          { type: "number" },
+                                          { type: "boolean" },
+                                          {
+                                            type: "array",
+                                            items: { type: "string" },
+                                          },
+                                        ],
+                                      },
+                                    },
+                                  },
+                                  required: ["action"],
+                                  additionalProperties: false,
                                 },
                                 role: {
                                   type: "string",
@@ -2259,6 +2314,46 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                               },
                               required: ["type"],
                             },
+                            {
+                              type: "object",
+                              properties: {
+                                kind: { not: {} },
+                                type: {
+                                  type: "string",
+                                  const: "viewContextSent",
+                                },
+                                toolName: { type: "string", minLength: 1 },
+                                needle: {
+                                  type: "string",
+                                  minLength: 1,
+                                  maxLength: 1000,
+                                },
+                                caseSensitive: { type: "boolean" },
+                                role: {
+                                  type: "string",
+                                  enum: ["gating", "advisory", "required"],
+                                },
+                                severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
+                              },
+                              required: ["type", "needle"],
+                            },
                           ],
                         },
                       ],
@@ -2803,6 +2898,29 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                       type: "integer",
                       exclusiveMinimum: 0,
                       maximum: 9007199254740991,
+                    },
+                    answer: {
+                      type: "object",
+                      properties: {
+                        action: {
+                          type: "string",
+                          enum: ["accept", "decline", "cancel"],
+                        },
+                        fields: {
+                          type: "object",
+                          propertyNames: { type: "string" },
+                          additionalProperties: {
+                            anyOf: [
+                              { type: "string" },
+                              { type: "number" },
+                              { type: "boolean" },
+                              { type: "array", items: { type: "string" } },
+                            ],
+                          },
+                        },
+                      },
+                      required: ["action"],
+                      additionalProperties: false,
                     },
                     role: {
                       type: "string",
@@ -3412,6 +3530,34 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                     },
                   },
                   required: ["type"],
+                },
+                {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", const: "viewContextSent" },
+                    toolName: { type: "string", minLength: 1 },
+                    needle: { type: "string", minLength: 1, maxLength: 1000 },
+                    caseSensitive: { type: "boolean" },
+                    role: {
+                      type: "string",
+                      enum: ["gating", "advisory", "required"],
+                    },
+                    severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
+                  },
+                  required: ["type", "needle"],
                 },
               ],
             },

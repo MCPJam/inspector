@@ -491,6 +491,7 @@ const PREDICATE_PURPOSE: Record<PredicateKind, string> = {
   noEndingQuestion: "Catch an answer that ends by asking",
   // What the server sent back, and what it cost to read.
   toolResultContains: "Check what a tool returned",
+  viewContextSent: "Check what a view sent to the model",
   toolResultMatches: "Check what the tool returned",
   toolResultMatchesSchema: "Check the shape of what a tool returned",
   toolResultSizeUnder: "Track a tool's payload growing",
@@ -513,6 +514,7 @@ const WIDGET_PURPOSE: Record<WidgetAssertion["kind"], string> = {
   elementHidden: "Verify the view hides this element",
   inputValue: "Verify this field's value",
   widgetToolCalled: "Verify the click calls the right tool",
+  viewToolReturned: "Verify what the view tool returns",
 };
 
 /**

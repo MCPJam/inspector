@@ -18,7 +18,12 @@ import type {
   RunnerBrowserInteractionStep,
 } from "@/shared/eval-trace";
 import type { ElementLocator } from "@/shared/scripted-steps";
-import type { InteractAction, WidgetAssertion } from "@/shared/steps";
+import {
+  VIEW_TOOL_CHECK_UNSUPPORTED,
+  type DomWidgetAssertion,
+  type InteractAction,
+  type WidgetAssertion,
+} from "@/shared/steps";
 import {
   describeScriptedStep,
   interactActionToScriptedStep,
@@ -149,6 +154,7 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
     },
 
     async evaluateWidgetAssertion(toolName: string, assertion: WidgetAssertion): Promise<WidgetStepOutcome> {
+      if (assertion.kind === "viewToolReturned") return { ok: false, reason: VIEW_TOOL_CHECK_UNSUPPORTED };
       const startedAt = Date.now();
       const found = await findApp(toolName);
       const outcome = found.ok ? judge(found.app.root, assertion, calledDuringSteps) : found;
@@ -219,7 +225,7 @@ async function runAction(
 
 function judge(
   root: A11yNode,
-  assertion: WidgetAssertion,
+  assertion: DomWidgetAssertion,
   calls: readonly EvalTraceWidgetToolCall[],
 ): WidgetStepOutcome {
   if (assertion.kind === "widgetToolCalled") {

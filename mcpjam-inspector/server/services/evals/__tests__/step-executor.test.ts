@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { sanitizePredicate } from "@mcpjam/sdk/predicates";
-import type { TestStep } from "@/shared/steps";
+import { TOOL_CALL_ENTRYPOINT_UNSUPPORTED, type TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
   executeSteps,
@@ -231,6 +231,36 @@ describe("step-executor", () => {
     expect(state.toolCalls).toEqual([
       { toolName: "create_view", arguments: {} },
     ]);
+  });
+
+  it.each([undefined, "approve", "deny"] as const)("refuses unsupported entrypoints before saved approval %s", async (approval) => {
+    const steps: TestStep[] = [
+      {
+        id: "s1",
+        kind: "toolCall",
+        serverName: "cad",
+        toolName: "show_parts",
+        arguments: {},
+        entrypoint: "global",
+        ...(approval ? { approval } : {}),
+      },
+      { id: "s2", kind: "prompt", prompt: "Which part is open?" },
+    ];
+    const handlers = makeHandlers();
+    const onScriptedApproval = vi.fn();
+    const result = await executeSteps({
+      steps,
+      state: createStepExecutionState(),
+      browser: makeBrowser(),
+      handlers,
+      onScriptedApproval,
+    });
+    // Both the local and the hosted handlers are reached only through here, so
+    // neither runs the entrypoint tool as a plain call.
+    expect(result.iterationError).toBe(TOOL_CALL_ENTRYPOINT_UNSUPPORTED);
+    expect(onScriptedApproval).not.toHaveBeenCalled();
+    expect(handlers.onToolCall).not.toHaveBeenCalled();
+    expect(handlers.onPrompt).not.toHaveBeenCalled();
   });
 
   it("passes verdict when a transcript-predicate assert passes against the state snapshot", async () => {
