@@ -2,6 +2,8 @@ import type { ComponentProps, ReactNode } from "react";
 import { describe, it, expect, vi } from "vitest";
 import type { ToolUIPart, UITools } from "ai";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import { ScenarioHostStyleProvider } from "@/contexts/scenario-client-style-context";
 import { PlaygroundTerminalPresentationProvider } from "@/contexts/playground-terminal-presentation";
 import type { PreferencesState } from "@/stores/preferences/preferences-store";
@@ -13,28 +15,6 @@ type WidgetDebugState = ReturnType<typeof useWidgetDebugStore.getState>;
  * In a Playground terminal client the tool card swaps the MCP icon for the
  * client's tool glyph. Mock stack mirrors tool-part-harness-label.test.tsx.
  */
-
-vi.mock("lucide-react", () => {
-  const s = (props: ComponentProps<"div">) => <div {...props} />;
-  return {
-    Box: s,
-    Check: s,
-    ChevronDown: s,
-    Database: s,
-    Loader2: s,
-    Maximize2: s,
-    MessageCircle: s,
-    Pencil: s,
-    PictureInPicture2: s,
-    Play: s,
-    RotateCcw: s,
-    Shield: s,
-    ShieldCheck: s,
-    ShieldX: s,
-    Terminal: s,
-    X: s,
-  };
-});
 
 vi.mock("@/stores/preferences/preferences-provider", () => ({
   usePreferencesStore: <T,>(
@@ -101,6 +81,10 @@ vi.mock("../text-part", () => ({
 
 import { ToolPart } from "../tool-part";
 
+const PlaygroundTools = withDevtools(
+  createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+);
+
 const part: ToolUIPart<UITools> = {
   type: "tool-invocation",
   toolCallId: "call-1",
@@ -117,6 +101,7 @@ describe("ToolPart in a Playground terminal client", () => {
           <ToolPart part={part} serverId="srv" />
         </PlaygroundTerminalPresentationProvider>
       </ScenarioHostStyleProvider>,
+      { wrapper: PlaygroundTools },
     );
     expect(screen.getByText("└")).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelector('img[src="/mcp.svg"]')).toBeNull();
