@@ -83,8 +83,10 @@ export function ArgumentFields({
             <span className="ml-2 text-muted-foreground">(optional)</span>
           )}
         </span>
-        {!field.required &&
-        (field.type === "boolean" || field.type === "enum") ? (
+        {/* A tick box cannot say "not set", so it would show an answer that
+            is not sent. */}
+        {field.type === "boolean" ||
+        (field.type === "enum" && !field.required) ? (
           <select
             className="h-8 w-full rounded-md border border-input bg-background px-2"
             value={field.isSet ? String(field.value) : ""}
@@ -96,7 +98,9 @@ export function ArgumentFields({
               );
             }}
           >
-            <option value="">Not set</option>
+            <option value="" disabled={field.required}>
+              {field.required ? "Select an option" : "Not set"}
+            </option>
             {(field.type === "boolean" ? ["true", "false"] : field.enum)?.map(
               (value) => (
                 <option key={value} value={value}>

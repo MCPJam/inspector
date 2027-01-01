@@ -126,9 +126,7 @@ function fieldsFor(
   return applyParametersToFields(
     generateFormFieldsFromSchema(inputSchema).map((field) => {
       if (field.required) {
-        return defaults.required || field.type === "boolean"
-          ? field
-          : { ...field, value: "" };
+        return defaults.required ? field : { ...field, value: "" };
       }
       return defaults.optional && field.isSet
         ? field
@@ -202,11 +200,18 @@ function SchemaArgsForm({
 
   // An empty box is not an answer: a required one left empty stays out, so
   // the check keeps saying it needs input instead of sending "". A box that
-  // does not parse stays out too, rather than going out as raw text.
-  const argsFrom = (next: FormField[]) =>
-    buildParametersFromFields(
+  // does not parse stays out too, rather than going out as raw text. An ""
+  // saved on purpose (as Raw JSON) stays until its own box changes.
+  const argsFrom = (next: FormField[]) => ({
+    ...Object.fromEntries(
+      next
+        .filter((field) => field.value === "" && value[field.name] === "")
+        .map((field) => [field.name, ""]),
+    ),
+    ...buildParametersFromFields(
       next.filter((field) => field.value !== "" && !unparsable(field)),
-    );
+    ),
+  });
   const update = (next: FormField[]) => {
     const args = argsFrom(next);
     setDraft({

@@ -302,3 +302,53 @@ it("does not bring a default back after Raw JSON removes it", () => {
   expect(screen.getByPlaceholderText("Enter level")).toHaveValue("");
   expect(sent()).toEqual({});
 });
+
+it("shows a required yes/no argument left out of Raw JSON as not picked", () => {
+  render(
+    <Editor
+      inputSchema={{
+        type: "object",
+        properties: {
+          message: { type: "string" },
+          enabled: { type: "boolean", default: true },
+        },
+        required: ["message", "enabled"],
+      }}
+    />,
+  );
+  expect(sent()).toEqual({ enabled: true });
+  fireEvent.click(screen.getByRole("button", { name: "Raw JSON" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Tool arguments" }), {
+    target: { value: '{"message":"hi"}' },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Form" }));
+  const enabled = screen.getByRole("combobox", { name: /enabled/ });
+  expect(enabled).toHaveDisplayValue("Select an option");
+
+  fireEvent.change(screen.getByRole("textbox", { name: /message/ }), {
+    target: { value: "hello" },
+  });
+  expect(sent()).toEqual({ message: "hello" });
+  fireEvent.change(enabled, { target: { value: "false" } });
+  expect(sent()).toEqual({ message: "hello", enabled: false });
+});
+
+it("keeps an empty text saved on purpose when another argument changes", () => {
+  render(
+    <Editor
+      initial={{ message: "", tone: "warm" }}
+      inputSchema={{
+        type: "object",
+        properties: { message: { type: "string" }, tone: { type: "string" } },
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: /tone/ }), {
+    target: { value: "cold" },
+  });
+  expect(sent()).toEqual({ message: "", tone: "cold" });
+  const message = screen.getByRole("textbox", { name: /message/ });
+  fireEvent.change(message, { target: { value: "hi" } });
+  fireEvent.change(message, { target: { value: "" } });
+  expect(sent()).toEqual({ tone: "cold" });
+});
