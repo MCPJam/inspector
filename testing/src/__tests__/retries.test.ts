@@ -15,7 +15,7 @@ const MODES = ["seeded", "guided", "everyCase", "replay"] as const;
 
 function optionsFor(mode: (typeof MODES)[number]): PropertyOptions {
   if (mode === "everyCase") return { everyCase: true, maxCases: 100, maxMs };
-  if (mode === "replay") return { replay: [2, 1], maxMs };
+  if (mode === "replay") return { replay: [1, 2], maxMs };
   return { runs: 4, seed: 1, maxMs, ...(mode === "guided" && { follow }) };
 }
 
