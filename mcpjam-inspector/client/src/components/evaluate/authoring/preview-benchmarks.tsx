@@ -18,6 +18,7 @@ import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { benchmarkApi } from "./benchmark-api";
 import { authoringApi, type Revision } from "./authoring-api";
 import { BenchmarkRuns } from "./benchmark-runs";
+import { BenchmarkTestAccounts } from "./persona-test-accounts";
 import { CreateBenchmarkDialog } from "./create-benchmark-dialog";
 import { JourneyPinDialog } from "./journey-pin-dialog";
 import { previewRunPath } from "./preview-result-navigation";
@@ -227,6 +228,11 @@ function BenchmarkDetail({
           Configure Benchmark
         </Button>
       </header>
+      <BenchmarkTestAccounts
+        projectId={projectId}
+        suite={suite}
+        personas={Array.from(groups.values(), ({ revision }) => revision.persona)}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold">Journeys</h3>
         <Button variant="outline" asChild>

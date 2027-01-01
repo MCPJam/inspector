@@ -243,6 +243,7 @@ function ProjectJourneyPinDialog({
               suite={selectedBenchmark}
               caseId={caseId}
               revisionId={revision._id}
+              persona={revision.persona}
               revision={revision.revision}
               pinned={selectionReady}
               steps={revision.content.caseDefinition.steps}
