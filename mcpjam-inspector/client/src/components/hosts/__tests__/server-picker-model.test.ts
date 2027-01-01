@@ -5,9 +5,7 @@
  * one inside the other. Storage does not change: every selection is still a
  * `serverAttachments` row. Picking a single server resolves to the row that
  * holds exactly that server — reusing one when it exists — so a bare server
- * needs no new column. Those rows stay listed on the Groups tab so a group
- * the user named after its only server is not indistinguishable from a
- * stand-in and then hidden.
+ * needs no new column.
  *
  * Pure so the rules are testable without a popover and a Convex mock, the same
  * way `server-group-name.ts` and `cloud-server-readiness.ts` are.
@@ -18,7 +16,6 @@ import {
   findSoloGroup,
   groupDeletedServerReason,
   isServerStandIn,
-  listGroupsForTab,
   resolvePickerSelection,
   resolveServerConnection,
 } from "../server-picker-model";
@@ -44,48 +41,6 @@ const TRIO = group(
   ["alpha", "beta", "gamma"],
 );
 
-describe("listGroupsForTab", () => {
-  it("keeps a one-server row named after its server", () => {
-    // Same shape as a group the user created and named after that server.
-    // Hiding it made the Groups tab lie about what they had just written.
-    expect(
-      listGroupsForTab([SOLO_ALPHA, PAIR, TRIO]).map((g) => g._id),
-    ).toEqual(["g_alpha", "g_pair", "g_trio"]);
-  });
-
-  it("KEEPS a one-server group the user named themselves", () => {
-    // Both halves of the rule must hold. A group of one server called
-    // something of its own is a deliberate group, not a server's stand-in.
-    const named = group("g_x", "My prod server", ["srv_9"], ["prod"]);
-    expect(listGroupsForTab([named, PAIR]).map((g) => g._id)).toEqual([
-      "g_x",
-      "g_pair",
-    ]);
-  });
-
-  it("keeps a stand-in whose name differs only by case or padding", () => {
-    // Same normalization `deriveServerGroupName` uses for its collision
-    // check — "Alpha" is still that server's stand-in, and still listed.
-    const padded = group("g_p", "  Alpha ", ["srv_1"], ["alpha"]);
-    expect(listGroupsForTab([padded, PAIR]).map((g) => g._id)).toEqual([
-      "g_p",
-      "g_pair",
-    ]);
-  });
-
-  it("KEEPS a one-server row whose server name is unresolved", () => {
-    // With no name to compare against, the rule cannot be evaluated. Fail
-    // OPEN — hiding a row we cannot judge would strand it.
-    const unresolved = group("g_u", "orphan", ["srv_7"], []);
-    expect(listGroupsForTab([unresolved]).map((g) => g._id)).toEqual(["g_u"]);
-  });
-
-  it("keeps an empty group visible — it is not a server in disguise", () => {
-    const empty = group("g_empty", "Group 9", [], []);
-    expect(listGroupsForTab([empty])).toEqual([empty]);
-  });
-});
-
 describe("rows persisted before `resolvedServerNames` existed", () => {
   // Four readers in the repo guard this field with `?? []`
   // (server-picker.tsx, generate-target-recency.ts, evals/helpers.ts ×2), so
@@ -96,11 +51,6 @@ describe("rows persisted before `resolvedServerNames` existed", () => {
   it("does not throw when judging one", () => {
     expect(() => isServerStandIn(legacy)).not.toThrow();
     expect(isServerStandIn(legacy)).toBe(false);
-  });
-
-  it("keeps it listed instead of crashing the tab", () => {
-    expect(() => listGroupsForTab([legacy])).not.toThrow();
-    expect(listGroupsForTab([legacy]).map((g) => g._id)).toEqual(["g_l"]);
   });
 
   it("resolves it as a group, by its own name", () => {
@@ -127,13 +77,6 @@ describe("a stand-in whose name had to be suffixed", () => {
 
   it("is reused instead of minting another row", () => {
     expect(findSoloGroup([SUFFIXED], "srv_1")).toBe(SUFFIXED);
-  });
-
-  it("stays on the Groups tab, like any other stand-in", () => {
-    expect(listGroupsForTab([SUFFIXED, PAIR]).map((g) => g._id)).toEqual([
-      "g_2",
-      "g_pair",
-    ]);
   });
 
   it("is labelled with the SERVER, not with the suffixed row name", () => {
@@ -342,8 +285,7 @@ describe("resolvePickerSelection", () => {
 
   it("reads a one-server row with NO resolvable name as a group", () => {
     // The stand-in rule needs a name to compare against. With none, it cannot
-    // be judged — so this stays a group, exactly as `listGroupsForTab` keeps
-    // it listed. One criterion, one answer, in both readers.
+    // be judged — so this stays a group, not a server.
     const nameless = group("g_n", "orphan", ["srv_7"], []);
     expect(resolvePickerSelection([nameless], "g_n")).toEqual({
       kind: "group",

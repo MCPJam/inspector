@@ -50,22 +50,6 @@ export function isServerStandIn(group: PickerGroup): boolean {
   return /^[1-9][0-9]*$/.test(suffix) && Number(suffix) >= 2;
 }
 
-/**
- * Groups tab rows.
- *
- * Stand-ins used to be dropped so a server did not appear on both tabs.
- * A group the user created and named after its only server is the same
- * shape — there is no column to tell the two apart — so hiding stand-ins
- * hid groups they had just made, while the backend still reserved the
- * name. List every row; `findSoloGroup` still reuses a stand-in when the
- * Servers tab is clicked. Delete is how a leftover stand-in is cleared.
- */
-export function listGroupsForTab(
-  groups: readonly PickerGroup[],
-): PickerGroup[] {
-  return [...groups];
-}
-
 export const DELETED_SERVER_PLACEHOLDER = "[deleted server]";
 
 export function formatQuotedList(names: readonly string[]): string {
