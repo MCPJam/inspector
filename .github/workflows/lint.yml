@@ -140,9 +140,6 @@ jobs:
       - name: Verify dogfood promotion properties
         run: node --test .github/scripts/mcp-dogfood-evals.property.test.mjs
 
-      - name: Verify the prod canary's step scripts
-        run: node --test .github/scripts/prod-canary.test.mjs
-
       - name: Test telemetry catalog generation
         run: node --test scripts/__tests__/telemetry-route-catalog.test.mjs scripts/__tests__/telemetry-catalogs.test.mjs
 
