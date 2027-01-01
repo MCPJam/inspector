@@ -22,6 +22,40 @@ describe("generic app sign-in return path", () => {
     expect(consumeAppSignInReturnPath(NOW)).toBe("/redeem?campaign=talk-123");
     expect(readAppSignInReturnPath(NOW)).toBeNull();
   });
+  it("restores an access request page with the email's decision", () => {
+    writeAppSignInReturnPath("/access-requests/req_1?decision=decline", NOW);
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/access-requests/req_1?decision=decline",
+    );
+  });
+  it("restores an upgrade link with only its own query", () => {
+    writeAppSignInReturnPath(
+      "/upgrade?plan=team&interval=monthly&org=org_1&source=plans&return=%2Fevals&x=1",
+      NOW,
+    );
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/upgrade?plan=team&interval=monthly&source=plans&org=org_1&return=%2Fevals",
+    );
+  });
+  it("keeps only a valid decision on an access request page", () => {
+    writeAppSignInReturnPath(
+      "/access-requests/req_1?decision=approve&x=1",
+      NOW,
+    );
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/access-requests/req_1?decision=approve",
+    );
+    writeAppSignInReturnPath("/access-requests/req_1?decision=delete", NOW);
+    expect(consumeAppSignInReturnPath(NOW)).toBe("/access-requests/req_1");
+    writeAppSignInReturnPath("/access-requests/req_1/extra", NOW);
+    expect(consumeAppSignInReturnPath(NOW)).toBeNull();
+  });
+  it("restores an access request page opened with a trailing slash", () => {
+    writeAppSignInReturnPath("/access-requests/req_1/?decision=approve", NOW);
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/access-requests/req_1?decision=approve",
+    );
+  });
   it("keeps manual entry when sign-in state is missing", () => {
     writeAppSignInReturnPath("/redeem?manual=1&campaign=talk-123", NOW);
     expect(consumeAppSignInReturnPath(NOW)).toBe(
@@ -45,6 +79,18 @@ describe("generic app sign-in return path", () => {
     window.history.replaceState({}, "", `/p/${A}/servers?a=1#b`);
     captureAppSignInReturnPath();
     expect(readAppSignInReturnPath()).toBe(`/p/${A}/servers?a=1#b`);
+  });
+
+  it("captures and restores an organization billing page URL", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/organizations/org_1/billing?tab=invoices#history",
+    );
+    captureAppSignInReturnPath();
+    expect(consumeAppSignInReturnPath()).toBe(
+      "/organizations/org_1/billing?tab=invoices#history",
+    );
   });
 
   it("queues scoped AuthKit returns but leaves unscoped returns immediate", () => {

@@ -20,7 +20,11 @@ import {
   type ServerDetailControllerOptions,
 } from "../use-server-detail-controller";
 
-const settingsFixture = vi.hoisted(() => ({ available: false }));
+const settingsFixture = vi.hoisted(() => ({
+  available: false,
+  failed: false,
+  errorCode: undefined as string | undefined,
+}));
 const mockToastConnectionFailure = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
 const mockReportCaught = vi.hoisted(() => vi.fn());
@@ -29,7 +33,8 @@ const mockFetchServerSecrets = vi.hoisted(() => vi.fn());
 vi.mock("../../../host-workspace/use-server-settings", () => ({
   useServerSettingsAvailability: (scope: unknown) => ({
     available: !!scope && settingsFixture.available,
-    failed: false,
+    failed: !!scope && settingsFixture.failed,
+    errorCode: scope ? settingsFixture.errorCode : undefined,
     retry: vi.fn(),
   }),
 }));
@@ -105,18 +110,86 @@ function renderController(overrides: Partial<ServerDetailControllerOptions>) {
     latest.current = controller;
     return <form data-testid="config-form" onSubmit={controller.form.submit} />;
   }
-  render(<Harness />);
+  const { rerender } = render(<Harness />);
   const controller = () => {
     if (!latest.current) throw new Error("controller did not render");
     return latest.current;
   };
-  return { options, controller };
+  return { options, controller, rerender: () => rerender(<Harness />) };
 }
 
 describe("useServerDetailController", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     settingsFixture.available = false;
+    settingsFixture.failed = false;
+    settingsFixture.errorCode = undefined;
+  });
+
+  it.each([
+    ["the backend refused it", "SETTINGS_UNAVAILABLE"],
+    ["the request never got an answer", undefined],
+  ])(
+    "shows no Settings tab when the check failed because %s",
+    (_case, errorCode) => {
+      settingsFixture.failed = true;
+      settingsFixture.errorCode = errorCode;
+      const { controller } = renderController({
+        activeTab: "settings",
+        hostedServerId: "server_1",
+        extensionSettingsScope: SETTINGS_SCOPE,
+      });
+      expect(controller().tabs.showSettings).toBe(false);
+      expect(controller().tabs.visible.map((tab) => tab.id)).not.toContain(
+        "settings",
+      );
+      expect(controller().settings.showBody).toBe(false);
+    },
+  );
+
+  it("shows Config, and saves from it, when the requested tab is hidden", async () => {
+    settingsFixture.failed = true;
+    settingsFixture.errorCode = "SETTINGS_UNAVAILABLE";
+    const { options, controller } = renderController({
+      defaultTab: "settings",
+      hostedServerId: "server_1",
+      extensionSettingsScope: SETTINGS_SCOPE,
+    });
+    expect(controller().tabs.active).toBe("configuration");
+
+    fireEvent.submit(screen.getByTestId("config-form"));
+    await waitFor(() => expect(options.onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it("lands on Config when a Retry on Settings stops finding the broken declaration", () => {
+    settingsFixture.failed = true;
+    settingsFixture.errorCode = "PLUGIN_SETTINGS_OUTPUT_SCHEMA_REQUIRED";
+    const { controller, rerender } = renderController({
+      hostedServerId: "server_1",
+      extensionSettingsScope: SETTINGS_SCOPE,
+    });
+    act(() => controller().tabs.select("settings"));
+    expect(controller().tabs.active).toBe("settings");
+
+    // The server went away, so the Retry's check fails with a plain error.
+    settingsFixture.errorCode = "SETTINGS_UNAVAILABLE";
+    rerender();
+    expect(controller().tabs.active).toBe("configuration");
+    expect(controller().settings.showBody).toBe(false);
+  });
+
+  it("keeps the Settings tab when the server declares its settings wrong", () => {
+    settingsFixture.failed = true;
+    settingsFixture.errorCode = "PLUGIN_SETTINGS_OUTPUT_SCHEMA_REQUIRED";
+    const { controller } = renderController({
+      activeTab: "settings",
+      hostedServerId: "server_1",
+      extensionSettingsScope: SETTINGS_SCOPE,
+    });
+    expect(controller().tabs.visible.map((tab) => tab.id)).toContain(
+      "settings",
+    );
+    expect(controller().settings.showBody).toBe(true);
   });
 
   it("opens on Config and mounts Settings only once that tab is chosen", () => {
@@ -219,6 +292,21 @@ describe("useServerDetailController", () => {
 
     fireEvent.submit(screen.getByTestId("config-form"));
     expect(options.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("saves a URL moved to another host without blocking Save", async () => {
+    const { options, controller } = renderController({});
+    act(() =>
+      controller().form.state.setUrl("https://example.com:8443/mcp"),
+    );
+    expect(controller().form.saveBlocked).toBe(false);
+
+    fireEvent.submit(screen.getByTestId("config-form"));
+    await waitFor(() => expect(options.onSubmit).toHaveBeenCalledTimes(1));
+    expect(options.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://example.com:8443/mcp" }),
+      "linear",
+    );
   });
 
   it("offers Reconnect for a connected server with no edits", () => {

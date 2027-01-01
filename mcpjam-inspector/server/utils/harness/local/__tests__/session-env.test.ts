@@ -225,6 +225,13 @@ describe("scoped values", () => {
 });
 
 describe("the adapter's own per-spawn environment", () => {
+  it("passes the direct host-tool relay setting only to Codex", async () => {
+    const { filterBridgeSuppliedEnv } = await import("../session-env.js");
+    const env = { MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+    expect(filterBridgeSuppliedEnv(env, "codex")).toEqual(env);
+    expect(filterBridgeSuppliedEnv(env, "claude-code")).toEqual({});
+  });
+
   it("forwards the bridge's control variables and the vendor auth names", async () => {
     const { filterBridgeSuppliedEnv } = await import("../session-env.js");
     expect(

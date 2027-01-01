@@ -86,7 +86,7 @@ async function readEvents(convex: ConvexHttpClient, submissionId: string, args: 
 }
 
 /** What the summary and the pack are built from. */
-async function handoffInput(c: Context) {
+export async function handoffInput(c: Context) {
   const { convex, row } = await opened(c);
   const flow = flowOf(row);
   const [results, run, events, found] = await Promise.all([
@@ -103,7 +103,7 @@ async function handoffInput(c: Context) {
     submission: row,
     results: placeResults(flow, row, results),
     resultsRunId: results.report && results.run ? results.run.id : null,
-    latestRun: run && { id: run.id, status: run.status, resumable: run.status === "pending" && run.resumable === true },
+    latestRun: run && { id: run.id, status: run.status, createdAt: typeof run.createdAt === "number" ? run.createdAt : undefined, resumable: run.status === "pending" && run.resumable === true },
     events: events.flat(),
     snapshots: found?.snapshots ?? {},
   };

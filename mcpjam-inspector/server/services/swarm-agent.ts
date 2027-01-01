@@ -1,6 +1,7 @@
 import type { GroundingReport } from "../../shared/swarm-grounding";
 import { getServiceCredential } from "./service-credential.js";
 import type { Harness } from "@mcpjam/sdk";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type {
   HostConfigMcpProfileV1,
   McpToolResultImageRenderingPolicy,
@@ -132,6 +133,7 @@ export interface PinnedHostExecutionSpec {
   agentLoop?: Harness;
   respectToolVisibility?: boolean;
   progressiveToolDiscovery?: boolean;
+  runUnloadedToolCalls?: boolean;
   requireNativeToolDiscovery?: boolean;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
@@ -282,6 +284,8 @@ export type SwarmAttemptStatus =
 export interface SwarmPersonaNextTurnResponse {
   message: string;
   endSession: boolean;
+  clickIndex?: number;
+  continueControls?: boolean;
 }
 
 /**
@@ -826,6 +830,8 @@ export async function reportAttempt(
     chatSessionId?: string;
     errorCode?: string;
     errorMessage?: string;
+    /** A credit refusal's structured step, stored on the attempt. */
+    recovery?: CreditRecovery;
   },
 ): Promise<{ ok: true; applied: boolean; canceled?: boolean }> {
   const data = await postJson<{
@@ -846,6 +852,7 @@ export async function reportAttempt(
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
       ...(args.errorCode ? { errorCode: args.errorCode } : {}),
       ...(args.errorMessage ? { errorMessage: args.errorMessage } : {}),
+      ...(args.recovery ? { recovery: args.recovery } : {}),
     },
     NON_LLM_TIMEOUT_MS,
   );
@@ -1129,6 +1136,8 @@ export async function finalizePendingAttempts(
      * credit-funded conversations too.
      */
     targetId?: string;
+    /** A credit refusal's structured step, stored on each attempt it closes. */
+    recovery?: CreditRecovery;
   },
 ): Promise<void> {
   const data = await postJson<{ ok?: boolean; error?: string }>(
@@ -1142,6 +1151,7 @@ export async function finalizePendingAttempts(
       ...(args.terminalStatus ? { terminalStatus: args.terminalStatus } : {}),
       ...(args.errorCode ? { errorCode: args.errorCode } : {}),
       ...(args.errorMessage ? { errorMessage: args.errorMessage } : {}),
+      ...(args.recovery ? { recovery: args.recovery } : {}),
     },
     NON_LLM_TIMEOUT_MS,
   );
@@ -1174,6 +1184,9 @@ export async function swarmPersonaNextTurn(
     // the run's immutable fan-out and refuses the turn when it is missing.
     sessionIdx: number;
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>;
+    appControls?: string[];
+    recentActions?: string[];
+    clientAction?: import("./sessionSimulation/persona-client-driver.js").PersonaClientRequest;
     // Run abort signal. This call can PARK for up to LLM_TIMEOUT_MS (120s) in
     // an uncancellable place; forwarding the run's signal lets a shutdown/cancel
     // abort the parked fetch immediately so the session can unwind.
@@ -1186,6 +1199,8 @@ export async function swarmPersonaNextTurn(
     ok?: boolean;
     message?: string;
     endSession?: boolean;
+    clickIndex?: number;
+    continueControls?: boolean;
     error?: string;
   }>(
     `${convexHttpUrl}/journey-execution/persona-next-turn`,
@@ -1199,6 +1214,9 @@ export async function swarmPersonaNextTurn(
       // would drop exactly the index the backend validates most often.
       sessionIdx: args.sessionIdx,
       transcriptSoFar: args.transcriptSoFar,
+      ...(args.appControls?.length ? { appControls: args.appControls } : {}),
+      ...(args.recentActions?.length ? { recentActions: args.recentActions } : {}),
+      ...(args.clientAction ? { clientAction: args.clientAction } : {}),
     },
     LLM_TIMEOUT_MS,
     args.signal,
@@ -1214,6 +1232,8 @@ export async function swarmPersonaNextTurn(
   return {
     message: data.message,
     endSession: data.endSession === true,
+    ...(Number.isSafeInteger(data.clickIndex) ? { clickIndex: data.clickIndex } : {}),
+    ...(data.continueControls === true ? { continueControls: true } : {}),
   };
 }
 

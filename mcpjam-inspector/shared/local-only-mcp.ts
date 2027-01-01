@@ -116,3 +116,23 @@ export function isLocalOnlyMcpServerConfig(
   }
   return isUnsafeHostedOutboundUrl(config.url);
 }
+
+/** This machine's own names and addresses, as `URL.hostname` spells them. */
+const THIS_MACHINE =
+  /^(?:(?:.+\.)?localhost|ip6-(?:localhost|loopback)|(?:host|gateway)\.docker\.internal|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\])\.*$/;
+
+/**
+ * Whether the server runs on this machine, so it can send to `127.0.0.1`. A
+ * server elsewhere on the network is local-only too, but it cannot.
+ */
+export function runsOnThisMachine(
+  config: LocalOnlyMcpServerConfig | null | undefined,
+): boolean {
+  if (typeof config?.command === "string") return true;
+  try {
+    // A server row holds its address as text, a server in the app as a `URL`.
+    return THIS_MACHINE.test(new URL(String(config?.url)).hostname);
+  } catch {
+    return false;
+  }
+}

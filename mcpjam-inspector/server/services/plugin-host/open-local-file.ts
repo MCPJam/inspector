@@ -1,10 +1,7 @@
 import path from "node:path";
 import { pluginFileEntrypoints } from "../../../shared/plugin-activation.js";
 import { pluginFileNameMatchesExtension } from "../../../shared/plugin-file.js";
-import {
-  pluginIconMetadata,
-  type PluginIconMetadata,
-} from "../../../shared/plugin-icons.js";
+import { discoveryIcons } from "./discover-entrypoints.js";
 import { assertPluginExtensionEnabled } from "./request-runtime.js";
 import { refusePluginFileOpen } from "./file-targets.js";
 import { resolveLocalFilePath } from "./local-file-target.js";
@@ -16,23 +13,6 @@ import {
   type ComputerFileSystem,
 } from "./computer-file-target.js";
 import type { createPluginRequestRuntime } from "./request-runtime.js";
-
-/** The same bounded icon presentation for every file/entrypoint catalog. */
-export function discoveryIcons(serverInfoIcons: unknown) {
-  let budget = 512 * 1024;
-  const take = (icons: PluginIconMetadata["toolIcons"]) =>
-    icons.slice(0, 4).filter((icon) => {
-      if (icon.src.length > budget) return false;
-      budget -= icon.src.length;
-      return true;
-    });
-  const serverIcons = take(pluginIconMetadata([], serverInfoIcons).serverIcons);
-  return {
-    serverIcons,
-    toolIcons: (icons: unknown) =>
-      take(pluginIconMetadata(icons, []).toolIcons),
-  };
-}
 
 /** A path selects only a file in this owner's freshly admitted contract. */
 export async function openOwnedLocalFile(input: {

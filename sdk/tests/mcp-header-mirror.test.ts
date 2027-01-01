@@ -672,10 +672,10 @@ describe("scanXMcpHeaderDeclarations", () => {
     ).toBe(false);
   });
 
-  it("accepts `number`, matching the upstream client and the conformance referee", () => {
-    // The spec prose excludes `number`, but the published referee's
-    // `http-custom-headers` scenario ships two and expects them mirrored.
-    // Diverging from upstream here would make us disagree about tool validity.
+  it("accepts `number`, matching the bundled upstream client (2.3.1)", () => {
+    // The spec excludes `number`, and upstream rejects it from 2.4.0. The
+    // mirror follows the bundled client so both agree on which tools are
+    // listed; the conformance check fails a `number` declaration on its own.
     const scan = scanXMcpHeaderDeclarations({
       type: "object",
       properties: { ratio: { type: "number", "x-mcp-header": "Ratio" } },

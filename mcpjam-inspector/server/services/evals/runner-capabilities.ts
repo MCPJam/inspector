@@ -39,6 +39,7 @@
 import { browserSecretPlaceholdersEnabled } from "../../config.js";
 import { SWARM_SPONSORSHIP_CAPABILITY } from "../../../shared/swarm-sponsorship.js";
 import { hasServiceCredential } from "../service-credential.js";
+import { isComputersDataPlaneConfigured } from "../../utils/computers/control-plane-client.js";
 
 const HARNESS_EXECUTION = "harness-execution";
 
@@ -50,15 +51,31 @@ const HARNESS_EXECUTION = "harness-execution";
  */
 const BROWSER_MATERIALIZED_SECRETS = "browser-materialized-secrets";
 
+/**
+ * This runner can boot eval boxes, so it runs a suite's setup and cleanup
+ * scripts and Required code evaluators (EFTW-90). Declared only when it can;
+ * the backend refuses a run that needs them from a runner that doesn't say so.
+ */
+const SANDBOX_PHASES = "sandbox-phases";
+
+/**
+ * This runner holds a suite's `maxConcurrentCases` across every run of one
+ * launch (EFTW-105). The backend refuses a capped run from a runner that
+ * doesn't say so, because an older one would run every case at once.
+ */
+export const CASE_CONCURRENCY_LIMIT = "case-concurrency-limit";
+
 /** A function so the flag is read at call time, not frozen at module load. */
 export function runnerCapabilities(
   env: NodeJS.ProcessEnv = process.env,
 ): readonly string[] {
   return [
     HARNESS_EXECUTION,
+    CASE_CONCURRENCY_LIMIT,
     ...(browserSecretPlaceholdersEnabled(env)
       ? [BROWSER_MATERIALIZED_SECRETS]
       : []),
+    ...(isComputersDataPlaneConfigured() ? [SANDBOX_PHASES] : []),
   ];
 }
 

@@ -432,7 +432,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
   });
   await manager.connectToServer("everything");

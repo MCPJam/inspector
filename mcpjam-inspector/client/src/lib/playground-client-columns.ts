@@ -11,6 +11,7 @@ import { clientDisplayName } from "@/lib/client-display-name";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
 import { snapshotFromHostConfig, type HostSnapshot } from "@/lib/host-snapshot";
 import { harnessPickerModels } from "@/lib/harness-model-locks";
+import { claudeWebModelRows } from "@/lib/claude-web-models";
 import { resolveCompareSelectionRow } from "@/lib/compare-cards";
 import { paneTargetKey } from "@/lib/compare-panes";
 import {
@@ -55,6 +56,7 @@ export interface PlaygroundClientColumn {
   executionConfig: ExecutionConfig;
   hostSnapshot: HostSnapshot;
   hostConfig: HostDetail["config"];
+  preferAppThemeInCompare?: boolean;
 }
 
 export type PlaygroundClientResolution =
@@ -71,6 +73,7 @@ export type PlaygroundClientResolution =
       model?: ModelDefinition;
       /** Set once the client loads, so pane settings can fix the model. */
       hostConfig?: HostDetail["config"];
+      preferAppThemeInCompare?: boolean;
       modelRows?: ModelDefinition[];
     };
 
@@ -125,6 +128,10 @@ export function resolvePlaygroundClientColumn({
         : "This client is unavailable. Remove it to continue.",
     };
   const config = host.config;
+  const client = {
+    hostConfig: config,
+    preferAppThemeInCompare: host.preferAppThemeInCompare,
+  };
   const selection = config.modelSelection;
   if (
     selection &&
@@ -134,7 +141,13 @@ export function resolvePlaygroundClientColumn({
     return { ...identity, status: "invalid", reason: INVALID_CHOICE_REASON };
   }
   const harnessId = effectiveHarnessId(config);
-  const modelRows = harnessPickerModels([...models], harnessId ? { harnessId } : null, {
+  // claude.ai's models reach the catalog only for a Claude web lead, so a
+  // Claude web pane brings its own, its saved and picked choices included.
+  const catalog =
+    harnessId === "claude-web"
+      ? claudeWebModelRows([config.modelId ?? "", selection?.modelId ?? "", pickedSelection?.modelId ?? ""])
+      : [...models];
+  const modelRows = harnessPickerModels(catalog, harnessId ? { harnessId } : null, {
         requireOrgKeys: orgRequiresOwnKeys(orgConfig),
       });
   const picked = pickedSelection;
@@ -152,7 +165,7 @@ export function resolvePlaygroundClientColumn({
       ...identity,
       status: "loading",
       reason: "Loading saved configuration…",
-      hostConfig: config,
+      ...client,
       modelRows,
     };
   if (!model || model.disabled)
@@ -161,7 +174,7 @@ export function resolvePlaygroundClientColumn({
       status: "unavailable",
       reason: picked ? UNAVAILABLE_PICK_REASON : UNAVAILABLE_SAVED_REASON,
       ...(model ? { model } : {}),
-      hostConfig: config,
+      ...client,
       modelRows,
     };
   return {
@@ -180,7 +193,7 @@ export function resolvePlaygroundClientColumn({
         requireToolApproval: config.requireToolApproval,
       },
       hostSnapshot: snapshotFromHostConfig(config),
-      hostConfig: config,
+      ...client,
     },
   };
 }

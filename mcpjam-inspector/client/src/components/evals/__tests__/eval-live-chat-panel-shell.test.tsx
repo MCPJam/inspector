@@ -22,7 +22,7 @@ vi.mock("@/components/ui-playground/PlaygroundMain", async () => {
   const style = await import("@/contexts/scenario-client-style-context");
   const caps = await import("@/contexts/scenario-client-capabilities-override-context");
   const profile = await import("@/contexts/active-mcp-profile-context");
-  return { PlaygroundMain: () => <output data-testid="values">{JSON.stringify({
+  return { PlaygroundMain: (props: { singleChat?: boolean; devtools?: { surface: string } }) => <output data-testid="values" data-single-chat={String(props.singleChat)} data-devtools={props.devtools?.surface}>{JSON.stringify({
     style: style.useScenarioHostStyle(), theme: style.useScenarioHostTheme(),
     chatUi: style.useScenarioChatUiOverride(), capabilities: caps.useScenarioHostCapabilitiesOverride(),
     profile: profile.useActiveMcpProfile(),
@@ -38,5 +38,15 @@ describe("EvalLiveChatPanel host shell", () => {
     expect(container.querySelector("[data-host-style='claude']")).toHaveClass(
       "dark", "h-full", "min-h-0", "flex-1", "overflow-hidden",
     );
+  });
+
+  it("runs one chat, whatever comparison the project saved", () => {
+    render(<EvalLiveChatPanel />);
+    expect(screen.getByTestId("values")).toHaveAttribute("data-single-chat", "true");
+  });
+
+  it("gives the chat the Record pane's Playground tools", () => {
+    render(<EvalLiveChatPanel />);
+    expect(screen.getByTestId("values")).toHaveAttribute("data-devtools", "record-pane");
   });
 });

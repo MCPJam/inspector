@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavigationType } from "react-router";
-import { useFeatureFlagEnabled } from "posthog-js/react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -16,19 +15,6 @@ import { PAGE_HEADER_TAB_CLASSNAME } from "@/components/shared/landing-page-head
 import { ViewModeSelector } from "@/components/shared/view-mode-selector";
 import type { SamePageNavigation } from "@/hooks/use-unsaved-changes-guard";
 import type { EvalRoute, SuiteSettingsTab } from "@/lib/eval-route-types";
-
-/** PostHog flag for the tabbed Suite settings page. */
-export const SUITE_SETTINGS_TABS_FLAG = "eval-suite-settings-tabs";
-
-/**
- * Not loaded counts as off, so the page shows today's layout until the flag
- * arrives. A self-hosted Inspector never loads flags, and a placeholder there
- * would hide Suite settings for good. The sections do not remount when the
- * flag arrives: the tabs only hide them.
- */
-export function useSuiteSettingsTabsFlag(): boolean {
-  return useFeatureFlagEnabled(SUITE_SETTINGS_TABS_FLAG) === true;
-}
 
 export const SUITE_SETTINGS_TAB_LABEL: Record<SuiteSettingsTab, string> = {
   settings: "Settings",
@@ -46,7 +32,10 @@ const TAB_OPTIONS = (["settings", "evaluators"] as const).map((value) => ({
  * `hiddenUnless("evaluators")`: a key missing here sends `goToSetting` to the
  * wrong tab, where its section is hidden and the scroll does nothing.
  */
-const EVALUATOR_SETTING_KEYS: ReadonlySet<string> = new Set(["passOrFail"]);
+const EVALUATOR_SETTING_KEYS: ReadonlySet<string> = new Set([
+  "passOrFail",
+  "grading",
+]);
 
 export function suiteSettingsTabForKey(key: string): SuiteSettingsTab {
   return EVALUATOR_SETTING_KEYS.has(key) ? "evaluators" : "settings";
@@ -196,7 +185,7 @@ export function useSuiteSettingsTabs({
     requestTab: onTabClick,
     goToSetting,
     dialog,
-    /** True when the flag is on and `section` is not the open tab. */
+    /** True when on the settings page and `section` is not the open tab. */
     hiddenUnless: (section: SuiteSettingsTab) => enabled && tab !== section,
     isSamePage: enabled ? isSuiteSettingsTabSwitch : undefined,
   };

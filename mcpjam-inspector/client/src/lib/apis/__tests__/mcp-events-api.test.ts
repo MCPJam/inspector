@@ -5,6 +5,7 @@
  * mapping.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { convexToJson } from "convex/values";
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
 
@@ -15,11 +16,16 @@ vi.mock("@/lib/session-token", () => ({
   resetTokenCache: () => {},
 }));
 
+vi.mock("@/lib/apis/web/api-authorization", () => ({
+  getApiAuthorizationHeader: async () => "Bearer login",
+}));
+
 import {
   EventsApiError,
   buildHostedEventDescriptor,
   canonicalJson,
   createLocalEventSubscription,
+  fetchEventsSlotState,
   fetchHostedEventsFeed,
   hostedEventsStreamUrl,
   hostedSubscriptionRowToView,
@@ -46,6 +52,33 @@ describe("mcp-events-api (local)", () => {
     authFetchMock.mockReset();
   });
 
+  it("sends the login to the local server only for an MCPJam URL", async () => {
+    const request = {
+      projectId: "p1",
+      serverId: "s",
+      eventName: "e",
+      mode: "webhook" as const,
+      host: null,
+    };
+    const headers = () =>
+      (authFetchMock.mock.lastCall![1] as RequestInit).headers;
+    authFetchMock.mockImplementation(async () => jsonResponse({ subscription: {} }));
+    await createLocalEventSubscription({ ...request, receiver: { kind: "local" } });
+    expect(headers()).not.toHaveProperty("Authorization");
+    await createLocalEventSubscription({ ...request, receiver: { kind: "hosted" } });
+    expect(headers()).toMatchObject({ Authorization: "Bearer login" });
+  });
+
+  it("checks an MCPJam URL's inbox through the local server", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse({ state: "active" }));
+    const state = await fetchEventsSlotState({ projectId: "p1", subscriptionId: "a/b" });
+    expect(state).toEqual({ state: "active" });
+    expect(authFetchMock).toHaveBeenCalledWith(
+      "/api/mcp/events/subscriptions/a%2Fb/slot-state",
+      { method: "GET" },
+    );
+  });
+
   it("reads support first and skips events/list for an undeclared server", async () => {
     authFetchMock.mockResolvedValueOnce(
       jsonResponse({
@@ -68,6 +101,18 @@ describe("mcp-events-api (local)", () => {
     expect(authFetchMock).toHaveBeenCalledTimes(1);
     expect(authFetchMock.mock.calls[0]![0]).toBe("/api/mcp/events/support");
     expect(bodyOf(0)).toEqual({ serverId: "github" });
+  });
+
+  it("skips the unpinned support probe when listing a pinned revision", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse({ events: [] }));
+    await loadEventsCatalog("github", "next", "2025-11-25");
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(authFetchMock.mock.calls[0]![0]).toBe("/api/mcp/events/list");
+    expect(bodyOf(0)).toEqual({
+      serverId: "github",
+      cursor: "next",
+      protocolVersion: "2025-11-25",
+    });
   });
 
   it("lists events for a declared server, keeping the handshake details", async () => {
@@ -313,7 +358,20 @@ describe("hosted registry helpers", () => {
     expect(a?.hash).toBe(b?.hash);
     expect(a).toMatchObject({
       delivery: ["poll"],
-      payloadSchema: { type: "object" },
+      payloadSchema: '{"type":"object"}',
     });
+  });
+  it("preserves JSON Schema reserved keys through Convex serialization", async () => {
+    const schema = {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      $defs: { message: { type: "string" } },
+      type: "object",
+      properties: { message: { $ref: "#/$defs/message" } },
+    };
+    const descriptor = await buildHostedEventDescriptor({ name: "ping", delivery: ["webhook"], payloadSchema: schema });
+    expect(typeof descriptor?.payloadSchema).toBe("string");
+    if (typeof descriptor?.payloadSchema !== "string") throw new Error("Schema was not encoded");
+    expect(JSON.parse(descriptor.payloadSchema)).toEqual(schema);
+    expect(() => convexToJson({ payloadSchema: descriptor.payloadSchema })).not.toThrow();
   });
 });

@@ -138,6 +138,9 @@ async function ask(
                   recording: value.recording,
                   identity: value.identity,
                   content: value.content,
+                  ...(value.suppressClientLocation
+                    ? { suppressClientLocation: true }
+                    : {}),
                 },
                 ...("telemetryActorId" in value &&
                 typeof value.telemetryActorId === "string"

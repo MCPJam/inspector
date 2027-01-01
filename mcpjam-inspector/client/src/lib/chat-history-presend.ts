@@ -55,11 +55,12 @@ export function presendStateIsCurrent({
 export function withPresendSyncTimeout<T>(
   read: Promise<T>,
   timeoutMs = PRESEND_SYNC_TIMEOUT_MS,
+  operation = "Chat history sync",
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () =>
-        reject(new Error(`Chat history sync took longer than ${timeoutMs} ms`)),
+        reject(new Error(`${operation} took longer than ${timeoutMs} ms`)),
       timeoutMs,
     );
     read.then(

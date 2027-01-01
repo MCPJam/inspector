@@ -21,6 +21,7 @@ import {
 } from "@mcpjam/sdk";
 import { createConvexClient } from "./evals/route-helpers.js";
 import { reconcileHeadlessOAuthScope } from "./conformance-oauth-headless-scope.js";
+import { mockTransportOf } from "../utils/mock-servers.js";
 import { logger } from "../utils/logger.js";
 import { redactHostedTransportFailures } from "../utils/hosted-transport-failure-redaction.js";
 import { HOSTED_TRANSPORT_FAILURE_DETAIL } from "../utils/hosted-doctor-redaction.js";
@@ -41,6 +42,7 @@ import {
   type ConformanceSuiteConfigs,
 } from "./conformance-run-settings.js";
 import { isAnalyticsDisabled } from "../utils/analytics.js";
+import { requestOptsOutOfAnalytics } from "../utils/request-analytics.js";
 import { resolveEnvironment } from "../utils/log-events.js";
 
 /** How long a stopped run waits for report writes already in flight. */
@@ -70,6 +72,7 @@ function conformanceRunTelemetry(
   if (
     (source === "api" || source === "github_app" || source === "benchmark") &&
     !isAnalyticsDisabled() &&
+    !requestOptsOutOfAnalytics() &&
     resolveEnvironment() === "prod"
   ) {
     return { __telemetryRunSource: source };
@@ -79,6 +82,8 @@ function conformanceRunTelemetry(
 
 export type ExecutePersistedConformanceArgs = {
   convexToken: string;
+  /** Worker-only credential for the newly accepted protocol run. Replays do not acquire it. */
+  bindRunBearer?: (runId: string) => Promise<string>;
   projectId: string;
   /**
    * The target. A `baseFetch` (or `fetchFn`) on it is the transport every
@@ -439,6 +444,8 @@ export async function persistedConformanceTargetRefusal(
 ): Promise<string | null> {
   const url = (server as { url?: string | URL }).url;
   if (url === undefined) return null;
+  // A mock's placeholder address is served in process; no request leaves the box.
+  if (mockTransportOf(server)) return null;
   try {
     await assertAllowedHostedTargetUrl(String(url), "Server URL");
     return null;
@@ -501,6 +508,24 @@ export async function executePersistedConformanceRun(
     status?: string;
     outcome?: string | null;
   };
+
+  const finalize = async () => (await client.mutation(
+      "conformanceRuns:finalizeRun" as never,
+      { runId: started.runId } as never
+    )) as { outcome?: string | null; score?: number | null };
+  if (!started.reused && args.bindRunBearer) {
+    try {
+      client.setAuth(await args.bindRunBearer(started.runId));
+    } catch (error) {
+      // No suite was dialed. Persist an incomplete outcome before returning the refusal.
+      try {
+        await finalize();
+      } catch {
+        logger.warn("[conformance-run] could not finalize a refused report run", { runId: started.runId });
+      }
+      throw error;
+    }
+  }
 
   await args.onRunStarted?.(started.runId, {
     reused: started.reused === true,
@@ -620,6 +645,7 @@ export async function executePersistedConformanceRun(
   // Writes the suites began before the run stopped, awaited before the run
   // records what they left unfinished.
   const progressWrites: Promise<void>[] = [];
+  let taskProgress: ConformanceReport | undefined;
 
   try {
     const refusal = await persistedConformanceTargetRefusal(args.server);
@@ -640,7 +666,14 @@ export async function executePersistedConformanceRun(
               signal: lifecycle.signal,
               ...(configs?.protocol ? { protocol: configs.protocol } : {}),
               ...(configs?.apps ? { apps: configs.apps } : {}),
-              ...(configs?.tasks ? { tasks: configs.tasks } : {}),
+              ...(args.runTimeoutSeconds && executionSuites.includes("tasks") ? {
+                tasks: {
+                  ...configs?.tasks,
+                  timeout: Math.min(args.server.timeout ?? 10_000, 10_000),
+                  pollTimeoutMs: args.runTimeoutSeconds * 1000,
+                },
+                onTaskProgress: (partial: ConformanceReport) => { if (!lifecycle.signal.aborted) taskProgress = partial; },
+              } : configs?.tasks ? { tasks: configs.tasks } : {}),
               ...(guarded.oauth ? { oauth: guarded.oauth } : {}),
               ...conformanceRunTelemetry(args.source),
               onProgress: (event) => {
@@ -684,6 +717,10 @@ export async function executePersistedConformanceRun(
       const reason = lifecycle.signal.reason;
       for (const suiteKind of executionSuites) {
         if (persisted.has(suiteKind)) continue;
+        if (suiteKind === "tasks" && taskProgress) {
+          await persistProgress({suiteKind, status: "completed", report: taskProgress});
+          continue;
+        }
         await recordIncomplete(
           suiteKind,
           reason instanceof Error ? reason.message : String(reason)
@@ -695,10 +732,7 @@ export async function executePersistedConformanceRun(
       await recordIncomplete("oauth", unsupportedOAuthReason);
     }
 
-    const finalized = (await client.mutation(
-      "conformanceRuns:finalizeRun" as never,
-      { runId: started.runId } as never
-    )) as { outcome?: string | null; score?: number | null };
+    const finalized = await finalize();
 
     return {
       runId: started.runId,

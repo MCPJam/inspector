@@ -15,13 +15,20 @@ import { HOSTED_MODE, WEB_CONNECT_TIMEOUT_MS } from "../../config.js";
 import { describeHostedConnectFailure } from "../../utils/hosted-connect-failure.js";
 import { createConformanceFetch } from "./conformance.js";
 import { deliveredCredentialBinding } from "../../utils/delivered-oauth-credential.js";
+import type { CredentialHeaderBinding } from "../../utils/credential-header-binding.js";
+import { mockTransportOf } from "../../utils/mock-servers.js";
 import { isProtocolVersionPinFailure } from "../../../shared/protocol-version-pin.js";
 
-/** A separate client keeps a draft run's pin out of the main connection. */
+/**
+ * A separate client keeps a draft run's pin out of the main connection.
+ * `credentialBinding` holds revealed headers to the origins the backend bound
+ * them to; without it, delivered credentials are bound to `config.url`.
+ */
 export async function checkConformanceConnection(
   config: HttpServerConfig,
   protocolVersion: ConformanceProtocolSelection,
   budget: ConformanceDeadlineInput = {},
+  credentialBinding?: CredentialHeaderBinding,
 ): Promise<ConformanceConnectionResult> {
   try {
     return await runWithinConformanceDeadline(budget, async (signal) => withEphemeralClient(
@@ -32,8 +39,13 @@ export async function checkConformanceConnection(
         supportedProtocolVersions:
           protocolVersion === "auto" ? undefined : [protocolVersion],
         timeout: WEB_CONNECT_TIMEOUT_MS,
+        // A mock is reached in process, never over the network the guard watches.
         baseFetch: deadlineFetch(
-          createConformanceFetch("MCP server", deliveredCredentialBinding(config)),
+          mockTransportOf(config) ??
+            createConformanceFetch(
+              "MCP server",
+              credentialBinding ?? deliveredCredentialBinding(config),
+            ),
           signal,
         ),
       },

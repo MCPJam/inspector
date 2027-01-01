@@ -1,4 +1,6 @@
+import { activationOpen } from "../../services/plugin-host/activation-replacement.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { isAbortError } from "../../../shared/abort-errors.js";
 import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import {
   settingsOperationIntent,
@@ -23,7 +25,7 @@ import {
   cancelPluginOperation,
   receiptOnlyPorts,
 } from "../../services/plugin-host/operation-authorization.js";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { PLUGIN_APP_UI_MAX_BYTES } from "../../../shared/plugin-app-ui-limits.js";
 import { pluginResourceUri } from "../../services/plugin-host/bindings.js";
 import { widgetResourceContent } from "../../utils/widget-resource-content.js";
@@ -149,6 +151,10 @@ async function route(c: Context, run: () => Promise<Response>) {
       .catch(() => undefined);
     return await run();
   } catch (error) {
+    // Only the client's own cancellation is quiet; an abort MCPJam raises
+    // itself (a server disconnected mid-connect) still reports below.
+    if (c.req.raw.signal.aborted && isAbortError(error))
+      return c.json(failure("PLUGIN_INSTANCE_CANCELLED"), 408);
     if (error instanceof z.ZodError)
       return c.json(failure("SETTINGS_REQUEST_INVALID"), 400);
     if (error instanceof PluginWorkspaceAdmissionError)
@@ -168,6 +174,7 @@ async function route(c: Context, run: () => Promise<Response>) {
     reportRouteFailure("Plugin Settings request failed", error, {
       source: "web.pluginSettings",
       hop: "mcpjam_internal",
+      requestSignal: c.req.raw.signal,
     });
     return c.json(failure("SETTINGS_UNAVAILABLE"), 503);
   }
@@ -258,7 +265,7 @@ routes.post("/discover", (c) =>
   }),
 );
 routes.post("/open", (c) =>
-  route(c, async () => {
+  route(c, activationOpen(async (attempt) => {
     const body = server.parse(await c.req.json());
     const { bearer, admission, actor } = await identity(c, body);
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
@@ -269,6 +276,8 @@ routes.post("/open", (c) =>
       const binding = resolvePluginSettingsCatalog(catalog);
       if (!binding) throw denied();
       const read = resolvePluginCatalogTool(catalog, binding.settings.readTool);
+      if (attempt.mode === "replace")
+        await runtime.verifyCurrent(c.req.raw.signal);
       const opened = await pluginInstances.openActivationPersistent(
         actor,
         {
@@ -291,8 +300,12 @@ routes.post("/open", (c) =>
           },
         },
         c.req.raw.signal,
+        undefined,
+        attempt,
       );
+      if (attempt.mode !== "open") await runtime.verifyCurrent(c.req.raw.signal);
       return c.json({
+        ...(opened.replacedInstanceId ? { replacedInstanceId: opened.replacedInstanceId } : {}),
         instanceToken: opened.token,
         instanceId: opened.instance.owner.instanceId,
         generation: opened.instance.owner.generation,
@@ -301,7 +314,7 @@ routes.post("/open", (c) =>
     } finally {
       await runtime.release();
     }
-  }),
+  })),
 );
 for (const method of ["read", "update", "action"] as const)
   routes.post(`/${method}`, (c) =>
@@ -685,7 +698,7 @@ routes.post("/app/call", (c) =>
         assertOrigin: (resolved) => {
           if (
             !resolved.appToolsEnabled ||
-            !getToolVisibility(resolved.tool._meta).includes("app")
+            isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls)
           )
             throw denied();
         },

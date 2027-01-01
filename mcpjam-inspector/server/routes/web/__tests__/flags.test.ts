@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -50,6 +51,8 @@ import {
   localHarnessRolloutFlag,
 } from "../../../../shared/harness-descriptors.js";
 
+enableMockTelemetry();
+
 // posthog-js generates a v7 UUID for a visitor it has not identified.
 const ANONYMOUS_ID = "0192a3f1-8c5e-7b3d-8f21-6a4c9e0d1b2f";
 // Each local harness's flag, as answered to anyone the server has not
@@ -86,6 +89,7 @@ describe("GET /api/web/flags", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await shutdownAnalytics();
   });
 
@@ -96,6 +100,7 @@ describe("GET /api/web/flags", () => {
       "learn-more-enabled": false,
       "unlisted-flag": true,
       "registry-enabled": { nested: true },
+      "evals-preview": true,
     });
 
     const { response, body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
@@ -111,6 +116,31 @@ describe("GET /api/web/flags", () => {
     });
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("vary")).toContain("Authorization");
+  });
+
+  it("keeps Jamroom's preview override out of the actor-wide bootstrap", async () => {
+    vi.stubEnv("MCPJAM_FEATURE_FLAGS_FILE", "");
+    vi.stubEnv(
+      "MCPJAM_FEATURE_FLAGS",
+      JSON.stringify({ "evals-preview": true, "evaluation-reports": true }),
+    );
+    const { body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
+    expect(body.flags).toEqual({
+      ...LOCAL_HARNESS_FLAGS_OFF,
+      "evaluation-reports": true,
+    });
+    expect(mocks.getAllFlags).not.toHaveBeenCalled();
+  });
+
+  it("returns the mock servers flag the Servers card's marker reads", async () => {
+    mocks.getAllFlags.mockResolvedValueOnce({ "mock-servers-enabled": true });
+
+    const { body } = await getFlags(`?distinct_id=${ANONYMOUS_ID}`);
+
+    expect(body).toEqual({
+      flags: { ...LOCAL_HARNESS_FLAGS_OFF, "mock-servers-enabled": true },
+    });
+    expect(mocks.getAllFlags.mock.calls[0][1].flagKeys).toContain("mock-servers-enabled");
   });
 
   it("answers each local harness flag server-side, never from PostHog alone", async () => {
@@ -133,7 +163,9 @@ describe("GET /api/web/flags", () => {
     expect(mocks.getAllFlags).toHaveBeenCalledTimes(1);
     const [distinctId, options] = mocks.getAllFlags.mock.calls[0];
     expect(distinctId).toBe(ANONYMOUS_ID);
-    expect(options.flagKeys).toEqual([...CLIENT_FEATURE_FLAG_KEYS]);
+    expect(options.flagKeys).toEqual(
+      CLIENT_FEATURE_FLAG_KEYS.filter((key) => key !== "evals-preview"),
+    );
     expect(options.flagKeys).not.toContain("unlisted-flag");
     expect(options).not.toHaveProperty("sendFeatureFlagEvents", true);
   });

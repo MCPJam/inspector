@@ -46,7 +46,7 @@ describe("collectModelVisibleWidgetCalls", () => {
     expect(calls).toEqual([]);
   });
 
-  it("excludes error calls and calls without a recorded result", () => {
+  it("excludes calls that threw and calls without a recorded result", () => {
     const calls = collectModelVisibleWidgetCalls([
       step([{ name: "boom", args: {}, ok: false, error: "x", elapsedMs: 1 }]),
       step([{ name: "legacy", args: {}, ok: true, elapsedMs: 1 }]), // no result
@@ -56,6 +56,26 @@ describe("collectModelVisibleWidgetCalls", () => {
 
   it("returns [] for steps with no widget calls", () => {
     expect(collectModelVisibleWidgetCalls([step(undefined)])).toEqual([]);
+  });
+
+  it("keeps giving the model an isError result now recorded as failed", () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "redbull is out of stock" }],
+    };
+    const failed = [step([okCall({ ok: false, result })])];
+    // How the harness recorded the same call before it read `isError`.
+    const before = [step([okCall({ result })])];
+
+    expect(collectModelVisibleWidgetCalls(failed)).toEqual([
+      { toolName: "add-to-cart", result },
+    ]);
+    expect(withWidgetContextSystemPrompt("BASE", failed)).toBe(
+      withWidgetContextSystemPrompt("BASE", before)
+    );
+    expect(buildEvalWidgetContextSystemPrompt(failed)).toContain(
+      "redbull is out of stock"
+    );
   });
 });
 

@@ -538,6 +538,16 @@ updates:
         patterns: ["*"]
         exclude-patterns: ["@modelcontextprotocol/ext-apps"]
 
+  # ---------------------------------------------------------- Python SDK
+  - package-ecosystem: uv
+    directory: "/python"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+
   # --------------------------------------------------------- GitHub Actions
   - package-ecosystem: github-actions
     directory: "/"

@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const OBSERVE_FIRST_FEATURE_FLAG = "evaluate-observe-first";
 

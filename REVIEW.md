@@ -35,8 +35,10 @@ and `DESIGN.md` hold the full rules; this file lists what to check on every PR.
 - Releasable packages (`sdk/`, `cli/`, `evaluators/`, `vitest/`,
   `mcpjam-inspector/`, `chat-ui/`, `widget-react/`) need a changeset
   (`npx changeset`) for user-visible changes.
-- UI changes should use primitives from `@mcpjam/design-system/*` rather than
-  re-implementing them.
+- For UI changes, check the matching Storybook pattern and flag feature-local
+  styling that recreates a shared primitive. Review errors in the full screen
+  for repeated instructions and actions with the same recovery, following
+  [DESIGN.md's Errors section](DESIGN.md#errors).
 
 ## Skip
 

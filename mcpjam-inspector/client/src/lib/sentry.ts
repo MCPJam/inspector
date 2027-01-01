@@ -9,7 +9,6 @@ import {
 import { createConvexQueryEventProcessor } from "./convex-query-diagnostics";
 import { createSentryDropPolicy } from "./sentry-drop-policy";
 import { subscribeTelemetryPolicy } from "./telemetry-context";
-import { telemetryOptedOut } from "../../../shared/sentry-identity";
 import { matchAppRoute } from "./app-routes";
 import { parseProjectPath } from "./project-route";
 import * as Sentry from "@sentry/react";
@@ -23,7 +22,7 @@ import {
   type LocationLike,
 } from "../../../shared/credential-urls";
 import { HOSTED_MODE } from "./config";
-import { getRuntimeDoNotTrack } from "./runtime-config";
+import { browserDoNotTrack } from "./runtime-config";
 import {
   desktopSentryFallback,
   filterSentryEventIdentity,
@@ -55,11 +54,10 @@ export function resolveClientSentryConfig() {
     // otherwise report its test failures to the same project that pages us.
     // The server's DO_NOT_TRACK turns it off too, without a rebuild.
     enabled:
-      import.meta.env.VITE_DISABLE_SENTRY !== "true" && !getRuntimeDoNotTrack(),
+      import.meta.env.VITE_DISABLE_SENTRY !== "true" && !browserDoNotTrack(),
     // The sample rates only. The integration itself is added later, by
-    // `syncSentryReplay`, once the session's privacy level allows recording;
-    // `off` surfaces (npx/Docker, dev builds) never add it.
-    replayEnabled: recordingSurface() !== "off",
+    // `syncSentryReplay`, once the session's privacy level allows recording.
+    replayEnabled: recordingSurface() === "hosted",
     // Lets `beforeSend` recognise a frame the browser stamped with the
     // document instead of a script — see shared/injected-script-frames.ts.
     // The origin, not the href: it is stable across SPA route changes, and
@@ -161,8 +159,9 @@ export function initSentry() {
     transport: (options) => withStrictSentryTransport(
       Sentry.makeFetchTransport(options),
       fullSentrySerializer(config, processQueryEvent),
+      recordingSurface(),
       async () => {
-        if (!config.enabled || telemetryOptedOut(navigator.doNotTrack)) return true;
+        if (!config.enabled || browserDoNotTrack()) return true;
         if (!window.isElectron) return false;
         try { return (await window.electronAPI?.sentry?.isDisabled?.()) !== false; }
         catch { return true; }
@@ -340,30 +339,4 @@ export function captureSentryException(
   context?: { tags?: Record<string, string> },
 ): void {
   Sentry.captureException(error, context);
-}
-
-export function captureSentryMessage(
-  message: string,
-  context: Parameters<typeof Sentry.captureMessage>[1],
-): void {
-  if (
-    context &&
-    typeof context === "object" &&
-    "tags" in context &&
-    context.tags?.source === "chat_auth_resume"
-  ) {
-    // Recovery can report on the OAuth callback page. Do not attach the URL
-    // or console/network breadcrumbs (which may contain a code or raw state).
-    Sentry.withScope((scope) => {
-      scope.addEventProcessor((event) => ({
-        ...event,
-        request: undefined,
-        breadcrumbs: [],
-        contexts: undefined,
-      }));
-      Sentry.captureMessage(message, context);
-    });
-    return;
-  }
-  Sentry.captureMessage(message, context);
 }

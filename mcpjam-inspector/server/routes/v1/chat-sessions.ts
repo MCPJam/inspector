@@ -1,3 +1,8 @@
+import {
+  clientActionReceiptSchema,
+  projectRecordedAppTrace,
+  type ClientActionReceipt,
+} from "@mcpjam/sdk/contract";
 import { registerChatSessionBrowserRoutes } from "./chat-session-browser-routes";
 import type { ModelReasoningEffort } from "@mcpjam/sdk";
 /**
@@ -44,7 +49,9 @@ import type { ModelReasoningEffort } from "@mcpjam/sdk";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { ConvexHttpClient } from "convex/browser";
+import { logger } from "../../utils/logger.js";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
 import { createConvexClient } from "./convex-client.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
@@ -52,6 +59,7 @@ import { v1Resource } from "./envelope.js";
 import { translateConvexReadError } from "./convex-read-errors.js";
 import { fetchJsonBlob } from "./blob-read.js";
 import { publicArtifactLink } from "./artifact-links.js";
+import { projectRecordedAppOpening } from "./recorded-app-opening.js";
 import { projectMessages } from "./chat-session-payloads.js";
 import { registerChatSessionTurnRoute } from "./chat-session-turn.js";
 
@@ -92,6 +100,7 @@ type SessionRow = {
   chatSessionId?: string;
   projectId?: string;
   origin?: string;
+  synthetic?: boolean;
   modelId?: string;
   version?: number;
   startedAt?: number;
@@ -101,6 +110,9 @@ type SessionRow = {
   browser?: Record<string, unknown> | null;
   cumulativeInputTokens?: number;
   cumulativeOutputTokens?: number;
+  /** The goal run, and its goal, that produced a goal-run session. */
+  journeyRunId?: string;
+  journeyRefId?: string;
   resumeConfig?: {
     modelId?: string;
     toolMode?: "read_only" | "auto";
@@ -129,6 +141,9 @@ type TurnTraceRow = {
   spanCount?: number;
   spansBlobUrl?: string | null;
   browserAtTurn?: { browserSessionId: string; bootId?: string; box?: unknown };
+  /** The MCP event that started the turn; absent on every other turn. */
+  eventAtTurn?: EventAtTurn;
+  clientActions?: ClientActionReceipt[];
 };
 
 /**
@@ -271,6 +286,33 @@ export async function loadResumeHistory(
   return messages;
 }
 
+/**
+ * The goal behind a goal-run session. Ingestion stamps `journeyRefId` with
+ * `journeyRunId`, but a session written before that has only the run, so its
+ * goal comes from the run. A run that can't be read leaves `goalId` null
+ * rather than failing the session read: the transcript is what was asked for.
+ */
+async function sessionGoalId(
+  client: ConvexHttpClient,
+  session: SessionRow,
+): Promise<string | null> {
+  if (session.journeyRefId) return session.journeyRefId;
+  if (!session.journeyRunId) return null;
+  try {
+    const run = (await client.query(
+      "journeyRuns:getJourneyRun" as never,
+      { runId: session.journeyRunId } as never,
+    )) as { journeyRefId?: string } | null;
+    return run?.journeyRefId ?? null;
+  } catch (error) {
+    logger.warn("[v1/chat-sessions] goal run unreadable for a session's goal", {
+      sessionId: session._id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 // ── GET /v1/chat-sessions/:sessionId ────────────────────────────────────────
 
 /**
@@ -294,7 +336,10 @@ chatSessions.get("/chat-sessions/:sessionId", async (c) => {
     DEFAULT_MESSAGE_PAGE;
 
   const { messages, unavailable } = await loadTranscript(session);
-  const page = messages.slice(offset, offset + limit);
+  // `limit` caps the count, and the page can stop sooner to stay under its
+  // size ceiling, so the next page starts after the messages it holds.
+  const page = projectMessages(messages.slice(offset, offset + limit), offset);
+  const nextMessageIndex = offset + page.length;
 
   return v1Resource(c, {
     sessionId: session._id,
@@ -325,6 +370,10 @@ chatSessions.get("/chat-sessions/:sessionId", async (c) => {
       : {}),
     projectId: session.projectId ?? null,
     origin: session.origin ?? null,
+    // The goal run and goal behind a goal-run session; null for any other kind,
+    // and `goalId` is also null when the run can't be read.
+    goalRunId: session.journeyRunId ?? null,
+    goalId: await sessionGoalId(client, session),
     modelId: session.modelId ?? null,
     version: session.version ?? null,
     startedAt: session.startedAt ?? null,
@@ -341,10 +390,8 @@ chatSessions.get("/chat-sessions/:sessionId", async (c) => {
      */
     messageCount: unavailable ? null : messages.length,
     ...(unavailable ? { transcriptUnavailable: true as const } : {}),
-    messages: projectMessages(page, offset),
-    ...(offset + page.length < messages.length
-      ? { nextMessageIndex: offset + page.length }
-      : {}),
+    messages: page,
+    ...(nextMessageIndex < messages.length ? { nextMessageIndex } : {}),
   });
 });
 
@@ -385,6 +432,8 @@ chatSessions.get("/chat-sessions/:sessionId/trace", async (c) => {
     intQuery(c, "limit", { min: 1, max: MAX_TRACE_TURNS }) ??
     DEFAULT_TRACE_TURNS;
   const includeSpans = boolQuery(c, "includeSpans") ?? true;
+  const includeAppRecording = boolQuery(c, "includeAppRecording") ?? false;
+  const openingToolCallId = c.req.query("openingToolCallId");
 
   let rows: TurnTraceRow[];
   try {
@@ -439,18 +488,38 @@ chatSessions.get("/chat-sessions/:sessionId/trace", async (c) => {
     screenshotUrl?: string;
     ts: number;
   };
+  const includeBrowserScreenshots = selected.some((row) => row.browserAtTurn);
+  const clientActions = new Map<string, ClientActionReceipt>();
+  if (includeAppRecording) {
+    for (const row of ordered) {
+      for (const receipt of row.clientActions ?? []) {
+        const parsed = clientActionReceiptSchema.safeParse(receipt);
+        if (parsed.success) clientActions.set(parsed.data.id, parsed.data);
+      }
+    }
+  }
   let artifacts: Artifact[] = [];
-  if (selected.some((row) => row.browserAtTurn)) {
+  let appRecording: ReturnType<typeof projectRecordedAppTrace>;
+  if (includeBrowserScreenshots || includeAppRecording) {
     const evidence = (await client.query(
       "chatSessions:getBrowserArtifacts" as never,
       { sessionId: session._id } as never,
-    )) as { browserInteractionSteps?: Artifact[] };
-    // Screenshot links only as signed `/web/artifact` links (MJ-005).
-    artifacts = (evidence?.browserInteractionSteps ?? []).map((step) => ({
-      ...step,
-      screenshotUrl: publicArtifactLink(step.screenshotUrl) ?? undefined,
-    }));
+    )) as Parameters<typeof projectRecordedAppTrace>[0] & {
+      browserInteractionSteps?: Artifact[];
+    };
+    if (includeAppRecording && evidence) appRecording = projectRecordedAppTrace(evidence);
+    if (includeBrowserScreenshots) {
+      artifacts = (evidence?.browserInteractionSteps ?? []).map((step: Artifact) => ({
+        ...step,
+        screenshotUrl: publicArtifactLink(step.screenshotUrl) ?? undefined,
+      }));
+    }
   }
+  const recordedAppOpening =
+    session.synthetic === true && openingToolCallId &&
+    appRecording?.apps.some((app) => app.toolCallId === openingToolCallId)
+      ? projectRecordedAppOpening((await loadTranscript(session)).messages, openingToolCallId)
+      : undefined;
   const turns = await Promise.all(
     selected.map(async (row) => {
       const screenshots = artifacts
@@ -462,10 +531,14 @@ chatSessions.get("/chat-sessions/:sessionId/trace", async (c) => {
           url: step.screenshotUrl,
           ts: step.ts,
         }));
+      // Copied field by field, so nothing the backend adds to its record
+      // reaches the public shape without a change here.
+      const event = readEventAtTurn(row.eventAtTurn);
       const base = {
         ...(row.browserAtTurn
           ? { browser: row.browserAtTurn, screenshots }
           : {}),
+        ...(event ? { event } : {}),
         turnId: row.turnId,
         promptIndex: row.promptIndex,
         startedAt: row.startedAt,
@@ -526,6 +599,11 @@ chatSessions.get("/chat-sessions/:sessionId/trace", async (c) => {
     chatSessionId: session.chatSessionId,
     projectId: session.projectId ?? null,
     traceVersion: 1,
+    ...(appRecording ? { appRecording } : {}),
+    ...(recordedAppOpening ? { recordedAppOpening } : {}),
+    ...(clientActions.size
+      ? { clientActions: [...clientActions.values()].sort((left, right) => left.order - right.order) }
+      : {}),
     turnCount: ordered.length,
     turns,
     ...(ordered.length > 0

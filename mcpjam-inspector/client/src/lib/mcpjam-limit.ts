@@ -9,10 +9,16 @@ import {
   STEP_LIMIT_REFUSAL_MESSAGE,
 } from "@/shared/turn-step-budget";
 import { describeAsSlug, describeError } from "@mcpjam/sdk/browser";
+import {
+  creditRecoveryOfRefusal,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import type { MCPJamLimitSurface } from "@/stores/mcpjam-limit-dialog-store";
 import { useNativeHarnessLimitDialogStore } from "@/stores/native-harness-limit-dialog-store";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
+import { BILLING_BACKEND_CODES } from "@/shared/billing-error-event";
 
 /**
  * The organization's admin-set spend budget is exhausted for the current
@@ -76,6 +82,12 @@ type MCPJamLimitErrorInput = {
   swarmRunGroupId?: string;
   message?: string | null;
   details?: unknown;
+  /**
+   * The refusal's structured step when the caller already holds it apart from
+   * the message (a swarm attempt's terminal event or stored row), whose
+   * humanized sentence has dropped it.
+   */
+  recovery?: CreditRecovery;
   organizationId?: string;
   /** Sub-classification of a rate-limit error. `"concurrency"` is a transient
    * throttle whose UI lives inline (retry banner) — never opens the modal. */
@@ -355,6 +367,12 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     return false;
   const period = findMCPJamLimitPeriod(args.message);
   const shortfall = findMCPJamCreditShortfall(args);
+  // A caller's recovery comes from a stored row or a stream event, unchecked;
+  // its link becomes the dialog's button, so it is parsed like an envelope's.
+  const recovery =
+    parseCreditRecovery(args.recovery) ??
+    creditRecoveryOfRefusal(args.details) ??
+    creditRecoveryOfRefusal(args.message);
   useMCPJamLimitDialogStore.getState().notifyLimitHit({
     ...(args.runId ? { runId: args.runId } : {}),
     ...(args.swarmRunGroupId ? { swarmRunGroupId: args.swarmRunGroupId } : {}),
@@ -363,10 +381,29 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     ...(args.surface ? { surface: args.surface } : {}),
     ...(period ? { period } : {}),
     ...(shortfall ? { shortfall } : {}),
-    ...(args.userInitiated ? { userInitiated: true } : {}),
+    ...(recovery ? { recovery } : {}),
+    ...(args.userInitiated
+      ? { userInitiated: true }
+      : { backendCode: refusalBackendCode(args) }),
   });
   return true;
 }
+
+const RUNNER_ERROR_CODE_SUFFIX = /\(([A-Za-z0-9_]+)(?:,\s*HTTP\s+\d+)?\)\s*$/;
+
+/** The billing code the refusal names, or `other` when only its wording does. */
+const refusalBackendCode = (args: MCPJamLimitErrorInput): string => {
+  const codes = new Set<string>(args.code ? [args.code] : []);
+  collectCodes(args.details, codes);
+  collectCodes(args.message, codes);
+  if (typeof args.message === "string") {
+    const suffixCode = RUNNER_ERROR_CODE_SUFFIX.exec(args.message)?.[1];
+    if (suffixCode) codes.add(suffixCode);
+  }
+  return (
+    BILLING_BACKEND_CODES.find((code) => codes.has(code)) ?? "other"
+  );
+};
 
 const MCPJAM_LIMIT_SLUGS = new Set([
   "provider/mcpjam_limit_daily",
@@ -483,6 +520,10 @@ const describeBurstRetry = (retryAfterMs: number | undefined): string => {
   return `Too many Ask MCPJam turns in a row. Try again in ${seconds}s.`;
 };
 
+/** For a size refusal the next message can't fix: its turn must stay, or the chat is too large without it. */
+export const CONVERSATION_TOO_LARGE_MESSAGE =
+  "This conversation is too large to continue. Start a new chat to keep going.";
+
 export function isGuestInputTooLargeMessage(
   message: string | null | undefined,
 ): boolean {
@@ -492,13 +533,57 @@ export function isGuestInputTooLargeMessage(
   return codes.has("guest_input_too_large");
 }
 
+type GuestInputTooLargeNumbers = {
+  limit: number;
+  estimatedInputTokens: number;
+};
+
+/** Read from the object that carries the code, nested or not, like `collectCodes`. */
+const findGuestInputTooLargeNumbers = (
+  value: unknown,
+  seen: WeakSet<object>,
+): GuestInputTooLargeNumbers | null => {
+  if (typeof value === "string") {
+    for (const parsed of collectJsonCandidates(value)) {
+      const found = findGuestInputTooLargeNumbers(parsed, seen);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!value || typeof value !== "object" || seen.has(value)) return null;
+  seen.add(value);
+  const { code, limit, estimatedInputTokens } = value as Record<
+    string,
+    unknown
+  >;
+  if (
+    code === "guest_input_too_large" &&
+    typeof limit === "number" &&
+    typeof estimatedInputTokens === "number"
+  ) {
+    return { limit, estimatedInputTokens };
+  }
+  for (const item of Array.isArray(value) ? value : Object.values(value)) {
+    const found = findGuestInputTooLargeNumbers(item, seen);
+    if (found) return found;
+  }
+  return null;
+};
+
+/** The guest size refusal's numbers, when its body carries them. */
+export function guestInputTooLargeNumbers(
+  message: string,
+): GuestInputTooLargeNumbers | null {
+  return findGuestInputTooLargeNumbers(message, new WeakSet());
+}
+
 /** Plain copy for an Ask MCPJam refusal, not its transport envelope. */
 export function describeAgentRefusalMessage(
   message: string | null | undefined,
 ): string | null {
   if (!message) return null;
   if (isGuestInputTooLargeMessage(message)) {
-    return "This conversation is too large to send. Shorten your message, start a new chat, or disconnect servers and try again.";
+    return "This conversation is too large to send. Shorten your message or start a new chat.";
   }
   const codes = new Set<string>();
   collectCodes(message, codes);

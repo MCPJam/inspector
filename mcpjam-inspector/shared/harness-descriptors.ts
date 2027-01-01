@@ -1,10 +1,11 @@
-import { HARNESS_IDS, HARNESS_REASONING_EFFORTS, type Harness } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_IDS, HARNESS_REASONING_EFFORTS, isAppHarness, type Harness, type RunnableHarness } from "@mcpjam/sdk/host-config/internal";
+import { WEB_CLIENT_PAGE_MODULE_VERSIONS, WEB_CLIENT_SITES } from "./web-clients";
 
 type HarnessControlState = { enforced: true } | { enforced: false; note: string };
 type HarnessLoopControl = "modelId" | "temperature" | "requireToolApproval" | "progressiveToolDiscovery";
 const ENFORCED = { enforced: true } as const;
 const LOOP_CONTROLS: Record<
-  Harness,
+  RunnableHarness,
   Record<HarnessLoopControl, HarnessControlState>
 > = {
   "claude-code": {
@@ -92,7 +93,35 @@ const LOOP_CONTROLS: Record<
       note: "OpenCode does its own tool discovery.",
     },
   },
+  "claude-web": {
+    ...webClientControls("Claude web", "claude.ai"),
+    // Each new chat is set to the run's model in claude.ai's picker, and
+    // checked, before anything is sent.
+    modelId: ENFORCED,
+  },
+  "chatgpt-web": webClientControls("ChatGPT web", "chatgpt.com"),
 };
+
+/**
+ * A web client runs the vendor's own app on a project's web account, so the
+ * model, its settings and the app's own tools belong to that account. MCPJam's
+ * gate still decides every MCP call at the forwarding endpoint, but it cannot
+ * pause the app's built-in tools, so a turn that asks for approval is refused.
+ */
+function webClientControls(
+  name: string,
+  site: string,
+): Record<HarnessLoopControl, HarnessControlState> {
+  return {
+    modelId: { enforced: false, note: `${name} uses the model the account picks on ${site}.` },
+    temperature: { enforced: false, note: `${name} runs ${site}'s own loop and ignores temperature.` },
+    requireToolApproval: {
+      enforced: false,
+      note: `${name} runs its own tools on ${site}, where MCPJam can't pause them.`,
+    },
+    progressiveToolDiscovery: { enforced: false, note: `${name} does its own tool discovery.` },
+  };
+}
 
 /** What the harness choice calls MCPJam's own agent loop, beside each `runtimeName`. */
 export const MCPJAM_HARNESS_NAME = "MCPJam Harness";
@@ -102,6 +131,24 @@ export const HARNESS_SURFACES = [
   "playground", "api", "evals", "events", "swarms", "user-testing", "guests", "local",
 ] as const;
 export type HarnessSurface = (typeof HARNESS_SURFACES)[number];
+
+function unavailableApp(displayName: string) {
+  const note = `${displayName} isn't available. Choose another client.`;
+  const disabled = { enforced: false, note } as const;
+  return {
+    displayName, runtimeName: displayName, runtimeVersion: null,
+    mcpClient: null, modelAccess: null, orgKeys: false,
+    protocol: null, credential: null, reasoningEfforts: [],
+    controls: {
+      modelId: disabled, temperature: disabled, requireToolApproval: disabled,
+      progressiveToolDiscovery: disabled,
+    },
+    unavailableOn: {
+      playground: note, api: note, evals: note, events: note, swarms: note,
+      "user-testing": note, guests: note, local: note,
+    } satisfies Record<HarnessSurface, string>,
+  } as const;
+}
 
 /** The surface a turn's `sourceType` names. `direct` is the Playground or the
  *  v1 API, so it names neither: each of those routes says which it is. */
@@ -164,6 +211,43 @@ export const HARNESS_DESCRIPTORS = {
     unavailableOn: {},
     controls: LOOP_CONTROLS.opencode, reasoningEfforts: HARNESS_REASONING_EFFORTS.opencode,
   },
+  // The vendor's own website, driven in a browser on a project's web account.
+  // Its MCP client is the vendor's, reaching the servers through MCPJam's
+  // forwarding endpoint. Local here means the member's computer running a CLI
+  // runtime, which a website has no use for; a local Inspector drives its own
+  // browser instead, and only on an account an admin allows local runs on.
+  "claude-web": {
+    displayName: "Claude web", runtimeName: "claude.ai",
+    runtimeVersion: WEB_CLIENT_PAGE_MODULE_VERSIONS.claude, mcpClient: "harness",
+    modelAccess: "external-account", orgKeys: false, protocol: null,
+    unavailableOn: {
+      "user-testing": "Claude web runs on a project web account, so studies cannot use it. Choose a different client for this study.",
+      guests: "Claude web runs on the project's own Claude account, so guests can't use it.",
+      local: "Claude web runs in a browser, not on your computer's runtime. Choose This machine in the browser settings instead.",
+    },
+    credential: { kind: "web-account", label: "Claude account", sites: WEB_CLIENT_SITES.claude },
+    controls: LOOP_CONTROLS["claude-web"], reasoningEfforts: HARNESS_REASONING_EFFORTS["claude-web"],
+  },
+  "chatgpt-web": {
+    displayName: "ChatGPT web", runtimeName: "chatgpt.com",
+    runtimeVersion: WEB_CLIENT_PAGE_MODULE_VERSIONS.chatgpt, mcpClient: "harness",
+    modelAccess: "external-account", orgKeys: false, protocol: null,
+    unavailableOn: {
+      "user-testing": "ChatGPT web runs on a project web account, so studies cannot use it. Choose a different client for this study.",
+      guests: "ChatGPT web runs on the project's own ChatGPT account, so guests can't use it.",
+      local: "ChatGPT web runs in a browser, not on your computer's runtime. Choose This machine in the browser settings instead.",
+    },
+    credential: { kind: "web-account", label: "ChatGPT account", sites: WEB_CLIENT_SITES.chatgpt },
+    controls: LOOP_CONTROLS["chatgpt-web"], reasoningEfforts: HARNESS_REASONING_EFFORTS["chatgpt-web"],
+  },
+  "claude-macos-app": unavailableApp("Claude for macOS"),
+  "chatgpt-macos-app": unavailableApp("ChatGPT for macOS"),
+  "claude-windows-app": unavailableApp("Claude for Windows"),
+  "chatgpt-windows-app": unavailableApp("ChatGPT for Windows"),
+  "claude-android-app": unavailableApp("Claude for Android"),
+  "chatgpt-android-app": unavailableApp("ChatGPT for Android"),
+  "claude-ios-app": unavailableApp("Claude for iOS"),
+  "chatgpt-ios-app": unavailableApp("ChatGPT for iOS"),
 } as const satisfies Record<
   Harness,
   { unavailableOn: Partial<Record<HarnessSurface, string>>; [fact: string]: unknown }
@@ -173,6 +257,16 @@ export const HARNESS_DESCRIPTORS = {
 export function harnessSurfaceRefusal(id: Harness, surface: HarnessSurface): string | undefined {
   const unavailableOn: Partial<Record<HarnessSurface, string>> = HARNESS_DESCRIPTORS[id].unavailableOn;
   return unavailableOn[surface];
+}
+
+/**
+ * Whether Playground Raw can show the tool names this runtime sends on each
+ * model request. Only a brokered runtime's requests cross MCPJam's proxy or
+ * local gateway.
+ */
+export function capturesModelDispatch(id: string | null | undefined): boolean {
+  return !!id && Object.hasOwn(HARNESS_DESCRIPTORS, id) &&
+    HARNESS_DESCRIPTORS[id as Harness].modelAccess === "broker";
 }
 
 /** The runtimes that declare no exception for `surface`. */
@@ -222,6 +316,7 @@ export function usesMcpjamClient(input: { agentLoop?: string | null; harness?: s
   if (input.agentLoop && input.harness) return false;
   const id = input.agentLoop ?? input.harness;
   if (!id) return true;
+  if (isAppHarness(id)) return false;
   if (!Object.hasOwn(HARNESS_DESCRIPTORS, id)) return false;
   return Boolean(input.agentLoop) || HARNESS_DESCRIPTORS[id as Harness].mcpClient === "mcpjam";
 }

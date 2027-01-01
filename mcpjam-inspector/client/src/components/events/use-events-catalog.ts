@@ -10,18 +10,12 @@ export interface EventsCatalog {
   catalog: EventsListResponse | null;
   catalogState: CatalogState;
   catalogError: string | null;
-  /** Read the catalog again (Retry, Refresh). */
   retry: () => void;
   loadingMore: boolean;
   loadMoreEvents: () => Promise<void>;
-  selectedEventName: string | null;
-  setSelectedEventName: (eventName: string | null) => void;
 }
 
-/**
- * The server's events catalog, read once the server is connected and again on
- * `retry`. The selected event survives a re-read that still lists it.
- */
+/** Load the current server's event types and refresh them on retry. */
 export function useEventsCatalog({
   hasServer,
   serverName,
@@ -36,25 +30,27 @@ export function useEventsCatalog({
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [selectedEventName, setSelectedEventName] = useState<string | null>(
-    null,
-  );
+  const activeServer = hasServer && connected ? serverName : undefined;
+  const [catalogServer, setCatalogServer] = useState(activeServer);
+
+  // Reset before commit so the new server never renders the previous handshake.
+  if (catalogServer !== activeServer) {
+    setCatalogServer(activeServer);
+    setCatalog(null);
+    setCatalogState("idle");
+    setCatalogError(null);
+  }
 
   useEffect(() => {
-    if (!hasServer || !serverName || !connected) return;
+    if (!activeServer) return;
     let cancelled = false;
     setCatalogState("loading");
     setCatalogError(null);
-    loadEventsCatalog(serverName)
+    loadEventsCatalog(activeServer)
       .then((result) => {
         if (cancelled) return;
         setCatalog(result);
         setCatalogState("ready");
-        setSelectedEventName((previous) =>
-          result.events.some((event) => event.name === previous)
-            ? previous
-            : (result.events[0]?.name ?? null),
-        );
       })
       .catch((error) => {
         if (cancelled) return;
@@ -67,7 +63,7 @@ export function useEventsCatalog({
     return () => {
       cancelled = true;
     };
-  }, [hasServer, serverName, connected, catalogAttempt]);
+  }, [activeServer, catalogAttempt]);
 
   const loadMoreEvents = useCallback(async () => {
     if (!serverName || !catalog?.nextCursor) return;
@@ -85,7 +81,7 @@ export function useEventsCatalog({
       );
     } catch (error) {
       toast.error(
-        errorMessage(error, "Could not load more events. Try again."),
+        errorMessage(error, "Could not load more event types. Try again."),
       );
     } finally {
       setLoadingMore(false);
@@ -104,7 +100,5 @@ export function useEventsCatalog({
     retry,
     loadingMore,
     loadMoreEvents,
-    selectedEventName,
-    setSelectedEventName,
   };
 }

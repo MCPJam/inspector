@@ -87,7 +87,6 @@ If a higher-priority surface contradicts a lower-priority summary, trust the hig
 - This is a connected, server-side MCP Apps check.
 - It validates:
   - tools advertising `_meta.ui.resourceUri` or deprecated `_meta["ui/resourceUri"]`
-  - tool `inputSchema` is a non-null JSON Schema object (MUST)
   - tool name length, character set, and uniqueness (SHOULD — warnings only)
   - `ui://` resource discovery and `resources/read`
   - `text/html;profile=mcp-app` payload shape
@@ -185,13 +184,14 @@ If a higher-priority surface contradicts a lower-priority summary, trust the hig
 - `resources list` and `read` are direct connected checks.
 - In doctor output, `resources/templates` may be reported as skipped when the server does not support that method. That is not a protocol failure by itself.
 
-### `prompts list`, `prompts get`, `prompts list-multi`
+### `prompts list`, `prompts get`
 
 - Empty prompt arrays are easy to overread.
-- In this branch, `manager.listPrompts(serverId)` returns `{ prompts: [] }` when:
-  - the server does not advertise the `prompts` capability
-  - the underlying call hits `prompts/list` method-unavailable handling
-- `prompts list-multi` also merges connection errors into `errors` while leaving that server's prompts entry as `[]`.
+- `prompts list` returns `{ prompts: [] }` in two cases that are not an empty supported list:
+  - the server does not advertise the `prompts` capability, so `prompts/list` is never sent
+  - `prompts/list` is sent and comes back method-unavailable, and the CLI turns that error into an empty array
+- Only a successful `prompts/list` response shows the server supports prompts.
+- Add `--rpc` to see whether `prompts/list` was sent at all.
 - Do not claim "the server supports prompts and returns an empty list" unless you have raw evidence that `prompts/list` was actually sent and answered.
 
 ## Known local enrichments and normalizations

@@ -1,0 +1,184 @@
+{
+  "serverInfo": {
+    "name": "flights-qa",
+    "version": "1.0.0"
+  },
+  "instructions": "Book flights. Call plan_trip first to learn the destination, then search_flights, then book_flight with the city.",
+  "tools": {
+    "plan_trip": {
+      "description": "Start planning a trip. Asks the traveler which city they want to fly to and returns it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "answer": {
+        "from": "saved",
+        "cases": [
+          {
+            "steps": [
+              {
+                "kind": "ask",
+                "id": "city",
+                "message": "Which city?",
+                "requestedSchema": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string",
+                      "title": "City"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                }
+              }
+            ],
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Destination: {{steps.city.content.city}}"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "search_flights": {
+      "description": "Show flights to a city in an app where the traveler can select one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://flights/list"
+        }
+      },
+      "answer": {
+        "from": "saved",
+        "cases": [
+          {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Flights to {{input.city}}: LA2045 ($412), H2 2251 ($389)."
+                }
+              ],
+              "structuredContent": {
+                "city": "{{input.city}}",
+                "flights": [
+                  {
+                    "id": "LA2045",
+                    "price": 412
+                  },
+                  {
+                    "id": "H2 2251",
+                    "price": 389
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "hold_seat": {
+      "description": "Hold a seat on a flight. Called by the flights app.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "flight": {
+            "type": "string"
+          },
+          "pin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "flight"
+        ]
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      },
+      "state": {
+        "op": "create",
+        "collection": "holds",
+        "value": {
+          "flight": "{{input.flight}}"
+        }
+      }
+    },
+    "book_flight": {
+      "description": "Book a flight to a city. This writes a booking.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "flight": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "readOnlyHint": false
+      },
+      "state": {
+        "op": "create",
+        "collection": "bookings",
+        "value": {
+          "city": "{{input.city}}",
+          "flight": "{{input.flight}}"
+        }
+      }
+    },
+    "list_bookings": {
+      "description": "List the bookings made so far.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "state": {
+        "op": "list",
+        "collection": "bookings"
+      }
+    }
+  },
+  "resources": {
+    "ui://flights/list": {
+      "name": "flights",
+      "mimeType": "text/html;profile=mcp-app",
+      "text": "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Flights</title>\n<style>body{font:14px system-ui,sans-serif;margin:12px}li{margin:6px 0}button{margin-left:8px}</style></head>\n<body>\n<h2>Flights to Lima</h2>\n<ul>\n  <li><span>LA2045 \u00b7 $412</span><button data-testid=\"select-LA2045\" aria-label=\"Select LA2045\">Select</button></li>\n  <li><span>H2 2251 \u00b7 $389</span><button data-testid=\"select-H2-2251\" aria-label=\"Select H2 2251\">Select</button></li>\n</ul>\n<label for=\"pin\">Loyalty PIN</label> <input id=\"pin\" type=\"password\" name=\"pin\">\n<p id=\"status\" role=\"status\"></p>\n<script>\nlet next = 1; const pending = new Map();\nfunction request(method, params) {\n  const id = next++;\n  window.parent.postMessage({ jsonrpc: \"2.0\", id, method, params }, \"*\");\n  return new Promise((resolve) => pending.set(id, resolve));\n}\nwindow.addEventListener(\"message\", (event) => {\n  const msg = event.data;\n  if (msg && msg.jsonrpc === \"2.0\" && pending.has(msg.id)) { pending.get(msg.id)(msg.result); pending.delete(msg.id); }\n});\nrequest(\"ui/initialize\", { appInfo: { name: \"flights-qa\", version: \"1.0.0\" }, appCapabilities: {}, protocolVersion: \"2026-01-26\" })\n  .then(() => window.parent.postMessage({ jsonrpc: \"2.0\", method: \"ui/notifications/initialized\", params: {} }, \"*\"));\nfor (const button of document.querySelectorAll(\"button[data-testid]\")) {\n  button.addEventListener(\"click\", async () => {\n    const flight = button.getAttribute(\"aria-label\").replace(\"Select \", \"\");\n    const pin = document.getElementById(\"pin\").value;\n    await request(\"tools/call\", { name: \"hold_seat\", arguments: { flight, ...(pin ? { pin } : {}) } });\n    document.getElementById(\"status\").textContent = \"Held \" + flight;\n  });\n}\n</script>\n</body></html>"
+    }
+  }
+}

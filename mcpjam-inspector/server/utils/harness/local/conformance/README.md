@@ -75,7 +75,9 @@ exit "${failed:-0}"
 Every scenario ASSERTS and exits non-zero on failure. That is the whole
 contract: a run that prints a leaked credential, a surviving process or a
 dirtied workspace and exits 0 would make a green conformance job evidence of
-nothing. `orphan-a` is the one deliberate exception — it exits successfully
+nothing. `run-runtime-conformance.ts` exits 75 instead of 1 only when its
+harness never started (`start-failure.ts`), before any assertion ran; CI's
+runtime legs run that leg once more and record the retry in its evidence. `orphan-a` is the one deliberate exception — it exits successfully
 WITHOUT stopping its session, because the crash it simulates is the input to
 `orphan-b`.
 

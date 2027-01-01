@@ -20,8 +20,8 @@ import {
 // screen shows, so neutralize everything else and drive `loadingState`.
 
 vi.mock("@/hooks/useComputersEnabled", () => ({
-  useBrowserWorkspaceEnabledState: () => true,
-  useBrowserEnabledState: () => true,
+  useBrowserWorkspaceEnabledState: () => webClientFixture.workspace,
+  useBrowserEnabledState: () => webClientFixture.browsers,
 }));
 const mockLoadingScreen = vi.hoisted(() => vi.fn());
 const mockPlaygroundCenter = vi.hoisted(() => vi.fn());
@@ -30,6 +30,12 @@ const mockCenterStore = vi.hoisted(() => ({
 }));
 const mockLoadingState = vi.hoisted(() => ({
   current: { kind: "skeleton" } as { kind: string },
+}));
+/** The devtools handle each part of the tab read on its last render. */
+const mockDevtools = vi.hoisted(() => ({
+  center: undefined as unknown,
+  left: undefined as unknown,
+  right: undefined as unknown,
 }));
 
 vi.mock("@/components/LoadingScreen", () => ({
@@ -44,18 +50,45 @@ vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
   PlaygroundStateProvider: ({ children }: { children?: ReactNode }) => children,
 }));
 
+// Event subscriptions have their own provider tests; layout tests do not mount
+// the Playground state or Convex providers that the events runtime consumes.
+vi.mock("../events/PlaygroundEventsProvider", () => ({
+  PlaygroundEventsProvider: ({ children }: { children?: ReactNode }) => children,
+}));
+
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+// A signed-in person previewing a Claude web client, for the web client tests.
+const webClientFixture = vi.hoisted(() => ({
+  signedIn: false,
+  flag: false,
+  workspace: true,
+  browsers: true as boolean | undefined,
+  host: null as null | { config: { harness: string } },
+}));
 vi.mock("convex/react", () => ({
-  useConvexAuth: () => ({ isAuthenticated: false }),
+  useConvexAuth: () => ({ isAuthenticated: webClientFixture.signedIn }),
   useQuery: () => undefined,
+}));
+vi.mock("@/hooks/useWebClientsEnabled", () => ({
+  useWebClientsEnabled: () => webClientFixture.flag,
+}));
+vi.mock("@/components/playground/PlaygroundBrowserPanel", async (original) => ({
+  ...(await original<
+    typeof import("@/components/playground/PlaygroundBrowserPanel")
+  >()),
+  PlaygroundBrowserPanel: ({ webClientVendor }: { webClientVendor?: string }) => (
+    <div data-testid="browser-panel" data-web-client={webClientVendor ?? ""} />
+  ),
 }));
 vi.mock("@/stores/preferences/preferences-provider", () => ({
   usePreferencesStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({ themeMode: "light", hostStyle: "claude" }),
 }));
-vi.mock("@/hooks/useClients", () => ({ useHost: () => ({ host: null }) }));
+vi.mock("@/hooks/useClients", () => ({
+  useHost: () => ({ host: webClientFixture.host }),
+}));
 vi.mock("@/hooks/use-previewed-client-id", () => ({
-  usePreviewedHostId: () => [null, vi.fn()],
+  usePreviewedHostId: () => [webClientFixture.host ? "host-web" : null, vi.fn()],
 }));
 vi.mock("@/hooks/useViews", () => ({
   useProjectServers: () => ({ servers: [] }),
@@ -126,9 +159,13 @@ vi.mock("@/components/playground/PlaygroundRightRail", async () => {
   const { useExtensionRail } = await import(
     "@/components/host-workspace/use-extension-rail"
   );
+  const { useClientPageDevtools } = await import(
+    "@/components/client-workspace/client-page-devtools"
+  );
   return {
     PlaygroundRightRail: ({ onClose }: { onClose: () => void }) => {
       const rail = useExtensionRail();
+      mockDevtools.right = useClientPageDevtools();
       return (
         <div>
           {rail.tabs.map((tab) => (
@@ -159,9 +196,13 @@ vi.mock("../PlaygroundCenter", async () => {
   const extensions = await import(
     "@/components/host-workspace/ExtensionWorkspaceProvider"
   );
+  const { useClientPageDevtools } = await import(
+    "@/components/client-workspace/client-page-devtools"
+  );
   return {
     PlaygroundCenter: (props: unknown) => {
       mockPlaygroundCenter(props);
+      mockDevtools.center = useClientPageDevtools();
       mockCenterStore.current = extensions.useExtensionStore();
       return (
         <>
@@ -184,17 +225,30 @@ vi.mock("../PlaygroundCenter", async () => {
 vi.mock("../PlaygroundPreviewedClientSync", () => ({
   PlaygroundPreviewedClientSync: () => null,
 }));
-vi.mock("../PlaygroundLeftRail", () => ({
-  PlaygroundLeftRail: ({ onClose }: { onClose?: () => void }) => (
-    <div data-testid="playground-left-rail">
-      {onClose ? (
-        <button type="button" aria-label="Collapse panel" onClick={onClose} />
-      ) : null}
-    </div>
-  ),
-}));
+vi.mock("../PlaygroundLeftRail", async () => {
+  const { useClientPageDevtools } = await import(
+    "@/components/client-workspace/client-page-devtools"
+  );
+  return {
+    PlaygroundLeftRail: ({ onClose }: { onClose?: () => void }) => {
+      mockDevtools.left = useClientPageDevtools();
+      return (
+        <div data-testid="playground-left-rail">
+          {onClose ? (
+            <button
+              type="button"
+              aria-label="Collapse panel"
+              onClick={onClose}
+            />
+          ) : null}
+        </div>
+      );
+    },
+  };
+});
 
 import { PlaygroundTab } from "../PlaygroundTab";
+import { PLAYGROUND_TOOLS } from "@/shared/client-surfaces";
 
 // isWorkOsAuthLoading:true short-circuits the one-time view-tracking effect.
 const baseProps: ComponentProps<typeof PlaygroundTab> = {
@@ -305,6 +359,19 @@ describe("PlaygroundTab loading branch", () => {
     expect(screen.getByTestId("playground-center")).toBeInTheDocument();
   });
 
+  it("gives its center and both rails one handle with every Playground tool", () => {
+    mockLoadingState.current = { kind: "ready" };
+
+    render(<PlaygroundTab {...baseProps} />);
+
+    expect(mockDevtools.center).toMatchObject({
+      surface: "playground",
+      tools: PLAYGROUND_TOOLS,
+    });
+    expect(mockDevtools.left).toBe(mockDevtools.center);
+    expect(mockDevtools.right).toBe(mockDevtools.center);
+  });
+
   it("reports readiness again when an already-ready Playground starts its first-run handoff", () => {
     mockLoadingState.current = { kind: "ready" };
     const beforeHandoff = vi.fn();
@@ -334,6 +401,76 @@ describe("PlaygroundTab loading branch", () => {
         onFirstRunPromptConsumed,
       }),
     );
+  });
+});
+
+describe("PlaygroundTab web clients", () => {
+  beforeEach(() => {
+    webClientFixture.signedIn = true;
+    webClientFixture.flag = true;
+    webClientFixture.host = { config: { harness: "claude-web" } };
+    useActiveChatSessionStore.setState({
+      sessionId: "chat-web",
+      restoredSession: null,
+      restorationPending: false,
+    });
+    useBrowserWorkspaceStore.setState({ conversations: {}, autoOpened: {} });
+    mockLoadingState.current = { kind: "ready" };
+  });
+  afterEach(() => {
+    webClientFixture.signedIn = false;
+    webClientFixture.flag = false;
+    webClientFixture.workspace = true;
+    webClientFixture.browsers = true;
+    webClientFixture.host = null;
+  });
+
+  it("opens only the pane, not the side panel, with the browser workspace flag off", () => {
+    webClientFixture.workspace = false;
+    render(<PlaygroundTab {...baseProps} />);
+    expect(screen.getByTestId("browser-panel")).toHaveAttribute(
+      "data-web-client",
+      "claude",
+    );
+    expect(screen.getByTestId("collapsed-right-rail")).toBeInTheDocument();
+  });
+
+  it("opens the browser pane by itself for Claude web", () => {
+    render(<PlaygroundTab {...baseProps} />);
+    expect(
+      useBrowserWorkspaceStore.getState().conversations["chat-web"]?.open,
+    ).toBe(true);
+    expect(screen.getByTestId("browser-panel")).toHaveAttribute(
+      "data-web-client",
+      "claude",
+    );
+  });
+
+  it("leaves the pane alone while the flag is off", () => {
+    webClientFixture.flag = false;
+    render(<PlaygroundTab {...baseProps} />);
+    expect(
+      useBrowserWorkspaceStore.getState().conversations["chat-web"],
+    ).toBeUndefined();
+    expect(screen.queryByTestId("browser-panel")).toBeNull();
+  });
+
+  it("keeps a closed pane closed when the chat mounts again", () => {
+    // A reload, a chat switch or a return to the Playground mounts afresh.
+    const { unmount } = render(<PlaygroundTab {...baseProps} />);
+    act(() => useBrowserWorkspaceStore.getState().closeBrowser("chat-web"));
+    unmount();
+    render(<PlaygroundTab {...baseProps} />);
+    expect(
+      useBrowserWorkspaceStore.getState().conversations["chat-web"]?.open,
+    ).toBe(false);
+    expect(screen.queryByTestId("browser-panel")).toBeNull();
+  });
+
+  it("shows no pane while hosted browsers are unavailable", () => {
+    webClientFixture.browsers = false;
+    render(<PlaygroundTab {...baseProps} />);
+    expect(screen.queryByTestId("browser-panel")).toBeNull();
   });
 });
 

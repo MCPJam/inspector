@@ -105,6 +105,11 @@ interface UIPlaygroundState {
   toolOutput: unknown;
   toolResponseMetadata: Record<string, unknown> | null;
   executionError: string | null;
+  /**
+   * Counts `setExecutionError` calls, so a writer can tell whether the error
+   * it set is still the one showing even when a later write has the same text.
+   */
+  executionErrorWrites: number;
 
   // Widget
   widgetUrl: string | null;
@@ -266,6 +271,7 @@ const initialState = {
 
 export const useUIPlaygroundStore = create<UIPlaygroundState>((set) => ({
   ...initialState,
+  executionErrorWrites: 0,
 
   setTools: (tools) => set({ tools }),
 
@@ -304,7 +310,11 @@ export const useUIPlaygroundStore = create<UIPlaygroundState>((set) => ({
   setToolResponseMetadata: (toolResponseMetadata) =>
     set({ toolResponseMetadata }),
 
-  setExecutionError: (executionError) => set({ executionError }),
+  setExecutionError: (executionError) =>
+    set((state) => ({
+      executionError,
+      executionErrorWrites: state.executionErrorWrites + 1,
+    })),
 
   setWidgetUrl: (widgetUrl) => set({ widgetUrl }),
 

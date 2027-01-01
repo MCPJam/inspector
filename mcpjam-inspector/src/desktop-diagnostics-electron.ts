@@ -1,7 +1,10 @@
 import { app, ipcMain, type BrowserWindow } from "electron";
 import * as Sentry from "@sentry/electron/main";
 import { sentryUserId } from "../shared/sentry-identity.js";
-import { createDesktopDiagnostics } from "./desktop-diagnostics.js";
+import {
+  createDesktopDiagnostics,
+  withSentryDepth,
+} from "./desktop-diagnostics.js";
 import { DESKTOP_DIAGNOSTICS_CHANNEL } from "../shared/desktop-diagnostics.js";
 
 export function installDesktopDiagnostics() {
@@ -22,11 +25,11 @@ export function installDesktopDiagnostics() {
           extra: undefined,
           breadcrumbs: [],
           contexts: {
-            desktop_diagnostics: {
+            desktop_diagnostics: withSentryDepth({
               ...summary,
               main_version: app.getVersion(),
               electron_version: process.versions.electron,
-            },
+            }),
           },
           tags: {
             component: "desktop-proxy-diagnostics",
@@ -57,6 +60,7 @@ export function installDesktopDiagnostics() {
   app.on("will-quit", () => collector.finish(true));
   let trusted: BrowserWindow | undefined;
   let origin: string | undefined;
+  let initialDocument: ((value: unknown) => void) | undefined;
   let intervalStart = 0;
   let received = 0;
   ipcMain.on(DESKTOP_DIAGNOSTICS_CHANNEL, (event, value: unknown) => {
@@ -75,21 +79,41 @@ export function installDesktopDiagnostics() {
       }
       if (++received > 100) return;
       collector.record(value);
+      initialDocument?.(value);
     } catch {
       /* Ignore malformed messages and destroyed frames. */
     }
   });
   return {
-    bind(window: BrowserWindow, url: string) {
+    /** The allowlisted snapshot, for Help > Copy Diagnostics. */
+    snapshot: () => collector.snapshot(),
+    bind(
+      window: BrowserWindow,
+      url: string,
+      onStartup?: (value: unknown) => void,
+    ) {
       trusted = window;
       origin = new URL(url).origin;
-      window.webContents.on("render-process-gone", () =>
-        collector.rendererGone(true),
-      );
-      window.webContents.on("did-navigate", () => collector.rendererGone());
+      initialDocument = undefined;
+      // A reload, redirect to another document, or renderer restart cannot
+      // turn a previously stuck startup into a recovery. SPA routes survive.
+      let first = true;
+      window.webContents.on("render-process-gone", () => {
+        if (trusted !== window) return;
+        first = false;
+        initialDocument = undefined;
+        collector.rendererGone(true);
+      });
+      window.webContents.on("did-navigate", () => {
+        if (trusted !== window) return;
+        initialDocument = first ? onStartup : undefined;
+        first = false;
+        collector.rendererGone();
+      });
       window.on("closed", () => {
         if (trusted === window) {
           trusted = undefined;
+          initialDocument = undefined;
           collector.rendererGone();
         }
       });

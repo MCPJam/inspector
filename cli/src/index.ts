@@ -39,8 +39,16 @@ import {
   resolveCommandOutcome,
 } from "./lib/command-outcome.js";
 import { installDeploymentPreflight } from "./lib/deployment-preflight.js";
+import { recordErrorHelp, writeErrorHelp } from "./lib/error-help.js";
+import {
+  readCachedFeatures,
+  syncFeatureCacheAfter,
+} from "./lib/feature-cache.js";
+import { hideUnavailableCommands } from "./lib/feature-visibility.js";
 import { installProxyDispatcher } from "./lib/network-proxy.js";
+import { installExitPaths } from "./lib/process-exit-paths.js";
 import { addGlobalOptions } from "./lib/server-config.js";
+import { installUnknownSubcommandHelpGuard } from "./lib/unknown-subcommand-help.js";
 import {
   captureCommandEvent,
   captureUsageErrorEvent,
@@ -69,39 +77,14 @@ export interface CliEntrypointDependencies extends CliMainDependencies {
   checkForUpdates?: (currentVersion: string) => void;
 }
 
-export async function main(
-  argv: readonly string[] = process.argv,
+/**
+ * Every command the `mcpjam` binary exposes, in help order. Split from `main`
+ * so tests can walk the real command tree without parsing argv.
+ */
+export function registerCliCommands(
+  program: Command,
   dependencies: CliMainDependencies = {},
-): Promise<CliMainResult> {
-  // A command signals failure by setting `process.exitCode`, which this
-  // function reads back below — so the channel is a GLOBAL that outlives the
-  // call. Left alone, one command's exit 1 is still sitting there when the next
-  // `main()` runs in the same process, and that run reports failure for work
-  // that succeeded. Only the process entrypoint calls this once; tests,
-  // embedders, and anything scripting the CLI in-process call it repeatedly.
-  // Clearing here makes each invocation independent of whatever preceded it.
-  process.exitCode = 0;
-  resetCommandOutcome();
-
-  const program = addGlobalOptions(
-    new Command()
-      .name("mcpjam")
-      .version(pkgVersion, "-v, --version", "output the CLI version")
-      .description(
-        "Test, debug, and validate MCP servers locally, or manage MCPJam Cloud via `mcpjam cloud`. Health checks, OAuth conformance, tool-surface diffing, and structured triage from the terminal or CI.",
-      )
-      .allowExcessArguments(false)
-      .exitOverride()
-      .configureOutput({
-        writeOut: (value) => process.stdout.write(value),
-        writeErr: () => {
-          // Usage errors are emitted as structured JSON in the catch block.
-        },
-      }),
-  );
-  const telemetry = initTelemetry(program, pkgVersion, dependencies.telemetry);
-  installDeploymentPreflight(program);
-
+): void {
   program.commandsGroup("Local MCP testing:");
   registerTestCommand(program, dependencies.localTest);
   registerServerCommands(program);
@@ -129,6 +112,51 @@ export async function main(
   registerBrowserCommands(program);
   registerMcpCommands(program);
   registerTelemetryCommands(program, dependencies.telemetry);
+}
+
+export async function main(
+  argv: readonly string[] = process.argv,
+  dependencies: CliMainDependencies = {},
+): Promise<CliMainResult> {
+  // A command signals failure by setting `process.exitCode`, which this
+  // function reads back below — so the channel is a GLOBAL that outlives the
+  // call. Left alone, one command's exit 1 is still sitting there when the next
+  // `main()` runs in the same process, and that run reports failure for work
+  // that succeeded. Only the process entrypoint calls this once; tests,
+  // embedders, and anything scripting the CLI in-process call it repeatedly.
+  // Clearing here makes each invocation independent of whatever preceded it.
+  process.exitCode = 0;
+  resetCommandOutcome();
+
+  const program = addGlobalOptions(
+    new Command()
+      .name("mcpjam")
+      .version(pkgVersion, "-v, --version", "output the CLI version")
+      .description(
+        "Test, debug, and validate MCP servers locally, or manage MCPJam Cloud via `mcpjam cloud`. Health checks, OAuth conformance, tool-surface diffing, and structured triage from the terminal or CI.",
+      )
+      .allowExcessArguments(false)
+      .exitOverride(),
+  );
+  // Usage errors are emitted as structured JSON in the catch block, so
+  // Commander's own error text is dropped. Help it prints as an error is kept.
+  const errorHelp = recordErrorHelp(program);
+  program.configureOutput({
+    writeOut: (value) => process.stdout.write(value),
+    writeErr: errorHelp.writeErr,
+  });
+  const telemetry = initTelemetry(program, pkgVersion, dependencies.telemetry);
+  installDeploymentPreflight(program);
+  installUnknownSubcommandHelpGuard(program);
+
+  registerCliCommands(program, dependencies);
+
+  // Betas the cached features report leaves off are hidden from help, and the
+  // cache is kept in step after each cloud command (see `feature-cache.ts`).
+  hideUnavailableCommands(program, readCachedFeatures());
+  program.hook("postAction", async (_program, actionCommand) => {
+    await syncFeatureCacheAfter(actionCommand);
+  });
 
   if (argv.length <= 2) {
     program.outputHelp();
@@ -141,7 +169,7 @@ export async function main(
   try {
     const restoreConsole = routeConsoleToStderr();
     try {
-      await program.parseAsync(argv as string[]);
+      await telemetry.run(() => program.parseAsync(argv));
     } finally {
       restoreConsole();
     }
@@ -160,7 +188,9 @@ export async function main(
     if (error instanceof CommanderError) {
       if (
         error.code === "commander.helpDisplayed" ||
-        error.code === "commander.version"
+        error.code === "commander.version" ||
+        // `mcpjam help [command]`, written to stdout.
+        (error.code === "commander.help" && error.exitCode === 0)
       ) {
         await telemetry.flush();
         return {
@@ -169,7 +199,13 @@ export async function main(
         };
       }
 
-      writeError(usageError(error.message), format);
+      const help =
+        error.code === "commander.help" ? errorHelp.captured() : undefined;
+      if (help) {
+        writeErrorHelp(help, format);
+      } else {
+        writeError(usageError(error.message), format);
+      }
       captureUsageErrorEvent(argv);
       await telemetry.flush();
       return {
@@ -205,6 +241,7 @@ export async function runCliEntrypoint(
   // Here and not in `main`: a program embedding the CLI keeps its own
   // process-wide networking.
   installProxyDispatcher();
+  installExitPaths();
   const result = await main(argv, dependencies);
   process.exitCode = result.exitCode;
 

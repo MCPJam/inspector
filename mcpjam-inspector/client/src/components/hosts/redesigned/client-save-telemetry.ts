@@ -33,6 +33,7 @@ export const CLIENT_SETTING_IDS = [
   "mcp.tool_call_cancellation.modern",
   "mcp.tool_list_changed.listens",
   "mcp.tool_list_changed.refetches",
+  "mcp.model_resources",
   "mcp.unauthorized_challenge",
   "mcp.unauthorized_challenge_trigger",
   "mcp.tool_result_auth_challenge",
@@ -113,6 +114,7 @@ const mcpProfileChanges: SettingDetector = (saved, draft) => {
       before?.toolListChanged?.refetches,
       after?.toolListChanged?.refetches,
     ],
+    ["mcp.model_resources", before?.modelResources, after?.modelResources],
     [
       "mcp.unauthorized_challenge",
       before?.unauthorizedChallenge,
@@ -260,6 +262,10 @@ const CLIENT_SETTING_DETECTORS = {
   ),
   // Backend-only requirement; the editor has no control that changes it.
   requireNativeToolDiscovery: () => [],
+  runUnloadedToolCalls: one(
+    "progressive_tool_discovery",
+    (config) => config.runUnloadedToolCalls,
+  ),
   progressiveToolDiscovery: one(
     "progressive_tool_discovery",
     (config) => config.progressiveToolDiscovery,

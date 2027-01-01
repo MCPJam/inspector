@@ -430,7 +430,12 @@ export function useAutoConnectProjectServers({
       markAttempted(projectId, scopeKey, `srv:${name}`);
     }
 
-    serverCheckQueue.markAutomatic(projectId, fresh);
+    // A scenario can take over the API context mid-batch. The old job
+    // must stop, but it has not used up this server's automatic attempt.
+    const attempts = attemptedByProject.get(projectId);
+    serverCheckQueue.markAutomatic(projectId, fresh, (name) => {
+      attempts?.delete(buildAttemptKey(scopeKey, `srv:${name}`));
+    });
     let cancelled = false;
     ensureServersReady(fresh, { automatic: true }).then(
       (result) => {

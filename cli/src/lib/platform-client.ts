@@ -5,10 +5,10 @@ import {
   platformRefusalHint,
   RUN_LAUNCH_HEADERS,
   type PlatformApiError,
+  type PlatformRunLauncherOption,
 } from "@mcpjam/sdk/platform";
-import { detectCiMetadata } from "@mcpjam/sdk";
+import { detectCiMetadata, nodeBackendFetch } from "@mcpjam/sdk";
 import {
-  backendFetch,
   isMcpjamDeploymentError,
   resolveDeployment,
   type DeploymentCredential,
@@ -34,6 +34,8 @@ export interface PlatformClientOptions {
   /** Repeatable `Name: value` headers for an edge authenticator in front. */
   apiHeader?: string[];
   timeoutMs?: number;
+  /** Who launches runs through this client; every command but `mcpjam mcp` is the CLI. */
+  launcher?: PlatformRunLauncherOption;
 }
 
 function readGithubEvent(env: NodeJS.ProcessEnv): string | undefined {
@@ -187,7 +189,7 @@ export function buildPlatformClient(
   const client = new PlatformApiClient({
     baseUrl: deployment.apiUrl,
     getAuth: credential.getAuth,
-    fetch: backendFetch(deps.fetchFn),
+    fetch: nodeBackendFetch(deps.fetchFn),
     ...(options.timeoutMs !== undefined
       ? { timeoutMs: options.timeoutMs }
       : {}),
@@ -208,7 +210,7 @@ export function buildPlatformClient(
     // Declared, not proven, and the platform treats it that way: it is a
     // display label beside the stamp, never an authorization input. A secret
     // that could prove it cannot live in a public npm package.
-    launcher: {
+    launcher: options.launcher ?? {
       kind: "cli",
       client: "mcpjam-cli",
       version: packageJson.version,
@@ -294,6 +296,76 @@ function feedbackHint(
   return `Report it: \`mcpjam cloud feedback --kind ${kind} --request-id ${error.requestId} --summary "…"\``;
 }
 
+const ACTION_REQUIRED_BILLING_CODES: ReadonlySet<string> = new Set([
+  "wallet_locked",
+  "auto_topup_declined",
+  "spend_budget_reached",
+  "user_rate_limit",
+  "organization_spend_budget_reached",
+  "credits_exhausted",
+  "insufficient_credits",
+]);
+
+const ACTION_REQUIRED_PRIMARY_ACTIONS: ReadonlySet<string> = new Set([
+  "upgrade_plan",
+  "see_plans",
+  "buy_credits",
+  "update_card",
+  "turn_on_auto_reload",
+  "raise_budget",
+  "view_usage",
+  "ask_owner",
+  "sign_in",
+  "contact_support",
+  "upgrade",
+  "top_up",
+  "update_payment",
+  "sign_up",
+  "open_billing",
+]);
+
+function isActionRequiredBillingStop(error: PlatformApiError): boolean {
+  const details = error.details;
+  if (!details) return false;
+  const structured =
+    details.refusal &&
+    typeof details.refusal === "object" &&
+    !Array.isArray(details.refusal)
+      ? (details.refusal as {
+          code?: unknown;
+          facts?: { retryAfterMs?: unknown };
+          recovery?: { primaryAction?: unknown };
+        })
+      : undefined;
+  const primaryAction =
+    typeof structured?.recovery?.primaryAction === "string"
+      ? structured.recovery.primaryAction
+      : undefined;
+  if (primaryAction === "retry_after_wait" || primaryAction === "wait") {
+    return false;
+  }
+  const hasPositiveRetryDelay =
+    (typeof error.retryAfter === "number" && error.retryAfter > 0) ||
+    (typeof details.retryAfterMs === "number" && details.retryAfterMs > 0) ||
+    (typeof structured?.facts?.retryAfterMs === "number" &&
+      structured.facts.retryAfterMs > 0);
+  if (details.isRetryable === true || hasPositiveRetryDelay) {
+    return false;
+  }
+  if (primaryAction && ACTION_REQUIRED_PRIMARY_ACTIONS.has(primaryAction)) {
+    return true;
+  }
+  for (const candidate of [details.reason, details.code, structured?.code]) {
+    if (
+      typeof candidate === "string" &&
+      ACTION_REQUIRED_BILLING_CODES.has(candidate.toLowerCase())
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Map platform API failures onto CLI errors: the stable wire code becomes
  * the CLI error code (exit 1), with login guidance on auth failures.
@@ -331,11 +403,25 @@ export function toCliError(
     // script can wait instead of parsing prose.
     const refusal = describePlatformRefusal(error);
     if (refusal) {
+      const skipWaitHint =
+        isActionRequiredBillingStop(error) && error.message.trim().length > 0;
+      const hasStructuredRefusal =
+        error.details?.refusal &&
+        typeof error.details.refusal === "object" &&
+        !Array.isArray(error.details.refusal) &&
+        (error.details.refusal as { version?: unknown }).version === 2;
       return cliError(
         error.code,
-        `${error.message} ${platformRefusalHint(refusal)}`,
+        skipWaitHint || (hasStructuredRefusal && error.message.trim().length > 0)
+          ? error.message
+          : `${error.message} ${platformRefusalHint(refusal)}`,
         1,
-        withRequestId({ ...(error.details ?? {}), refusal }, error.requestId),
+        withRequestId(
+          hasStructuredRefusal
+            ? { ...(error.details ?? {}), platformRefusal: refusal }
+            : { ...(error.details ?? {}), refusal },
+          error.requestId,
+        ),
       );
     }
     const hint = feedbackHint(error, context.command);

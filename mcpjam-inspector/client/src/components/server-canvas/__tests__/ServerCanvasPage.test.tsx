@@ -87,15 +87,7 @@ vi.mock("@/components/connection/ServerDetailTabBodies", () => ({
   ServerConfigTabBody: () => <div>config body</div>,
   ServerConfigSaveButton: () => <button type="submit">Save & Connect</button>,
   ServerSettingsTabBody: () => <div>settings body</div>,
-  ServerOverviewTabBody: ({
-    evaluatedCapabilities,
-  }: {
-    evaluatedCapabilities?: readonly string[];
-  }) => (
-    <div>
-      overview body: {evaluatedCapabilities?.join(", ") ?? "initializationInfo"}
-    </div>
-  ),
+  ServerOverviewTabBody: () => <div>overview body</div>,
   ServerAuthTabBody: () => <div>auth body</div>,
   ServerToolsTabBody: () => <div>tools body</div>,
   ServerClientsTabBody: () => <div>clients body</div>,
@@ -188,8 +180,7 @@ describe("ServerCanvasPage", () => {
   it("opens the tab ?serverTab= names and writes tab changes to the URL", () => {
     const { router } = renderPage("/servers/srv_1?serverTab=overview");
     expect(screen.getByRole("tab", { name: "Overview", selected: true })).toBeInTheDocument();
-    // Overview's chips come from the evaluator.
-    expect(screen.getByText("overview body: Tools, Resources")).toBeInTheDocument();
+    expect(screen.getByText("overview body")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
     expect(router.state.location.search).toBe("?serverTab=history");
     expect(screen.getByText("history body")).toBeInTheDocument();
@@ -411,29 +402,6 @@ describe("ServerCanvasPage", () => {
       "Saved feature evidence could not be loaded. Reload the page to try again.",
     );
     expect(screen.getByText("auth body")).toBeInTheDocument();
-  });
-
-  it.each([
-    ["while saved evidence loads", { data: undefined, error: undefined }],
-    ["after a failed read", { data: undefined, error: new Error("nope") }],
-    [
-      "before the first capture",
-      {
-        data: {
-          inspection: null,
-          probeResults: [],
-          observations: [],
-          latestConformanceRun: null,
-        },
-        error: undefined,
-      },
-    ],
-  ])("leaves Overview its own capability list %s", (_when, result) => {
-    mockSoftQuery.mockReturnValue(result);
-    renderPage("/servers/srv_1?serverTab=overview");
-    expect(
-      screen.getByText("overview body: initializationInfo"),
-    ).toBeInTheDocument();
   });
 
   it("marks the details open for an OAuth redirect and consumes the resume marker", () => {

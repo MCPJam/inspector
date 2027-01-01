@@ -16,10 +16,16 @@ const packageVersion = JSON.parse(
 ).version as string;
 
 export default defineConfig({
-  // Two entries: the server, and the `harness install` subcommand's installer.
-  // The subcommand cannot import the server entry — that module starts a
-  // listening server as a side effect of being imported.
-  entry: ["server/index.ts", "server/harness-install-cli.ts"],
+  // The server, the `harness install` subcommand's installer and the eval
+  // engine. Neither of the last two can import the server entry — that module
+  // starts a listening server as a side effect of being imported.
+  entry: [
+    "server/index.ts",
+    "server/harness-install-cli.ts",
+    // `@mcpjam/inspector/eval-engine`: the eval runner without the server,
+    // for `mcpjam test` (`server/eval-engine.ts`).
+    "server/eval-engine.ts",
+  ],
   define: {
     "process.env.MCPJAM_INSPECTOR_VERSION": JSON.stringify(packageVersion),
     // Sentry `dist`, from the same variable `scripts/server-sourcemaps.mjs`
@@ -131,8 +137,10 @@ export default defineConfig({
     "@mcpjam/sdk/oauth/node",
     "@mcpjam/sdk/widget-runtime",
     "@mcpjam/sdk/events",
+    "@mcpjam/sdk/mocks",
     "@mcpjam/sdk/internal/plugin-host",
     "@mcpjam/sdk/internal/telemetry",
+    "@mcpjam/sdk/internal/context-compaction",
     "@mcpjam/sdk/internal/network-proxy",
   ],
   esbuildOptions(options) {
@@ -160,6 +168,10 @@ export default defineConfig({
       "@mcpjam/sdk/internal/telemetry": join(
         rootDir,
         "../sdk/dist/internal/telemetry.js",
+      ),
+      "@mcpjam/sdk/internal/context-compaction": join(
+        rootDir,
+        "../sdk/dist/context-compaction/index.js",
       ),
       "@mcpjam/sdk/internal/network-proxy": join(
         rootDir,
@@ -204,6 +216,9 @@ export default defineConfig({
       ),
       // MCP Events: keeper, executor, local runtime, rpc-log redaction.
       "@mcpjam/sdk/events": join(rootDir, "../sdk/dist/events/index.js"),
+      // Mock servers: `buildMock` and the definition's validator. Without its
+      // own line the bare alias rewrites this to `sdk/dist/index.js/mocks`.
+      "@mcpjam/sdk/mocks": join(rootDir, "../sdk/dist/mocks/index.js"),
     };
   },
 });

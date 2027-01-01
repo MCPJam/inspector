@@ -4,6 +4,8 @@ import {
 } from "../src/mcp-client-manager/errors.js";
 import { describe, expect, it, vi } from "vitest";
 import {
+  declineIfGiven,
+  isDeclinedRefresh,
   recoverAuthProviderSession,
   runOperationWithAuthRecovery,
 } from "../src/mcp-client-manager/auth-provider-recovery.js";
@@ -163,4 +165,29 @@ it("aborts a queued call without releasing the following call early", async () =
   await first;
   await last;
   expect(lastRun).toHaveBeenCalledOnce();
+});
+
+describe("a declined refresh", () => {
+  it("marks only the error the handler was given, and rethrows each", () => {
+    const given = new Error("401");
+    const other = new Error("refresh endpoint down");
+    expect(() => declineIfGiven(given)(other)).toThrow(other);
+    expect(isDeclinedRefresh(other)).toBe(false);
+    expect(isDeclinedRefresh(given)).toBe(false);
+    expect(() => declineIfGiven(given)(given)).toThrow(given);
+    expect(isDeclinedRefresh(given)).toBe(true);
+  });
+
+  it("marks no value that is not an object", () => {
+    for (const given of ["401", 401, undefined, null]) {
+      let thrown: unknown = "nothing thrown";
+      try {
+        declineIfGiven(given)(given);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBe(given);
+      expect(isDeclinedRefresh(given)).toBe(false);
+    }
+  });
 });

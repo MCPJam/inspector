@@ -32,10 +32,21 @@
  * many times did it call this" is one of the things an eval exists to measure.
  */
 
+import {
+  classifyToolFailurePart,
+  rejectedToolCallIds,
+} from "@mcpjam/evaluators/internal/eval-tool-execution";
+
 export type ProjectedToolCall = {
   toolName: string;
   arguments: unknown;
   toolCallId?: string;
+  /**
+   * A web client call read back from the shared log sink, redacted or cut
+   * short: graded by name and count, never by its arguments. For grading
+   * only; a persisted call list leaves it out.
+   */
+  inexactArguments?: true;
 };
 
 type ConversationSource = {
@@ -54,6 +65,38 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function readToolName(call: Record<string, unknown>): string | null {
   const name = call.toolName ?? call.name;
   return typeof name === "string" && name.length > 0 ? name : null;
+}
+
+function webClientMark(item: Record<string, unknown>): Record<string, unknown> | null {
+  return asRecord(asRecord(item.providerOptions)?.mcpjam);
+}
+
+/**
+ * A web client turn's call no grade counts: the vendor's own tool (claude.ai's
+ * `ToolSearch`), which never came through MCPJam.
+ */
+function isUngradedWebClientCall(item: Record<string, unknown>): boolean {
+  const mark = webClientMark(item);
+  return mark?.webClientMatch === "client-tool" ||
+    mark?.webClientMatch === "narration-only" ||
+    mark?.webReceipt === false;
+}
+
+const receiptChecks = new Set([
+  "toolCalledWith", "toolCalledAtLeastOnce", "toolNeverCalled", "onlyToolsCalled",
+  "firstToolWas", "noToolErrors", "toolLatencyUnder", "toolResultContains",
+  "toolResultMatchesSchema", "toolResultSizeUnder", "argumentsMatchToolSchema",
+  "toolInputMatches", "toolResultMatches", "noRepeatedIdenticalCall",
+  "toolCallCountUnder", "toolCalledBefore", "noDeprecatedToolCalled",
+  "noDestructiveToolCalled", "toolErrorNamesInput", "fullPageHasContinuation",
+]);
+
+export function requiresToolReceipt(predicateType: string): boolean {
+  return receiptChecks.has(predicateType);
+}
+
+export function webLedgerIncomplete(messages: readonly unknown[]): boolean {
+  return messages.some((message) => webClientMark(asRecord(message) ?? {})?.webLedgerIncomplete === true);
 }
 
 function readToolCallId(call: Record<string, unknown>): string | undefined {
@@ -106,7 +149,7 @@ export function extractToolCallsFromConversation(
       if (!Array.isArray(stepToolCalls)) continue;
       for (const rawCall of stepToolCalls) {
         const call = asRecord(rawCall);
-        if (!call) continue;
+        if (!call || isUngradedWebClientCall(call)) continue;
         const toolName = readToolName(call);
         if (!toolName) continue;
         const toolCallId = readToolCallId(call);
@@ -126,7 +169,7 @@ export function extractToolCallsFromConversation(
     if (Array.isArray(msg.content)) {
       for (const rawItem of msg.content) {
         const item = asRecord(rawItem);
-        if (!item || item.type !== "tool-call") continue;
+        if (!item || item.type !== "tool-call" || isUngradedWebClientCall(item)) continue;
         const toolName = readToolName(item);
         if (!toolName) continue;
         const toolCallId = readToolCallId(item);
@@ -134,6 +177,11 @@ export function extractToolCallsFromConversation(
           toolName,
           arguments: item.input ?? item.parameters ?? item.args ?? {},
           ...(toolCallId ? { toolCallId } : {}),
+          // A copy from the shared log sink still shows the call was made;
+          // only its arguments are not the ones the server got.
+          ...(webClientMark(item)?.inexactArguments === true
+            ? { inexactArguments: true as const }
+            : {}),
         });
       }
     }
@@ -141,7 +189,7 @@ export function extractToolCallsFromConversation(
     if (Array.isArray(msg.toolCalls)) {
       for (const rawCall of msg.toolCalls) {
         const call = asRecord(rawCall);
-        if (!call) continue;
+        if (!call || isUngradedWebClientCall(call)) continue;
         const toolName = readToolName(call);
         if (!toolName) continue;
         const toolCallId = readToolCallId(call);
@@ -154,7 +202,66 @@ export function extractToolCallsFromConversation(
     }
   }
 
-  return toolsCalled;
+  const rejected = rejectedToolCallIds(params.messages);
+  return toolsCalled.filter((call) => !call.toolCallId || !rejected.has(call.toolCallId));
+}
+
+/** A call MCPJam refused before it reached a server. */
+export type RefusedToolCall = {
+  toolCallId: string;
+  toolName: string;
+  /** What the model sent: parsed arguments, or the raw text when it was not JSON. */
+  arguments: unknown;
+  /** The error text MCPJam returned to the model as this call's result. */
+  reason?: string;
+};
+
+/**
+ * The calls {@link extractToolCallsFromConversation} leaves out because the
+ * engine refused them before dispatch (an unknown tool name, or input the
+ * tool's schema rejected), in conversation order.
+ *
+ * Evidence for the reader, never an input to matching or scoring. Membership
+ * comes from the same engine mark the projection filters on, so the two lists
+ * cannot disagree about which calls ran. A trace without the mark (anything
+ * recorded before it existed) yields nothing.
+ */
+export function extractRefusedToolCalls(
+  messages: ReadonlyArray<unknown>,
+): RefusedToolCall[] {
+  const refused = rejectedToolCallIds(messages);
+
+  const calls = new Map<string, RefusedToolCall>();
+  const reasons = new Map<string, string>();
+  for (const rawMessage of messages) {
+    const msg = asRecord(rawMessage);
+    if (!msg || !Array.isArray(msg.content)) continue;
+    for (const rawPart of msg.content) {
+      const part = asRecord(rawPart);
+      const toolCallId = part ? readToolCallId(part) : undefined;
+      if (!part || !toolCallId) continue;
+      const refusal = webClientMark(part)?.webRefusal;
+      if (typeof refusal === "string") reasons.set(toolCallId, refusal);
+      else if (!refused.has(toolCallId)) continue;
+      if (part.type === "tool-call" && msg.role === "assistant") {
+        const toolName = readToolName(part);
+        if (toolName && !calls.has(toolCallId)) {
+          calls.set(toolCallId, {
+            toolCallId,
+            toolName,
+            arguments: part.input ?? part.args ?? {},
+          });
+        }
+      } else if (part.type === "tool-result" && !reasons.has(toolCallId)) {
+        const reason = classifyToolFailurePart(part)?.message;
+        if (reason) reasons.set(toolCallId, reason);
+      }
+    }
+  }
+  return [...calls.values()].map((call) => {
+    const reason = reasons.get(call.toolCallId);
+    return reason ? { ...call, reason } : call;
+  });
 }
 
 /**

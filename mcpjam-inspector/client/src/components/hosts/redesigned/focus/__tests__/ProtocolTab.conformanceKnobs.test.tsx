@@ -41,6 +41,9 @@ function Harness({ initial }: { initial: HostConfigInputV2 }) {
       <div data-testid="refetches">
         {String(draft.mcpProfile?.toolListChanged?.refetches ?? "<undefined>")}
       </div>
+      <div data-testid="resources">
+        {JSON.stringify(draft.mcpProfile?.modelResources) ?? "<undefined>"}
+      </div>
       <div data-testid="auth">
         {JSON.stringify({
           unauthorizedChallenge: draft.mcpProfile?.unauthorizedChallenge,
@@ -287,6 +290,88 @@ describe("ProtocolTab tool list changed controls", () => {
     expect(applied).not.toBeNull();
     // Fail-closed: an unreadable leaf reads as conforming, not as degraded.
     expect(applied?.mcpProfile?.toolListChanged).toEqual({ refetches: false });
+  });
+});
+
+describe("ProtocolTab model access to resources", () => {
+  const NAMES = [
+    "Lists resources",
+    "Lists UI resources",
+    "Lists resource templates",
+    "Reads resources",
+  ];
+  const states = () =>
+    NAMES.map(
+      (name) =>
+        screen.getByRole("switch", { name }).getAttribute("aria-checked") ===
+        "true",
+    );
+  const stored = () =>
+    JSON.parse(screen.getByTestId("resources").textContent ?? "");
+  const defaults = {
+    list: true,
+    templates: true,
+    read: true,
+    omitUiFromLists: true,
+  };
+  const withSetting = (
+    modelResources: NonNullable<
+      HostConfigInputV2["mcpProfile"]
+    >["modelResources"],
+  ): HostConfigInputV2 => ({
+    ...emptyHostConfigInputV2(),
+    mcpProfile: { profileVersion: 1, modelResources },
+  });
+
+  it("shows what an unset client does, with nothing stored", () => {
+    render(<Harness initial={emptyHostConfigInputV2()} />);
+    expect(states()).toEqual([true, false, true, true]);
+    expect(screen.getByTestId("profile")).toHaveTextContent("<no-profile>");
+  });
+
+  it.each([
+    ["Lists resources", { list: false }],
+    ["Lists UI resources", { omitUiFromLists: false }],
+    ["Lists resource templates", { templates: false }],
+    ["Reads resources", { read: false }],
+  ])("%s changes only its own part", async (name, change) => {
+    const user = userEvent.setup();
+    render(<Harness initial={emptyHostConfigInputV2()} />);
+    await user.click(screen.getByRole("switch", { name }));
+    expect(stored()).toEqual({ ...defaults, ...change });
+    await user.click(screen.getByRole("switch", { name }));
+    expect(stored()).toEqual(defaults);
+  });
+
+  it("shows a part missing from a saved setting as off", () => {
+    render(<Harness initial={withSetting({ read: true })} />);
+    expect(states()).toEqual([false, false, false, true]);
+  });
+
+  it("is hidden for a harness client, which ignores the setting", () => {
+    render(
+      <Harness
+        initial={{ ...emptyHostConfigInputV2(), harness: "claude-code" }}
+      />,
+    );
+    expect(
+      screen.queryByRole("switch", { name: "Lists resources" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("round-trips through the JSON document and drops non-booleans", () => {
+    const doc = protocolToJson(
+      withSetting({ list: false, omitUiFromLists: false }),
+    );
+    expect(doc.modelResources).toEqual({ list: false, omitUiFromLists: false });
+    const applied = applyJsonToDraft(
+      { ...doc, modelResources: { ...doc.modelResources, read: "yes" } },
+      emptyHostConfigInputV2(),
+    );
+    expect(applied?.mcpProfile?.modelResources).toEqual({
+      list: false,
+      omitUiFromLists: false,
+    });
   });
 });
 

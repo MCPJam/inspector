@@ -61,7 +61,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
   # Resolved once here so the environment URL, smoke test, and job
   # summary all point at the same target. Falls back to the known
   # production hostname when the override var is unset — hardcoded in

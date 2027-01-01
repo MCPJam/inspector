@@ -10,7 +10,7 @@ In about five minutes you create a suite from a connected server, generate cases
 
 - **Inspector**
   - Sign in to MCPJam. As a guest, the **Generate test cases** dialog asks you to sign in; you can still add cases by hand.
-  - Connect at least one server to your project. See [Connecting servers](/inspector/connecting-servers).
+  - Connect at least one server to your project. See [Connecting servers](/inspector/connecting-servers). **Try sample suite** doesn't need one.
 - **CLI or SDK**
   - Have a model provider key, such as `ANTHROPIC_API_KEY`.
   - Have an MCPJam login or `sk_` API key. See [eval identity](/cli/local-evals#eval-identity-and-local-data).
@@ -27,7 +27,7 @@ In about five minutes you create a suite from a connected server, generate cases
 
         {/* Screenshot: Evaluate empty state with server cards labelled "Eval my server" and the "Try sample suite" button */}
 
-        To start from a finished example, click **Try sample suite**. It creates an "Excalidraw quickstart" suite with cases written against the hosted Excalidraw demo server. Continue from step 5.
+        To start from a finished example, click **Try sample suite**. It creates an "Excalidraw quickstart" suite with cases written against the hosted Excalidraw demo server. Then skip to **Start the run**.
 
         A short tour may start the first time you open an empty Evaluate tab. Skip it or step through it; it ends on the form in the next step.
       </Step>
@@ -252,15 +252,23 @@ In about five minutes you create a suite from a connected server, generate cases
     }, 600_000);
     ```
 
-    Run it:
+    Run it locally with a one-time CLI login:
 
     ```bash
+    mcpjam cloud login
     export ANTHROPIC_API_KEY=sk-ant-...
-    export MCPJAM_API_KEY=sk_...   # or sign in once with: mcpjam cloud login
     npx vitest run evals/notes.test.ts
     ```
 
-    With `MCPJAM_API_KEY` set, the suite's results are also saved to your project; see [Saving results](/sdk/concepts/saving-results). The [SDK quickstart](/sdk/quickstart) covers each step.
+    In CI (or whenever you want to upload results to your project), set `MCPJAM_API_KEY` instead of signing in interactively:
+
+    ```bash
+    export ANTHROPIC_API_KEY=sk-ant-...
+    export MCPJAM_API_KEY=sk_...
+    npx vitest run evals/notes.test.ts
+    ```
+
+    `mcpjam cloud login` starts the run and covers `mcpjam/` models inside `EvalSuite` / `EvalTest`, without automatically uploading results. Setting `MCPJAM_API_KEY` (or passing an API key in the `mcpjam` reporting config) also saves the suite's results to your project; see [Saving results](/sdk/concepts/saving-results). The [SDK quickstart](/sdk/quickstart) covers each step.
   </Tab>
 </Tabs>
 

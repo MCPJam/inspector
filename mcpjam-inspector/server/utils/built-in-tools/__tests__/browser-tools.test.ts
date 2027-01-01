@@ -3765,6 +3765,50 @@ describe("buildBrowserTools — the page-tool hint names what is actually there"
       }
     }
   });
+
+  it("builds no WebMCP tool and says nothing about page tools when the client has WebMCP off", async () => {
+    // Every shape that would otherwise build a page tool, keep a verb, or
+    // start a refresher. A page that DOES register tools must leave no trace:
+    // a note here would name a verb this toolset does not have.
+    for (const mode of ["first_class", "verbs"] as const) {
+      for (const over of [
+        { pageTools: PAGE_TOOLS },
+        { pageTools: PAGE_TOOLS, dynamicPageTools: true },
+        { pageTools: undefined },
+        { pageTools: undefined, dynamicPageTools: true },
+      ]) {
+        const { ensureSession } = fakeSession(async () => ({
+          ...OK,
+          result: {
+            ...OK.result!,
+            webmcpTools: { revision: 1, hash: "h", count: 2, supported: true },
+          },
+        }));
+        const built = withFlag(mode, () =>
+          buildBrowserTools({
+            authHeader: "Bearer t",
+            projectId: "p1",
+            approvalDelivery: { kind: "attested" },
+            ensureSession,
+            ...over,
+            webmcp: false,
+          }),
+        )!;
+        const names = Object.keys(built.tools);
+        expect(names.filter((name) => name.includes("webmcp"))).toEqual([]);
+        expect(names).toContain("browser_navigate");
+        expect(built.pageTools).toBeUndefined();
+        expect(built.refreshPageTools).toBeUndefined();
+        const shown = await (built.tools.browser_navigate as any).execute(
+          { url: "https://x.test" },
+          {},
+        );
+        expect(shown.pageToolsNote).toBeUndefined();
+        expect(shown.webmcpTools).toBeUndefined();
+        expect(JSON.stringify(shown)).not.toContain("webmcp");
+      }
+    }
+  });
 });
 
 it("revoked Browser consent blocks a previously cached local session", async () => {

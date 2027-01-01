@@ -172,6 +172,103 @@ describe("useChatSession live trace state", () => {
     mockState.convexAuth.isLoading = false;
   });
 
+  it("keeps a validated Claude part on its sending turn only, outside the transcript", async () => {
+    const { result, rerender } = renderHook(
+      scope => useChatSession({ selectedServers: [], claudeRawScope: scope }),
+      { initialProps: "first" },
+    );
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    const claudeInventory = {
+      source: "local",
+      attempts: [{ id: "00000000-0000-4000-8000-000000000001", entries: [["inline", "alpha"]] }],
+    };
+    act(() => {
+      mockState.chatOnData?.(tracePart({ type: "turn_start", turnId: "a", promptIndex: 0, startedAtMs: 1 }));
+      const send = (snapshot: unknown) => mockState.chatOnData?.({
+        type: "data-claudeInventory",
+        data: { turnId: "a", claudeInventory: snapshot },
+      });
+      send({ ...claudeInventory, source: "hosted" });
+      send(claudeInventory);
+      send({ ...claudeInventory, body: "unexpected" });
+      mockState.chatOnData?.(tracePart({ type: "turn_start", turnId: "b", promptIndex: 1, startedAtMs: 2 }));
+      mockState.chatOnData?.({type: "data-claudeInventory", data: {turnId: "a", claudeInventory: {...claudeInventory, source:"hosted"}}});
+    });
+    expect(result.current.claudeRaw?.turns).toEqual([
+      {turnId: "a", inventory: claudeInventory}, {turnId: "b"},
+    ]);
+    expect(JSON.stringify(result.current.liveTraceEnvelope)).not.toContain("alpha");
+    rerender("second");
+    expect(result.current.claudeRaw?.turns[0].inventory).toBeUndefined();
+    rerender("first");
+    expect(result.current.claudeRaw?.turns[0].inventory).toBeUndefined();
+  });
+
+  it("keeps the run after a sign-in in the live trace, for Raw (KES-1101)", async () => {
+    const { result } = renderHook(() =>
+      useChatSession({ selectedServers: ["server-1"] }),
+    );
+    await waitFor(() => {
+      expect(result.current.isSessionBootstrapComplete).toBe(true);
+      expect(mockState.chatOnData).not.toBeNull();
+    });
+    const tool = (id: string, pause: Record<string, unknown>) => ({
+      id,
+      name: "get_my_orders",
+      category: "tool",
+      startMs: 10,
+      endMs: 20,
+      promptIndex: 0,
+      stepIndex: 0,
+      toolCallId: "call_1",
+      status: "ok",
+      pause,
+    });
+
+    act(() => {
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "turn-1",
+          promptIndex: 0,
+          startedAtMs: 1000,
+        }),
+      );
+      mockState.chatOnData?.(
+        tracePart({
+          type: "trace_snapshot",
+          turnId: "turn-1",
+          promptIndex: 0,
+          snapshot: {
+            traceVersion: 1,
+            promptIndex: 0,
+            messages: [{ role: "user", content: "show my orders" }],
+            spans: [
+              {
+                id: "turn-1-step-0",
+                name: "Step 1",
+                category: "step",
+                startMs: 0,
+                endMs: 100,
+                promptIndex: 0,
+                stepIndex: 0,
+                status: "ok",
+              },
+              tool("after-sign-in", { reason: "sign_in", resumed: true }),
+              tool("approved", { reason: "approval", resumed: true }),
+            ],
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.liveTraceEnvelope?.spans?.map((span) => span.id),
+      ).toEqual(["turn-1-step-0", "after-sign-in", "approved"]);
+    });
+  });
+
   it("accumulates streamed snapshots into a rebased trace envelope", async () => {
     const { result } = renderHook(() =>
       useChatSession({
@@ -628,6 +725,50 @@ describe("useChatSession live trace state", () => {
       expect(result.current.requestPayloadHistory).toEqual([]);
       expect(result.current.hasTraceSnapshot).toBe(false);
       expect(result.current.hasLiveTimelineContent).toBe(false);
+    });
+  });
+
+  it("puts the event a live turn_start carries on the envelope, and none for a typed turn", async () => {
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+      }),
+    );
+    await waitFor(() => {
+      expect(result.current.isSessionBootstrapComplete).toBe(true);
+      expect(mockState.chatOnData).not.toBeNull();
+    });
+    const event = {
+      name: "demo.ping",
+      receivedAt: 4_900,
+      delivery: "push" as const,
+      origin: "server" as const,
+    };
+
+    act(() => {
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "typed",
+          promptIndex: 0,
+          startedAtMs: 1_000,
+        }),
+      );
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "evented",
+          promptIndex: 1,
+          startedAtMs: 5_000,
+          event,
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(result.current.liveTraceEnvelope?.turnEvents).toEqual([
+        { promptIndex: 1, turnStartedAtMs: 5_000, event },
+      ]);
     });
   });
 
