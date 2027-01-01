@@ -59,6 +59,8 @@ async function failureOf(property: Property, options: PropertyOptions) {
   return thrown;
 }
 
+type Turn = (digits: readonly number[]) => unknown;
+
 const FOLLOWED = ["combination-lock", "one-time-setup"] as const;
 
 /**
@@ -139,22 +141,45 @@ describe("retries after maxMs", () => {
     120_000,
   );
 
-  it("refuse a retry that runs followed code less often", async () => {
+  it.each<[string, (turn: Turn, call: number) => void]>([
+    [
+      "fewer times than the first try",
+      (turn, call) => {
+        turn([1]);
+        if (call > 0) return;
+        turn([1]);
+        while (true);
+      },
+    ],
+    [
+      "another way than the first try",
+      (turn, call) => {
+        turn(call ? [3] : [1]);
+        if (call === 0) while (true);
+      },
+    ],
+    [
+      "fewer times than a later try",
+      (turn, call) => {
+        if (call === 0) while (true);
+        turn([1]);
+        if (call > 1) return;
+        turn([1]);
+        while (true);
+      },
+    ],
+  ])("refuse a retry that runs followed code %s", async (_, change) => {
     const follow = followBranches("fixtures/combination-lock");
     vi.resetModules();
     const { turn } = await import("./fixtures/combination-lock");
     let calls = 0;
     await expect(
-      checkProperty(
-        () => {
-          turn([1]);
-          if (calls++ === 0) {
-            turn([1]);
-            while (true);
-          }
-        },
-        { runs: 1, seed: 1, maxMs, follow },
-      ),
+      checkProperty(() => change(turn, calls++), {
+        runs: 1,
+        seed: 1,
+        maxMs,
+        follow,
+      }),
     ).rejects.toThrow("not deterministic");
   });
 
