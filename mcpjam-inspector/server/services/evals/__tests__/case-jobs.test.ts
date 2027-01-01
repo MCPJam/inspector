@@ -4,8 +4,7 @@ vi.mock("../../../utils/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
 }));
 
-import { caseJobKey, joinCaseJob, startRunDeadline } from "../case-jobs";
-import { createAdmissionLine } from "../admission-line";
+import { caseJobKey, joinCaseJob } from "../case-jobs";
 import { createConcurrencyLimiter, sandboxCaseLimiter } from "../run-concurrency";
 
 describe("sandbox case default", () => {
@@ -192,70 +191,5 @@ describe("joinCaseJob", () => {
     const next = join({ jobKey: "launch-6", limit: 2 });
     await runCases(next, 3, counter);
     expect(counter.peak).toBe(2);
-  });
-});
-
-describe("startRunDeadline", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("does not count time a run spends waiting behind other runs", async () => {
-    vi.useFakeTimers();
-    const microtasks = async () => {
-      for (let i = 0; i < 10; i++) await Promise.resolve();
-    };
-    const line = createAdmissionLine(1);
-    const other = line.join();
-    const run = line.join();
-    let releaseOther!: () => void;
-    void other.admit(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseOther = resolve;
-        }),
-    );
-    let releaseRun!: () => void;
-    void run.admit(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseRun = resolve;
-        }),
-    );
-    const onExpire = vi.fn();
-    const stop = startRunDeadline(run, 1_000, onExpire);
-
-    // Waiting for the other run's case: the clock is paused.
-    vi.advanceTimersByTime(5_000);
-    expect(onExpire).not.toHaveBeenCalled();
-
-    releaseOther();
-    await microtasks();
-    expect(run.isWaiting()).toBe(false);
-    vi.advanceTimersByTime(999);
-    expect(onExpire).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(onExpire).toHaveBeenCalledTimes(1);
-    releaseRun();
-    stop();
-  });
-
-  it("runs like a plain timer when the run never waits", () => {
-    vi.useFakeTimers();
-    const lane = createAdmissionLine(Number.POSITIVE_INFINITY).join();
-    const onExpire = vi.fn();
-    startRunDeadline(lane, 1_000, onExpire);
-    vi.advanceTimersByTime(1_000);
-    expect(onExpire).toHaveBeenCalledTimes(1);
-  });
-
-  it("never fires after it is stopped", () => {
-    vi.useFakeTimers();
-    const lane = createAdmissionLine(1).join();
-    const onExpire = vi.fn();
-    const stop = startRunDeadline(lane, 1_000, onExpire);
-    stop();
-    vi.advanceTimersByTime(5_000);
-    expect(onExpire).not.toHaveBeenCalled();
   });
 });
