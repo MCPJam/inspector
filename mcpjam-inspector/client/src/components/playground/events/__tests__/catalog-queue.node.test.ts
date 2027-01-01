@@ -87,11 +87,13 @@ it("bounds outstanding reads across scope changes and ignores late replies", asy
       pending.shift()!();
       await Promise.resolve();
       expect(started[4]).toBe("old4");
+      const queuedAgent = queue.readFresh("0");
       queue.clear();
       scope = "new";
       connections.clear();
       connections.set("0", "old");
       queue.update(connections, load);
+      expect(await queuedAgent).toBeUndefined();
       while (pending.length) {
         expect(pending.length).toBeLessThanOrEqual(4);
         const index = draw.choice(pending.length - 1);

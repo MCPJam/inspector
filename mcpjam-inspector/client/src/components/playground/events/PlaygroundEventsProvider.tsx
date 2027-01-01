@@ -754,8 +754,8 @@ export function useRuntime(
     refresh,
     loadCatalog: async (serverName: string): Promise<ServerEventCatalog> => {
       if (!host) return { serverName, error: CLIENT_LOADING };
-      const entry = await loadCatalog(serverName);
-      if (current.current.setupKey !== setupKey)
+      const entry = await queue.readFresh(serverName);
+      if (!entry || current.current.setupKey !== setupKey)
         return { serverName, error: CLIENT_CHANGED };
       return current.current.host
         ? entry
