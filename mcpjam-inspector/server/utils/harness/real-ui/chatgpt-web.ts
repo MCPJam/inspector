@@ -38,6 +38,7 @@ import {
   type SavedConversation,
   type StepContext,
   type VendorApp,
+  waitUnlessBlocked,
 } from "./page-module.js";
 import type { A11yNode } from "./a11y-tree.js";
 import {
@@ -177,6 +178,12 @@ async function readShownConversation(
   };
 }
 
+/** ChatGPT's home as a signed-out visitor sees it: a login link or a "Log in" button. */
+async function signedOutHome(driver: PageDriver): Promise<boolean> {
+  if ((await driver.readText('[data-testid="login-button"], a[href^="/auth/login"]')) !== undefined) return true;
+  return (await driver.readText('role=button[name="Log in"]')) !== undefined;
+}
+
 export const chatgptWebPageModule: RealUiPageModule = {
   id: "chatgpt-web",
   version: WEB_CLIENT_PAGE_MODULE_VERSIONS.chatgpt,
@@ -186,11 +193,20 @@ export const chatgptWebPageModule: RealUiPageModule = {
     await driver.navigate(`${ORIGIN}/`);
     const blocked = await this.blocker(driver);
     if (blocked) throw new RealUiError({ ...blocked, step: "sign_in_check" });
-    const url = new URL(await driver.url());
-    if (url.origin !== ORIGIN || (await driver.readText('[data-testid="login-button"], a[href^="/auth/login"]')) !== undefined) {
+    if (new URL(await driver.url()).origin !== ORIGIN) {
       throw needsSignIn("signed_out", "sign_in_check", "The ChatGPT account is signed out.");
     }
-    await waitVisible(driver, COMPOSER, ctx, "the chat composer", "sign_in_check");
+    // A signed-out home can show neither the composer nor a login link, only a
+    // "Log in" button, so wait for whichever comes first.
+    await waitUnlessBlocked(
+      driver,
+      async () => (await signedOutHome(driver)) || (await driver.readText(COMPOSER)) !== undefined,
+      ctx,
+      { ...CHATGPT_CHECKS, what: "the chat composer", step: "sign_in_check" },
+    );
+    if (await signedOutHome(driver)) {
+      throw needsSignIn("signed_out", "sign_in_check", "The ChatGPT account is signed out.");
+    }
     if (!driver.canEvaluate) return readChatGptAccount(driver, ctx);
     const current = await session(driver);
     const user = record(current.user);

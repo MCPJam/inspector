@@ -65,8 +65,8 @@ export function isWebClientRuntimeId(
  * is a different client even when the site did not change.
  */
 export const WEB_CLIENT_PAGE_MODULE_VERSIONS = {
-  claude: "page-2026-11-30",
-  chatgpt: "page-2026-11-20",
+  claude: "page-2026-12-15",
+  chatgpt: "page-2026-12-15",
 } as const satisfies Record<WebClientVendor, string>;
 
 /**

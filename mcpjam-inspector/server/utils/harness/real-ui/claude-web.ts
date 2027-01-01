@@ -66,6 +66,8 @@ const CHAT_PATH = /^\/chat\/([0-9a-f-]{36})$/;
  */
 const ACCOUNT_CHROME = ["nav", '[data-testid="user-menu-button"]'] as const;
 const CONNECTORS = `${ORIGIN}/customize/connectors/yours`;
+/** The connector list, or what claude.ai shows instead while the account has none. */
+const CONNECTOR_LIST = `${PANE} :is([data-testid="plugins-tabbed-list-mine"], [data-testid="tabbed-list-no-matches"])`;
 const PLAN_LIMIT =
   /you(?:'|’)ve (?:reached|hit) your (?:usage )?limit|out of free messages|upgrade to (?:add|connect) more/i;
 const CHECKS: SiteChecks = { challengeSelectors: [CHALLENGE], appSelectors: [COMPOSER] };
@@ -248,10 +250,10 @@ async function accountEmail(driver: PageDriver): Promise<string | undefined> {
   }
 }
 
-/** Opens the connector list and waits for its rows (they render after the page). */
+/** Opens the connector list and waits for its rows, or its empty state (both render after the page). */
 async function openConnectorList(driver: PageDriver, ctx: StepContext): Promise<void> {
   await driver.navigate(CONNECTORS);
-  await waitVisible(driver, `${PANE} [data-testid="plugins-tabbed-list-mine"]`, ctx, "the connector list", "connector");
+  await waitVisible(driver, CONNECTOR_LIST, ctx, "the connector list", "connector");
   // /plugins/yours can open a popover over the list on load.
   await driver.press("Escape");
 }
