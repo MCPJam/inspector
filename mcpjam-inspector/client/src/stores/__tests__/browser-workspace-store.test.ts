@@ -42,6 +42,8 @@ describe("browser workspace layout", () => {
     expect(useBrowserWorkspaceStore.getState().conversations.a?.open).toBe(
       true,
     );
+    expect(useBrowserWorkspaceStore.getState().revealConversationId).toBeNull();
+    expect(useBrowserWorkspaceStore.getState().revealSeq).toBe(0);
   });
 
   it("keeps the conversation layout stable when browsing calls it again", () => {
