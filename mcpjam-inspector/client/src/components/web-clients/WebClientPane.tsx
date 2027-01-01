@@ -24,6 +24,7 @@ import {
 import type { WebClientVendor } from "@/shared/web-clients";
 import { useLocalWebClientPaneParts } from "./LocalWebClientPane";
 import { PaneBlocked } from "./PaneBlocked";
+import { PaneMessage } from "@/components/computer/PaneMessage";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { SaveWebAccountBar } from "./SaveWebAccountBar";
 import { WebAccountChip } from "./WebAccountChip";
@@ -69,6 +70,11 @@ export interface WebClientPaneParts {
   banner: ReactNode;
   /** Shown instead of the browser while no run can use it. */
   blocker: ReactNode;
+  /**
+   * Shown while the account is ready and no browser runs yet. A run starts
+   * its own browser on the first send, so there is nothing to open here.
+   */
+  idle?: ReactNode;
 }
 
 /**
@@ -228,5 +234,12 @@ export function useWebClientPane({
       />
     ) : null,
     blocker,
+    idle: (
+      <PaneMessage dashed>
+        <span data-testid="web-pane-ready">
+          {client} is ready. Send a message to start its browser.
+        </span>
+      </PaneMessage>
+    ),
   };
 }

@@ -105,3 +105,15 @@ it("permits hosted account models only on their own Cursor runtime", () => {
   expect(chatRequestSelection({ ...args, harnessId: "cursor" }).kind).toBe("picked");
   expect(chatRequestSelection({ ...args, harnessId: "claude-code" }).kind).toBe("blocked");
 });
+
+it("sends a Claude web client's bare saved model id as its claude.ai account selection", () => {
+  const choice = chatRequestSelection({
+    intent: "picked", allowLocal: false, harnessId: "claude-web",
+    model: { id: "claude-web/default", name: "Claude web", provider: "anthropic", hosted: false },
+    selection: { source: "legacy", modelId: "claude-web/default" },
+  });
+  expect(choice).toMatchObject({
+    kind: "picked",
+    selection: { source: "account", modelId: "claude-web/default" },
+  });
+});

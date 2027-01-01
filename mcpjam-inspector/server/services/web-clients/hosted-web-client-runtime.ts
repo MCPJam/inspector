@@ -22,6 +22,7 @@ import {
 import { openWebClientHostedBrowser } from "./hosted-browser.js";
 import { openWebProfile } from "./recovery/profile-cipher.js";
 import { logger } from "../../utils/logger.js";
+import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import type { FrontDesk } from "./front-desk.js";
 import type { WebClientEnvironmentFactory } from "./web-client-environment.js";
 
@@ -76,13 +77,30 @@ export async function restoreWebProfile(
   }
 }
 
+/**
+ * Refusals a person can act on. Typed so the route answers with their own
+ * words: an untyped throw is a hosted `500 INTERNAL_ERROR`, which swaps the
+ * message for a generic sentence that the request log doesn't keep either.
+ */
+export const PUBLIC_URL_MISSING_MESSAGE =
+  "The vendor's app can't reach this Inspector: it has no public HTTPS address. Set its public URL, then run again.";
+export const NO_ACTOR_MESSAGE =
+  "This run has no MCPJam user to act as. Start it again while signed in.";
+export const NO_SESSION_MESSAGE =
+  "A hosted browser needs the run's MCPJam session. Start the run again while signed in.";
+
 function requirePublicUrl(url: string | undefined): string {
   if (!url?.startsWith("https://")) {
-    throw new Error(
-      "The vendor's app can't reach this Inspector: it has no public HTTPS address. Set its public URL, then run again.",
-    );
+    throw new WebRouteError(422, ErrorCode.FEATURE_NOT_SUPPORTED, PUBLIC_URL_MISSING_MESSAGE, {
+      reason: "INSPECTOR_PUBLIC_URL_MISSING",
+    });
   }
   return url;
+}
+
+/** 403, not 401: a 401 makes a guest's client refresh its token and replay a turn that can't succeed. */
+function signedOutRefusal(message: string): WebRouteError {
+  return new WebRouteError(403, ErrorCode.FORBIDDEN, message, { reason: "WEB_CLIENT_NEEDS_SIGNED_IN_USER" });
 }
 
 export function createHostedWebClientEnvironmentFactory(
@@ -98,16 +116,12 @@ export function createHostedWebClientEnvironmentFactory(
     const vendor = webClientVendorForRuntime(turn.runtimeId);
     if (!vendor) throw new Error(`Not a web client runtime: ${turn.runtimeId}`);
     const actor = turn.actor ?? (turn.bearer ? await actorForRun(turn.bearer) : undefined);
-    if (!actor) {
-      throw new Error("This run has no MCPJam user to act as. Start it again while signed in.");
-    }
+    if (!actor) throw signedOutRefusal(NO_ACTOR_MESSAGE);
     const env = options.env ?? process.env;
     const port = env.MCPJAM_QA_FIXTURE_VENDOR;
     const useFixture = port && port !== "0";
     const configuredUrl = useFixture ? undefined : requirePublicUrl(configuredInspectorPublicUrl());
-    if (!turn.bearer) {
-      throw new Error("A hosted browser needs the run's MCPJam session. Start the run again while signed in.");
-    }
+    if (!turn.bearer) throw signedOutRefusal(NO_SESSION_MESSAGE);
     const bearer = turn.bearer;
     const { convexUrl, serviceToken } = getInternalBackendConfig("Claude web and ChatGPT web");
     const frontDesk = await options.frontDesk?.(service, turn.projectId, actor);

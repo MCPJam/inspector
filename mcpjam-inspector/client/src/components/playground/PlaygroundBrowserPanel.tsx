@@ -207,6 +207,7 @@ export function PlaygroundBrowserPanel({
             active={visible}
             // A web client's browser runs on the project's account.
             allowProfileSave={!webClient}
+            idlePlaceholder={webClient?.idle}
           />
         )}
       </div>
