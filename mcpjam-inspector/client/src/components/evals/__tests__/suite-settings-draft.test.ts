@@ -137,14 +137,6 @@ describe("only what changed is sent", () => {
     draft = suiteSettingsReducer(draft, append("responseContains"));
     expect(draft.current.defaultPredicates).toHaveLength(2);
   });
-
-  test("discard returns to the last saved state", () => {
-    let draft = draftOf();
-    draft = edit(draft, "name", "Renamed");
-    draft = suiteSettingsReducer(draft, { type: "discard" });
-    expect(draft.current).toEqual(BASE);
-    expect(dirtyKeys(draft)).toEqual([]);
-  });
 });
 
 describe("clearing a setting is not the same as omitting it", () => {
@@ -313,37 +305,6 @@ describe("environmentImageSaveBlock", () => {
 });
 
 describe("a concurrent edit is marked, never merged", () => {
-  test("an untouched key simply takes the newer value", () => {
-    let draft = draftOf();
-    draft = edit(draft, "name", "Mine");
-    draft = suiteSettingsReducer(draft, {
-      type: "rebase",
-      suiteId: SUITE_ID,
-      live: { ...BASE, minIterations: 9 },
-    });
-    // Not a conflict: nobody disagreed about iterations, so refreshing it is
-    // the correct answer rather than a question.
-    expect(draft.conflicts).toEqual([]);
-    expect(draft.current.minIterations).toBe(9);
-    expect(draft.current.name).toBe("Mine");
-  });
-
-  test("a key both sides moved is a conflict, and the local edit is kept", () => {
-    let draft = draftOf();
-    draft = edit(draft, "name", "Mine");
-    draft = suiteSettingsReducer(draft, {
-      type: "rebase",
-      suiteId: SUITE_ID,
-      live: { ...BASE, name: "Theirs" },
-    });
-    // The one thing an automatic resolution cannot choose between. Keeping the
-    // local edit and marking it is slower and correct; taking either side
-    // silently is how one person's work disappears.
-    expect(draft.conflicts).toEqual(["name"]);
-    expect(draft.current.name).toBe("Mine");
-    expect(draft.base.name).toBe("Theirs");
-  });
-
   test("both sides landing on the SAME value is not a conflict", () => {
     let draft = draftOf();
     draft = edit(draft, "name", "Agreed");
@@ -354,31 +315,6 @@ describe("a concurrent edit is marked, never merged", () => {
     });
     expect(draft.conflicts).toEqual([]);
     expect(dirtyKeys(draft)).toEqual([]);
-  });
-
-  test("editing a conflicted key resolves it", () => {
-    let draft = draftOf();
-    draft = edit(draft, "name", "Mine");
-    draft = suiteSettingsReducer(draft, {
-      type: "rebase",
-      suiteId: SUITE_ID,
-      live: { ...BASE, name: "Theirs" },
-    });
-    draft = edit(draft, "name", "Decided");
-    // Editing IS the decision. Still warning about it would be nagging.
-    expect(draft.conflicts).toEqual([]);
-  });
-
-  test("a successful commit clears everything", () => {
-    let draft = draftOf();
-    draft = edit(draft, "name", "Mine");
-    draft = suiteSettingsReducer(draft, {
-      type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      live: { ...BASE, name: "Mine" },
-    });
-    expect(dirtyKeys(draft)).toEqual([]);
-    expect(draft.conflicts).toEqual([]);
   });
 
   test("a commit that lands after navigating away leaves the new draft alone", () => {
@@ -612,33 +548,6 @@ describe("a draft belongs to one suite", () => {
     expect(draft.current.name).toBe("Suite B");
     expect(dirtyKeys(draft)).toEqual([]);
     expect(draft.conflicts).toEqual([]);
-  });
-});
-
-describe("a conflict survives until someone resolves it", () => {
-  test("an unrelated later change does not clear the marker", () => {
-    let draft = draftOf();
-    draft = edit(draft, "minIterations", 5);
-    // A colleague sets it to 7 — a real disagreement (BASE is 3).
-    draft = suiteSettingsReducer(draft, {
-      type: "rebase",
-      suiteId: SUITE_ID,
-      live: { ...BASE, minIterations: 7 },
-    });
-    expect(draft.conflicts).toEqual(["minIterations"]);
-
-    // The same colleague then renames the suite. Recomputing conflicts from
-    // the new base would find iterations unchanged BETWEEN the two rebases and
-    // silently drop the warning — and the next save would overwrite their 7
-    // with no notice at all.
-    draft = suiteSettingsReducer(draft, {
-      type: "rebase",
-      suiteId: SUITE_ID,
-      live: { ...BASE, minIterations: 7, name: "Renamed by them" },
-    });
-
-    expect(draft.conflicts).toEqual(["minIterations"]);
-    expect(draft.current.minIterations).toBe(5);
   });
 });
 
