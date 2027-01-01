@@ -2,9 +2,13 @@ import { checkProperty } from "@mcpjam/testing/property";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { trackMock } = vi.hoisted(() => ({ trackMock: vi.fn() }));
-vi.mock("@/lib/analytics", () => ({ track: trackMock }));
+vi.mock("@/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/analytics")>()),
+  track: trackMock,
+}));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 
+import { setAnalyticsOrganizationGroup } from "@/lib/analytics";
 import {
   createConnectOutcomeTracker,
   ServerMappingMissingError,
@@ -31,7 +35,10 @@ function setup() {
 
 const lastProps = () => trackMock.mock.calls.at(-1)?.[1];
 
-beforeEach(() => trackMock.mockReset());
+beforeEach(() => {
+  trackMock.mockReset();
+  setAnalyticsOrganizationGroup(null);
+});
 
 describe("connect outcome telemetry", () => {
   it("requires local mapping evidence even when the message or slug is copied", async () => {
@@ -78,13 +85,17 @@ describe("connect outcome telemetry", () => {
     // The wrapped dispatch still forwards every action.
     expect(dispatched).toHaveLength(2);
     expect(trackMock).toHaveBeenCalledTimes(1);
-    expect(trackMock).toHaveBeenCalledWith("server_connect_outcome", {
-      outcome: "success",
-      flow: "connect",
-      hosted: true,
-      transport: "http",
-      duration_ms: 250,
-    });
+    expect(trackMock).toHaveBeenCalledWith(
+      "server_connect_outcome",
+      {
+        outcome: "success",
+        flow: "connect",
+        hosted: true,
+        transport: "http",
+        duration_ms: 250,
+      },
+      null,
+    );
   });
 
   it("labels a reconnect failure with its slug and HTTP status", () => {
@@ -151,6 +162,23 @@ describe("connect outcome telemetry", () => {
       transport: "http",
       duration_ms: 40,
     });
+  });
+
+  it("groups an outcome under the organization its attempt began in", () => {
+    const { dispatch } = setup();
+    setAnalyticsOrganizationGroup("org_a");
+    dispatch({ type: "CONNECT_REQUEST", name: "cancelled", config });
+    dispatch({ type: "CONNECT_REQUEST", name: "late", config });
+    setAnalyticsOrganizationGroup("org_b");
+    dispatch({ type: "DISCONNECT", name: "cancelled" });
+    dispatch({ type: "CONNECT_FAILURE", name: "late", error: "boom" });
+    dispatch({ type: "CONNECT_FAILURE", name: "background", error: "boom" });
+
+    expect(trackMock.mock.calls.map((call) => call[2])).toEqual([
+      "org_a",
+      "org_a",
+      undefined,
+    ]);
   });
 
   it("emits nothing until an attempt ends, and never a name, URL or error text", () => {

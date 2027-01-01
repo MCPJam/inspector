@@ -13,7 +13,10 @@ const { authFetch, track } = vi.hoisted(() => ({
   track: vi.fn(),
 }));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
-vi.mock("@/lib/analytics", () => ({ track }));
+vi.mock("@/lib/analytics", () => ({
+  getAnalyticsOrganizationGroup: () => null,
+  track,
+}));
 vi.mock("@/lib/session-token", () => ({ authFetch }));
 vi.mock("@/lib/feature-flags", () => ({ isFeatureEnabled: () => false }));
 

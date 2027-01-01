@@ -43,6 +43,7 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
 }));
 vi.mock("posthog-js/react", () => ({ usePostHog: () => ({ capture: noop }) }));
 vi.mock("@/lib/analytics", () => ({
+  getAnalyticsOrganizationGroup: () => null,
   track: (event: string, props: unknown) => api.track(event, props),
 }));
 vi.mock("@/state/mcp-api", () => ({

@@ -22,7 +22,10 @@ import {
 import { validateHostedServer } from "../servers-api";
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/lib/analytics", () => ({
+  getAnalyticsOrganizationGroup: () => null,
+  track: vi.fn(),
+}));
 
 itWithClock(
   "never submits an earlier actor's validation under another bearer",
@@ -262,6 +265,7 @@ itWithClock(
             transport: "http",
             duration_ms: i === 0 ? 50 : 0,
           },
+          null,
         ]),
       );
     } finally {

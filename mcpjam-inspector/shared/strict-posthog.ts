@@ -40,6 +40,11 @@ const PLAYGROUND_INVOCATIONS = ["manual", "command", "auth_replay"] as const;
 export type PlaygroundInvocation = (typeof PLAYGROUND_INVOCATIONS)[number];
 const CHAT_REQUEST_LOCATIONS = ["chat_tab", "ui_playground"] as const;
 export type ChatRequestLocation = (typeof CHAT_REQUEST_LOCATIONS)[number];
+const SIGN_IN_ATTEMPT = {
+  location: ["app", "session-refresh", "promo_redemption"],
+  intent: ["sign_in", "sign_up"],
+  signin_platform: ["web", "desktop", "npx"],
+} as const satisfies Record<string, Rule>;
 const GITHUB_STAR_PROMPT = {
   location: ["header"],
   trigger: ["conformance", "oauth", "xaa"],
@@ -126,6 +131,20 @@ const CATALOG: Readonly<
     platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
     elapsed_ms: "count",
+  },
+  // Completions and callback failures are sent on the load that returns from
+  // WorkOS, for an actor whose content grant has not arrived yet.
+  signin_started: SIGN_IN_ATTEMPT,
+  signin_completed: SIGN_IN_ATTEMPT,
+  signin_failed: {
+    ...SIGN_IN_ATTEMPT,
+    reason: [
+      "insecure_origin",
+      "start_error",
+      "callback_error",
+      "code_exchange_failed",
+      "abandoned",
+    ],
   },
   app_startup_blocked: {
     ...STARTUP_BLOCK_FIELDS,

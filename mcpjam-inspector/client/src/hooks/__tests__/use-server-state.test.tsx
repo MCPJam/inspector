@@ -3304,7 +3304,7 @@ describe("useServerState OAuth callback failures", () => {
         hosted: true, flow: "reconnect", outcome: "failure", failure_step: "setup",
         error_slug: `setup/${reason}`, error_type: "error", failure_origin: "unknown",
         transport: "http", duration_ms: expect.any(Number),
-      }]]);
+      }, null]]);
     },
   );
 
@@ -3569,6 +3569,7 @@ describe("useServerState OAuth callback failures", () => {
         failure_step: "sign_in",
         sign_in_reason: "authorize",
       }),
+      null,
     );
   });
 

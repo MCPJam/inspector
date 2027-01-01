@@ -20,7 +20,7 @@ import {
   type MCPServerConfig,
 } from "@mcpjam/sdk/browser";
 import { connectionOrigin, hasMcpTransportResponse } from "./connection-origin";
-import { track } from "@/lib/analytics";
+import { getAnalyticsOrganizationGroup, track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
 import {
@@ -51,6 +51,9 @@ type PendingAttempt = {
   flow: Exclude<ConnectFlow, "background">;
   startedAt: number;
   transport: "http" | "stdio";
+  // The member organization when the attempt began; the user can switch
+  // organizations before it ends.
+  organizationId: string | null;
 };
 
 // A server can echo our setup copy. Only the local resolver can establish
@@ -287,7 +290,7 @@ export function createConnectOutcomeTracker(
       hosted: HOSTED_MODE,
       transport: attempt.transport,
       duration_ms: now() - attempt.startedAt,
-    });
+    }, attempt.organizationId);
   }
 
   function observe(action: AppAction, timing?: QueuedReconnectTiming): void {
@@ -299,6 +302,7 @@ export function createConnectOutcomeTracker(
           flow: action.type === "CONNECT_REQUEST" ? "connect" : "reconnect",
           startedAt: timing ? (timing.startedAt ??= now()) : now(),
           transport: transportOf(action.config),
+          organizationId: getAnalyticsOrganizationGroup(),
         };
         pending.set(name, attempt);
         // A delayed cancellation cannot consume a newer attempt for this name.
@@ -331,7 +335,7 @@ export function createConnectOutcomeTracker(
             ? failureProperties(resolved, outcome === "timeout")
             : {}),
           ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),
-        });
+        }, attempt?.organizationId);
         return;
       }
       case "DISCONNECT": {

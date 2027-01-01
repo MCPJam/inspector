@@ -18,7 +18,10 @@ const { authFetch, track } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 vi.mock("@/lib/session-token", () => ({ authFetch }));
-vi.mock("@/lib/analytics", () => ({ track }));
+vi.mock("@/lib/analytics", () => ({
+  getAnalyticsOrganizationGroup: () => null,
+  track,
+}));
 import { createConnectOutcomeTracker } from "@/lib/connect-outcome-telemetry";
 import { reconnectServer, testConnection } from "../mcp-api";
 
