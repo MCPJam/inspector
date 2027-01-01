@@ -50,7 +50,7 @@ Each tab adds the same two cases to a notes server: one where the user asks for 
 
     For the negative case, type "What parameters does read_note take?", write the outcome "Lists read_note's parameters from its description", and add "No tools should be called" from **Add assertion or action**.
 
-    The judge is Advisory by default, so a missed outcome shows on the result without failing the iteration. To make the outcome decide pass or fail, set the judge's role to Required in [Configure grading](/evaluate/configure-grading).
+    The judge is **Report only** by default, so a missed outcome shows on the result without failing the iteration. To make the outcome decide pass or fail, set the judge's role to **Must pass** in [Configure grading](/evaluate/configure-grading).
 
     A new case is a draft until you save it: leaving without saving adds nothing to the suite, and **Run** stays disabled. **Save** and **Run** are also disabled while a JSON field, such as tool arguments or a result schema, holds invalid JSON. The field is highlighted until you fix it.
 
@@ -93,7 +93,7 @@ Each tab adds the same two cases to a notes server: one where the user asks for 
     ```
 
     <Note>
-      `mcpjam test` runs on your machine without a judge, so it refuses a file with a Required judge. Locally it can check assertions only. See [what runs locally](/cli/local-evals#what-runs-locally).
+      `mcpjam test` runs on your machine without a judge, so it refuses a file with a **Must pass** (`role: required`) judge. Locally it can check assertions only. See [what runs locally](/cli/local-evals#what-runs-locally).
     </Note>
 
     To add one case to a suite in your project instead, pass the same fields as JSON to `mcpjam cloud eval cases create`, then run it:
@@ -211,7 +211,7 @@ Turn on **Skip the judge for this case** to exclude this case from the judge. Th
 | **Interact** | A step that acts on a rendered MCP App view. |
 | **Call tool** | A tool call on a named server with arguments you set, made without the model. |
 
-Assertions grade the run. The kind decides where each applies: **After this action** grades the turn it sits in, and **After the run** grades the finished transcript once, listed under "After run checks". Some kinds are marked "Advisory only". See [Assertions](/evaluate/reference/assertions) for every kind, its fields and where it applies.
+Assertions grade the run. The kind decides where each applies: **After this action** grades the turn it sits in, and **After the run** grades the finished transcript once, listed under "After run checks". Some kinds are marked **Report only**. See [Assertions](/evaluate/reference/assertions) for every kind, its fields and where it applies.
 
 ## Which tool should handle it?
 
@@ -254,16 +254,16 @@ An assertion under a prompt sees only that turn: its tool calls, final message a
 
 Removing a prompt with assertions under it asks first: they would move to the previous step and grade that turn.
 
-## Required and Advisory
+## Must pass and Report only
 
-| Role | What a miss does |
-| --- | --- |
-| Required | The iteration fails. |
-| Advisory | The miss shows on the result; the iteration does not fail. |
+| Role | What a miss does | Suite file / API |
+| --- | --- | --- |
+| **Must pass** | The iteration fails. | `required` |
+| **Report only** | The miss shows on the result; the iteration does not fail. | `advisory` |
 
-Each assertion's row shows its role. Assertions are Required by default; when your workspace supports editing roles, open the row to change it.
+Each assertion's row shows its role. Assertions are **Must pass** by default; when your workspace supports editing roles, open the row to change it.
 
-A failed Required assertion under a prompt also stops the run: later steps do not run and show as Skipped. An Advisory miss never stops the run.
+A failed **Must pass** assertion under a prompt also stops the run: later steps do not run and show as Skipped. A **Report only** miss never stops the run.
 
 ## Inspect a past iteration
 

@@ -139,7 +139,7 @@ function setWidgetGroupSteps(
 
 export function ExpectedConversation({
   promptTurns,
-  emptyHint = "Start typing a prompt — the conversation will build here.",
+  emptyHint = "Start typing a prompt to build the conversation here.",
   onUpdateTurn,
   widgetToolNames = [],
   widgetChecksEnabled = false,

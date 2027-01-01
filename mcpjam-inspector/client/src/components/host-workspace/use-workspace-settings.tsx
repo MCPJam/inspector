@@ -13,6 +13,7 @@ export function useWorkspaceSettings(
   scope: ThreadAppScope | null,
   servers: readonly { serverId: string; name: string }[],
   launchProfile?: ExtensionLaunchProfile,
+  hostRevision?: string,
 ) {
   const directory = usePluginIconDirectory();
   const key = JSON.stringify([
@@ -38,6 +39,7 @@ export function useWorkspaceSettings(
   const [selection, setSelection] = useState<{
     key: string;
     serverId: string;
+    sequence: number;
   } | null>(null);
   useEffect(() => {
     if (!scope) return;
@@ -86,6 +88,9 @@ export function useWorkspaceSettings(
                       serverId={id}
                       serverName={name}
                       launchProfile={launchProfile}
+                      reopenKey={selection?.serverId === id
+                        ? JSON.stringify([selection.sequence, hostRevision])
+                        : undefined}
                     />
                   ),
                 },
@@ -106,7 +111,7 @@ export function useWorkspaceSettings(
           ? Array.from(new Set([...old.ids, serverId]))
           : [serverId],
     }));
-    setSelection({ key, serverId });
+    setSelection((old) => ({ key, serverId, sequence: (old?.sequence ?? 0) + 1 }));
   }
   return {
     availableServerIds: ids,

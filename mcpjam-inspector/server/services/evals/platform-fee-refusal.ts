@@ -1,3 +1,4 @@
+import { parseCreditRecovery } from "@mcpjam/sdk/contract";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 
 /**
@@ -18,27 +19,44 @@ const PLATFORM_FEE_REFUSALS = new Map<string, string>([
   ],
   [
     "ORGANIZATION_SPEND_BUDGET_REACHED",
-    "This organization's spend budget is reached. An owner or admin can raise it in Organization → Budget.",
+    "This organization's spend budget is reached. An owner or admin can manage it in Organization → Billing.",
   ],
 ]);
 
 /**
  * Translate a fee refusal (a `ConvexError` whose `data.code` is one of the
- * codes above) into a 403 naming it in `details.reason`. Null for anything
- * else, so a real fault stays a fault.
+ * codes above) into a 403 naming it in `details.reason`, with the refusal's
+ * `recovery` and structured `refusal` beside it when it sent them. Null for
+ * anything else, so a real fault stays a fault.
  */
 export function platformFeeRefusalError(error: unknown): WebRouteError | null {
   const data = (error as { data?: unknown } | null)?.data;
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const { code, message } = data as { code?: unknown; message?: unknown };
+  const { code, message, recovery, idempotentReplay, refusal } = data as {
+    code?: unknown;
+    message?: unknown;
+    recovery?: unknown;
+    idempotentReplay?: unknown;
+    refusal?: unknown;
+  };
   if (typeof code !== "string") return null;
   const fallback = PLATFORM_FEE_REFUSALS.get(code);
   if (!fallback) return null;
+  const parsedRecovery = parseCreditRecovery(recovery);
   return new WebRouteError(
     403,
     ErrorCode.FORBIDDEN,
     typeof message === "string" && message.trim() ? message : fallback,
-    { reason: code },
+    {
+      reason: code,
+      ...(parsedRecovery ? { recovery: parsedRecovery } : {}),
+      // Present only on a refusal returned as a value: true when the key was
+      // already refused, so the caller offers no second replay.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
+      ...(refusal && typeof refusal === "object" && !Array.isArray(refusal)
+        ? { refusal }
+        : {}),
+    },
   );
 }
 

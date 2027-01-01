@@ -1,10 +1,37 @@
 import assert from "node:assert/strict";
+import { PlatformApiError } from "@mcpjam/sdk/platform";
 import { Command } from "commander";
 import test from "node:test";
 import {
   platformOptionsOf,
+  runPlatformOperation,
   type PlatformOptions,
 } from "../src/lib/platform-command.js";
+
+test("an SDK deadline preserves the command's retry guidance before the CLI timer fires", async () => {
+  const advice = "Read the climb and reuse --request-key.";
+  for (const [code, status, timeoutAdvice, expected] of [
+    ["TIMEOUT", 0, advice, true],
+    ["TIMEOUT", 0, undefined, false],
+    ["TIMEOUT", 504, advice, false],
+    ["NETWORK_ERROR", 0, advice, false],
+  ] as const) {
+    const error = new PlatformApiError("Request interrupted", code, { status });
+    await assert.rejects(
+      runPlatformOperation(
+        { apiKey: "sk_test" },
+        30_000,
+        async () => { throw error; },
+        { announce: false, timeoutAdvice },
+      ),
+      (caught: Error) => {
+        assert.match(caught.message, /Request interrupted/);
+        assert.equal(caught.message.includes(advice), expected);
+        return true;
+      },
+    );
+  }
+});
 
 test("platformOptionsOf prefers the nearest declaration over an ancestor", async () => {
   const parent = new Command("cloud").exitOverride();

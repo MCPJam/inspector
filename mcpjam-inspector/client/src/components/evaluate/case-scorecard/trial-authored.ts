@@ -25,6 +25,7 @@ import { caseViewModel } from "../case-workspace/case-view-model";
 
 import {
   resolveCasePredicates,
+  resolveMatchOptions,
   type CasePredicates,
   type Predicate,
 } from "@/shared/eval-matching";
@@ -103,7 +104,8 @@ export function authoredForTrial(input: {
     };
   }
 
-  // Compare like with like. `testCaseSnapshot.predicates` is the RESOLVED
+  // Compare like with like: the trial's match options and checks both have the
+  // suite's merged in. `testCaseSnapshot.predicates` is the RESOLVED
   // list — suite defaults already merged — while the draft holds the case's
   // own envelope, and `caseSnapshotSignature` resolves an envelope against no
   // suite defaults at all. Handing it the raw envelope would report every case
@@ -117,11 +119,23 @@ export function authoredForTrial(input: {
         input.draft.predicates,
         input.draft.suppressedSuiteStandardCheckIds,
       ),
-      matchOptions: input.draft.matchOptions,
+      matchOptions: resolveMatchOptions(
+        input.draft.suiteDefaultMatchOptions,
+        input.draft.matchOptions,
+      ),
       expectedOutput: input.draft.expectedOutput,
       isNegativeTest: input.draft.toolsChoice === "noTool",
     });
-  if (matches) return { authored: input.draft, basis: "draft" };
+  const frozenGoalRole =
+    trial.iteration.testCaseSnapshot?.acceptancePolicy?.goalCompletion.role;
+  if (matches) {
+    return {
+      authored: frozenGoalRole
+        ? { ...input.draft, frozenGoalRole }
+        : input.draft,
+      basis: "draft",
+    };
+  }
 
   const iteration = trial.iteration;
   const snapshot = iteration.testCaseSnapshot;
@@ -162,6 +176,7 @@ export function authoredForTrial(input: {
       suiteDefaultPredicates: undefined,
       snapshotPredicates: snapshotPredicates(iteration),
       suiteJudgeConfig: frozenJudge,
+      frozenGoalRole,
     },
     basis: "snapshot",
   };

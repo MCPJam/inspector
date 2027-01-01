@@ -90,6 +90,9 @@ describe("Setup and cleanup scripts, with its flag on", () => {
         { selector: "p" },
       ),
     ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "About Setup and cleanup scripts" }),
+    ).toBeVisible();
 
     const scripts = {
       runSetup: "echo run-start",

@@ -282,7 +282,7 @@ describe("environmentLaunchConflictError", () => {
     const err = environmentLaunchConflictError();
     expect(err).toBeInstanceOf(WebRouteError);
     expect(err.status).toBe(409);
-    expect(err.message).toMatch(/Environment changed — retry the run/);
+    expect(err.message).toMatch(/The environment changed\. Retry the run/);
   });
 
   it("names the actual cause for drift, since the user's fix differs", () => {

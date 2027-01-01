@@ -15,14 +15,14 @@ const promptArgumentsSchema = z
 /**
  * A tool an operator names as safe for the protocol suite to call. Some
  * checks can only observe something on a tool call: one that
- * emits logs (`loggingCapabilityProbe` for S005, `streamNotificationsProbe`
- * for S494 and `logProbe` for the log level filtering advice; older callers
- * can still use `logProbe` for S005 and S494),
+ * emits logs (`logProbe`, with S005, S494 and the log level filtering
+ * advice each able to have their own),
  * one that asks for input (`inputRequiredProbe`), one whose result the
  * output-schema check grades (`toolCallProbe`, sent to the SDK as
  * `fixtures.toolCalls`), and one that reports progress (`progressProbe`, for
- * S304). The SDK never picks a tool on its own. Both routes accept the same
- * shape.
+ * S304). S128 sends one tool call with no `Mcp-Name` header
+ * (`missingNameHeaderErrorCodeProbe`, else `toolCallProbe`). The SDK never
+ * picks a tool on its own. Both routes accept the same shape.
  */
 const conformanceProbeSchema = z
   .object({
@@ -69,16 +69,36 @@ export const conformanceProbeFields = {
     )
     .optional(),
   logProbe: conformanceLogProbeSchema.optional(),
-  /** S005's tool; absent ⇒ the SDK falls back to `logProbe`. */
-  loggingCapabilityProbe: conformanceProbeSchema.optional(),
-  /** S494's tool; absent ⇒ the SDK falls back to `logProbe`. */
-  streamNotificationsProbe: conformanceProbeSchema.optional(),
-  /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
-  logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
+  // Each check's own tool: absent ⇒ the SDK uses the group's shared tool;
+  // `null` ⇒ "Not set", so the check reports the missing tool instead.
+  /** S005's tool, next to `logProbe`. */
+  loggingCapabilityProbe: conformanceProbeSchema.nullable().optional(),
+  /** S494's tool, next to `logProbe`. */
+  streamNotificationsProbe: conformanceProbeSchema.nullable().optional(),
+  /** S128's tool, next to `toolCallProbe`. */
+  missingNameHeaderErrorCodeProbe: conformanceProbeSchema.nullable().optional(),
+  /** S129's tool, next to `toolCallProbe`. */
+  missingNameHeaderStatusProbe: conformanceProbeSchema.nullable().optional(),
+  /** S124's tool, next to `toolCallProbe`. */
+  paramHeaderMismatchRejectedProbe: conformanceProbeSchema.nullable().optional(),
+  /** The log level filtering advice's own tool, next to `logProbe`. */
+  logLevelFilteringProbe: conformanceLogProbeSchema.nullable().optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
+  /** S501's tool, next to `inputRequiredProbe`. */
+  serverRequestsProbe: conformanceProbeSchema.nullable().optional(),
+  /** S500's tool, next to `inputRequiredProbe`. */
+  inputRequestKeysProbe: conformanceProbeSchema.nullable().optional(),
+  /** S132's tool, next to `inputRequiredProbe`. */
+  inputRequestKindsProbe: conformanceProbeSchema.nullable().optional(),
   toolCallProbe: conformanceProbeSchema.optional(),
   absentParamHeaderProbe: conformanceProbeSchema.optional(),
   progressProbe: conformanceProbeSchema.optional(),
+  /** The progress token check's tool, next to `progressProbe`. */
+  progressTokenFromActiveRequestProbe: conformanceProbeSchema
+    .nullable()
+    .optional(),
+  /** The progress-while-in-progress check's tool, next to `progressProbe`. */
+  progressOnlyWhileInProgressProbe: conformanceProbeSchema.nullable().optional(),
 };
 
 /**
@@ -100,10 +120,18 @@ export type ConformanceProbes = Pick<
   | "logProbe"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "missingNameHeaderErrorCodeProbe"
+  | "missingNameHeaderStatusProbe"
+  | "paramHeaderMismatchRejectedProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "serverRequestsProbe"
   | "absentParamHeaderProbe"
   | "progressProbe"
+  | "inputRequestKeysProbe"
+  | "inputRequestKindsProbe"
+  | "progressTokenFromActiveRequestProbe"
+  | "progressOnlyWhileInProgressProbe"
   | "promptOverrides"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 const policy: { content: "full" | "strict" } = { content: "full" };
-import { TELEMETRY_POLICY_HEADER } from "../../../../shared/strict-posthog";
+import { TELEMETRY_POLICY_HEADER } from "../../../../shared/posthog-project";
 let undo: (() => void) | undefined;
 afterEach(() => { undo?.(); undo = undefined; vi.unstubAllGlobals(); vi.resetModules(); });
 async function install() {
@@ -43,6 +43,24 @@ it("adds the live policy only to same-origin telemetry fetch destinations, inclu
   policy.content = "full";
   await sdkCachedFetch("/relay/batch/", options);
   expect(new Headers(fetch.mock.calls.at(-1)?.[1].headers).get(TELEMETRY_POLICY_HEADER)).toBe("full");
+  expect(options.headers[TELEMETRY_POLICY_HEADER]).toBe("full");
+});
+
+it("tightens a queued fetch and XHR on entering a location-restricted project", async () => {
+  const { fetch, header, Xhr } = await install();
+  const cachedFetch = window.fetch;
+  const xhr: XMLHttpRequest = Object.create(Xhr.prototype);
+  xhr.open("POST", "/tlm/batch/");
+  xhr.setRequestHeader(TELEMETRY_POLICY_HEADER, "full");
+  const options = { headers: { [TELEMETRY_POLICY_HEADER]: "full" } };
+  const bridge = await import("../telemetry-transport-policy");
+  bridge.setTelemetryTransportPolicyReader(() => "full-no-location");
+  await cachedFetch("/relay/e/", options);
+  xhr.send("queued");
+  expect(header).toHaveBeenCalledOnce();
+  expect(header).toHaveBeenCalledWith(TELEMETRY_POLICY_HEADER, "full-no-location");
+  const sent = new Headers(fetch.mock.calls.at(-1)?.[1].headers);
+  expect(sent.get(TELEMETRY_POLICY_HEADER)).toBe("full-no-location");
   expect(options.headers[TELEMETRY_POLICY_HEADER]).toBe("full");
 });
 

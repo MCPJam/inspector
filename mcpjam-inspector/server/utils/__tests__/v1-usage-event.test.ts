@@ -4,6 +4,8 @@
  * pattern, the status after `v1OnError`, and a middleware's early refusal are
  * the ones production sees.
  */
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono, type Context, type Next } from "hono";
 
@@ -45,17 +47,27 @@ vi.mock("../logger.js", () => ({
   },
 }));
 
+import { reportSkillsUndelivered } from "../../services/environments/skills-delivered-event.js";
 import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
 import { v1Error, v1OnError } from "../../routes/v1/envelope.js";
+import { logger } from "../logger.js";
 import { resolveSurface } from "../v1-usage-event.js";
+import { z } from "zod";
 import {
   markChatSendCompleted,
+  markChatSendRejected,
+  markChatSendSchemaRejected,
   recordChatSendIntent,
+  recordUnreadableChatSend,
 } from "../chat-send-telemetry.js";
+import { readJsonObjectBody } from "../../routes/v1/adapter.js";
+import { parseWithSchema } from "../../routes/web/errors.js";
 import {
   expectTelemetryFields,
   explainTelemetry,
 } from "../../../shared/__tests__/explain-telemetry.js";
+
+enableMockTelemetry();
 
 /** A WorkOS user id in the shape the transport accepts as an actor. */
 const WORKER_USER = "user_01J9ZXQ4M8V2N6P3R5T7W9Y1A3";
@@ -68,6 +80,17 @@ type Auth = Partial<{
   guestId: string;
   mcpjamOrganizationId: string;
 }>;
+
+const strictSend = z
+  .strictObject({
+    strict: z.literal(true),
+    sessionId: z.string().optional(),
+    idempotencyKey: z.string(),
+    message: z.string().min(1),
+    environmentId: z.string().optional(),
+    serverIds: z.array(z.string()).optional(),
+  })
+  .refine((value) => !(value.environmentId && value.serverIds));
 
 function createApp(auth: Auth) {
   const app = new Hono();
@@ -96,8 +119,26 @@ function createApp(auth: Auth) {
     c.body("data: hi\n\n", 200, { "content-type": "text/event-stream" }),
   );
   v1.post("/chat-sessions/messages", async (c) => {
-    const input = await c.req.json();
+    let input: Record<string, unknown>;
+    try {
+      input = await readJsonObjectBody(c);
+    } catch (error) {
+      recordUnreadableChatSend(c);
+      throw error;
+    }
     recordChatSendIntent(c, input);
+    if (input.strict) {
+      try {
+        parseWithSchema(strictSend, input);
+      } catch (error) {
+        markChatSendSchemaRejected(c, strictSend, input);
+        throw error;
+      }
+    }
+    if (input.hostId === "unpinned") {
+      markChatSendRejected(c, "host_target_required");
+      return v1Error(c, "VALIDATION_ERROR", "Re-send the hostId");
+    }
     if (!input.message)
       return v1Error(c, "VALIDATION_ERROR", "Message required");
     if (input.hostId === "needs-input") return c.json({ status: "input" }, 202);
@@ -121,6 +162,84 @@ describe("api_v1_request_completed", () => {
     hosted.value = true;
     delete process.env.DO_NOT_TRACK;
     delete process.env.VITE_DISABLE_POSTHOG_LOCAL;
+  });
+
+  it("scopes personless skill analytics to the originating request", async () => {
+    // Exercise the real reporter with the PostHog transport mocked above.
+    vi.stubEnv("VITEST", "");
+    try {
+      const app = new Hono();
+      app.use("/api/*", requestLogContextMiddleware);
+      app.get("/api/v1/skills", async (c) => {
+        await Promise.resolve();
+        reportSkillsUndelivered("api", c.req.query("two") ? 2 : 1);
+        return c.json({ ok: true });
+      });
+      const path = "/api/v1/skills";
+      const responses = await Promise.all([
+        app.request(path, { headers: { DNT: "1" } }),
+        app.request(path + "?two=1"),
+      ]);
+      expect(responses.map((r) => r.status)).toEqual([200, 200]);
+      expect(captured()).toMatchObject({
+        event: "skills_delivered",
+        properties: { failed_count: 2, $process_person_profile: false },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("honors each caller's privacy headers without silencing another request", async () => {
+    const { saw } = await checkProperty(
+      async (draw) => {
+        captureMock.mockClear();
+        vi.mocked(logger.event).mockClear();
+        const [path, method, status] = draw.pick([
+          ["/api/v1/built-in-tools/p/definitions", "GET", 200],
+          ["/api/v1/limited/p", "GET", 429],
+          ["/api/v1/stream", "POST", 200],
+        ] as const);
+        const [dnt, gpc, optedOut] = draw.pick([
+          ["1", "", true],
+          ["", "1", true],
+          ["0", "0, 1", true],
+          [" 0, TrUe", "0", true],
+          ["0", "YES", true],
+          ["0", "0", false],
+          ["10", "unrelated", false],
+          ["", "", false],
+        ] as const);
+        const headers = new Headers();
+        if (dnt) headers.set("DNT", dnt);
+        if (gpc) headers.set("Sec-GPC", gpc);
+        const control = createApp({ authMethod: "guest", guestId: "guest_control" });
+        const worker = createApp({
+          authMethod: "unverified_passthrough",
+          analyticsUserId: WORKER_USER,
+        });
+        const responses = await Promise.all([
+          worker.request(path, { method, headers }),
+          control.request(path, { method }),
+        ]);
+        await Promise.all(responses.map((response) => response.text()));
+        expect(responses.map((response) => response.status)).toEqual([status, status]);
+        const terminal = path.endsWith("/stream")
+          ? "http.stream.closed"
+          : "http.request.completed";
+        const outcomes = vi.mocked(logger.event).mock.calls
+          .filter(([event]) => event === terminal);
+        expect(outcomes).toHaveLength(2);
+        expect(new Set(outcomes.map(([, ctx]) => ctx.requestId)).size).toBe(2);
+        const actors = captureMock.mock.calls.map(([event]) => event.distinctId).sort();
+        draw.saw(optedOut ? "suppressed" : "eligible");
+        expect(actors).toEqual(
+          optedOut ? ["guest_control"] : ["guest_control", WORKER_USER],
+        );
+      },
+      { everyCase: true, maxCases: 24, maxMs: 500 },
+    );
+    expect(saw).toEqual({ suppressed: 15, eligible: 9 });
   });
 
   it("records a worker call by the token's user, with the declared client", async () => {
@@ -397,6 +516,75 @@ describe("chat-send impact telemetry", () => {
     const invalidSession = await send({ sessionId: "invalid-id", idempotencyKey });
     expect(invalidSession.props).not.toHaveProperty("chat_session_ref");
     expect(invalidSession.props).not.toHaveProperty("chat_turn_ref");
+  });
+
+  it("names the refused rule without the caller's text", async () => {
+    const strict = { strict: true, sessionId, idempotencyKey };
+    const field = await send({ ...strict, message: "" });
+    expect(field.response.status).toBe(400);
+    expect(field.props).toMatchObject({
+      chat_turn_phase: "continuation",
+      chat_validation_reason: "invalid_field",
+      chat_validation_field: "message",
+    });
+
+    const unknown = await send({ ...strict, message: "hi", callerPrivateKey: 1 });
+    expect(unknown.props.chat_validation_reason).toBe("unknown_field");
+    expect(unknown.props).not.toHaveProperty("chat_validation_field");
+    expect(JSON.stringify(unknown.sample.properties)).not.toContain("callerPrivateKey");
+
+    const conflict = await send({
+      ...strict,
+      message: "hi",
+      environmentId: "env",
+      serverIds: ["srv"],
+    });
+    expect(conflict.props.chat_validation_reason).toBe("conflicting_fields");
+
+    const rule = await send({ sessionId, idempotencyKey, message: "hi", hostId: "unpinned" });
+    expect(rule.props.chat_validation_reason).toBe("host_target_required");
+
+    const completed = await send({ sessionId, idempotencyKey, message: "hi" });
+    expect(completed.props).not.toHaveProperty("chat_validation_reason");
+  });
+
+  it("counts a body that never parsed, with no phase", async () => {
+    captureMock.mockClear();
+    const response = await createApp(auth).request(
+      "/api/v1/chat-sessions/messages",
+      { method: "POST", body: "{caller-private" },
+    );
+    expect(response.status).toBe(400);
+    const event = captured();
+    const props = explainTelemetry({
+      analytics: event.event,
+      actorId: event.distinctId,
+      properties: event.properties,
+    }).forwarded;
+    expect(props.chat_validation_reason).toBe("invalid_body");
+    expect(props).not.toHaveProperty("chat_turn_phase");
+    expect(JSON.stringify(event.properties)).not.toContain("caller-private");
+  });
+
+  it("forwards only known reasons, on refusals, with schema-shaped fields", async () => {
+    const { sample } = await send({ sessionId, idempotencyKey, hostId: "unpinned" });
+    const forward = (properties: Record<string, unknown>) =>
+      explainTelemetry({
+        ...sample,
+        properties: { ...sample.properties, ...properties },
+      }).forwarded;
+    expect(forward({ chat_validation_reason: "made_up" })).not.toHaveProperty(
+      "chat_validation_reason",
+    );
+    expect(
+      forward({ http_status: 200, chat_validation_reason: "invalid_field" }),
+    ).not.toHaveProperty("chat_validation_reason");
+    expect(
+      forward({
+        chat_validation_reason: "invalid_field",
+        chat_validation_field: "caller text",
+      }),
+    ).not.toHaveProperty("chat_validation_field");
   });
 
   it("drops chat fields on other operations and rejects raw IDs and false completions", async () => {

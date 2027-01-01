@@ -27,14 +27,11 @@ export function ServerCanvasSidePanel({
   controller,
   detail,
   projectXaaDefaultIdentity,
-  evaluatedCapabilities,
 }: {
   controller: ServerDetailController;
   /** The feature detail, shown above the active tab while one is selected. */
   detail: ReactNode;
   projectXaaDefaultIdentity: { subject: string; email: string } | null;
-  /** Overview's capabilities; undefined leaves Overview its own reading. */
-  evaluatedCapabilities: readonly string[] | undefined;
 }) {
   const { tabs } = controller;
   const shown = tabs.active;
@@ -70,10 +67,7 @@ export function ServerCanvasSidePanel({
           ) : null}
           {shown === "overview" ? (
             <div className={bodyClass}>
-              <ServerOverviewTabBody
-                controller={controller}
-                evaluatedCapabilities={evaluatedCapabilities}
-              />
+              <ServerOverviewTabBody controller={controller} />
             </div>
           ) : null}
           {shown === "authorization" ? (

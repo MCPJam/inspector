@@ -64,6 +64,8 @@ Internal-only changes (tests, CI, refactors with no behavior change) do not.
 
 - `npm run slop:check` passes: no rule in `scripts/slop/rules.mjs` may go up.
 - Every behavior change has a test in a `__tests__/` directory next to the source.
+- New example tests meet "Property tests first" in `mcpjam-inspector/AGENTS.md`;
+  one more input to a rule already checked does not need its own test.
 - No `console.*` in `server/`; use `logger` (see `mcpjam-inspector/AGENTS.md`).
 - No literal color values; use role tokens (see `DESIGN.md`).
 - Commit messages follow Conventional Commits: `fix(client): ...`, `feat(server): ...`.

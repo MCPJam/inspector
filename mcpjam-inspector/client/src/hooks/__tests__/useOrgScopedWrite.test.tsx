@@ -1,22 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { messageOf, useOrgScopedWrite } from "../useOrgScopedWrite";
+import { deferred } from "@mcpjam/testing/unit";
 
 /**
  * The three things this hook exists to get right, each of which is only
  * visible in a race.
  */
-
-/** A promise plus the handles to settle it later. */
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 describe("messageOf", () => {
   it("prefers a ConvexError's structured payload over the redacted message", () => {

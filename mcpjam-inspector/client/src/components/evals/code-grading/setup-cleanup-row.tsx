@@ -107,8 +107,7 @@ export function SetupCleanupRow({
       settingKey="scripts"
       chained={false}
       data-subsection-id="scripts"
-      description={SCRIPT_DESCRIPTION}
-      stackedDescription={`${SCRIPT_DESCRIPTION} ${SETUP_CLEANUP_HINT}`}
+      description={`${SCRIPT_DESCRIPTION} ${SETUP_CLEANUP_HINT}`}
       hint={SETUP_CLEANUP_HINT}
       accessory={accessory}
       {...(note ? { "data-read-only-reason": note } : {})}

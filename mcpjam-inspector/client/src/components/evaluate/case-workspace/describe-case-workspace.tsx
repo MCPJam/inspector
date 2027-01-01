@@ -110,6 +110,7 @@ export function DescribeCaseWorkspace({
           variant="outline"
           size="icon"
           onClick={onAsk}
+          data-slot="describe-ask"
           aria-label="Ask MCPJam"
           title="Ask MCPJam"
           className="absolute bottom-5 right-5 z-20 size-12 rounded-full border-border bg-popover text-popover-foreground shadow-sm"

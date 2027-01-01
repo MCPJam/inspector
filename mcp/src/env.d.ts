@@ -5,6 +5,10 @@
 interface Env {
   /** Public domain-ownership challenge; configured only for production. */
   OPENAI_APPS_CHALLENGE?: string;
+  /** Portal challenge issued separately for the Reports hostname. */
+  REPORTS_OPENAI_APPS_CHALLENGE?: string;
+  /** Worker secret for short-lived, actor- and revision-bound review confirmations. */
+  REPORTS_CONFIRMATION_KEY?: string;
 
   /**
    * Shared secret presented to the inspector guest-mint route as

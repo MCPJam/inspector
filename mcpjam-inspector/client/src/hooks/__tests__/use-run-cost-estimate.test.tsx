@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values";
+import { journeyRunSelection } from "@/lib/evals/journey-run-selection";
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
@@ -44,6 +46,7 @@ import {
   formatCredits,
   formatRunCostEstimate,
   useQuickCaseRunCostEstimate,
+  useJourneyRunCostEstimate,
   useSuiteRunCostEstimate,
   type RunCostEstimate,
 } from "../use-run-cost-estimate";
@@ -469,15 +472,18 @@ function SuiteProbe({
   planCount,
   iterationOverride,
   environmentIds,
+  caseIds,
 }: {
-  planCount: number;
+  planCount?: number;
   iterationOverride?: number;
   environmentIds?: string[];
+  caseIds?: string[];
 }) {
   const state = useSuiteRunCostEstimate({
     enabled: true,
     suiteId: "suite-1",
     planCount,
+    caseIds,
     ...(environmentIds ? { environmentIds } : {}),
     ...(iterationOverride !== undefined ? { iterationOverride } : {}),
   });
@@ -488,6 +494,37 @@ function SuiteProbe({
 }
 
 describe("surface-specific query dispatch", () => {
+  it("re-estimates when the case changes on the same environment", async () => {
+    const { rerender } = render(
+      <SuiteProbe
+        caseIds={["case-1"]}
+        environmentIds={["env-a"]}
+        iterationOverride={1}
+      />,
+    );
+    await waitFor(() => expect(queryCalls).toHaveLength(1));
+
+    rerender(
+      <SuiteProbe
+        caseIds={["case-2"]}
+        environmentIds={["env-a"]}
+        iterationOverride={1}
+      />,
+    );
+    await waitFor(() => expect(queryCalls).toHaveLength(2));
+    expect(queryCalls).toStrictEqual(
+      ["case-1", "case-2"].map((caseId) => ({
+        name: RUN_COST_ESTIMATE_QUERIES.suite,
+        args: {
+          suiteId: "suite-1",
+          caseIds: [caseId],
+          environmentIds: ["env-a"],
+          iterationOverride: 1,
+        },
+      })),
+    );
+  });
+
   it("sends the suite fan-out width as planCount", async () => {
     render(<SuiteProbe planCount={3} />);
     await waitFor(() => expect(queryCalls).toHaveLength(1));
@@ -560,5 +597,84 @@ describe("surface-specific query dispatch", () => {
     rerender(<SuiteProbe planCount={4} />);
     await waitFor(() => expect(queryCalls).toHaveLength(2));
     expect((queryCalls[1].args as { planCount: number }).planCount).toBe(4);
+  });
+});
+
+
+function JourneyQuoteProbe({
+  revisionId,
+  environmentId = "env-a",
+  environmentRevision = 1,
+}: {
+  revisionId?: string;
+  environmentId?: string;
+  environmentRevision?: number;
+}) {
+  const selection = revisionId
+    ? journeyRunSelection("suite-1", environmentId, "case-1", revisionId)
+    : null;
+  const quote = useJourneyRunCostEstimate(selection, environmentRevision, 0);
+  return <span data-refusal={quote.journeyRefusal}>{quote.error ?? quote.estimate?.credits ?? quote.status}</span>;
+}
+
+describe("pinned Journey estimate", () => {
+  it("invalidates the displayed quote for a new revision and ignores late responses", async () => {
+    const pending: Array<(value: RunCostEstimate) => void> = [];
+    queryImpl = () => new Promise<RunCostEstimate>((resolve) => pending.push(resolve));
+    const { rerender } = render(<JourneyQuoteProbe revisionId="r1" />);
+    expect(queryCalls[0].args).toEqual(journeyRunSelection("suite-1", "env-a", "case-1", "r1"));
+    await act(async () => pending[0](estimate({ credits: 9 })));
+    expect(screen.getByText("9")).toBeVisible();
+
+    rerender(<JourneyQuoteProbe revisionId="r2" />);
+    expect(screen.queryByText("9")).not.toBeInTheDocument();
+    expect(screen.getByText("loading")).toBeVisible();
+
+    rerender(<JourneyQuoteProbe revisionId="r2" environmentRevision={2} />);
+    await act(async () => pending[2](estimate({ credits: 11 })));
+    await act(async () => pending[1](estimate({ credits: 99 })));
+    expect(screen.getByText("11")).toBeVisible();
+
+    rerender(<JourneyQuoteProbe />);
+    expect(screen.getByText("idle")).toBeVisible();
+    expect(queryCalls).toHaveLength(3);
+  });
+
+  it("ignores a late refusal from another environment at the same revision", async () => {
+    let rejectFirst: (reason: Error) => void;
+    const first = new Promise<RunCostEstimate>((_, reject) => { rejectFirst = reject; });
+    queryImpl = () => first;
+    const { rerender } = render(<JourneyQuoteProbe revisionId="r1" />);
+    queryImpl = async () => estimate({ credits: 8 });
+    rerender(<JourneyQuoteProbe revisionId="r1" environmentId="env-b" />);
+    expect(await screen.findByText("8")).toBeVisible();
+    await act(async () => rejectFirst(new ConvexError({
+      code: "JOURNEY_ISOLATION_UNAVAILABLE", message: "Unavailable",
+    })));
+    expect(screen.getByText("8")).not.toHaveAttribute("data-refusal");
+    expect(screen.queryByText("Unavailable")).toBeNull();
+  });
+
+  it("only reports the refusal code for the current environment revision", async () => {
+    queryImpl = async () => {
+      throw new ConvexError({ code: "JOURNEY_ISOLATION_UNAVAILABLE", message: "Unavailable" });
+    };
+    const { rerender } = render(<JourneyQuoteProbe revisionId="r1" />);
+    expect(await screen.findByText("Unavailable")).toHaveAttribute("data-refusal", "JOURNEY_ISOLATION_UNAVAILABLE");
+    queryImpl = async () => estimate({ credits: 7 });
+    rerender(<JourneyQuoteProbe revisionId="r1" environmentRevision={2} />);
+    expect(screen.getByText("loading")).not.toHaveAttribute("data-refusal");
+    expect(await screen.findByText("7")).not.toHaveAttribute("data-refusal");
+  });
+
+  it("renders the backend's typed refusal without a capability", async () => {
+    queryImpl = async () => {
+      throw new ConvexError({
+        code: "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE",
+        message: "Enable the goal judge before starting this Journey.",
+      });
+    };
+    render(<JourneyQuoteProbe revisionId="r1" />);
+    expect(await screen.findByText("Enable the goal judge before starting this Journey.")).toBeVisible();
   });
 });

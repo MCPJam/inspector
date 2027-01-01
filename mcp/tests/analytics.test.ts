@@ -3,6 +3,7 @@
  * a skill read, and a request the worker refuses. Driven through the real
  * `worker.fetch` with real RS256 tokens, plus the body reader on its own.
  */
+import { checkProperty } from "@mcpjam/testing/property";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.js";
@@ -80,12 +81,16 @@ function harness() {
   return { captured, ctx, settle };
 }
 
-async function authkitToken(expiresAt: string | number = "1h"): Promise<string> {
+async function authkitToken(
+  expiresAt: string | number = "1h",
+  origin = ORIGIN,
+  subject = "user_123"
+): Promise<string> {
   return new SignJWT({})
     .setProtectedHeader({ alg: "RS256", kid: "authkit" })
     .setIssuer(AUTHKIT_ISSUER)
-    .setAudience(`${ORIGIN}/mcp`)
-    .setSubject("user_123")
+    .setAudience(`${origin}/mcp`)
+    .setSubject(subject)
     .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
     .setExpirationTime(expiresAt)
     .sign(authkitKey);
@@ -94,10 +99,11 @@ async function authkitToken(expiresAt: string | number = "1h"): Promise<string> 
 function mcpRequest(
   method: string,
   params: Record<string, unknown>,
-  bearer?: string
+  bearer?: string,
+  origin = ORIGIN
 ): Request {
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
-  return new Request(`${ORIGIN}/mcp`, {
+  return new Request(`${origin}/mcp`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -118,6 +124,197 @@ const INITIALIZE = {
 };
 
 describe("worker usage events", () => {
+  it("honors each opt-out without changing successful requests or auth refusals", async () => {
+    const token = await authkitToken();
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const event = draw.pick([
+          "mcp_session_started",
+          "mcp_skill_read",
+          "mcp_request_rejected",
+        ]);
+        const [dnt, gpc, disable, disabled, optedOut] = draw.pick([
+          ["1", "", "", "", true],
+          ["yes", "0", "", "", true],
+          ["true", "", "", "", true],
+          ["0, 1", "", "", "", true],
+          ["0", "1", "", "", true],
+          ["", "", "1", "", true],
+          ["", "", "", "true", true],
+          ["", "", true, false, true],
+          ["", "", false, true, true],
+          ["", "", false, false, false],
+          ["", "", 1, 0, true],
+          ["", "", 0, 1, true],
+          ["", "", 0, 0, false],
+          ["0", "0", "0", "false", false],
+          ["", "", "", "", false],
+        ] as const);
+        const { captured, ctx, settle } = harness();
+        const rejected = event === "mcp_request_rejected";
+        const request = event === "mcp_skill_read"
+          ? mcpRequest("skills/get", { uri: SKILLS_BUNDLE_ENTRIES[0]!.uri }, token)
+          : mcpRequest("initialize", INITIALIZE, rejected ? "not-a-jwt" : token);
+        if (dnt) request.headers.set("DNT", dnt);
+        if (gpc) request.headers.set("Sec-GPC", gpc);
+        const env = {
+          ...makeEnv(),
+          DO_NOT_TRACK: disable,
+          MCPJAM_TELEMETRY_DISABLED: disabled,
+        };
+        const response = await worker.fetch(request, env, ctx);
+        expect(response.status).toBe(rejected ? 401 : 200);
+        await settle();
+        expect(captured.map((body) => body.event)).toEqual(optedOut ? [] : [event]);
+        draw.saw(optedOut ? "off" : "on");
+        draw.saw(event);
+      },
+      { everyCase: true, maxCases: 45, maxMs: 2000 }
+    );
+    expect(cases).toBe(45);
+    expect(saw).toEqual({
+      off: 33,
+      on: 12,
+      mcp_session_started: 15,
+      mcp_skill_read: 15,
+      mcp_request_rejected: 15,
+    });
+  });
+
+  it("sends only the opt-out bit to the Platform API across concurrent calls", async () => {
+    const reportsOrigin = "https://reports-staging.mcpjam.com";
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const reports = draw.pick([false, true]);
+        const signal = draw.pick(["DNT", "Sec-GPC", "deployment", "disabled"]);
+        const firstOff = draw.pick([true, false]);
+        const api = draw.pick([
+          "https://staging.mcpjam.com/api/v1",
+          "http://localhost:6274/api/v1",
+        ] as const);
+        const origin = reports ? reportsOrigin : ORIGIN;
+        const { ctx } = harness();
+        const outbound: Array<{ url: string; headers: Headers; redirect?: string }> = [];
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+          outbound.push({ url, headers, redirect: init?.redirect });
+          if (url === AUTHKIT_JWKS_URL) return Response.json(authkitJwks);
+          if (url === `${api}/report-event-status`) return Response.json({ webhook: false });
+          if (url === `${api}/me/features`) {
+            return Response.json({ enabled: [], organizations: [] });
+          }
+          if (url === `${api}/projects`) {
+            return Response.json({ items: [{ id: "p", name: "Research" }] });
+          }
+          throw new Error("Unexpected outbound request");
+        });
+        const calls = await Promise.all([firstOff, !firstOff].map(async (off) => {
+          // Reports caches the webhook probe by token. A fresh actor keeps each
+          // draw independent, including the runner’s shrinking attempts.
+          const token = await authkitToken("1h", origin, `user_${crypto.randomUUID()}`);
+          const request = mcpRequest("tools/call", {
+            name: reports ? "open_report" : "list_projects",
+            arguments: {},
+          }, token, origin);
+          request.headers.set("DNT", off && signal === "DNT" ? "0, 1" : "0");
+          request.headers.set("Sec-GPC", off && signal === "Sec-GPC" ? "YES" : "0");
+          request.headers.set("X-Private", "PRIVATE_MARKER");
+          const env = {
+            ...makeEnv(false),
+            PLATFORM_API_URL: api,
+            REPORTS_ORIGIN: reportsOrigin,
+            DO_NOT_TRACK: off && signal === "deployment" ? 1 : 0,
+            MCPJAM_TELEMETRY_DISABLED: off && signal === "disabled",
+          };
+          return { request, env, token, off };
+        }));
+        const responses = await Promise.all(
+          calls.map(({ request, env }) => worker.fetch(request, env, ctx))
+        );
+        for (const response of responses) {
+          expect(response.status).toBe(200);
+          expect(await response.text()).toContain("Research");
+        }
+        expect(outbound.filter(({ url }) => url.startsWith(api))).toHaveLength(4);
+        for (const { url, headers } of outbound) {
+          expect(headers.has("X-Private")).toBe(false);
+          expect(headers.has("Sec-GPC")).toBe(false);
+          if (url === AUTHKIT_JWKS_URL) expect(headers.has("DNT")).toBe(false);
+          else expect(url.startsWith(`${api}/`)).toBe(true);
+        }
+        for (const { off, token } of calls) {
+          const requests = outbound.filter(({ headers }) =>
+            headers.get("Authorization") === `Bearer ${token}`
+          );
+          expect(requests.map(({ url }) => url)).toEqual(
+            [reports ? `${api}/report-event-status` : `${api}/me/features`, `${api}/projects`]
+          );
+          for (const { url, headers, redirect } of requests) {
+            expect(headers.get("DNT")).toBe(off ? "1" : null);
+            expect(redirect).toBe(off ? "error" : undefined);
+            if (url.endsWith("/projects")) {
+              expect(JSON.parse(headers.get("x-mcpjam-client") ?? "null")).toMatchObject({ kind: "mcp" });
+            }
+            const path = url.endsWith("/projects") ? "projects" : reports ? "webhooks" : "features";
+            draw.saw(`${path}_${off ? "off" : "on"}`);
+          }
+        }
+        draw.saw(reports ? "reports" : "general");
+        draw.saw(api.startsWith("http:") ? "local" : "hosted");
+      },
+      { everyCase: true, maxCases: 32, maxMs: 6000 }
+    );
+    expect(cases).toBe(32);
+    expect(saw).toEqual({
+      projects_off: 32,
+      projects_on: 32,
+      features_off: 16,
+      features_on: 16,
+      webhooks_off: 16,
+      webhooks_on: 16,
+      reports: 16,
+      general: 16,
+      local: 16,
+      hosted: 16,
+    });
+  });
+
+  it("labels only known deployments, ignoring client-supplied origins", async () => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const [binding, expected] = draw.pick([
+          ["https://reports.mcpjam.com", "prod"],
+          ["https://reports-staging.mcpjam.com", "staging"],
+          ["http://localhost:8789", undefined],
+          [undefined, undefined],
+        ] as const);
+        const { captured, ctx, settle } = harness();
+        const request = mcpRequest("initialize", INITIALIZE, "not-a-jwt");
+        request.headers.set("Origin", "https://reports.mcpjam.com");
+        request.headers.set("X-Forwarded-Host", "private.invalid");
+        const response = await worker.fetch(request, { ...makeEnv(), REPORTS_ORIGIN: binding }, ctx);
+        expect(response.status).toBe(401);
+        await settle();
+        expect(captured).toHaveLength(1);
+        expect(captured[0]!.properties).toEqual({
+          mcp_client: "claude-code",
+          protocol_version: INITIALIZE.protocolVersion,
+          reason: "invalid_token",
+          source: "mcp_worker",
+          $geoip_disable: true,
+          $insert_id: expect.any(String),
+          $process_person_profile: false,
+          ...(expected ? { environment: expected } : {}),
+        });
+        draw.saw(expected ?? "unlabeled");
+      },
+      { everyCase: true, maxCases: 4, maxMs: 2000 }
+    );
+    expect(cases).toBe(4);
+    expect(saw).toEqual({ prod: 1, staging: 1, unlabeled: 2 });
+  });
+
   it("counts an agent identifying itself, and still serves the request", async () => {
     const { captured, ctx, settle } = harness();
     const response = await worker.fetch(
@@ -235,7 +432,7 @@ describe("worker usage events", () => {
     const { ctx, settle } = harness();
     const served = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (target, init) => {
-      if (String(target) === CAPTURE_URL) throw new Error("PostHog down");
+      if (String(target) === CAPTURE_URL) throw new Error("private.invalid?token=secret");
       return served(target, init);
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -246,23 +443,27 @@ describe("worker usage events", () => {
     );
     expect(response.status).toBe(200);
     await expect(settle()).resolves.toBeGreaterThan(0);
-    expect(warn).toHaveBeenCalledWith(
-      "[mcp] analytics capture failed",
-      "Error: PostHog down"
-    );
+    expect(warn.mock.calls).toEqual([["[mcp] analytics capture failed"]]);
   });
 
-  it("counts a failed guest mint against the guest", async () => {
+  it.each([false, true])("respects guest opt-out on deferred mint failure (%s)", async (optedOut) => {
     const { captured, ctx, settle } = harness();
+    const request = mcpRequest("tools/call", {});
+    if (optedOut) request.headers.set("DNT", "1");
     const caller = recordMcpRequest(
-      createWorkerAnalytics(makeEnv(), ctx),
+      createWorkerAnalytics(makeEnv(), ctx, request),
       { startsSession: false, clientName: "claude-code" },
-      mcpRequest("tools/call", {}),
+      request,
       { sub: "guest_abc", iss: GUEST_ISSUER },
       GUEST_ISSUER
     );
+    expect(caller.clientName).toBe("claude-code");
     caller.onGuestMintFailed();
     await settle();
+    if (optedOut) {
+      expect(captured).toEqual([]);
+      return;
+    }
     expect(captured).toHaveLength(1);
     expect(captured[0]).toMatchObject({
       event: "mcp_request_rejected",
@@ -329,16 +530,27 @@ describe("readMcpRequestFacts", () => {
     expect((await oversized.text()).length).toBeGreaterThan(70_000);
   });
 
+  it("does not log why the oversized clone failed to cancel", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const request = new Request(ORIGIN, { method: "POST", body: "x".repeat(70_000) });
+    vi.spyOn(ReadableStreamDefaultReader.prototype, "cancel")
+      .mockRejectedValueOnce(new Error("private.invalid?token=secret"));
+    expect(await readMcpRequestFacts(request)).toEqual({ startsSession: false });
+    expect(debug.mock.calls).toEqual([["[mcp] analytics could not cancel a body read"]]);
+    expect((await request.text()).length).toBe(70_000);
+  });
+
   it("leaves the body for the handler, and shrugs at non-JSON", async () => {
     const request = new Request(`${ORIGIN}/mcp`, {
       method: "POST",
       headers: { "content-length": "8" },
       body: "not json",
     });
-    vi.spyOn(console, "debug").mockImplementation(() => {});
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     expect(await readMcpRequestFacts(request)).toEqual({
       startsSession: false,
     });
     expect(await request.text()).toBe("not json");
+    expect(debug.mock.calls).toEqual([["[mcp] analytics skipped an unreadable body"]]);
   });
 });

@@ -432,6 +432,7 @@ describe("isMcpProfileEmpty (shared by every profile write path)", () => {
         profileVersion: 1 as const,
         toolListChanged: { listens: false },
       },
+      { profileVersion: 1 as const, modelResources: { read: false } },
     ]) {
       expect(isMcpProfileEmpty(profile)).toBe(false);
     }

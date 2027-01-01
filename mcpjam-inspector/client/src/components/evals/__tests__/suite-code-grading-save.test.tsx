@@ -56,8 +56,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (flag: string) =>
-    flag === "eval-suite-settings-tabs" ? false : (mocks.flags[flag] ?? true),
+  useFeatureFlagEnabled: (flag: string) => mocks.flags[flag] ?? true,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
@@ -149,7 +148,9 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
 
   it("saves the grading box's files and network", async () => {
     const user = userEvent.setup();
-    renderSettingsSheet();
+    renderSettingsSheet({
+      route: { type: "suite-edit", suiteId: "suite-1", tab: "evaluators" },
+    });
     await user.type(
       screen.getByRole("textbox", { name: "Files to copy" }),
       "/home/user/app/report.json",

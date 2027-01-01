@@ -1,5 +1,6 @@
 import type { LaunchEngagement } from "../../shared/launch-engagement.js";
-import type { ErrorOrigin } from "@mcpjam/sdk";
+import type { ErrorOrigin, NegotiationOutcomeEvent } from "@mcpjam/sdk";
+import type { NegotiationSurface } from "../../shared/strict-log.js";
 import type { RouteFailureHop } from "./route-error-report.js";
 import type { ChatOrigin } from "./chat-origin.js";
 import type { LogConvexId } from "./log-convex-id.js";
@@ -29,6 +30,9 @@ export type Surface = "preview" | "share_link";
 export type ServerTransport = "stdio" | "http";
 
 interface CommonLogContext {
+  admissionReason?: import("../../shared/admission-reasons.js").AdmissionReason;
+  admissionPhase?: "recover" | "open" | "renew" | "unknown";
+  leaseState?: "expired" | "closed" | "missing";
   event: LogEventName;
   timestamp: string;
   environment: Environment;
@@ -510,6 +514,11 @@ export type RequestEventMap = {
   // record was written and no retry was scheduled. Expected for an expired
   // token; a burst of them means Convex stopped accepting AuthKit tokens.
   "auth.session.revoke_refused": Record<string, never>;
+  // A signed-in WorkOS user with no MCPJam account reached /api/v1, usually
+  // from the hosted MCP server or the CLI (middleware/provision-signed-in-account.ts).
+  "auth.account.created": Record<string, never>;
+  // Creating that account failed; the request ran without it.
+  "auth.account.create_failed": { reason: "refused" | "timeout" };
   "route.operation.failed": RouteOperationFailedFields;
   /**
    * API key lifecycle (routes/web/api-keys.ts). `workosKeyId` is the WorkOS
@@ -566,6 +575,9 @@ export type SystemEventMap = {
     reason: "fetch_failed" | "invalid_catalog";
   };
   "mcp_app.resource_read.failed": import("./log-events/mcp-app-resource-read.js").McpAppResourceReadFailedEvent;
+  "caniuse_mcp.tool_call": import("./log-events/caniuse-mcp.js").CaniuseMcpToolCallEvent;
+  /** A request the MCP handler refused before a tool ran. */
+  "caniuse_mcp.request_rejected": Record<string, never>;
   "harness.timing": import("./log-events/harness-timing.js").HarnessTimingEvent;
   "harness.bootstrap": Record<string, never>;
   "harness.turn.failed": Record<string, never>;
@@ -587,21 +599,14 @@ export type SystemEventMap = {
     fields: string[];
   };
   "mcp.connection.closed_with_pending_requests": { errorCode: string };
-  /**
-   * Auto-negotiation outcome, one line per connection attempt. Carries the
-   * full dimension set — configured mode + negotiated era + transport +
-   * surface + outcome + failure class — and no request payloads.
-   * Low-cardinality by construction.
-   */
+  /** One auto-negotiation report per SDK attempt, without server identifiers or raw error text. */
   "mcp.connection.negotiated": {
-    surface: string;
-    serverId: string;
+    surface: NegotiationSurface;
     transport: "http" | "stdio";
     configuredMode: "auto" | "modern-pin" | "legacy" | "legacy-first";
     outcome: "connected" | "failed";
     negotiatedEra?: "legacy" | "modern";
-    negotiatedProtocolVersion?: string;
-    failureClass?: string;
+    failure?: NegotiationOutcomeEvent["failure"];
   };
   "process.unhandled_rejection": { errorCode: string };
   "process.uncaught_exception": { errorCode: string };
