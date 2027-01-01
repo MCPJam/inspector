@@ -82,6 +82,7 @@ export async function withEventsConnection<T>(
   options: EventsTargetOptions,
   ctx: EventsContext,
   fn: (manager: MCPClientManager, serverId: string) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const retryPolicy = parseRetryPolicy(options);
   const host = resolveHostFromOptions(options);
@@ -100,6 +101,7 @@ export async function withEventsConnection<T>(
     },
     {
       timeout: ctx.globalOptions.timeout,
+      signal,
       rpcLogger: ctx.collector?.rpcLogger,
       retryPolicy,
       host: host?.connection,

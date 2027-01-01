@@ -299,6 +299,11 @@ describe("workspace tool catalog", () => {
       "install_registry_directory_server",
       "install_registry_server",
       "uninstall_registry_server",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
+      "export_report",
     ]);
     for (const id of MCPJAM_TOOL_IDS) expect(isMcpjamToolId(id)).toBe(true);
     expect(isMcpjamToolId("web_search")).toBe(false);

@@ -7,13 +7,12 @@
  * the key's organization, for at most 10 minutes. This server never picks the
  * user: it forwards the caller's own credential.
  *
- * Behind `MCPJAM_TOKEN_EXCHANGE`. Off, `bearer-auth.ts` validates keys itself
- * and calls the backend with acting-as, exactly as before, so turning the
- * switch off is the rollback.
+ * If an older backend has no exchange route, the gateway validates the key.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { AgentSurface } from "../utils/agent-attribution.js";
+import { lookupWorkosKeyBinding } from "./workos-key-bindings.js";
 import { getInternalBackendConfig } from "./internal-backend.js";
 import {
   INSPECTOR_SERVICE_TOKEN_HEADER,
@@ -35,14 +34,6 @@ const gatewayAdmissionPolicy = z.object({
   mcpOperation: gatewayLimit,
 });
 
-/** Whether `sk_` keys go through the exchange. Read per call, like `config.ts`. */
-export function isTokenExchangeEnabled(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
-): boolean {
-  const value = env.MCPJAM_TOKEN_EXCHANGE?.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "on";
-}
-
 export type ExchangedApiKey = {
   token: string;
   /** Epoch ms. */
@@ -56,7 +47,7 @@ export type ExchangedApiKey = {
 };
 
 export type ApiKeyExchange =
-  | { kind: "exchanged"; value: ExchangedApiKey }
+  | { kind: "exchanged"; value: ExchangedApiKey; validateAtBackend?: true }
   /** The backend refused the key: 401 unusable, 403 its user may not act. */
   | { kind: "refused"; status: 401 | 403; reason?: string; message?: string }
   /** The backend predates the exchange (no route), so keys are validated here. */
@@ -72,7 +63,8 @@ export type ApiKeyExchange =
  */
 const CACHE_DIGEST_KEY = randomBytes(32);
 const exchangedByDigest = new Map<string, ExchangedApiKey>();
-const inflightByDigest = new Map<string, Promise<ApiKeyExchange>>();
+const inflightExchanges = new Map<string, Promise<ApiKeyExchange>>();
+const inflightBindingChecks = new Map<ExchangedApiKey, Promise<ApiKeyExchange>>();
 
 setInterval(() => {
   const now = Date.now();
@@ -97,32 +89,63 @@ export function evictExchangedApiKey(
 }
 
 /**
- * The token for this key: cached until a minute before it expires, else
- * exchanged once however many requests ask at the same moment. Refusals are
- * never cached, so a fixed key works on its next request. Throws
- * `ServiceCredentialUnavailableError` on a server without the service
- * credential, and an `Error` when the backend can't be reached or fails.
+ * Share fresh exchanges across callers and binding checks for the same cached
+ * token. Only callers that forward to a live backend check may skip the lookup.
  */
 export async function exchangeApiKey(
   apiKey: string,
   surface: AgentSurface,
+  validation: "inspector" | "backend" = "inspector",
 ): Promise<ApiKeyExchange> {
   const key = cacheKey(apiKey, surface);
+  const inflight = inflightExchanges.get(key);
+  if (inflight) return inflight;
   const cached = exchangedByDigest.get(key);
   if (cached && cached.expiresAt - Date.now() > REFRESH_BEFORE_EXPIRY_MS) {
-    return { kind: "exchanged", value: cached };
+    if (validation === "backend") {
+      return { kind: "exchanged", value: cached, validateAtBackend: true };
+    }
+    const pending = inflightBindingChecks.get(cached);
+    if (pending) return pending;
+    const check = cachedBindingRefusal(cached)
+      .then<ApiKeyExchange>((reason) => {
+        if (reason) {
+          evictExchangedApiKey(apiKey, surface, cached.token);
+          return { kind: "refused", status: 401, reason };
+        }
+        // A downstream 401 can evict this token while the lookup is pending.
+        if (exchangedByDigest.get(key) !== cached) {
+          return exchangeApiKey(apiKey, surface);
+        }
+        return { kind: "exchanged", value: cached };
+      })
+      .finally(() => inflightBindingChecks.delete(cached));
+    inflightBindingChecks.set(cached, check);
+    return check;
   }
-  const inflight = inflightByDigest.get(key);
-  if (inflight) return inflight;
+
   const exchange = requestExchange(apiKey, surface)
     .then((result) => {
-      if (result.kind === "exchanged") exchangedByDigest.set(key, result.value);
-      else exchangedByDigest.delete(key);
+      if (result.kind !== "exchanged") exchangedByDigest.delete(key);
+      else exchangedByDigest.set(key, result.value);
       return result;
     })
-    .finally(() => inflightByDigest.delete(key));
-  inflightByDigest.set(key, exchange);
+    .finally(() => inflightExchanges.delete(key));
+  inflightExchanges.set(key, exchange);
   return exchange;
+}
+
+export async function cachedBindingRefusal(
+  cached: ExchangedApiKey,
+): Promise<"key_orphaned" | "key_expired" | null> {
+  const binding = await lookupWorkosKeyBinding(cached.apiKeyId);
+  if (!binding || binding.mcpjamOrganizationId !== cached.organizationId) {
+    return "key_orphaned";
+  }
+  if (binding.expiresAt != null && binding.expiresAt <= Date.now()) {
+    return "key_expired";
+  }
+  return null;
 }
 
 async function requestExchange(
@@ -225,5 +248,6 @@ export function tokenExchangeCacheForTests(): {
 /** Test-only: forget every exchanged token. */
 export function resetTokenExchangeCacheForTests(): void {
   exchangedByDigest.clear();
-  inflightByDigest.clear();
+  inflightExchanges.clear();
+  inflightBindingChecks.clear();
 }

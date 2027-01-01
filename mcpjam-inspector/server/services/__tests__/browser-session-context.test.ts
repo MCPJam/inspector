@@ -11,6 +11,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginWorkspaceRecorder } from "../../utils/plugin-workspace-recorder.js";
 import { ViewReplacedError } from "../../utils/webmcp-view/action-queue.js";
+import {
+  NATIVE_APP_HANDOFF,
+  readNativeAppHandoff,
+} from "../../utils/harness/shared/app-handoff.js";
 
 const renderMcpAppToolResult = vi.fn();
 const isRenderableMcpAppTool = vi.fn();
@@ -78,6 +82,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
     }) {
       const instance = {
         onFollowUp: options.onFollowUp,
+        getModelContexts: () => [{ content: [{ type: "text", text: "context marker" }] }],
         getMountedWidgetId: vi.fn().mockReturnValue(null),
         viewTools: {
           list: vi.fn().mockResolvedValue(null),
@@ -94,6 +99,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         executeAction: vi.fn(),
         captureSnapshot: vi.fn(),
         visibleHostAppControl: vi.fn().mockResolvedValue(undefined),
+        workspaceEntries: vi.fn().mockReturnValue([]),
         runScriptedStep: async (...args: unknown[]) => {
           const result = await runScriptedStepImpl(...args);
           if (result && typeof result === "object" && "followUps" in result && Array.isArray(result.followUps)) {
@@ -143,6 +149,24 @@ beforeEach(() => {
     followUps: [],
     elapsedMs: 1,
   });
+});
+
+it.each([undefined, true, false])("gates eval context at the next turn with delivery %s", async (contextDelivery) => {
+  const ctx = await createBrowserSessionContext({
+    model: CLAUDE_MODEL,
+    enableComputerUse: true,
+    mcpClientManager: new MCPClientManager(),
+    hostCapabilities: { updateModelContext: {} },
+    contextDelivery,
+  });
+  try {
+    const options = vi.mocked(McpAppBrowserHarness).mock.calls[0][0];
+    expect(options.hostCapabilities).toEqual({ updateModelContext: {} });
+    if (contextDelivery === false) expect(ctx.getModelContext()).toBeUndefined();
+    else expect(JSON.stringify(ctx.getModelContext())).toContain("context marker");
+  } finally {
+    await ctx.dispose();
+  }
 });
 
 it("forwards profile capabilities and reads through the session manager", async () => {
@@ -534,6 +558,31 @@ describe("createBrowserSessionContext — interaction steps", () => {
 
     expect(ctx.browserInteractionSteps).toHaveLength(1);
     expect(ctx.browserInteractionSteps[0]!.note).toBeUndefined();
+  });
+
+  it("records a model action refused outside its App, with its note", async () => {
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      mcpClientManager: stubManager(),
+    });
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-w");
+    harness.executeAction.mockResolvedValue({
+      action: { action: "left_click", coordinate: [10, 10] },
+      widgetToolCalls: [],
+      elapsedMs: 1,
+      note: "outside_app",
+    });
+
+    const computer = ctx.computerWidgetTools.computer as {
+      execute: (input: unknown, opts: unknown) => Promise<unknown>;
+    };
+    await computer.execute({ action: "left_click", coordinate: [10, 10] }, {});
+
+    expect(ctx.browserInteractionSteps).toMatchObject([
+      { toolCallId: "tc-w", action: "left_click", actor: "model", note: "outside_app", widgetToolCalls: [] },
+    ]);
   });
 
   it("stamps videoOffsetMs on a Computer Use step once recording is live", async () => {
@@ -1663,6 +1712,85 @@ describe("view tool carry", () => {
     expect(queued).toHaveLength(1);
     expect(queued[0] === followUp).toBe(true);
     expect(harness.viewTools.call).toHaveBeenCalledTimes(1);
+    await ctx.dispose();
+  });
+
+  it("signals a native handoff only for the App action that queued the message", async () => {
+    const followUp = "continue with the private fixture transition";
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      yieldNativeTurnOnAppMessage: true,
+      mcpClientManager: stubManager(),
+      hostCapabilities: { message: {} },
+    });
+    const harness = harnessInstances[0]!;
+    const appResult = { content: [{ type: "text", text: "Action completed." }] };
+    harness.viewTools.call.mockResolvedValue(appResult);
+    harness.waitForFollowUpReceipts.mockResolvedValue(true);
+    const call = () => ctx.viewTools.widget_call_tool.execute!({
+      viewId: "view-a",
+      name: "continue",
+      arguments: {},
+    }, { toolCallId: "webmcp-action", messages: [], context: undefined });
+
+    expect(readNativeAppHandoff(await call())).toEqual({ queued: false, result: appResult });
+    harness.viewTools.call.mockImplementationOnce(
+      async (_viewId, _name, _args, _signal, onFollowUpQueued) => {
+        await harness.onFollowUp?.(followUp);
+        onFollowUpQueued();
+        return appResult;
+      },
+    );
+    const result = await call();
+    expect(readNativeAppHandoff(result)).toEqual({ queued: true, result: appResult });
+    expect(JSON.stringify(result)).not.toContain(followUp);
+    expect(readNativeAppHandoff(await call())).toEqual({ queued: false, result: appResult });
+    expect(readNativeAppHandoff({
+      ...appResult,
+      [NATIVE_APP_HANDOFF]: { queued: true, result: appResult },
+    })).toBeUndefined();
+    expect(await ctx.drainFollowUps()).toEqual([followUp]);
+    expect(await ctx.drainFollowUps()).toEqual([]);
+    await ctx.dispose();
+  });
+
+  it("preserves a mounted call rejection with a receipt and propagates Stop", async () => {
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      yieldNativeTurnOnAppMessage: true,
+      mcpClientManager: stubManager(),
+    });
+    const harness = harnessInstances[0]!;
+    const failure = new Error("WebMCP app tool result exceeds the 256 KiB limit");
+    const execute = ctx.viewTools.widget_call_tool.execute!;
+    const call = (abortSignal?: AbortSignal) => execute(
+      { viewId: "view-a", name: "continue", arguments: {} },
+      { toolCallId: "mounted-action", messages: [], context: undefined, abortSignal },
+    );
+
+    harness.viewTools.call.mockImplementationOnce(async (_viewId, _name, _args, _signal, queued) => {
+      queued();
+      throw failure;
+    });
+    expect(readNativeAppHandoff(await call())).toEqual({
+      queued: true,
+      result: { isError: true, content: [{ type: "text", text: failure.message }] },
+    });
+
+    harness.viewTools.call.mockRejectedValueOnce(failure);
+    await expect(call()).rejects.toBe(failure);
+
+    const stop = new AbortController();
+    harness.viewTools.call.mockImplementationOnce(async (_viewId, _name, _args, _signal, queued) => {
+      queued();
+      stop.abort();
+      throw stop.signal.reason;
+    });
+    await expect(call(stop.signal)).rejects.toBe(stop.signal.reason);
     await ctx.dispose();
   });
 

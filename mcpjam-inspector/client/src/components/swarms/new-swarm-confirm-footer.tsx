@@ -12,6 +12,7 @@ export function NewSwarmConfirmFooter({
   conversationCount,
   judge,
   sponsoredConversations,
+  requestLimits,
   fundingNotice,
   errorMessage,
   launching,
@@ -24,6 +25,7 @@ export function NewSwarmConfirmFooter({
   conversationCount: number;
   judge: ReactNode;
   sponsoredConversations: number;
+  requestLimits?: ReactNode;
   fundingNotice: string | null;
   errorMessage: string | null;
   launching: boolean;
@@ -76,6 +78,8 @@ export function NewSwarmConfirmFooter({
           {judge}
         </div>
       </div>
+
+      {requestLimits}
 
       {!unlimitedCredits && fundingNotice ? (
         <p

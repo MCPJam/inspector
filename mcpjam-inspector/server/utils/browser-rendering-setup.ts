@@ -5,6 +5,8 @@ import { dirname, resolve as resolvePath } from "path";
 import { stripVTControlCharacters } from "util";
 import { logger } from "./logger.js";
 
+export const CHROMIUM_INSTALL_HINT = "npx playwright install chromium";
+
 const require = createRequire(import.meta.url);
 
 /**

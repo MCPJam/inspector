@@ -59,8 +59,9 @@ function flatten(
   return into;
 }
 
+/** Server settings split by field; `auth` down to each setting, such as `auth.faults`. */
 const serverSpread = (path: string) =>
-  path === "serverInfo" || path === "capabilities";
+  /^(serverInfo|capabilities|auth(\.registration|\.tokens)?)$/.test(path);
 const toolSpread = (path: string) =>
   /^(annotations|_meta|answer|params(\.[^.]+)?)$/.test(path);
 
@@ -169,9 +170,11 @@ export function diffMockDefinitions(
     flatten(beforeServer, serverSpread, new Map()),
     flatten(afterServer, serverSpread, new Map()),
     (path, kind) =>
-      kind === "removed"
-        ? `Went back to the real server's ${path}`
-        : `Changed the server's ${path}`
+      path.startsWith("auth")
+        ? `${kind === "removed" ? "Removed" : "Changed"} the sign-in setting ${path}`
+        : kind === "removed"
+          ? `Went back to the real server's ${path}`
+          : `Changed the server's ${path}`
   );
   if (server.length > 0) {
     changes.push({
@@ -277,7 +280,7 @@ function diffItems(
 /**
  * One change: a tool, prompt, resource or template the definition adds, edits
  * or hides, or one server-wide setting (instructions, serverInfo,
- * capabilities, pageSize). This is the unit every count and page of the
+ * capabilities, pageSize, auth). This is the unit every count and page of the
  * authoring reads uses. `path` addresses the change from the definition's root
  * (`tools.search`, `instructions`); `fields` are the leaf paths inside it, which
  * a field read or a patch can take. The entry's name sits in `name`, so a name

@@ -1,4 +1,7 @@
 import { useCallback, useMemo } from "react";
+import { HOSTED_MODE } from "@/lib/config";
+import { reviewStdioCommandApproval } from "@/lib/stdio-command-approval";
+import { STDIO_APPROVAL_REQUIRED } from "./use-extension-discovery";
 import {
   revealRail,
   useExtensionOwners,
@@ -68,9 +71,22 @@ export function useExtensionApps() {
 
   const failedServers = useMemo(
     () =>
-      (global?.servers ?? []).filter(
-        (server) => global?.discoveryErrors[server.serverId],
-      ),
+      (global?.servers ?? []).flatMap((server) => {
+        const failure = global?.discoveryErrors[server.serverId];
+        if (!failure) return [];
+        const ports = global?.appPorts;
+        if (failure !== STDIO_APPROVAL_REQUIRED || HOSTED_MODE || !ports || !global) return [server];
+        return [{
+          ...server,
+          reviewCommand: async () => {
+            if (ports.signal.aborted) return;
+            const approved = await reviewStdioCommandApproval(
+              ports.scope.projectId, server.serverId, server.name, "apps",
+            );
+            if (approved && !ports.signal.aborted) await global.retryDiscovery(server.serverId);
+          },
+        }];
+      }),
     [global],
   );
 

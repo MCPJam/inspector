@@ -18,14 +18,17 @@ import {
 
 export function AppToolInvocationPart({
   invocation,
+  hidesDetails = false,
 }: {
   invocation: AppToolInvocation;
+  /** Show that the tool ran, but not its input, result or error text. */
+  hidesDetails?: boolean;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const hasInput = invocation.input !== undefined;
   const hasOutput = invocation.output !== undefined;
   const hasError = invocation.status === "error" && !!invocation.errorText;
-  const hasDetails = hasInput || hasOutput || hasError;
+  const hasDetails = !hidesDetails && (hasInput || hasOutput || hasError);
 
   const toggleExpanded = () => {
     if (!hasDetails) return;

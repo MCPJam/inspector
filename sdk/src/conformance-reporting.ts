@@ -35,6 +35,11 @@ import type {
   MCPTasksConformanceResult,
   MCPTasksCheckResult,
 } from "./tasks-conformance/index.js";
+import type { EventsConformanceResult } from "./events-conformance/types.js";
+import {
+  createEventsConformanceReport,
+  isEventsConformanceResult,
+} from "./conformance-report-events.js";
 import {
   isDispositiveClaudeFinding,
   type ClaudeReadinessFinding,
@@ -58,6 +63,7 @@ export type ConformanceReportKind =
   | "oauth-conformance"
   | "apps-conformance"
   | "tasks-conformance"
+  | "events-conformance"
   // NOT a fifth conformance suite. Claude directory readiness grades a
   // PUBLISHER'S POLICY, not the MCP specification, so it carries no
   // `score` and is excluded from `pooledConformanceScore` by construction —
@@ -197,6 +203,7 @@ type SupportedSingleConformanceResult =
   | OAuthConformanceResult
   | MCPAppsConformanceResult
   | MCPTasksConformanceResult
+  | EventsConformanceResult
   | ClaudeReadinessResult
   | OpenAIReadinessResult
   | MuseReadinessResult;
@@ -338,13 +345,14 @@ function reportCaseFromOAuthStep(
   unscoredIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   const output = summarizeHttpAttempts(step);
+  const pending = unscoredIds?.has(step.step);
   return {
     id: step.step,
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
     ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-    ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(pending ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -727,7 +735,7 @@ function createOAuthReport(
 ): ConformanceReport {
   const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
   const unscoredIds = new Set(unscoredCheckIds);
-  const filtered = unscoredIds.size > 0;
+  const filtered = unscoredCheckIds.length > 0;
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>
@@ -1169,6 +1177,9 @@ export function toConformanceReport(
   result: MCPTasksConformanceResult,
 ): ConformanceReport;
 export function toConformanceReport(
+  result: EventsConformanceResult,
+): ConformanceReport;
+export function toConformanceReport(
   result: ClaudeReadinessResult,
 ): ConformanceReport;
 export function toConformanceReport(
@@ -1197,6 +1208,10 @@ export function toConformanceReport(
 
   if (isMcpSingleResult(result) || isMcpSuiteResult(result)) {
     return createProtocolReport(result);
+  }
+
+  if (isEventsConformanceResult(result)) {
+    return createEventsConformanceReport(result);
   }
 
   if (isTasksSingleResult(result)) {

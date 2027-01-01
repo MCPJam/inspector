@@ -17,6 +17,14 @@ const srv = (
   proxyToken = "tok",
 ): HarnessProxyServerInput => ({ name, proxyUrl, proxyToken });
 
+it("keeps long server keys distinct within the host prefix budget", () => {
+  const key = "x".repeat(64);
+  expect(harnessServerKeyToName([{ name: key }, { name: key + "y" }], 64)).toEqual({
+    [key]: key,
+    [key.slice(0, 62) + "_2"]: key + "y",
+  });
+});
+
 describe("buildHarnessProxyMcpJson", () => {
   it("points every entry at its proxy URL with ONLY the proxy token (no upstream headers)", () => {
     const out = buildHarnessProxyMcpJson([

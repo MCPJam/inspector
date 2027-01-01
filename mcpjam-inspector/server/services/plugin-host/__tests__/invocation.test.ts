@@ -10,6 +10,7 @@ import {
   type PluginInvocationPorts,
   type TrustedInvocationOwner,
 } from "../invocation.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const owner: TrustedInvocationOwner = {
   actorId: "fixture-actor",
@@ -56,14 +57,6 @@ function fixture(overrides: Partial<AuthorizedInvocation> = {}) {
     },
   };
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 describe("authorized plugin invocation boundary", () => {
   it("preserves effect-free admission through the actual request-owned adapter", async () => {
     const f = fixture();
@@ -374,6 +367,18 @@ describe("authorized plugin invocation boundary", () => {
       f.invoker.invoke("app", "foreign", { name: "synthetic" }),
     ).rejects.toMatchObject({ code: "INVOCATION_DENIED" });
     expect(f.ports.execute).not.toHaveBeenCalled();
+  });
+
+  it("allows a model-only call only while the host permits it and the origin is authorized", async () => {
+    const f = fixture({
+      tool: { name: "synthetic", _meta: { ui: { visibility: ["model"] } } },
+      blockModelOnlyCalls: false,
+    });
+    await expect(f.invoker.invoke("app", "allowed", { name: "synthetic" })).resolves.toEqual(f.result);
+    f.set({ allowedOrigins: ["model"] });
+    await expect(f.invoker.invoke("app", "forbidden", { name: "synthetic" }))
+      .rejects.toMatchObject({ code: "INVOCATION_DENIED" });
+    expect(f.ports.execute).toHaveBeenCalledTimes(1);
   });
 
   it("requires the declared target and origin; direct entrypoints bypass only visibility", async () => {

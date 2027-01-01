@@ -134,9 +134,9 @@ A client must not send `events/*` requests to a server that has not declared it.
   <Step title="Set the callback (webhook only)">
     In the hosted app there is nothing to set. Deliveries go to MCPJam's public inbox, which checks each signature.
 
-    In the local app, choose a **Callback**:
+    In the local app, choose a **Webhook URL**:
 
-    - **This machine** uses MCPJam's own address. It works when the server runs on the same machine or network, and it is plain `http`, so you must tick **Allow plain HTTP for local development**. A conformant server refuses this URL; use it to develop your delivery code, not to prove conformance.
+    - **This machine** uses MCPJam's own address. It works when the server runs on the same machine or network, and it is plain `http`. A conformant server refuses this URL; use it to develop your delivery code, not to prove conformance.
     - **Custom URL** takes the public `https` address of your reverse proxy or tunnel, such as `https://your-tunnel.example.com/mcp-hooks`. MCPJam shows the **Proxy forwarding rule** to configure: forward everything under that prefix to MCPJam, keeping the path, body and webhook headers intact.
 
     Both choices also show the equivalent **CLI flags** for `mcpjam events watch`.

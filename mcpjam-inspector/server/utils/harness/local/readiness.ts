@@ -6,7 +6,8 @@ import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { HOSTED_MODE, LOCAL_HARNESS_ENABLED } from "../../../config.js";
 import { resolveLocalHarnessActor, type LocalHarnessActor } from "./acting-user.js";
-import { authorizeLocalHarness, readLocalHarnessAuthorization } from "./authorization.js";
+import { authorizeLocalHarness, readLocalHarnessConsentState } from "./authorization.js";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "../../../../shared/local-harness-consent-terms.js";
 import { getLocalMachineId, grantLocalHarnessConsent, registerWorkspaceGrant, resolveWorkspaceGrant, type HarnessGrantBinding, type MintedHarnessGrant } from "./grants.js";
 import { rememberLaunchCredentials, reusableLaunchCredentials } from "./launch-credentials.js";
 import { expectedPackFor, readRuntimeInstallStatus, installRuntimePack, startRuntimeInstall, startBackgroundRuntimeUpdate, manifestWithExpectedBundleDigest, MANUAL_UPDATES_MESSAGE } from "./runtime-install.js";
@@ -32,6 +33,7 @@ import { harnessDisplayName } from "../../../../shared/harness-model-support.js"
 import { DEFAULT_LOCAL_HARNESS_ID } from "./runtimes/index.js";
 
 import type { LocalHarnessExecutionTarget } from "./local-turn.js";
+import { headlessLocalHarness } from "./headless.js";
 
 /** How long PostHog's yes stands for one member and harness. */
 const ROLLOUT_ANSWER_TTL_MS = 60_000;
@@ -50,7 +52,7 @@ export function resetLocalHarnessRolloutForTests(): void {
  * rollback reaches a member within the minute, and the kill switch and the
  * member's authorization are still read on every turn.
  */
-async function localHarnessRolloutEnabled(subject: string, email: string | undefined, harnessId: SupportedLocalHarnessId): Promise<boolean> {
+export async function localHarnessRolloutEnabled(subject: string, email: string | undefined, harnessId: SupportedLocalHarnessId): Promise<boolean> {
   const flag = localHarnessRolloutFlag(harnessId);
   const key = JSON.stringify([flag, subject, email ?? null]);
   if ((rolloutEnabledUntil.get(key) ?? 0) > Date.now()) return true;
@@ -85,7 +87,28 @@ export async function verifyLocalHarnessMember(bearer: string, projectId: string
   return actor.actor;
 }
 
+/**
+ * A headless run's member (`headless.ts`): the subject of its caller's CLI
+ * login, whose `/api/v1` project and lease already proved the membership a
+ * signed-in Inspector asks Convex for. The kill switch and the rollout still
+ * apply, as they do to every turn.
+ */
+async function verifyHeadlessMember(projectId: string, harnessId: SupportedLocalHarnessId) {
+  const run = headlessLocalHarness()!;
+  const name = harnessDisplayName(harnessId);
+  if (HOSTED_MODE || !LOCAL_HARNESS_ENABLED) throw new Error(`Local ${name} is unavailable on this server`);
+  if (run.projectId !== projectId) throw new Error("Project membership is required for local execution");
+  if (!(await localHarnessRolloutEnabled(run.actor.subject, run.email, harnessId))) throw new Error(`Local ${name} is not available for this account yet`);
+  return run.actor;
+}
+
 export class LocalRuntimePreparingError extends Error {}
+export class LocalFolderConsentRevokedError extends Error {
+  readonly code = LOCAL_FOLDER_CONSENT_REVOKED;
+  constructor() {
+    super("Local folder consent was revoked. Re-authorize the folder to continue.");
+  }
+}
 export class LocalAutoApproveConsentRequiredError extends Error {
   readonly status = "auto-approve-consent-required";
   constructor() { super("Allow commands without asking before turning Tool Approval off on this computer."); }
@@ -163,10 +186,15 @@ async function resolveLocalHarnessTarget(
 ) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const name = harnessDisplayName(harnessId);
-  const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, args.trustedActor, harnessId);
+  const headless = headlessLocalHarness() !== undefined && !setup;
+  const actor = headless
+    ? await verifyHeadlessMember(args.projectId, harnessId)
+    : await verifyLocalHarnessMember(args.bearer, args.projectId, args.trustedActor, harnessId);
   const machineId = await getLocalMachineId();
   setup?.signal?.throwIfAborted();
-  const authorization = setup ? null : await readLocalHarnessAuthorization(actor.userId, machineId, args.projectId, harnessId);
+  const consent = setup ? null : await readLocalHarnessConsentState(actor.userId, machineId, args.projectId, harnessId);
+  if (consent?.revoked) throw new LocalFolderConsentRevokedError();
+  const authorization = consent?.authorization;
   if (!setup && !authorization) throw new Error(`Set up ${name} from Add client to allow it to run on this computer`);
   if (args.scope === "attended" && args.requireToolApproval === false && !authorization?.autoApproveAcknowledgedAt) {
     throw new LocalAutoApproveConsentRequiredError();
@@ -249,7 +277,9 @@ async function resolveLocalHarnessTarget(
     // Detached work reuses the instance registered by the original member setup.
     if (args.trustedActor) {
       if (!identity.keyId) throw new Error(`Reopen ${name} from Playground before starting local background work`);
-    } else {
+    } else if (!headless) {
+      // This instance's key signs a signed-in member's model calls; a
+      // headless run's go on its caller's lease (`headless.ts`).
       const registration = await registerLocalInstance({ machineId, publicKey: identity.publicKey, bearer: args.bearer });
       if (!registration.ok) throw new Error(registration.error);
       setRegisteredKeyId(registration.keyId);
@@ -284,10 +314,14 @@ async function resolveLocalHarnessTarget(
 async function readLocalHarnessMember(bearer: string, projectId: string | undefined, harnessId: SupportedLocalHarnessId) {
   const actor = await resolveLocalHarnessActor({ authorizationHeader: `Bearer ${bearer.replace(/^Bearer\s+/i, "")}`, contextCredential: null });
   if (!actor.ok) return null;
-  const authorized = projectId
-    ? await readLocalHarnessAuthorization(actor.actor.userId, await getLocalMachineId(), projectId, harnessId)
+  const consent = projectId
+    ? await readLocalHarnessConsentState(actor.actor.userId, await getLocalMachineId(), projectId, harnessId)
     : null;
-  return { actor: actor.actor, authorized };
+  return { actor: actor.actor, authorized: consent?.authorization, revoked: consent?.revoked };
+}
+
+export async function localFolderConsentWasRevoked(bearer: string, projectId: string, harnessId: SupportedLocalHarnessId): Promise<boolean> {
+  return (await readLocalHarnessMember(bearer, projectId, harnessId))?.revoked === true;
 }
 
 async function memberEmail(bearer: string): Promise<string | undefined> {
@@ -314,7 +348,7 @@ export async function localHarnessAccountEnabled(bearer: string | undefined, pro
 /**
  * Why the account check refused, in the terms a refusal's text needs:
  * - `actor-refused`: no member identity here (signing in again won't help);
- * - `flags-off`: the flag source is off (`DO_NOT_TRACK`, no flag file);
+ * - `flags-off`: telemetry is off and no fixed flag answers are configured;
  * - `rollout-unknown`: the rollout request failed;
  * - `not-rolled-out`: this member's account isn't in the harness's rollout;
  * - `not-set-up`: in the rollout, without this project's authorization here.

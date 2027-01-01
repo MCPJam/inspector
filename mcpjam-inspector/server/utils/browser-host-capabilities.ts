@@ -6,11 +6,27 @@ import {
 import { z } from "zod";
 import { logger } from "./logger";
 
+// SEP-1865 represents supported capabilities as empty objects.
+export const DEFAULT_BROWSER_HOST_CAPABILITIES = {
+  message: {},
+  openLinks: {},
+  serverTools: {},
+  serverResources: {},
+  logging: {},
+  updateModelContext: {},
+  downloadFile: {},
+} as const;
+
 /** The part of a profile this resolver reads; other keys pass through. */
 export const browserMcpProfileSchema = z
   .object({
+    webmcp: z.boolean().optional(),
     apps: z
-      .object({ mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional() })
+      .object({
+        mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional(),
+        blockModelOnlyCalls: z.boolean().optional(),
+        appTools: z.object({ webmcp: z.boolean().optional() }).passthrough().optional(),
+      })
       .passthrough()
       .optional(),
   })
@@ -27,7 +43,24 @@ export function resolveBrowserHostCapabilities(
   base?: unknown,
   override?: unknown,
 ): Record<string, unknown> | undefined {
+  return resolveBrowserWidgetSettings(base, override).hostCapabilities;
+}
+
+/** Keep local dispatch policy out of the capabilities sent to the widget. */
+export function resolveBrowserWidgetSettings(base?: unknown, override?: unknown) {
   const config = { ...parseConfig(base), ...parseConfig(override) };
+  return {
+    hostCapabilities: capabilitiesFor(config),
+    // The widget harness uses the WebMCP relay, independently of page tools.
+    enableViewTools: config.mcpProfile?.apps?.appTools?.webmcp !== false,
+    browserWebmcp: config.mcpProfile?.webmcp !== false,
+    blockModelOnlyCalls: config.mcpProfile?.apps?.blockModelOnlyCalls,
+  };
+}
+
+function capabilitiesFor(
+  config: z.infer<typeof configSchema>,
+): Record<string, unknown> | undefined {
   // Legacy callers with no saved profile retain the harness's existing defaults.
   if (
     !config.hostStyle &&

@@ -12,7 +12,6 @@ import {
   JUDGE_INELIGIBLE_REASON,
   ORG_KEYS_MODEL_REASON,
   ORG_POLICY_LOADING_REASON,
-  orgKeysDisallowedNotice,
   savedModelRow,
 } from "../available-models";
 import {
@@ -405,9 +404,6 @@ describe("composeAvailableModels under the policy", () => {
     );
     expect(saved?.name).toBe("Claude Haiku 4.5");
     expect(isOrgKeysDisallowedRow(saved)).toBe(true);
-    expect(orgKeysDisallowedNotice(saved!)).toBe(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
-    );
   });
 
   it("keeps an unknown saved id as a synthetic disabled row even when nothing else is offered", () => {

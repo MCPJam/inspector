@@ -1,0 +1,79 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-7",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "461",
+      "excerptSha256": "7a16b1610d6c9f1ce7caabc37a0499bcc8fa44c6aa809420e35e6f2c37231ead"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "both-expire",
+      "observation": {
+        "suggested": "date",
+        "omitted": "date"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "null-for-a-number",
+      "observation": {
+        "suggested": "null",
+        "omitted": "date"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "null-when-left-out",
+      "observation": {
+        "suggested": "date",
+        "omitted": "null"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "null-both-times",
+      "observation": {
+        "suggested": "null",
+        "omitted": "null"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "null-and-a-refusal",
+      "observation": {
+        "suggested": "null",
+        "omitted": "no-grant"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "one-is-not-a-date",
+      "observation": {
+        "suggested": "date",
+        "omitted": "other"
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "one-is-refused",
+      "observation": {
+        "suggested": "no-grant",
+        "omitted": "date"
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "both-are-refused",
+      "observation": {
+        "suggested": "no-grant",
+        "omitted": "no-grant"
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

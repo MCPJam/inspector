@@ -1,5 +1,5 @@
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { ModelMessage, ToolSet, UIMessageChunk } from "ai";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
@@ -28,9 +28,11 @@ import {
   computeMrtrBindingFingerprintFromManager,
   resolveMrtrNegotiatedEra,
 } from "./mrtr-hosted-collector.js";
-import type {
-  MrtrChatResumeResolution,
-  MrtrEngineResume,
+import {
+  resumeTools,
+  signInPause,
+  type MrtrChatResumeResolution,
+  type MrtrEngineResume,
 } from "./mrtr-hosted-chat.js";
 import { scopeStepUpInfoFromToolError } from "./insufficient-scope-step-up.js";
 import {
@@ -46,9 +48,14 @@ import {
   checkRecordedCredentialBinding,
   checkResumeCredentialBinding,
   HostedCredentialBinding,
-  isCredentialBinding,
   ownsHostedCredential,
 } from "./hosted-credential-binding.js";
+import {
+  decodeState,
+  encodeState,
+  hashInput,
+  type HostedScopeStepUpState,
+} from "./hosted-scope-step-up-state.js";
 
 
 export {
@@ -66,22 +73,6 @@ export {
   type HostedCredentialBinding,
 } from "./hosted-credential-binding.js";
 
-export type HostedScopeStepUpState = {
-  v: 1;
-  /** Absent: a 403 step-up. */
-  reason?: typeof AUTH_CHALLENGE_REASON;
-  serverId: string;
-  serverName?: string;
-  connectionId?: string;
-  /** Recorded for sign-in continuations. */
-  credentialBinding?: HostedCredentialBinding;
-  resourceUrl?: string;
-  toolCallId: string;
-  toolName: string;
-  toolInput: unknown;
-  inputHash: string;
-};
-
 /** The terminal reason of a sign-in whose replay was refused again. */
 export const HOSTED_AUTH_CHALLENGE_REPEATED_REASON =
   "authorization_required repeated after sign-in";
@@ -97,62 +88,6 @@ export function signedInWithAnotherCredentialText(
     : `Not run: the user signed in to MCP server "${serverName}" with a different account than "${toolName}" used, so it was not retried. Run it again if the user asks.`;
 }
 
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableJson).join(",")}]`;
-  }
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
-    .join(",")}}`;
-}
-
-export function hashInput(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("base64url");
-}
-
-export function encodeState(state: HostedScopeStepUpState): string {
-  return JSON.stringify(state);
-}
-
-function decodeState(value: unknown): HostedScopeStepUpState {
-  let parsed: unknown;
-  try {
-    parsed = typeof value === "string" ? JSON.parse(value) : value;
-  } catch {
-    throw new Error("scope_step_up_continuation_invalid");
-  }
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    (parsed as { v?: unknown }).v !== 1 ||
-    typeof (parsed as { serverId?: unknown }).serverId !== "string" ||
-    typeof (parsed as { toolCallId?: unknown }).toolCallId !== "string" ||
-    typeof (parsed as { toolName?: unknown }).toolName !== "string" ||
-    typeof (parsed as { inputHash?: unknown }).inputHash !== "string" ||
-    !Object.prototype.hasOwnProperty.call(parsed, "toolInput")
-  ) {
-    throw new Error("scope_step_up_continuation_invalid");
-  }
-  const state = parsed as HostedScopeStepUpState;
-  if (
-    (state.reason !== undefined && state.reason !== AUTH_CHALLENGE_REASON) ||
-    (state.credentialBinding !== undefined &&
-      !isCredentialBinding(state.credentialBinding)) ||
-    (state.serverName !== undefined && typeof state.serverName !== "string")
-  ) {
-    throw new Error("scope_step_up_continuation_invalid");
-  }
-  if (hashInput(state.toolInput) !== state.inputHash) {
-    throw new Error("scope_step_up_continuation_input_mismatch");
-  }
-  return state;
-}
-
 export function readProtectedResourceUrl(
   manager: Pick<MCPClientManager, "getServerConfig">,
   serverId: string
@@ -163,6 +98,20 @@ export function readProtectedResourceUrl(
   if (typeof raw === "string") return raw;
   if (raw instanceof URL) return raw.toString();
   return undefined;
+}
+
+export function hostedSignInResumeTool(
+  request: ScopeStepUpResumeRequest | undefined,
+  messages: ModelMessage[],
+): { serverId: string; name: string } | undefined {
+  if (
+    !request?.serverId ||
+    !isHostedAuthChallengeContinuationId(request.continuationId)
+  ) {
+    return undefined;
+  }
+  const call = findUnresolvedToolCall(messages, request.toolCallId);
+  return call && { serverId: request.serverId, name: call.toolName };
 }
 
 function findUnresolvedToolCall(
@@ -268,6 +217,7 @@ export async function createHostedScopeStepUpContinuation(input: {
     toolName: input.toolName,
     toolInput: input.toolInput,
     inputHash: hashInput(input.toolInput),
+    suspendedAt: Date.now(),
   };
   const created = await createContinuation(
     input.bearer,
@@ -325,6 +275,7 @@ export function buildHostedScopeStepUpResume(input: {
   manager: MCPClientManager;
   messages: ModelMessage[];
   tools: ToolSet;
+  replayTools?: ToolSet;
   modelVisibleMcpToolResults?: Parameters<
     typeof executeToolCallsFromMessages
   >[1]["modelVisibleMcpToolResults"];
@@ -332,19 +283,27 @@ export function buildHostedScopeStepUpResume(input: {
 }): MrtrEngineResume {
   return {
     toolCallId: input.request.toolCallId,
-    resolve: async (write): Promise<MrtrChatResumeResolution> => {
+    resolve: async (write, run): Promise<MrtrChatResumeResolution> => {
       const unresolved = findUnresolvedToolCall(
         input.messages,
         input.request.toolCallId
       );
       const originalTool = unresolved
-        ? (input.tools as Record<string, any>)[unresolved.toolName]
+        ? (input.replayTools?.[unresolved.toolName] ??
+          (input.tools as Record<string, any>)[unresolved.toolName])
         : undefined;
       const serverId =
         typeof originalTool?._serverId === "string"
           ? originalTool._serverId
           : undefined;
-      if (!unresolved || !originalTool || !serverId) {
+      if (
+        !unresolved ||
+        !originalTool ||
+        !serverId ||
+        (input.request.serverId &&
+          isHostedAuthChallengeContinuationId(input.request.continuationId) &&
+          serverId !== input.request.serverId)
+      ) {
         return {
           kind: "halted",
           outcome: "failed",
@@ -480,6 +439,7 @@ export function buildHostedScopeStepUpResume(input: {
         };
       }
 
+      run?.paused?.(signInPause(state.reason, state.suspendedAt));
       let replayError: unknown;
       let replayResult: unknown;
       const execute = originalTool.execute.bind(originalTool);
@@ -563,7 +523,7 @@ export function buildHostedScopeStepUpResume(input: {
       let resultMessage: ModelMessage | undefined;
       try {
         const results = await executeToolCallsFromMessages(replayHistory, {
-          tools: { [state.toolName]: replayTool },
+          tools: resumeTools(run, { [state.toolName]: replayTool }),
           parallelToolExecution: false,
           modelVisibleMcpToolResults: input.modelVisibleMcpToolResults,
           abortSignal: input.abortSignal,

@@ -226,6 +226,29 @@ describe("CodeEvaluatorTestPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 
+  it("marks a refusal out of date once the draft changes", async () => {
+    const message =
+      "You just tested an evaluator on this iteration. Wait a few seconds, then try again.";
+    const { rerender } = renderPanel();
+    api.test.mockRejectedValueOnce(new CodeEvaluatorTestError(message));
+    fireEvent.click(screen.getByRole("button", { name: "Run test" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(
+      screen.queryByText("From an earlier draft. Run the test again."),
+    ).toBeNull();
+    rerender(
+      <CodeEvaluatorTestPanel
+        target={TARGET}
+        draft={{ ...DRAFT, script: "print('fixed')" }}
+      />,
+    );
+    // Still readable, but not passed off as the answer for this input.
+    expect(
+      screen.getByText("From an earlier draft. Run the test again."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+  });
+
   it("says to run the test again after an unexpected failure", async () => {
     renderPanel();
     api.test.mockRejectedValueOnce(new Error("boom"));

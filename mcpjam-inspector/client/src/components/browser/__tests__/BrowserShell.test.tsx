@@ -60,6 +60,11 @@ function renderShell(
 }
 
 describe("the tab strip", () => {
+  it("keeps the close button out of keyboard navigation until ready", () => {
+    renderShell({}, { ready: false });
+    expect(screen.getByRole("button", { name: "Close A" })).toBeDisabled();
+  });
+
   it("shows every tab by title", () => {
     renderShell();
     const tabs = screen.getAllByTestId("browser-tab");

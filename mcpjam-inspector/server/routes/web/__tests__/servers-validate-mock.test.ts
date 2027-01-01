@@ -5,6 +5,7 @@
  * never run the hosted egress check on, or dial, the placeholder.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
 import { Hono } from "hono";
 import type { MockDefinition } from "@mcpjam/sdk/mocks";
 
@@ -98,6 +99,35 @@ describe("hosted validate and connect of a mock", () => {
     expect(body.success).toBe(true);
     expect(env.judged).not.toContain(PLACEHOLDER_HOST);
     expect(env.backend.placeholderRequests).toEqual([]);
+  });
+
+  it("never assigns a failure inside the mock transport to the user's server", async () => {
+    const { registerMockInProcessHandler } = await import("../../../services/mock/registry.js");
+    const { mockRefusalResponse } = await import("../../../services/mock/refusal.js");
+    const { cases, saw } = await checkProperty(async (draw) => {
+      const kind = draw.pick(["unavailable", "invalid_definition"] as const);
+      registerMockInProcessHandler(async () => mockRefusalResponse(kind));
+      const response = await env.post("/servers/validate");
+      const body = await response.json();
+      expect(response.status).toBe(424);
+      expect(body).toMatchObject({
+        code: "UPSTREAM_HTTP_ERROR",
+        origin: "ambiguous",
+        normalized: {
+          origin: "ambiguous",
+          rawCode: kind === "unavailable" ? 503 : 500,
+          connectFailure: { step: "list_tools" },
+        },
+      });
+      expect(body.normalized.connectFailure.origin).toBeUndefined();
+      expect(response.headers.get("x-mcpjam-error-origin")).toBe("ambiguous");
+      expect(env.judged).not.toContain(PLACEHOLDER_HOST);
+      expect(JSON.stringify(body)).not.toContain("grant-1");
+      expect(env.backend.placeholderRequests).toEqual([]);
+      draw.saw(kind);
+    }, { everyCase: true, maxCases: 2, maxMs: 1000 });
+    expect(cases).toBe(2);
+    expect(saw).toEqual({ unavailable: 1, invalid_definition: 1 });
   });
 
   it("runs the doctor on a mock through the door without judging the placeholder", async () => {

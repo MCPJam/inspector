@@ -2,6 +2,11 @@
 import { useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import {
+  buildAiAnalysisQuotaRefusal,
+  isAiAnalysisLimitCode,
+} from "@/lib/limit-refusal-adapter";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
   sortFindingsForDisplay,
@@ -269,13 +274,24 @@ export function UnifiedFindingsPanel({
         </p>
       )}
       {analysisFailure ? (
-        <p
-          className="mb-4 text-xs text-muted-foreground"
-          data-testid="unified-findings-analysis-failed"
-          title={visitor ? undefined : analysisFailure.errorCode}
-        >
-          {analysisFailureLine(analysisFailure, { visitor })}
-        </p>
+        !visitor &&
+        analysisFailure.skipped &&
+        isAiAnalysisLimitCode(analysisFailure.errorCode) ? (
+          <div className="mb-4" data-testid="unified-findings-analysis-failed">
+            <SurfaceLimitNotice
+              refusal={buildAiAnalysisQuotaRefusal({ surface: "evals" })}
+              activity="evaluate"
+            />
+          </div>
+        ) : (
+          <p
+            className="mb-4 text-xs text-muted-foreground"
+            data-testid="unified-findings-analysis-failed"
+            title={visitor ? undefined : analysisFailure.errorCode}
+          >
+            {analysisFailureLine(analysisFailure, { visitor })}
+          </p>
+        )
       ) : null}
 
       {build?.error ? (

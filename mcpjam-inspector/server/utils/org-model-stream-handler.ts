@@ -1,3 +1,4 @@
+import type { OnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stream.js";
 import { buildLocalExecutionRecord, type LocalExecutionAttempt } from "./local-execution-record.js";
@@ -162,6 +163,8 @@ export interface OrgModelHandlerOptions {
     fullHistory: ModelMessage[],
     turnTrace: PersistedTurnTrace
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  /** Forwarded; see `MCPJamHandlerOptions.onPartialTurn`. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: () => Promise<void> | void;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
@@ -375,6 +378,8 @@ export interface OrgLocalModelHandlerOptions {
     fullHistory: ModelMessage[],
     turnTrace: PersistedTurnTrace
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  /** Forwarded; see `MCPJamHandlerOptions.onPartialTurn`. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: () => Promise<void> | void;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
@@ -614,9 +619,19 @@ export function handleLocalOrgChatModel(
   // conversation. The second names what the user can do about it.
   const actingSkillRefusal =
     "A server-provided skill is loaded in this conversation, so running a shell command or reading a saved server's resource would ask for approval, and tool approval is not supported for local-runtime org providers yet. Start a new conversation, or switch this provider to cloud runtime.";
-  const unsupportedApproval = hasUnsupportedLocalApprovalGate(tools)
+  // Swap `read_mcp_resource` to a call-time refusal before checking for
+  // whole-turn refusals so only `bash` and `read_server_resource` block the
+  // entire turn up front, as before.
+  const toolsWithResourceRefusal = replaceActingServerSkillGateWithRefusal(
+    tools,
+    actingSkillRefusal,
+    ["read_mcp_resource"],
+  );
+  const unsupportedApproval = hasUnsupportedLocalApprovalGate(
+    toolsWithResourceRefusal,
+  )
     ? "Tool approval is not supported for local-runtime org providers yet. Disable tool approval or switch this provider to cloud runtime."
-    : actingServerSkillGateCanFire(tools, messages)
+    : actingServerSkillGateCanFire(toolsWithResourceRefusal, messages)
       ? actingSkillRefusal
       : undefined;
   if (unsupportedApproval !== undefined) {
@@ -641,7 +656,7 @@ export function handleLocalOrgChatModel(
   // A skill loaded during the turn: the gated tools refuse in `execute`
   // rather than raise an approval this runtime cannot resume.
   const turnTools = replaceActingServerSkillGateWithRefusal(
-    tools,
+    toolsWithResourceRefusal,
     actingSkillRefusal,
   );
 
@@ -696,6 +711,7 @@ export function handleLocalOrgChatModel(
     turnAuthorization: options.turnAuthorization,
     llmModel,
     modelId,
+    toolNameProvider: provider.providerKey,
     messageHistory: messages,
     systemPrompt,
     temperature,
@@ -728,6 +744,7 @@ export function handleLocalOrgChatModel(
     onStreamWriterReady,
     onStreamComplete,
     chatSessionId: options.chatSessionId,
+    onPartialTurn: options.onPartialTurn,
     scopeStepUpResume: options.scopeStepUpResume,
     settleSuspendedHistoryToolCall: options.settleSuspendedHistoryToolCall,
     shouldPauseAfterStep: options.shouldPauseAfterStep,
@@ -1019,6 +1036,7 @@ export async function handleHostedOrgChatModel(
       ? { historyPresentation: options.historyPresentation }
       : {}),
     onConversationComplete: options.onConversationComplete,
+    onPartialTurn: options.onPartialTurn,
     onStreamComplete: options.onStreamComplete,
     onStreamWriterReady: options.onStreamWriterReady,
     ...(options.eventAtTurn ? { eventAtTurn: options.eventAtTurn } : {}),

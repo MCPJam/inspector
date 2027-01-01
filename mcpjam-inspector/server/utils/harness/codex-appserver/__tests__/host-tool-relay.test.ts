@@ -244,6 +244,26 @@ describe("host tool relay", () => {
     expect(relay.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   });
 
+  it("returns an inactive-turn error and keeps accepting calls", async () => {
+    let active = false;
+    const relay = await relayWith({
+      listTools: () => [],
+      callTool: () => {
+        if (!active) throw new Error("no active turn for a host tool call");
+        return Promise.resolve("next turn");
+      },
+    });
+    const call = () => fetch(`${relay.url}/call`, {
+      method: "POST",
+      headers: { "x-mcpjam-relay-credential": relay.credential },
+      body: JSON.stringify({ toolName: "widget_call_tool", input: {} }),
+    }).then((response) => response.json());
+
+    expect(await call()).toEqual({ ok: false, error: "no active turn for a host tool call" });
+    active = true;
+    expect(await call()).toEqual({ ok: true, result: "next turn" });
+  });
+
   it("fails in-flight calls when the turn is cancelled", async () => {
     // The relay imposes no timeout because a host tool can be waiting on a
     // human. Turn lifetime is what bounds it, so cancellation has to reach a
@@ -568,7 +588,20 @@ describe("MCP result shaping", () => {
 
   it("carries a structured value in both encodings", () => {
     const shaped = toMcpToolResult({ temperature: 21 });
-    expect(shaped.content[0]?.text).toBe('{"temperature":21}');
+    expect(shaped.content).toEqual([{ type: "text", text: '{"temperature":21}' }]);
     expect(shaped.structuredContent).toEqual({ temperature: 21 });
+  });
+
+  it("exposes a mounted computer screenshot as an image block", () => {
+    expect(toMcpToolResult({
+      type: "content",
+      value: [
+        { type: "image-data", data: "aW1hZ2U=", mediaType: "image/png" },
+        { type: "text", text: "Action completed." },
+      ],
+    })).toEqual({ content: [
+      { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
+      { type: "text", text: "Action completed." },
+    ] });
   });
 });

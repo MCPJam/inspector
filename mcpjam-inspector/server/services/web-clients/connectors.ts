@@ -9,6 +9,7 @@ import type {
 } from "../../../shared/web-clients.js";
 
 export type WebConnector = {
+  hold?: import("./hold-gate.js").ConnectorHold | null;
   connectorId: string;
   projectId: string;
   organizationId?: string;

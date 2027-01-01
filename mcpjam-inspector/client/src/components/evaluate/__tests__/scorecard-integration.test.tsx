@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react";
 import {
   buildEvaluationConfigSnapshot,
@@ -95,14 +96,12 @@ describe("scorecard integration regressions", () => {
     const { rerender } = render(
       <TrialScorecard authored={authored} iteration={savedIteration} steps={steps} />,
     );
-    const rows = screen.getAllByTestId("trial-scorecard-row");
     for (const [label, state] of [
       ["Answers the Question", "passed"],
       ["Includes a Link", "failed"],
     ] as const) {
-      const row = rows.find((candidate) =>
-        candidate.textContent?.includes(label),
-      );
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+      const row = within(screen.getByTestId("evaluator-result-inspector")).getByTestId("trial-scorecard-row");
       expect(row).toHaveAttribute("data-state", state);
       expect(row).toHaveAttribute("data-role", "advisory");
       if (label === "Includes a Link") {
@@ -123,7 +122,7 @@ describe("scorecard integration regressions", () => {
         judgeHidden
       />,
     );
-    expect(screen.getByText("Includes a Link")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Includes a Link/ })).toBeVisible();
 
     // With a goal-judge case the reveal control exists, so blind review
     // withholds the custom judge rows with it.
@@ -237,6 +236,10 @@ describe("scorecard integration regressions", () => {
     expect(screen.queryByText("0.93")).not.toBeInTheDocument();
     expect(screen.queryByText("Judge-only rationale")).not.toBeInTheDocument();
     view.rerender(<TrialScorecard {...props} judgeHidden={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /Outcome achieved/ }));
+    expect(screen.getByTestId("evaluator-result-inspector")).toHaveTextContent("Judge-only rationale");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "User-value chain" }), { button: 0 });
+    fireEvent.click(screen.getByTestId("user-value-stage-userValue"));
     const userValue = document.querySelector('[data-stage-group="userValue"]');
     expect(
       userValue?.querySelector('[data-testid="scorecard-group-state"]'),
@@ -401,6 +404,7 @@ describe("scorecard integration regressions", () => {
         steps={steps}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(question.label) }));
     expect(rowFor()).toHaveTextContent("Presents a result no tool returned");
     expect(rowFor()).toHaveTextContent("Passed");
     expect(rowFor()).toHaveTextContent("No · P(yes) 0.10");

@@ -1,21 +1,25 @@
 import { nativeToolCallId } from "../utils/harness/forwarding/native-results.js";
+import { proxyDenialForRequest, type ProxyDenialScope } from "../utils/harness/proxy-denial-receipt.js";
 import { MCPClientManager, describeError } from "@mcpjam/sdk";
 import type { NormalizedError } from "@mcpjam/sdk";
 import { z } from "zod";
 import type { StreamFailureReporter } from "../utils/stream-failure-reporter.js";
 import { resolveBridgeToolCallTarget } from "./mcp-tool-call-target.js";
-import { bridgeRequestMetadata, bridgeRequestParams } from "./bridge-request-metadata.js";
+import { bridgeRequestParams, bridgeToolRequestMetadata } from "./bridge-request-metadata.js";
 import { bridgeInitializeResult } from "./bridge-initialize.js";
 import { awaitBridgeConnect } from "./bridge-await-connect.js";
 import { encodeModernResult, isModernRequest } from "./bridge-modern-result.js";
+import type { ClientDenial } from "@/shared/tool-approval";
 
 // Unify JSON-RPC handling used by adapter-http and manager-http routes
 // while preserving their minor response-shape differences.
 
 export type BridgeMode = "adapter" | "manager";
-
 export type JsonRpcBridgeOptions = {
   signal?: AbortSignal;
+  toolCallTimeoutMs?: number;
+  /** Apply the upstream connection's per-era tool cancellation profile. */
+  respectToolCancellationPolicy?: boolean;
   downstreamProtocolVersion?: string;
   /**
    * The manager was built for this request, so its connect may still be
@@ -68,6 +72,13 @@ export type JsonRpcBridgeOptions = {
    * is byte-identical to one from before evidence existed.
    */
   toolCallEvidence?: ToolCallEvidenceHook;
+  caseApproval?: (call: {
+    invocationId: JsonRpcId; serverId: string;
+    toolName: string;
+    input: Record<string, unknown>;
+    signal?: AbortSignal;
+  }) => Promise<ClientDenial | undefined>;
+  proxyDenialScope?: ProxyDenialScope;
 };
 
 /**
@@ -494,8 +505,14 @@ export async function handleJsonRpc(
             string,
             unknown
           >;
-          const metadata = bridgeRequestMetadata(params?._meta);
-
+          const metadata = bridgeToolRequestMetadata(params?._meta, options.proxyDenialScope);
+          if (options.caseApproval) {
+            const denial = await options.caseApproval({
+              invocationId: normalizeJsonRpcId(body.id), serverId: targetServerId, toolName, input: toolArguments, signal: options.signal,
+            });
+            if (denial) return respond({ result: proxyDenialForRequest(denial, options.proxyDenialScope, targetServerId, toolName, params) });
+            options.signal?.throwIfAborted();
+          }
           if (evidence) {
             // `beginToolCallEvidence` NEVER THROWS — that is the whole reason
             // it exists rather than an inline `await`. A hook rejection inside
@@ -529,7 +546,8 @@ export async function handleJsonRpc(
             targetServerId,
             toolName,
             toolArguments,
-            { request: { signal: options.signal },
+            { request: { signal: options.signal }, toolCallTimeoutMs: options.toolCallTimeoutMs,
+              ...(options.respectToolCancellationPolicy ? { respectCancellationPolicy: true } : {}),
               ...(metadata === undefined ? {} : { metadata }), },
           );
 

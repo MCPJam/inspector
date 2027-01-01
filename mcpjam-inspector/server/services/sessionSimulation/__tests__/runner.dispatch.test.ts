@@ -1,4 +1,5 @@
 import { spendRefusalOf } from "../admission-retry";
+import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getCanonicalModelId, type ModelDefinition } from "@/shared/types";
@@ -791,9 +792,12 @@ describe("drainAssistantTurn — model-aware dispatch", () => {
     expect(runDirectChatTurnMock).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a command on local-runtime BYOK while a server skill is loaded", async () => {
+  it.each([
+    ["bash", { command: "ls" }],
+    ["read_mcp_resource", { server: "Docs", uri: "docs://guide" }],
+  ])("refuses %s on local-runtime BYOK while a server skill is loaded", async (toolName, input) => {
     // This engine has no approval loop, so where the acting-skill gate would
-    // ask, the command answers with the auto-deny result instead of leaving
+    // ask, the call answers with the auto-deny result instead of leaving
     // an approval nobody can give.
     const calls: unknown[] = [];
     stubDirectEngine(calls);
@@ -804,7 +808,7 @@ describe("drainAssistantTurn — model-aware dispatch", () => {
         provider: { providerKey: "openai" } as any,
       },
     });
-    const runCommand = vi.fn(async () => "ran");
+    const execute = vi.fn(async () => "ran");
 
     await drainAssistantTurn(
       baseArgs({
@@ -816,17 +820,18 @@ describe("drainAssistantTurn — model-aware dispatch", () => {
         } as ModelDefinition,
         requireToolApproval: false,
         tools: applyActingServerSkillGate({
-          bash: {
-            description: "shell",
+          [toolName]: {
+            description: "gated",
             needsApproval: false,
-            execute: runCommand,
+            execute,
+            _toolOrigin: "builtin",
           },
         }) as any,
       }) as Parameters<typeof drainAssistantTurn>[0],
     );
 
-    const bash = (calls[0] as any).tools.bash;
-    expect(bash.needsApproval).toBe(false);
+    const gated = (calls[0] as any).tools[toolName];
+    expect(gated.needsApproval).toBe(false);
     const skillLoaded = [
       {
         role: "tool",
@@ -848,18 +853,12 @@ describe("drainAssistantTurn — model-aware dispatch", () => {
       },
     ];
     expect(
-      await bash.execute(
-        { command: "ls" },
-        { toolCallId: "call-bash", messages: skillLoaded },
-      ),
-    ).toEqual({ error: "approval-denied (synthetic session)" });
-    expect(runCommand).not.toHaveBeenCalled();
-    // Without the skill in the conversation the command runs as before.
+      await gated.execute(input, { toolCallId: "call-1", messages: skillLoaded }),
+    ).toEqual({ error: SYNTHETIC_SESSION_APPROVAL_DENIAL });
+    expect(execute).not.toHaveBeenCalled();
+    // Without the skill in the conversation the call runs as before.
     expect(
-      await bash.execute(
-        { command: "ls" },
-        { toolCallId: "call-bash", messages: [] },
-      ),
+      await gated.execute(input, { toolCallId: "call-1", messages: [] }),
     ).toBe("ran");
   });
 

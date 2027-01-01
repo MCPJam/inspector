@@ -3,6 +3,7 @@
  * throws, and our docs server failing its preflight. The protocol docs server
  * is a third party's, and its preflight degrading the turn is not ours.
  */
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -41,6 +42,8 @@ import * as Sentry from "@sentry/node";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
 import { WebRouteError, ErrorCode } from "../errors.js";
 import { MCPJAM_AGENT_FAILURE_CAPTURE } from "../../../utils/agent-failure-capture.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 
@@ -181,6 +184,28 @@ describe("mcpjam-agent route failure capture", () => {
       vi.unstubAllEnvs();
       vi.restoreAllMocks();
     }
+  });
+
+  it("does not capture a turn whose caller left: the user pressing Stop", async () => {
+    const caller = new AbortController();
+    streamWebChatTurnMock.mockImplementation(async () => {
+      // `@hono/node-server` aborts the request's signal with this string.
+      caller.abort("Client connection prematurely closed.");
+      throw new WebRouteError(500, ErrorCode.INTERNAL_ERROR, "aborted");
+    });
+    const { app, token } = createWebTestApp();
+
+    await app.request("/api/web/mcpjam-agent", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(BODY),
+      signal: caller.signal,
+    });
+
+    expect(captureException).not.toHaveBeenCalled();
   });
 
   it("captures a deliberate 4xx the origin policy would decline, as routine", async () => {

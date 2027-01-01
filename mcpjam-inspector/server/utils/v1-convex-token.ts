@@ -1,3 +1,4 @@
+import { boundReportBearer } from "../middleware/reports-bearer.js";
 import { getRequestLocal } from "../middleware/request-local.js";
 import { HOSTED_MODE } from "../config.js";
 import { logger } from "./logger.js";
@@ -216,7 +217,7 @@ function usesDelegatedToken(c: Context): boolean {
  * already rejected the same broken state.
  */
 export function getDelegatedOrganizationId(c: Context): string | undefined {
-  if (!usesDelegatedToken(c)) return undefined;
+  if (!usesDelegatedToken(c) && c.get("authMethod") !== "reports_oauth") return undefined;
   const organizationId = c.get("mcpjamOrganizationId");
   if (typeof organizationId !== "string" || organizationId.length === 0) {
     throw new WebRouteError(
@@ -243,6 +244,7 @@ export function getDelegatedOrganizationId(c: Context): string | undefined {
  * TTL (hours) comfortably covers a capped eval run.
  */
 export async function getConvexBearerForRequest(c: Context): Promise<string> {
+  if (c.get("authMethod") === "reports_oauth") return boundReportBearer(c)();
   const activeTurn = getRequestLocal(c, "turnAuthorizationBearer");
   if (activeTurn) return activeTurn();
   // Both non-JWT auth methods need a minted token. Dispatching on
@@ -252,9 +254,8 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }
-  // An `sk_` key the backend exchanged (`MCPJAM_TOKEN_EXCHANGE`): its token,
-  // not one minted with acting-as, while it has life left. A request kept
-  // past that (a durable continuation) mints as it would with the switch off.
+  // Reuse the exchanged token while it is valid. A durable continuation
+  // that outlives it mints a token for the same user and organization.
   const exchanged = getRequestLocal(c, "exchangedConvexBearer");
   const exchangedBearer = usableExchangedBearer({
     exchangedBearer: exchanged?.token,
@@ -294,6 +295,7 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
 export function getConvexBearerThunkForRequest(
   c: Context
 ): () => Promise<string> {
+  if (c.get("authMethod") === "reports_oauth") return boundReportBearer(c);
   if (usesDelegatedToken(c)) {
     const { workosUserId, organizationId } = delegationContext(c);
     // Read the attribution now, while the context is live — the thunk runs
@@ -331,6 +333,7 @@ export async function getBackgroundRunBearerForRequest(
     retryWhenSessionListUnavailable?: boolean;
   } = {},
 ): Promise<() => Promise<string>> {
+  if (c.get("authMethod") === "reports_oauth") return boundReportBearer(c);
   if (usesDelegatedToken(c) || c.get("guestId")) {
     return getConvexBearerThunkForRequest(c);
   }
@@ -452,6 +455,7 @@ export async function getConvexBearerForApprovedAction(
   c: Context,
   agentActionId: string
 ): Promise<string> {
+  if (c.get("authMethod") === "reports_oauth") throw new WebRouteError(403, ErrorCode.FORBIDDEN, "This connection can only use Reports.");
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }
