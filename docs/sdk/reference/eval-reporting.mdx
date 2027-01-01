@@ -15,7 +15,7 @@ The SDK provides APIs to save eval results to MCPJam for visualization in the CI
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `MCPJAM_API_KEY` | Yes | - | An MCPJam API key (`sk_…`) from Settings → API keys |
-| `MCPJAM_PROJECT_ID` | No | org's Default project | Project the results are filed under |
+| `MCPJAM_PROJECT_ID` | No | Oldest project you own in the org (usually Default), or oldest accessible | Project the results are filed under |
 | `MCPJAM_BASE_URL` | No | `https://app.mcpjam.com` | MCPJam API base URL override |
 
 Set `MCPJAM_BASE_URL` only when results should go to an MCPJam host other than the default.
@@ -358,7 +358,7 @@ Fields specific to `ReportEvalResultsInput` (everything else comes from [`MCPJam
 | `enabled` | `boolean` | No | Enable/disable reporting (default: `true`) |
 | `apiKey` | `string` | No | MCPJam API key (`sk_…`; falls back to `MCPJAM_API_KEY` env var) |
 | `baseUrl` | `string` | No | MCPJam API base URL override |
-| `project` | `string` | No | Project id results are filed under (falls back to `MCPJAM_PROJECT_ID`, then the org's Default project) |
+| `project` | `string` | No | Project id results are filed under (falls back to `MCPJAM_PROJECT_ID`, then the oldest project you own in the org — usually Default — or the oldest project you can access) |
 | `suiteName` | `string` | No | Suite name for the run |
 | `suiteDescription` | `string` | No | Description of the suite |
 | `serverNames` | `string[]` | No | MCP server names to associate with the run. When omitted, the SDK infers names from the server IDs in the resolved replay configs. Pass `[]` to opt out of inference and record no server names. |
@@ -698,7 +698,7 @@ try {
 After a successful upload the SDK prints one line per run:
 
 ```text
-[mcpjam/sdk] View run: https://app.mcpjam.com/evals/suite/<suiteId>/runs/<runId>?project=<projectId>
+[mcpjam/sdk] View run: https://app.mcpjam.com/evaluate/suite/<suiteId>/runs/<runId>?project=<projectId>
 ```
 
 It is on by default and there is nothing to configure. Details worth knowing:
