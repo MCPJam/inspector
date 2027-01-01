@@ -24,6 +24,7 @@ import type { ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import {
   fieldDiverges,
   HOST_CONFIG_FIELDS,
+  hostConfigField,
   NOT_SUPPORTED,
   type HostConfigFieldDef,
   type SupportLevel,
@@ -112,6 +113,15 @@ export function getSupportLevel(
     case "extension-probe":
       if (field.kind.extension === "tasks" && usesTasksDeclaration(cfg)) {
         return "supported";
+      }
+      // The CLI beta supplies a profile rating only until there is a run.
+      // Keep probe evidence and its date tied to the actual result.
+      if (
+        field.kind.extension === "skills" &&
+        value === undefined &&
+        getSupportLevel(hostConfigField("capabilities.skillsExtension"), cfg) === "partial"
+      ) {
+        return "partial";
       }
       if (field.kind.extension === "events") {
         const modes = eventModes(cfg);

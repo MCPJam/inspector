@@ -190,7 +190,7 @@ describe("untested default", () => {
     expect(getCaniuseCapabilityBySlug("mcp-tasks")?.field.label).toBe("Tasks");
   });
 
-  it("counts only Copilot Desktop’s declared Tasks support in the bundled catalog", () => {
+  it("distinguishes Copilot Tasks and Claude Code CLI Skills from untested clients", () => {
     const subjects = Object.values(presets.subjects);
     expect(subjects.length).toBeGreaterThan(0);
     for (const field of CANIUSE_EXTENSION_FIELDS) {
@@ -202,7 +202,9 @@ describe("untested default", () => {
         ).toBe(
           field === TASKS && subject.hostId === "preset:github-copilot"
             ? "supported"
-            : "untested",
+            : field === SKILLS && subject.hostId === "preset:claude-code"
+              ? "partial"
+              : "untested",
         );
       }
       const configs = subjects.map(({ config }) => config);
@@ -210,6 +212,14 @@ describe("untested default", () => {
         expect(rowCoverage(field, configs)).toEqual({ supported: 1, total: 1 });
         expect(rowPassesSupportFilter(field, configs, "supported")).toBe(true);
         expect(capabilityCoverage(field, subjects).full).toBe(1);
+        continue;
+      }
+      if (field === SKILLS) {
+        expect(rowCoverage(field, configs)).toEqual({ supported: 0, total: 1 });
+        expect(rowPassesSupportFilter(field, configs, "partial")).toBe(true);
+        expect(rowPassesSupportFilter(field, configs, "supported")).toBe(false);
+        expect(rowPassesSupportFilter(field, configs, "missing")).toBe(false);
+        expect(capabilityCoverage(field, subjects).score).toBeNull();
         continue;
       }
       expect(rowCoverage(field, configs)).toBeNull();
@@ -307,6 +317,20 @@ describe("ExtensionProbeCell", () => {
   it.each(["mcp-events", "skills-over-mcp"])("lists %s once in MCP search", (slug) => {
     const queries = createCaniuseQueries(bundledHostCompatCatalog());
     expect(queries.searchCapabilities({ query: slug }).total).toBe(1);
+  });
+
+  it("shows partial CLI support until a Skills probe supplies a result", () => {
+    const cli = withResults(presets.subjects["preset:claude-code"], []);
+    const [row] = capabilityCoverage(SKILLS, [cli]).rows;
+    expect(row.status).toBe("partial");
+    expect(row.evidence).toBeNull();
+    render(<ExtensionProbeCell field={SKILLS} subject={cli} />);
+    expect(screen.queryByText("Advertised in profile")).toBeNull();
+    expect(screen.getByText(/Beta in interactive terminal sessions/)).toBeVisible();
+    for (const level of ["unsupported", "supported", "untested"] as const) {
+      const tested = withResults(cli, [result({ extension: "skills", level })]);
+      expect(getCaniuseSupportLevel(SKILLS, tested.config)).toBe(level);
+    }
   });
 
   it("shows the Skills declaration separately from the measured verdict", () => {

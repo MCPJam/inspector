@@ -116,7 +116,13 @@ export function capabilityCoverage(
   );
   const probed = probedRows.length;
   const full = probedRows.filter(({ status }) => status === "supported").length;
-  const published = probedRows.filter(({ status }) => status !== "untested").length;
+  // A documented CLI beta can put a client in Partial support before
+  // the first Skills run. It does not supply a published probe result.
+  const published = probedRows.filter(
+    ({ status, evidence }) =>
+      status !== "untested" &&
+      (field.id !== extensionFieldId("skills") || evidence !== null),
+  ).length;
   return {
     rows,
     messageField: field.id.startsWith("appsCap.messageContent.") ? field.id : undefined,
