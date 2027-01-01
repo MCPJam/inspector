@@ -498,7 +498,12 @@ describe("engine failure telemetry", () => {
     expect(calls[0]).toMatchObject({
       source: "mcp.chat-v2.engine-step",
       hop: "user_server_hop",
-      context: { outputTokens: 0, ownedByMcpjam: false },
+      context: {
+        finishReason: "other",
+        outputTokens: 0,
+        emptyStepCause: "output_tokens_zero",
+        ownedByMcpjam: false,
+      },
     });
     expect(originOf(calls[0].normalized)).toBe("ambiguous");
   });
@@ -519,7 +524,36 @@ describe("engine failure telemetry", () => {
     expect(calls[0]).toMatchObject({
       source: "mcp.chat-v2.engine-step",
       hop: "mcpjam_internal",
-      context: { outputTokens: 50, ownedByMcpjam: true },
+      context: {
+        finishReason: "stop",
+        outputTokens: 50,
+        emptyStepCause: "output_tokens_positive",
+        ownedByMcpjam: true,
+      },
+    });
+  });
+
+  it("marks an empty step with no usage report as usage_missing while keeping the internal hop", async () => {
+    global.fetch = vi.fn().mockResolvedValue(sseResponse([
+      {
+        type: "finish",
+        finishReason: "stop",
+      },
+    ]));
+    const { reporter, calls } = makeReporter();
+
+    await runTurn({ failureReporter: reporter });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      source: "mcp.chat-v2.engine-step",
+      hop: "mcpjam_internal",
+      context: {
+        finishReason: "stop",
+        outputTokens: undefined,
+        emptyStepCause: "usage_missing",
+        ownedByMcpjam: true,
+      },
     });
   });
 

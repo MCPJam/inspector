@@ -350,6 +350,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { normalizeFinishReason } from "@/shared/eval-trace";
 import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import {
+  classifyEmptyStepCause,
   describeEmptyStepFailure,
   promptToolOutcome,
   isMcpjamOwnedEmptyStep,
@@ -5558,6 +5559,7 @@ async function processOneStep(ctx: StepContext): Promise<{
             // budget reasoning from a provider outage, or say which model.
             modelId,
             outputTokens: stepUsage?.outputTokens,
+            emptyStepCause: classifyEmptyStepCause(emptyStepFacts),
             ownedByMcpjam: emptyStepOwnedByMcpjam,
           },
           ...(failureCapture

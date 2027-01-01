@@ -10,6 +10,7 @@ export type StrictLogFieldRule = {
   kind?: string;
   values?: readonly string[];
   max?: number;
+  integer?: true;
 };
 const rules: Record<string, StrictLogFieldRule> = catalog.fields;
 const messages = new Set<string>(catalog.messages);
@@ -59,8 +60,11 @@ export function strictLogFieldRule(key: string): StrictLogFieldRule | undefined 
   const rule = own(rules, key);
   const values = own(ENUMS, key) ?? rule?.values;
   if (values) return { values };
-  if (rule?.kind === "number")
+  if (rule?.kind === "number") {
+    if (key === "outputTokens")
+      return { kind: "number", max: 1_000_000, integer: true };
     return { kind: "number", max: key === "durationMs" ? 86400000 : 1000000000 };
+  }
   return rule;
 }
 
@@ -271,6 +275,7 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
       rule?.kind === "number" &&
       typeof value === "number" &&
       Number.isFinite(value) &&
+      (!rule.integer || Number.isInteger(value)) &&
       value >= 0 &&
       value <= (rule.max ?? 0)
     )
