@@ -19,7 +19,9 @@ import {
   type MCPTasksCheckId,
   type MCPTasksConformanceResult,
 } from "../../src/tasks-conformance/index.js";
+import { toolCallAnswersFor } from "../../src/tasks-conformance/tool-call-answers.js";
 import {
+  CLIENT_CAPABILITIES_META_KEY,
   declaredElicitation,
   EXTENSION_PROTOCOL_VERSION,
   PARTIAL_INPUT_REQUESTS,
@@ -225,6 +227,28 @@ describe("a run with saved answers declares elicitation (MUST, elicitation.mdx:5
     }
   );
 
+  it("keeps the rest of an exact set of its own for this version", async () => {
+    const fixture = await serve(ASKS_NAME);
+    const own = { ...extensions, "example.test/this-version": {} };
+
+    await suite(fixture, {
+      clientCapabilities: { extensions },
+      modernClientCapabilities: { extensions: own, elicitation: WITH_URL },
+      checkIds: ["tasks-update-ack-shape"],
+      inputResponses: NAME,
+    }).run();
+
+    for (const method of ["tools/call", "tasks/get", "tasks/update"])
+      expect(calls(fixture, method)[0].params).toMatchObject({
+        _meta: {
+          [CLIENT_CAPABILITIES_META_KEY]: {
+            extensions: own,
+            elicitation: FORM_ONLY,
+          },
+        },
+      });
+  });
+
   it("declares it on each new connection of a run that goes step by step", async () => {
     const checkIds: MCPTasksCheckId[] = [
       "tasks-result-type-discipline",
@@ -338,6 +362,22 @@ describe("a question at the tool call, before there is a task (mrtr.mdx, tasks.m
         Object.keys(params?.inputResponses ?? {})
       )
     ).toEqual([[], ["name"], ["city"]]);
+  });
+
+  it("gets the same answer on a later call, and only a repeat within one call stops", async () => {
+    const answer = toolCallAnswersFor({
+      serverConfig: { url: "https://example.test/mcp" },
+      inputResponses: NAME,
+    })!;
+    const ask = (opId: string) =>
+      answer({
+        state: { opId },
+        inputRequests: asks("name", "s1").inputRequests,
+      } as never);
+
+    expect(await ask("call 1")).toEqual(NAME);
+    expect(await ask("call 2")).toEqual(NAME);
+    await expect(ask("call 2")).rejects.toThrow('asked for "name" again');
   });
 
   describe("is setup to fix, never a server fault, when the saved answers do not get past it", () => {

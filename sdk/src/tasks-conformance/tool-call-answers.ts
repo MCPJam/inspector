@@ -42,11 +42,17 @@ export function toolCallAnswersFor(config: {
 }): MrtrInputCollector | undefined {
   const answers = usableAnswers(config.inputResponses);
   if (answers.length === 0 || isPinnedToLegacyTasks(config)) return undefined;
-  /** Each key answered so far, with the request it held. */
-  const answered = new Map<string, unknown>();
+  /**
+   * For each tool call, the keys answered so far with the request they held. A
+   * new call starts over: a server may ask every call the same.
+   */
+  const answeredByCall = new Map<string, Map<string, unknown>>();
 
-  return async ({ inputRequests, signal }) => {
+  return async ({ state, inputRequests, signal }) => {
     signal?.throwIfAborted();
+    const answered =
+      answeredByCall.get(state.opId) ?? new Map<string, unknown>();
+    answeredByCall.set(state.opId, answered);
     const requests = Object.entries(inputRequests);
     // A server may ask again until it has what it needs (mrtr.mdx:247). The
     // saved answer stays the same, so the same question would never end.
@@ -88,8 +94,8 @@ export function toolCallAnswersGap(error: unknown): string | undefined {
 }
 
 /**
- * The server config for a run that answers on this wire: what it declared
- * before, plus form-mode elicitation.
+ * The server config for a run that answers on this wire: the one given, plus
+ * form-mode elicitation.
  *
  * Form mode only, whatever the host profile says: a saved answer cannot visit
  * a web page for someone, so declaring URL mode would invite a question this
@@ -99,7 +105,8 @@ export function toolCallAnswersGap(error: unknown): string | undefined {
 export function serverConfigForToolCallAnswers(
   serverConfig: MCPServerConfig
 ): MCPServerConfig {
-  const { clientCapabilities, eraCapabilities } = serverConfig;
+  const { clientCapabilities, modernClientCapabilities, eraCapabilities } =
+    serverConfig;
   const elicitation = { form: {} };
   return {
     ...serverConfig,
@@ -108,8 +115,15 @@ export function serverConfigForToolCallAnswers(
     ...(clientCapabilities
       ? { clientCapabilities: { ...clientCapabilities, elicitation } }
       : {}),
-    // With a collector registered this would replace the set above.
-    modernClientCapabilities: undefined,
+    // Replaces the set above on this wire, now that something answers.
+    ...(modernClientCapabilities
+      ? {
+          modernClientCapabilities: {
+            ...modernClientCapabilities,
+            elicitation,
+          },
+        }
+      : {}),
     eraCapabilities: {
       ...eraCapabilities,
       modern: { ...eraCapabilities?.modern, elicitation },
