@@ -602,7 +602,7 @@ jobs:
   # The scope's `inspector_shards` says how many shards run (a failed scope runs
   # all 18) and the shards split the tests between them: 18 for any code
   # change, since the slowest shard is what a PR waits for, and one when no
-  # package changed. dependabot-auto-merge.yml names these jobs too; it fails safe
+  # package changed. dependabot-auto-approve.mjs names these jobs too; it fails safe
   # (holds) if they drift, but update it with them.
   #
   # Many small machines, not a few big ones: GitHub's free runner has 4 vCPU and
