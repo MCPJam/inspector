@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { useBillingIntervalPreference } from "@/hooks/use-billing-interval-preference";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
@@ -186,16 +187,26 @@ export function UpgradePage() {
 
   const completedRef = useRef(false);
 
+  const [, saveInterval] = useBillingIntervalPreference(
+    billingStatus?.plan === "free" &&
+      billingStatus.canManageBilling &&
+      !billingStatus.staffPlan &&
+      !isPaid
+      ? userId
+      : null,
+    organizationId,
+  );
   const changeInterval = useCallback(
     (next: BillingInterval) => {
       if (next === interval) return;
+      saveInterval(next);
       track("upgrade_interval_changed", { to_interval: next });
       const nextSearch = new URLSearchParams(
         buildUpgradeSearch({ tier, interval: next, source }),
       );
       setSearch(carryUpgradeContext(search, nextSearch), { replace: true });
     },
-    [interval, search, setSearch, source, tier, track],
+    [interval, saveInterval, search, setSearch, source, tier, track],
   );
 
   const leaveForStripe = useCallback(

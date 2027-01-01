@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { consumeAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import { MemoryRouter, useLocation } from "react-router";
+import { useBillingIntervalPreference } from "@/hooks/use-billing-interval-preference";
 import { UpgradePage } from "../UpgradePage";
 import { saveUpgradeReturnTicket } from "../upgrade-storage";
 
@@ -138,6 +139,7 @@ describe("UpgradePage", () => {
   beforeEach(() => {
     mockTrack.mockClear();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     organizations = {
       sortedOrganizations: [{ _id: "org-1", name: "Acme" }],
       isLoading: false,
@@ -177,6 +179,17 @@ describe("UpgradePage", () => {
         organization_id: "org-1",
       }),
     );
+  });
+
+  it("remembers explicit Free checkout choices without saving a pricing link", async () => {
+    const { result } = renderHook(() =>
+      useBillingIntervalPreference("user-1", "org-1"),
+    );
+    renderPage("?plan=pro&interval=annual&source=pricing_page");
+    expect(result.current[0]).toBe("monthly");
+    await userEvent.click(screen.getByRole("radio", { name: /Monthly/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /Annual/ }));
+    expect(result.current[0]).toBe("annual");
   });
 
   it("switches interval in the URL and tracks it", async () => {
