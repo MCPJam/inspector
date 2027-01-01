@@ -577,7 +577,7 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
  * Source, checked 2026-12-14: https://developers.openai.com/api/docs/guides/images-vision
  */
 export function goalJudgeArtifactTokenUpperBound(
-  _modelId: string,
+  modelId: string,
   artifacts: JudgeArtifact[]
 ): number | undefined {
   if (artifacts.length === 0) return 0;
@@ -591,6 +591,17 @@ export function goalJudgeArtifactTokenUpperBound(
     )
   )
     return undefined;
+  // Haiku's high-resolution image ceiling, after the provider resizes it.
+  // https://platform.claude.com/docs/en/build-with-claude/vision#evaluate-image-size
+  if (
+    [
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-haiku-5-5",
+      "mcpjam/anthropic/claude-haiku-5.5",
+      "openrouter/anthropic/claude-haiku-5.5",
+    ].includes(modelId)
+  )
+    return artifacts.length * 4_784;
   return artifacts.length * 12_001;
 }
 

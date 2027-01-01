@@ -4,6 +4,7 @@ import {
   createModelFromString,
   type CreateModelOptions,
 } from "../model-factory.js";
+import { modelRejectsTemperature } from "../model-sampling-support.js";
 import { withFilteredAiSdkWarnings } from "../ai-sdk-warnings.js";
 import { canonicalDigest, sha256Hex } from "../contract/canonical.js";
 import {
@@ -204,7 +205,7 @@ export function goalCompletionScorer(
           system: request.system,
           messages: [{ role: "user", content: request.content }],
           maxOutputTokens: limits.outputTokens,
-          temperature: 0,
+          ...(!modelRejectsTemperature(options.model) && { temperature: 0 }),
           maxRetries: 0,
           abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         })
