@@ -179,6 +179,60 @@ describe("GET /v1/chat-sessions/:id", () => {
     expect((await response.json()).code).toBe("NOT_FOUND");
   });
 
+  it("names the goal run and goal behind a swarm session, and null for any other", async () => {
+    queryMock.mockResolvedValue(
+      sessionRow({ journeyRunId: "run_1", journeyRefId: "goal_1" }),
+    );
+    serveBlobs({ "https://blob.test/messages": [] });
+    const swarm = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(swarm).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
+
+    queryMock.mockResolvedValue(sessionRow());
+    const playground = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(playground).toMatchObject({ goalRunId: null, goalId: null });
+  });
+
+  it("reads the goal from the run for a swarm session stored without it", async () => {
+    queryMock.mockImplementation(async (name: string, args: { runId?: string }) => {
+      if (name === "chatSessions:getSession") {
+        return sessionRow({ journeyRunId: "run_1" });
+      }
+      if (name === "journeyRuns:getJourneyRun" && args.runId === "run_1") {
+        return { _id: "run_1", journeyRefId: "goal_1" };
+      }
+      return null;
+    });
+    serveBlobs({ "https://blob.test/messages": [] });
+    const body = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(body).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
+  });
+
+  it("returns the session with goalId null when its run can't be read", async () => {
+    // A workspace member outside the project can read the session, but the
+    // run read checks project membership and production redacts the refusal.
+    queryMock.mockImplementation(async (name: string) => {
+      if (name === "chatSessions:getSession") {
+        return sessionRow({ journeyRunId: "run_1" });
+      }
+      if (name === "journeyRuns:getJourneyRun") throw new Error("Server Error");
+      return null;
+    });
+    serveBlobs({ "https://blob.test/messages": [] });
+    const response = await call("GET", `/api/v1/chat-sessions/${SESSION}`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      goalRunId: "run_1",
+      goalId: null,
+      messages: [],
+    });
+  });
+
   it("reports an unreadable transcript rather than an empty conversation", async () => {
     queryMock.mockResolvedValue(sessionRow());
     serveBlobs({ "https://blob.test/messages": "ERROR" });

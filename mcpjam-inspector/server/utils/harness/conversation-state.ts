@@ -17,7 +17,7 @@
  *     (`.ai-sdk-harness/.agent-runs/<harness session id>`);
  *   - `{id}`: the CLI's own id for the session, read from `idKey`.
  */
-import type { Harness } from "@mcpjam/sdk/host-config/internal";
+import type { RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 
 export interface HarnessConversationState {
   /** Where the CLI's own session id sits in its resume state's `data`. */
@@ -32,7 +32,7 @@ export interface HarnessConversationState {
 }
 
 export const HARNESS_CONVERSATION_STATE: Record<
-  Harness,
+  RunnableHarness,
   HarnessConversationState | null
 > = {
   // The Agent SDK's transcript, `<claudeSessionId>.jsonl`, and the folder of

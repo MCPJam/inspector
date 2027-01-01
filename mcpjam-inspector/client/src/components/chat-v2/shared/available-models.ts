@@ -1,4 +1,5 @@
 import type { ProviderTokens } from "@/hooks/use-ai-provider-keys";
+import { HOSTED_MODELS_WITHOUT_TOOLS } from "@/shared/hosted-model-ids.generated";
 import {
   hostedModelDefinitionsFromSnapshot,
   isMCPJamGuestAllowedModel,
@@ -22,6 +23,14 @@ import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import { findModelForStoredChoice, modelRowKey } from "./model-selection";
 
 export { ORG_KEYS_MODEL_REASON, ORG_POLICY_LOADING_REASON };
+
+/** Only use the snapshot for hosted rows without live catalog evidence. */
+export function lacksToolCalling(model: ModelDefinition): boolean {
+  if (model.observations?.tools || model.catalogObservedAt !== undefined) {
+    return modelObservationStatus(model, "tools") === "unsupported";
+  }
+  return model.hosted === true && HOSTED_MODELS_WITHOUT_TOOLS.has(model.id);
+}
 
 // Kept separate from model-helpers so tests can mock the per-source
 // builders (buildAvailableModels / buildAvailableModelsFromOrgConfig)

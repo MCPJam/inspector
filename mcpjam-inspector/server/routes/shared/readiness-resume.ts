@@ -25,6 +25,7 @@ import type {
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { logger } from "../../utils/logger.js";
 import type { ServerAnalyticsActor } from "../../utils/analytics.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import {
   confirmReadinessLease,
   failReadinessRun,
@@ -212,6 +213,16 @@ async function authorizeResumedServer(
   if (config.transportType !== "http" || config.url !== resumed.serverUrl) {
     await failResumedRun(lease, "server_changed", SERVER_CHANGED);
     throw new WebRouteError(409, ErrorCode.CONFLICT, SERVER_CHANGED);
+  }
+  try {
+    assertCheckable(authorized);
+  } catch (error) {
+    await failResumedRun(
+      lease,
+      "server_unauthorized",
+      error instanceof Error ? error.message : NOT_AUTHORIZED,
+    );
+    throw error;
   }
   return { serverId, authorized };
 }

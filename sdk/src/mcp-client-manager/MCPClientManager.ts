@@ -1,3 +1,4 @@
+import { negotiationDiagnostics } from "./negotiation-diagnostics.js";
 import { requireCompleteDiscovery } from "../discovery-result.js";
 import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
@@ -37,11 +38,13 @@ import {
   EventsListChangedNotificationMethod,
   listEventsExt,
   pollEventsExt,
+  sendEventsProbe,
   sendEventsRequest,
   subscribeEventsExt,
   unsubscribeEventsExt,
   type EventsCallContext,
   type EventsPollParams,
+  type EventsRequestMethod,
   type EventsSubscribeParams,
   type EventsUnsubscribeOutcome,
 } from "./events-ext.js";
@@ -87,6 +90,7 @@ import {
   type AuthChallengeRecorder,
 } from "./http-error-fetch.js";
 import { applyManagedDiscoveryCapabilities } from "./managed-discovery-capabilities.js";
+import { withConnectDeadline } from "./connect-deadline.js";
 import {
   resolveToolSecuritySchemes,
   type ToolSecuritySchemeResolution,
@@ -156,8 +160,6 @@ import {
   isAuthError,
   isUnauthorized401,
   isInsufficientScopeError,
-  unwrapEraNegotiationCause,
-  classifyNegotiationFailureClass,
   readModernVersionRefusal,
   readUnsupportedVersionFailure,
 } from "./errors.js";
@@ -319,7 +321,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * const manager = new MCPClientManager({
  *   everything: {
  *     command: "npx",
- *     args: ["-y", "@modelcontextprotocol/server-everything"],
+ *     args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
  *   },
  *   myServer: {
  *     url: "https://my-server.com/mcp",
@@ -328,7 +330,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * });
  *
  * const tools = await manager.listTools("everything");
- * const result = await manager.executeTool("everything", "add", { a: 1, b: 2 });
+ * const result = await manager.executeTool("everything", "get-sum", { a: 1, b: 2 });
  * ```
  */
 /**
@@ -451,7 +453,22 @@ type UpstreamToolDefinition = NonNullable<
  */
 const SUPPRESSED_CANCELLATION_TIMEOUT_MS = 86_400_000;
 
+type ToolCallGuard = (
+  serverId: string,
+  toolName: string,
+  version: string | undefined,
+  catalog: ListToolsResult
+) => void;
+
 export class MCPClientManager {
+  private toolCallGuard?: ToolCallGuard;
+
+  /** Restrict this dedicated manager for its entire lifetime, including retries. */
+  restrictToolCalls(guard: ToolCallGuard) {
+    if (this.toolCallGuard) throw new Error("Tool calls already restricted.");
+    this.toolCallGuard = guard;
+  }
+
   // State management
   private readonly registeredServers = new Map<string, RegisteredServerState>();
   private readonly liveClientStates = new Map<string, LiveClientState>();
@@ -978,6 +995,52 @@ export class MCPClientManager {
   }
 
   /**
+   * One `events/*` request that carries exactly `params`, with the result left
+   * as the server sent it. For conformance probes, which grade the server's
+   * answer and so must not have a client helper fill in or reject anything.
+   * `stream` reports the request id and the stream's end, as
+   * {@link openEventsStream} does.
+   */
+  async probeServerEvents(
+    serverId: string,
+    method: EventsRequestMethod,
+    params: Record<string, unknown>,
+    options?: ClientRequestOptions & {
+      stream?: {
+        onRequestId: (id: string | number) => void;
+        onRequestStreamEnd: () => void;
+      };
+    }
+  ): Promise<Record<string, unknown>> {
+    await this.ensureConnected(serverId, options?.signal);
+    const client = this.getClientOrThrow(serverId);
+    this.assertEventsDeclared(serverId, method);
+    const { stream, ...requestOptions } = options ?? {};
+    const streamKey = `stream_${crypto.randomUUID()}`;
+    const unregister = stream
+      ? this.eventStreamTapFor(serverId).register(streamKey, stream)
+      : undefined;
+    try {
+      return await sendEventsProbe(
+        client,
+        method,
+        stream
+          ? {
+              ...params,
+              _meta: {
+                ...(params._meta as Record<string, unknown> | undefined),
+                [EVENTS_STREAM_KEY_META]: streamKey,
+              },
+            }
+          : params,
+        this.withTimeout(serverId, requestOptions)
+      );
+    } finally {
+      unregister?.();
+    }
+  }
+
+  /**
    * Gets the configuration for a server.
    */
   getServerConfig(serverId: string): MCPServerConfig | undefined {
@@ -1212,7 +1275,7 @@ export class MCPClientManager {
       this.emitNegotiationOutcome(serverId, config, "connected", undefined);
       return client;
     } catch (error) {
-      this.emitNegotiationOutcome(serverId, config, "failed", error);
+      this.emitNegotiationOutcome(serverId, config, "failed", error, signal);
       throw error;
     } finally {
       cleanup();
@@ -1236,7 +1299,8 @@ export class MCPClientManager {
     serverId: string,
     config: MCPServerConfig,
     outcome: "connected" | "failed",
-    error: unknown
+    error: unknown,
+    signal?: AbortSignal
   ): void {
     const logger = this.negotiationOutcomeLogger;
     if (!logger) {
@@ -1264,18 +1328,10 @@ export class MCPClientManager {
 
       let negotiatedEra: "legacy" | "modern" | undefined;
       let negotiatedProtocolVersion: string | undefined;
-      let failureClass: string | undefined;
       if (outcome === "connected") {
         negotiatedProtocolVersion =
           this.getInitializationInfo(serverId)?.protocolVersion;
         negotiatedEra = this.getManagedClient(serverId)?.getProtocolEra?.();
-      } else {
-        // Unwrap an auto-probe `SdkError(EraNegotiationFailed)` so the class
-        // reported is the real transport error (e.g. `UnauthorizedError`),
-        // not the opaque negotiation wrapper.
-        failureClass = classifyNegotiationFailureClass(
-          unwrapEraNegotiationCause(error)
-        );
       }
 
       logger({
@@ -1287,7 +1343,7 @@ export class MCPClientManager {
         ...(negotiatedProtocolVersion !== undefined
           ? { negotiatedProtocolVersion }
           : {}),
-        ...(failureClass !== undefined ? { failureClass } : {}),
+        ...(outcome === "failed" ? negotiationDiagnostics(error, signal) : {}),
       });
     } catch {
       // Telemetry must never disturb connection control flow.
@@ -1368,7 +1424,12 @@ export class MCPClientManager {
     options?: ClientRequestOptions
   ): Promise<ListToolsResult> {
     return this.runRetryableReadOperation(serverId, options, (client) =>
-      this.listToolsOnClient(serverId, client, params, options)
+      this.toolDeclarationCapture.withIsolation(
+        serverId,
+        !!this.toolCallGuard,
+        options?.signal,
+        () => this.listToolsOnClient(serverId, client, params, options)
+      )
     );
   }
 
@@ -1787,6 +1848,9 @@ export class MCPClientManager {
     // result on the first leg exits immediately, so legacy servers are
     // unaffected.
     const mrtrCollect = this.resolveMrtrCollector(serverId);
+    if (this.toolCallGuard && (mrtrCollect || request.task !== undefined)) {
+      throw new Error("Restricted calls cannot use tasks or input continuations.");
+    }
     if (mrtrCollect && request.task === undefined) {
       // One result state machine: an extension-eligible call goes through the
       // SAME MRTR loop, because `resultType` is a tri-state — a call may run
@@ -1863,27 +1927,51 @@ export class MCPClientManager {
         };
       }
 
-      // `mirrorToolParamHeaders: false` (host config `toolParamHeaderMirroring:
-      // "omit"`) simulates a client that never sends `Mcp-Param-*`. Upstream
-      // `callTool` mirrors internally with no disable knob, so the suppression
-      // rides the one seam it honors — a `toolDefinition` whose `x-mcp-header`
-      // annotations are stripped.
-      const unmirroredToolDefinition = this.xMcpMirroringDisabled(serverId)
-        ? await this.resolveUnmirroredToolDefinition(
-            serverId,
-            client,
-            toolName,
-            schemaLookupOptions
-          )
-        : undefined;
-      if (!this.xMcpMirroringDisabled(serverId)) {
-        await this.ensureXMcpHeaderMirroringSource(
-          serverId,
-          client,
-          schemaLookupOptions
-        );
-      }
+      const unmirroredToolDefinition = await this.toolDeclarationCapture.withIsolation(
+        serverId,
+        !!this.toolCallGuard,
+        setupSignal,
+        async () => {
+          // `mirrorToolParamHeaders: false` (host config `toolParamHeaderMirroring:
+          // "omit"`) simulates a client that never sends `Mcp-Param-*`. Upstream
+          // `callTool` mirrors internally with no disable knob, so the suppression
+          // rides the one seam it honors — a `toolDefinition` whose `x-mcp-header`
+          // annotations are stripped.
+          const definition = this.xMcpMirroringDisabled(serverId)
+            ? await this.resolveUnmirroredToolDefinition(
+                serverId,
+                client,
+                toolName,
+                schemaLookupOptions
+              )
+            : undefined;
+          if (!this.xMcpMirroringDisabled(serverId)) {
+            await this.ensureXMcpHeaderMirroringSource(
+              serverId,
+              client,
+              schemaLookupOptions
+            );
+          }
 
+          stopSignal?.throwIfAborted();
+          if (this.toolCallGuard) {
+            const catalog = await client.listTools(undefined, {
+              ...schemaLookupOptions,
+              cacheMode: "refresh",
+            });
+            if (this.getCapturedToolDeclarations(serverId)?.capture !== "complete") {
+              throw new Error("Restricted calls require a complete tool catalog.");
+            }
+            this.toolCallGuard(
+              serverId,
+              toolName,
+              client.getServerVersion()?.version,
+              catalog
+            );
+          }
+          return definition;
+        }
+      );
       stopSignal?.throwIfAborted();
       const plainResult = await this.withElicitationTimeoutSuspension(
         serverId,
@@ -4081,9 +4169,10 @@ export class MCPClientManager {
       signal?.throwIfAborted();
       state.transport = sseTransport;
       this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
-      await this.awaitWithAbort(
+      await withConnectDeadline(
         client.connect(wrapped, { timeout, signal }),
-        signal
+        timeout,
+        (attempt) => this.awaitWithAbort(attempt, signal)
       );
       return sseTransport;
     } catch (error) {
@@ -4333,7 +4422,7 @@ export class MCPClientManager {
       }
     } catch (error) {
       if (config) {
-        this.emitNegotiationOutcome(serverId, config, "failed", error);
+        this.emitNegotiationOutcome(serverId, config, "failed", error, signal);
       }
       throw error;
     }
@@ -6259,8 +6348,6 @@ export class MCPClientManager {
     promise: Promise<T>,
     signal?: AbortSignal
   ): Promise<T> {
-    this.throwIfAborted(signal);
-
     if (!signal) {
       return promise;
     }
@@ -6286,8 +6373,9 @@ export class MCPClientManager {
         signal.removeEventListener("abort", onAbort);
       };
 
-      signal.addEventListener("abort", onAbort, { once: true });
-
+      // Subscribe before honoring an earlier abort: a promise this caller
+      // stops waiting on (a shared token refresh) must still have a handler,
+      // or its rejection escapes as an unhandledRejection.
       promise.then(
         (value) => {
           cleanup();
@@ -6298,6 +6386,12 @@ export class MCPClientManager {
           reject(error);
         }
       );
+
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
     });
   }
 }

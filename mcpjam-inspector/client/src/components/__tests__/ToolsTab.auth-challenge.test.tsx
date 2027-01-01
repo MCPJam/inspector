@@ -421,6 +421,7 @@ describe("ToolsTab mid-session sign-in", () => {
       {},
       undefined,
       undefined,
+      expect.any(Function),
     );
   });
 
@@ -532,6 +533,7 @@ describe("ToolsTab mid-session sign-in", () => {
       { orderId: "order-123" },
       taskOptions,
       allowTaskResult,
+      expect.any(Function),
     );
     if (retry) {
       fireEvent.click(save);
@@ -551,6 +553,7 @@ describe("ToolsTab mid-session sign-in", () => {
         {},
         undefined,
         undefined,
+        expect.any(Function),
       );
     }
   });

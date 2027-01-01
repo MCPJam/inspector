@@ -142,6 +142,9 @@ export async function resolvePinnedSkillCached(args: {
 
   let shared = inFlight.get(key);
   if (!shared) {
+    // A run that already stopped would start a fetch nobody waits for, and its
+    // failure would surface as an unhandled rejection.
+    if (args.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     shared = fetchWithRetry(args.fetcher, args.retryDelaysMs ?? RETRY_DELAYS_MS)
       .then((artifact) => {
         cache.set(key, {

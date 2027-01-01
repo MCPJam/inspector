@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  buildEvaluationConfigSnapshot,
+  finalizeScoreResult,
+  resolveScoreDefinition,
+  type ScoreDefinition,
+} from "@mcpjam/sdk/contract";
 import type { Predicate } from "@/shared/eval-matching";
 import type { TestStep } from "@/shared/steps";
 import type { EvalIteration } from "@/components/evals/types";
@@ -34,6 +40,33 @@ const authoredWithEvaluators: CaseScorecardInput = {
     list: [{ type: "finalAssistantMessageNonEmpty" } as Predicate],
   },
 };
+
+const codeEvaluatorDefinition: ScoreDefinition = {
+  scorerId: "code:check_totals",
+  idSource: "explicit",
+  scorerVersion: "1",
+  implementationHash: "impl-check-totals",
+  label: "Invoice totals add up",
+  deterministic: true,
+  passThreshold: 1,
+  role: "required",
+  onError: "fail",
+  onSkipped: "fail",
+};
+
+function iterationWithCodeEvaluator(
+  config = buildEvaluationConfigSnapshot([codeEvaluatorDefinition]),
+  score = finalizeScoreResult(resolveScoreDefinition(codeEvaluatorDefinition), {
+    kind: "scored",
+    value: 1,
+    rationale: "Every invoice total matches its items",
+  }),
+): EvalIteration {
+  return {
+    ...iteration("it-code"),
+    metadata: { evaluationConfig: config, scores: [score] },
+  };
+}
 
 function iteration(id = "it1"): EvalIteration {
   return { _id: id, status: "completed", result: "passed" } as EvalIteration;
@@ -90,20 +123,96 @@ function renderInspector(
       authored={authored}
       iteration={iteration()}
       steps={steps}
-      presentation="inspector"
       {...overrides}
     />,
   );
 }
 
-const optionFor = (stage: string) =>
-  screen
-    .getAllByTestId("evaluator-result-option")
-    .find((option) =>
-      option.getAttribute("data-result-key")?.startsWith(`${stage}:`),
-    )!;
-
 describe("TrialScorecard inspector and chain views", () => {
+  it("includes persisted suite code evaluators in selectable results and the required tally", () => {
+    renderInspector({ iteration: iterationWithCodeEvaluator() });
+
+    const codeOption = screen
+      .getAllByTestId("evaluator-result-option")
+      .find((option) =>
+        option.getAttribute("data-result-key")?.includes("code:check_totals"),
+    );
+    expect(codeOption).toBeDefined();
+    expect(codeOption).toHaveTextContent("Invoice totals add up");
+    expect(codeOption).toHaveAttribute("data-role", "required");
+    expect(screen.getByTestId("required-evaluator-count")).toHaveTextContent(
+      /\b1\s*\/\s*1\b/,
+    );
+    fireEvent.click(codeOption!);
+    const detail = screen.getByTestId("trial-scorecard-row");
+    expect(detail).toHaveAttribute("data-role", "required");
+    expect(detail).toHaveAttribute("data-state", "passed");
+    expect(detail).toHaveTextContent("Pass threshold 1");
+    expect(detail).toHaveTextContent("Every invoice total matches its items");
+  });
+
+  it("preserves a recorded not-applicable code result outside the measured tally", () => {
+    const score = finalizeScoreResult(
+      resolveScoreDefinition(codeEvaluatorDefinition),
+      { kind: "not_applicable", rationale: "No invoice total was recorded" },
+    );
+    renderInspector({ iteration: iterationWithCodeEvaluator(undefined, score) });
+
+    const codeOption = screen
+      .getAllByTestId("evaluator-result-option")
+      .find((option) =>
+        option.getAttribute("data-result-key")?.includes("code:check_totals"),
+      );
+    expect(codeOption).toBeDefined();
+    expect(codeOption).toHaveAttribute("data-role", "required");
+    expect(codeOption).toHaveAttribute("data-result-state", "notApplicable");
+    fireEvent.click(codeOption!);
+
+    const detail = screen.getByTestId("trial-scorecard-row");
+    expect(detail).toHaveAttribute("data-role", "required");
+    expect(detail).toHaveAttribute("data-state", "notApplicable");
+    expect(detail).toHaveTextContent("No invoice total was recorded");
+    expect(screen.getByTestId("required-evaluator-count")).not.toHaveTextContent(
+      /\b\d+\s*\/\s*\d+\b/,
+    );
+    expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
+      /1.*not applicable/i,
+    );
+  });
+
+  it("fails closed when a persisted code result cannot join its definition", () => {
+    const mismatchedDefinition = {
+      ...codeEvaluatorDefinition,
+      implementationHash: "impl-check-totals-next",
+    };
+    renderInspector({
+      iteration: iterationWithCodeEvaluator(
+        buildEvaluationConfigSnapshot([mismatchedDefinition]),
+      ),
+    });
+
+    const codeOption = screen
+      .getAllByTestId("evaluator-result-option")
+      .find((option) =>
+        option.getAttribute("data-result-key")?.includes("code:check_totals"),
+      );
+    expect(codeOption).toBeDefined();
+    expect(codeOption).toHaveAttribute("data-role", "required");
+    expect(codeOption).toHaveAttribute("data-result-state", "failed");
+    expect(screen.getByTestId("required-evaluator-count")).toHaveTextContent(
+      /\b0\s*\/\s*1\b/,
+    );
+    fireEvent.click(codeOption!);
+
+    const detail = screen.getByTestId("trial-scorecard-row");
+    expect(detail).toHaveAttribute("data-role", "required");
+    expect(detail).toHaveAttribute("data-state", "failed");
+    expect(detail).toHaveTextContent(
+      "Couldn't match this code evaluator result to its definition. Run the case again for a new result.",
+    );
+    expect(detail).not.toHaveTextContent("Pass threshold 1");
+  });
+
   it("shows joined evaluator results by default and opens the selected detail", async () => {
     const user = userEvent.setup();
     renderInspector({
@@ -128,7 +237,7 @@ describe("TrialScorecard inspector and chain views", () => {
     );
     const tabsHeader = screen.getByRole("tablist", { name: "Scorecard views" });
     expect(tabsHeader).toHaveClass("max-w-full", "overflow-x-auto");
-    expect(tabsHeader.parentElement).toHaveClass("flex-col", "sm:flex-row");
+    expect(tabsHeader.parentElement).toHaveClass("flex-col", "@min-[32rem]:flex-row");
     const options = screen.getAllByTestId("evaluator-result-option");
     const countLabel = screen.getByTestId("scorecard-view-count");
     expect(countLabel).toHaveClass("self-end", "shrink-0");
@@ -136,7 +245,7 @@ describe("TrialScorecard inspector and chain views", () => {
       `${options.length} evaluator ${options.length === 1 ? "result" : "results"}`,
     );
     const requiredStates = options
-      .filter((option) => option.textContent?.includes("Required"))
+      .filter((option) => option.getAttribute("data-role") === "required")
       .map((option) => option.getAttribute("data-result-state"));
     const countedRequired = requiredStates.filter((state) =>
       ["passed", "failed", "error"].includes(state ?? ""),
@@ -148,16 +257,14 @@ describe("TrialScorecard inspector and chain views", () => {
     const requiredCount = screen.getByTestId("required-evaluator-count");
     if (countedRequired.length > 0) {
       expect(requiredCount).toHaveTextContent(
-        `${passedRequired.length} / ${countedRequired.length} required evaluator results passed`,
+        `${passedRequired.length} / ${countedRequired.length}`,
       );
     } else {
-      expect(requiredCount).toHaveTextContent(
-        "No measured required evaluator results",
-      );
+      expect(requiredCount).not.toHaveTextContent(/\b\d+\s*\/\s*\d+\b/);
     }
     expect(notMeasuredRequired.length).toBeGreaterThan(0);
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
-      `${notMeasuredRequired.length} required not measured`,
+      String(notMeasuredRequired.length),
     );
     const selectedOption = options[options.length - 1];
     fireEvent.click(selectedOption);
@@ -177,7 +284,10 @@ describe("TrialScorecard inspector and chain views", () => {
       selectedOption.getAttribute("data-result-state"),
     );
     const metadata = within(inspector).getByTestId("selected-evaluator-metadata");
-    expect(metadata.textContent).toMatch(/Required|Advisory/);
+    expect(detail).toHaveAttribute(
+      "data-role",
+      selectedOption.getAttribute("data-role"),
+    );
     expect(
       metadata.querySelector(
         `[data-provenance="${selectedOption.getAttribute("data-provenance")}"]`,
@@ -186,7 +296,7 @@ describe("TrialScorecard inspector and chain views", () => {
     expect(screen.getByTestId("evaluator-inspector-panel")).toHaveClass(
       "rounded-lg",
       "border",
-      "md:grid",
+      "@min-[42rem]:grid",
     );
     expect(
       screen
@@ -227,16 +337,28 @@ describe("TrialScorecard inspector and chain views", () => {
     );
   });
 
-  it("shows that no specific route is required without changing the verdict", () => {
+  it("shows an unrestricted route only in the chain without changing the verdict", async () => {
+    const user = userEvent.setup();
     const checksOnlySteps: TestStep[] = [steps[0], evaluatorSteps[2]];
     renderInspector({
       authored: { ...authored, steps: checksOnlySteps },
       steps: checksOnlySteps,
     });
 
-    expect(optionFor("selection")).toHaveTextContent("No specific route required");
+    expect(
+      screen
+        .getAllByTestId("evaluator-result-option")
+        .some((option) =>
+          option.getAttribute("data-result-key")?.startsWith("selection:route"),
+        ),
+    ).toBe(false);
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
       "Passed",
+    );
+    await user.click(screen.getByRole("tab", { name: "User-value chain" }));
+    await user.click(screen.getByTestId("user-value-stage-selection"));
+    expect(screen.getByTestId("user-value-stage-detail")).toHaveTextContent(
+      "No specific route required",
     );
   });
 
@@ -258,7 +380,6 @@ describe("TrialScorecard inspector and chain views", () => {
         iteration={iteration("it2")}
         steps={evaluatorSteps}
         chain={chain()}
-        presentation="inspector"
       />,
     );
     expect(screen.getAllByTestId("evaluator-result-option")[0]).toHaveAttribute(
@@ -322,6 +443,44 @@ describe("TrialScorecard inspector and chain views", () => {
     expect(screen.getByTestId("iteration-verdict-label")).toHaveTextContent(
       "Passed",
     );
+  });
+
+  it("uses the failure banner as the only tint for a timed-out verdict", () => {
+    renderInspector({
+      iteration: { ...iteration(), status: "timed_out", result: "failed" },
+    });
+
+    const banner = screen.getByTestId("iteration-verdict-band");
+    expect(banner).toHaveClass("bg-destructive/5");
+    const badge = within(banner).getByTestId("iteration-verdict-label");
+    expect(badge).toHaveTextContent("Timed out");
+    expect(badge).toHaveClass("bg-transparent", "text-result-fail");
+    expect(badge).not.toHaveClass("bg-destructive/10");
+  });
+
+  it("uses the failed evaluator and reason in the iteration banner", () => {
+    const reason = "The run never called get_me.";
+    renderInspector({
+      authored: authoredWithEvaluators,
+      steps: evaluatorSteps,
+      iteration: {
+        ...iteration(),
+        result: "failed",
+        metadata: {
+          stepResults: [
+            { stepId: "a1", stepIndex: 1, kind: "assert", status: "fail", reason },
+          ],
+        },
+      },
+    });
+
+    const banner = screen.getByTestId("iteration-verdict-band");
+    expect(within(banner).getByText(reason)).toHaveClass("text-foreground");
+    expect(banner.querySelector("svg")).toHaveClass("lucide-circle-x");
+    const failedRow = screen.getAllByTestId("evaluator-result-option")
+      .find((option) => option.getAttribute("data-result-state") === "failed");
+    expect(failedRow).toHaveAccessibleName(/Failed/);
+    expect(failedRow?.querySelector("svg")).toHaveClass("lucide-circle-x");
   });
 
   it("keeps not-applicable stage state explicit in the chain strip", async () => {

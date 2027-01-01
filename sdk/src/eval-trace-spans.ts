@@ -81,6 +81,8 @@ export type EvalToolCallOutcome = {
   toolCallId: string;
   /** Epoch ms the call started. */
   startedAt: number;
+  /** The arguments the model sent, for the argument check on a failure. */
+  arguments?: unknown;
   result?: unknown;
   error?: unknown;
 };
@@ -203,6 +205,9 @@ export type EvalSpanSink = {
     meta?: StepMeta
   ) => void;
   finalizeFailure: (errorLabel?: string) => void;
+  recordToolRenames: (
+    renames: NonNullable<EvalTraceSpanInput["toolRenames"]>
+  ) => void;
   getSpans: () => EvalTraceSpanInput[];
 };
 
@@ -240,6 +245,9 @@ export function createEvalSpanIntegration(options: {
   /** The MCP call fields for a finished tool call, spread onto its span. */
   describeCall?: (call: EvalToolCallOutcome) => McpCallSpanFields;
 }): Telemetry & {
+  recordToolRenames: (
+    renames: NonNullable<EvalTraceSpanInput["toolRenames"]>
+  ) => void;
   getSpans: () => EvalTraceSpanInput[];
   finalizeFailure: (errorLabel?: string) => void;
 } {
@@ -249,6 +257,7 @@ export function createEvalSpanIntegration(options: {
   const toolStartedAt = new Map<string, number>();
 
   return {
+    recordToolRenames: sink.recordToolRenames,
     onStepStart(event: OnStepStartEvent) {
       currentStepNumber = event.stepNumber;
       sink.onStepStart(event.stepNumber, rel(), {
@@ -293,7 +302,13 @@ export function createEvalSpanIntegration(options: {
           : { error: event.toolOutput.error };
       sink.onToolEnd(toolCallId, {
         status: succeeded ? "ok" : "error",
-        fields: describeCall?.({ toolName, toolCallId, startedAt, ...outcome }),
+        fields: describeCall?.({
+          toolName,
+          toolCallId,
+          startedAt,
+          arguments: event.toolCall.input,
+          ...outcome,
+        }),
       });
     },
 
@@ -498,6 +513,9 @@ export function createEvalSpanSink(rel: () => number): EvalSpanSink {
   }
 
   return {
+    recordToolRenames(renames) {
+      if (activeStep) activeStep.llmSpan.toolRenames = renames;
+    },
     onStepStart(stepNumber: number, startMsHint?: number, meta?: StepMeta) {
       const step = ensureActiveStep(stepNumber, startMsHint);
       applyStepMeta(step.stepSpan, meta);

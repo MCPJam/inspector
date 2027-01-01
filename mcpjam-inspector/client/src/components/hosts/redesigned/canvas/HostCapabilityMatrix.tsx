@@ -14,6 +14,8 @@ import codexLogo from "/codex-logo.svg";
 import copilotLogo from "/copilot_logo.png";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
+import githubDesktopLogoDark from "/github_desktop_logo_dark.png";
+import githubDesktopLogoLight from "/github_desktop_logo_light.png";
 import vscodeLogo from "/vscode_logo.svg";
 import bedrockLogo from "/bedrock_logo.svg";
 import n8nLogo from "/n8n_logo.svg";
@@ -68,7 +70,9 @@ function getClientLogo(
   // theme to stay visible: white goose on dark, black goose on light.
   if (haystack.includes("goose"))
     return themeMode === "dark" ? gooseLogoDark : gooseLogoLight;
-  // Grokbot sends Cursor's clientInfo, so its own name is checked first.
+  // Grokbot can report Cursor or Grok Build in clientInfo.
+  if (/grokbot/i.test(hostName ?? "")) return grokbotLogo;
+  if (/grok[ -]?build/.test(haystack)) return cursorLogo;
   if (haystack.includes("grok")) return grokbotLogo;
   if (haystack.includes("cursor")) return cursorLogo;
   // ChatGPT's work mode sends `openai-mcp (Codex)`; its name says ChatGPT.
@@ -76,10 +80,18 @@ function getClientLogo(
   if (/chatgpt[ -]?(work[ -]?)?desktop/.test(haystack)) return chatgptDesktopLogo;
   if (haystack.includes("chatgpt")) return openaiLogo;
   if (haystack.includes("codex")) return codexLogo;
-  // GitHub Copilot CLI before the bare "copilot", which is Microsoft 365
-  // Copilot. Its flat mark flips with the theme, like Goose's.
+  // CLI keeps the Copilot headphones. Desktop uses the GitHub mark.
+  // Desktop's visible name is "GitHub Copilot Desktop". It also sends
+  // clientInfo `github/autopilot` and hostInfo `github-app`.
   if (haystack.includes("copilot cli") || haystack.includes("copilot-cli"))
     return themeMode === "dark" ? githubCopilotLogoDark : githubCopilotLogoLight;
+  if (
+    haystack.includes("copilot desktop") ||
+    haystack.includes("copilot-desktop") ||
+    haystack.includes("github/autopilot") ||
+    haystack.includes("github-app")
+  )
+    return themeMode === "dark" ? githubDesktopLogoLight : githubDesktopLogoDark;
   if (haystack.includes("copilot")) return copilotLogo;
   // VS Code's clientInfo.name is "Visual Studio Code"; the host name is
   // "VS Code". Match both spellings (the editor, not Cursor which forks it).

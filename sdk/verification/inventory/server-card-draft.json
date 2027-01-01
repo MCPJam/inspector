@@ -1,0 +1,67 @@
+{
+  "generatedBy": "sdk/verification/scripts/inventory.mjs from sources.lock.json",
+  "source": {
+    "id": "server-card-draft",
+    "family": "server-card",
+    "revision": "draft",
+    "repo": "modelcontextprotocol/ext-server-card",
+    "commit": "28db12c9b4a379489d46e49bf1bd4a991f05c9b7"
+  },
+  "files": [
+    {
+      "path": "docs/discovery.md",
+      "page": "docs/discovery",
+      "sha256": "e402dc9cf1247766fbc6988418ba5fdd558dbda9c84e9e007277cbb78b159f18",
+      "headings": [
+        "discovery",
+        "ai-catalog",
+        "well-known-uri",
+        "server-card-entries",
+        "example-single-server",
+        "example-multiple-servers",
+        "client-discovery-flow",
+        "mcp-server-cards",
+        "consistency-with-runtime-behavior",
+        "hosted-server-card-location",
+        "alternatives-considered",
+        "security-considerations",
+        "information-disclosure",
+        "server-card-accuracy",
+        "cors-requirements",
+        "caching",
+        "transport-security",
+        "denial-of-service"
+      ]
+    }
+  ],
+  "rules": [
+    {"id":"server-card-draft/docs/discovery:90013c83","file":"docs/discovery.md","lines":"15-17","section":"ai-catalog","level":"may","keywords":["MAY"],"subjectGuess":"unclassified","text":"The catalog MAY reference Server Cards on different domains than the catalog itself — for example, an AI Catalog on `acme.org` MAY advertise servers operated by `mcp-server-host-saas.com` on Acme's behalf."},
+    {"id":"server-card-draft/docs/discovery:b004bc24","file":"docs/discovery.md","lines":"22","section":"well-known-uri","level":"may","keywords":["MAY"],"subjectGuess":"unclassified","text":"An AI Catalog MAY be served from any URL."},
+    {"id":"server-card-draft/docs/discovery:b28ea2a5","file":"docs/discovery.md","lines":"22-23","section":"well-known-uri","level":"may","keywords":["MAY"],"subjectGuess":"host","text":"For automated domain-level discovery, hosts MAY publish one at:"},
+    {"id":"server-card-draft/docs/discovery:62d42bcd","file":"docs/discovery.md","lines":"29","section":"well-known-uri","level":"should","keywords":["SHOULD"],"subjectGuess":"client","text":"Clients performing domain-level discovery SHOULD attempt to retrieve this well-known URL."},
+    {"id":"server-card-draft/docs/discovery:f85e972d","file":"docs/discovery.md","lines":"30-31","section":"well-known-uri","level":"should","keywords":["SHOULD"],"subjectGuess":"unclassified","text":"When served over HTTP, the document SHOULD use the `application/ai-catalog+json` media type."},
+    {"id":"server-card-draft/docs/discovery:54a8f312","file":"docs/discovery.md","lines":"41","section":"server-card-entries","level":"must","keywords":["MUST"],"subjectGuess":"unclassified","text":"| `type` | Yes | MUST be `application/mcp-server-card+json` |"},
+    {"id":"server-card-draft/docs/discovery:c13ff9ce","file":"docs/discovery.md","lines":"104","section":"client-discovery-flow","level":"should","keywords":["SHOULD"],"subjectGuess":"client","text":"Clients performing domain-level discovery SHOULD follow this procedure:"},
+    {"id":"server-card-draft/docs/discovery:7ab6dabd","file":"docs/discovery.md","lines":"149-154","section":"consistency-with-runtime-behavior","level":"should","keywords":["SHOULD","SHOULD NOT"],"subjectGuess":"server","text":"A Server Card SHOULD accurately reflect the server's runtime behavior: the values a client observes once connected — the `serverInfo` (`name`, `version`) and `supportedVersions` from `server/discover`, the transport served at each `remotes[]` endpoint, and descriptive fields (`title`, `description`, `icons`) — SHOULD NOT contradict the equivalent values declared in the Server Card."},
+    {"id":"server-card-draft/docs/discovery:32120b79","file":"docs/discovery.md","lines":"157-160","section":"consistency-with-runtime-behavior","level":"must","keywords":["MUST NOT"],"subjectGuess":"client","text":"Clients MUST NOT infer from the presence or absence of an entry whether the server supports that extension — support is negotiated via `capabilities.extensions` in `server/discover`, which may vary per user and need not match the Server Card."},
+    {"id":"server-card-draft/docs/discovery:0cf10c71","file":"docs/discovery.md","lines":"162-165","section":"consistency-with-runtime-behavior","level":"must","keywords":["MUST"],"subjectGuess":"client","text":"Extension information that a client relies on for a security decision (for example, verification keys or source IP ranges) MUST only be used when the Server Card was retrieved over HTTPS from the same origin as that remote's `url` (after variable substitution), without following a redirect to another origin."},
+    {"id":"server-card-draft/docs/discovery:f65b723d","file":"docs/discovery.md","lines":"165-166","section":"consistency-with-runtime-behavior","level":"must","keywords":["MUST NOT"],"subjectGuess":"client","text":"Clients MUST NOT rely on such information from a Server Card hosted on another origin or embedded inline in a catalog entry."},
+    {"id":"server-card-draft/docs/discovery:736e17e4","file":"docs/discovery.md","lines":"173-174","section":"consistency-with-runtime-behavior","level":"must","keywords":["MUST NOT"],"subjectGuess":"client","text":"- Clients MUST NOT treat Server Card contents as authoritative for security or access-control decisions for which the live connection is the source of truth."},
+    {"id":"server-card-draft/docs/discovery:7fd83fa0","file":"docs/discovery.md","lines":"175-176","section":"consistency-with-runtime-behavior","level":"should","keywords":["SHOULD"],"subjectGuess":"client","text":"- Clients SHOULD verify a Server Card's claims against the live connection, preferring the runtime values where the two disagree."},
+    {"id":"server-card-draft/docs/discovery:4256529f","file":"docs/discovery.md","lines":"185-186","section":"hosted-server-card-location","level":"may","keywords":["MAY"],"subjectGuess":"server","text":"As a result, a Server Card MAY be hosted at any unreserved URI."},
+    {"id":"server-card-draft/docs/discovery:a20be6a7","file":"docs/discovery.md","lines":"190-191","section":"hosted-server-card-location","level":"may","keywords":["MAY"],"subjectGuess":"server","text":"MCP Servers MAY host their Server Card at `GET /server-card`, which we reserve for this purpose, though any unreserved URI (on any domain) is valid."},
+    {"id":"server-card-draft/docs/discovery:9cda2b60","file":"docs/discovery.md","lines":"192-193","section":"hosted-server-card-location","level":"should","keywords":["SHOULD"],"subjectGuess":"server","text":"MCP Servers SHOULD respect the `application/mcp-server-card+json` media type wherever they choose to host it."},
+    {"id":"server-card-draft/docs/discovery:09149422","file":"docs/discovery.md","lines":"193-194","section":"hosted-server-card-location","level":"should","keywords":["SHOULD"],"subjectGuess":"server","text":"After a client identifies a Server Card URL from an AI Catalog, it SHOULD request that URL expressing the `application/mcp-server-card+json` media type."},
+    {"id":"server-card-draft/docs/discovery:5bdca4fb","file":"docs/discovery.md","lines":"198-199","section":"hosted-server-card-location","level":"should","keywords":["SHOULD"],"subjectGuess":"server","text":"- A client requesting a Server Card SHOULD send `Accept: application/mcp-server-card+json` on the GET request."},
+    {"id":"server-card-draft/docs/discovery:195c4318","file":"docs/discovery.md","lines":"239","section":"information-disclosure","level":"must","keywords":["MUST NOT"],"subjectGuess":"unclassified","text":"They MUST NOT include sensitive information such as:"},
+    {"id":"server-card-draft/docs/discovery:5bf8cc8f","file":"docs/discovery.md","lines":"258-259","section":"cors-requirements","level":"must","keywords":["MUST"],"subjectGuess":"server","text":"Hosted Server Card endpoints MUST include appropriate CORS headers to allow browser-based clients:"},
+    {"id":"server-card-draft/docs/discovery:18cf4406","file":"docs/discovery.md","lines":"272","section":"caching","level":"should","keywords":["SHOULD"],"subjectGuess":"host","text":"Server Card hosts SHOULD include caching headers to reduce unnecessary requests:"},
+    {"id":"server-card-draft/docs/discovery:77eba17e","file":"docs/discovery.md","lines":"278","section":"caching","level":"should","keywords":["SHOULD"],"subjectGuess":"host","text":"Hosts SHOULD also return an `ETag` response header."},
+    {"id":"server-card-draft/docs/discovery:980d371e","file":"docs/discovery.md","lines":"281-282","section":"caching","level":"should","keywords":["SHOULD"],"subjectGuess":"client","text":"After receiving an `ETag`, clients SHOULD send its value in the `If-None-Match` header on subsequent requests for the same resource."},
+    {"id":"server-card-draft/docs/discovery:5e7f1de0","file":"docs/discovery.md","lines":"282-283","section":"caching","level":"should","keywords":["SHOULD"],"subjectGuess":"host","text":"Hosts SHOULD honor `If-None-Match` and return `304 Not Modified` when the selected representation has not changed."},
+    {"id":"server-card-draft/docs/discovery:c53e0b2b","file":"docs/discovery.md","lines":"289","section":"transport-security","level":"must","keywords":["MUST"],"subjectGuess":"server","text":"Hosted Server Cards MUST be served over HTTPS (TLS 1.2 or later) in production."},
+    {"id":"server-card-draft/docs/discovery:f377475b","file":"docs/discovery.md","lines":"289-290","section":"transport-security","level":"may","keywords":["MAY"],"subjectGuess":"unclassified","text":"HTTP MAY be used for local development only."},
+    {"id":"server-card-draft/docs/discovery:a2fa5431","file":"docs/discovery.md","lines":"294","section":"denial-of-service","level":"should","keywords":["SHOULD"],"subjectGuess":"server","text":"MCP Servers SHOULD implement rate limiting on their Server Card endpoint to prevent abuse."},
+    {"id":"server-card-draft/docs/discovery:489a8235","file":"docs/discovery.md","lines":"296-297","section":"denial-of-service","level":"should","keywords":["SHOULD"],"subjectGuess":"client","text":"MCP Clients SHOULD respect `Cache-Control` headers, use returned `ETag` validators as described in Caching, and avoid unnecessary polling."}
+  ]
+}

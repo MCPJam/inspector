@@ -1,4 +1,5 @@
 import { createTurnAuthorizationRenewal } from "./turn-authorization-renewal";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 import {
   turnAuthorizationIdentity,
   turnAuthorizationPart,
@@ -18,6 +19,8 @@ export async function withPluginOperationAuthorization<T>(
   send: (
     authorization?: z.infer<typeof turnAuthorizationIdentity>,
   ) => Promise<T>,
+  /** Renews the operation's authorization while it runs. */
+  fetcher: AuthFetch,
 ): Promise<T> {
   const requestId = crypto.randomUUID();
   const result = await renew(
@@ -37,10 +40,13 @@ export async function withPluginOperationAuthorization<T>(
     expiresAt: _expiry,
     ...identity
   } = metadata.data;
-  const renewal = createTurnAuthorizationRenewal(() => ({
-    operationId: operation.invocationId,
-    requestId,
-  }));
+  const renewal = createTurnAuthorizationRenewal(
+    () => ({
+      operationId: operation.invocationId,
+      requestId,
+    }),
+    fetcher,
+  );
   renewal.accept(metadata);
   try {
     signal.throwIfAborted();

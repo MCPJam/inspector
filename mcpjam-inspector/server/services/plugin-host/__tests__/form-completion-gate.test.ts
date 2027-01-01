@@ -38,6 +38,7 @@ import {
   type PluginInvocationPorts,
   type ResolvedInvocationContext,
 } from "../invocation.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const schema = (name: string) => ({
   type: "object",
@@ -47,14 +48,6 @@ const schema = (name: string) => ({
 const legacyRequest = (name: string) => ({
   params: { mode: "form", message: `Choose ${name}`, requestedSchema: schema(name) },
 });
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 describe("legacy openai/elicitation/create gate", () => {
   function legacy() {
     const forms = createOwnedPluginLegacyForms({

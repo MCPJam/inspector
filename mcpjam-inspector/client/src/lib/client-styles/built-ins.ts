@@ -1,3 +1,4 @@
+import { githubCopilotStyles } from "./github-copilot";
 import claudeLogo from "/claude_logo.png";
 import claudeDesktopLogo from "/claude-desktop-logo.png";
 import claudeCodeLogo from "/claude_code_logo.png";
@@ -7,8 +8,6 @@ import gooseLogoDark from "/goose_logo_dark.png";
 import gooseLogoLight from "/goose_logo_light.png";
 import cursorLogo from "/cursor_logo.png";
 import copilotLogo from "/copilot_logo.png";
-import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
-import githubCopilotLogoLight from "/github_copilot_logo_light.png";
 import codexLogo from "/codex-logo.svg";
 import vscodeLogo from "/vscode_logo.svg";
 import bedrockLogo from "/bedrock_logo.svg";
@@ -90,10 +89,10 @@ import {
 } from "./openai-apps-surfaces";
 import {
   CHATGPT_DESKTOP_HOST_STYLE,
+  CHATGPT_MOBILE_HOST_STYLES,
   CHATGPT_WORK_DESKTOP_HOST_STYLE,
   CHATGPT_WORK_HOST_STYLE,
-  CLAUDE_CODE_DESKTOP_HOST_STYLE,
-  CLAUDE_CODE_WEB_HOST_STYLE,
+  CLAUDE_VARIANT_HOST_STYLES,
   CODEX_CLI_HOST_STYLE,
   GROKBOT_HOST_STYLE,
   MUSE_HOST_STYLE,
@@ -104,6 +103,7 @@ export {
   OPENAI_APPS_COPILOT_SURFACE,
   OPENAI_APPS_DESKTOP_SURFACE,
   OPENAI_APPS_FULL_SURFACE,
+  OPENAI_APPS_MOBILE_SURFACE,
 } from "./openai-apps-surfaces";
 export {
   CHATGPT_DESKTOP_HOST_STYLE,
@@ -748,6 +748,7 @@ export const BUILT_IN_HOST_STYLES: readonly HostStyleDefinition[] = [
   CLAUDE_HOST_STYLE,
   CHATGPT_HOST_STYLE,
   CHATGPT_DESKTOP_HOST_STYLE,
+  ...CHATGPT_MOBILE_HOST_STYLES,
   CHATGPT_WORK_HOST_STYLE,
   CHATGPT_WORK_DESKTOP_HOST_STYLE,
   MISTRAL_HOST_STYLE,
@@ -755,36 +756,13 @@ export const BUILT_IN_HOST_STYLES: readonly HostStyleDefinition[] = [
   SLACK_HOST_STYLE,
   CURSOR_HOST_STYLE,
   CURSOR_CLI_HOST_STYLE,
-  {
-    id: "copilot-cli",
-    mcp: {
-      protocolOverride: UIType.MCP_APPS,
-      platform: CHATGPT_PLATFORM,
-      fontCss: CHATGPT_FONT_CSS,
-      ...HOST_STYLE_CAPABILITIES["copilot-cli"],
-      resolveStyleVariables: getChatGPTStyleVariables,
-    },
-    chatUi: {
-      ...COPILOT_HOST_STYLE.chatUi,
-      label: "GitHub Copilot CLI",
-      shortLabel: "GitHub Copilot CLI",
-      pickerDescription: "GitHub Copilot CLI in a hosted sandbox",
-      // GitHub Copilot's own mark, not Microsoft 365 Copilot's. It is a flat
-      // silhouette, so it flips with the theme like Goose's.
-      logoSrc: githubCopilotLogoLight,
-      logoSrcByTheme: {
-        light: githubCopilotLogoLight,
-        dark: githubCopilotLogoDark,
-      },
-    },
-  },
+  ...githubCopilotStyles(COPILOT_HOST_STYLE.chatUi),
   COPILOT_HOST_STYLE,
   CODEX_HOST_STYLE,
   CODEX_CLI_HOST_STYLE,
   OPENCODE_HOST_STYLE,
   CLAUDE_CODE_HOST_STYLE,
-  CLAUDE_CODE_DESKTOP_HOST_STYLE,
-  CLAUDE_CODE_WEB_HOST_STYLE,
+  ...CLAUDE_VARIANT_HOST_STYLES,
   CLAUDE_DESKTOP_HOST_STYLE,
   VSCODE_HOST_STYLE,
   AGENTCORE_HOST_STYLE,

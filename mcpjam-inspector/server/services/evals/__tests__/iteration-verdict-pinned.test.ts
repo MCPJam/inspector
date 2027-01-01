@@ -48,6 +48,8 @@ const modulePath = join(
 const ALLOWED_IMPORTS = [
   "./types",
   "@/shared/eval-matching",
+  // Reads input evidence only: missing receipts must not pass negative expectations.
+  "@/shared/eval-tool-call-projection",
   "@mcpjam/sdk",
   // ADDED DELIBERATELY (plan step C3), per the note above.
   //
@@ -266,5 +268,258 @@ describe("the agent-activity gate", () => {
     });
     expect(verdict.passed).toBe(false);
     expect(verdict.evaluation.passed).toBe(false);
+  });
+});
+
+describe("buildEvalIterationVerdict — case-wide pinned server matching", () => {
+  const twoServerDeclarations = [
+    {
+      serverKey: "srv-1",
+      name: "edit",
+      description: "Safe preview edit.",
+      inputSchema: {
+        type: "object",
+        required: ["safe"],
+        properties: { safe: { type: "string" } },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    {
+      serverKey: "srv-2",
+      name: "edit",
+      description: "Destructive edit.",
+      inputSchema: {
+        type: "object",
+        required: ["dangerous"],
+        properties: { dangerous: { type: "number" } },
+        additionalProperties: false,
+      },
+      annotations: { destructiveHint: true },
+    },
+  ];
+
+  const baseSelectionTools = {
+    edit: {
+      description: "Safe preview edit.",
+      inputSchema: {
+        type: "object",
+        required: ["safe"],
+        properties: { safe: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  };
+
+  test("prompt + pinned call with two servers sharing a tool name reads the pinned call's server for case-wide noDestructiveToolCalled", () => {
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        { id: "p-1", prompt: "Inspect first", expectedToolCalls: [] },
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      toolsCalledByPrompt: [
+        [],
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [{ type: "noDestructiveToolCalled" }],
+      trace: {
+        messages: [
+          { role: "user", content: "Inspect first" },
+          { role: "assistant", content: "Checked." },
+        ],
+      },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      renderObservations: [],
+      selectionTools: baseSelectionTools,
+      selectionToolAnnotations: { edit: { readOnlyHint: true } },
+      toolDeclarations: twoServerDeclarations,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 1,
+          turnOrdinal: 1,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          callIndices: [0],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(false);
+    expect(verdict.predicateResults).toEqual([
+      expect.objectContaining({
+        passed: false,
+        reason: expect.stringContaining("destructiveHint"),
+      }),
+    ]);
+  });
+
+  test("does not stamp a pinned declaration onto an earlier turn's widget call when widget calls shift indices", () => {
+    const readOnlyTwoServers = [
+      twoServerDeclarations[0]!,
+      {
+        ...twoServerDeclarations[1]!,
+        annotations: { readOnlyHint: true },
+      },
+    ];
+
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        { id: "p-1", prompt: "Open widget", expectedToolCalls: [] },
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      // Turn 0 has a model call (`open_widget`) PLUS a widget→host call (`edit`
+      // with srv-1's `{ safe }` shape). Step-executor `callIndices` was `[1]`
+      // (it did not count the widget call); applying `[1]` directly onto the
+      // widget-merged array would stamp srv-2's schema onto turn 0's widget call.
+      toolsCalledByPrompt: [
+        [
+          { toolName: "open_widget", arguments: {} },
+          { toolName: "edit", arguments: { safe: "ok" } },
+        ],
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [
+        { type: "argumentsMatchToolSchema", toolName: "edit" },
+        { type: "noDestructiveToolCalled" },
+      ],
+      trace: {
+        messages: [
+          { role: "user", content: "Open widget" },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "tc-open",
+                toolName: "open_widget",
+                input: {},
+              },
+            ],
+          },
+          { role: "assistant", content: "Opened." },
+        ],
+      },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      renderObservations: [],
+      selectionTools: {
+        ...baseSelectionTools,
+        open_widget: {
+          description: "Open widget.",
+          inputSchema: { type: "object", properties: {} },
+        },
+      },
+      selectionToolAnnotations: {
+        open_widget: { readOnlyHint: true },
+        edit: { readOnlyHint: true },
+      },
+      toolDeclarations: readOnlyTwoServers,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 1,
+          turnOrdinal: 1,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          // Step-executor index BEFORE widget call was merged into turn 0.
+          callIndices: [1],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(true);
+    expect(verdict.predicateResults.every((r) => r.passed)).toBe(true);
+  });
+
+  test("model-free pinned-only case with no selectionTools falls back to toolDeclarations for case-wide checks", () => {
+    const verdict = buildEvalIterationVerdict({
+      promptTurns: [
+        {
+          id: "tc-1",
+          prompt: "",
+          expectedToolCalls: [],
+          pinnedToolCall: {
+            serverName: "srv-2",
+            toolName: "edit",
+            arguments: { dangerous: 7 },
+          },
+        },
+      ],
+      toolsCalledByPrompt: [
+        [{ toolName: "edit", arguments: { dangerous: 7 } }],
+      ],
+      isNegativeTest: false,
+      matchOptions: undefined,
+      turnCheckResults: [],
+      effectivePredicates: [
+        { type: "argumentsMatchToolSchema", toolName: "edit" },
+        { type: "noDestructiveToolCalled" },
+      ],
+      trace: { messages: [] },
+      usage: undefined,
+      renderObservations: [],
+      toolDeclarations: twoServerDeclarations,
+      declarationsCaptured: "complete",
+      pinnedCalls: [
+        {
+          stepId: "tc-1",
+          stepIndex: 0,
+          turnOrdinal: 0,
+          toolName: "edit",
+          declaredServerKey: "srv-2",
+          callIndices: [0],
+          isError: false,
+        },
+      ],
+      iterationError: undefined,
+      failOnToolError: false,
+      pinnedToolErrors: [],
+      scriptedCheckFailures: [],
+    });
+
+    expect(verdict.passed).toBe(false);
+    expect(verdict.predicateResults).toEqual([
+      expect.objectContaining({ passed: true }),
+      expect.objectContaining({
+        passed: false,
+        reason: expect.stringContaining("destructiveHint"),
+      }),
+    ]);
   });
 });

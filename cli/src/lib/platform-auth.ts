@@ -15,12 +15,12 @@ import {
   createInteractiveAuthorizationSession,
   generateCodeChallenge,
   generateRandomString,
+  nodeBackendFetch,
   openUrlInBrowser,
 } from "@mcpjam/sdk";
 import { getOAuthAccessToken as getSharedOAuthAccessToken, exchangePlatformToken } from "@mcpjam/sdk/platform-auth";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
 import {
-  backendFetch,
   isMcpjamDeploymentError,
   resolveDeployment,
 } from "@mcpjam/sdk/internal/deployment";
@@ -220,7 +220,7 @@ export async function runPlatformLogin(
   const fetchFn = deps.fetchFn ?? fetch;
   // MCPJam's own endpoints refuse redirects; the sign-in provider's token
   // endpoint is not MCPJam and keeps plain `fetch`.
-  const mcpjamFetch = backendFetch(deps.fetchFn);
+  const mcpjamFetch = nodeBackendFetch(deps.fetchFn);
   const config = await fetchCliAuthConfig(
     target.origin,
     mcpjamFetch,

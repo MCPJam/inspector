@@ -132,6 +132,7 @@ const REASONS = {
 };
 
 export function NotesPane({
+  blind,
   item,
   notes,
   isMine,
@@ -142,6 +143,7 @@ export function NotesPane({
   onCompose,
   onAdd,
 }: {
+  blind: boolean;
   item: QueueItem;
   notes: SessionNote[];
   // The signed-in member's own notes, which unlock MCPJam's guess for them.
@@ -208,7 +210,7 @@ export function NotesPane({
           </div>
         )}
       </div>
-      <div>
+      {!blind && <div>
         <h3 className="mb-1 text-sm font-semibold">Why it is in your queue</h3>
         <p className="text-sm leading-snug">
           {reason.kind === "group" ? REASONS.group(reason.groupSize) : REASONS[reason.kind]()}
@@ -216,7 +218,7 @@ export function NotesPane({
         {item.digest.error ? (
           <p className="mt-1 text-xs text-destructive">{item.digest.error}</p>
         ) : null}
-      </div>
+      </div>}
       {guess ? (
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">

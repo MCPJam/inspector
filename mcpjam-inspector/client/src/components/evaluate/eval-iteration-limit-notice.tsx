@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, useContext } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { PreflightNotice } from "./preflight-notice";
 
@@ -30,5 +30,27 @@ export function EvalIterationLimitNotice({
     >
       <p role="status">{limit.reason}</p>
     </PreflightNotice>
+  );
+}
+
+export function RunDisabledNotice({
+  reason,
+  onClose,
+}: {
+  reason: string;
+  onClose: () => void;
+}) {
+  const limit = useContext(EvalIterationLimitContext);
+  if (limit?.reason !== reason) {
+    return <p role="alert" className="text-xs text-destructive">{reason}</p>;
+  }
+  return (
+    <EvalIterationLimitNotice
+      limit={limit}
+      onOpen={() => {
+        onClose();
+        limit.open();
+      }}
+    />
   );
 }

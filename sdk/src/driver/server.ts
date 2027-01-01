@@ -79,9 +79,10 @@ export function serveDriver(connection: RpcConnection): {
     const { params: schema } = protocolMethods[method];
     const handler = handlers[method] as (
       params: unknown,
-      context: typeof ctx
+      context: typeof ctx,
+      abortSignal: AbortSignal
     ) => Promise<unknown>;
-    connection.handle(method, async (raw) => {
+    connection.handle(method, async (raw, { abortSignal }) => {
       if (client === undefined && method !== "driver.hello") {
         throw new DriverError(
           DriverErrorCode.NotInitialized,
@@ -96,7 +97,7 @@ export function serveDriver(connection: RpcConnection): {
           { issues: toWire(parsed.error.issues) as Record<string, unknown> }
         );
       }
-      return toWire(await handler(parsed.data, ctx));
+      return toWire(await handler(parsed.data, ctx, abortSignal));
     });
   }
 

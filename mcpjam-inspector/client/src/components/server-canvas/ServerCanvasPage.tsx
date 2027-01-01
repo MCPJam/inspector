@@ -38,7 +38,6 @@ import { ServerCanvasSidePanel } from "./ServerCanvasSidePanel";
 import { ServerFeatureMap } from "./ServerFeatureMap";
 import { formatEvidenceTime } from "./feature-states";
 import { buildFeatureCards, resolveFeatureSelection } from "./feature-tree";
-import { overviewCapabilities } from "./overview-capabilities";
 import { useServerCanvasRefresh } from "./server-canvas-refresh";
 import { useServerCanvasUrlState } from "./server-canvas-url";
 import { useServerFeatureEvidence } from "./use-server-feature-evidence";
@@ -139,10 +138,6 @@ export function ServerCanvasPage({
     () => resolveFeatureSelection(url.featureId, SERVER_FEATURE_CATALOG),
     [url.featureId],
   );
-  const capabilities = useMemo(
-    () => overviewCapabilities({ status: evidence.status, selected, evaluation }),
-    [evidence.status, selected, evaluation],
-  );
 
   const runChecks = useCallback(
     () => navigate(buildConformanceRunServerPath(server.name)),
@@ -153,9 +148,7 @@ export function ServerCanvasPage({
     [navigate, projectId],
   );
   const connect = useCallback(() => {
-    if (connection.isConnected)
-      void connection.connect({ allowInteractiveOAuthFlow: false });
-    else connection.toggle(true);
+    connection.toggle(true);
   }, [connection]);
   const onAction = (action: FeatureNextAction) => {
     if (action === "connect" || action === "reconnect") connect();
@@ -299,7 +292,6 @@ export function ServerCanvasPage({
                 controller={controller}
                 detail={detail}
                 projectXaaDefaultIdentity={projectXaaDefaultIdentity}
-                evaluatedCapabilities={capabilities}
               />
             </div>
           </ResizablePanel>

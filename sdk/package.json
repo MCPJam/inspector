@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/sdk",
-  "version": "12.4.0",
+  "version": "12.13.1",
   "description": "MCP server unit testing, end to end (e2e) testing, and server evals",
   "type": "module",
   "main": "dist/index.js",
@@ -11,6 +11,11 @@
       "types": "./dist/platform-auth.d.ts",
       "import": "./dist/platform-auth.js",
       "default": "./dist/platform-auth.js"
+    },
+    "./internal/ai-sdk-warnings": {
+      "types": "./dist/internal/ai-sdk-warnings.d.ts",
+      "import": "./dist/internal/ai-sdk-warnings.js",
+      "default": "./dist/internal/ai-sdk-warnings.js"
     },
     "./internal/telemetry": {
       "types": "./dist/internal/telemetry.d.ts",
@@ -31,6 +36,11 @@
       "types": "./dist/internal/network-proxy.d.ts",
       "import": "./dist/internal/network-proxy.js",
       "default": "./dist/internal/network-proxy.js"
+    },
+    "./internal/report-plugin": {
+      "types": "./dist/internal/report-plugin.d.ts",
+      "import": "./dist/internal/report-plugin.js",
+      "default": "./dist/internal/report-plugin.js"
     },
     "./internal/mcp-surface": {
       "types": "./dist/internal/mcp-surface.d.ts",
@@ -82,8 +92,17 @@
       "import": "./dist/model-native-ids.js",
       "default": "./dist/model-native-ids.js"
     },
+    "./internal/provider-tool-names": {
+      "types": "./dist/provider-tool-names.d.ts",
+      "import": "./dist/provider-tool-names.js",
+      "default": "./dist/provider-tool-names.js"
+    },
     "./model-factory": {
       "types": "./dist/model-factory.d.ts",
+      "browser": "./dist/model-factory.js",
+      "worker": "./dist/model-factory.js",
+      "workerd": "./dist/model-factory.js",
+      "node": "./dist/model-factory-node.js",
       "import": "./dist/model-factory.js",
       "default": "./dist/model-factory.js"
     },
@@ -228,6 +247,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@mcpjam/testing": "*",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@modelcontextprotocol/server-everything": "^2026.8.31",
@@ -260,7 +280,7 @@
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/xai": "5.0.20",
     "@cfworker/json-schema": "^4.1.1",
-    "@mcpjam/evaluators": "^0.11.0",
+    "@mcpjam/evaluators": "^0.12.1",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/ext-apps": "^1.7.4",
     "@modelcontextprotocol/server": "2.3.1",

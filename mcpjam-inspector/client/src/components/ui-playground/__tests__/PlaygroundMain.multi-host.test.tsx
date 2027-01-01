@@ -12,6 +12,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
+import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
 import { useSignOutStore } from "@/stores/sign-out-store";
 import { GUEST_LOCKED_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
@@ -20,6 +23,12 @@ import type { HostDetail } from "@/hooks/useClients";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import { savePreviewedHostId } from "@/lib/previewed-client-storage";
 import { usePluginOnboardingIntentStore } from "@/lib/plugin-onboarding-intent";
+
+/** The Playground's handle, as PlaygroundCenter passes it. */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -736,6 +745,7 @@ describe("PlaygroundMain — multi-host render path", () => {
     serverName: "test-server",
     pendingExecution: null,
     onExecutionInjected: vi.fn(),
+    devtools: PLAYGROUND_DEVTOOLS,
   };
 
   it("refuses imported plugin setup in Compare without selecting or sending to a lane", async () => {
@@ -1369,12 +1379,14 @@ describe("PlaygroundMain — multi-host render path", () => {
   // What matters here is that the grid asks the question at all, per column,
   // and does not re-answer it with a copy that drifts.
   it.each([
-    { guest: true, granted: true, enabled: undefined, expected: ["browser"] },
-    { guest: true, granted: false, enabled: undefined, expected: [] },
-    { guest: true, granted: true, enabled: false, expected: [] },
-    { guest: false, granted: true, enabled: undefined, expected: ["browser"] },
-    { guest: false, granted: true, enabled: false, expected: [] },
-  ])("resolves comparison Browser tools: guest=$guest consent=$granted host=$enabled", ({ guest, granted, enabled, expected }) => {
+    { guest: true, granted: true, enabled: undefined, hosted: true, expected: [] },
+    { guest: true, granted: true, enabled: undefined, hosted: false, expected: ["browser"] },
+    { guest: true, granted: false, enabled: undefined, hosted: false, expected: [] },
+    { guest: true, granted: true, enabled: false, hosted: false, expected: [] },
+    { guest: false, granted: true, enabled: undefined, hosted: false, expected: ["browser"] },
+    { guest: false, granted: true, enabled: false, hosted: false, expected: [] },
+  ])("resolves comparison Browser tools: guest=$guest consent=$granted host=$enabled hosted=$hosted", ({ guest, granted, enabled, hosted, expected }) => {
+    setHostedModeForTest(hosted);
     browserFixture.guest = guest;
     browserFixture.granted = granted;
     multiHostFixture.hostList = [{ hostId: "h-A", name: "A" }, { hostId: "h-B", name: "B" }];
@@ -1669,7 +1681,17 @@ describe("PlaygroundMain — multi-host render path", () => {
     return byColumn;
   }
 
+  it("does not request local execution in any hosted comparison column", () => {
+    setHostedModeForTest(true);
+    seedClaudeCodeAndCodexGrid("h-cc");
+    render(<PlaygroundMain {...defaultProps} />);
+    const byColumn = requestedByColumn();
+    expect(byColumn.get("h-cc")).toBe(false);
+    expect(byColumn.get("h-codex")).toBe(false);
+  });
+
   it("asks the local-execution question per column, not once per page", () => {
+    setHostedModeForTest(false);
     seedClaudeCodeAndCodexGrid("h-cc");
 
     render(<PlaygroundMain {...defaultProps} />);
@@ -1685,6 +1707,7 @@ describe("PlaygroundMain — multi-host render path", () => {
   });
 
   it("gives the local target to the Codex column when Codex is previewed", () => {
+    setHostedModeForTest(false);
     seedClaudeCodeAndCodexGrid("h-codex");
 
     render(<PlaygroundMain {...defaultProps} />);
@@ -2325,6 +2348,7 @@ describe("PlaygroundMain — multi-host render path", () => {
     { harnesses: ["codex"], cancel: true },
     { harnesses: ["codex", "claude-code"], cancel: false },
   ])("gates a shared send with MCPJam previewed ($harnesses, cancel=$cancel)", async ({ harnesses, cancel }) => {
+    setHostedModeForTest(false);
     const projectId = "convex-shared-id";
     mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
     const clients = [
@@ -2388,6 +2412,7 @@ describe("PlaygroundMain — multi-host render path", () => {
     { status: 404, kind: "not-found", shouldSend: true },
     { status: 503, kind: "unavailable", shouldSend: false },
   ])("checks shared sends when local availability returns $status", async ({ status, kind, shouldSend }) => {
+    setHostedModeForTest(false);
     const projectId = "convex-shared-id";
     mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
     const clients = [
@@ -2923,6 +2948,7 @@ describe("PlaygroundMain — environment mode", () => {
     serverName: "test-server",
     pendingExecution: null,
     onExecutionInjected: vi.fn(),
+    devtools: PLAYGROUND_DEVTOOLS,
   };
 
   const preview = {

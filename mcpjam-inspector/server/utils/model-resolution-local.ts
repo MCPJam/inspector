@@ -119,16 +119,18 @@ export class ModelResolutionRefusalError extends Error {
 const AZURE_DEPLOYMENT_MISSING = "azure_deployment";
 
 /**
- * Whether a refusal is the organization's own configuration working as
- * designed: its AI-key policy, or an Azure model it never named a deployment
- * for. The organization fixes either in its settings, so it is recorded and
- * never paged.
+ * Whether a refusal is the user's or organization's configuration working as
+ * designed: the org's AI-key policy, a configuration-class code (a missing key
+ * or connection, a model that can't do what the case asks), or an Azure model
+ * the org never named a deployment for. The user fixes each in settings or in
+ * the case, so it is recorded and never paged.
  */
 export function isOrgConfigurationRefusal(
   error: ModelResolutionRefusalError,
 ): boolean {
   return (
     isOrgKeyPolicyRefusalCode(error.code) ||
+    isAiConfigurationRefusalCode(error.code) ||
     (error.refusals.length > 0 &&
       error.refusals.every(
         (refusal) => refusal.evidence?.missing === AZURE_DEPLOYMENT_MISSING,

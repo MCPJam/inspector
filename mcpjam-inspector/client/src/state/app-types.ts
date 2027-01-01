@@ -1,3 +1,4 @@
+import type { SignInReason } from "@/shared/connect-failure";
 import type { MCPServerConfig, NormalizedError } from "@mcpjam/sdk/browser";
 import { OauthTokens } from "@/shared/types.js";
 import type {
@@ -12,6 +13,7 @@ import type {
   ProjectClientConfig,
   ProjectConnectionDefaults,
 } from "@/lib/client-config";
+import type { McpProtocolVersion } from "@/lib/client-config-v2";
 import type { OAuthTrace } from "@/lib/oauth/oauth-trace";
 
 export type ConnectionStatus =
@@ -60,6 +62,14 @@ export interface ServerWithName {
    * should prefer `lastNormalizedError` and fall back to `lastError`.
    */
   lastNormalizedError?: NormalizedError;
+  /**
+   * The active client's protocol-version pin this server turned down after a
+   * client switch. While the active client still pins it, the browser's
+   * connection negotiates the version instead. Every Compare pane uses that
+   * one connection, so a pin only the lead pane's client has must not
+   * disconnect the server for the other panes. Runtime only, like `lastError`.
+   */
+  unsupportedHostProtocolPin?: McpProtocolVersion;
   lastOAuthTrace?: OAuthTrace;
   enabled?: boolean;
   /** Whether OAuth is explicitly enabled for this server. When false, reconnect skips OAuth flow. */
@@ -211,7 +221,14 @@ export type AgentServerInfo = {
 
 export type AppAction =
   | { type: "HYDRATE_STATE"; payload: AppState }
-  | { type: "CLEAR_RUNTIME_STATE" }
+  | {
+      type: "CLEAR_RUNTIME_STATE";
+      /**
+       * A signed-in user opened another project. All cloud projects share the
+       * local project's copy of their servers, so drop that copy too.
+       */
+      projectClosed?: boolean;
+    }
   | { type: "UPSERT_SERVER"; name: string; server: ServerWithName }
   | {
       type: "CONNECT_REQUEST";
@@ -233,6 +250,8 @@ export type AppAction =
     }
   | {
       type: "CONNECT_FAILURE";
+      failureStep?: "sign_in" | "setup";
+      signInReason?: SignInReason;
       name: string;
       error: string;
       /**
@@ -257,8 +276,23 @@ export type AppAction =
       normalized?: NormalizedError;
     }
   | { type: "CONNECT_CANCELLED"; name: string; wasConnected: boolean }
-  | { type: "REMOVE_SERVER"; name: string }
-  | { type: "SYNC_AGENT_STATUS"; servers: AgentServerInfo[] }
+  | {
+      type: "PROTOCOL_PIN_UNSUPPORTED";
+      name: string;
+      pin: McpProtocolVersion | undefined;
+    }
+  | {
+      type: "REMOVE_SERVER";
+      name: string;
+      /** The project it was removed in, if the user may have left it since. */
+      projectId?: string;
+    }
+  | {
+      type: "SYNC_AGENT_STATUS";
+      servers: AgentServerInfo[];
+      /** Servers this list is out of date for: leave them as they are. */
+      keep?: string[];
+    }
   | { type: "SELECT_SERVER"; name: string }
   | { type: "SET_MULTI_SELECTED"; names: string[] }
   | { type: "SET_MULTI_MODE"; enabled: boolean }

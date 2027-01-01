@@ -3,11 +3,23 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
 import { useHostContextStore } from "@/stores/client-context-store";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
 
 // Mock lucide-react icons
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Loader2: s,
+    Search: s,
+    ShieldCheck: s,
+    ShieldX: s,
+    Wrench: s,
     AlignLeft: s,
     AlertCircle: s,
     Box: s,
@@ -133,6 +145,12 @@ describe("ToolPart display mode controls", () => {
         minimalMode={options?.minimalMode}
         allowInlineEdit={options?.allowInlineEdit}
       />,
+      // The Playground's tools, so minimal mode is what hides them.
+      {
+        wrapper: withDevtools(
+          createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+        ),
+      },
     );
 
   it("shows all display mode buttons enabled when appSupportedDisplayModes is undefined", () => {
@@ -261,20 +279,28 @@ describe("ToolPart display mode controls", () => {
     ).not.toBeInTheDocument();
   });
 
+  const recorded = {
+    resourceUri: "ui://widget/create-view.html",
+    csp: { connectDomains: ["https://api.example.com"] },
+    permissions: { clipboardWrite: {} },
+    permissive: false,
+    prefersBorder: true,
+  };
+
   it("shows recorded Data and CSP without live display or edit controls", async () => {
     const user = userEvent.setup();
+    // A replay's review set carries the debug tabs.
     render(
       <ToolPart
         part={basePart as any}
         uiType="mcp-apps"
-        recordedWidgetDiagnostics={{
-          resourceUri: "ui://widget/create-view.html",
-          csp: { connectDomains: ["https://api.example.com"] },
-          permissions: { clipboardWrite: {} },
-          permissive: false,
-          prefersBorder: true,
-        }}
+        recordedWidgetDiagnostics={recorded}
       />,
+      {
+        wrapper: withDevtools(
+          createPlaygroundTools("replays", REPLAY_TOOL_VIEWS),
+        ),
+      },
     );
 
     expect(screen.getByLabelText("Data")).toBeInTheDocument();
@@ -295,5 +321,18 @@ describe("ToolPart display mode controls", () => {
     expect(screen.getByTestId("recorded-widget-diagnostics")).toHaveTextContent(
       "https://api.example.com",
     );
+  });
+
+  it("shows no debug tabs where the surface's handle doesn't carry them", () => {
+    render(
+      <ToolPart
+        part={basePart as any}
+        uiType="mcp-apps"
+        recordedWidgetDiagnostics={recorded}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Data")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Sandbox")).not.toBeInTheDocument();
   });
 });

@@ -16,7 +16,6 @@ import {
   useState,
 } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
-import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { ConformanceToolNameInput } from "./ConformanceToolNameInput";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
@@ -35,15 +34,15 @@ import {
 } from "@/lib/host-compat/use-host-compat";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
-import { OWN_INPUT_PROBES } from "@/shared/conformance-own-input-probes";
+import { linksUiResource } from "@/shared/conformance-apps-probe";
+import { ownInputProbeKey } from "@/shared/conformance-own-input-probes";
 import {
-  LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
-  LOGS_CHECK,
-  INPUT_REQUEST_KEYS_CHECK,
-  PROBE_CHECKS,
-  SERVER_REQUESTS_CHECK,
-  STREAM_NOTIFICATIONS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  checkToolProbe,
+  pickCheckTool,
   probeKeyFor,
   type ConformanceProbe,
   type ConformanceProbeKey,
@@ -89,6 +88,26 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   },
 };
 
+/**
+ * S128's and S129's own fields. Each may call any tool, so it does not use the output
+ * check's words or its list of tools that declare an output schema.
+ */
+const MISSING_NAME_HEADER_COPY: ProbeCopy = {
+  label: "Tool to call without the Mcp-Name header",
+  hint: "Pick a tool that is safe to call. MCPJam calls it once without the Mcp-Name header, and your server must refuse the call.",
+  unsetHint: "Pick a tool to run this check.",
+};
+
+/**
+ * S124's own field. It needs a tool with an x-mcp-header argument, so it has
+ * its own words too.
+ */
+const PARAM_HEADER_MISMATCH_COPY: ProbeCopy = {
+  label: "Tool with a header argument",
+  hint: "Called once. Pick a tool with an x-mcp-header argument and give that argument a value.",
+  unsetHint: "Pick a tool to run this check.",
+};
+
 interface ToolOption {
   name: string;
   readOnly: boolean;
@@ -100,6 +119,8 @@ interface ToolOption {
   /** Legacy task tools the runner can pick without a manual selection. */
   taskSupport?: "required" | "optional";
   inputSchema?: Record<string, unknown>;
+  /** Links a UI resource: the tools the Apps tool-call check can grade. */
+  linksUi?: boolean;
 }
 
 /** Read-only tools first: they are the likeliest safe choice. */
@@ -146,6 +167,7 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
         argProperties: tool.inputSchema?.properties,
         inputSchema: tool.inputSchema,
         hasOutputSchema: tool.outputSchema !== undefined,
+        linksUi: linksUiResource(tool._meta),
         taskSupport:
           taskSupport === "required" || taskSupport === "optional"
             ? taskSupport
@@ -350,6 +372,7 @@ export function ConformanceProbeField({
   onValidChange,
   showLevel = false,
   forCheck,
+  hideNone = false,
 }: (
   | { probeKey: ConformanceProbeKey; copy?: never }
   // A field outside the protocol and Tasks probes brings its own words.
@@ -357,6 +380,8 @@ export function ConformanceProbeField({
 ) & {
   tools: ProbeTools;
   probe: ConformanceProbe | undefined;
+  /** Leave "Not set" out while a tool is set: the field must keep one. */
+  hideNone?: boolean;
   onChange: (probe: ConformanceProbe | undefined) => void;
   /** False while the Raw JSON box holds text that does not parse. */
   onValidChange?: (valid: boolean) => void;
@@ -455,7 +480,9 @@ export function ConformanceProbeField({
             />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE}>Not set</SelectItem>
+            {hideNone && toolName !== NONE ? null : (
+              <SelectItem value={NONE}>Not set</SelectItem>
+            )}
             {!listed && toolName !== NONE ? (
               <SelectItem value={toolName} className="*:[span]:last:flex-1">
                 {selected ? (
@@ -521,128 +548,65 @@ export function ConformanceProbeField({
   );
 }
 
-function sameArguments(
-  a: Record<string, unknown> | undefined,
-  b: Record<string, unknown> | undefined,
-): boolean {
-  return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
-}
-
 /**
- * A check's own tool, under its row. The dropdown always shows, filled with
- * the tool the check inherits until the operator picks another. A change to
- * the tool or its arguments becomes this check's own choice and clears the
- * box; ticking the box drops that choice. A change that keeps the inherited
- * tool and arguments (the log level) still edits the inherited probe.
+ * A Tasks check's own tool, under its row. The dropdown shows the suite tool
+ * until the operator picks another, which becomes this check's own. While the
+ * suite tool is set there is no "Not set": a check with no tool of its own
+ * calls the suite tool, and a new suite tool replaces every check's own.
  */
 export function CheckToolField({
   probeKey,
   tools,
   inherited,
   override,
-  inheritLabel,
   checkTitle,
   hint,
-  showLevel = false,
   keepAnswers = false,
   onOverrideChange,
-  onInheritedChange,
   onValidChange,
 }: {
   probeKey: ConformanceProbeKey;
   tools: ProbeTools;
   inherited: ConformanceProbe | undefined;
   override: ConformanceProbe | undefined;
-  inheritLabel?: string;
   /** The row's title, so its dropdown has its own accessible name. */
   checkTitle?: string;
   hint?: string;
-  /** Also ask for the log level, under the log level filtering advice. */
-  showLevel?: boolean;
   /** Keep the task's input answers on this check's own choice. */
   keepAnswers?: boolean;
   onOverrideChange: (probe: ConformanceProbe | undefined) => void;
-  onInheritedChange?: (probe: ConformanceProbe) => void;
-  /** False while this check's own choice has no tool or a draft that does not parse. */
+  /** False while this check's arguments draft does not parse. */
   onValidChange: (valid: boolean) => void;
 }) {
-  const effective = override ?? inherited;
-  // Only the extras this check sends: a level for the log advice, answers for
-  // the update check.
-  const own = (probe: ConformanceProbe): ConformanceProbe => {
-    const { level, inputResponses, ...rest } = probe;
-    return {
-      ...rest,
-      ...(showLevel && level ? { level } : {}),
-      ...(keepAnswers && inputResponses ? { inputResponses } : {}),
-    };
-  };
-  const change = (next: ConformanceProbe | undefined) => {
-    if (
-      !override &&
-      next &&
-      inherited &&
-      onInheritedChange &&
-      next.toolName === inherited.toolName &&
-      sameArguments(next.arguments, inherited.arguments)
-    ) {
-      onInheritedChange(next);
-      return;
-    }
-    // "Not set" on this check alone leaves it waiting for a tool, rather
-    // than quietly falling back to the inherited one.
-    onOverrideChange(
-      next ? own(next) : inheritLabel ? { toolName: "" } : undefined,
-    );
-  };
-  const [draftValid, setDraftValid] = useState(true);
-  const valid = draftValid && (!override || override.toolName.trim() !== "");
-  const onValidChangeRef = useRef(onValidChange);
-  useEffect(() => {
-    onValidChangeRef.current = onValidChange;
+  // Only the extras this check sends: answers for the update check.
+  const own = ({ level: _level, inputResponses, ...rest }: ConformanceProbe) => ({
+    ...rest,
+    ...(keepAnswers && inputResponses ? { inputResponses } : {}),
   });
-  useEffect(() => {
-    onValidChangeRef.current(valid);
-  }, [valid]);
-  useEffect(() => () => onValidChangeRef.current(true), []);
   return (
     <div className="space-y-2">
-      {inheritLabel ? (
-        <label className="flex items-center gap-2 text-xs">
-          <Checkbox
-            checked={!override}
-            onCheckedChange={(inherit) =>
-              onOverrideChange(
-                inherit ? undefined : own(effective ?? { toolName: "" }),
-              )
-            }
-          />
-          {inheritLabel}
-        </label>
-      ) : null}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       <ConformanceProbeField
         probeKey={probeKey}
         tools={tools}
-        probe={effective}
-        onChange={change}
-        onValidChange={setDraftValid}
-        showLevel={showLevel}
+        probe={override ?? inherited}
+        onChange={(next) => onOverrideChange(next ? own(next) : undefined)}
+        onValidChange={onValidChange}
         forCheck={checkTitle}
+        hideNone={Boolean(inherited)}
       />
     </div>
   );
 }
 
 /**
- * What a check or advice row shows under it for its probe. The shared logging
- * field belongs to the first picked consumer without its own field; S005 and
- * S494 each have their own field. Likewise the shared input field skips S501
- * and S500, which have their own.
- * The log level filtering advice, when a logging check is picked too, shows
- * its own field filled with the shared tool, plus its log level.
+ * What a check or advice row shows under it for its tool: its own dropdown.
+ * A check with no tool of its own shows its group lead's tool (saved before
+ * each check had a picker). A pick changes only this check, and fills the
+ * checks of its group that have no tool yet (`pickCheckTool`).
  *
- * `onValidChange` names the probe, or the advice, whose input it validates.
+ * `onValidChange` names what it validates: the check, for one with its own
+ * key, else its probe.
  */
 export function ProbeCheckExtra({
   checkId,
@@ -659,171 +623,61 @@ export function ProbeCheckExtra({
   tools: ProbeTools;
   probes: ConformanceProbes;
   onProbesChange: (probes: ConformanceProbes) => void;
-  onValidChange?: (
-    part:
-      | ConformanceProbeKey
-      | "answers"
-      | typeof LOG_LEVEL_ADVICE
-      | typeof LOGGING_CAPABILITY_CHECK
-      | typeof STREAM_NOTIFICATIONS_CHECK
-      | typeof SERVER_REQUESTS_CHECK
-      | typeof INPUT_REQUEST_KEYS_CHECK,
-    valid: boolean,
-  ) => void;
+  onValidChange?: (part: string, valid: boolean) => void;
 }) {
   const key = probeKeyFor(checkId);
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
-  const showLevel = checkId === LOG_LEVEL_ADVICE;
-  const loggingChecksPicked =
-    isPicked(LOGGING_CAPABILITY_CHECK) ||
-    isPicked(LOGS_CHECK) ||
-    isPicked(STREAM_NOTIFICATIONS_CHECK);
-  const owner = PROBE_CHECKS[key].find(
-    (id) =>
-      (key !== "logProbe" ||
-        (id !== LOGGING_CAPABILITY_CHECK &&
-          id !== STREAM_NOTIFICATIONS_CHECK)) &&
-      (key !== "inputRequiredProbe" ||
-        (id !== SERVER_REQUESTS_CHECK && id !== INPUT_REQUEST_KEYS_CHECK)) &&
-      (!showLevel || id !== LOG_LEVEL_ADVICE) &&
-      checkTitle(id) !== undefined &&
-      isPicked(id),
-  );
-  const probe = probes[key];
-  const setProbe = (next: ConformanceProbe | undefined) => {
-    const all = { ...probes };
-    if (next) all[key] = next;
-    else delete all[key];
-    onProbesChange(all);
-  };
   if (key === "absentParamHeaderProbe") {
     return (
-      <CheckToolField
-        probeKey={key}
-        tools={tools}
-        inherited={undefined}
-        override={probe}
-        checkTitle={checkTitle(checkId)}
-        onOverrideChange={setProbe}
-        onValidChange={(valid) => onValidChange?.(key, valid)}
-      />
-    );
-  }
-  if (checkId === LOGGING_CAPABILITY_CHECK) {
-    return (
-      <CheckToolField
-        probeKey={key}
-        tools={tools}
-        inherited={probe}
-        override={probes.loggingCapabilityProbe}
-        inheritLabel="Use the shared logging tool"
-        checkTitle={checkTitle(checkId)}
-        onOverrideChange={(next) => {
-          const all = { ...probes };
-          if (next) all.loggingCapabilityProbe = next;
-          else delete all.loggingCapabilityProbe;
-          onProbesChange(all);
-        }}
-        onInheritedChange={setProbe}
-        onValidChange={(valid) =>
-          onValidChange?.(LOGGING_CAPABILITY_CHECK, valid)
-        }
-      />
-    );
-  }
-  if (checkId === STREAM_NOTIFICATIONS_CHECK) {
-    return (
-      <CheckToolField
-        probeKey={key}
-        tools={tools}
-        inherited={probe}
-        override={probes.streamNotificationsProbe}
-        inheritLabel="Use the shared logging tool"
-        checkTitle={checkTitle(checkId)}
-        onOverrideChange={(next) => {
-          const all = { ...probes };
-          if (next) all.streamNotificationsProbe = next;
-          else delete all.streamNotificationsProbe;
-          onProbesChange(all);
-        }}
-        onInheritedChange={setProbe}
-        onValidChange={(valid) =>
-          onValidChange?.(STREAM_NOTIFICATIONS_CHECK, valid)
-        }
-      />
-    );
-  }
-  // S501 and S500 each have their own tool next to the shared input tool.
-  const ownInput = OWN_INPUT_PROBES.find((own) => own.checkId === checkId);
-  if (ownInput) {
-    const ownKey = ownInput.key;
-    return (
-      <CheckToolField
-        probeKey={key}
-        tools={tools}
-        inherited={probe}
-        override={probes[ownKey]}
-        inheritLabel="Use the shared tool that asks for input"
-        checkTitle={checkTitle(checkId)}
-        onOverrideChange={(next) => {
-          const all = { ...probes };
-          if (next) all[ownKey] = next;
-          else delete all[ownKey];
-          onProbesChange(all);
-        }}
-        onInheritedChange={setProbe}
-        onValidChange={(valid) => onValidChange?.(ownInput.checkId, valid)}
-      />
-    );
-  }
-  if (owner === checkId) {
-    return (
       <ConformanceProbeField
         probeKey={key}
         tools={tools}
-        probe={probe}
-        onChange={setProbe}
+        probe={probes[key]}
+        forCheck={checkTitle(checkId)}
+        onChange={(next) => {
+          const all = { ...probes };
+          if (next) all[key] = next;
+          else delete all[key];
+          onProbesChange(all);
+        }}
         onValidChange={(valid) => onValidChange?.(key, valid)}
-        showLevel={showLevel}
       />
     );
   }
-  // Only the log level filtering advice shares its tool with an earlier row.
-  if (!showLevel) return null;
-  if (!loggingChecksPicked) {
-    return (
-      <ConformanceProbeField
-        probeKey={key}
-        tools={tools}
-        probe={probe}
-        onChange={setProbe}
-        onValidChange={(valid) => onValidChange?.(key, valid)}
-        showLevel
-      />
-    );
-  }
-  const ownerTitle = owner ? checkTitle(owner) : undefined;
+  // S128, S129 and S124 may call any tool, so they have their own words.
+  const paramHeader = checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK;
+  const nameHeader =
+    paramHeader ||
+    checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK ||
+    checkId === MISSING_NAME_HEADER_STATUS_CHECK;
   return (
-    <CheckToolField
-      probeKey={key}
+    <ConformanceProbeField
+      {...(paramHeader
+        ? { copy: PARAM_HEADER_MISMATCH_COPY }
+        : nameHeader
+          ? { copy: MISSING_NAME_HEADER_COPY }
+          : { probeKey: key })}
       tools={tools}
-      inherited={probe}
-      override={probes.logLevelOverride}
-      inheritLabel={
-        ownerTitle
-          ? `Use the tool from ${ownerTitle}`
-          : "Use the shared logging tool"
+      probe={checkToolProbe(probes, checkId)}
+      // The group's lead keeps the field's plain name, as before each check
+      // had its own; the others name their check.
+      forCheck={ownInputProbeKey(checkId) ? checkTitle(checkId) : undefined}
+      showLevel={checkId === LOG_LEVEL_ADVICE}
+      onChange={(next) =>
+        onProbesChange(
+          pickCheckTool(probes, checkId, next, (id) =>
+            // The output check grades only a tool with an output schema.
+            probeKeyFor(id) !== "toolCallProbe" ||
+            ownInputProbeKey(id) !== undefined ||
+            tools.tools.some(
+              (tool) => tool.name === next?.toolName && tool.hasOutputSchema,
+            ),
+          ),
+        )
       }
-      checkTitle={checkTitle(checkId)}
-      showLevel
-      onOverrideChange={(next) => {
-        const all = { ...probes };
-        if (next) all.logLevelOverride = next;
-        else delete all.logLevelOverride;
-        onProbesChange(all);
-      }}
-      onInheritedChange={setProbe}
-      onValidChange={(valid) => onValidChange?.(LOG_LEVEL_ADVICE, valid)}
+      onValidChange={(valid) =>
+        onValidChange?.(ownInputProbeKey(checkId) ? checkId : key, valid)
+      }
     />
   );
 }

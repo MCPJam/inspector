@@ -66,6 +66,7 @@ export interface WebClientEnvironment {
    */
   openBrowser(args: {
     webAccountId: string;
+    accountEmail?: string;
     sites: readonly string[];
     signal?: AbortSignal;
     waitUntil?: number;
@@ -82,6 +83,7 @@ export interface WebClientEnvironment {
    * call that lands on another replica still finds its turn.
    */
   turnGate?: {
+    frontDesk?: import("./front-desk.js").FrontDesk;
     open(window: { connectorId: string; runId: string; turnId: string }): Promise<void>;
     close(turnId: string): Promise<void>;
   };

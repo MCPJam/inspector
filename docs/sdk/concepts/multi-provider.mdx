@@ -57,7 +57,7 @@ const additionTest = new EvalTest({
   name: "addition",
   test: async (agent) => {
     const r = await agent.run("Add 2 and 3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 });
 
@@ -92,7 +92,7 @@ async function compareProviders() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
   });
   await manager.connectToServer("everything");
@@ -102,9 +102,9 @@ async function compareProviders() {
   const suite = new EvalSuite({ name: "Tool Selection" });
 
   suite.add(new EvalTest({
-    id: "c_add",
-    name: "add",
-    test: async (a) => (await a.run("Add 2+3")).hasToolCall("add"),
+    id: "c_get_sum",
+    name: "get-sum",
+    test: async (a) => (await a.run("Add 2+3")).hasToolCall("get-sum"),
   }));
 
   suite.add(new EvalTest({

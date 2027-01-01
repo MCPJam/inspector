@@ -431,6 +431,33 @@ describe("native selection identity and stream fields", () => {
       model: native, modelSelection: selection, nativeModelId: undefined,
     });
   });
+  it("requires the same custom org destination, connection, provider and model", () => {
+    const id = "custom:acme:alpha";
+    const selection = org("custom:acme/alpha", id);
+    const orgProvider = { providerKey: "custom:acme", id: "conn-1" };
+    const model = { id, provider: "custom", orgProvider };
+    const path = "/stream/org";
+    expect(streamSelectionFields(selection, model, path).model).toBe(id);
+    expect(streamSelectionFields(undefined, model, path)).toEqual({});
+    expect(() => streamSelectionFields(selection, model, "/stream")).toThrow();
+    for (const conflict of [
+      { provider: "openai" },
+      { orgProvider: undefined },
+      { orgProvider: { ...orgProvider, id: "conn-2" } },
+      { orgProvider: { ...orgProvider, providerKey: "custom:other" } },
+      { id: "custom:acme:beta" },
+      { nativeModelId: "custom:acme:beta" },
+    ]) {
+      expect(() => streamSelectionFields(selection, { ...model, ...conflict }, path)).toThrow();
+    }
+    for (const conflict of [
+      org("custom:other/alpha", id),
+      org("custom:acme/beta", id),
+      org("custom:acme/alpha", "custom:acme:beta"),
+    ]) {
+      expect(() => streamSelectionFields(conflict, model, path)).toThrow();
+    }
+  });
   it("refuses contradictory provider, native id and connection evidence", () => {
     const selection = org("anthropic/claude-sonnet-4.5", "claude-sonnet-4-5");
     for (const model of [

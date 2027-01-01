@@ -115,7 +115,7 @@ interface FieldInputProps {
   onExecute?: () => void;
 }
 
-function FieldInput({
+export function FieldInput({
   field,
   disabled,
   onFieldChange,
@@ -135,6 +135,12 @@ function FieldInput({
         disabled={disabled}
         className="w-full h-8 bg-background border border-border rounded-md px-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
       >
+        {/* Without it, an empty field shows the first value as if picked. */}
+        {field.value === "" && !field.enum?.includes("") && (
+          <option value="" disabled>
+            Select an option
+          </option>
+        )}
         {field.enum?.map((v, idx) => (
           <option key={`${v}-${idx}`} value={v}>
             {v}

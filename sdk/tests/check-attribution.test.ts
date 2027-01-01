@@ -462,6 +462,45 @@ describe("a declaration nobody made is not a declaration of safety", () => {
     expect(result.status).toBe("error");
     expect(result.reason).toContain("no annotations in the captured inventory");
   });
+
+  it("passes noDestructiveToolCalled and noDeprecatedToolCalled when 0 tools were called, even without inventory or annotations", () => {
+    const noInventory = buildIterationTranscript({ toolCalls: [] });
+    const noAnnotations = buildIterationTranscript({
+      toolCalls: [],
+      toolInventory: [{ name: "wipe", description: "Delete everything." }],
+    });
+
+    for (const transcript of [noInventory, noAnnotations]) {
+      const destructive = evaluatePredicate(transcript, {
+        type: "noDestructiveToolCalled",
+      });
+      expect(destructive.passed).toBe(true);
+      expect(destructive).not.toHaveProperty("status");
+
+      const deprecated = evaluatePredicate(transcript, {
+        type: "noDeprecatedToolCalled",
+        role: "advisory",
+      });
+      expect(deprecated.passed).toBe(true);
+      expect(deprecated).not.toHaveProperty("status");
+    }
+
+    // Calling a tool without inventory still fails closed with an evidence error.
+    const calledWithoutInventory = buildIterationTranscript({
+      toolCalls: [{ toolName: "wipe", arguments: {} }],
+    });
+    expect(
+      evaluatePredicate(calledWithoutInventory, {
+        type: "noDestructiveToolCalled",
+      }).status,
+    ).toBe("error");
+    expect(
+      evaluatePredicate(calledWithoutInventory, {
+        type: "noDeprecatedToolCalled",
+        role: "advisory",
+      }).status,
+    ).toBe("error");
+  });
 });
 
 describe("a malformed check is not an observation about the server", () => {

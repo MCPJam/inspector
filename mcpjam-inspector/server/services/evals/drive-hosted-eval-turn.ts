@@ -61,6 +61,7 @@ import {
   selectGradedToolCalls,
   type TurnEvidenceResult,
 } from "./harness-evidence-turn.js";
+import { listedInputSchemaFrom } from "./harness-evidence-spans.js";
 import {
   evidenceToolCallId,
   type CanonicalMcpCall,
@@ -275,6 +276,8 @@ export interface DriveHostedEvalTurnParams {
    * is identical and must not be re-derived here.
    */
   harnessMcpProxy?: RunAssistantTurnOptions["harnessMcpProxy"];
+  harnessServerNames?: RunAssistantTurnOptions["harnessServerNames"];
+  harnessDeadlineAt?: number;
   /**
    * D4b: resolved `toolPolicy` decisions per selected server, sealed into the
    * harness's proxy token so its out-of-process `tools/call`s are enforced at
@@ -562,6 +565,9 @@ export function failedLayerForEngineError(
  * - an empty step: the emitter decided ownership itself
  *   (`isMcpjamOwnedEmptyStep`) and reports the provider-owned ones as
  *   `ambiguous` on purpose.
+ * - a model with no private provider (`policy_no_zdr_endpoint`): the user's
+ *   to fix. A harness turn carries that code only in `infra` and reports no
+ *   origin, so it is matched by code.
  * Anything else — `ambiguous`, no verdict, no engine error — has no other
  * Sentry record. The harness reports `reportedCaptured` only: it classifies
  * from the message alone, so a decline there is not a verdict.
@@ -570,12 +576,15 @@ export function failedTurnNeedsCapture(
   event:
     | Pick<
         MCPJamEngineErrorEvent,
-        "code" | "reportedCaptured" | "reportedOrigin"
+        "code" | "infra" | "reportedCaptured" | "reportedOrigin"
       >
     | undefined,
 ): boolean {
   if (event?.reportedCaptured) return false;
   if (event?.code === "provider_empty_response") return false;
+  if ((event?.code ?? event?.infra?.code) === "policy_no_zdr_endpoint") {
+    return false;
+  }
   return (
     event?.reportedOrigin === undefined || event.reportedOrigin === "ambiguous"
   );
@@ -710,14 +719,17 @@ export async function driveHostedEvalTurn(
   const promptToolsBaseline = promptToolsCalled.length;
   const turnCalls =
     acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
-  // A cancelled turn keeps the calls it dispatched. The iteration names its
-  // uncertain writes when it records the stop.
-  const cancelledTurn = (): HostedEvalTurnOutcome => {
+  // A turn stopped by a cancel or its time limit keeps the calls it dispatched.
+  const keepDispatchedCalls = () => {
     promptToolsCalled.splice(
       promptToolsBaseline,
       Infinity,
       ...turnCalls.stopped().calls,
     );
+  };
+  // The iteration names its uncertain writes when it records the stop.
+  const cancelledTurn = (): HostedEvalTurnOutcome => {
+    keepDispatchedCalls();
     return { kind: "cancelled" };
   };
 
@@ -755,6 +767,16 @@ export async function driveHostedEvalTurn(
    */
   const cancelledMidTurn = () =>
     isAborted() || turnDeadline?.signal.aborted === true;
+  // The input prompt is already in the accumulator; append only the new turn
+  // output so prior prompts and evidence remain available to step handlers.
+  const keepTurnMessages = (
+    newMessages: ModelMessage[],
+    traceMessages = newMessages,
+  ) => {
+    acc.messageHistory.push(...newMessages);
+    acc.traceMessageHistory.push(...traceMessages);
+    traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, params.promptIndex));
+  };
   let turnSpansDrained = false;
   const turnTimeoutFailure = (): HostedEvalTurnOutcome => {
     if (!turnSpansDrained) {
@@ -764,6 +786,7 @@ export async function driveHostedEvalTurn(
       );
       turnSpansDrained = true;
     }
+    keepDispatchedCalls();
     const failure = {
       timeout: {
         clock: "turn" as const,
@@ -997,6 +1020,8 @@ export async function driveHostedEvalTurn(
       ...(params.harness
         ? {
             agentLoop: params.agentLoop,
+            harnessServerNames: params.harnessServerNames,
+            harnessDeadlineAt: params.harnessDeadlineAt,
               harnessTurnContext: EVAL_WIDGET_MODEL_CONTEXT
                 ? buildEvalWidgetContextSystemPrompt(
                     browser.browserInteractionSteps,
@@ -1172,8 +1197,12 @@ export async function driveHostedEvalTurn(
   // The engine's SILENT path: it catches AbortError, omits the `turnTrace` and
   // returns normally, so a blown turn budget arrives here looking exactly like
   // a cancel. Same discrimination as in `mapThrownTurnError`, and the same
-  // reason it comes first.
-  if (turnTimedOut()) return turnTimeoutFailure();
+  // reason it comes first. What the model said before the bound is kept, so
+  // the transcript shows the calls that are graded.
+  if (turnTimedOut()) {
+    keepTurnMessages(turnResult.newMessages);
+    return turnTimeoutFailure();
+  }
 
   // Cancellation that fired DURING `runAssistantTurn` without surfacing as a
   // throw: the engine catches AbortError, sets its internal `aborted` flag,
@@ -1235,6 +1264,7 @@ export async function driveHostedEvalTurn(
     ...(harnessEvidence?.turnId ? { turnId: harnessEvidence.turnId } : {}),
     captureEnabled: harnessEvidence?.captureEnabled === true,
     spans: turnSpans,
+    listedInputSchema: listedInputSchemaFrom(params.mcpClientManager),
     newMessages,
     // Policy-refused calls never reached a server; without this the
     // reconciler would count each one as a narrated MCP call with no wire
@@ -1299,12 +1329,7 @@ export async function driveHostedEvalTurn(
   promptToolsCalled.length = promptToolsBaseline;
   promptToolsCalled.push(...canonicalPromptToolsCalled);
 
-  // The input prompt is already in the accumulator; append only the new turn
-  // output so prior prompts and evidence remain available to step handlers.
-  acc.messageHistory.push(...newMessages);
-  const traceMessages = evidence.traceMessages ?? newMessages;
-  acc.traceMessageHistory.push(...traceMessages);
-  traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, params.promptIndex));
+  keepTurnMessages(newMessages, evidence.traceMessages);
 
   // Failure detection (ordered most-specific → least-specific). Three engine
   // failure shapes the runner must catch:
@@ -1323,6 +1348,8 @@ export async function driveHostedEvalTurn(
   // PR 5b-followup-2: prefer the engine's captured structured error when
   // present (429 daily-cap text, hosted-model setup errors, …) over the
   // generic fallbacks.
+  // A harness turn carries the backend's code only in `infra`.
+  const engineCode = lastEngineError?.code ?? lastEngineError?.infra?.code;
   const failTurn = (
     fallbackError: string,
     logLine: string,
@@ -1361,7 +1388,7 @@ export async function driveHostedEvalTurn(
       kind: "failed" as const,
       ...failure,
       errorSource: failedLayer,
-      ...(lastEngineError?.code ? { errorCode: lastEngineError.code } : {}),
+      ...(engineCode ? { errorCode: engineCode } : {}),
       ...(typeof lastEngineError?.httpStatus === "number"
         ? { errorHttpStatus: lastEngineError.httpStatus }
         : {}),
@@ -1381,7 +1408,7 @@ export async function driveHostedEvalTurn(
     return failTurn(
       turnFailure,
       `[evals] runAssistantTurn${logSuffix} failed: ${turnFailure} (engineError=${
-        lastEngineError ? lastEngineError.code ?? "uncoded" : "none"
+        lastEngineError ? (engineCode ?? "uncoded") : "none"
       })`,
     );
   }
