@@ -30,7 +30,8 @@ name: Prod canary
 # argument classification answer "the resource you named cannot exist" to every
 # caller. That is deploy skew: not a 5xx, so no rate monitor sees it, and (by
 # design, so stale-id retry loops stay cheap) no Sentry event. It requires
-# `secrets.CANARY_API_KEY`; without it the probe is skipped and says so.
+# `secrets.CANARY_API_KEY`. Without it the signed-in check cannot run, so the
+# job goes red and says exactly that: a green run must mean the check ran.
 #
 # cf-ray is recorded only from a FAILING 5xx request: a cf-ray from a healthy
 # path says nothing about a different path, and a 4xx behind Cloudflare is a
@@ -79,7 +80,7 @@ env:
   MCP_TARGET_URL: ${{ inputs.mcp_target_url || vars.CANARY_MCP_TARGET_URL }}
   # Pinned. `@latest` would make an upstream publish able to break the canary,
   # and a broken canary reads as a healthy service.
-  CLI_VERSION: "3.20.0"
+  CLI_VERSION: "7.10.1"
 
 jobs:
   probe:
@@ -165,9 +166,13 @@ jobs:
           # BODY SHAPE, not just status. A 200 carrying an error envelope, or
           # an empty object from a half-deployed backend, is a regression that
           # a status-only probe reports as healthy.
+          # A missing key does not fail here, so the MCP probe still runs:
+          # "Post the diagnosis" is what turns the job red.
           if [ -z "${CANARY_API_KEY:-}" ]; then
-            echo "status=skipped" >> "$GITHUB_OUTPUT"
-            echo "::notice::CANARY_API_KEY is not set; skipping the public API probe. Mint a key and add it as a repo secret to enable it."
+            {
+              echo "status=not_configured"
+              echo "detail=The signed-in check (\`GET /api/v1/me\`) did not run because CANARY_API_KEY is not configured. Mint a key and add it as a repository secret. This is NOT evidence of an outage."
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base="${BASE_URL%"${BASE_URL##*[!/]}"}"
@@ -206,6 +211,8 @@ jobs:
           detail=""
           if [ "$code" = "200" ] && [ -n "$id" ]; then
             status=ok
+            # Says that the check ran; the id and the body stay out of the log.
+            echo "::notice::Signed-in check ran: GET /api/v1/me returned HTTP 200 with an account id."
           elif [ "$code" = "401" ] || [ "$code" = "403" ]; then
             # Its OWN status, not `failed`. The overwhelmingly likely cause is
             # the canary's own key being rotated, revoked, or its org losing
@@ -242,20 +249,41 @@ jobs:
           set -uo pipefail
           # Install and run are SEPARATE steps on purpose. A failed install is
           # an npm problem and must not be reported as our target being down.
-          if ! npm exec --yes --package "@mcpjam/cli@${CLI_VERSION}" -- mcpjam --version >/dev/null 2>&1; then
+          if ! version=$(npm exec --yes --package "@mcpjam/cli@${CLI_VERSION}" -- mcpjam --version 2>/dev/null); then
             echo "status=inconclusive" >> "$GITHUB_OUTPUT"
             echo "::notice::Could not install @mcpjam/cli@${CLI_VERSION}; skipping the MCP probe."
             exit 0
           fi
-          if npm exec --yes --package "@mcpjam/cli@${CLI_VERSION}" -- \
-              mcpjam server probe --url "${MCP_TARGET_URL}" > /tmp/probe.json 2>&1; then
+          echo "MCP probe is running @mcpjam/cli ${version}"
+          code=0
+          npm exec --yes --package "@mcpjam/cli@${CLI_VERSION}" -- \
+            mcpjam server probe --url "${MCP_TARGET_URL}" --format json \
+            > /tmp/probe.json 2> /tmp/probe.err || code=$?
+          # The exit code is not enough: the CLI exits 0 for `reachable`, which
+          # means something answered but refused the request or did not speak
+          # MCP. So the JSON `status` decides:
+          #   ready           healthy
+          #   oauth_required  healthy. A server that requires OAuth is right to
+          #                   challenge an anonymous probe. Nothing behind the
+          #                   sign-in is checked, and the log says so.
+          #   anything else   failed
+          probe=$(jq -r '.status // empty' /tmp/probe.json 2>/dev/null || true)
+          if [ "$code" = "0" ] && [ "$probe" = "ready" ]; then
             echo "status=ok" >> "$GITHUB_OUTPUT"
+            echo "::notice::MCP target is ready."
+          elif [ "$code" = "0" ] && [ "$probe" = "oauth_required" ]; then
+            echo "status=ok" >> "$GITHUB_OUTPUT"
+            echo "::notice::MCP target answered with an OAuth challenge. Nothing behind the sign-in was checked."
           else
             echo "status=failed" >> "$GITHUB_OUTPUT"
+            # Status and error only: the full result starts with the request
+            # attempts, which would fill the whole alert.
+            summary=$(jq -ce '{status, error}' /tmp/probe.json 2>/dev/null) \
+              || summary=$(cat /tmp/probe.json /tmp/probe.err)
             {
               echo "detail<<EOF"
-              head -c 500 /tmp/probe.json
-              echo
+              echo "exit ${code}, @mcpjam/cli ${version}"
+              echo "${summary:0:500}"
               echo "EOF"
             } >> "$GITHUB_OUTPUT"
           fi
@@ -266,6 +294,7 @@ jobs:
           (steps.app.outputs.failures != '' ||
            steps.v1.outputs.status == 'failed' ||
            steps.v1.outputs.status == 'credential_rejected' ||
+           steps.v1.outputs.status == 'not_configured' ||
            steps.mcp.outputs.status == 'failed')
         env:
           SLACK_INFRA_WEBHOOK_URL: ${{ secrets.SLACK_INFRA_WEBHOOK_URL }}
@@ -318,8 +347,11 @@ jobs:
             # on-call to the 5xx monitor for that wastes the one thing an alert
             # is spending.
             headline=":warning: Prod canary: the public API probe is BLIND — its credential was rejected. The API itself is not implicated; rotate the key to restore coverage."
-          else
+          elif [ "$mcp_down" = true ]; then
             headline=":warning: Prod canary: the MCP target probe is failing; the app probes passed."
+          else
+            # Last, so that an outage found in the same run keeps the headline.
+            headline=":warning: Prod canary: the signed-in check did not run because CANARY_API_KEY is not configured. This is not evidence of an outage."
           fi
 
           # Assembled line by line so every line stays inside this YAML block
