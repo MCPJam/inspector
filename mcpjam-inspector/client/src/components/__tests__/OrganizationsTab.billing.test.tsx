@@ -939,7 +939,11 @@ describe("OrganizationsTab billing", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("offers an Annual-only Pro plan alongside a Monthly Team plan", async () => {
+  it.each([true, false])("offers an Annual-only Pro plan alongside a Monthly Team plan (upgrade page: %s)", async (upgradePage) => {
+    openUpgradePageMock.mockClear();
+    mockUseFeatureFlagEnabled.mockImplementation(
+      (key: unknown) => key !== "upgrade-page-enabled" || upgradePage,
+    );
     const catalog = createV2PlanCatalog();
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
@@ -965,12 +969,20 @@ describe("OrganizationsTab billing", () => {
       within(getPlanColumn("Team")).getByText("Billed monthly"),
     ).toBeInTheDocument();
     fireEvent.click(pro.getByRole("button", { name: "Upgrade" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm your plan",
-    });
-    expect(within(dialog).getByTestId("plan-confirm-charge")).toHaveTextContent(
-      "$288 per year",
-    );
+    if (upgradePage) {
+      await waitFor(() => {
+        expect(openUpgradePageMock).toHaveBeenCalledWith(
+          expect.stringContaining("/upgrade?plan=pro&interval=annual&"),
+        );
+      });
+    } else {
+      const dialog = await screen.findByRole("dialog", {
+        name: "Confirm your plan",
+      });
+      expect(within(dialog).getByTestId("plan-confirm-charge")).toHaveTextContent(
+        "$288 per year",
+      );
+    }
   });
 
   it("shows loading feedback on a pending Pro upgrade", () => {
@@ -3006,7 +3018,11 @@ describe("OrganizationsTab billing", () => {
     ).toBeChecked();
   });
 
-  it("applies a deep-linked interval to confirmation without saving it as a choice", async () => {
+  it.each([true, false])("applies a deep-linked interval to confirmation without saving it as a choice (upgrade page: %s)", async (upgradePage) => {
+    openUpgradePageMock.mockClear();
+    mockUseFeatureFlagEnabled.mockImplementation(
+      (key: unknown) => key !== "upgrade-page-enabled" || upgradePage,
+    );
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({ billingStatus: billingStatusFixture() }),
     );
@@ -3023,10 +3039,18 @@ describe("OrganizationsTab billing", () => {
     const linked = renderAutoCheckoutTab({
       checkoutIntent: { organizationId: "org-1", plan: "team", interval: "monthly" },
     });
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm your plan",
-    });
-    expect(within(dialog).getByRole("radio", { name: /Monthly/ })).toBeChecked();
+    if (upgradePage) {
+      await waitFor(() => {
+        expect(openUpgradePageMock).toHaveBeenCalledWith(
+          expect.stringContaining("/upgrade?plan=team&interval=monthly&"),
+        );
+      });
+    } else {
+      const dialog = await screen.findByRole("dialog", {
+        name: "Confirm your plan",
+      });
+      expect(within(dialog).getByRole("radio", { name: /Monthly/ })).toBeChecked();
+    }
     linked.unmount();
 
     render(<OrganizationsTab organizationId="org-1" section="plans" />);
@@ -3147,7 +3171,7 @@ describe("OrganizationsTab billing", () => {
     await waitFor(() => {
       expect(startPlanChange).toHaveBeenCalledWith(
         expect.stringContaining(
-          "/organizations/org-1/billing?plan_checkout_target=team_annual",
+          "/organizations/org-1/billing?plan_checkout_target=team_monthly",
         ),
         "team",
         "monthly",
