@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -201,6 +202,24 @@ describe("SwarmsTab — new goal form", () => {
       target: { value: "buy a plan" },
     });
     expect(create).not.toBeDisabled();
+  });
+
+  it("blocks a goal past its limit and creates one at the limit", async () => {
+    await openGoalForm();
+    const goal = screen.getByLabelText("Goal");
+    await createGoal("g".repeat(1_001));
+    expect(goal).toHaveAccessibleDescription(
+      "Shorten this to 1,000 characters or fewer. It has 1,001 now.",
+    );
+    expect(screen.getByRole("button", { name: /create goal/i })).toBeDisabled();
+    expect(createJourneyMutation).not.toHaveBeenCalled();
+
+    await createGoal("g".repeat(1_000));
+    await waitFor(() =>
+      expect(createJourneyMutation).toHaveBeenCalledWith(
+        expect.objectContaining({ goal: "g".repeat(1_000) }),
+      ),
+    );
   });
 
   it("runs the goal against the composed default", async () => {

@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   saveDefaults: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: () => undefined,
+}));
 vi.mock("@/hooks/useViews", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useViews")>()),
   useProjectServers: mocks.servers,
@@ -38,6 +41,7 @@ vi.mock("@/hooks/use-conformance-run", async (importOriginal) => ({
     protocol: { status: "idle" },
     apps: { status: "idle" },
     tasks: { status: "idle" },
+    events: { status: "idle" },
     oauth: { status: "idle" },
     versionPin: "auto",
     setVersionPin: vi.fn(),
@@ -138,7 +142,7 @@ function ProjectRoute({
 }: {
   saved: Project;
   session?: Record<string, ServerWithName>;
-  localMode?: "signed-out" | "fallback";
+  localMode?: "signed-out" | "no-project";
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -169,7 +173,6 @@ function ProjectRoute({
           : saved.servers,
         convexProjectId: localMode ? null : saved.id,
         isAuthenticated: localMode !== "signed-out",
-        useLocalFallback: localMode === "fallback",
         selectedServerEntry: selected ? saved.servers[selected] : null,
         setSelectedServer: setSelected,
         ensureServersReady: mocks.ensureServersReady,
@@ -214,8 +217,8 @@ beforeEach(() => {
 });
 
 describe("ConformanceRoute saved project servers", () => {
-  it.each(["signed-out", "fallback"] as const)(
-    "offers runtime-only connected servers without an active project in %s mode",
+  it.each(["signed-out", "no-project"] as const)(
+    "offers runtime-only connected servers without an active project (%s)",
     (localMode) => {
       const local = createServer({
         name: "local-only",

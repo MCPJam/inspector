@@ -29,7 +29,7 @@ vi.mock("convex/react", () => ({
   },
 }));
 
-import { SwarmSessionsMetricStrip } from "../swarm-sessions-metric-strip";
+import { SwarmSessionsMetricStrip, SwarmSessionsMetricStripView } from "../swarm-sessions-metric-strip";
 import { SWARM_QUERIES, type SwarmSessionMetrics } from "@/lib/swarm-api";
 import { collapsibleSessionMetricsStorageKey } from "@/components/shared/collapsible-session-metrics-shell";
 
@@ -48,6 +48,8 @@ function fullMetrics(
     avgToolCallsPerSession: 8.3,
     latencyP50Ms: 10500,
     latencyP95Ms: 18500,
+    maxTurnLatencyP50Ms: 4200,
+    maxTurnLatencyP95Ms: 7800,
     avgTokensPerSession: 3200,
     tokenSampleCount: 12,
     trend: [
@@ -58,6 +60,8 @@ function fullMetrics(
         avgToolCallsPerSession: 8,
         latencyP50Ms: 10000,
         latencyP95Ms: 18000,
+        maxTurnLatencyP50Ms: 4000,
+        maxTurnLatencyP95Ms: 7500,
         avgTokensPerSession: 3000,
       },
       {
@@ -67,6 +71,8 @@ function fullMetrics(
         avgToolCallsPerSession: 9,
         latencyP50Ms: 11000,
         latencyP95Ms: 19000,
+        maxTurnLatencyP50Ms: 4400,
+        maxTurnLatencyP95Ms: 8100,
         avgTokensPerSession: 3400,
       },
     ],
@@ -145,18 +151,46 @@ describe("SwarmSessionsMetricStrip", () => {
     expect(metricsCall()!.args).toEqual({ projectId: "proj-1" });
   });
 
-  it("renders all four metric tiles including both latency percentiles", () => {
+  it("renders all five metric tiles including Agent time and Slowest turn percentiles", () => {
     metricsFixture = fullMetrics();
     render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} />);
     expect(screen.getByTestId("swarm-sessions-metric-strip")).toBeTruthy();
     expect(screen.getByText("Tool errors")).toBeTruthy();
-    expect(screen.getByText("Latency")).toBeTruthy();
+    expect(screen.getByText("Agent time")).toBeTruthy();
+    expect(screen.getByText("total per session")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "About Agent time" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Slowest turn")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "About Slowest turn" }),
+    ).toBeTruthy();
     expect(screen.getByText("Tool calls")).toBeTruthy();
     expect(screen.getByText("Tokens")).toBeTruthy();
-    expect(screen.getByText("P50")).toBeTruthy();
-    expect(screen.getByText("P95")).toBeTruthy();
+    expect(screen.getAllByText("P50")).toHaveLength(2);
+    expect(screen.getAllByText("P95")).toHaveLength(2);
+    expect(screen.getByText("10.5s")).toBeTruthy();
+    expect(screen.getByText("4.20s")).toBeTruthy();
     expect(screen.getByText(/^8(\.0)?%$/)).toBeTruthy();
     expect(screen.getByText(/search_web/)).toBeTruthy();
+  });
+
+  it("renders em dashes for Slowest turn when the backend omits the new fields", () => {
+    const legacy = fullMetrics({
+      maxTurnLatencyP50Ms: undefined,
+      maxTurnLatencyP95Ms: undefined,
+      trend: fullMetrics().trend.map(
+        ({ maxTurnLatencyP50Ms: _a, maxTurnLatencyP95Ms: _b, ...rest }) =>
+          rest,
+      ),
+    });
+    metricsFixture = legacy;
+    render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} />);
+    const tile = screen.getByTestId("swarm-metric-strip-slowest-turn");
+    expect(within(tile).getAllByText("—")).toHaveLength(2);
+    expect(
+      screen.queryByTestId("swarm-metric-sparkline-slowest-turn"),
+    ).toBeNull();
   });
 
   it("surfaces a partial token sample as 'n of m sessions'", () => {
@@ -203,11 +237,52 @@ describe("SwarmSessionsMetricStrip", () => {
     ).toBeNull();
   });
 
+  it("shows inline daily values above their charts within the scrolling strip", () => {
+    metricsFixture = fullMetrics();
+    render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} inline />);
+
+    for (const metric of ["tool-errors", "agent-time", "slowest-turn", "tool-calls", "tokens"]) {
+      const testId = `swarm-metric-sparkline-${metric}`;
+      const chart = screen.getByTestId(testId);
+      vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 120, 24),
+      );
+      fireEvent.mouseMove(chart, { clientX: 0 });
+      expect(
+        within(chart).getByTestId("metric-sparkline-tooltip-value").closest(".bottom-full"),
+      ).toBeInTheDocument();
+    }
+  });
+
   it("renders a collapsible shell with a metrics toggle", () => {
     metricsFixture = fullMetrics();
     render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} />);
     expect(screen.getByTestId("swarm-sessions-metric-shell")).toBeTruthy();
     expect(screen.getByTestId("swarm-sessions-metric-toggle")).toBeTruthy();
+  });
+
+  it("keeps unknown aggregates alongside Goal score until run metrics load", () => {
+    const judge = <button type="button">Goal score</button>;
+    const { rerender } = render(
+      <SwarmSessionsMetricStripView metrics={undefined} inline judge={judge} />,
+    );
+    const strip = within(screen.getByRole("region", { name: "Session metrics" }));
+    const score = strip.getByRole("button", { name: "Goal score" });
+    expect(strip.getAllByText("—")).toHaveLength(7);
+    expect(strip.queryByText("No errors")).toBeNull();
+    expect(strip.queryByText("No run metrics recorded")).toBeNull();
+
+    rerender(<SwarmSessionsMetricStripView metrics={fullMetrics({ sessionCount: 0 })} inline judge={judge} />);
+    expect(strip.getByText("No run metrics recorded")).toBeVisible();
+    expect(strip.getByRole("button", { name: "Goal score" })).toBe(score);
+
+    rerender(<SwarmSessionsMetricStripView metrics={fullMetrics()} inline judge={judge} />);
+    expect(strip.queryByText("—")).toBeNull();
+    expect(strip.getByRole("button", { name: "Goal score" })).toBe(score);
+    expect(strip.getByText("8/100 calls failed")).toBeVisible();
+    expect(strip.getAllByText("P50")).toHaveLength(2);
+    expect(strip.getAllByText("P95")).toHaveLength(2);
+    expect(strip.queryByTestId("swarm-sessions-metric-toggle")).toBeNull();
   });
 
   it("collapses on click and persists the preference", async () => {

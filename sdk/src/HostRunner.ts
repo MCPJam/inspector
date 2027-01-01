@@ -1,3 +1,4 @@
+import { reportToolNameRejection } from "./internal/tool-name-rejection.js";
 import { originalMcpInputSchema } from "./original-mcp-input-schema.js";
 import { discoveryRunMetadata } from "./sdk-version.js";
 import { redactUnavailableToolError, validateDeferredToolInputs } from "./progressive-discovery/step.js";
@@ -30,6 +31,7 @@ import { resolveToolUiResourceUri } from "./widget-runtime/tool-ui-resource.js";
 import { createModelFromString, parseLLMString } from "./model-factory.js";
 import { withUniqueToolCallIds } from "./tool-call-ids.js";
 import { withProviderSafeToolNames } from "./provider-tool-names.js";
+import { withFilteredAiSdkWarnings } from "./ai-sdk-warnings.js";
 import {
   readDiscoveryMode,
   startProgressiveTurn,
@@ -79,6 +81,7 @@ import {
 } from "./mcp-client-manager/tool-converters.js";
 import { assertCallToolResult } from "./mcp-client-manager/result-guards.js";
 import { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
+import { toolCallSpanFields } from "./mcp-client-manager/tool-call-summary.js";
 import { buildMcpAppWidgetSnapshot } from "./widget-snapshots.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
 import {
@@ -108,6 +111,12 @@ interface HostRunnerBaseConfig {
   mcpjamLeaseScope?: McpjamModelLeaseScope;
   /** @internal The eval run's server; see `CreateModelOptions.mcpjamBaseUrl`. */
   mcpjamBaseUrl?: string;
+  /** @internal The eval run's fallback auth; see `CreateModelOptions.mcpjamFallbackAuth`. */
+  mcpjamFallbackAuth?: McpjamAuthContext & {
+    project?: string;
+    explicit?: boolean;
+    apiKey?: string;
+  };
   mcpjamProject?: string;
   /**
    * For `mcpjam/…` models: mint as a caller whose credential refreshes (a CLI
@@ -285,7 +294,7 @@ type StartedToolCall = {
  * @example
  * ```typescript
  * const manager = new MCPClientManager({
- *   everything: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"] },
+ *   everything: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"] },
  * });
  * await manager.connectToServer("everything");
  *
@@ -296,7 +305,7 @@ type StartedToolCall = {
  * });
  *
  * const result = await runner.run("Add 2 and 3");
- * console.log(result.toolsCalled()); // ["add"]
+ * console.log(result.toolsCalled()); // ["get-sum"]
  * console.log(result.text); // "The result of adding 2 and 3 is 5."
  * ```
  */
@@ -340,6 +349,11 @@ export class HostRunner implements HostExecutor {
   private readonly apiKey: string;
   private readonly mcpjamLeaseScope?: McpjamModelLeaseScope;
   private readonly mcpjamBaseUrl?: string;
+  private readonly mcpjamFallbackAuth?: McpjamAuthContext & {
+    project?: string;
+    explicit?: boolean;
+    apiKey?: string;
+  };
   private readonly mcpjamProject?: string;
   private readonly mcpjamAuth?: McpjamAuthContext;
   private readonly createLanguageModel?: HostRunnerBaseConfig["createLanguageModel"];
@@ -472,6 +486,7 @@ export class HostRunner implements HostExecutor {
     this.apiKey = config.apiKey;
     this.mcpjamLeaseScope = config.mcpjamLeaseScope;
     this.mcpjamBaseUrl = config.mcpjamBaseUrl;
+    this.mcpjamFallbackAuth = config.mcpjamFallbackAuth;
     this.mcpjamProject = config.mcpjamProject;
     this.mcpjamAuth = config.mcpjamAuth;
     this.createLanguageModel = config.createLanguageModel;
@@ -916,6 +931,9 @@ export class HostRunner implements HostExecutor {
     // from a bare model id. Best-effort: a parse failure must not break span
     // capture (the model itself is constructed below and will surface errors).
     let spanProvider: string | undefined;
+    let toolNameProvider: string | undefined;
+    let toolNameModelId: string | undefined;
+    let protocol: CustomProvider["protocol"] | undefined;
     try {
       const parsed = parseLLMString(
         this.model,
@@ -923,6 +941,22 @@ export class HostRunner implements HostExecutor {
       );
       spanProvider =
         parsed.type === "custom" ? parsed.providerName : parsed.provider;
+      if (parsed.type === "custom") {
+        toolNameProvider = "custom";
+        const registry = this.customProviders;
+        protocol = (registry instanceof Map
+          ? registry.get(parsed.providerName)
+          : registry?.[parsed.providerName])?.protocol;
+      } else {
+        toolNameModelId = parsed.model;
+        toolNameProvider = parsed.provider === "mcpjam"
+          ? parsed.model.split("/")[0]
+          : parsed.provider;
+        if ((parsed.provider === "openai" || parsed.provider === "anthropic") &&
+            this.baseUrls?.[parsed.provider]) {
+          toolNameProvider = undefined;
+        }
+      }
     } catch {
       spanProvider = undefined;
     }
@@ -934,11 +968,18 @@ export class HostRunner implements HostExecutor {
       // Only calls to an MCP server get the fields; a native tool has none.
       describeCall: (call) =>
         serverIdByTool.has(call.toolName)
-          ? describeMcpCall({
-              ...call,
-              tool: this.tools[call.toolName],
-              signal: options?.abortSignal,
-            })
+          ? {
+              ...describeMcpCall({
+                ...call,
+                tool: this.tools[call.toolName],
+                signal: options?.abortSignal,
+              }),
+              ...toolCallSpanFields(
+                this.tools[call.toolName],
+                call.toolCallId,
+                call.startedAt
+              ),
+            }
           : {},
     });
 
@@ -947,6 +988,9 @@ export class HostRunner implements HostExecutor {
         apiKey: this.apiKey,
         mcpjamLeaseScope: this.mcpjamLeaseScope,
         ...(this.mcpjamBaseUrl ? { mcpjamBaseUrl: this.mcpjamBaseUrl } : {}),
+        ...(this.mcpjamFallbackAuth
+          ? { mcpjamFallbackAuth: this.mcpjamFallbackAuth }
+          : {}),
         mcpjamProject: this.mcpjamProject,
         ...(this.mcpjamAuth ? { mcpjamAuth: this.mcpjamAuth } : {}),
         baseUrls: this.baseUrls,
@@ -994,7 +1038,12 @@ export class HostRunner implements HostExecutor {
 
       const generateTextOptions: any = {
         model: withUniqueToolCallIds(
-          withProviderSafeToolNames(model, () => discovery?.currentStep()?.shown),
+          withProviderSafeToolNames(
+            model,
+            () => discovery?.currentStep()?.shown,
+            spanIntegration.recordToolRenames,
+            { provider: toolNameProvider, modelId: toolNameModelId, protocol }
+          ),
           contextMessages,
         ),
         tools: discovery ? { ...validateDeferredToolInputs(instrumentedTools, discovery.currentStep), ...discovery.metaTools } : instrumentedTools,
@@ -1076,7 +1125,9 @@ export class HostRunner implements HostExecutor {
         },
       };
 
-      const result = await generateText(generateTextOptions);
+      const result = await withFilteredAiSdkWarnings(() =>
+        generateText(generateTextOptions)
+      );
 
       const e2eMs = Date.now() - startTime;
       // Left out: calls a tool policy refused, and calls to tools discovery
@@ -1146,6 +1197,9 @@ export class HostRunner implements HostExecutor {
             : error instanceof Error
               ? error.message
               : String(error);
+      if (!options?.abortSignal?.aborted) {
+        void reportToolNameRejection(error, toolNameProvider);
+      }
       spanIntegration.finalizeFailure(errorMessage);
       const partialMessages: ModelMessage[] = [
         { role: "user", content: message },
@@ -1256,6 +1310,8 @@ export class HostRunner implements HostExecutor {
       apiKey: options.apiKey ?? this.apiKey,
       mcpjamLeaseScope: options.mcpjamLeaseScope ?? this.mcpjamLeaseScope,
       mcpjamBaseUrl: options.mcpjamBaseUrl ?? this.mcpjamBaseUrl,
+      mcpjamFallbackAuth:
+        options.mcpjamFallbackAuth ?? this.mcpjamFallbackAuth,
       mcpjamProject: options.mcpjamProject ?? this.mcpjamProject,
       mcpjamAuth: options.mcpjamAuth ?? this.mcpjamAuth,
       createLanguageModel:

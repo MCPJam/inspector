@@ -1,14 +1,20 @@
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
+import { reportServerOAuthRequired } from "@/lib/server-oauth-required";
 import {
   evalAuthoringDraftSchema,
   type EvalAuthoringDraft,
 } from "@mcpjam/sdk/contract";
 
 export class AuthoringRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** The route's error `details`, such as `oauthRequired` and `serverId`. */
+    readonly details?: Record<string, unknown>,
+  ) {
     super(message);
   }
 }
@@ -20,6 +26,8 @@ export type AuthoringStatus = {
     description?: string;
     inputSchema?: unknown;
     serverId?: string;
+    /** One of MCPJam's own tools: a case can check it, not call it directly. */
+    source?: "system";
   }>;
   suiteServers?: string[];
   /** How the job was started. An import is followed on its own surface. */
@@ -36,6 +44,7 @@ export async function authoringRequest(
 ) {
   const authorization = await getApiAuthorizationHeader();
   if (!authorization) throw new Error("Sign in to author cases.");
+  const startedAt = Date.now();
   const response = await authFetch(
     `/api/${HOSTED_MODE ? "web" : "mcp"}/evals/authoring-v1`,
     {
@@ -76,7 +85,12 @@ export async function authoringRequest(
         (value): value is string => typeof value === "string",
       ) ?? "Case authoring failed.";
     notifyMCPJamLimitError({ code: data.code, details: data, message });
-    throw new AuthoringRequestError(message, response.status);
+    const details =
+      data.details && typeof data.details === "object"
+        ? (data.details as Record<string, unknown>)
+        : undefined;
+    reportServerOAuthRequired({ details, message, startedAt });
+    throw new AuthoringRequestError(message, response.status, details);
   }
   return data;
 }

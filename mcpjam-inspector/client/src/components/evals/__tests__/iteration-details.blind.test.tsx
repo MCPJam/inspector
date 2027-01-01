@@ -22,6 +22,7 @@ const { mockGetBlob } = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useAction: () => mockGetBlob,
   useQuery: () => undefined,
+  useQueries: () => ({}),
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
 }));
 

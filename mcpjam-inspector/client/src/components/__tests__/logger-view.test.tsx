@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   Children,
@@ -25,6 +25,16 @@ vi.mock("@/stores/traffic-log-store", async () => {
   return {
     ...actual,
     subscribeToRpcStream: vi.fn(() => () => {}),
+  };
+});
+
+// A local web client turn's frames arrive under the project server's id.
+vi.mock("@/lib/apis/web/context", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/apis/web/context")>("@/lib/apis/web/context");
+  return {
+    ...actual,
+    localServerNameForId: (serverId: string) =>
+      serverId === "wd71project" ? "excalidraw" : actual.localServerNameForId(serverId),
   };
 });
 
@@ -74,10 +84,41 @@ import {
   useTrafficLogStore,
 } from "@/stores/traffic-log-store";
 import { subscribeToOAuthDebuggerRequests } from "@/lib/oauth/oauth-debugger-navigation";
+import { setApiContext } from "@/lib/apis/web/context";
 
 describe("LoggerView hosted rpc logs", () => {
   beforeEach(() => {
     useTrafficLogStore.getState().clear();
+  });
+
+  it.each(["SEND", "RECEIVE"] as const)("opens %s fullscreen only from the expanded JSON viewer", async (direction) => {
+    const user = userEvent.setup();
+    const kind = direction === "SEND" ? "Request" : "Response";
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "srv-1",
+      direction,
+      method: "tools/list",
+      timestamp: "2026-09-10T12:00:00.000Z",
+      payload: { data: { nested: { value: "needle" } } },
+    });
+    render(<LoggerView />);
+    const row = screen.getByRole("button", { name: /tools\/list/ });
+    expect(screen.queryByRole("button", { name: "Expand JSON" })).toBeNull();
+    await user.click(row);
+    const trigger = screen.getByRole("button", { name: "Expand JSON" });
+    await user.click(trigger);
+    await screen.findByRole("dialog", { name: kind + " · tools/list" });
+    expect(screen.getByRole("dialog")).toHaveTextContent("needle");
+    await user.click(screen.getByText("Collapse all"));
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("needle");
+    await user.click(screen.getByText("Expand all"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("needle");
+    await user.click(screen.getByText("Collapse all"));
+    await user.type(screen.getByLabelText("Search full payload"), "needle");
+    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(row).toHaveAttribute("aria-expanded", "true");
   });
 
   it("shows WebMCP records, error styling, source filtering and searchable payloads", async () => {
@@ -131,6 +172,51 @@ describe("LoggerView hosted rpc logs", () => {
 
     expect(screen.getByText("Notion")).toBeInTheDocument();
     expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("names a local web client turn's rows by the server's name and filters them by it", () => {
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "wd71project",
+      direction: "SEND",
+      method: "tools/call",
+      timestamp: "2026-12-02T12:00:00.000Z",
+      payload: {},
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "unknown-id",
+      direction: "SEND",
+      method: "tools/list",
+      timestamp: "2026-12-02T12:00:01.000Z",
+      payload: {},
+    });
+
+    const { unmount } = render(<LoggerView />);
+    expect(screen.getByText("excalidraw")).toBeInTheDocument();
+    expect(screen.queryByText("wd71project")).not.toBeInTheDocument();
+    expect(screen.getByText("unknown-id")).toBeInTheDocument();
+    unmount();
+
+    render(<LoggerView serverIds={["excalidraw"]} />);
+    expect(screen.getByText("tools/call")).toBeInTheDocument();
+    expect(screen.queryByText("tools/list")).not.toBeInTheDocument();
+  });
+
+  it("shows a row filtered by server name once the project's server names load after it", () => {
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "wd71later",
+      direction: "SEND",
+      method: "tools/call",
+      timestamp: "2026-12-02T12:00:00.000Z",
+      payload: {},
+    });
+    render(<LoggerView serverIds={["linear"]} />);
+    expect(screen.queryByText("tools/call")).not.toBeInTheDocument();
+    try {
+      act(() => setApiContext({ projectId: "project-1", serverIdsByName: { linear: "wd71later" } }));
+      expect(screen.getByText("tools/call")).toBeInTheDocument();
+    } finally {
+      act(() => setApiContext(null));
+    }
   });
 
   it("searches by hosted server name and copies both server name and id", async () => {
@@ -546,5 +632,131 @@ describe("LoggerView truncated payloads", () => {
     await expandRow("notifications/initialized");
 
     expect(screen.queryByText(/Payload not recorded/)).not.toBeInTheDocument();
+  });
+
+  it("shows MCP resource tool rows, source filtering, error styling, and truncation notice", async () => {
+    const user = userEvent.setup();
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:res-1:SEND",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "SEND",
+      method: "read_mcp_resource",
+      timestamp: "2026-09-10T12:00:00.000Z",
+      payload: {
+        toolCallId: "res-1",
+        input: { server: "Docs", uri: "file:///big.md" },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:res-1:RECEIVE",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "RECEIVE",
+      method: "read_mcp_resource",
+      timestamp: "2026-09-10T12:00:01.000Z",
+      payload: {
+        toolCallId: "res-1",
+        output: {
+          truncated: true,
+          totalChars: 30_000,
+          preview: "head…6000 chars truncated…tail",
+        },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:res-2:RECEIVE",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "RECEIVE",
+      method: "list_mcp_resources",
+      timestamp: "2026-09-10T12:00:02.000Z",
+      payload: {
+        toolCallId: "res-2",
+        output: { error: "Unknown server" },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "srv-1",
+      direction: "SEND",
+      method: "tools/list",
+      timestamp: "2026-09-10T12:00:03.000Z",
+      payload: {},
+    });
+
+    render(<LoggerView />);
+    expect(screen.getByText("resource →")).toBeInTheDocument();
+    expect(screen.getAllByText("← resource")).toHaveLength(2);
+    expect(screen.getByText("truncated")).toBeInTheDocument();
+    expect(screen.getByText("list_mcp_resources")).toHaveClass(
+      "text-destructive",
+    );
+
+    await user.click(screen.getByRole("menuitemradio", { name: "Resources" }));
+    expect(screen.queryByText("tools/list")).not.toBeInTheDocument();
+
+    const readRows = screen.getAllByRole("button", {
+      name: /read_mcp_resource/,
+    });
+    await user.click(readRows[0]);
+    expect(
+      screen.getByText(/Output truncated for the model \(30,000 chars total/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows truncation mark and error styling for hosted { type: 'json', value } wrapped resource tool outputs", async () => {
+    const user = userEvent.setup();
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:hosted-trunc:RECEIVE",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "RECEIVE",
+      method: "read_mcp_resource",
+      timestamp: "2026-09-10T12:00:01.000Z",
+      payload: {
+        toolCallId: "hosted-trunc",
+        output: {
+          type: "json",
+          value: {
+            truncated: true,
+            totalChars: 31_500,
+            preview: "head…7500 chars truncated…tail",
+          },
+        },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:hosted-err:RECEIVE",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "RECEIVE",
+      method: "list_mcp_resources",
+      timestamp: "2026-09-10T12:00:02.000Z",
+      payload: {
+        toolCallId: "hosted-err",
+        output: {
+          type: "json",
+          value: { error: "Server does not expose resources" },
+        },
+      },
+    });
+
+    render(<LoggerView />);
+    expect(screen.getByText("truncated")).toBeInTheDocument();
+    expect(screen.getByText("list_mcp_resources")).toHaveClass(
+      "text-destructive",
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /read_mcp_resource/ }),
+    );
+    expect(
+      screen.getByText(/Output truncated for the model \(31,500 chars total/),
+    ).toBeInTheDocument();
   });
 });

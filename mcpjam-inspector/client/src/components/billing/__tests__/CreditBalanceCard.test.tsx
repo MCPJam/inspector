@@ -410,6 +410,57 @@ describe("CreditBalanceCard", () => {
       screen.queryByRole("button", { name: "Buy credits" }),
     ).not.toBeInTheDocument();
   });
+  it("keeps usage visible without offering purchases on an install with no billing", () => {
+    balanceState = {
+      ...balanceState!,
+      billingModel: "monthly_flat",
+      monthlyAllowanceTotal: 10_000,
+      monthlyAllowanceRemaining: 0,
+      topUpEligible: true,
+    };
+    window.history.replaceState({}, "", "/?topup=open");
+    render(
+      <CreditBalanceCard
+        organizationId="org-1"
+        canManageCredits
+        billingConfigured={false}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "See Usage" })).toBeVisible();
+    expect(screen.getByLabelText("Monthly credits remaining")).toBeVisible();
+    expect(screen.getByTestId("usage-monthly-exhausted")).not.toHaveTextContent(
+      /top up to keep going/,
+    );
+    expect(screen.queryByRole("region", { name: "Buy Credits" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Auto-reload" })).toBeNull();
+    expect(screen.queryByText(/Compare plans for more monthly/)).toBeNull();
+    expect(screen.queryByTestId("topup-dialog")).toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("waits for configured billing before opening a top-up link", () => {
+    window.history.replaceState({}, "", "/?topup=open");
+    const usage = (configured: boolean) => (
+      <CreditBalanceCard
+        organizationId="org-1"
+        canManageCredits
+        billingConfigured={configured}
+      />
+    );
+    const { rerender } = render(usage(false));
+    expect(screen.queryByTestId("topup-dialog")).toBeNull();
+
+    rerender(usage(true));
+    expect(screen.getByTestId("topup-dialog")).toHaveAttribute(
+      "data-source",
+      "limit_modal",
+    );
+    expect(screen.getByRole("region", { name: "Auto-reload" })).toBeVisible();
+    rerender(usage(false));
+    expect(screen.queryByTestId("topup-dialog")).toBeNull();
+  });
+
   it("keeps eligible Pro purchase controls available", () => {
     balanceState = {
       ...balanceState!,

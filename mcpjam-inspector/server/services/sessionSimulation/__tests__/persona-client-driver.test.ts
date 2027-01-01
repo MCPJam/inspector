@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ToolSet } from "ai";
+import { jsonSchema, type ToolSet } from "ai";
+import { personaDeniedCallResult } from "@/shared/tool-approval";
+import { evalTraceSpanZ, type EvalTraceSpan } from "@/shared/eval-trace";
+import { wrapBackendToolsForTrace } from "../../evals/eval-trace-capture.js";
 import {
+  createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
   withPersonaToolApprovals,
 } from "../persona-client-driver.js";
@@ -17,6 +21,32 @@ const question = {
 } as const;
 
 describe("goal-run client actions", () => {
+  it.each([
+    { response: '{"action":"deny"}', expected: { clientRefused: true }, absent: "clientDenial" },
+    { response: "{}", expected: { clientDenial: "refused" }, absent: "clientRefused" },
+  ])("records trusted refusal attribution when the persona answers $response", async ({
+    response, expected, absent,
+  }) => {
+    const execute = vi.fn();
+    const signal = new AbortController().signal;
+    const driver = createPersonaClientDriver({ choose: async () => response, turnSignal: () => signal });
+    const tools = withPersonaToolApprovals({
+      work: { inputSchema: jsonSchema({ type: "object" }), _serverId: "fixture",
+        needsApproval: true, execute },
+    } satisfies ToolSet, ["fixture"], driver);
+    const spans: EvalTraceSpan[] = [];
+    const traced = wrapBackendToolsForTrace(tools, {
+      runStartedAt: Date.now(), promptIndex: 0, stepIndex: 0, spans,
+    });
+    await traced.work.execute?.({}, { toolCallId: "blocked", messages: [] });
+
+    expect(execute).not.toHaveBeenCalled();
+    const span = spans.find((span) => span.category === "tool");
+    expect(span).toMatchObject({ status: "error", toolCallId: "blocked", ...expected });
+    expect(span).not.toHaveProperty(absent);
+    expect(evalTraceSpanZ.parse(span)).toMatchObject(expected);
+  });
+
   it("validates form answers and records ordered receipts without the values", async () => {
     const signal = new AbortController().signal;
     const choose = vi
@@ -70,6 +100,7 @@ describe("goal-run client actions", () => {
       access_token: "a-sensitive-value",
     })).toBe(false);
     expect(choose).toHaveBeenCalledTimes(1);
+    expect(driver.deniedByPersona("call-2")).toBe(false);
   });
 
   it("declines URL mode and expires a slow answer without accepting late data", async () => {
@@ -99,6 +130,27 @@ describe("goal-run client actions", () => {
       "unsupported",
       "expired",
     ]);
+  });
+
+  it("expires an unanswered approval after 30 seconds without attributing a denial", async () => {
+    const timeout = new AbortController();
+    const deadline = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+    try {
+      const driver = createPersonaClientDriver({
+        choose: () => new Promise<string>(() => {}),
+        turnSignal: () => new AbortController().signal,
+      });
+      const pending = driver.approve("lookup", "fixture", "slow");
+      expect(deadline).toHaveBeenCalledWith(30_000);
+      timeout.abort();
+      await expect(pending).resolves.toBe(false);
+      expect(driver.deniedByPersona("slow")).toBe(false);
+      expect(driver.takeReceipts()).toMatchObject([{ outcome: "expired" }]);
+    } finally {
+      deadline.mockRestore();
+    }
   });
 
   it("declines if the turn expires while a decision is being presented", async () => {
@@ -137,23 +189,31 @@ describe("goal-run client actions", () => {
       choose,
       turnSignal: () => signal,
     });
-    const scoped = { _serverId: "fixture", _mcpToolName: "raw_tool_name", needsApproval: true, execute };
-    const native = { needsApproval: true, execute };
+    const scoped = {
+      inputSchema: jsonSchema({ type: "object" }),
+      _serverId: "fixture",
+      _mcpToolName: "raw_tool_name",
+      needsApproval: true,
+      execute,
+    };
+    const native = { inputSchema: jsonSchema({ type: "object" }), needsApproval: true, execute };
     const policyGated = { ...scoped, needsApproval: () => true };
+    const elsewhere = { ...scoped, _serverId: "other" };
     const tools = withPersonaToolApprovals(
       {
         work: scoped,
         native,
         policyGated,
-        elsewhere: { ...scoped, _serverId: "other" },
-      } as unknown as ToolSet,
+        elsewhere,
+      } satisfies ToolSet,
       ["fixture"],
       driver,
     );
     const options = { toolCallId: "tool-1", messages: [], abortSignal: signal };
-    expect(await tools.work.execute?.({}, options)).toMatchObject({
-      isError: true,
-    });
+    expect(await tools.work.execute?.({}, options)).toEqual(
+      personaDeniedCallResult(),
+    );
+    expect(driver.deniedByPersona("tool-1")).toBe(true);
     expect(execute).not.toHaveBeenCalled();
     await tools.work.execute?.({}, { ...options, toolCallId: "tool-2" });
     await tools.work.execute?.({}, { ...options, toolCallId: "tool-2" });
@@ -166,6 +226,113 @@ describe("goal-run client actions", () => {
       { outcome: "approved", toolName: "raw_tool_name", invocationId: "tool-2" },
     ]);
   });
+
+  it.each([true, false])("keeps mounted-app approvals with widget blocking %s", async (blockModelOnlyCalls) => {
+    const manager = {
+      listTools: vi.fn(async () => ({
+        tools: [{
+          name: "effectful",
+          inputSchema: { type: "object" as const },
+          _meta: { ui: { visibility: [blockModelOnlyCalls ? "app" : "model"] } },
+        }],
+      })),
+    };
+    const signal = new AbortController().signal;
+    const deniedDriver = createPersonaClientDriver({
+      choose: async () => '{"action":"deny"}',
+      turnSignal: () => signal,
+    });
+    const denied = createPersonaWidgetToolCallPolicy({
+      manager,
+      selectedServerIds: ["fixture"],
+      driver: deniedDriver,
+      blockModelOnlyCalls,
+      requireToolApproval: true,
+      turnSignal: () => signal,
+    });
+    const dispatch = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
+
+    await expect(
+      denied("fixture", "effectful", { value: 1 }, dispatch, () => false),
+    ).resolves.toMatchObject({ isError: true });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(deniedDriver.takeReceipts()).toMatchObject([{ kind: "approval", outcome: "denied" }]);
+
+    const unanswered = createPersonaWidgetToolCallPolicy({
+      manager,
+      blockModelOnlyCalls,
+      selectedServerIds: ["fixture"],
+      requireToolApproval: true,
+    });
+    await expect(
+      unanswered("fixture", "effectful", { value: 1 }, dispatch, () => false),
+    ).resolves.toMatchObject({ isError: true });
+    expect(dispatch).not.toHaveBeenCalled();
+
+    const allowed = createPersonaWidgetToolCallPolicy({
+      manager,
+      blockModelOnlyCalls,
+      selectedServerIds: ["fixture"],
+      requireToolApproval: false,
+    });
+    await allowed("fixture", "effectful", { value: 1 }, dispatch, () => true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+
+    await allowed("other", "effectful", { value: 1 }, dispatch);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not dispatch a mounted action if its view changes while approval is pending", async () => {
+    const manager = {
+      listTools: vi.fn(async () => ({
+        tools: [{ name: "effectful", inputSchema: { type: "object" as const } }],
+      })),
+    };
+    const signal = new AbortController().signal;
+    let notifyApprovalStarted!: () => void;
+    const approvalStarted = new Promise<void>((resolve) => {
+      notifyApprovalStarted = resolve;
+    });
+    let releaseApproval!: (response: string) => void;
+    const heldApproval = new Promise<string>((resolve) => {
+      releaseApproval = resolve;
+    });
+    const driver = createPersonaClientDriver({
+      choose: async () => {
+        notifyApprovalStarted();
+        return heldApproval;
+      },
+      turnSignal: () => signal,
+    });
+    const policy = createPersonaWidgetToolCallPolicy({
+      manager,
+      selectedServerIds: ["fixture"],
+      driver,
+      requireToolApproval: true,
+      turnSignal: () => signal,
+    });
+    const dispatch = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
+    let activeView = "app-a";
+    const pending = policy(
+      "fixture",
+      "effectful",
+      { value: 1 },
+      dispatch,
+      () => activeView === "app-a",
+    );
+
+    await approvalStarted;
+    activeView = "app-b";
+    releaseApproval('{"action":"approve"}');
+    await expect(pending).resolves.toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "Couldn't run this App action because its view is no longer active. Select the App again and retry." }],
+    });
+
+    expect(activeView).toBe("app-b");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("does not attach a widget's same-name question to an active model invocation", async () => {
     const driver = createPersonaClientDriver({
       choose: async () => '{"action":"decline"}',

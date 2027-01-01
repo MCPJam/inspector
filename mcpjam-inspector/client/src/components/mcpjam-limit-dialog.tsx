@@ -2,6 +2,10 @@ import {
   creditUpgradeBenefit,
   SWARM_INSUFFICIENT_CREDITS_COPY,
 } from "@/lib/credit-limit-copy";
+import {
+  formatCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { FrontierSignInDialogView } from "./billing/FrontierSignInDialogView";
 import { useFrontierSignInDialogStore } from "@/stores/frontier-sign-in-dialog-store";
 import { GuestCreditWallView } from "@/components/billing/GuestCreditWallView";
@@ -21,10 +25,19 @@ import { useAppNavigate } from "@/lib/app-navigation";
 import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
-import { CreditsLimitDialogView } from "@/components/billing/CreditsLimitDialogView";
+import {
+  CreditsLimitDialogView,
+  type CreditRecoveryControl,
+} from "@/components/billing/CreditsLimitDialogView";
 import { ScenarioOwnerLimitDialogView } from "@/components/billing/ScenarioOwnerLimitDialogView";
 import { NativeHarnessLimitDialog } from "@/components/billing/NativeHarnessLimitDialog";
 import { track } from "@/lib/analytics";
+import { formatPlanName } from "@/lib/billing-entitlements";
+import {
+  trackBillingErrorAction,
+  trackBillingErrorShown,
+} from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction } from "@/shared/billing-error-event";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 
 /** Preserve the backend's allowance period without guessing a reset time. */
@@ -47,6 +60,64 @@ const GUEST_WALL_FLAG = "guest-credit-wall-copy";
 // Enterprise CTA already links to (www.mcpjam.com/contact).
 const GUEST_PRICING_URL = "https://www.mcpjam.com/pricing";
 
+/**
+ * The control a refusal's recovery calls for. The backend already knows the
+ * caller's role, so a step only an owner or admin can take becomes a request
+ * even while this client is still resolving the membership.
+ */
+function creditRecoveryControl(
+  recovery: CreditRecovery,
+): CreditRecoveryControl {
+  if (recovery.action === "contact_support") return { kind: "contact_support" };
+  // `ask_admin` is an invoiced organization's refusal: its owner can't buy
+  // credits in the app and has to arrange them with support.
+  if (recovery.action === "ask_admin") {
+    return { kind: "request_owner", requestAction: "arrangeCredits" };
+  }
+  if (recovery.actor === "owner_or_admin") {
+    if (recovery.action === "upgrade_plan") {
+      const plan = recovery.plan;
+      return {
+        kind: "request_owner",
+        requestAction: "upgrade",
+        link: recovery.url,
+        planName:
+          plan === "pro" || plan === "team" || plan === "enterprise"
+            ? formatPlanName(plan)
+            : undefined,
+      };
+    }
+    if (recovery.action === "buy_credits") {
+      return {
+        kind: "request_owner",
+        requestAction: "buyCredits",
+        link: recovery.url,
+      };
+    }
+    // The request email can only ask for an upgrade or credits; the
+    // description already gives the raise-budget link to pass on.
+    return { kind: "none" };
+  }
+  switch (recovery.action) {
+    // The link names the refused organization's plans or billing page; the
+    // dialog's own billing org can be a different membership.
+    case "upgrade_plan":
+      return recovery.url
+        ? { kind: "explore_plans", url: recovery.url }
+        : { kind: "explore_plans" };
+    case "buy_credits":
+      return recovery.url
+        ? { kind: "buy_credits", url: recovery.url }
+        : { kind: "buy_credits" };
+    case "raise_budget":
+      return recovery.url
+        ? { kind: "raise_budget", url: recovery.url }
+        : { kind: "none" };
+    case "wait":
+      return { kind: "none" };
+  }
+}
+
 const normalizeGuestVariant = (
   raw: string | boolean | undefined,
 ): "control" | "treatment" => (raw === "treatment" ? "treatment" : "control");
@@ -62,6 +133,9 @@ const normalizeGuestVariant = (
 function GuestCreditWall() {
   const { signIn, signUp } = useInspectorAuth();
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
+  // Set only when a refusal opened the wall; see `MCPJamLimitDialog`.
+  const backendCode = useMCPJamLimitDialogStore((s) => s.backendCode);
+  const refusalSerial = useMCPJamLimitDialogStore((s) => s.refusalSerial);
   // Reading the variant fires the PostHog exposure ($feature_flag_called).
   const rawVariant = useFeatureFlagVariantKey(GUEST_WALL_FLAG);
   const committedVariant = useLockedFlagVariant(
@@ -72,7 +146,22 @@ function GuestCreditWall() {
   // One impression per opening, and only once a variant is committed — reporting
   // the control fallback below early would misattribute a treatment guest.
   const impressionTrackedRef = useRef(false);
+  const refusalShownRef = useRef<number | null>(null);
   useEffect(() => {
+    // Apart from the dialog impression: each refusal that opens or reaches the
+    // wall counts even while flags load (control renders immediately), and the
+    // shared helper merges those within 10 s.
+    if (backendCode && refusalShownRef.current !== refusalSerial) {
+      refusalShownRef.current = refusalSerial;
+      trackBillingErrorShown({
+        errorCode: "credits_exhausted",
+        backendCode,
+        limitKind: "credits",
+        display: "dialog",
+        plan: "guest",
+        role: "guest",
+      });
+    }
     if (committedVariant === null || impressionTrackedRef.current) return;
     impressionTrackedRef.current = true;
     const isTreatment = committedVariant === "treatment";
@@ -87,14 +176,20 @@ function GuestCreditWall() {
       secondary_action: isTreatment ? "see_plans" : null,
       is_identified: false,
     });
-  }, [committedVariant]);
+  }, [backendCode, committedVariant, refusalSerial]);
 
   // Show control until a variant is committed so the guest never sees an empty
   // dialog; the impression above holds until then.
   const isTreatment = committedVariant === "treatment";
   const trackedVariant = committedVariant ?? "control";
+  // Before signing in or leaving, so the activity is where the refusal happened.
+  const reportAction = (action: BillingErrorAction) => {
+    if (backendCode)
+      trackBillingErrorAction({ errorCode: "credits_exhausted", action });
+  };
 
   const handleDismiss = () => {
+    reportAction("dismissed");
     dismiss();
     track("plan_limit_dialog_dismissed", {
       location: "plan_limit_dialog",
@@ -107,6 +202,7 @@ function GuestCreditWall() {
   };
 
   const handleSignIn = () => {
+    reportAction("sign_in");
     // Remember where they were, so WorkOS returns them here rather than the
     // app's front door.
     captureAppSignInReturnPath();
@@ -125,6 +221,7 @@ function GuestCreditWall() {
   // plain sign-in, matching the Figma "Create free account" button. Capture the
   // return path so a new account lands back on the wall's surface, not the root.
   const handleCreateAccount = () => {
+    reportAction("sign_in");
     captureAppSignInReturnPath();
     signUp(permalinkSignInOptions());
     track("plan_limit_create_account_clicked", {
@@ -140,6 +237,7 @@ function GuestCreditWall() {
   // Treatment secondary CTA: open the public pricing page in a new tab so the
   // guest keeps their place in the app (mirrors the Enterprise CTA behavior).
   const handleSeePlans = () => {
+    reportAction("upgrade");
     window.open(GUEST_PRICING_URL, "_blank", "noopener,noreferrer");
     track("plan_limit_see_plans_clicked", {
       location: "plan_limit_dialog",
@@ -173,6 +271,14 @@ export function MCPJamLimitDialog() {
   const limitSurface = useMCPJamLimitDialogStore((s) => s.surface);
   const limitPeriod = useMCPJamLimitDialogStore((s) => s.period);
   const limitShortfall = useMCPJamLimitDialogStore((s) => s.shortfall);
+  const storedRecovery = useMCPJamLimitDialogStore((s) => s.recovery);
+  // A `wait` step means the backend could not read the plan, so, as in
+  // `creditStopNote`, it names nothing to do and the billing copy stays.
+  const limitRecovery =
+    storedRecovery?.action === "wait" ? null : storedRecovery;
+  // Set only when a refusal opened the dialog; a button opening it is no news.
+  const limitBackendCode = useMCPJamLimitDialogStore((s) => s.backendCode);
+  const refusalSerial = useMCPJamLimitDialogStore((s) => s.refusalSerial);
   const close = useMCPJamLimitDialogStore((s) => s.close);
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
   const setAuthStatus = useMCPJamLimitDialogStore((s) => s.setAuthStatus);
@@ -185,6 +291,7 @@ export function MCPJamLimitDialog() {
     useOrganizationQueries({ isAuthenticated });
   const appNavigate = useAppNavigate();
   const creditsImpressionTrackedRef = useRef(false);
+  const refusalShownRef = useRef<number | null>(null);
 
   // A User Testing link is billed to the scenario owner, so a tester (guest or
   // signed in) has nothing to buy or sign in to. They get a notice instead, and
@@ -319,6 +426,27 @@ export function MCPJamLimitDialog() {
     / +/g,
     " ",
   );
+  const recoveryControl = limitRecovery
+    ? creditRecoveryControl(limitRecovery)
+    : null;
+  const showsOwnerRequest = recoveryControl
+    ? recoveryControl.kind === "request_owner"
+    : isKnownNonManager || showCreditsUpgradeRequest;
+  const shownRequestAction =
+    recoveryControl?.kind === "request_owner"
+      ? recoveryControl.requestAction
+      : creditsRequestAction;
+  // The swarm variant renders no upgrade picker, so reporting "upgrade"
+  // there would name an action that isn't on screen.
+  const creditsPrimaryAction = showsOwnerRequest
+    ? requestRecipients.length > 0
+      ? "request_owner"
+      : "none"
+    : recoveryControl
+      ? recoveryControl.kind
+      : isFreeEffectivePlan
+        ? "explore_plans"
+        : "buy_credits";
   // Audience follows the billing permission, the same rule the eval wall uses.
   // `can_buy_credits` is what separates an admin from a plain member.
   const creditsAudience = creditsUpgrade.canManageBilling
@@ -337,12 +465,26 @@ export function MCPJamLimitDialog() {
       // Both request paths render a recipient button, so both have to wait for
       // the owner list. Reporting early on the admin path recorded
       // `request_recipient_count: 0` for a button that then appeared.
-      ((isKnownNonManager || showCreditsUpgradeRequest) &&
-        isLoadingRequestRecipients) ||
-      creditsImpressionTrackedRef.current
+      (showsOwnerRequest && isLoadingRequestRecipients)
     ) {
       return;
     }
+    // Apart from the dialog impression: each refusal that opens or reaches the
+    // dialog counts, and the shared helper merges those within 10 s.
+    if (limitBackendCode && refusalShownRef.current !== refusalSerial) {
+      refusalShownRef.current = refusalSerial;
+      trackBillingErrorShown({
+        errorCode: "credits_exhausted",
+        backendCode: limitBackendCode,
+        limitKind: "credits",
+        display: "dialog",
+        activity: limitSurface,
+        organizationId: billingOrgId,
+        plan: creditsUpgrade.effectivePlan,
+        role: billingOrg?.myRole,
+      });
+    }
+    if (creditsImpressionTrackedRef.current) return;
 
     creditsImpressionTrackedRef.current = true;
     track("plan_limit_dialog_shown", {
@@ -355,29 +497,21 @@ export function MCPJamLimitDialog() {
       origin: "credits",
       audience: creditsAudience,
       surface: limitSurface,
-      // The swarm variant renders no upgrade picker, so reporting "upgrade"
-      // there would name an action that isn't on screen.
-      primary_action:
-        isKnownNonManager || showCreditsUpgradeRequest
-          ? requestRecipients.length > 0
-            ? "request_owner"
-            : "none"
-          : isFreeEffectivePlan
-          ? "explore_plans"
-          : "buy_credits",
+      primary_action: creditsPrimaryAction,
       current_plan: creditsUpgrade.currentPlan,
       effective_plan: creditsUpgrade.effectivePlan,
       can_manage_billing: creditsUpgrade.canManageBilling,
       can_buy_credits: !isKnownNonManager && !isFreeEffectivePlan,
-      request_action: creditsRequestAction,
+      request_action: shownRequestAction,
       request_recipient_count: requestRecipients.length,
       annual_supported: creditsUpgrade.annualSupported,
       monthly_supported: creditsUpgrade.monthlySupported,
     });
   }, [
+    billingOrg?.myRole,
     billingOrgId,
     creditsAudience,
-    creditsRequestAction,
+    creditsPrimaryAction,
     creditsUpgrade.annualSupported,
     creditsUpgrade.canManageBilling,
     creditsUpgrade.currentPlan,
@@ -388,9 +522,12 @@ export function MCPJamLimitDialog() {
     isLoadingOrganizations,
     isLoadingRequestRecipients,
     isSwarmWall,
+    limitBackendCode,
     limitSurface,
+    refusalSerial,
     requestRecipients.length,
-    showCreditsUpgradeRequest,
+    showsOwnerRequest,
+    shownRequestAction,
     showTopupDialog,
     showCreditWall,
   ]);
@@ -409,16 +546,42 @@ export function MCPJamLimitDialog() {
     wall_kind: "organization_credits",
     origin: "credits",
   };
+  const reportRefusalAction = (
+    action: BillingErrorAction,
+    organizationId: string | null,
+  ) => {
+    if (!limitBackendCode) return;
+    trackBillingErrorAction({
+      errorCode: "credits_exhausted",
+      action,
+      activity: limitSurface,
+      organizationId,
+    });
+  };
   const navigateToBilling = (
     action: "buy_credits" | "byok" | "explore_plans",
   ) => {
     const destinations = {
-      buy_credits: { path: "billing?topup=open", outcome: "billing_opened" },
-      byok: { path: "billing/byok", outcome: "byok_explainer_opened" },
-      explore_plans: { path: "plans", outcome: "billing_opened" },
+      buy_credits: {
+        path: "billing?topup=open",
+        outcome: "billing_opened",
+        billingAction: "buy_credits",
+      },
+      byok: {
+        path: "billing/byok",
+        outcome: "byok_explainer_opened",
+        billingAction: "use_own_key",
+      },
+      explore_plans: {
+        path: "plans",
+        outcome: "billing_opened",
+        billingAction: "upgrade",
+      },
     } as const;
     const orgId = resolveBillingOrgId();
     const destination = destinations[action];
+    // Before navigating, so the activity is where the refusal happened.
+    reportRefusalAction(destination.billingAction, orgId ?? null);
     // Keep the wall open until there is an organization to navigate to.
     if (orgId) {
       dismiss();
@@ -437,6 +600,14 @@ export function MCPJamLimitDialog() {
   const handleTopUp = () => navigateToBilling("buy_credits");
   const handleBYOK = () => navigateToBilling("byok");
   const handleExplorePlans = () => navigateToBilling("explore_plans");
+  // The link opens the recovery's own page in a new tab, so the wall stays
+  // open and only the click is recorded.
+  const handleRecoveryLinkOpened = (action: "buy_credits" | "explore_plans") =>
+    track(`plan_limit_${action}_clicked`, {
+      ...creditEventContext,
+      organization_id: billingOrgId,
+      outcome: "billing_opened",
+    });
   const handleCreditsDismiss = () => {
     dismiss();
     track("plan_limit_dialog_dismissed", {
@@ -444,6 +615,7 @@ export function MCPJamLimitDialog() {
       organization_id: billingOrgId,
       limit_kind: "credits",
     });
+    reportRefusalAction("dismissed", billingOrgId);
   };
 
   return (
@@ -474,8 +646,18 @@ export function MCPJamLimitDialog() {
                 ? "Not enough MCPJam credits"
                 : undefined
           }
-          description={isSwarmWall ? swarmDescription : creditDescription}
+          // The backend's recovery already names the plan, the actor and the
+          // link, so it replaces the copy guessed from billing here. Chat's
+          // inline error stays empty for a limit, so this is where it shows.
+          description={
+            limitRecovery
+              ? formatCreditRecovery(limitRecovery)
+              : isSwarmWall
+                ? swarmDescription
+                : creditDescription
+          }
           isSwarm={isSwarmWall}
+          recoveryControl={recoveryControl ?? undefined}
           isKnownNonManager={isKnownNonManager}
           showRequestUpgrade={showCreditsUpgradeRequest}
           // Empty until billing resolves: the draft's wording depends on the
@@ -488,6 +670,10 @@ export function MCPJamLimitDialog() {
           onBuyCredits={handleTopUp}
           onUseOwnKey={handleBYOK}
           onExplorePlans={handleExplorePlans}
+          onRecoveryLinkOpened={handleRecoveryLinkOpened}
+          onRequestUpgrade={() =>
+            reportRefusalAction("request_owner", billingOrgId)
+          }
           onDismiss={handleCreditsDismiss}
         />
       )}

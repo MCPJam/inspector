@@ -216,6 +216,54 @@ describe("SuiteHeader", () => {
     ).toBeTruthy();
   });
 
+  describe("Replay latest run and the suite's own sandbox needs", () => {
+    const suiteRefusal =
+      "This suite has a Before the run script, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead.";
+    const renderOverview = (
+      reasons: Pick<
+        Parameters<typeof SuiteHeader>[0],
+        "evalRunsDisabledReason" | "evalReplayDisabledReason"
+      >,
+    ) =>
+      renderWithProviders(
+        <SuiteHeader
+          {...baseProps}
+          viewMode="overview"
+          selectedRunDetails={null}
+          {...reasons}
+        />
+      );
+
+    it("lets a replay past what only a new run needs", () => {
+      // The latest run's frozen config needs no sandbox, so the suite's
+      // current scripts don't block replaying it.
+      renderOverview({
+        evalRunsDisabledReason: suiteRefusal,
+        evalReplayDisabledReason: null,
+      });
+      expect(
+        screen.getByRole("button", { name: "Replay latest run" })
+      ).toBeEnabled();
+    });
+
+    it("keeps a replay behind a block every run shares", () => {
+      renderOverview({
+        evalRunsDisabledReason: suiteRefusal,
+        evalReplayDisabledReason: "Out of MCPJam credits",
+      });
+      expect(
+        screen.getByRole("button", { name: "Replay latest run" })
+      ).toBeDisabled();
+    });
+
+    it("takes the run-blocking reason when no replay reason is given", () => {
+      renderOverview({ evalRunsDisabledReason: suiteRefusal });
+      expect(
+        screen.getByRole("button", { name: "Replay latest run" })
+      ).toBeDisabled();
+    });
+  });
+
   it("truncates a very long read-only suite name in overview and keeps full name in title", () => {
     const longName = "excalidraw " + "x".repeat(200);
     renderWithProviders(

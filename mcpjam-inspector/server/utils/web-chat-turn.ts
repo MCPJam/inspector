@@ -1,4 +1,5 @@
 import { isWebClientRuntimeId } from "../../shared/web-clients.js";
+import type { ClaudeEvidence } from "./harness/claude-evidence.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
@@ -14,6 +15,7 @@ import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stre
 import { createDirectCallPricer } from "./call-cost/direct-call-pricer.js";
 import { DEFAULT_TURN_MAX_STEPS } from "../../shared/turn-step-budget.js";
 import { capturePreparedWebSetup } from "../services/chat-turn/setup-manifest.js";
+import { buildOnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
 import type { ResolvedEnvironmentRuntime } from "../services/environments/runtime.js";
 import { assertConversationExecution, conversationExecutionArgs } from './harness/conversation-execution.js';
 import { assertAgentLoopResume } from './harness/agent-loop-dispatch.js';
@@ -26,9 +28,12 @@ import { modelWorkloadFor } from "./model-workload.js";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { ResumeExecutionTarget } from "@/shared/execution-target";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
+import { mcpResourceToolsEnabledFor } from "./built-in-tools/mcp-resource-tools.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 import {
   createUiChunkProvenanceSigner,
   historyVerificationFor,
@@ -163,6 +168,7 @@ import {
   buildHostedScopeStepUpCancellation,
   buildHostedScopeStepUpResume,
   createHostedScopeStepUpContinuation,
+  hostedSignInResumeTool,
 } from "./hosted-scope-step-up-continuation.js";
 import { endsWithNewUserMessage } from "./direct-chat-scope-step-up.js";
 import {
@@ -450,6 +456,8 @@ export interface WebChatTurnPersistContext {
    * the live `turn_start`; like `turnProvenance`, it never reaches the model.
    */
   eventAtTurn?: EventAtTurn;
+  /** The App whose `ui/message` started this turn: turn trace only, for export. */
+  appMessageAtTurn?: AppMessageAtTurn;
 }
 
 /**
@@ -506,6 +514,11 @@ export interface WebChatTurnPrepareInputs {
    * must still be sent so it overrides the connection's stale value.
    */
   toolCallCancellation?: { legacy?: boolean; modern?: boolean };
+  /**
+   * Which resource tools this client's model gets, resolved for this turn from
+   * the server-side host config, so a saved change applies on the next turn.
+   */
+  modelResources?: ModelResourcesPolicy;
   /**
    * Whether the client sends trace context on tool calls, resolved from the
    * server-side host config. Only `true` sends; the MCPJam agent route sets
@@ -584,6 +597,7 @@ export interface WebChatTurnPrepareInputs {
 
 /** Runtime knobs (auth, abort, rpc collector, Hono context for cleanup). */
 export interface WebChatTurnRuntime {
+  claudeEvidence?: ClaudeEvidence;
   isGuest?: boolean;
   hostedMode?: boolean;
   turnAuthorization?: TurnAuthorization;
@@ -611,6 +625,7 @@ export interface WebChatTurnRuntime {
    */
   elicitationBridge?: HostedElicitationBridge;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   /**
    * Hosted MRTR (§12.5, PR5) bridge — attached to the stream writer so the
    * suspending collector can emit `data-mrtr-input-required` parts. Present only
@@ -911,6 +926,10 @@ export async function streamChatTurn(
     prepared = await prepareChatV2({
       mcpClientManager: manager,
       modelToolExecutor: prepare.modelToolExecutor,
+      resumeTool: hostedSignInResumeTool(
+        runtime.scopeStepUp?.resumeRequest,
+        modelMessages,
+      ),
       selectedServers: prepare.selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
       isolatedServers: prepare.isolatedServers?.serverIds,
@@ -944,6 +963,10 @@ export async function streamChatTurn(
       pageTools: prepare.pageTools,
       eventTools: prepare.eventTools,
       builtInTools: prepare.builtInTools,
+      mcpResourceTools: mcpResourceToolsEnabledFor(persist.origin),
+      ...(prepare.modelResources
+        ? { modelResources: prepare.modelResources }
+        : {}),
       // The prompt section that explains `webmcp_*` tools has to be there
       // BEFORE a navigation adds them; the refresher's presence is the fact.
       pageToolsMayGrow: Boolean(prepare.refreshTools),
@@ -1100,6 +1123,7 @@ export async function streamChatTurn(
           manager,
           messages: modelMessages,
           tools: preparedTools,
+          replayTools: prepared.replayTools,
           modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
           abortSignal: runtime.abortSignal,
         })
@@ -1520,6 +1544,7 @@ export async function streamChatTurn(
         authorizationFailure = { status };
       }
       const persistOptions: Parameters<typeof persistChatSessionToConvex>[0] = {
+        claudeEvidence: runtime.claudeEvidence,
         chatSessionId: hostedChatSessionId,
         authorizationFailure,
         ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
@@ -1683,6 +1708,9 @@ export async function streamChatTurn(
             ...(persist.eventAtTurn
               ? { eventAtTurn: persist.eventAtTurn }
               : {}),
+            ...(persist.appMessageAtTurn
+              ? { appMessageAtTurn: persist.appMessageAtTurn }
+              : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1698,6 +1726,28 @@ export async function streamChatTurn(
       return await persistChatSessionToConvex(persistOptions, c);
     };
   };
+
+  // A stopped turn, or one that failed without its conversation saved, keeps
+  // its trace: same conversation, caller and provenance as the save above.
+  const onPartialTurn = buildOnPartialTurn({
+    chatSessionId: hostedChatSessionId,
+    sourceType: persist.sourceType,
+    projectId: persist.projectId,
+    scenarioId: persist.scenarioId,
+    getAuthorization:
+      runtime.turnAuthorization?.getCleanupAuthorization ??
+      persist.getAuthorization,
+    authHeader: runtime.authHeader,
+    ...(secretScrubber ? { secretScrubber } : {}),
+    turnFields: () => ({
+      ...(persist.turnProvenance ?? {}),
+      ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
+      ...(persist.appMessageAtTurn
+        ? { appMessageAtTurn: persist.appMessageAtTurn }
+        : {}),
+    }),
+    c,
+  });
 
   if (!usesMcpjamFreePath && prepare.directProvider) {
     const provider = await prepareDirectProvider({
@@ -1771,6 +1821,7 @@ export async function streamChatTurn(
       discoveryState,
       abortSignal: runtime.abortSignal,
       chatSessionId: persist.chatSessionId,
+      onPartialTurn,
       scopeStepUpResume,
       ...(settleSuspendedHistoryToolCall
         ? { settleSuspendedHistoryToolCall }
@@ -1928,6 +1979,7 @@ export async function streamChatTurn(
         serverIds: persist.selectedServerIds,
         requireToolApproval: persist.requireToolApproval,
         onConversationComplete,
+        onPartialTurn,
         onStreamComplete: cleanupStream,
         ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
         onStreamWriterReady: (writer) => {
@@ -2000,6 +2052,7 @@ export async function streamChatTurn(
       // steps, so it is the one that gets this.
       ...(refreshTools ? { refreshTools } : {}),
       onConversationComplete,
+      onPartialTurn,
       onStreamComplete: cleanupStream,
       ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
       onStreamWriterReady: (writer) => {
@@ -2068,6 +2121,7 @@ export async function streamChatTurn(
   let stopCrossInstanceRpcLogPoll: (() => void) | undefined;
 
   return handleMCPJamFreeChatModel({
+    claudeEvidence: runtime.claudeEvidence,
     ...traceContextOption,
     messages: modelMessages,
     failureReporter,
@@ -2194,6 +2248,7 @@ export async function streamChatTurn(
       ? { onHarnessElicitation: runtime.elicitationBridge.callback }
       : {}),
     harnessOwnedInput: runtime.harnessOwnedInput,
+    playgroundProxyForms: runtime.playgroundProxyForms,
     harnessOwnedTasks: runtime.taskCreatedBridge?.canDeliverOwnedTasks === true,
     // Hosted MRTR (§12.5) resume: emulated engine only. On a fresh resume
     // request the engine drives one retry leg (reconstructing tool
@@ -2224,6 +2279,7 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
+    onPartialTurn,
     ...(interruptedSaveOwner ? {
       onInterruptedSaveSkipped: async (turnId: string) => {
         await completedTurnPersistence.rememberInterrupted(

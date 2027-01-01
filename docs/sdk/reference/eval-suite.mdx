@@ -170,7 +170,7 @@ suite.add(new EvalTest({
   name: "addition",
   test: async (agent) => {
     const r = await agent.run("Add 2 and 3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 
@@ -209,6 +209,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `concurrency` | `number` | No | `5` | Parallel runs per test |
 | `retries` | `number` | No | `0` | Retry failed tests |
 | `timeoutMs` | `number` | No | `30000` | Timeout per test (ms) |
+| `onEvent` | `(event: EvalRunEvent) => void \| Promise<void>` | No | - | Ordered streaming observer for `run()` and `runWithClient()` emitting `runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish`, and `runFinish`. Callback failures are recorded on `observerErrors` without changing results, and callbacks drain for up to 10 seconds at run end. Python SDK: `on_event` (`mcpjam.eval_run_events`). |
 | `onProgress` | `ProgressCallback` | No | - | Progress callback (tracks total across all tests) |
 | `onFailure` | `(report: string) => void` | No | - | Called per test with a failure report if any iterations fail |
 | `mcpjam` | [`MCPJamReportingConfig`](/sdk/reference/eval-reporting) | No | - | Override suite-level MCPJam config |
@@ -224,6 +225,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `aggregate.accuracy` | `number` | Overall accuracy (0.0 - 1.0) |
 | `aggregate.tokenUsage` | `{ total, perTest[] }` | Token usage |
 | `aggregate.latency` | `{ e2e, llm, mcp }` | Latency stats with p50/p95 |
+| `observerErrors` | `EvalObserverError[]` | Set whenever `onEvent` is supplied (empty array if none fail); records callbacks that throw, reject, or time out during the 10-second end-of-run drain |
 
 #### Example
 
@@ -439,7 +441,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
   });
   await manager.connectToServer("everything");
@@ -461,9 +463,9 @@ async function main() {
   });
 
   suite.add(new EvalTest({
-    id: "c_add",
-    name: "add",
-    test: async (a) => (await a.run("Add 2+3")).hasToolCall("add"),
+    id: "c_get_sum",
+    name: "get-sum",
+    test: async (a) => (await a.run("Add 2+3")).hasToolCall("get-sum"),
   }));
 
   suite.add(new EvalTest({
@@ -473,9 +475,12 @@ async function main() {
   }));
 
   suite.add(new EvalTest({
-    id: "c_longrunningoperation",
-    name: "longRunningOperation",
-    test: async (a) => (await a.run("Run a long operation")).hasToolCall("longRunningOperation"),
+    id: "c_trigger_long_running_operation",
+    name: "trigger-long-running-operation",
+    test: async (a) =>
+      (await a.run("Run a long operation")).hasToolCall(
+        "trigger-long-running-operation",
+      ),
   }));
 
   // Run

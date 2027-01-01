@@ -30,12 +30,6 @@ function fail(message: string, code = 1): never {
   process.exit(code);
 }
 
-/** Where each vendor's sign-in page is, for a person signing in by hand. */
-const SIGN_IN = {
-  claude: { url: "https://claude.ai/login", site: "claude.ai" },
-  chatgpt: { url: "https://chatgpt.com/auth/login", site: "chatgpt.com" },
-} as const;
-
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -60,10 +54,12 @@ async function main() {
   if (values["sign-in"]) {
     // A person signs in by hand in a plain browser: no automation flags or
     // remote control, which a site's human check would refuse.
-    const { openSignInWindow } = await import("../server/services/web-clients/local-browser-launch");
+    // The same window a local Inspector opens; stopping this command closes it.
+    const { openSignInWindow, SIGN_IN_PAGES } = await import("../server/services/web-clients/local-browser-launch");
+    const page = SIGN_IN_PAGES[vendor];
     try {
-      const window = await openSignInWindow({ profileDir: profile, url: SIGN_IN[vendor].url });
-      process.stdout.write(`Sign in to ${SIGN_IN[vendor].site} in the window that opened, then close the window.\n`);
+      const window = await openSignInWindow({ profileDir: profile, url: page.url, parent: process });
+      process.stdout.write(`Sign in to ${page.site} in the window that opened, then close the window.\n`);
       await window.closed;
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error));

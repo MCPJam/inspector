@@ -28,3 +28,15 @@ export function nextRpcLogEventId(): string {
   eventIdCounter += 1;
   return `rpc:${EVENT_ID_NONCE}:${eventIdCounter}`;
 }
+
+/**
+ * Orders two ids this process minted by when they were published. Compared as
+ * numbers, not strings: "rpc:n:10" was published after "rpc:n:9".
+ */
+export function compareRpcLogEventIds(a: string, b: string): number {
+  return publishOrder(a) - publishOrder(b);
+}
+
+function publishOrder(eventId: string): number {
+  return Number(eventId.slice(eventId.lastIndexOf(":") + 1));
+}

@@ -66,6 +66,7 @@ export interface RunPinnedTurnParams {
   promptIndex: number;
   toolPolicyGate?: ToolPolicyGate | null;
   expectedQuestions?: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
 }
 
 export interface PinnedTurnResult {
@@ -249,12 +250,16 @@ export async function runPinnedTurn(
     }
   }
   const questionReplies: Array<number | undefined> = [];
+  let replyRefused: string | undefined;
   try {
     rawResult = await withToolCallScope(
       {
         tool: pinned.toolName,
         serverId: resolvedServerKey,
         raw: true,
+        onReplyRefused: (message) => {
+          replyRefused ??= message;
+        },
         ...(expectedQuestions !== undefined
           ? { orderedAnswers: true, record: (exchange) => {
               if (exchange.kind === "question")
@@ -262,7 +267,14 @@ export async function runPinnedTurn(
             } }
           : {}),
       },
-      () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
+      () => {
+        const timeout = params.toolCallTimeoutForServer?.(resolvedServerKey);
+        return timeout === undefined
+          ? mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args)
+          : mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args, {
+              toolCallTimeoutMs: timeout,
+            });
+      },
     );
     const isError =
       !!rawResult &&
@@ -309,7 +321,7 @@ export async function runPinnedTurn(
     (questionReplies.length !== expectedQuestions || questionReplies.some((reply, index) =>
       reply === undefined || (index > 0 && reply <= (questionReplies[index - 1] ?? -1)),
     ));
-  if (toolCallOk && !missingQuestions) {
+  if (toolCallOk && !missingQuestions && !replyRefused) {
     await browser.renderPinnedToolResult({
       toolCallId,
       toolName: pinned.toolName,
@@ -348,9 +360,52 @@ export async function runPinnedTurn(
     gradedResult: result,
     ...(toolError ? { toolResultIsError: true } : {}),
     ...(toolError ? { toolError: scrubCaseSecrets(toolError) } : {}),
-    ...(missingQuestions
+    ...(replyRefused
+      ? { iterationError: replyRefused }
+      : missingQuestions
       ? { iterationError: `Expected ${expectedQuestions} form questions answered in saved reply order from "${pinned.toolName}". Observed ${questionReplies.length} questions.` }
       : {}),
     summary: scrubCaseSecrets(summary),
   };
+}
+
+
+export function pinnedTraceMessages(
+  call: ToolCall,
+  toolCallId: string,
+  { summary, toolResult, toolResultIsError }: PinnedTurnResult,
+): ModelMessage[] {
+  const toolName = call.toolName;
+  const messages: ModelMessage[] = [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: summary },
+        {
+          type: "tool-call",
+          toolCallId,
+          toolName,
+          input: scrubCaseSecrets(call.arguments),
+        },
+      ],
+    },
+  ];
+  if (toolResult !== undefined) {
+    const value =
+      typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult);
+    messages.push({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          output: toolResultIsError
+            ? { type: "error-text", value }
+            : { type: "text", value },
+        },
+      ],
+    });
+  }
+  return messages;
 }

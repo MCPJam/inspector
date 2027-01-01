@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { cn } from "@/lib/utils";
+import { connectionAccessLabel } from "@/shared/oauth-connections";
 import { useSuiteAccounts } from "@/hooks/use-suite-accounts";
 import { runsAsEntries, type RunsAsEntry } from "@/lib/evals/eval-accounts";
 import { AccountAvatar } from "../evals/account-avatar";
@@ -44,7 +45,10 @@ export function RunsAsLine({
           {index > 0 ? <span aria-hidden>·</span> : null}
           <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
             {entry.accounts.map((account) => (
-              <AccountName key={account.name} name={account.name} />
+              <Fragment key={account.name}>
+                <AccountName name={account.name} />
+                {connectionAccessLabel(account.access)}
+              </Fragment>
             ))}
             {entry.accounts.some((account) => account.needsReauth) ? (
               <NeedsReconnectTag />

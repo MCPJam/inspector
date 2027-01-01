@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import { useInsightsEnvelope } from "@/components/shared/actionable-insights/use-insights-envelope";
 import { SessionFlowSankey } from "@/components/shared/usage-insights/SessionFlowSankey";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -53,7 +55,7 @@ export function SwarmOverviewReport({
       data-testid="swarm-overview-report"
     >
       <header className="mb-5 space-y-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="min-w-0 break-words text-xl font-semibold leading-tight">{row.heading}</h2>
             {row.date && <span className="text-sm text-foreground/75">{row.date}</span>}
@@ -61,8 +63,9 @@ export function SwarmOverviewReport({
               <span className="min-w-0 break-words text-sm text-muted-foreground">{row.title}</span>
             )}
           </div>
-          <Button size="sm" variant="outline" onClick={() => onOpenSwarm(row.id)}>
+          <Button variant="contrast" onClick={() => onOpenSwarm(row.id)}>
             Open full swarm
+            <ArrowRight aria-hidden="true" />
           </Button>
         </div>
         <SwarmRunMetadata
@@ -73,9 +76,9 @@ export function SwarmOverviewReport({
           goalJudge={goalJudge}
         />
       </header>
-      <section aria-labelledby="swarm-overview-findings" className="space-y-2">
+      <section aria-labelledby="swarm-overview-findings" className="mb-5 space-y-2">
         <h3 id="swarm-overview-findings" className="px-0.5 text-sm font-semibold">
-          Findings
+          {SHOW_RUN_REPORT_FINDINGS ? "Findings" : "Persona sentiment"}
         </h3>
         <div
           className="max-h-[min(55dvh,32rem)] overflow-y-auto rounded-lg p-0.5"
@@ -88,11 +91,15 @@ export function SwarmOverviewReport({
               </p>
             }
           >
-            <OverviewFindings row={row} projectId={projectId} personas={personas} />
+            <OverviewFindings
+              row={row}
+              projectId={projectId}
+              personas={personas}
+            />
           </ErrorBoundary>
         </div>
       </section>
-      <section aria-labelledby="swarm-overview-flow" className="mt-5 space-y-2">
+      <section aria-labelledby="swarm-overview-flow" className="space-y-2">
         <h3 id="swarm-overview-flow" className="px-0.5 text-sm font-semibold">
           Session flow
         </h3>

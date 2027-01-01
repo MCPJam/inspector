@@ -9,9 +9,10 @@ import { useEffect, useRef, useState } from "react";
  * Shows the exact host the user is on and the one env var that unblocks it, so
  * they can self-serve rather than dead-end.
  *
- * Rendered from the bootstrap catch in `main.tsx` BEFORE the app/providers
- * mount, so it is intentionally self-contained: inline styles (no dependency
- * on app CSS having applied) and no router/provider context.
+ * Rendered from the bootstrap catch in `app-bootstrap.tsx` BEFORE the
+ * app/providers mount, so it is intentionally self-contained: inline styles
+ * and no router/provider context. The app CSS, Tailwind's preflight included,
+ * is already loaded, so the logo is a block box and needs auto margins.
  */
 export function NetworkAccessError() {
   // `host` includes the port (what the user typed); the allowlist compares on
@@ -126,7 +127,12 @@ export function NetworkAccessError() {
         <img
           src="/mcp_jam.svg"
           alt="MCPJam Logo"
-          style={{ width: "96px", height: "auto", marginBottom: "1.5rem" }}
+          style={{
+            width: "96px",
+            height: "auto",
+            display: "block",
+            margin: "0 auto 1.5rem",
+          }}
         />
         <h1 style={{ fontSize: "1.375rem", marginBottom: "0.5rem" }}>
           Network access needs configuration

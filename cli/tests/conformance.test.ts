@@ -81,6 +81,16 @@ test("buildConfig accepts a retired check id, which the SDK runs as advice", () 
   assert.deepEqual(config.checkIds, ["modern-log-level-filtering"]);
 });
 
+test("buildConfig accepts a retired advice id, which the SDK runs as a check", () => {
+  const config = buildConfig({
+    url: "https://example.com/mcp",
+    adviceId: ["readiness-protocol-version-header-required"],
+  });
+  assert.deepEqual(config.readinessIds, [
+    "readiness-protocol-version-header-required",
+  ]);
+});
+
 test("buildConfig accepts a removed check id, which the SDK drops", () => {
   const config = buildConfig({
     url: "https://example.com/mcp",
@@ -600,6 +610,50 @@ test("log filter and input required: bad flags are usage errors", () => {
     [{ inputRequiredArgs: "{}" }, /--input-required-args needs --input-required-tool/],
     [{ inputRequiredTool: "  " }, /--input-required-tool needs a tool name/],
     [{ inputRequiredTool: "ask-name", inputRequiredArgs: "[]" }, /JSON object/],
+  ] as const) {
+    assert.throws(
+      () => buildConfig({ url: "https://example.com/mcp", ...options }),
+      (error: unknown) =>
+        error instanceof CliError && pattern.test(error.message),
+    );
+  }
+});
+
+test("progress: the two flags thread into progressProbe", async () => {
+  let captured: ReturnType<typeof buildConfig> | undefined;
+  const program = buildConformanceCommand((options) => {
+    captured = buildConfig(options as Parameters<typeof buildConfig>[0]);
+  });
+
+  await program.parseAsync(
+    [
+      "protocol",
+      "conformance",
+      "--url",
+      "https://example.com/mcp",
+      "--progress-tool",
+      "count-up",
+      "--progress-args",
+      '{"steps":3}',
+    ],
+    { from: "user" },
+  );
+
+  assert.deepEqual(captured?.progressProbe, {
+    toolName: "count-up",
+    arguments: { steps: 3 },
+  });
+});
+
+test("progress: no flags means the SDK sees no key, and bad flags are usage errors", () => {
+  assert.equal(
+    "progressProbe" in buildConfig({ url: "https://example.com/mcp" }),
+    false,
+  );
+  for (const [options, pattern] of [
+    [{ progressArgs: "{}" }, /--progress-args needs --progress-tool/],
+    [{ progressTool: "  " }, /--progress-tool needs a tool name/],
+    [{ progressTool: "count-up", progressArgs: "[]" }, /JSON object/],
   ] as const) {
     assert.throws(
       () => buildConfig({ url: "https://example.com/mcp", ...options }),

@@ -100,7 +100,8 @@ function ownUpstream() {
 
 describe("subscriptions/listen", () => {
   it("streams the upstream acknowledgment, and the harness's cancel closes the upstream listen", async () => {
-    const res = await post({
+    const runToken = token();
+    const res = await postAs(runToken, {
       jsonrpc: "2.0",
       id: 41,
       method: "subscriptions/listen",
@@ -119,7 +120,7 @@ describe("subscriptions/listen", () => {
       },
     });
 
-    const cancel = await post({
+    const cancel = await postAs(runToken, {
       jsonrpc: "2.0",
       method: "notifications/cancelled",
       params: { requestId: 41 },

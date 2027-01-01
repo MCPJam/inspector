@@ -16,6 +16,7 @@ export interface JsonEditorProps {
 
   // Raw string mode (for edit-only use cases like import)
   rawContent?: string;
+  ariaLabel?: string;
   onRawChange?: (content: string) => void;
 
   mode?: JsonEditorMode;

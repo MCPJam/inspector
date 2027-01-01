@@ -864,6 +864,13 @@ describe("hostCapabilitiesOverrideToMatrix", () => {
       logging: false,
       updateModelContext: false,
       message: true,
+      messageContent: {
+        text: true,
+        image: false,
+        audio: false,
+        resource: false,
+        resourceLink: false,
+      },
       downloadFile: true,
     });
   });

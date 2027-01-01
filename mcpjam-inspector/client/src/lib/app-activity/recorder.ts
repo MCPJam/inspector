@@ -7,9 +7,11 @@
  * moves to another chat) still writes what it left buffered.
  *
  * The backend counts and enforces every limit. The recorder only stops
- * sending for an App or a chat when an answer says it is full, and for a chat
- * whose write was refused. Nothing here may throw into the bridge.
+ * sending for an App or a chat when an answer says it is full, for a chat
+ * whose write was refused, and for one whose writes fail on every attempt.
+ * Nothing here may throw into the bridge.
  */
+import { ConvexError } from "convex/values";
 import {
   MAX_APP_ACTIVITY_EVENTS_PER_WRITE,
   type AppActivityApp,
@@ -87,8 +89,9 @@ export function createAppActivityRecorder(options: {
     timer.arm();
   }
 
-  function current(): AppActivityChat[] {
-    const live = [...chats].map((read) => {
+  /** The registered chats, as their getters return them now. */
+  function live(): AppActivityChat[] {
+    return [...chats].map((read) => {
       const chat = read();
       const previous = lastRead.get(read);
       if (previous && previous.chatSessionId !== chat.chatSessionId) {
@@ -97,24 +100,34 @@ export function createAppActivityRecorder(options: {
       lastRead.set(read, chat);
       return chat;
     });
-    const liveIds = new Set(live.map((chat) => chat.chatSessionId));
+  }
+
+  /** The live chats, then those that left with activity still buffered. */
+  function current(): AppActivityChat[] {
+    const registered = live();
+    const liveIds = new Set(registered.map((chat) => chat.chatSessionId));
     return [
-      ...live,
+      ...registered,
       ...[...leaving.values()].filter(
         (chat) => !liveIds.has(chat.chatSessionId),
       ),
     ];
   }
 
-  function ownerOf(toolCallId: string): AppActivityChat | undefined {
-    return current().find((chat) => chat.toolNames.has(toolCallId));
+  function ownerOf(
+    toolCallId: string,
+    among: AppActivityChat[] = current(),
+  ): AppActivityChat | undefined {
+    return among.find((chat) => chat.toolNames.has(toolCallId));
   }
 
   function observe(frame: AppTrafficFrame): void {
     if (chats.size === 0) return;
     const read = reader.read(frame);
     if (!read || stoppedApps.has(read.toolCallId)) return;
-    const owner = ownerOf(read.toolCallId);
+    // Only a chat still on the page captures: one that left writes what it
+    // had buffered and nothing that arrives later.
+    const owner = ownerOf(read.toolCallId, live());
     if (!owner || stoppedChats.has(owner.chatSessionId)) return;
     if (read.event.kind === "render") {
       if (owner.restoredToolCallIds.has(read.toolCallId)) return;
@@ -204,23 +217,36 @@ export function createAppActivityRecorder(options: {
       }
       const sentAt = now();
       let result: RecordAppActivityResult | null;
+      let failed = false;
       try {
         result = await chat.write({
           chatSessionId: chat.chatSessionId,
           ...(clockOffsetMs === undefined ? { sentAt } : { clockOffsetMs }),
           apps,
         });
-      } catch {
-        // Refused: not the owner, a backend without the function, or a write
-        // the backend will never take. Retrying gets the same answer.
-        stopChat(chat);
-        return;
+      } catch (error) {
+        if (error instanceof ConvexError) {
+          // Refused: not the owner, a scenario chat, no workspace, or more
+          // than a write may carry. Retrying gets the same answer.
+          stopChat(chat);
+          return;
+        }
+        // Any other failure may pass: retry it as an unsaved session is.
+        console.debug("[app-activity] write failed", error);
+        result = null;
+        failed = true;
       }
       if (result === null) {
         const attempt = (retries.get(chat.chatSessionId) ?? 0) + 1;
         retries.set(chat.chatSessionId, attempt);
         if (attempt > MAX_APP_ACTIVITY_RETRIES) {
           retries.delete(chat.chatSessionId);
+          // Still failing after the last retry (a backend without this
+          // function, say): the chat's next writes would fail the same way.
+          if (failed) {
+            stopChat(chat);
+            return;
+          }
           for (const toolCallId of chat.toolNames.keys()) {
             buffers.delete(toolCallId);
           }

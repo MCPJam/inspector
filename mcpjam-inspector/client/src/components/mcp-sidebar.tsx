@@ -20,20 +20,21 @@ import {
   UserPlus,
   Users,
   ShieldCheck,
-  Loader2,
-  Download,
   Layers,
   Cable,
   MessagesSquare,
+  Mountain,
   Globe,
   Radio,
   ClipboardCheck,
+  FileText,
 } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import {
   EVENTS_FEATURE_FLAG,
   useEventsEnabledState,
 } from "@/hooks/useEventsEnabled";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
@@ -53,17 +54,24 @@ import {
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { useConvexAuth } from "convex/react";
+import { usePreviewNavigation } from "@/hooks/useEvalsPreview";
 import { useAuth } from "@workos-inc/authkit-react";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { MCPIcon } from "@/components/ui/mcp-icon";
 import { SidebarUser } from "@/components/sidebar/sidebar-user";
 import { SidebarContextSwitcher } from "@/components/sidebar/sidebar-context-switcher";
 import { SidebarTrialCountdown } from "@/components/sidebar/sidebar-trial-countdown";
+import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
+import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
+import { markPendingSignUpToast } from "@/lib/pending-signup-toast";
 import { SidebarCredits } from "@/components/sidebar/sidebar-credits";
 import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-prompt";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
-import { useUpdateNotification } from "@/hooks/useUpdateNotification";
-import { Button } from "@mcpjam/design-system/button";
+import { DesktopUpdateButton } from "./DesktopUpdateButton";
+import { ChristmasTree } from "@/components/christmas-tree";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
   Tooltip,
@@ -75,8 +83,8 @@ import {
   isHostedTabBlocked,
   normalizeHostedHashTab,
 } from "@/lib/hosted-tab-policy";
-import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
 import { buildPlansEntryPath } from "@/lib/billing-entry-point";
+import { buildOrganizationPath, useAppNavigate, useCurrentPathname } from "@/lib/app-navigation";
 import { useLearnMore } from "@/hooks/use-learn-more";
 import {
   WEBMCP_INSPECTOR_FEATURE_FLAG,
@@ -136,6 +144,10 @@ export const SIDEBAR_RESOLVED_FLAG_KEYS = [
   "home-page-enabled",
   "project-environments-enabled",
   "unified-sessions-enabled",
+  "climbs-enabled",
+  "evaluation-reports",
+  "evals-preview",
+  "preview-experiments",
   WEBMCP_INSPECTOR_FEATURE_FLAG,
   EVENTS_FEATURE_FLAG,
 ] as const;
@@ -279,6 +291,12 @@ export const navigationSections: NavSection[] = [
         billingFeature: "scenarios",
       },
       {
+        title: "Evals Preview",
+        url: "/evaluate/preview",
+        icon: Users,
+        featureFlag: "evals-preview",
+      },
+      {
         title: "User Testing",
         url: "/user-testing",
         icon: Users,
@@ -291,6 +309,22 @@ export const navigationSections: NavSection[] = [
         url: "/sessions",
         icon: MessagesSquare,
         featureFlag: "unified-sessions-enabled",
+      },
+      {
+        // Evaluation reports for a project's servers. Route-guarded on the
+        // same flag (`ReportsRoute`).
+        title: "Reports",
+        url: "/reports",
+        icon: FileText,
+        badge: "Beta",
+        featureFlag: "evaluation-reports",
+      },
+      {
+        title: "Climb",
+        url: "/climbs",
+        icon: Mountain,
+        featureFlag: "climbs-enabled",
+        hiddenByFlag: "preview-experiments",
       },
     ],
   },
@@ -488,6 +522,7 @@ interface MCPSidebarProps extends React.ComponentProps<typeof Sidebar> {
    * gone with the old layout.
    */
   onSwitchOrganization?: (organizationId: string) => void;
+  evalsBillingPending?: boolean;
   billingGateDenied?: Partial<Record<BillingFeatureName, boolean>>;
   billingGateEnforcementActive?: boolean;
   isCreateProjectDisabled?: boolean;
@@ -510,6 +545,7 @@ export function MCPSidebar({
   activeOrganizationId,
   activeOrganizationName,
   onSwitchOrganization,
+  evalsBillingPending,
   billingGateDenied = {},
   billingGateEnforcementActive = false,
   isCreateProjectDisabled = false,
@@ -526,7 +562,20 @@ export function MCPSidebar({
   const unifiedSessionsEnabled = useFeatureFlagEnabled(
     "unified-sessions-enabled",
   );
-  const eventsEnabled = useEventsEnabledState();
+  const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
+  const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
+  const { preview: evalsPreview, experiments } = usePreviewNavigation(
+    projects[activeProjectId]?.sharedProjectId,
+    billingGateDenied.evals,
+    evalsBillingPending,
+  );
+  const eventsFlag = useEventsEnabledState();
+  const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
+    eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
+  );
+  const eventsEnabled =
+    eventsFlag === true &&
+    (!HOSTED_MODE || !!eventsAccess || !!eventsAccessError);
   const webmcpInspectorEnabled = useWebmcpInspectorEnabledState();
   const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
   const projectEnvironmentsEnabled = useProjectEnvironmentsVisible(useIsMemberActor());
@@ -539,46 +588,11 @@ export function MCPSidebar({
     HOSTED_MODE && !user && (isWorkOsAuthLoading || isConvexAuthLoading);
   const learningEnabled = !!learningFlagEnabled && isAuthenticated;
   const themeMode = usePreferencesStore((s) => s.themeMode);
-  const {
-    status: updateStatus,
-    restartRequested,
-    showUpdateError,
-    retryUpdate,
-    restartAndInstall,
-  } = useUpdateNotification();
-  const showUpdateButton = updateStatus.kind !== "idle";
-  const updateFailed = updateStatus.kind === "failed";
-  const updateRecovering = updateStatus.kind === "recovering";
-  const updateInstalling = updateRecovering || restartRequested;
-  const updateBusy =
-    updateInstalling ||
-    updateStatus.kind === "pending" ||
-    updateStatus.kind === "retry-waiting";
-  const updateLabel = updateRecovering
-    ? "Restarting to retry update…"
-    : restartRequested
-      ? "Updating…"
-      : updateStatus.kind === "pending"
-        ? "Downloading…"
-        : updateStatus.kind === "retry-waiting"
-          ? "Retrying download…"
-          : updateStatus.kind === "failed"
-            ? updateStatus.action === "retry-download"
-              ? "Retry download"
-              : updateStatus.action === "relaunch-retry"
-                ? "Relaunch to retry"
-                : "Update failed"
-            : "Relaunch to update";
-  const handleUpdateClick = () => {
-    if (updateBusy) return;
-    if (updateFailed) {
-      if (updateStatus.action === "instructions") showUpdateError();
-      else retryUpdate();
-    } else restartAndInstall();
-  };
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const learnMore = useLearnMore();
+  const { signUp } = useInspectorAuth();
   const appNavigate = useAppNavigate();
+  const pathname = useCurrentPathname();
   const { state, isMobile } = useSidebar();
   const isSidebarCollapsed = state === "collapsed" && !isMobile;
   const activeProject = projects[activeProjectId];
@@ -595,7 +609,14 @@ export function MCPSidebar({
     trialBilling?.trialStatus === "active" && !!trialBilling.trialEndsAt;
   const handleTrialUpgradeClick = () => {
     if (!activeProject?.organizationId) return;
-    appNavigate(`/organizations/${activeProject.organizationId}/billing`);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: trialBilling?.trialPlan === "team" ? "team" : "pro",
+        source: "sidebar_trial_countdown",
+        organizationId: activeProject.organizationId,
+        returnTo: `${window.location.pathname}${window.location.search}`,
+      }),
+    );
   };
 
   const handleNavClick = (url: string) => {
@@ -626,6 +647,11 @@ export function MCPSidebar({
       // `SessionsRoute` renders a "needs a project" empty state without one.
       "unified-sessions-enabled":
         unifiedSessionsEnabled === true && isAuthenticated,
+      "climbs-enabled": climbsEnabled === true && isAuthenticated,
+      "preview-experiments": experiments === true,
+      // Reports belong to a project, like the rows above.
+      "evaluation-reports": reportsEnabled === true && isAuthenticated,
+      "evals-preview": evalsPreview === true,
       // Hosted: the backend's availability answer, flag and readiness both.
       // Local: the local Browser rollout, which local guests may be in too.
       [WEBMCP_INSPECTOR_FEATURE_FLAG]: webmcpInspectorEnabled === true,
@@ -638,6 +664,10 @@ export function MCPSidebar({
       readinessEnabled,
       projectEnvironmentsEnabled,
       unifiedSessionsEnabled,
+      climbsEnabled,
+      experiments,
+      reportsEnabled,
+      evalsPreview,
       webmcpInspectorEnabled,
       eventsEnabled,
       isAuthenticated,
@@ -654,11 +684,16 @@ export function MCPSidebar({
   // Suppress them while auth is resolving so they don't flash for signed-in users.
   const utilityItems = user || authResolving ? [] : signedOutUtilityItems;
 
-  const isNavItemActive = (item: NavItem) =>
+  const isNavItemActive = (item: NavItem) => {
+    if (item.url === "/evaluate/preview") return pathname.includes("/evaluate/preview");
+    if (item.url === "/evaluate" && pathname.includes("/evaluate/preview")) return false;
+    return (
     normalizeHostedHashTab(
       item.url.replace(/^[#/]+/, "").split("/")[0] || "servers",
     ) === activeTab ||
-    (activeTab !== undefined && (item.matchTabs?.includes(activeTab) ?? false));
+    (activeTab !== undefined && (item.matchTabs?.includes(activeTab) ?? false))
+    );
+  };
 
   return (
     <>
@@ -698,6 +733,7 @@ export function MCPSidebar({
                   alt="MCP Jam"
                   className="h-4 w-auto"
                 />
+                <ChristmasTree className="ml-1.5" />
               </button>
             ) : state === "expanded" ? (
               <div className="relative isolate w-full">
@@ -723,6 +759,7 @@ export function MCPSidebar({
                     alt="MCP Jam"
                     className="h-4 w-auto"
                   />
+                  <ChristmasTree className="ml-1.5" />
                 </button>
                 <SidebarTrigger
                   className={cn(
@@ -774,40 +811,9 @@ export function MCPSidebar({
             activeOrganizationId={activeOrganizationId}
             onSwitchOrganization={onSwitchOrganization}
           />
-          {showUpdateButton && (
-            <div
-              className={cn(
-                "pt-2",
-                isSidebarCollapsed ? "flex justify-center" : "px-3",
-              )}
-            >
-              <Button
-                size={isSidebarCollapsed ? "icon" : "sm"}
-                aria-label={updateLabel}
-                title={isSidebarCollapsed ? updateLabel : undefined}
-                onClick={handleUpdateClick}
-                disabled={updateBusy}
-                className={cn(
-                  "gap-1 rounded-full bg-primary text-[11px] font-medium text-primary-foreground hover:bg-primary/90",
-                  isSidebarCollapsed ? "size-8 p-0" : "h-5 w-full px-2",
-                  updateBusy && "pointer-events-none hover:bg-primary",
-                )}
-              >
-                {updateBusy ? (
-                  <Loader2
-                    className={cn(
-                      "animate-spin",
-                      isSidebarCollapsed ? "size-4" : "size-2.5",
-                    )}
-                    aria-hidden
-                  />
-                ) : isSidebarCollapsed ? (
-                  <Download className="size-4" aria-hidden />
-                ) : null}
-                {!isSidebarCollapsed && updateLabel}
-              </Button>
-            </div>
-          )}
+          <DesktopUpdateButton
+            layout={isSidebarCollapsed ? "collapsed" : "sidebar"}
+          />
         </SidebarHeader>
         <SidebarContent className="gap-0">
           {authResolving ? (
@@ -891,11 +897,45 @@ export function MCPSidebar({
                   buildPlansEntryPath(activeOrganizationId, "sidebar_credits"),
                 )
               }
+              onUpgradePlan={(tier) =>
+                openUpgradePage(
+                  buildUpgradeHref({
+                    tier,
+                    source: "sidebar_credits_spotlight",
+                    organizationId: activeOrganizationId,
+                    returnTo: window.location.pathname,
+                  }),
+                )
+              }
               onBuyCredits={() =>
                 appNavigate(
                   `${buildOrganizationPath(activeOrganizationId, "billing")}?topup=open`,
                 )
               }
+              onOpenAutoReload={() =>
+                appNavigate(
+                  `${buildOrganizationPath(activeOrganizationId, "billing")}?autoTopup=open`,
+                )
+              }
+            />
+          ) : showGuestSignUpPrompt ? (
+            <SidebarCredits
+              isGuest
+              organizationId={null}
+              onOpenBilling={() => {}}
+              onExplorePlans={() =>
+                window.open(
+                  "https://www.mcpjam.com/pricing",
+                  "_blank",
+                  "noopener,noreferrer",
+                )
+              }
+              onBuyCredits={() => {}}
+              onCreateAccount={() => {
+                markPendingSignUpToast();
+                captureAppSignInReturnPath();
+                signUp(permalinkSignInOptions());
+              }}
             />
           ) : null}
           {canOpenInviteDialog ? (

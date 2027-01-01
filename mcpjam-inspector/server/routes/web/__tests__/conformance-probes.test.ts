@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MCP_APPS_CHECK_IDS,
+  MCP_CHECK_IDS,
+  MCP_TASKS_CHECK_IDS,
+} from "@mcpjam/sdk";
 
 /**
  * The hosted protocol route passes unknown fields through to the project and
@@ -8,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runProtocolConformanceMock = vi.hoisted(() => vi.fn());
 const runAppsConformanceMock = vi.hoisted(() => vi.fn());
+const runTasksConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
 
 // The route authorizes a saved mock as the caller; these cases use ordinary servers.
@@ -47,7 +53,7 @@ vi.mock("../auth.js", async () => {
 vi.mock("../../shared/conformance", () => ({
   runProtocolConformance: runProtocolConformanceMock,
   runAppsConformance: runAppsConformanceMock,
-  runTasksConformance: vi.fn(),
+  runTasksConformance: runTasksConformanceMock,
   startOAuthConformance: vi.fn(),
   completeOAuthConformance: vi.fn(),
   submitOAuthConformanceCode: vi.fn(),
@@ -57,7 +63,7 @@ vi.mock("../../shared/conformance", () => ({
 }));
 
 async function postSuite(
-  suite: "protocol" | "apps",
+  suite: "protocol" | "apps" | "tasks",
   body: Record<string, unknown>
 ) {
   const { default: conformanceWeb } = await import("../conformance.js");
@@ -92,6 +98,9 @@ beforeEach(async () => {
   runProtocolConformanceMock.mockResolvedValue({
     result: { outcome: "passed", checks: [] },
   });
+  runTasksConformanceMock.mockResolvedValue({
+    result: { outcome: "passed", checks: [] },
+  });
 });
 
 afterEach(async () => {
@@ -101,11 +110,52 @@ afterEach(async () => {
 });
 
 describe("POST /api/web/conformance/protocol probe tools", () => {
+  it("preserves special prompt argument keys through the SDK protocol run", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
+    const promptOverrides = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: " hello-prompt ",
+        arguments: promptArguments,
+      },
+    };
+    const res = await postProtocol({ promptOverrides });
+
+    expect(res.status).toBe(200);
+    expect(runProtocolConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ promptOverrides }),
+    );
+    const forwardedArguments =
+      runProtocolConformanceMock.mock.calls[0]?.[0]?.promptOverrides?.[
+        "prompt-embedded-resource-uri-valid"
+      ]?.arguments;
+    expect(forwardedArguments).toEqual(promptArguments);
+    if (!forwardedArguments || typeof forwardedArguments !== "object") {
+      throw new Error("Expected prompt arguments to be an object");
+    }
+    expect(Object.keys(forwardedArguments)).toEqual([
+      "__proto__",
+      "$locale",
+      "año",
+    ]);
+    expect(
+      Object.getOwnPropertyDescriptor(forwardedArguments, "__proto__")?.value,
+    ).toBe("proto-value");
+    expect(Object.getPrototypeOf(forwardedArguments)).toBe(Object.prototype);
+  });
+
   it("forwards the named probe tools to the protocol run", async () => {
     const res = await postProtocol({
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
       loggingCapabilityProbe: { toolName: "capability-logs" },
+      streamNotificationsProbe: { toolName: "stream-logs" },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+      paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
       inputRequiredProbe: { toolName: "ask-user" },
+      serverRequestsProbe: { toolName: "s501-ask" },
+      inputRequestKeysProbe: { toolName: "s500-ask" },
       toolCallProbe: { toolName: "weather" },
     });
 
@@ -114,7 +164,13 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
       expect.objectContaining({
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
         loggingCapabilityProbe: { toolName: "capability-logs" },
+        streamNotificationsProbe: { toolName: "stream-logs" },
+        missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+        missingNameHeaderStatusProbe: { toolName: "hello" },
+        paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
         inputRequiredProbe: { toolName: "ask-user" },
+        serverRequestsProbe: { toolName: "s501-ask" },
+        inputRequestKeysProbe: { toolName: "s500-ask" },
         toolCallProbe: { toolName: "weather" },
       }),
     );
@@ -150,6 +206,29 @@ describe("POST /api/web/conformance/protocol advice picks", () => {
     expect(res.status).toBe(400);
     expect(runProtocolConformanceMock).not.toHaveBeenCalled();
   });
+});
+
+describe("POST /api/web/conformance check picks", () => {
+  const SUITES = [
+    ["protocol", MCP_CHECK_IDS, runProtocolConformanceMock],
+    ["apps", MCP_APPS_CHECK_IDS, runAppsConformanceMock],
+    ["tasks", MCP_TASKS_CHECK_IDS, runTasksConformanceMock],
+  ] as const;
+
+  it.each(SUITES)("%s runs any check the suite has", async (suite, ids, run) => {
+    const res = await postSuite(suite, { checkIds: ids });
+    expect(res.status).toBe(200);
+    expect(run.mock.calls[0]?.[0].checkIds).toEqual(ids);
+  });
+
+  it.each(SUITES)(
+    "%s refuses a check id the suite does not have",
+    async (suite, _ids, run) => {
+      const res = await postSuite(suite, { checkIds: ["no-such-check"] });
+      expect(res.status).toBe(400);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("POST /api/web/conformance/protocol time limits", () => {

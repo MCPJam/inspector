@@ -10,8 +10,8 @@ import { telemetryOptedOut } from "../shared/sentry-identity";
  * initialize Sentry and report errors. Only this setting is carried across:
  * the others fall back to their build-time values in dev, as before.
  */
-export function devDoNotTrackTags(doNotTrack: unknown): HtmlTagDescriptor[] {
-  if (!telemetryOptedOut(doNotTrack)) return [];
+export function devDoNotTrackTags(...settings: unknown[]): HtmlTagDescriptor[] {
+  if (!telemetryOptedOut(...settings)) return [];
   return [
     {
       tag: "script",
@@ -24,10 +24,10 @@ export function devDoNotTrackTags(doNotTrack: unknown): HtmlTagDescriptor[] {
 }
 
 /** The dev server's half of DO_NOT_TRACK; a build gets it from the server. */
-export function devDoNotTrack(doNotTrack: unknown): Plugin {
+export function devDoNotTrack(...settings: unknown[]): Plugin {
   return {
     name: "mcpjam:dev-do-not-track",
     apply: "serve",
-    transformIndexHtml: () => devDoNotTrackTags(doNotTrack),
+    transformIndexHtml: () => devDoNotTrackTags(...settings),
   };
 }

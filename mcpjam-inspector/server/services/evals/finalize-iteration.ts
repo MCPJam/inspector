@@ -13,6 +13,7 @@ import type {
   RunnerWidgetRenderObservation,
 } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
+import { retryIterationWrite } from "./retry-iteration-write.js";
 import { uploadVideoBlob } from "../../utils/mcp-app-widget-capture.js";
 import { evalSnapshotUploadTarget } from "../../utils/snapshot-upload-target.js";
 import type { UsageTotals } from "./types.js";
@@ -87,6 +88,7 @@ import {
 import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
 import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
+import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -112,6 +114,19 @@ type ToolCallRecord = {
    */
   toolCallId?: string;
 };
+
+/**
+ * A call as `updateTestIteration.actualToolCalls` accepts it. A graded call
+ * can carry grading-only fields, such as a web client call's
+ * `inexactArguments`, that the validator rejects.
+ */
+function toToolCallRecord(call: ToolCallRecord): ToolCallRecord {
+  return {
+    toolName: call.toolName,
+    arguments: call.arguments,
+    ...(call.toolCallId ? { toolCallId: call.toolCallId } : {}),
+  };
+}
 type PolicyBlockRecord = { reason?: unknown };
 
 /**
@@ -329,6 +344,7 @@ function narrowMatcherTurn(
     const value = turn[key];
     return Array.isArray(value) ? value : undefined;
   };
+  const comparisons = turn.argumentComparisons;
   return {
     ...(typeof turn.promptIndex === "number"
       ? { promptIndex: turn.promptIndex }
@@ -340,6 +356,19 @@ function narrowMatcherTurn(
     ...(list("unexpected") ? { unexpected: list("unexpected") } : {}),
     ...(list("argumentMismatches")
       ? { argumentMismatches: list("argumentMismatches") }
+      : {}),
+    ...(typeof comparisons === "object" &&
+    comparisons !== null &&
+    "expected" in comparisons &&
+    typeof comparisons.expected === "number" &&
+    "compared" in comparisons &&
+    typeof comparisons.compared === "number"
+      ? {
+          argumentComparisons: {
+            expected: comparisons.expected,
+            compared: comparisons.compared,
+          },
+        }
       : {}),
   };
 }
@@ -362,6 +391,9 @@ function narrowEvaluation(
       ? { passed: evaluation.passed }
       : {}),
     ...narrowMatcherTurn(evaluation),
+    ...(typeof evaluation.receiptError === "string"
+      ? { receiptError: evaluation.receiptError }
+      : {}),
     ...(promptSummaries?.length ? { promptSummaries } : {}),
   };
 }
@@ -1032,6 +1064,7 @@ export function buildIterationFinishParams(args: {
         status,
         error,
         stepError: args.stepError,
+        timeout: iterationMetadataBase.timeout,
       }),
       ...buildIterationMetadata(evaluation as never),
       // Written for EVERY trial, from the same helper the `noEndingQuestion`
@@ -1084,6 +1117,8 @@ export function buildIterationFinishParams(args: {
 }
 
 export type FinalizeEvalIterationParams = {
+  incompleteSkillListing?: boolean;
+  incompleteToolListing?: boolean;
   convexClient: ConvexHttpClient;
   /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
   attemptId?: string;
@@ -1187,36 +1222,52 @@ export type FinalizeEvalIterationParams = {
   onRunDeleted?: () => void;
 };
 
-/**
- * The terminal `updateTestIteration` write. A backend that predates
- * `infraError`, `effort` or the `left_recording` status rejects it by name
- * (deploy skew): the row is then written once more without what it named —
- * `left_recording` as the `completed` it was before — rather than left
- * `running` for the stale sweep.
- */
 async function writeIterationResult(
   convexClient: ConvexHttpClient,
   args: Record<string, unknown> & { iterationId: string },
 ): Promise<void> {
-  try {
-    await convexClient.action("testSuites:updateTestIteration" as any, args);
-  } catch (caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
-    const older = { ...args };
-    const dropped = ["infraError", "effort"].filter(
-      (field) => args[field] !== undefined && message.includes(field),
-    );
-    for (const field of dropped) delete older[field];
-    if (args.status === "left_recording" && message.includes("left_recording")) {
-      older.status = "completed";
-      dropped.push("left_recording");
+  let payload: Record<string, unknown> = { ...args, onlyIfActive: true };
+  for (;;) {
+    const send = () =>
+      convexClient.action("testSuites:updateTestIteration" as any, payload);
+    try {
+      // A backend without the terminal guard cannot safely replay a write.
+      if (payload.onlyIfActive) await retryIterationWrite(send);
+      else await send();
+      return;
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      const message = error.message;
+      if (!message.includes("ArgumentValidationError:")) throw error;
+
+      // Convex can report one unknown field at a time. Each definitive
+      // rejection must remove a field or downgrade the new status.
+      const older = { ...payload };
+      const dropped = ["onlyIfActive", "infraError", "effort"].filter(
+        (field) =>
+          payload[field] !== undefined &&
+          (message.includes("extra field `" + field + "`") ||
+            message.includes("extra field '" + field + "'")),
+      );
+      for (const field of dropped) delete older[field];
+      if (
+        payload.status === "left_recording" &&
+        /Path: \.status\s+Value: "left_recording"/.test(message)
+      ) {
+        older.status = "completed";
+        dropped.push("left_recording");
+      }
+      if (refusedVendorVideoMeta(payload.videoMeta, error)) {
+        delete older.videoMeta;
+        dropped.push("videoMeta");
+      }
+      if (dropped.length === 0) throw error;
+      logger.warn(
+        "[evals] backend rejected newer iteration fields; writing without them",
+        { iterationId: args.iterationId, dropped },
+      );
+      payload = older;
     }
-    if (dropped.length === 0) throw caught;
-    logger.warn("[evals] backend rejected newer iteration fields; writing without them", {
-      iterationId: args.iterationId,
-      dropped,
-    });
-    await convexClient.action("testSuites:updateTestIteration" as any, older);
   }
 }
 
@@ -1310,7 +1361,9 @@ export async function finalizeEvalIteration(
   const iterationStatus = status;
   // The TASK verdict, independent of the lifecycle above: `completed` +
   // `failed` is a run that worked and a case that did not.
-  const result = passed ? "passed" : "failed";
+  const result = params.incompleteSkillListing || params.incompleteToolListing
+    ? "pending"
+    : passed ? "passed" : "failed";
 
   // PR-2 eval→chatSessions fanout: write the transcript as per-turn rows
   // BEFORE calling updateTestIteration. The fanout no longer fires the
@@ -1454,7 +1507,7 @@ export async function finalizeEvalIteration(
       ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       status: iterationStatus === "completed" ? "completed" : iterationStatus,
       result,
-      actualToolCalls: sanitizeForConvexTransport(toolsCalled),
+      actualToolCalls: sanitizeForConvexTransport(toolsCalled.map(toToolCallRecord)),
       tokensUsed: usage.totalTokens ?? 0,
       // The structured token field, beside (not instead of) `tokensUsed` and
       // the metadata breakdown — old readers keep working unchanged. Without
@@ -1520,7 +1573,9 @@ export async function finalizeEvalIteration(
                   videoBlobId,
                   // ...and what it says about itself, on the same call. On its
                   // own it would render a duration under an empty player.
-                  ...(videoMeta ? { videoMeta } : {}),
+                  ...(videoMeta && !withholdsVendorVideoMeta(videoMeta)
+                    ? { videoMeta }
+                    : {}),
                 }
               : {}),
           }

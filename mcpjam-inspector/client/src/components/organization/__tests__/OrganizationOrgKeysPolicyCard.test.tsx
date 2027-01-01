@@ -403,6 +403,19 @@ describe("OrganizationOrgKeysPolicyCard", () => {
     );
   });
 
+  it("explains how suites inherit a ready organization default", () => {
+    hookState.config = makeConfig({
+      requireOrgKeys: true,
+      operations: [
+        { operation: "agent_chat", modelKind: "default", status: "ready" },
+      ],
+    });
+    render(<OrganizationOrgKeysPolicyCard organizationId="org-1" isAdmin />);
+    expect(screen.getByTestId("org-ai-feature-evals")).toHaveTextContent(
+      "Suites use the organization's default model unless you choose another judge.",
+    );
+  });
+
   it("asks evals for a judge choice and says what the run goes without", () => {
     hookState.config = makeConfig({ requireOrgKeys: true });
     render(<OrganizationOrgKeysPolicyCard organizationId="org-1" isAdmin />);
@@ -410,7 +423,7 @@ describe("OrganizationOrgKeysPolicyCard", () => {
     const evals = screen.getByTestId("org-ai-feature-evals");
     expect(
       within(evals).getByText(
-        "Choose a judge model from an organization provider for each suite. A suite without one can't run.",
+        "Choose a judge model from an organization provider when the default model is unavailable.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -592,7 +605,7 @@ describe("OrganizationOrgKeysPolicyCard", () => {
     const evals = screen.getByTestId("org-ai-feature-evals");
     expect(
       within(evals).getByText(
-        "Add a direct cloud provider in Providers. Then choose a judge model from it for each suite.",
+        "Add a direct cloud provider in Providers. Then choose a judge for the suite if no default model is available.",
       ),
     ).toBeInTheDocument();
     expect(

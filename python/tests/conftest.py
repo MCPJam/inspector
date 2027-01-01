@@ -40,14 +40,14 @@ def _node() -> str:
 
 
 @pytest.fixture(scope="session")
-def fixtures() -> Iterator[dict[str, str]]:
+def fixtures(request: pytest.FixtureRequest) -> Iterator[dict[str, str]]:
     process = subprocess.Popen(
         [_node(), "--import", "tsx", str(SERVE)],
         cwd=REPO,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
-        env={**os.environ, "SCRIPTED_LLM_SCRIPT": json.dumps(SCRIPT)},
+        env={**os.environ, "SCRIPTED_LLM_SCRIPT": json.dumps(getattr(request, "param", SCRIPT))},
     )
     assert process.stdout is not None and process.stdin is not None
     urls: dict[str, str] = json.loads(process.stdout.readline())

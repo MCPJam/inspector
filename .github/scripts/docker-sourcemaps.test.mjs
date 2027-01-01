@@ -26,7 +26,57 @@ const workflow = read(".github/workflows/docker-release.yml");
 const upload = workflow.split("      - name: Upload server source maps\n")[1]
   ?.split("\n      - name:")[0];
 
+test("local Docker stamps both bundles as docker and leaves Railway's web default intact", () => {
+  const { scripts } = JSON.parse(read("mcpjam-inspector/package.json"));
+  assert.match(scripts["docker:build"], /--build-arg MCPJAM_BUILD_SURFACE=docker\s/);
+  assert.match(scripts["docker:build"], /-f Dockerfile \.\.$/);
+  const surface = instructions.indexOf("ARG MCPJAM_BUILD_SURFACE=web");
+  assert.ok(surface >= 0 && surface < instructions.indexOf(buildServer));
+  assert.match(dockerfile, /FROM server-build AS build/);
+  assert.match(dockerfile, /MCPJAM_BUILD_SURFACE="\$MCPJAM_BUILD_SURFACE" npm run build:client/);
+  assert.match(dockerfile, /^ENV DOCKER_CONTAINER=true$/m);
+});
+
+test("Docker releases log in before Buildx pulls BuildKit", () => {
+  const build = workflow.split("\n  build:\n")[1]?.split(/\n  \S/)[0];
+  assert.match(build ?? "", /uses: docker\/login-action@[\s\S]+uses: docker\/setup-buildx-action@/);
+});
+
+test("release retries use the Docker surface supported by the checked-out version", () => {
+  const step = workflow.split("      - name: Select the release build surface\n")[1]
+    ?.split("\n      - name:")[0];
+  assert.ok(step);
+  const script = step.split("run: |\n")[1];
+  const dir = mkdtempSync(join(tmpdir(), "docker-surface-"));
+  try {
+    mkdirSync(join(dir, "mcpjam-inspector"));
+    const envFile = join(dir, "env");
+    for (const [command, expected] of [
+      ["docker build -t inspector:local -f Dockerfile ..", "local"],
+      [JSON.parse(read("mcpjam-inspector/package.json")).scripts["docker:build"], "docker"],
+    ]) {
+      writeFileSync(join(dir, "mcpjam-inspector/package.json"),
+        JSON.stringify({ scripts: { "docker:build": command } }));
+      writeFileSync(envFile, "");
+      execFileSync("bash", ["-ec", script], {
+        cwd: dir,
+        env: { ...process.env, GITHUB_ENV: envFile },
+      });
+      assert.equal(readFileSync(envFile, "utf8").trim(), `MCPJAM_BUILD_SURFACE=${expected}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("Docker releases upload from the shared server stage without build secrets", () => {
+  const build = workflow.split("\n  build:\n")[1]?.split(/\n  \S/)[0] ?? "";
+  assert.match(build, /Checkout code[\s\S]+Select the release build surface[\s\S]+Build server source-map stage/);
+  // The map stage and shipped image must both use the uploader's distribution.
+  assert.deepEqual(build.match(/^ +MCPJAM_BUILD_SURFACE=.+/gm)?.map((line) => line.trim()), [
+    "MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}",
+    "MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}",
+  ]);
   const releaseJob = read(".github/workflows/release.yml")
     .split("\n  docker-release:\n")[1]?.split(/\n  \S/)[0];
   assert.match(releaseJob ?? "", /SENTRY_AUTH_TOKEN: \$\{\{ secrets\.SENTRY_AUTH_TOKEN \}\}/);
@@ -72,7 +122,8 @@ printf '%s' "$SENTRY_AUTH_TOKEN" > received
     });
     assert.equal(readFileSync(join(dir, "received"), "utf8"), "runtime-fixture-token");
     assert.deepEqual(readFileSync(join(dir, "arguments"), "utf8").trim().split("\n"), [
-      "run", "--rm", "--env", "SENTRY_AUTH_TOKEN", "--entrypoint", "node",
+      "run", "--rm", "--env", "SENTRY_AUTH_TOKEN",
+      "--env", "MCPJAM_BUILD_SURFACE", "--entrypoint", "node",
       "mcpjam-server-sourcemaps:local", "mcpjam-inspector/scripts/server-sourcemaps.mjs",
     ]);
   } finally {

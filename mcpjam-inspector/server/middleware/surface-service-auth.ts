@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import { ErrorCode } from "../routes/web/errors.js";
 import { setRequestLogContext } from "../utils/request-logger.js";
@@ -11,6 +10,7 @@ import {
   composeAllowedPaths,
   SURFACE_ALLOWED_PATH_DELTAS,
 } from "./surface-allowed-paths.js";
+import { tokenHashMatches } from "./service-token-hash.js";
 
 export const SURFACE_TENANT_HEADER = "x-mcpjam-surface-tenant-id";
 export const SURFACE_ACTOR_HEADER = "x-mcpjam-surface-actor-id";
@@ -22,19 +22,6 @@ export const DISCORD_TOKEN_PREFIX = "dsc_";
  * Slack's, and the twins had already drifted apart.
  */
 const SURFACE_ALLOWED_PATHS = composeAllowedPaths(SURFACE_ALLOWED_PATH_DELTAS);
-
-function tokenHashMatches(token: string, envName: string): boolean {
-  const configured = process.env[envName];
-  if (!configured) return false;
-  const left = createHash("sha256").update(token).digest("hex");
-  const right = configured.trim().toLowerCase();
-  const leftBuffer = Buffer.from(left);
-  const rightBuffer = Buffer.from(right);
-  return (
-    leftBuffer.length === rightBuffer.length &&
-    timingSafeEqual(leftBuffer, rightBuffer)
-  );
-}
 
 export function isDiscordServiceToken(token: string): boolean {
   return token.startsWith(DISCORD_TOKEN_PREFIX);

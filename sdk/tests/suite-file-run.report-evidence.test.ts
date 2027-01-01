@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   renderStructuredRunHtml,
+  renderStructuredRunJson,
   renderStructuredRunJUnitXml,
   type StructuredRunReport,
 } from "../src/structured-reporting.js";
@@ -62,11 +63,11 @@ describe("local report iteration evidence — HTML", () => {
     );
     expect(passing).toContain("<p>Tool calls (2)</p>");
     expect(passing).toContain("<code>get_order</code>");
-    expect(passing).toContain("&quot;orderId&quot;: &quot;ORD-1042&quot;");
+    expect(passing).toContain("<dt>orderId</dt><dd>ORD-1042</dd>");
     expect(passing).toContain("<code>get_shipment</code>");
     expect(passing).toContain("&quot;carrier&quot;");
     expect(passing).toContain(
-      "<tr><td>predicate:toolCalledAtLeastOnce#1</td><td>gating</td><td>scored</td><td>pass</td><td>get_shipment was called 1 time</td></tr>"
+      "<tr><td>Tool called at least once</td><td>gating</td><td>scored</td><td>pass</td><td>get_shipment was called 1 time</td></tr>"
     );
 
     const failing = evidenceBlock(html, "c_refund");
@@ -129,7 +130,7 @@ describe("local report iteration evidence — HTML", () => {
     }
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(html).toContain(
-      "&lt;/pre&gt;&lt;script&gt;alert(\\&quot;x\\&quot;)&lt;/script&gt;"
+      "&lt;/pre&gt;&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
     );
     expect(html).toContain("(not a JSON object; shown as the model sent it)");
     expect(html).toContain("&lt;iframe src=javascript:alert(1)&gt;");
@@ -191,12 +192,11 @@ describe("local report iteration evidence — HTML", () => {
 
     const html = renderStructuredRunHtml(report);
     const big = evidenceBlock(html, "c_big");
-    const prettyLength = JSON.stringify({ blob }, null, 2).length;
     expect(big).toContain(
-      `Arguments truncated: showing the first 2000 of ${prettyLength} characters.`
+      "(truncated: showing the first 2000 of 5000 characters)"
     );
-    expect(big).toContain("x".repeat(1900));
-    expect(big).not.toContain("x".repeat(2000));
+    expect(big).toContain("x".repeat(2000));
+    expect(big).not.toContain("x".repeat(2001));
     expect(big).toContain(
       "(truncated: showing the first 1000 of 1500 characters)"
     );
@@ -270,5 +270,59 @@ describe("local report iteration evidence — JUnit", () => {
     expect(xml).not.toContain("<system-out>");
     const html = renderStructuredRunHtml(hosted);
     expect(html).not.toContain("case-evidence");
+  });
+
+  it("renders readable check labels and labeled tool arguments in failed HTML while keeping machine IDs in JSON", () => {
+    const report = localRunReport([
+      caseRun({
+        caseId: "c_failed_checks",
+        title: "Echo failure",
+        verdict: "failed",
+        iterations: [
+          iterationEvidence({
+            taskVerdict: "failed",
+            toolCalls: [{ toolName: "echo", arguments: { message: "hello" } }],
+            scores: [
+              {
+                scorerId: "platform:toolExecution",
+                role: "gating",
+                status: "scored",
+                passed: false,
+                reason: "echo returned isError: true",
+              },
+              {
+                scorerId: "predicate:toolNeverCalled#0",
+                role: "gating",
+                status: "scored",
+                passed: false,
+                reason: "echo was called 1 time",
+              },
+              {
+                scorerId: "legacy:test",
+                role: "advisory",
+                status: "scored",
+                passed: true,
+              },
+            ],
+          }),
+        ],
+      }),
+    ]);
+
+    const html = renderStructuredRunHtml(report);
+    expect(html).toContain("Tool execution: echo returned isError: true");
+    expect(html).toContain("Tool never called: echo was called 1 time");
+    expect(html).toContain("<td>Test check</td>");
+    expect(html).toContain(
+      '<dl class="tool-args"><dt>message</dt><dd>hello</dd></dl>'
+    );
+    expect(html).not.toContain("platform:toolExecution");
+    expect(html).not.toContain("predicate:toolNeverCalled");
+    expect(html).not.toContain("legacy:test");
+    expect(html).not.toContain('{"message":"hello"}');
+
+    const json = JSON.stringify(renderStructuredRunJson(report));
+    expect(json).toContain("platform:toolExecution");
+    expect(json).toContain("predicate:toolNeverCalled#0");
   });
 });

@@ -6,16 +6,19 @@ import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { DisabledReasonTooltip } from "@mcpjam/design-system/tooltip";
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
+import { CreditRecoveryButton } from "@/components/billing/CreditRecoveryButton";
 
 export function NewSwarmConfirmFooter({
   personaTotal,
   conversationCount,
   judge,
   sponsoredConversations,
+  requestLimits,
   fundingNotice,
   errorMessage,
   launching,
   launchBlockedReason,
+  organizationId,
   launchDisabled,
   onBack,
   onContinue,
@@ -24,11 +27,13 @@ export function NewSwarmConfirmFooter({
   conversationCount: number;
   judge: ReactNode;
   sponsoredConversations: number;
+  requestLimits?: ReactNode;
   fundingNotice: string | null;
   errorMessage: string | null;
   launching: boolean;
-  /** Shown as Start swarm's tooltip; any reason also disables it. */
+  /** Credit-exhaustion reason shown as Start swarm's tooltip. */
   launchBlockedReason: string | null;
+  organizationId?: string;
   launchDisabled: boolean;
   onBack: () => void;
   onContinue: () => void;
@@ -77,6 +82,8 @@ export function NewSwarmConfirmFooter({
         </div>
       </div>
 
+      {requestLimits}
+
       {!unlimitedCredits && fundingNotice ? (
         <p
           role="alert"
@@ -93,7 +100,7 @@ export function NewSwarmConfirmFooter({
         </p>
       ) : null}
 
-      <div className="flex items-center justify-end gap-5 pt-2">
+      <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2 pt-2">
         <Button
           type="button"
           variant="ghost"
@@ -102,6 +109,9 @@ export function NewSwarmConfirmFooter({
         >
           Back
         </Button>
+        {launchBlockedReason && organizationId && !launching && (
+          <CreditRecoveryButton organizationId={organizationId} surface="swarm" />
+        )}
         <DisabledReasonTooltip reason={launchBlockedReason} variant="muted">
           <Button
             type="button"

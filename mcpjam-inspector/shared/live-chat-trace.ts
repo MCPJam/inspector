@@ -11,6 +11,7 @@ export type LiveChatTraceUsage = {
   reasoningTokens?: number;
   /** Input tokens read from the provider's prompt cache, already counted in `inputTokens`. */
   cachedInputTokens?: number;
+  cacheCreationInputTokens?: number;
 };
 
 function finiteNumber(value: unknown): number | undefined {
@@ -58,6 +59,10 @@ export function liveChatTraceUsageFromAiSdk(
     finiteNumber(record.cachedInputTokens);
   if (cachedInputTokens !== undefined)
     next.cachedInputTokens = cachedInputTokens;
+  const cacheCreationInputTokens = finiteNumber(inputDetails?.cacheWriteTokens) ??
+    finiteNumber(record.cacheCreationInputTokens);
+  if (cacheCreationInputTokens !== undefined)
+    next.cacheCreationInputTokens = cacheCreationInputTokens;
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
@@ -260,6 +265,9 @@ export function mergeLiveChatTraceUsage(
     (base?.reasoningTokens ?? 0) + (delta?.reasoningTokens ?? 0);
   const cachedInputTokens =
     (base?.cachedInputTokens ?? 0) + (delta?.cachedInputTokens ?? 0);
+  if (base?.cacheCreationInputTokens !== undefined || delta?.cacheCreationInputTokens !== undefined) {
+    next.cacheCreationInputTokens = (base?.cacheCreationInputTokens ?? 0) + (delta?.cacheCreationInputTokens ?? 0);
+  }
 
   if (inputTokens > 0) {
     next.inputTokens = inputTokens;

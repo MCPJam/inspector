@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Popover,
@@ -12,8 +11,8 @@ import {
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import { cn } from "@mcpjam/design-system/cn";
+import { AgentSetupContent } from "./AgentSetupContent";
 import { track } from "@/lib/analytics";
-import { copyToClipboard } from "@/lib/clipboard";
 import { getHostLogoSrc } from "@/lib/host-ui-metadata";
 
 const AGENT_LOGOS = [
@@ -22,69 +21,8 @@ const AGENT_LOGOS = [
   { hostId: "cursor", label: "Cursor" },
 ] as const;
 
-const CLI_STEPS = [
-  { id: "install", label: "Install", command: "npm i -g @mcpjam/cli" },
-  {
-    id: "login",
-    label: "Sign in to your account",
-    command: "mcpjam cloud login",
-  },
-] as const;
-
-const CLI_LINKS = [
-  {
-    id: "reference",
-    label: "All commands",
-    hint: "Docs",
-    href: "https://docs.mcpjam.com/cli/reference",
-  },
-] as const;
-
 const TRIGGER_LABEL = "Onboard your agent to MCPJam";
 const TRIGGER_SHORT_LABEL = "Connect your agent";
-const COPIED_RESET_MS = 1500;
-
-function CommandRow({ id, command }: { id: string; command: string }) {
-  const [copied, setCopied] = useState(false);
-  const resetTimer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
-
-  const onCopy = async () => {
-    const ok = await copyToClipboard(command);
-    track("onboard_agent_command_copied", {
-      location: "header",
-      command: id,
-      copied: ok,
-    });
-    if (!ok) return;
-    setCopied(true);
-    window.clearTimeout(resetTimer.current);
-    resetTimer.current = window.setTimeout(
-      () => setCopied(false),
-      COPIED_RESET_MS,
-    );
-  };
-
-  return (
-    <div className="flex items-center gap-2 rounded-lg border border-border bg-muted py-1.5 pr-1.5 pl-2.5">
-      <code className="flex-1 font-mono text-xs break-all text-foreground">
-        <span className="text-muted-foreground select-none">$ </span>
-        {command}
-      </code>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2.5 text-xs"
-        aria-label={`Copy ${command}`}
-        onClick={onCopy}
-      >
-        {copied ? "Copied" : "Copy"}
-      </Button>
-    </div>
-  );
-}
 
 export function OnboardAgentButton() {
   const [open, setOpen] = useState(false);
@@ -129,40 +67,32 @@ export function OnboardAgentButton() {
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[min(400px,calc(100vw-16px))] overflow-hidden rounded-xl p-0"
+        className={cn(
+          "max-h-[var(--radix-popover-content-available-height)] w-[min(400px,calc(100vw-16px))]",
+          "overflow-x-hidden overflow-y-auto rounded-xl p-0",
+        )}
       >
-        <div className="flex flex-col gap-2.5 px-3.5 py-3">
-          <p className="text-sm font-medium text-card-foreground">
-            Have your coding agent drive everything in MCPJam.
-          </p>
-          {CLI_STEPS.map(({ id, label, command }) => (
-            <div key={id} className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">{label}</span>
-              <CommandRow id={id} command={command} />
-            </div>
-          ))}
-        </div>
-        {CLI_LINKS.map(({ id, label, hint, href }) => (
-          <a
-            key={id}
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() =>
+        <div className="flex flex-col gap-4 px-3.5 py-3">
+          <AgentSetupContent
+            onCopyResult={(agent, copied) => {
+              track("onboard_agent_setup_copied", {
+                location: "header",
+                agent,
+                copied,
+              });
+              track("onboard_agent_command_copied", {
+                location: "header",
+                copied,
+              });
+            }}
+            onSetupGuideClick={() =>
               track("onboard_agent_link_clicked", {
                 location: "header",
-                link: id,
+                link: "setup_guide",
               })
             }
-            className="flex items-center gap-2.5 border-t border-border px-3.5 py-2.5 text-sm text-card-foreground hover:bg-accent"
-          >
-            <span className="flex-1">{label}</span>
-            <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
-              {hint}
-              <ArrowUpRight className="size-3" aria-hidden />
-            </span>
-          </a>
-        ))}
+          />
+        </div>
       </PopoverContent>
     </Popover>
   );

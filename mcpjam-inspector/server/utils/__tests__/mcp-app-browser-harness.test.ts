@@ -956,7 +956,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       expect(await status.textContent()).toBe("Couldn’t reload Apps.");
     }, 20_000);
 
-    it("renders a saved approval in the same workspace as the retained App", async () => {
+    it("refuses a saved approval on the model's page and leaves its App as it was", async () => {
       const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
       expect(await h.renderWidget({
         toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
@@ -965,11 +965,12 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       const frame = page.frames()[1];
       const input = frame.getByTestId("name");
       await input.fill("Lima");
-      await h.performClientAction({
+      await expect(h.performClientAction({
         control: { kind: "approval", requestId: "different-request", toolName: "Save quote", input: {} },
         expected: false,
-      });
-      expect(await page.getByRole("region", { name: "Pending client action" }).count()).toBe(1);
+      })).rejects.toThrow("Client decisions require an isolated page.");
+      expect(await page.getByRole("region", { name: "Pending client action" }).count()).toBe(0);
+      expect(await page.evaluate(() => "__mcpjamClientControls" in globalThis)).toBe(false);
       expect(page.frames()[1]).toBe(frame);
       expect(await input.inputValue()).toBe("Lima");
       expect(await page.getByRole("tab", { name: "Shipping form" }).isVisible()).toBe(true);

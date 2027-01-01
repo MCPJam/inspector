@@ -67,7 +67,7 @@ describe("buildConvexAuthHeaders — WorkOS API key exchange", () => {
   });
 });
 
-describe("buildConvexAuthHeaders — an exchanged API key (MCPJAM_TOKEN_EXCHANGE)", () => {
+describe("buildConvexAuthHeaders — an exchanged API key", () => {
   it("sends the backend's token for the key instead of acting-as", () => {
     const expiresAt = Date.now() + 600_000;
     const c = fakeContext({

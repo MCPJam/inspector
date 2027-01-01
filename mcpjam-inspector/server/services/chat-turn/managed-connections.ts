@@ -1,5 +1,3 @@
-import { OPENAI_ELICITATION_EXTENSION } from "@mcpjam/sdk";
-import { ownedPluginFormSchema } from "../plugin-host/owned-mrtr.js";
 import { admitWarmChatManager } from "../../utils/harness/warm-approval-binding";
 import { setManagerResourceHostConfig } from "../../utils/mcp-connections";
 import { TurnResources } from "./resources.js";
@@ -7,26 +5,18 @@ import {
   createHarnessInputHost,
   harnessElicitationModes,
 } from "../../utils/harness/input-host.js";
-import { isForwardingOrganization } from "../../utils/harness/forwarding/native-turn.js";
 import { qualifiedForwardingRuntime } from "../../utils/harness/forwarding/runtime-contract.js";
-import { nativeForwardingEnabled } from "../../utils/harness/harness-flags.js";
 import { hostedForwardingSurface } from "../../utils/harness/harness-mcp-plan.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
 import { chatTurnIsolatedServerIds } from "../../utils/plugin-server-isolation.js";
-import {
-  HOSTED_ELICITATION_VERSION,
-  HOSTED_HARNESS_INPUT_VERSION,
-} from "../../../shared/hosted-elicitation.js";
+import { HOSTED_ELICITATION_VERSION } from "../../../shared/hosted-elicitation.js";
 import { hasServiceCredential } from "../service-credential.js";
 import { PluginInvocationError } from "../plugin-host/invocation.js";
 import { describePluginError } from "../../../shared/plugin-diagnostics.js";
 import { pluginHostBindingDigest } from "../plugin-host/bindings.js";
 import { createModelMrtrAdapter } from "../plugin-host/model-mrtr.js";
-import { parseMrtrChatResumeRequest } from "@/shared/mrtr-continuation";
-import { installedFormClientCapabilities } from "../plugin-host/owned-legacy.js";
 import {
   chatPluginFormPlan,
-  pluginModelMrtrEnabled,
   chatPluginToolExecutor,
 } from "../../routes/web/chat-v2-plugin-forms.js";
 import {
@@ -57,16 +47,21 @@ import {
   WEBMCP_INSPECTOR_ENABLED,
 } from "../../config.js";
 import {
-  HostedElicitationBridge,
   hostDeclaresElicitation,
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
+import {
+  resolveManagedHarnessInputGate,
+  resolveManagedMrtrRouting,
+  resolveTurnElicitationBridges,
+} from "./managed-elicitation.js";
+import { createManagedMrtrCollectorSelection } from "./managed-mrtr-collector-selection.js";
 import { HostedMrtrBridge } from "../../utils/mrtr-hosted-bridge.js";
+import { narrowElicitationToLocalSupport } from "../../routes/mcp/elicitation.js";
 import {
   resolveMrtrChatResume,
   type MrtrEngineResume,
 } from "../../utils/mrtr-hosted-chat.js";
-import { HOSTED_MRTR_VERSION } from "@/shared/mrtr-continuation";
 import {
   parseScopeStepUpCancelRequest,
   parseScopeStepUpResumeRequest,
@@ -92,19 +87,23 @@ import {
 import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js";
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
-import {
-  applyPluginExtensionsToClientCapabilities,
-  resolvePluginExtensions,
-} from "@mcpjam/sdk/host-config/internal";
+import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
+import { resolveClientPresentation } from "@/shared/client-presentation/resolve";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
+import {
+  installManagedFormCapabilities,
+  managedMrtrInputOptionsForServer,
+} from "../plugin-host/form-setup.js";
 import { optionalAutomaticPluginServers } from "../../utils/optional-plugin-servers.js";
 import { pendingStdioCommandApproval } from "../../utils/stdio-command-approvals.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 
 type ManagedSetup = Extract<
   Awaited<ReturnType<typeof resolveManagedTurnSetup>>,
   { value: unknown }
 >["value"];
 export async function prepareManagedConnections(args: {
+  localIngress?: boolean;
   c: Context;
   rawBody: Record<string, unknown>;
   bearerToken: string;
@@ -125,6 +124,7 @@ export async function prepareManagedConnections(args: {
     | "accessVersion"
     | "surface"
     | "hostId"
+    | "executionTarget"
     | "modelDefinition"
     | "turnMode"
     | "hostRuntimeConfig"
@@ -160,7 +160,6 @@ export async function prepareManagedConnections(args: {
     modelDefinition,
     turnMode,
     hostRuntimeConfig,
-    isHostAuthoritative,
     effectiveServerIds,
     effectiveServerNames,
     xaaPolicy,
@@ -178,16 +177,24 @@ export async function prepareManagedConnections(args: {
       )
     : undefined;
 
-  // Registering the callback is what makes the SDK advertise `elicitation`,
-  // so "who declares it" and "may we honor it" are one decision — see
-  // `resolveElicitationGate` for why scenario turns must not read the body.
-  const { effectiveClientCapabilities, enabled: elicitationEnabled } =
-    resolveElicitationGate({
-      hostAuthoritative: isHostAuthoritative,
-      hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
-      bodyClientCapabilities: hostedBody.clientCapabilities,
-      clientVersion: hostedBody.hostedElicitationVersion,
-    });
+  const { hostedHarnessInput, playgroundFormConsumer, hostOwnsElicitation } =
+    resolveManagedHarnessInputGate(rawBody, args.setup, !!c.get("guestId"));
+  const {
+    effectiveClientCapabilities: turnCapabilities,
+    enabled: elicitationEnabled,
+  } = resolveElicitationGate({
+    hostAuthoritative: hostOwnsElicitation,
+    hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
+    bodyClientCapabilities: hostedBody.clientCapabilities,
+    clientVersion: hostedBody.hostedElicitationVersion,
+  });
+  // The client presents itself from its own profile. The gate picks only
+  // whether its saved copy or a direct turn's request carries its capabilities.
+  const presentation = resolveClientPresentation(
+    { ...hostRuntimeConfig, clientCapabilities: turnCapabilities },
+    turnMode === "recorded" ? "user-testing" : "playground",
+  );
+  const effectiveClientCapabilities = presentation.mcpCapabilities;
 
   // ── Tasks (`com.mcpjam/tasks`) ──────────────────────────────────────────
   // Read from the RESOLVED host, never the body. Same authority rule as the
@@ -203,54 +210,20 @@ export async function prepareManagedConnections(args: {
     sink: tasksSink,
   });
 
-  // ── Hosted MRTR (input_required, §12.5) gate + resume parse ─────────────
-  // Standard elicitation and saved OpenAI plugin Forms are independent
-  // declarations. Either installed consumer can drive MRTR; both require
-  // the browser version handshake so stale clients fail closed. The plugin
-  // workspace is admitted below before a manager is created. Emulated only:
-  // BYOK (AI-SDK-owned loop) and harness (separate MCP plane) do not route a
-  // suspend through this manager, so registering the collector there could
-  // strand a round. `respectToolVisibility` is preserved across the retry
-  // because the SAME manager (same advertised/gated tool set) drives it.
-  const isEmulatedMcpjam =
-    Boolean(modelDefinition.id) &&
-    turnRail === "hosted" &&
-    !resolvedExecution.harness &&
-    !resolvedExecution.agentLoop;
-  const rawMrtrVersion = (rawBody as Record<string, unknown>).hostedMrtrVersion;
-  const mrtrEnabled =
-    isEmulatedMcpjam &&
-    rawMrtrVersion === HOSTED_MRTR_VERSION &&
-    ((elicitationEnabled &&
-      hostDeclaresElicitation(effectiveClientCapabilities)) ||
-      pluginModelMrtrEnabled({
-        emulated: isEmulatedMcpjam,
-        workspace: !!pluginWorkspace && turnMode === "interactive",
-        forms: pluginExtensions?.capabilities.forms,
-        serviceCredential: hasServiceCredential(),
-        elicitationHandshake:
-          hostedBody.hostedElicitationVersion === HOSTED_ELICITATION_VERSION,
-        mrtrHandshake: rawMrtrVersion === HOSTED_MRTR_VERSION,
-      }));
-
-  const rawMrtrResume = (rawBody as Record<string, unknown>).mrtrResume;
-  const mrtrResumeRequest = parseMrtrChatResumeRequest(rawMrtrResume);
-  if (rawMrtrResume !== undefined && !mrtrResumeRequest) {
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      "Malformed mrtrResume descriptor",
-    );
-  }
-  if (mrtrResumeRequest && !mrtrEnabled) {
-    // A resume for a continuation this turn cannot drive (version mismatch /
-    // wrong engine) must fail fast rather than silently drop it.
-    throw new WebRouteError(
-      409,
-      ErrorCode.VALIDATION_ERROR,
-      "This turn cannot resume an MRTR continuation (version or engine mismatch)",
-    );
-  }
+  const { localPlaygroundMrtr, mrtrEnabled, mrtrResumeRequest } =
+    resolveManagedMrtrRouting(rawBody, {
+      usesMcpjamModel: Boolean(modelDefinition.id) && turnRail === "hosted",
+      inProcessTools:
+        !resolvedExecution.harness &&
+        !resolvedExecution.agentLoop,
+      localIngress: args.localIngress === true && !HOSTED_MODE,
+      interactive: turnMode === "interactive",
+      standardForms:
+        elicitationEnabled && hostDeclaresElicitation(effectiveClientCapabilities),
+      pluginWorkspace: !!pluginWorkspace,
+      pluginForms: pluginExtensions?.capabilities.forms,
+      hostedElicitationVersion: hostedBody.hostedElicitationVersion,
+    });
   const rawScopeStepUpResume = (rawBody as Record<string, unknown>)
     .scopeStepUpResume;
   const scopeStepUpResumeRequest =
@@ -310,8 +283,11 @@ export async function prepareManagedConnections(args: {
   resources.own(async () => {
     await connectedManager?.disconnectAllServers();
   });
-  const elicitationBridge = elicitationEnabled
-    ? new HostedElicitationBridge({
+  const { hosted: elicitationBridge, local: managedElicitation } =
+    resolveTurnElicitationBridges(resources, {
+      hosted: HOSTED_MODE,
+      enabled: elicitationEnabled,
+      hostedOptions: {
         convexBearer: convexBearer!,
         getConvexBearer: later,
         projectId: hostedBody.projectId,
@@ -319,25 +295,44 @@ export async function prepareManagedConnections(args: {
         serverNamesById:
           buildServerNamesById(effectiveServerIds, effectiveServerNames) ?? {},
         abortSignal: c.req.raw.signal as AbortSignal | undefined,
-      })
+      },
+      clientCapabilities: effectiveClientCapabilities,
+      abortSignal: c.req.raw.signal,
+      rawBody,
+      hostedChatSessionId: hostedBody.chatSessionId,
+    });
+  // Managed local Playground stays on its original stream; the hosted
+  // continuation bridge would publish the round to a different surface.
+  const localMrtrCollector =
+    localPlaygroundMrtr &&
+    hostDeclaresElicitation(managedElicitation.clientCapabilities)
+      ? managedElicitation.collectorForServer
+      : undefined;
+  const inputHostId = hostOwnsElicitation ? hostRuntimeConfig?.hostId : hostId;
+  const harnessInputModes = harnessElicitationModes(effectiveClientCapabilities);
+  const harnessAdapter = resolvedExecution.harness
+    ? getHarnessAdapter(resolvedExecution.harness)
     : undefined;
-  resources.own(async () => {
-    await elicitationBridge?.dispose();
-  });
-
-  const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
+  const nativeOwnedInput = harnessAdapter && qualifiedForwardingRuntime(harnessAdapter)?.ownedInput === true;
+  const hostedInputTurn =
+    !!elicitationBridge &&
+    hostedHarnessInput &&
+    typeof inputHostId === "string" &&
+    hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget });
+  const playgroundForms =
+    hostedInputTurn &&
+    playgroundFormConsumer &&
+    !!convexBearer &&
+    harnessInputModes.includes("form");
   const harnessInput =
     elicitationBridge &&
-    resolvedExecution.harness &&
-    qualifiedForwardingRuntime(getHarnessAdapter(resolvedExecution.harness))?.ownedInput === true &&
-    rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
-    nativeForwardingEnabled() &&
-    (turnRail === "hosted" || turnRail === "org") &&
-    typeof inputHostId === "string" &&
-    hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget })
+    harnessAdapter &&
+    hostedInputTurn &&
+    (nativeOwnedInput ||
+      (playgroundForms && resolvedExecution.harness === "opencode" && harnessAdapter.mcpDelivery === "mcpjam"))
       ? createHarnessInputHost({
           allowedServerIds: new Set(effectiveServerIds),
-          modes: harnessElicitationModes(effectiveClientCapabilities),
+          modes: harnessInputModes,
           handle: elicitationBridge.callback,
           signal: c.req.raw.signal,
         })
@@ -559,6 +554,25 @@ export async function prepareManagedConnections(args: {
   // authorizes via project ownership for both guest and authed users.
   // accessScope is only set when a token is in play (shared chat / scenario)
   // since that's an orthogonal access path keyed on the token, not the actor.
+  const { clientCapabilities, modernClientCapabilities } =
+    installManagedFormCapabilities(
+      managedElicitation,
+      pluginExtensions?.capabilities.forms,
+      modelFormDispatch ? { binding: modelFormDispatch.handlers } : undefined,
+      !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
+    );
+  const managedMrtrCollectors = createManagedMrtrCollectorSelection({
+    model: (serverId) => modelMrtr?.collectorForServer(serverId),
+    inlineForm: (serverId) =>
+      pluginFormPlan?.inlineServerIds?.includes(serverId)
+        ? modelFormDispatch?.inlineCollectorForServer(serverId)
+        : undefined,
+    hosted: mrtrBridge?.mrtrInputCollectorForServer,
+    harness: (serverId) => harnessInput?.collectMrtrForServer(serverId),
+    harnessUrlCapable: harnessInputModes.includes("url"),
+    localForm: localMrtrCollector,
+  });
+
   const {
     manager,
     oauthServerUrls: urls,
@@ -574,23 +588,7 @@ export async function prepareManagedConnections(args: {
     // Scenario: advertise the HOST's capabilities, not the body's, so the
     // wire matches what we're prepared to honor.
     // OpenAI form extensions are claimed only with a handler installed.
-    installedFormClientCapabilities(
-      effectiveClientCapabilities && pluginExtensions
-        ? applyPluginExtensionsToClientCapabilities(
-            effectiveClientCapabilities,
-            pluginExtensions,
-          )
-        : effectiveClientCapabilities,
-      // Auto connections need both form claims when they negotiate modern MCP.
-      // The SDK withholds the collector's claims on legacy connections.
-      {
-        ...(modelFormDispatch
-          ? { legacy: { binding: modelFormDispatch.handlers } }
-          : {}),
-        mrtr: !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
-      },
-      pluginExtensions?.capabilities.forms,
-    ),
+    clientCapabilities,
     {
       pluginComputerRuntime: !!hostRuntimeConfig?.computer,
       multiConnection: true,
@@ -615,38 +613,31 @@ export async function prepareManagedConnections(args: {
       // per-server configured) — without it the builder 500s rather than
       // connecting tokenless.
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
+      markMrtrUnsupportedWithoutCollector: true,
+      ...(managedElicitation.callback ? { elicitationCallback: managedElicitation.callback } : {}),
+      modernClientCapabilitiesForServer: (_serverId, _collector, connectionId) =>
+        narrowElicitationToLocalSupport(
+          modernClientCapabilities ?? clientCapabilities,
+          {
+            urlCapable: managedMrtrCollectors.urlCapableForConnection(
+              _serverId,
+              connectionId,
+            ),
+          },
+        ),
       ...(elicitationBridge
-        ? {
-            elicitationCallback: elicitationBridge.callback,
-            elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS,
-          }
+        ? { elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS }
         : {}),
       // Registered SYNCHRONOUSLY inside createAuthorizedManager (before the
       // connect microtask) so `buildCapabilities` advertises `elicitation`
       // for MRTR-capable servers — same race discipline as elicitation.
-      ...(mrtrBridge || harnessInput || pluginFormPlan?.inlineServerIds?.length
-        ? {
-            mrtrInputOptionsForServer: (serverId: string) =>
-              modelMrtr?.collectorOptionsForServer(serverId) ??
-              (pluginFormPlan?.inlineServerIds?.includes(serverId) ? {
-                extensionClaims: [OPENAI_ELICITATION_EXTENSION],
-                selectFormSchema: (params: Record<string, unknown> | undefined) =>
-                  ownedPluginFormSchema(params, serverId),
-              } : undefined),
-            mrtrInputCollectorForServer: (
-              serverId: string,
-              organizationId?: string | null,
-            ) =>
-              modelMrtr?.collectorForServer(serverId) ??
-              (pluginFormPlan?.inlineServerIds?.includes(serverId)
-                ? modelFormDispatch?.inlineCollectorForServer(serverId)
-                : undefined) ??
-              mrtrBridge?.mrtrInputCollectorForServer(serverId) ??
-              (isForwardingOrganization(organizationId)
-                ? harnessInput?.collectMrtrForServer(serverId)
-                : undefined),
-          }
-        : {}),
+      mrtrInputOptionsForServer: (serverId) =>
+        managedMrtrInputOptionsForServer(
+          serverId,
+          modelMrtr?.collectorOptionsForServer(serverId),
+          !!pluginFormPlan?.inlineServerIds?.includes(serverId),
+        ),
+      mrtrInputCollectorForServer: managedMrtrCollectors.collectorForServer,
       // Same scope the bash tool reserves under, so a plugin's stdio
       // component colocates into THIS turn's machine rather than waking the
       // member's personal one alongside it.
@@ -703,11 +694,12 @@ export async function prepareManagedConnections(args: {
       : mrtrResumeRequest && later
         ? {
             toolCallId: mrtrResumeRequest.toolCallId,
-            resolve: (emit) =>
+            resolve: (emit, run) =>
               resolveMrtrChatResume({
                 manager,
                 bearer: later,
                 serverId: mrtrResumeRequest.serverId,
+                connectionId: mrtrResumeRequest.connectionId,
                 ...(resumeServerName ? { serverName: resumeServerName } : {}),
                 toolCallId: mrtrResumeRequest.toolCallId,
                 submission: {
@@ -720,6 +712,8 @@ export async function prepareManagedConnections(args: {
                   ? { modelVisibleMcpToolResults }
                   : {}),
                 emit,
+                ...(run?.paused ? { onPause: run.paused } : {}),
+                call: run?.call,
               }),
           }
         : undefined;
@@ -743,9 +737,12 @@ export async function prepareManagedConnections(args: {
   // call one and the client would have no session to fulfil it with.
   let validatedPageTools: PageToolEntry[];
   try {
-    validatedPageTools = WEBMCP_INSPECTOR_ENABLED
-      ? validatePageToolEntries(body.pageTools)
-      : [];
+    // A client with WebMCP off gets none, whatever the body carries.
+    validatedPageTools =
+      WEBMCP_INSPECTOR_ENABLED &&
+      webmcpPolicyFromMcpProfile(hostRuntimeConfig?.mcpProfile)
+        ? validatePageToolEntries(body.pageTools)
+        : [];
   } catch (error) {
     if (error instanceof PageToolValidationError) {
       throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, error.message);
@@ -773,13 +770,15 @@ export async function prepareManagedConnections(args: {
 
   return {
     tasksSeam,
-    harnessOwnedInput: !!harnessInput,
+    harnessOwnedInput: !!harnessInput && nativeOwnedInput === true,
+    playgroundProxyForms: playgroundForms && resolvedExecution.harness === "claude-code",
     scopeStepUpResumeRequest,
     scopeStepUpCancelRequest,
     scopeStepUpEnabled,
     convexBearer,
     mrtrAuthPrincipal,
     elicitationBridge,
+    localElicitationBridge: managedElicitation,
     mrtrBridge,
     taskCreatedBridge,
     modelPluginAdmission,
@@ -795,5 +794,6 @@ export async function prepareManagedConnections(args: {
     validatedAppTools,
     validatedPageTools,
     validatedWidgetModelContext,
+    presentation,
   };
 }
