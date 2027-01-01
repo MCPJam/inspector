@@ -9,9 +9,8 @@ name: Build examples
 #
 # It runs on EVERY pull request, with no `paths:` filter, on purpose. A
 # path-filtered workflow cannot be a required check (a PR that does not match
-# never reports it and waits forever), and dependabot-auto-merge.yml approves an
-# example-app major or runtime update only while this check is REQUIRED on
-# main. A PR that touches no example finishes in seconds.
+# never reports it and waits forever). Dependabot triage checks this result
+# before merging example updates. A PR that touches no example finishes in seconds.
 
 on:
   pull_request:
@@ -32,7 +31,7 @@ jobs:
     # write token. TEST_RUNNER=ubuntu-latest moves it back during an outage.
     runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
-    # Referenced BY NAME from dependabot-auto-merge.yml. Rename both together.
+    # Referenced BY NAME from .github/scripts/dependabot-triage.mjs. Rename both together.
     name: Build examples
     steps:
       - name: Checkout code

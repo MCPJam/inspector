@@ -14,8 +14,8 @@
 # opened its own PR and auto-merge held every one of them: from 2026-09-01 to
 # 2026-09-23 about twenty major PRs sat open and one Dependabot PR merged.
 # Majors now arrive as one `*-major` group per dependency type, and
-# dependabot-auto-merge.yml approves them like any other update once the checks
-# that exercise them are required on main.
+# dependabot-auto-merge.yml checks for human approval on the current commit
+# and passing coverage before merging.
 #
 # THE CARVE-OUT RULE. A group lands only if EVERY update in it passes CI, so
 # one package that needs a real migration holds every other update in its
@@ -53,8 +53,7 @@ updates:
     # that are red until a person migrates them (above all pinned-browser,
     # 12 runs, and harness-adapters, 15). Each one was re-run every time a
     # lockfile change on main made it conflict, and failed the same way
-    # every time. A person merges every Dependabot PR anyway (see
-    # dependabot-auto-merge.yml), so when a PR is ready and in conflict,
+    # every time. A rebase needs a fresh human review. For a conflicted PR,
     # comment `@dependabot rebase` on it. This covers security PRs too: they
     # still open on their own, but a conflicted one waits for that comment.
     # Dependabot keeps rebasing PRs it opened before this setting for 30 days.
@@ -490,9 +489,8 @@ updates:
   # to users, which is why extracting them to a public examples repo is under
   # discussion. Keep this block contiguous so it deletes in one cut.
   #
-  # Neither required check builds these apps; examples-build.yml does. So
-  # dependabot-auto-merge.yml approves an example major or runtime update only
-  # while "Build examples" is a required check on main.
+  # The general test jobs do not build these apps. Dependabot triage
+  # requires "Build examples" to pass on this commit before merging.
   - package-ecosystem: npm
     directories:
       - "/examples/conformance/basic"
