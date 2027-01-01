@@ -227,6 +227,87 @@ function fatalServerTitle(
   return member("process.uncaught_exception", options.diagnosticFields?.event ?? []);
 }
 
+// Updater events cross the same boundary as renderer events. Reconstruct
+// only known values, never the native error, feed URL or local paths.
+function desktopUpdateTags(
+  source: Fields,
+  options: SentryBoundaryOptions
+): Record<string, string> | undefined {
+  if (options.dist !== "electron-mac" && options.dist !== "electron-win")
+    return;
+  const raw = telemetryRecord(source.tags);
+  if (raw.component !== "desktop-updater") return;
+  const reason = member(raw.update_reason, [
+    "updater_error",
+    "download_timeout",
+    "no_update",
+    "install_refused",
+    "install_threw",
+    "install_timeout",
+    "shutdown_stuck",
+    "restart_failed",
+    "recovery_expired",
+    "marker_invalid",
+    "marker_write_failed",
+    "version_unchanged",
+    "download_recovered",
+    "install_verified",
+    "install_outcome",
+  ]);
+  if (!reason) return;
+  const result: Record<string, string> = {
+    component: "desktop-updater",
+    update_reason: reason,
+  };
+  const stage = member(raw.update_stage, [
+    "downloading",
+    "retry_waiting",
+    "recovering",
+    "installing",
+    "failed",
+  ]);
+  const notification = member(raw.update_notification, ["failure", "outcome"]);
+  const id = token(
+    raw.update_attempt_id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  );
+  if (stage) result.update_stage = stage;
+  if (notification) result.update_notification = notification;
+  if (id) result.update_attempt_id = id;
+  const contexts = telemetryRecord(source.contexts);
+  const update = telemetryRecord(contexts.update);
+  const outcome = member(update.install_outcome, [
+    "installed",
+    "not_installed",
+    "unknown",
+  ]);
+  if (outcome) result.update_install_outcome = outcome;
+  for (const key of ["from_version", "target_version", "running_version"]) {
+    const version = token(update[key], /^\d{1,5}\.\d{1,5}\.\d{1,5}$/);
+    if (version) result[`update_${key}`] = version;
+  }
+  const diagnostics = telemetryRecord(contexts.update_diagnostics);
+  const domain = member(diagnostics.last_native_domain, [
+    "NSURLErrorDomain",
+    "NSCocoaErrorDomain",
+    "SQRLUpdaterErrorDomain",
+    "RACCommandErrorDomain",
+  ]);
+  const code = member(diagnostics.last_native_code, [
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "ENOSPC",
+    "EACCES",
+    "EPERM",
+  ]);
+  if (domain) result.update_native_domain = domain;
+  if (code) result.update_native_code = code;
+  return result;
+}
+
 export function rebuildSentryEvent<T extends object>(
   input: T,
   options: SentryBoundaryOptions = {}
@@ -237,8 +318,11 @@ export function rebuildSentryEvent<T extends object>(
   const approvedMessage =
     member(source.message, options.messages ?? []) ??
     member(extra.message, options.messages ?? []);
-  const message = approvedMessage ?? "telemetry_event";
-  const safeTags = tags(source.tags);
+  const update = desktopUpdateTags(source, options);
+  const message = update
+    ? `Desktop update: ${update.update_reason}`
+    : approvedMessage ?? "telemetry_event";
+  const safeTags = { ...tags(source.tags), ...update };
   const rawTags = telemetryRecord(source.tags);
   const query = member(rawTags.convex_function, options.convexQueries ?? []);
   const reporter = member(rawTags.source, options.reporterSources ?? []);
@@ -292,6 +376,7 @@ export function rebuildSentryEvent<T extends object>(
     fingerprint: xaaFingerprint ?? [
       ...(chain.values.length ? ["{{ default }}"] : []),
       chain.values.at(-1)?.type ?? message,
+      ...(update?.update_stage ? [update.update_stage] : []),
       ...naming,
       // Subscription failures share one observer stack across unrelated queries.
       ...(chain.values.length && query ? [query] : []),
