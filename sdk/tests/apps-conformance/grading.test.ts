@@ -584,6 +584,53 @@ describe("resources/read content: MIME type and HTML payload are graded apart (c
   });
 });
 
+describe("ui-resource-contents-valid: a blob must be standard Base64 (apps.mdx:269)", () => {
+  // Each bad blob below still decodes to the HTML document with Buffer, so
+  // the check used to pass it. The MCP client's atob() also lets the first
+  // two through; only the junk one gets refused before grading.
+  const UI = "ui://chart";
+  const DOC = "<!doctype html><html><body></body></html>";
+  const BLOB = Buffer.from(DOC).toString("base64");
+  const grade = (fields: Record<string, unknown>) =>
+    gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [
+        {
+          uri: UI,
+          referencedByTools: [],
+          listed: true,
+          result: {
+            contents: [{ uri: UI, mimeType: HTML, ...fields }],
+          } as MCPReadResourceResult,
+        },
+      ],
+      checkIds: ["ui-resource-contents-valid"],
+    }).checks.find((check) => check.id === "ui-resource-contents-valid");
+
+  it.each([
+    ["missing padding", BLOB.slice(0, -1)],
+    ["a space", `${BLOB.slice(0, 8)} ${BLOB.slice(8, -1)}`],
+    ["junk characters", `${BLOB.slice(0, -1)}@`],
+  ])("fails a blob with %s", (_name, blob) => {
+    expect(Buffer.from(blob, "base64").toString("utf8")).toBe(DOC);
+
+    const check = grade({ blob });
+
+    expect(check?.status).toBe("failed");
+    expect(check?.details?.violations).toEqual([
+      "ui://chart contents[0] blob is not valid Base64",
+    ]);
+  });
+
+  it("passes a padded Base64 HTML blob and HTML text", () => {
+    expect(BLOB.endsWith("=")).toBe(true);
+
+    expect(grade({ blob: BLOB })?.status).toBe("passed");
+    expect(grade({ text: DOC })?.status).toBe("passed");
+  });
+});
+
 describe("each content check gets only what the client refused it for (Nacho's review on #8443)", () => {
   const UI = "ui://chart";
   const DOC = "<!doctype html><html></html>";

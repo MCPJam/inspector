@@ -750,6 +750,82 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(JSON.stringify(persistChatSessionToConvexMock.mock.calls)).not.toContain("over budget");
   });
 
+  it.each([undefined, "claude-code", "opencode"])("ends the session after a call nobody could approve (%s)", async (harness) => {
+    createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
+    const refusedSpan = {
+      id: "span-1", name: "record_marker", category: "tool", startMs: 0, endMs: 1,
+      status: "error", clientDenial: "refused", toolName: "record_marker",
+    };
+    runAssistantTurnMock.mockImplementation(async (opts: any) => ({
+      messages: [...opts.messages, { role: "assistant", content: "That call needs approval." }],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: { ...TURN_TRACE, spans: [refusedSpan] },
+      turnResult: { state: "finished", dispatch: "not-started" },
+    }));
+    const adapter = baseAdapter({ runtime: { harness } });
+    adapter.nextPersonaTurn = vi.fn()
+      .mockResolvedValueOnce({ message: "record the marker", endSession: false })
+      .mockResolvedValue({ message: "approve", endSession: false });
+    const result = await runSyntheticHostSession(adapter);
+    expect(result.outcome).toBe("succeeded");
+    expect(runAssistantTurnMock).toHaveBeenCalledOnce();
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
+  });
+
+  it("ends the session when an App follow-up replaces the refused turn's trace", async () => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    browser.drainFollowUps.mockResolvedValueOnce(["app follow-up"]);
+    createBrowserSessionContextMock.mockReturnValue(browser);
+    const refusedSpan = {
+      id: "span-1", name: "record_marker", category: "tool", startMs: 0, endMs: 1,
+      status: "error", clientDenial: "refused", toolName: "record_marker",
+    };
+    runAssistantTurnMock
+      .mockImplementationOnce(async (opts: any) => ({
+        messages: [...opts.messages, { role: "assistant", content: "That call needs approval." }],
+        assistantMessages: [], toolCalls: [], toolResults: [],
+        turnTrace: { ...TURN_TRACE, spans: [refusedSpan] },
+        turnResult: { state: "finished", dispatch: "not-started" },
+      }))
+      .mockImplementation(async (opts: any) => ({
+        messages: [...opts.messages, { role: "assistant", content: "Done." }],
+        assistantMessages: [], toolCalls: [], toolResults: [],
+        turnTrace: { ...TURN_TRACE, spans: [] },
+        turnResult: { state: "finished", dispatch: "not-started" },
+      }));
+    const adapter = baseAdapter();
+    adapter.nextPersonaTurn = vi.fn()
+      .mockResolvedValueOnce({ message: "record the marker", endSession: false })
+      .mockResolvedValue({ message: "approve", endSession: false });
+    await runSyntheticHostSession({ ...adapter, maxTurns: 5 });
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the session going after an ordinary tool error", async () => {
+    createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
+    runAssistantTurnMock.mockImplementation(async (opts: any) => ({
+      messages: [...opts.messages, { role: "assistant", content: "The server failed." }],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: {
+        ...TURN_TRACE,
+        spans: [{ id: "span-1", name: "record_marker", category: "tool", startMs: 0, endMs: 1, status: "error", toolName: "record_marker" }],
+      },
+      turnResult: { state: "finished", dispatch: "not-started" },
+    }));
+    const adapter = baseAdapter();
+    adapter.nextPersonaTurn = vi.fn()
+      .mockResolvedValueOnce({ message: "record the marker", endSession: false })
+      .mockResolvedValueOnce({ message: "try again", endSession: false })
+      .mockResolvedValue({ message: "", endSession: true });
+    await runSyntheticHostSession(adapter);
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+  });
+
   it("discovers each new view across turns without replaying a stale action", async () => {
     const listViewTools = vi.fn()
       .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "open" }] })

@@ -477,7 +477,7 @@ mode will dial a link-local or cloud-metadata address.
 | `--log-filter-tool <name>` | No | `--log-probe-tool` | Tool the log level advice calls instead of `--log-probe-tool`. It must write logs and be safe to call |
 | `--log-filter-args <json>` | No | `{}` | Arguments for `--log-filter-tool`, as a JSON object |
 | `--log-filter-level <level>` | No | `warning` | Log level the advice asks `--log-filter-tool` for |
-| `--input-required-tool <name>` | No | | Tool that asks the client for input and is safe to call. Lets the 2026-07-28 undeclared capability check run |
+| `--input-required-tool <name>` | No | | Tool that asks the client for input and is safe to call. Lets the 2026-07-28 checks that need a tool asking for input run (undeclared capability, input request kinds, server asks inside its answer, input request keys are unique) |
 | `--input-required-args <json>` | No | `{}` | Arguments for `--input-required-tool`, as a JSON object |
 | `--reporter <reporter>` | No | | `json-summary` or `junit-xml` CI report output |
 

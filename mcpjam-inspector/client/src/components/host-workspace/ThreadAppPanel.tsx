@@ -92,7 +92,10 @@ import {
   maskPluginAppHandle,
 } from "@/lib/client-config-v2-plugin-extensions";
 import { describeExtensionError, logExtensionEvent } from "./extension-log";
-import { withPluginDeadline } from "@/shared/plugin-operation";
+import {
+  waitForPluginOperation,
+  withPluginDeadline,
+} from "@/shared/plugin-operation";
 import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import { useServerIconSources } from "./plugin-icon-directory";
 import {
@@ -129,6 +132,15 @@ export interface AppRow {
   error?: string;
   retryable?: boolean;
   closing?: boolean;
+  /** A refused activation whose close resolves to its failure, if any. The
+   * next launch waits for it, and closes again after a failure, before it
+   * opens a new copy: until then the host hands back the refused one. */
+  refused?: {
+    handle: ThreadAppHandle;
+    closed: Promise<unknown>;
+    /** The deep link it was opened with; the new copy opens there too. */
+    deepLink?: string;
+  };
   abort: AbortController;
   /** The handle's lease deadline. A handle is never reused after it. */
   expiresAt?: number;
@@ -432,7 +444,7 @@ export function useThreadAppWorkspace(
       (row.expiresAt !== undefined && Date.now() >= row.expiresAt));
   /** Drop a row's handle so nothing reuses it; the next launch opens a
    * fresh activation (and, for a file viewer, a fresh file grant). */
-  function retire(row: AppRow) {
+  function retire(row: AppRow, closeHandle = true) {
     const handle = row.handle;
     if (row.leaseTimer) clearTimeout(row.leaseTimer);
     row.abort.abort();
@@ -452,8 +464,42 @@ export function useThreadAppWorkspace(
     ] as const)
       delete row[field];
     // Usually already gone; closing a session that ended is harmless.
-    if (handle && api)
+    if (handle && api && closeHandle)
       void api.close(handle, AbortSignal.timeout(15_000)).catch(() => {});
+  }
+  function closeRefused(
+    row: AppRow,
+    handle: ThreadAppHandle,
+    deepLink?: string,
+  ) {
+    if (!api) return;
+    row.refused = {
+      handle,
+      ...(deepLink ? { deepLink } : {}),
+      closed: api.close(handle, AbortSignal.timeout(15_000)).then(
+        () => undefined,
+        // The host says it already ended: nothing is left to replay.
+        (error: unknown) =>
+          error instanceof ThreadAppError &&
+          error.fromHost &&
+          error.code === "INSTANCE_UNAVAILABLE"
+            ? undefined
+            : error,
+      ),
+    };
+  }
+  /** A cancelled launch stops waiting; the close itself carries on. */
+  async function settleRefused(row: AppRow, signal: AbortSignal) {
+    const refused = row.refused;
+    if (!refused) return;
+    if (await waitForPluginOperation(signal, () => refused.closed))
+      closeRefused(row, refused.handle, refused.deepLink);
+    const failure = await waitForPluginOperation(
+      signal,
+      async () => row.refused?.closed,
+    );
+    if (failure) throw failure;
+    delete row.refused;
   }
   /** H10: an App whose lease ended never keeps its expired handle. */
   function expire(row: AppRow) {
@@ -712,11 +758,13 @@ export function useThreadAppWorkspace(
         controller.abort();
         for (const row of rows.values())
           if (row.leaseTimer) clearTimeout(row.leaseTimer);
-        for (const row of rows.values())
-          if (row.handle)
+        for (const row of rows.values()) {
+          const handle = row.handle ?? row.refused?.handle;
+          if (handle)
             void api
-              ?.close(row.handle, AbortSignal.timeout(15_000))
+              ?.close(handle, AbortSignal.timeout(15_000))
               .catch(() => {});
+        }
         rows.clear();
       }, 0);
     };
@@ -853,8 +901,10 @@ export function useThreadAppWorkspace(
     // also receive the refusal. No rejected admission promise is left unobserved.
     void admission.catch(() => {});
     row.admission = admission;
+    const destination = deepLink ?? row.refused?.deepLink;
     const task = (async () => {
       try {
+        await settleRefused(row, signal);
         row.handle ??= await withPluginDeadline(
           signal,
           APP_OPEN_TIMEOUT_MS,
@@ -865,7 +915,7 @@ export function useThreadAppWorkspace(
               declaration.toolName,
               bounded,
               declaration.kind,
-              deepLink,
+              destination,
               declaration.resourceUri,
             ),
         );
@@ -876,7 +926,8 @@ export function useThreadAppWorkspace(
         }
         if (row.expiresAt === undefined)
           armLease(row, row.handle.expiresAt ?? Date.now() + APP_LEASE_MS);
-        // Retries and reopen reuse the activation, so they share its outcome.
+        // A reopen, or a Retry after a lost response, reuses the activation,
+        // so they share its outcome.
         row.launch ??= lifetime.health.begin(
           row.handle.operationId,
           declaration.kind,
@@ -926,6 +977,19 @@ export function useThreadAppWorkspace(
               : "execution",
           );
         if (!signal.aborted && rows.get(key) === row) {
+          // The host recorded this activation's answer and would replay it, so
+          // end the copy: Retry opens a fresh one. A lost or unreadable
+          // response keeps it, and Retry repeats the same activation.
+          const handle = row.handle;
+          if (
+            error instanceof ThreadAppError &&
+            error.fromHost &&
+            error.code !== "APPROVAL_DENIED" &&
+            handle
+          ) {
+            retire(row, false);
+            closeRefused(row, handle, destination);
+          }
           row.status = "error";
           row.retryable = !(
             error instanceof ThreadAppError && error.code === "APPROVAL_DENIED"
@@ -976,7 +1040,8 @@ export function useThreadAppWorkspace(
     if (row.leaseTimer) clearTimeout(row.leaseTimer);
     row.leaseTimer = undefined;
     // An inline App is never the rail's selection, so closing one leaves it be.
-    if (!api || !row.handle) {
+    const handle = row.handle ?? row.refused?.handle;
+    if (!api || !handle) {
       rows.delete(row.key);
       refresh();
       if (!row.inline && currentLifetime.current === lifetime) setActive(null);
@@ -985,7 +1050,7 @@ export function useThreadAppWorkspace(
     try {
       // Drop current presentation synchronously; failed durable close remains retryable.
       if (!row.inline && currentLifetime.current === lifetime) setActive(null);
-      await api.close(row.handle, AbortSignal.timeout(15_000));
+      await api.close(handle, AbortSignal.timeout(15_000));
       rows.delete(row.key);
       refresh();
     } catch (error) {

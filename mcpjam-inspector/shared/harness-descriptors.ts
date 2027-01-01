@@ -93,7 +93,12 @@ const LOOP_CONTROLS: Record<
       note: "OpenCode does its own tool discovery.",
     },
   },
-  "claude-web": webClientControls("Claude web", "claude.ai"),
+  "claude-web": {
+    ...webClientControls("Claude web", "claude.ai"),
+    // Each new chat is set to the run's model in claude.ai's picker, and
+    // checked, before anything is sent.
+    modelId: ENFORCED,
+  },
   "chatgpt-web": webClientControls("ChatGPT web", "chatgpt.com"),
 };
 

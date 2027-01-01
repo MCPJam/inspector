@@ -27,7 +27,7 @@ export function BillingIntervalToggle({
   return (
     <fieldset
       className={cn(
-        "relative inline-grid grid-cols-2 rounded-xl border border-border bg-secondary/50 p-1",
+        "relative inline-grid grid-cols-2 rounded-xl border border-border bg-secondary/50 p-1 dark:bg-muted",
         className,
       )}
       onClick={(event) => {
@@ -40,7 +40,7 @@ export function BillingIntervalToggle({
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-foreground transition-transform duration-200 ease-out motion-reduce:transition-none",
+          "pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-foreground transition-transform duration-200 ease-out motion-reduce:transition-none dark:border dark:border-input dark:bg-input/30",
           billingInterval === "annual" && "translate-x-full",
         )}
       />
@@ -63,7 +63,7 @@ export function BillingIntervalToggle({
               className={cn(
                 "flex h-full w-full items-center justify-center rounded-lg font-medium transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
                 selected
-                  ? "text-background"
+                  ? "text-background dark:text-foreground"
                   : "text-muted-foreground hover:text-foreground",
                 compact
                   ? "min-h-8 gap-1 px-2 text-xs"

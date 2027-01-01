@@ -10,7 +10,8 @@ const STATUS_COLORS = {
   supported: "--success",
   partial: "--warning",
   unsupported: "--destructive",
-  unknown: "--muted-foreground",
+  beta: "--info",
+  untested: "--muted-foreground",
 };
 
 export function shareTextLines(

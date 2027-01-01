@@ -33,6 +33,7 @@ export const EVAL_TOOL_NAMES = [
   "generate_eval_cases",
   "import_eval_cases",
   "propose_eval_case",
+  "propose_eval_cases",
   // Runs and their results.
   "run_eval_suite",
   "run_eval_case",
@@ -54,6 +55,8 @@ export const EVAL_TOOL_NAMES = [
   "build_eval_run_findings",
   "request_eval_run_insights",
   "cancel_eval_run_insights",
+  // Failed tool calls of a run, grouped by cause; reads eval runs too.
+  "get_tool_errors",
   // Held on the hosted server while in beta.
   "list_eval_github_repos",
   "connect_eval_github_repo",

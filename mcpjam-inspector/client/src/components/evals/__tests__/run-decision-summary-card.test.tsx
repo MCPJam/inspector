@@ -380,7 +380,7 @@ describe("counts and their unit", () => {
     expect(screen.getByTestId("run-decision-counts")).toHaveTextContent(
       "iteration",
     );
-    expect(card).toHaveTextContent("these are iterations, not cases");
+    expect(card).toHaveTextContent("These counts are for iterations, not cases.");
     // The source names WHICH CRITERION decided the run, not which version of
     // the platform produced it: "legacy" told a reader their run was decided
     // by something old, which they cannot act on, while hiding the thing they

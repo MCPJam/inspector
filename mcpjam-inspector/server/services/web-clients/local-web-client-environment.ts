@@ -150,10 +150,10 @@ export function createLocalWebClientEnvironment(deps: {
       const key = JSON.stringify([deps.vendor, serverId, upstream.url]);
       const kept = connectorsByUpstream.get(key);
       if (kept && registry.setHeaders(kept, upstream.headers))
-        return { connectorId: kept };
+        return { connectorId: kept, auth: "capability" };
       const { connectorId } = registry.register({ upstreamUrl: upstream.url, headers: upstream.headers, serverId });
       connectorsByUpstream.set(key, connectorId);
-      return { connectorId };
+      return { connectorId, auth: "capability" };
     },
 
     async openBrowser({ sites, signal, waitUntil }) {

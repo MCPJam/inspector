@@ -1,5 +1,9 @@
-import type { ConnectionsByServerId } from "@mcpjam/sdk";
-import { mergeConnectionToolsets, type MCPClientManager } from "@mcpjam/sdk";
+import type { ConnectionsByServerId, McpCallSpanFields } from "@mcpjam/sdk";
+import {
+  describeMcpCall,
+  mergeConnectionToolsets,
+  type MCPClientManager,
+} from "@mcpjam/sdk";
 import { getManagerConnections } from "../mcp-connections.js";
 /**
  * Project a host's selected MCP servers into HOST-EXECUTED AI SDK tools, for a
@@ -65,6 +69,8 @@ import {
 } from "@mcpjam/sdk/contract";
 import type { MCPJamHandlerOptions } from "../mcpjam-stream-handler.js";
 import { serverToolName } from "../../services/evals/account-routing.js";
+import { withEvalCaseHostToolApproval, type EvalCaseApprovalForTurn } from "../../services/evals/model-tool-approvals.js";
+import type { ClientDenial } from "@/shared/tool-approval";
 import { logger } from "../logger.js";
 import { harnessServerKeyToName } from "./mcp-config.js";
 import {
@@ -87,6 +93,7 @@ import {
   type ModelToolExecutor,
 } from "../model-tool-executor.js";
 import type { ToolSet } from "ai";
+import { isMrtrSuspendedSignal } from "../mrtr-hosted-collector.js";
 import type { HarnessScopeStepUpEvent } from "./harness-scope-step-up.js";
 import type { RuntimePluginVersion } from "../../services/environments/effective-capabilities.js";
 import {
@@ -157,6 +164,8 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   /** Per-server resolved `toolPolicy` decisions for this run. A server with a
    *  snapshot gets its calls gated IN-PROCESS before they reach the server. */
   toolPolicy?: Record<string, ToolPolicySnapshot>;
+  caseApproval?: EvalCaseApprovalForTurn;
+  onClientDenial?: (toolCallId: string, decision: ClientDenial) => void;
   /**
    * Sink for an actionable SEP-2350 scope challenge raised by one of these
    * calls. Publishes into the turn's EXISTING harness scope step-up bridge —
@@ -183,6 +192,16 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   onMrtrSuspended?: (event: {
     signal: import("../mrtr-hosted-collector.js").MrtrSuspendedSignal;
     execution: NativeMcpToolExecution;
+  }) => void;
+  /**
+   * Sink for each settled call's MCP span fields (how it reached the server
+   * and, on a failure, its cause and argument check), keyed by `toolCallId`.
+   * The runtime reports only the call's name and result, so the turn reads
+   * these here for the tool span. Omitted ⇒ the spans carry none.
+   */
+  onCallFields?: (args: {
+    toolCallId: string;
+    fields: McpCallSpanFields;
   }) => void;
   /**
    * The per-call executor the emulated engine wraps every MCP tool with
@@ -316,7 +335,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
       //    and the observer must still see the server's own challenge.
       // With no layer in force the manager's own tool object is passed through
       // by IDENTITY, keeping exactly one execution path for an MCP call.
-      let inner: unknown = tool;
+      // Innermost, on the manager's own tool, so it reads the call's real
+      // outcome, the schema the model was given and the connection facts.
+      let inner: unknown = args.onCallFields
+        ? withCallDescription(tool, args.onCallFields)
+        : tool;
       if (perToolExecutor) {
         if (args.onScopeStepUpChallenge)
           inner = withScopeStepUpObserver({
@@ -338,6 +361,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
           toolName,
           onChallenge: args.onScopeStepUpChallenge,
         });
+      }
+      if (args.caseApproval) {
+        projected = withEvalCaseHostToolApproval(
+          projected, args.caseApproval, serverId, serverToolName(tool, toolName), args.onClientDenial,
+        );
       }
       if (snapshot) {
         projected = withToolPolicyGate({
@@ -395,6 +423,54 @@ function modelOutputProjector(tool: unknown) {
   return async (args: ModelOutputArgs) => project
     ? unwrapToolResultOutput(await project(args), args.output)
     : args.output;
+}
+
+/** Describe each settled call with the same fields the emulated engine records. */
+function withCallDescription(
+  tool: unknown,
+  onFields: NonNullable<
+    Parameters<typeof projectSelectedMcpServersAsHostTools>[0]["onCallFields"]
+  >,
+): unknown {
+  const original = tool as {
+    execute?: (input: unknown, options: unknown) => unknown;
+  };
+  const originalExecute = original.execute?.bind(original);
+  if (!originalExecute) return tool;
+  return {
+    ...original,
+    execute: async (input: unknown, options: unknown) => {
+      const startedAt = Date.now();
+      const callOptions = options as
+        | { toolCallId?: unknown; abortSignal?: unknown }
+        | undefined;
+      const toolCallId = callOptions?.toolCallId;
+      const describe = (outcome: { result?: unknown; error?: unknown }) => {
+        if (typeof toolCallId !== "string") return;
+        const fields = describeMcpCall({
+          tool,
+          toolCallId,
+          startedAt,
+          arguments: input,
+          ...(callOptions?.abortSignal instanceof AbortSignal
+            ? { signal: callOptions.abortSignal }
+            : {}),
+          ...outcome,
+        });
+        onFields({ toolCallId, fields });
+      };
+      try {
+        const result = await originalExecute(input, options);
+        describe({ result });
+        return result;
+      } catch (error) {
+        // A pause for the user's input is not a failure: the call resumes in
+        // a later request, as on the eval path (tool-span-fields.ts).
+        describe(isMrtrSuspendedSignal(error) ? {} : { error });
+        throw error;
+      }
+    },
+  };
 }
 
 /**

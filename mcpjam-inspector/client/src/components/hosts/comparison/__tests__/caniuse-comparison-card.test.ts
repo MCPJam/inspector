@@ -56,7 +56,7 @@ describe("comparison image rows", () => {
       "supported", "unsupported", "unsupported",
     ]);
     expect(rows[1].cells.map(({ status }) => status)).toEqual([
-      "supported", "unknown", "unknown",
+      "supported", "untested", "untested",
     ]);
   });
 
@@ -91,7 +91,7 @@ describe("comparison image rows", () => {
         cells: [
           expect.objectContaining({ status: "supported" }),
           expect.objectContaining({ status: "unsupported" }),
-          expect.objectContaining({ status: "unknown" }),
+          expect.objectContaining({ status: "untested" }),
         ],
       }),
     ]);

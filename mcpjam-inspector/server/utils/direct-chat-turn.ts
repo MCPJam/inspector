@@ -63,6 +63,8 @@ import {
 import { pageToolBindingOf } from "./built-in-tools/page-tools";
 import type { PersistedTurnTrace } from "./chat-ingestion";
 import { buildDirectChatTurnTrace } from "./direct-chat-turn-full-stream";
+import { turnFailure, type TurnFailure } from "../services/chat-turn/partial-turn-save.js";
+import { providerErrorType } from "../services/chat-turn/direct-partial-turn.js";
 import { logger } from "./logger";
 import { withoutEmptyTextBlocks } from "./empty-text-blocks";
 import { withProviderSafeToolNames, withUniqueToolCallIds, redactUnavailableToolError } from "@mcpjam/sdk";
@@ -420,6 +422,12 @@ export interface RunDirectChatTurnOptions {
    */
   traceStartedAt?: number;
   /**
+   * The turn's trace, built before the turn by {@link createDirectChatTurnTrace}
+   * when work ahead of the model belongs in it: the repeat of a call a sign-in
+   * paused. Built here when absent.
+   */
+  trace?: DirectChatTurnTrace;
+  /**
    * Optional AI SDK `toolChoice`. Eval forwards `advancedConfig.toolChoice`
    * here; chat currently never sets it. Held outside `traceEvents` because
    * it's a model-call parameter, not a trace concern.
@@ -484,6 +492,10 @@ export interface RunDirectChatTurnHandle {
    * `NoOutputGeneratedError`, which names neither provider nor status.
    */
   lastStreamError: () => unknown;
+  /** When the request signal fired; a stopped turn's spans end there. */
+  stoppedAt: () => number | undefined;
+  /** When `onError` closed the turn's spans, and the provider's code. */
+  failure: () => TurnFailure | undefined;
   rejectedToolCallIds: ReadonlySet<string>;
   discoveryMetadata: ReturnType<typeof inspectorDiscoveryRunMetadata>;
 }
@@ -608,6 +620,42 @@ function collectStepToolCallIds(
   return ids;
 }
 
+/** A direct turn's trace: its accumulator and the wrapper's context. */
+export type DirectChatTurnTrace = Pick<
+  RunDirectChatTurnHandle,
+  "traceTurn" | "traceContext"
+>;
+
+export function createDirectChatTurnTrace(
+  options: Pick<
+    RunDirectChatTurnOptions,
+    "messageHistory" | "traceStartedAt" | "traceEvents" | "toolTraceContext"
+  >,
+): DirectChatTurnTrace {
+  const { messageHistory } = options;
+  // A caller that runs several turns passes one anchor, so all their spans
+  // share one epoch; a single chat turn starts its own.
+  const turnStartedAt = Date.now();
+  const traceTurn: DirectChatTurnTraceTurn = {
+    turnId: generateLiveTraceTurnId(),
+    promptIndex: getPromptIndex(messageHistory),
+    promptMessageStartIndex: getPromptMessageStartIndex(messageHistory),
+    turnStartedAt,
+    turnSpans: [],
+    turnUsage: undefined,
+    turnCalls: [],
+  };
+  const traceContext = createAiSdkEvalTraceContext(
+    options.traceStartedAt ?? turnStartedAt,
+  );
+  traceContext.onToolNotification = options.traceEvents?.onToolNotification;
+  traceContext.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
+  return { traceTurn, traceContext };
+}
+
 export function runDirectChatTurn(
   options: RunDirectChatTurnOptions,
 ): RunDirectChatTurnHandle {
@@ -633,7 +681,6 @@ export function runDirectChatTurn(
     onPersistError,
     toolChoice,
     experimentalTelemetry,
-    traceStartedAt,
     maxSteps,
     shouldPauseAfterStep,
     suspendedToolCallIds,
@@ -651,26 +698,8 @@ export function runDirectChatTurn(
   // Responses API rejects duplicates by id).
   const traceHistory = [...messageHistory];
   const initialMessageHistoryLength = messageHistory.length;
-  // Cursor PR 5a review fix: multi-turn trace anchor. Use the
-  // caller-supplied anchor when present so all turn spans share one
-  // epoch; default to `Date.now()` for the single-turn / chat case.
-  const turnStartedAt = Date.now();
-  const traceAnchor = traceStartedAt ?? turnStartedAt;
-  const traceTurn: DirectChatTurnTraceTurn = {
-    turnId: generateLiveTraceTurnId(),
-    promptIndex: getPromptIndex(messageHistory),
-    promptMessageStartIndex: getPromptMessageStartIndex(messageHistory),
-    turnStartedAt,
-    turnSpans: [],
-    turnUsage: undefined,
-    turnCalls: [],
-  };
-  const traceContext = createAiSdkEvalTraceContext(traceAnchor);
-  traceContext.onToolNotification = traceEvents?.onToolNotification;
-  traceContext.traceparentFor = bindToolTraceContext(
-    options.toolTraceContext,
-    traceTurn,
-  );
+  const { traceTurn, traceContext } =
+    options.trace ?? createDirectChatTurnTrace(options);
   const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
   const rejectedToolCallIds = new Set<string>();
   let currentStepIndex = 0;
@@ -684,9 +713,12 @@ export function runDirectChatTurn(
   // awaited accessors reject with the SDK's `NoOutputGeneratedError`, so
   // `onError` is the only place the provider's sentence exists.
   let streamError: unknown;
+  let stoppedAt: number | undefined;
+  let failure: TurnFailure | undefined;
   let listenerAttached = false;
   const markAborted = () => {
     aborted = true;
+    stoppedAt = Date.now();
   };
   if (abortSignal) {
     abortSignal.addEventListener("abort", markAborted, { once: true });
@@ -1048,6 +1080,7 @@ export function runDirectChatTurn(
       streamError = error;
 
       const failAt = Date.now();
+      failure = turnFailure(failAt - traceContext.runStartedAt, providerErrorType(error));
       finalizeAiSdkTraceOnFailure(traceContext, failAt, {
         completedStepCount: currentStepIndex,
         lastStepEndedAt: traceContext.lastStepClosedEndAt,
@@ -1178,6 +1211,8 @@ export function runDirectChatTurn(
     rejectedToolCallIds,
     discoveryMetadata: inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
     lastStreamError: () => streamError,
+    stoppedAt: () => stoppedAt,
+    failure: () => failure,
   };
 }
 

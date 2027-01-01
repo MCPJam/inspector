@@ -4,6 +4,16 @@ export const OAUTH_CONNECTIONS_CHANGED = "mcpjam:oauth-connections-changed";
 export function notifyOAuthConnectionsChanged() {
   window.dispatchEvent(new Event(OAUTH_CONNECTIONS_CHANGED));
 }
+export async function getHostedOAuthLoginStatus(
+  projectId: string,
+  serverId: string,
+) {
+  const result = await webPost<
+    unknown,
+    { hasSavedHostedOAuthLogin: boolean }
+  >("/api/web/oauth/connections/status", { projectId, serverId });
+  return result.hasSavedHostedOAuthLogin;
+}
 export async function listOAuthConnections(
   projectId: string,
   serverId: string,

@@ -39,6 +39,17 @@ export interface ResolvedMock {
   discovery?: PinnedDiscovery;
   /** Set when the request came in on a test run's URL: the run the backend just verified. */
   run?: { runId: string; epoch: number; expiresAt: number };
+  /** The token door's answer: the real-server account the sign-in chose at consent (D18). */
+  realAccount?: MockRealAccount;
+}
+
+/** A sign-in's real-server account. Forwarding uses exactly this one, or fails the call. */
+export interface MockRealAccount {
+  connectionId: string;
+  name: string;
+  state: "ok" | "removed" | "needs-reconnect";
+  /** The real server's name, for the message when the account is unusable. */
+  serverName?: string;
 }
 
 /** What B1 stores of the base's listing (`discoveryJson`); MCP list entries. */
@@ -92,6 +103,9 @@ const KIND_BY_BACKEND_CODE: Record<string, MockRefusalKind> = {
   MOCK_RUN_CLOSED: "run_closed",
   MOCK_RUN_EXPIRED: "run_expired",
   MOCK_RUN_STALE_EPOCH: "run_stale_epoch",
+  MOCK_SIGN_IN_REQUIRED: "sign_in_required",
+  MOCK_TOKEN_INVALID: "sign_in_invalid",
+  MOCK_SIGN_IN_ENDED: "sign_in_invalid",
 };
 const KIND_BY_STATUS: Record<number, MockRefusalKind> = {
   401: "unauthorized",
@@ -100,7 +114,7 @@ const KIND_BY_STATUS: Record<number, MockRefusalKind> = {
   429: "rate_limited",
 };
 
-function asResolved(body: unknown): ResolvedMock {
+export function asResolved(body: unknown): ResolvedMock {
   const b = (body ?? {}) as Record<string, unknown>;
   const validated = validateMockDefinition(b.definition);
   if (
@@ -150,6 +164,20 @@ export async function resolveMock(
   input: ResolveInput,
   deps: { fetch?: typeof fetch } = {},
 ): Promise<ResolvedMock> {
+  const body = input.grant
+    ? { grant: input.grant }
+    : input.run
+      ? { runId: input.run.runId, epoch: input.run.epoch, mockId: input.mockId }
+      : { mockId: input.mockId };
+  return asResolved(await postResolve(buildConvexAuthHeaders(input.caller, input.bearerToken), body, deps));
+}
+
+/** `/web/mock/resolve` with these headers and body: the answer's JSON, or a refusal by name. */
+export async function postResolve(
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  deps: { fetch?: typeof fetch } = {},
+): Promise<unknown> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
   if (!convexUrl) {
     logger.warn("[mock-route] CONVEX_HTTP_URL is not set; cannot check a mock");
@@ -159,14 +187,8 @@ export async function resolveMock(
   try {
     response = await (deps.fetch ?? fetch)(`${convexUrl}/web/mock/resolve`, {
       method: "POST",
-      headers: buildConvexAuthHeaders(input.caller, input.bearerToken),
-      body: JSON.stringify(
-        input.grant
-          ? { grant: input.grant }
-          : input.run
-            ? { runId: input.run.runId, epoch: input.run.epoch, mockId: input.mockId }
-            : { mockId: input.mockId },
-      ),
+      headers,
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
     });
   } catch (error) {
@@ -175,19 +197,19 @@ export async function resolveMock(
     });
     throw new MockRefusal("unavailable");
   }
-  let body: unknown;
+  let answer: unknown;
   try {
-    body = await response.json();
+    answer = await response.json();
   } catch {
-    body = undefined; // not JSON: the status alone decides
+    answer = undefined; // not JSON: the status alone decides
   }
   if (!response.ok) {
-    const code = (body as { code?: unknown } | undefined)?.code;
+    const code = (answer as { code?: unknown } | undefined)?.code;
     throw new MockRefusal(
       (typeof code === "string" ? KIND_BY_BACKEND_CODE[code] : undefined) ??
         KIND_BY_STATUS[response.status] ??
         "unavailable",
     );
   }
-  return asResolved(body);
+  return answer;
 }

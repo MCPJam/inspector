@@ -106,6 +106,7 @@ export type CodexAppServerSettings = {
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
   /** The servers are forwarded: stamp the forwarder's correlation id. */
   correlateNativeMcp?: boolean;
+  caseApprovalTools?: Record<string, readonly string[]>;
   /** Native model id. Omitted ⇒ Codex's own default. */
   model?: string;
   /** Placeholder credential env (`CODEX_API_KEY`, `OPENAI_BASE_URL`). The real
@@ -929,6 +930,7 @@ function createRetainedBridgeSession(input: {
       ...(input.settings.webSearch ? { webSearch: true } : {}),
       ...(input.settings.nativeMcpServers ? { nativeMcpServers: input.settings.nativeMcpServers } : {}),
       ...(input.settings.correlateNativeMcp ? { correlateNativeMcp: true } : {}),
+      ...(input.settings.caseApprovalTools ? { caseApprovalTools: input.settings.caseApprovalTools } : {}),
       ...(input.settings.codexConfig
         ? { codexConfig: input.settings.codexConfig }
         : {}),

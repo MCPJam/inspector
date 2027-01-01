@@ -14,7 +14,10 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppState, AppAction } from "@/state/app-types";
-import { useServerState } from "../use-server-state";
+import {
+  resolveEffectiveWireProtocolVersion,
+  useServerState,
+} from "../use-server-state";
 import { useClientConfigStore } from "@/stores/client-config-store";
 import { useHostContextStore } from "@/stores/client-context-store";
 
@@ -168,12 +171,19 @@ function buildHostConfig(overrides?: HostOverrides): any {
   };
 }
 
+type RevalidationProps = {
+  profile: Profile;
+  hostConfig: any;
+  hostId?: string;
+  appState?: AppState;
+};
+
 function renderRevalidationHook(
   dispatch: (action: AppAction) => void,
-  initial: { profile: Profile; hostConfig: any }
+  initial: RevalidationProps,
+  appState: AppState = buildConnectedAppState()
 ) {
-  const appState = buildConnectedAppState();
-  const state = { ...initial };
+  const state = { ...initial, appState };
   const logger = {
     info: vi.fn(),
     warn: vi.fn(),
@@ -182,7 +192,7 @@ function renderRevalidationHook(
   };
   const hook = renderHook(() =>
     useServerState({
-      appState,
+      appState: state.appState,
       dispatch,
       isLoading: false,
       isAuthenticated: false,
@@ -190,19 +200,22 @@ function renderRevalidationHook(
       isAuthLoading: false,
       isLoadingProjects: false,
       useLocalFallback: true,
-      effectiveProjects: appState.projects,
-      effectiveActiveProjectId: appState.activeProjectId,
+      effectiveProjects: state.appState.projects,
+      effectiveActiveProjectId: state.appState.activeProjectId,
       activeProjectServersFlat: undefined,
       activeMcpProfile: state.profile as any,
       activeHostConfig: state.hostConfig,
+      activeHostId: state.hostId,
       logger,
     })
   );
   return {
     ...hook,
-    rerender: (next: { profile: Profile; hostConfig: any }) => {
+    rerender: (next: RevalidationProps) => {
       state.profile = next.profile;
       state.hostConfig = next.hostConfig;
+      state.hostId = next.hostId;
+      state.appState = next.appState ?? state.appState;
       hook.rerender();
     },
   };
@@ -439,6 +452,231 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
 
     await flushAsyncWork(10);
     expect(reconnectServerMock).not.toHaveBeenCalled();
+  });
+
+  const PIN_REFUSAL =
+    'MCP server "demo-server" doesn\'t support MCP protocol version 2025-06-18, which this client is pinned to. It offers 2026-07-28.';
+
+  it("keeps the server connected when a newly selected client pins a version it does not offer", async () => {
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: false, error: PIN_REFUSAL })
+      .mockResolvedValueOnce({ success: true, initInfo: null });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-opencode" },
+      hostId: "host-opencode",
+    });
+    await flushAsyncWork(5);
+
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli" },
+      hostId: "host-codex-cli",
+    });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_SUCCESS",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+    expect(
+      reconnectServerMock.mock.calls[0][2].connectionDefaults
+        .mcpProtocolVersion,
+    ).toBe("2025-06-18");
+    expect(
+      reconnectServerMock.mock.calls[1][2].connectionDefaults,
+    ).not.toHaveProperty("mcpProtocolVersion");
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "PROTOCOL_PIN_UNSUPPORTED",
+      name: "demo-server",
+      pin: "2025-06-18",
+    });
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
+
+  it("does not re-test a server after the unpinned fallback recovers it", async () => {
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: false, error: PIN_REFUSAL })
+      .mockResolvedValue({ success: true, initInfo: null });
+
+    const dispatch = vi.fn();
+    const opencode = {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-opencode" },
+      hostId: "host-opencode",
+    };
+    const codexCli = {
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli" },
+      hostId: "host-codex-cli",
+    };
+    const { rerender } = renderRevalidationHook(dispatch, opencode);
+    await flushAsyncWork(5);
+
+    rerender(codexCli);
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_SUCCESS",
+          name: "demo-server",
+        }),
+      );
+    });
+
+    // Apply the refusal marker the way the reducer would.
+    const marked = buildConnectedAppState();
+    marked.servers["demo-server"] = {
+      ...marked.servers["demo-server"],
+      unsupportedHostProtocolPin: "2025-06-18",
+    };
+    rerender({ ...codexCli, appState: marked });
+    await flushAsyncWork(10);
+
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("still fails when the same client is re-pinned to a version the server does not offer", async () => {
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: PIN_REFUSAL,
+    });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-1" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+
+    // Saving the pin stores a new config revision under the same client.
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
+    });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not record a refusal from a client switch that a pin edit superseded", async () => {
+    let resolveSwitch!: (value: { success: false; error: string }) => void;
+    reconnectServerMock
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSwitch = resolve)),
+      )
+      .mockResolvedValue({ success: true, initInfo: null });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-opencode" },
+      hostId: "host-opencode",
+    });
+    await flushAsyncWork(5);
+
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-1" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+    rerender({
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+
+    resolveSwitch({ success: false, error: PIN_REFUSAL });
+    await flushAsyncWork(10);
+
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "PROTOCOL_PIN_UNSUPPORTED" }),
+    );
+  });
+
+  it("drops a turned-down pin once the client's pin is edited", async () => {
+    const appState = buildConnectedAppState();
+    appState.servers["demo-server"] = {
+      ...appState.servers["demo-server"],
+      unsupportedHostProtocolPin: "2025-06-18",
+    };
+    const codexCli = {
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-1" },
+      hostId: "host-codex-cli",
+    };
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(
+      dispatch,
+      { profile: { mcpProtocolVersion: "2025-06-18" }, ...codexCli },
+      appState
+    );
+    await flushAsyncWork(5);
+
+    // An ordinary re-render under the same selection keeps the exemption.
+    rerender({ profile: { mcpProtocolVersion: "2025-06-18" }, ...codexCli });
+    await flushAsyncWork(5);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "PROTOCOL_PIN_UNSUPPORTED" })
+    );
+
+    rerender({
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "PROTOCOL_PIN_UNSUPPORTED",
+      name: "demo-server",
+      pin: undefined,
+    });
+  });
+});
+
+describe("resolveEffectiveWireProtocolVersion", () => {
+  const server = buildConnectedAppState().servers["demo-server"];
+
+  it("skips only the client pin the server turned down", () => {
+    const turnedDown = {
+      ...server,
+      unsupportedHostProtocolPin: "2025-06-18" as const,
+    };
+    expect(
+      resolveEffectiveWireProtocolVersion({
+        serverConfig: server.config,
+        server: turnedDown,
+        serverOverride: undefined,
+        hostPin: "2025-06-18",
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveEffectiveWireProtocolVersion({
+        serverConfig: server.config,
+        server: turnedDown,
+        serverOverride: undefined,
+        hostPin: "2025-11-25",
+      }),
+    ).toBe("2025-11-25");
   });
 });
 

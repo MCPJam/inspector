@@ -576,7 +576,7 @@ function PersonaDetailPanel({
             <p className="text-sm text-muted-foreground">Loading goals…</p>
           ) : goals.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border/60 px-3 py-2.5 text-sm text-muted-foreground">
-              No goals yet — this persona has nothing to run.
+              No goals yet for this persona.
             </p>
           ) : (
             <ul className="space-y-1.5">

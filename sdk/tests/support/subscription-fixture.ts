@@ -235,7 +235,29 @@ export type MisbehavingSubscriptionMode =
   /** Acknowledges the requested filter without `promptsListChanged`. */
   | "ack-narrowed"
   /** Acknowledges the requested filter plus a resource nobody asked for. */
-  | "ack-widened";
+  | "ack-widened"
+  /** Sends a tagged `elicitation/create` request after the notification. */
+  | "server-request"
+  /** As `server-request`, but under a custom SSE `event:` type. */
+  | "server-request-named-event"
+  /**
+   * Sends the closing result under a custom SSE `event:` type, then a
+   * tagged `elicitation/create` request as a normal event.
+   */
+  | "named-completion-then-request"
+  /** Answers `subscriptions/listen` with HTTP 404 and JSON-RPC -32601. */
+  | "method-not-found"
+  /** Opens an SSE stream whose only event is a -32601 error, then closes. */
+  | "method-not-found-on-stream"
+  /** Opens an SSE stream whose only event is a -32602 error, then closes. */
+  | "invalid-params-on-stream"
+  /** As `invalid-params-on-stream`, but sent with HTTP 401. */
+  | "unauthorized-error-on-stream"
+  /** Answers with HTTP 503, an event-stream content type and an empty body. */
+  | "error-status-stream";
+
+/** The id of the request the `server-request` modes send. */
+export const SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID = "srv-1";
 
 /** The resource URI the `ack-widened` mode adds to its acknowledgement. */
 export const SUBSCRIPTION_FIXTURE_UNREQUESTED_URI = "test://never-requested";
@@ -267,10 +289,11 @@ interface WireMessage {
   id?: number | string;
   params?: Record<string, unknown>;
   result?: Record<string, unknown>;
+  error?: { code: number; message: string };
 }
 
-function sseFrame(message: WireMessage): string {
-  return `event: message\ndata: ${JSON.stringify(message)}\n\n`;
+function sseFrame(message: WireMessage, event = "message"): string {
+  return `event: ${event}\ndata: ${JSON.stringify(message)}\n\n`;
 }
 
 function tagged(
@@ -306,6 +329,39 @@ export function createMisbehavingSubscriptionHandler(
       params?: { notifications?: Record<string, unknown> };
     };
     const subscriptionId = body.id;
+    if (mode === "method-not-found") {
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id: subscriptionId,
+          error: { code: -32601, message: "Method not found" },
+        },
+        { status: 404 }
+      );
+    }
+    if (
+      mode === "method-not-found-on-stream" ||
+      mode === "invalid-params-on-stream" ||
+      mode === "unauthorized-error-on-stream"
+    ) {
+      const error =
+        mode === "method-not-found-on-stream"
+          ? { code: -32601, message: "Method not found" }
+          : { code: -32602, message: "Invalid params" };
+      return new Response(
+        sseFrame({ jsonrpc: "2.0", id: subscriptionId, error }),
+        {
+          status: mode === "unauthorized-error-on-stream" ? 401 : 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }
+      );
+    }
+    if (mode === "error-status-stream") {
+      return new Response("", {
+        status: 503,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }
     const requested = body.params?.notifications ?? {};
     const tag = mode !== "untagged";
 
@@ -363,14 +419,51 @@ export function createMisbehavingSubscriptionHandler(
           },
         };
         break;
+      case "server-request":
+      case "server-request-named-event":
+      case "named-completion-then-request":
+        extra = {
+          jsonrpc: "2.0",
+          id: SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID,
+          method: "elicitation/create",
+          params: {
+            message: "Which name should I greet?",
+            requestedSchema: {
+              type: "object",
+              properties: { name: { type: "string" } },
+            },
+          },
+        };
+        break;
     }
-    if (extra) frames.push(tagged(extra, subscriptionId, tag));
+    const tail = extra ? tagged(extra, subscriptionId, tag) : undefined;
+    if (tail) frames.push(tail);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
+        if (mode === "named-completion-then-request" && tail) {
+          frames.splice(frames.indexOf(tail), 0, {
+            jsonrpc: "2.0",
+            id: subscriptionId,
+            result: { resultType: "complete" },
+          });
+        }
         for (const frame of frames) {
-          controller.enqueue(encoder.encode(sseFrame(frame)));
+          // Sent apart from the frames before it, so a reader that stopped
+          // at the custom-type close would never see it.
+          if (mode === "named-completion-then-request" && frame === tail) {
+            setTimeout(
+              () => controller.enqueue(encoder.encode(sseFrame(frame))),
+              100
+            );
+            continue;
+          }
+          const named =
+            (mode === "server-request-named-event" && frame === tail) ||
+            (mode === "named-completion-then-request" && frame.result);
+          const event = named ? "hello-custom" : "message";
+          controller.enqueue(encoder.encode(sseFrame(frame, event)));
         }
         if (mode === "close-without-completion") {
           controller.close();

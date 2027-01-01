@@ -6,7 +6,8 @@ import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { HOSTED_MODE, LOCAL_HARNESS_ENABLED } from "../../../config.js";
 import { resolveLocalHarnessActor, type LocalHarnessActor } from "./acting-user.js";
-import { authorizeLocalHarness, readLocalHarnessAuthorization } from "./authorization.js";
+import { authorizeLocalHarness, readLocalHarnessConsentState } from "./authorization.js";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "../../../../shared/local-harness-consent-terms.js";
 import { getLocalMachineId, grantLocalHarnessConsent, registerWorkspaceGrant, resolveWorkspaceGrant, type HarnessGrantBinding, type MintedHarnessGrant } from "./grants.js";
 import { rememberLaunchCredentials, reusableLaunchCredentials } from "./launch-credentials.js";
 import { expectedPackFor, readRuntimeInstallStatus, installRuntimePack, startRuntimeInstall, startBackgroundRuntimeUpdate, manifestWithExpectedBundleDigest, MANUAL_UPDATES_MESSAGE } from "./runtime-install.js";
@@ -86,6 +87,12 @@ export async function verifyLocalHarnessMember(bearer: string, projectId: string
 }
 
 export class LocalRuntimePreparingError extends Error {}
+export class LocalFolderConsentRevokedError extends Error {
+  readonly code = LOCAL_FOLDER_CONSENT_REVOKED;
+  constructor() {
+    super("Local folder consent was revoked. Re-authorize the folder to continue.");
+  }
+}
 export class LocalAutoApproveConsentRequiredError extends Error {
   readonly status = "auto-approve-consent-required";
   constructor() { super("Allow commands without asking before turning Tool Approval off on this computer."); }
@@ -166,7 +173,9 @@ async function resolveLocalHarnessTarget(
   const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, args.trustedActor, harnessId);
   const machineId = await getLocalMachineId();
   setup?.signal?.throwIfAborted();
-  const authorization = setup ? null : await readLocalHarnessAuthorization(actor.userId, machineId, args.projectId, harnessId);
+  const consent = setup ? null : await readLocalHarnessConsentState(actor.userId, machineId, args.projectId, harnessId);
+  if (consent?.revoked) throw new LocalFolderConsentRevokedError();
+  const authorization = consent?.authorization;
   if (!setup && !authorization) throw new Error(`Set up ${name} from Add client to allow it to run on this computer`);
   if (args.scope === "attended" && args.requireToolApproval === false && !authorization?.autoApproveAcknowledgedAt) {
     throw new LocalAutoApproveConsentRequiredError();
@@ -284,10 +293,14 @@ async function resolveLocalHarnessTarget(
 async function readLocalHarnessMember(bearer: string, projectId: string | undefined, harnessId: SupportedLocalHarnessId) {
   const actor = await resolveLocalHarnessActor({ authorizationHeader: `Bearer ${bearer.replace(/^Bearer\s+/i, "")}`, contextCredential: null });
   if (!actor.ok) return null;
-  const authorized = projectId
-    ? await readLocalHarnessAuthorization(actor.actor.userId, await getLocalMachineId(), projectId, harnessId)
+  const consent = projectId
+    ? await readLocalHarnessConsentState(actor.actor.userId, await getLocalMachineId(), projectId, harnessId)
     : null;
-  return { actor: actor.actor, authorized };
+  return { actor: actor.actor, authorized: consent?.authorization, revoked: consent?.revoked };
+}
+
+export async function localFolderConsentWasRevoked(bearer: string, projectId: string, harnessId: SupportedLocalHarnessId): Promise<boolean> {
+  return (await readLocalHarnessMember(bearer, projectId, harnessId))?.revoked === true;
 }
 
 async function memberEmail(bearer: string): Promise<string | undefined> {

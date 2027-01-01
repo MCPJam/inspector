@@ -1001,6 +1001,12 @@ export type TranscriptToolCall = {
    * in which case the join falls back to tool name and order.
    */
   toolCallId?: string;
+  /**
+   * The arguments were not read whole (cut short or redacted on the way
+   * here). The call counts as a call of its tool; no check grades its
+   * arguments.
+   */
+  inexactArguments?: boolean;
 };
 
 /**

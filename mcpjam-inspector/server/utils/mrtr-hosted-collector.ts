@@ -49,6 +49,7 @@ import {
   createContinuation,
   encodeResumeState,
   decodeResumeState,
+  resumeStateSuspendedAt,
   finalizeContinuation,
   markContinuationWireStarted,
   releaseContinuation,
@@ -659,7 +660,7 @@ export function createHostedMrtrCollector(
       deps.schemaDisplayMaxBytes,
       deps.selectFormSchema,
     );
-    const resumeState = encode(state);
+    const resumeState = encode(state, undefined, now());
     const continuationId = mintId();
     // Resolve the fingerprint now (post-connect) if it was deferred.
     const bindingFingerprint =
@@ -776,6 +777,8 @@ export interface ResumeMrtrDeps {
   driveLeg: (
     state: MrtrOperationState,
     responses: InputResponses,
+    /** When the operation paused for this round, if its blob says. */
+    paused?: { suspendedAt?: number },
   ) => Promise<MrtrLegResult<unknown>>;
   /** Prepare authorized wire-only input before the exactly-once fence. No effects here.
    * Rechecked under the exact live pre-wire lease/version after asynchronous admission.
@@ -1213,6 +1216,7 @@ export async function resumeMrtrContinuationLeg(
     leg = await deps.driveLeg(
       state,
       prepared?.responses ?? (responses as InputResponses),
+      { suspendedAt: resumeStateSuspendedAt(cs.resumeState) },
     );
     // Only advance after a definite upstream response. The same durable wire
     // fence covers every automatic leg. SDK state keeps the actual retry count.
@@ -1274,7 +1278,7 @@ export async function resumeMrtrContinuationLeg(
   const nextRound = deps.apiForm ? round + 1 : nextState.round;
   let nextBlob: string;
   try {
-    nextBlob = encode(nextState);
+    nextBlob = encode(nextState, undefined, Date.now());
   } catch (err) {
     return postWireLocalFailure(
       err instanceof Error ? err.message : "resumeState encode error",

@@ -24,6 +24,10 @@ const REFUSALS = {
   run_forbidden: [403, -32023, "mock_run_forbidden", "This test run was opened by someone else, and only they can use it. Open your own run and connect to its URL."],
   run_stale_epoch: [409, -32023, "mock_run_reset", "This test run was reset after this URL was issued. Connect to the run's current URL, which the reset call returned."],
   run_url_invalid: [400, -32023, "mock_run_url_invalid", "This run URL is incomplete: it needs both a run and an epoch. Use the URL that opening or resetting the run returned."],
+  // A mock with sign-in. Hosted, a client outside MCPJam gets a challenge instead (`sign-in-door.ts`).
+  sign_in_required: [401, -32013, "mock_sign_in_required", "This mock asks for sign-in. Connect to it at its address on MCPJam and sign in when your client asks."],
+  sign_in_invalid: [401, -32013, "mock_sign_in_invalid", "This mock did not accept your sign-in. Sign in to it again."],
+  sign_in_hosted_only: [403, -32014, "mock_sign_in_hosted_only", "This mock asks for sign-in, which only MCPJam's hosted app serves. Connect to the mock at its address on MCPJam."],
 } as const;
 
 export type MockRefusalKind = keyof typeof REFUSALS;
@@ -46,6 +50,8 @@ function forbiddenMessage(authMethod: string | undefined): string | undefined {
 export const IN_APP_REFUSAL_MESSAGES: Partial<Record<MockRefusalKind, string>> = {
   unauthorized: "MCPJam could not confirm your sign-in. Sign in again, then reconnect this mock server.",
   guest: "Mock servers are not available to guest sessions. Sign in, then reconnect this mock server.",
+  sign_in_required: "This mock asks for sign-in. Connect it from Servers and sign in, then try again.",
+  sign_in_invalid: "Your sign-in to this mock expired or ended. Connect it from Servers and sign in again.",
 };
 
 /** A refusal raised inside the route and turned into a response at its edge. */

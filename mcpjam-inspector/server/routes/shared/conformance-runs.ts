@@ -86,6 +86,12 @@ export interface StartHostedConformanceRunInput {
   authorized: AuthorizedConformanceServer;
   suites?: HostedConformanceSuite[];
   idempotencyKey?: string;
+  /**
+   * The run's external ID, used as given, for a caller that owns its keys (an
+   * evaluation report's `report:<id>:conformance`). Wins over `idempotencyKey`,
+   * which is scoped to the API caller's project and server.
+   */
+  externalRunId?: string;
   protocolVersion?: McpProtocolVersion;
   engineVersion?: string;
   /** The server's saved settings (the default), or none. */
@@ -189,9 +195,11 @@ export async function startHostedConformanceRun(
     );
   }
   const convex = createConvexClient(input.convexToken);
-  const externalRunId = input.idempotencyKey
-    ? `api:${input.projectId}:${input.serverId}:${input.idempotencyKey}`
-    : undefined;
+  const externalRunId =
+    input.externalRunId ??
+    (input.idempotencyKey
+      ? `api:${input.projectId}:${input.serverId}:${input.idempotencyKey}`
+      : undefined);
   // A retry answers with the run its key already started, as that run was
   // decided: its suites and settings, not what the saved settings say now.
   if (externalRunId) {

@@ -37,10 +37,12 @@ export function registerSwarmNativeWidgetPolicyCases(
     dependencies.beforeAssistantTurn(async () => {
       if (!callWidgetTool) throw new Error("Expected a mounted App callback");
       await callWidgetTool("server-1", "effectful", { value: 1 });
-      await expect(callWidgetTool("server-1", "undeclared", {}))
-        .resolves.toMatchObject({ isError: true });
-      await expect(callWidgetTool("unselected", "effectful", {}))
-        .resolves.toMatchObject({ isError: true });
+      // A tool the App can't reach is unavailable, not waiting on an approver.
+      for (const [serverId, toolName] of [["server-1", "undeclared"], ["unselected", "effectful"]]) {
+        const result = await callWidgetTool(serverId, toolName, {});
+        expect(result).toMatchObject({ isError: true });
+        expect(result).not.toHaveProperty("mcpjamClientDenial");
+      }
     });
 
     const options = dependencies.runnerOptions();

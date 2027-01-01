@@ -100,6 +100,19 @@ describe("HostStyledShell", () => {
     },
   );
 
+  it("keeps the app theme preset on its own dark scope", () => {
+    const { container } = render(
+      <PreferencesStoreProvider themeMode="dark" themePreset="graphite">
+        <HostStyledShell hostSnapshot={null} activeHost={null}>
+          <Probe />
+        </HostStyledShell>
+      </PreferencesStoreProvider>,
+    );
+    const shell = container.querySelector<HTMLElement>("[data-host-style]")!;
+    expect(shell).toHaveClass("app-theme-scope", "dark");
+    expect(shell).toHaveAttribute("data-theme-preset", "graphite");
+  });
+
   it("clears inherited overrides for an explicit generic shell", () => {
     render(
       <PreferencesStoreProvider themeMode="light" themePreset="default">

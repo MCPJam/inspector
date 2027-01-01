@@ -1,4 +1,5 @@
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
+import { refusedCallText } from "@/shared/tool-approval";
 import { toModelMessageToolOutput } from "../normalize-model-messages-for-convex.js";
 
 /** Claude Code's native MCP stream can report only the content blocks. */
@@ -29,7 +30,9 @@ export function toToolResultOutput(
     const text =
       typeof rawOutput === "string"
         ? rawOutput
-        : (harnessToolOutputError(rawOutput) ?? JSON.stringify(rawOutput));
+        : (harnessToolOutputError(rawOutput) ??
+          refusedCallText(rawOutput) ??
+          JSON.stringify(rawOutput));
     return {
       type: "error-text",
       value: text ?? "The tool reported an error with no payload.",

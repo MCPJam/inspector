@@ -5,6 +5,7 @@
 import { ReviewClient } from "./review-client.js";
 import type {
   PlatformClimb,
+  PlatformClimbChanges,
   PlatformClimbRead,
   PlatformClimbRoundBody,
   PlatformClimbRoundSubmitted,
@@ -27,8 +28,30 @@ export abstract class ClimbClient extends ReviewClient {
     return this.request("POST", climbs(projectId), { body }, options);
   }
 
-  getClimb(params: { projectId: string; climbId: string }, options?: Options): Promise<PlatformClimbRead> {
-    return this.request("GET", climbs(params.projectId, `/${encodeURIComponent(params.climbId)}`), {}, options);
+  /** Read a climb; `mockId` names the mock whose sign-in it shows, else the latest round's. */
+  getClimb(
+    params: { projectId: string; climbId: string; mockId?: string },
+    options?: Options
+  ): Promise<PlatformClimbRead> {
+    const path = climbs(
+      params.projectId,
+      `/${encodeURIComponent(params.climbId)}`
+    );
+    return this.request(
+      "GET",
+      path,
+      params.mockId ? { query: { mock: params.mockId } } : {},
+      options
+    );
+  }
+
+  /** What the climb kept, as changes to make in the server, or with `round` what that round changed. */
+  getClimbChanges(
+    params: { projectId: string; climbId: string; round?: number },
+    options?: Options
+  ): Promise<PlatformClimbChanges> {
+    const path = climbs(params.projectId, `/${encodeURIComponent(params.climbId)}/changes`);
+    return this.request("GET", path, { query: { round: params.round } }, options);
   }
 
   listClimbs(params: { projectId: string }, options?: Options): Promise<{ climbs: PlatformClimb[] }> {

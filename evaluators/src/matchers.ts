@@ -23,6 +23,22 @@ export type EvalToolCall = ToolCall & {
    * retry, not a separate call. See {@link EvalToolCallRetry}.
    */
   failed?: boolean;
+  /**
+   * Set on an ACTUAL call whose arguments were not read whole: cut short or
+   * redacted before they reached grading. It still counts as a call of its
+   * tool, for names, counts and extra calls, but its arguments are never
+   * compared: it satisfies only an expected call that compares none, and it
+   * is never reported as called with the wrong arguments. Ignored on
+   * expected calls.
+   */
+  inexactArguments?: boolean;
+};
+
+type MatchableToolCall<Arguments = unknown> = Pick<
+  EvalToolCall,
+  "toolName" | "failed" | "inexactArguments"
+> & {
+  arguments: Arguments;
 };
 
 /**
@@ -35,9 +51,9 @@ export type EvalToolCall = ToolCall & {
  * form a chain. A failed call that nothing retried is graded like any other
  * call, and two successful identical calls are still two calls.
  */
-export type EvalToolCallRetry = {
+export type EvalToolCallRetry<Arguments = Record<string, unknown>> = {
   toolName: string;
-  arguments: Record<string, unknown>;
+  arguments: NonNullable<Arguments> | Record<string, never>;
   /** Index in the actual calls of the failed attempt. */
   actualIndex: number;
   /** Index in the actual calls of the identical call that retried it. */
@@ -262,14 +278,16 @@ function deepEqual(a: unknown, b: unknown): boolean {
  * order ignored; the order and argument-matching options play no part, since
  * this is about the calls the agent made, not about what was expected.
  */
-export function findToolCallRetries(
-  actual: readonly EvalToolCall[],
-): EvalToolCallRetry[] {
-  const identities = actual.map(
-    (call) =>
-      `${JSON.stringify(call?.toolName)}:${stableStringify(call?.arguments ?? {})}`,
+export function findToolCallRetries<Arguments>(
+  actual: readonly MatchableToolCall<Arguments>[],
+): EvalToolCallRetry<Arguments>[] {
+  // Arguments that were not read whole cannot show two calls are identical.
+  const identities = actual.map((call, index) =>
+    call?.inexactArguments === true
+      ? `inexact:${index}`
+      : `${JSON.stringify(call?.toolName)}:${stableStringify(call?.arguments ?? {})}`,
   );
-  const retries: EvalToolCallRetry[] = [];
+  const retries: EvalToolCallRetry<Arguments>[] = [];
   actual.forEach((call, actualIndex) => {
     if (call?.failed !== true) return;
     const retriedByIndex = identities.indexOf(
@@ -311,40 +329,42 @@ export function markFailedToolCalls<
 }
 
 function partialArgumentsMatch(
-  expectedArgs: Record<string, unknown>,
-  actualArgs: Record<string, unknown>,
+  expectedArgs: unknown,
+  actualArgs: unknown,
 ): boolean {
-  for (const [key, value] of Object.entries(expectedArgs)) {
-    const placeholder = matchArgumentPlaceholder(value, actualArgs[key]);
+  const expectedEntries = Object.entries(expectedArgs ?? {});
+  if (expectedEntries.length === 0) return true;
+  if (
+    actualArgs === null ||
+    typeof actualArgs !== "object" ||
+    Array.isArray(actualArgs)
+  ) {
+    return false;
+  }
+  for (const [key, value] of expectedEntries) {
+    const actualValue: unknown = Reflect.get(actualArgs, key);
+    const placeholder = matchArgumentPlaceholder(value, actualValue);
     if (placeholder !== null) {
       if (!placeholder) return false;
       continue;
     }
-    if (!deepEqual(actualArgs[key], value)) {
+    if (!deepEqual(actualValue, value)) {
       return false;
     }
   }
   return true;
 }
 
-function exactArgumentsMatch(
-  expectedArgs: Record<string, unknown>,
-  actualArgs: Record<string, unknown>,
-): boolean {
-  return deepEqual(expectedArgs, actualArgs);
-}
-
 function argsCompatible(
-  expectedArgs: Record<string, unknown>,
-  actualArgs: Record<string, unknown>,
+  expectedArgs: unknown,
+  actualArgs: unknown,
   mode: NonNullable<EvalMatchOptions["argumentMatching"]>,
 ): boolean {
   if (mode === "ignore") return true;
   if (mode === "partial") {
-    if (Object.keys(expectedArgs).length === 0) return true;
     return partialArgumentsMatch(expectedArgs, actualArgs);
   }
-  return exactArgumentsMatch(expectedArgs, actualArgs);
+  return deepEqual(expectedArgs, actualArgs);
 }
 
 /**
@@ -353,15 +373,29 @@ function argsCompatible(
  * trajectory algorithms can share the same `matches(e, a)` primitive.
  */
 function callsCompatible(
-  expected: EvalToolCall,
-  actual: EvalToolCall,
+  expected: MatchableToolCall,
+  actual: MatchableToolCall,
   argumentMatching: NonNullable<EvalMatchOptions["argumentMatching"]>,
 ): boolean {
   if (expected.toolName !== actual.toolName) return false;
+  if (actual.inexactArguments === true) {
+    return comparesNoArguments(expected.arguments, argumentMatching);
+  }
   return argsCompatible(
-    expected.arguments || {},
-    actual.arguments || {},
+    expected.arguments ?? {},
+    actual.arguments ?? {},
     argumentMatching,
+  );
+}
+
+/** An expected call any arguments satisfy, so a call's own are never read. */
+function comparesNoArguments(
+  expectedArgs: unknown,
+  mode: NonNullable<EvalMatchOptions["argumentMatching"]>,
+): boolean {
+  return (
+    mode === "ignore" ||
+    (mode === "partial" && Object.keys(expectedArgs ?? {}).length === 0)
   );
 }
 
@@ -407,8 +441,8 @@ type PairResult = {
  * the per-mode semantics.
  */
 function pair(
-  expected: EvalToolCall[],
-  actual: EvalToolCall[],
+  expected: readonly MatchableToolCall[],
+  actual: readonly MatchableToolCall[],
   mode: NonNullable<EvalMatchOptions["toolCallOrder"]>,
   argumentMatching: EvalArgumentMatchingSpec,
 ): PairResult {
@@ -498,6 +532,11 @@ export type ToolCallPairing = {
    * `expectedToActual`.
    */
   argumentMismatchExpected: number[];
+  /**
+   * Unverified expected index → actual index, for evidence display.
+   * These calls had incomplete arguments and remain unpaired for grading.
+   */
+  unverifiedArgumentPairs: Map<number, number>;
 };
 
 /**
@@ -514,8 +553,8 @@ export type ToolCallPairing = {
  * `evaluateToolCalls` does before it pairs.
  */
 export function pairToolCalls(
-  expected: EvalToolCall[],
-  actual: EvalToolCall[],
+  expected: readonly MatchableToolCall[],
+  actual: readonly MatchableToolCall[],
   toolCallOrder: NonNullable<EvalMatchOptions["toolCallOrder"]>,
   argumentMatching: EvalArgumentMatchingSpec,
 ): ToolCallPairing {
@@ -529,6 +568,7 @@ export function pairToolCalls(
   const matchedExpectedIndices = new Set<number>(expectedToActual.keys());
   const matchedActualIndices = new Set<number>(expectedToActual.values());
   const argumentMismatchExpected: number[] = [];
+  const unverifiedArgumentPairs = new Map<number, number>();
 
   // Pass 2: for any still-unpaired expected, scan unconsumed actuals for
   // a same-name pairing and report it as an argument mismatch. This keeps
@@ -558,10 +598,15 @@ export function pairToolCalls(
       );
     }
 
+    let unverifiedActualIndex: number | undefined;
     for (let ai = scanStart; ai < scanEnd; ai++) {
       if (matchedActualIndices.has(ai)) continue;
       const act = actual[ai];
       if (act.toolName !== exp.toolName) continue;
+      if (act.inexactArguments === true) {
+        unverifiedActualIndex ??= ai;
+        continue;
+      }
 
       matchedExpectedIndices.add(ei);
       matchedActualIndices.add(ai);
@@ -577,9 +622,15 @@ export function pairToolCalls(
       }
       break;
     }
+    // Prefer complete arguments for diagnostics. Reserve an incomplete call
+    // only for display so it cannot appear against two expectations.
+    if (unverifiedActualIndex !== undefined && !expectedToActual.has(ei)) {
+      unverifiedArgumentPairs.set(ei, unverifiedActualIndex);
+      matchedActualIndices.add(unverifiedActualIndex);
+    }
   }
 
-  return { expectedToActual, argumentMismatchExpected };
+  return { expectedToActual, argumentMismatchExpected, unverifiedArgumentPairs };
 }
 
 /**
@@ -688,8 +739,8 @@ export function evaluateToolCalls(
   const argumentMismatches: EvalArgumentMismatch[] =
     argumentMismatchExpected.map((ei) => ({
       toolName: normalizedExpected[ei].toolName,
-      expectedArgs: normalizedExpected[ei].arguments || {},
-      actualArgs: graded[expectedToActual.get(ei)!].arguments || {},
+      expectedArgs: normalizedExpected[ei].arguments ?? {},
+      actualArgs: graded[expectedToActual.get(ei)!].arguments ?? {},
     }));
 
   // Order analysis is folded into the per-mode primitive: `strict` only

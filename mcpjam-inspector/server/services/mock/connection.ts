@@ -45,6 +45,8 @@ export const openAuthorizedReal: OpenReal = async ({ resolved, caller, bearerTok
       ownsProgress: true,
       initializePins: profile.initializePins,
       xaaIssuer: profile.xaaIssuer,
+      // The account the sign-in chose at consent, and no other (D18).
+      ...(resolved.realAccount && { connectionIds: { [id]: resolved.realAccount.connectionId } }),
       rpcLogger: ({ direction, message, serverId }) =>
         rpcLogBus.publish({
           scopeId: `mock:${resolved.mockId}`,

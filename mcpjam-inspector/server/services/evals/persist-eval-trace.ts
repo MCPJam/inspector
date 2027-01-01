@@ -15,6 +15,8 @@ import type {
 } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
+import { webTurnEvidenceUnavailable } from "./web-turn-evidence.js";
+import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 import {
   toBrowserStepPayload,
   toObservationPayload,
@@ -196,6 +198,7 @@ type FanoutResult =
  */
 let skillsAtTurnRefusedUntil = 0;
 let discoveryAtTurnRefusedUntil = 0;
+let recordedEvidenceRefusedUntil = 0;
 const OPTIONAL_TRACE_FIELD_RETRY_MS = 10 * 60_000;
 
 async function appendEvalTurnTrace(
@@ -211,6 +214,21 @@ async function appendEvalTurnTrace(
     try {
       return await write(payload);
     } catch (error) {
+      if (refusedVendorVideoMeta(payload.videoMeta, error)) {
+        // The video still lands; only what it says about itself is lost.
+        logger.warn("[evals] the backend does not take a web client video's meta yet; saving the video without it");
+        const { videoMeta: _refused, ...older } = payload;
+        payload = { ...older, turn: payload.turn };
+        continue;
+      }
+      if ("recordedEvidence" in payload.turn && /extra field `?recordedEvidence/.test(String(error))) {
+        // The judge then grades the reply without knowing a capture is missing.
+        recordedEvidenceRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
+        logger.warn("[evals] the backend does not take a turn's recorded evidence yet; writing turns without it");
+        const { recordedEvidence: _refused, ...turn } = payload.turn;
+        payload = { ...payload, turn };
+        continue;
+      }
       if ("discoveryAtTurn" in payload.turn && /extra field `?discoveryAtTurn/.test(String(error))) {
         discoveryAtTurnRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
         const { discoveryAtTurn: _refused, ...turn } = payload.turn;
@@ -372,6 +390,7 @@ export async function persistEvalTraceFanout(args: {
       // wire shape of non-Computer-Use evals is unchanged.
       const obsForThisTurn = obsByPromptIndex.get(turn.promptIndex) ?? [];
       const stepsForThisTurn = stepsByPromptIndex.get(turn.promptIndex) ?? [];
+      const unavailable = webTurnEvidenceUnavailable(stepsForThisTurn);
       const harnessMcpAtTurn = args.harnessMcpByPromptIndex?.get(
         turn.promptIndex,
       );
@@ -399,7 +418,9 @@ export async function persistEvalTraceFanout(args: {
                 // Only WITH the blob: metadata describing a video nothing
                 // uploaded would render a duration and an fps under an empty
                 // player, asserting a recording that is not there.
-                ...(args.videoMeta ? { videoMeta: args.videoMeta } : {}),
+                ...(args.videoMeta && !withholdsVendorVideoMeta(args.videoMeta)
+                  ? { videoMeta: args.videoMeta }
+                  : {}),
               }
             : {}),
           turn: {
@@ -435,6 +456,9 @@ export async function persistEvalTraceFanout(args: {
               : {}),
             ...(args.skillsAtTurn && Date.now() >= skillsAtTurnRefusedUntil
               ? { skillsAtTurn: args.skillsAtTurn }
+              : {}),
+            ...(unavailable.length && Date.now() >= recordedEvidenceRefusedUntil
+              ? { recordedEvidence: { recordedContext: { unavailable } } }
               : {}),
           },
         },

@@ -1,6 +1,10 @@
 import { withAbortSignalFetch } from "../abort-signal.js";
 import { http1Fetch } from "../http1-fetch.js";
 import {
+  NEW_MCP_CHECK_IDS,
+  isVisibleCheckId,
+} from "../conformance-new-checks.js";
+import {
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
@@ -8,12 +12,14 @@ import {
   PROTOCOL_VERSION_ERAS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPCheckCategory,
   type MCPCheckEra,
   type MCPCheckId,
   type MCPConformanceConfig,
   type MCPReadinessId,
   type NormalizedMCPConformanceConfig,
+  type RetiredMCPReadinessId,
 } from "./types.js";
 import {
   isKnownProtocolVersion,
@@ -39,6 +45,7 @@ function normalizeCategories(
 
 function normalizeCheckIds(
   checkIds: MCPCheckId[] | undefined,
+  newChecks: boolean,
 ): MCPCheckId[] | undefined {
   if (!checkIds) {
     return undefined;
@@ -46,7 +53,8 @@ function normalizeCheckIds(
 
   const normalized = Array.from(new Set(checkIds));
   for (const checkId of normalized) {
-    if (!MCP_CHECK_IDS.includes(checkId)) {
+    // A check behind the flag is unknown while the flag is off.
+    if (!isVisibleCheckId(checkId, MCP_CHECK_IDS, NEW_MCP_CHECK_IDS, newChecks)) {
       throw new Error(`Unknown MCP conformance check id: ${checkId}`);
     }
   }
@@ -93,7 +101,10 @@ function dropRemovedCheckIds(
 function resolveRetiredCheckIds(
   checkIds: MCPConformanceConfig["checkIds"],
   readinessIds: MCPConformanceConfig["readinessIds"],
-): { checkIds?: MCPCheckId[]; readinessIds?: MCPReadinessId[] } {
+): {
+  checkIds?: MCPCheckId[];
+  readinessIds?: MCPConformanceConfig["readinessIds"];
+} {
   const retired = (checkIds ?? []).filter((id) =>
     Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as (keyof typeof RETIRED_MCP_CHECK_IDS)[];
@@ -121,9 +132,32 @@ function resolveRetiredCheckIds(
   };
 }
 
+/**
+ * Advice picks without the retired advice ids, and the checks those ids now
+ * stand for. The checks run on top of whatever checks or categories were
+ * picked, so the caller's own selection is left as it is.
+ */
+function resolveRetiredReadinessIds(
+  readinessIds: MCPConformanceConfig["readinessIds"],
+): { readinessIds?: MCPReadinessId[]; retiredAdviceCheckIds: MCPCheckId[] } {
+  const retired = (readinessIds ?? []).filter(
+    (id): id is RetiredMCPReadinessId =>
+      Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
+  );
+  return {
+    readinessIds: readinessIds?.filter(
+      (id): id is MCPReadinessId =>
+        !Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
+    ),
+    retiredAdviceCheckIds: [
+      ...new Set(retired.map((id) => RETIRED_MCP_READINESS_IDS[id])),
+    ],
+  };
+}
+
 /** Unlike check ids, an empty list stays empty: it means no advice at all. */
 function normalizeReadinessIds(
-  readinessIds: MCPConformanceConfig["readinessIds"]
+  readinessIds: MCPReadinessId[] | undefined
 ): MCPReadinessId[] | undefined {
   if (readinessIds === undefined) {
     return undefined;
@@ -172,8 +206,16 @@ function normalizeToolProbe(
   probe: MCPConformanceConfig["inputRequiredProbe"],
   optionName:
     | "inputRequiredProbe"
+    | "progressProbe"
     | "logProbe"
     | "loggingCapabilityProbe"
+    | "absentParamHeaderProbe"
+    | "streamNotificationsProbe"
+    | "missingNameHeaderStatusProbe"
+    | "missingNameHeaderErrorCodeProbe"
+    | "serverRequestsProbe"
+    | "inputRequestKeysProbe"
+    | "paramHeaderMismatchRejectedProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -310,6 +352,40 @@ function normalizeFixtures(
   return { toolCalls, promptGets };
 }
 
+function normalizePromptOverrides(
+  overrides: MCPConformanceConfig["promptOverrides"],
+): NormalizedMCPConformanceConfig["promptOverrides"] {
+  if (!overrides) return undefined;
+  return Object.fromEntries(
+    Object.entries(overrides).map(([checkId, override]) => {
+      // A null entry from untyped input gets the same error as a blank name.
+      if (
+        !override ||
+        typeof override !== "object" ||
+        typeof override.promptName !== "string" ||
+        !override.promptName.trim()
+      ) {
+        throw new Error(
+          `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`,
+        );
+      }
+      const promptName = override.promptName;
+      const args = assertFixtureArgumentsContainer(
+        override.arguments,
+        `promptOverrides.${checkId}`,
+      );
+      for (const [key, value] of Object.entries(args ?? {})) {
+        if (typeof value !== "string") {
+          throw new Error(
+            `MCP conformance promptOverrides.${checkId}.arguments.${key} must be a string (prompt arguments are Record<string, string>), got ${typeof value}`,
+          );
+        }
+      }
+      return [checkId, { promptName, ...(args ? { arguments: args } : {}) }];
+    }),
+  ) as NormalizedMCPConformanceConfig["promptOverrides"];
+}
+
 export function normalizeMCPConformanceConfig(
   config: MCPConformanceConfig,
 ): NormalizedMCPConformanceConfig {
@@ -329,12 +405,14 @@ export function normalizeMCPConformanceConfig(
   }
 
   const categories = normalizeCategories(config.categories);
-  const picks = resolveRetiredCheckIds(
+  const retiredChecks = resolveRetiredCheckIds(
     dropRemovedCheckIds(config.checkIds),
     config.readinessIds,
   );
-  const checkIds = normalizeCheckIds(picks.checkIds);
-  const readinessIds = normalizeReadinessIds(picks.readinessIds);
+  const advice = resolveRetiredReadinessIds(retiredChecks.readinessIds);
+  const newChecks = config.__newChecks === true;
+  const checkIds = normalizeCheckIds(retiredChecks.checkIds, newChecks);
+  const readinessIds = normalizeReadinessIds(advice.readinessIds);
   const { protocolVersion, era } = normalizeProtocolVersion(
     config.protocolVersion,
   );
@@ -346,7 +424,11 @@ export function normalizeMCPConformanceConfig(
     customHeaders: config.customHeaders,
     checkTimeout: config.checkTimeout ?? 30_000,
     categories,
+    newChecks,
     checkIds,
+    ...(advice.retiredAdviceCheckIds.length > 0
+      ? { retiredAdviceCheckIds: advice.retiredAdviceCheckIds }
+      : {}),
     ...(readinessIds ? { readinessIds } : {}),
     fetchFn: withAbortSignalFetch(config.fetchFn ?? http1Fetch, config.signal),
     clientName: config.clientName?.trim() || "mcpjam-sdk-conformance",
@@ -356,10 +438,64 @@ export function normalizeMCPConformanceConfig(
       config.inputRequiredProbe,
       "inputRequiredProbe",
     ),
+    progressProbe: normalizeToolProbe(config.progressProbe, "progressProbe"),
     logProbe: normalizeLogProbe(config.logProbe),
     loggingCapabilityProbe: normalizeToolProbe(
       config.loggingCapabilityProbe,
       "loggingCapabilityProbe",
+    ),
+    absentParamHeaderProbe:
+      config.absentParamHeaderProbe === null
+        ? null
+        : normalizeToolProbe(config.absentParamHeaderProbe, "absentParamHeaderProbe"),
+    streamNotificationsProbe: normalizeToolProbe(
+      config.streamNotificationsProbe,
+      "streamNotificationsProbe",
+    ),
+    // This probe stands in for a `fixtures.toolCalls` entry, so its arguments
+    // get the same container check: an array sent as `params.arguments` is a
+    // request we malformed, not a server failure.
+    missingNameHeaderErrorCodeProbe: normalizeToolProbe(
+      config.missingNameHeaderErrorCodeProbe && {
+        ...config.missingNameHeaderErrorCodeProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderErrorCodeProbe.arguments,
+          "missingNameHeaderErrorCodeProbe",
+        ),
+      },
+      "missingNameHeaderErrorCodeProbe",
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    missingNameHeaderStatusProbe: normalizeToolProbe(
+      config.missingNameHeaderStatusProbe && {
+        ...config.missingNameHeaderStatusProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderStatusProbe.arguments,
+          "missingNameHeaderStatusProbe",
+        ),
+      },
+      "missingNameHeaderStatusProbe",
+    ),
+    serverRequestsProbe: normalizeToolProbe(
+      config.serverRequestsProbe,
+      "serverRequestsProbe",
+    ),
+    inputRequestKeysProbe: normalizeToolProbe(
+      config.inputRequestKeysProbe,
+      "inputRequestKeysProbe",
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    paramHeaderMismatchRejectedProbe: normalizeToolProbe(
+      config.paramHeaderMismatchRejectedProbe && {
+        ...config.paramHeaderMismatchRejectedProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.paramHeaderMismatchRejectedProbe.arguments,
+          "paramHeaderMismatchRejectedProbe",
+        ),
+      },
+      "paramHeaderMismatchRejectedProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {
@@ -370,5 +506,6 @@ export function normalizeMCPConformanceConfig(
         }
       : {}),
     fixtures: normalizeFixtures(config.fixtures),
+    promptOverrides: normalizePromptOverrides(config.promptOverrides),
   };
 }

@@ -692,13 +692,65 @@ describe("SwarmFindingsTab", () => {
    * about the server under test for three days.
    */
   describe("why sessions didn't run", () => {
-    const deadWave = () =>
+    const deadWave = (sessionCount = 3) =>
       waveOf([
         run({
-          report: neverStartedReport(3),
-          summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
+          report: neverStartedReport(sessionCount),
+          summary: {
+            total: sessionCount,
+            succeeded: 0,
+            failed: sessionCount,
+            rateLimited: 0,
+          },
         }),
       ]);
+
+    it.each([
+      {
+        errorCode: "persona_approval_unavailable",
+        errorMessage:
+          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
+        guidance:
+          "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
+      },
+      {
+        errorCode: "sandbox_at_capacity",
+        errorMessage: "The sandbox pool is full.",
+        guidance: "MCPJam cloud is at capacity right now",
+      },
+      {
+        errorCode: "sandbox_error",
+        errorMessage: "The gateway is temporarily unavailable.",
+        guidance: "The cloud sandbox for this session hit an error while starting",
+      },
+    ])("shows specific launch guidance for $errorCode", ({
+      errorCode,
+      errorMessage,
+      guidance,
+    }) => {
+      launchFailuresState.value = [
+        {
+          runId: "run-1",
+          sessionsNotRun: 1,
+          sessionsTotal: 1,
+          reasons: [{ errorCode, errorMessage, count: 1 }],
+        },
+      ];
+      render(
+        <SwarmFindingsTab
+          wave={deadWave(1)}
+          waveSignals={{ ...waveSignals, candidates: [] }}
+          personas={personas}
+        />,
+      );
+
+      const reason = screen.getByTestId("findings-launch-reason");
+      expect(reason).toHaveTextContent(guidance);
+      expect(reason).not.toHaveTextContent("Try running the session again.");
+      if (errorMessage !== guidance) {
+        expect(reason).not.toHaveTextContent(errorMessage);
+      }
+    });
 
     it("names the refusal the attempts recorded", () => {
       launchFailuresState.value = [

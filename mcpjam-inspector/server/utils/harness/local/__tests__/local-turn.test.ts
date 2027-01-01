@@ -29,6 +29,7 @@ const gatewayRevoke = vi.fn();
 const gatewayClose = vi.fn(async () => undefined);
 const gatewayHold = vi.fn();
 const gatewayRebind = vi.fn();
+const resetFirstGeneration = vi.fn();
 const startLocalModelGateway = vi.fn(async () => ({
   baseUrl: "http://127.0.0.1:1",
   port: 1,
@@ -37,6 +38,7 @@ const startLocalModelGateway = vi.fn(async () => ({
   close: gatewayClose,
   hold: gatewayHold,
   rebind: gatewayRebind,
+  resetFirstGeneration,
   stats: () => ({ requests: 0, rejected: 0, forwarded: 0, upstreamErrors: 0 }),
 }));
 const resolveNodeLauncher = vi.fn(() => ({ command: "node", args: [] }));
@@ -716,6 +718,11 @@ describe.each(["codex", "claude-code"] as const)("a local %s runtime parked on a
 
   it("is re-adopted for the decision with a FRESH lease on the same gateway", async () => {
     const parked = await parkedSession();
+    expect(getLocalHarnessSession("s_local_1")?.grantId).toBe("grant_1");
+    resolveLocalHarnessAvailability.mockResolvedValueOnce({
+      available: true,
+      plan: { ...parked.plan, grantId: "grant_2" },
+    });
     startLoopbackModelBroker.mockResolvedValueOnce({
       ok: true,
       runId: "run_2",
@@ -738,7 +745,9 @@ describe.each(["codex", "claude-code"] as const)("a local %s runtime parked on a
     expect(adopted.prepared.auth).toEqual(parked.auth);
     expect(startLocalModelGateway).toHaveBeenCalledOnce();
     expect(gatewayRebind).toHaveBeenCalledWith("lease.two.value");
+    expect(resetFirstGeneration).not.toHaveBeenCalled();
     expect(adopted.prepared.brokerRunId).toBe("run_2");
+    expect(getLocalHarnessSession("s_local_1")?.grantId).toBe("grant_2");
     // Teardown after the continuation revokes the CURRENT lease.
     adopted.prepared.unpark();
     await adopted.prepared.teardown();
@@ -1024,6 +1033,7 @@ describe("a local Codex runtime kept between turns", () => {
     expect(parked.sandbox.forbidNewProcesses).toHaveBeenCalledWith(expect.stringMatching(/Send your message again/));
     expect(startLocalModelGateway).toHaveBeenCalledOnce();
     expect(gatewayRebind).toHaveBeenCalledWith("lease.run_2.value");
+    expect(resetFirstGeneration).toHaveBeenCalledOnce();
     expect(startLoopbackModelBroker).toHaveBeenLastCalledWith(expect.objectContaining({ reasoningEffort: "high" }));
     expect(next.prepared.brokerRunId).toBe("run_2");
     expect(supervisorFixture.wallClockRestarts).toEqual(["s_local_1"]);

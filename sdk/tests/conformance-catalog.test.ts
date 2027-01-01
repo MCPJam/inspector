@@ -8,15 +8,12 @@ import {
   type ConformanceCheckInfo,
 } from "../src/conformance-catalog.js";
 import {
-  MCP_CHECK_IDS,
   MCP_READINESS_IDS,
   READINESS_ERAS,
 } from "../src/mcp-conformance/types.js";
 import {
-  MCP_APPS_CHECK_IDS,
   MCP_APPS_READINESS_IDS,
 } from "../src/apps-conformance/types.js";
-import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import { CORE_CHECKS } from "../src/mcp-conformance/checks/core.js";
 import { TOOL_CHECKS } from "../src/mcp-conformance/checks/tools.js";
 import { PROMPT_CHECKS } from "../src/mcp-conformance/checks/prompts.js";
@@ -28,6 +25,17 @@ import { SECURITY_CHECK_METADATA } from "../src/mcp-conformance/checks/security.
 import { TRANSPORT_CHECK_METADATA } from "../src/mcp-conformance/checks/transport.js";
 import { APPS_CHECK_METADATA } from "../src/apps-conformance/runner.js";
 import { CHECK_METADATA as TASKS_CHECK_METADATA } from "../src/tasks-conformance/runner.js";
+
+import {
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+} from "../src/conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
+const MCP_APPS_CHECK_IDS = visibleMcpAppsCheckIds(true);
+const MCP_TASKS_CHECK_IDS = visibleMcpTasksCheckIds(true);
 
 /**
  * `src/conformance-catalog.ts` is a browser-safe copy of strings whose

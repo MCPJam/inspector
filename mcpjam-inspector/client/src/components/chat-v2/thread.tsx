@@ -83,7 +83,10 @@ interface ThreadProps {
   fullscreenChatDisabled?: boolean;
   fullscreenChatSendBlocked?: boolean;
   onFullscreenChatStop?: () => void;
-  onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
+  onToolApprovalResponse?: (options: {
+    id: string;
+    approved: boolean;
+  }) => void | Promise<boolean>;
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;

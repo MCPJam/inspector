@@ -178,7 +178,12 @@ describe("the Playground box and the secrets read", () => {
     m.secrets.mockResolvedValue({ ok: true, secrets: [] });
     m.acquire.mockResolvedValue({
       ok: false,
-      refusal: { status: 429, error: "busy", retryAfterMs: 2500 },
+      refusal: {
+        status: 429,
+        error: "busy",
+        code: "user_terminal_cap",
+        retryAfterMs: 2500,
+      },
     });
     const { failure } = await (await prepareTurn("codex")).done;
     expect(failure).toMatchObject({ status: 429 });

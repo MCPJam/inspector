@@ -237,7 +237,7 @@ describe("which revisions have the rule", () => {
   });
 
   it("says per version whether the check has anything to grade", () => {
-    expect(CHECK_FIRST_PROTOCOL_VERSION).toEqual({ [ID]: "2025-06-18" });
+    expect(CHECK_FIRST_PROTOCOL_VERSION[ID]).toBe("2025-06-18");
     expect(
       MCP_PROTOCOL_VERSIONS.map((version) => [
         version,
@@ -253,7 +253,7 @@ describe("which revisions have the rule", () => {
 
   it("follows the era alone for every check that names no first version", () => {
     for (const id of MCP_CHECK_IDS) {
-      if (id === ID) continue;
+      if (CHECK_FIRST_PROTOCOL_VERSION[id] !== undefined) continue;
       for (const version of MCP_PROTOCOL_VERSIONS) {
         expect([id, version, checkRunsOnVersion(id, version)]).toEqual([
           id,

@@ -11,10 +11,12 @@ import {
   MCP_READINESS_IDS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPConformanceConfig,
   type MCPConformanceSuiteConfig,
   type RemovedMCPCheckId,
   type RetiredMCPCheckId,
+  type RetiredMCPReadinessId,
 } from "../../mcp-conformance/types.js";
 import type { OAuthProtocolVersion } from "../../oauth/state-machines/types.js";
 import {
@@ -42,6 +44,20 @@ import {
 
 const record = z.record(z.string(), z.unknown());
 const headers = z.record(z.string(), z.string());
+const promptArguments = z
+  .custom<Record<string, string>>(
+    (value) =>
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((argument) => typeof argument === "string"),
+  )
+  .transform((value) => Object.fromEntries(Object.entries(value)))
+  .meta({
+    type: "object",
+    propertyNames: { type: "string" },
+    additionalProperties: { type: "string" },
+  });
 
 /** A tool the operator declares safe to call. */
 const toolProbe = z
@@ -49,6 +65,12 @@ const toolProbe = z
   .strict();
 const logProbe = toolProbe
   .extend({ level: z.enum(MCP_LOG_LEVELS).optional() })
+  .strict();
+const promptOverride = z
+  .object({
+    promptName: z.string(),
+    arguments: promptArguments.optional(),
+  })
   .strict();
 
 /** A current id, or a retired or removed one the engine maps or drops. */
@@ -62,6 +84,17 @@ const checkId = z.union([
   ),
 ]);
 
+/** A current advice id, or a retired one the engine swaps for its check. */
+const readinessId = z.union([
+  z.enum(MCP_READINESS_IDS),
+  z.enum(
+    Object.keys(RETIRED_MCP_READINESS_IDS) as [
+      RetiredMCPReadinessId,
+      ...RetiredMCPReadinessId[],
+    ]
+  ),
+]);
+
 /** Everything a protocol run takes besides its target. */
 const mcpOptions = {
   accessToken: z.string().optional(),
@@ -69,10 +102,11 @@ const mcpOptions = {
   checkTimeout: z.number().int().positive().optional(),
   categories: z.array(z.enum(MCP_CHECK_CATEGORIES)).optional(),
   checkIds: z.array(checkId).optional(),
-  readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
+  readinessIds: z.array(readinessId).optional(),
   clientName: z.string().optional(),
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   inputRequiredProbe: toolProbe.optional(),
+  progressProbe: toolProbe.optional(),
   logProbe: logProbe.optional(),
   logLevelFilteringProbe: logProbe.optional(),
   fixtures: z
@@ -81,23 +115,38 @@ const mcpOptions = {
       promptGets: z
         .array(
           z
-            .object({ promptName: z.string(), arguments: headers.optional() })
+            .object({ promptName: z.string(), arguments: promptArguments.optional() })
             .strict()
         )
         .optional(),
     })
     .strict()
     .optional(),
+  promptOverrides: z
+    .partialRecord(z.enum(MCP_CHECK_IDS), promptOverride)
+    .optional(),
 };
 
 /**
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
- * `loggingCapabilityProbe`, the tool the logging-capability check calls, is
- * undocumented.
+ * `loggingCapabilityProbe`, `streamNotificationsProbe`, `serverRequestsProbe`,
+ * `inputRequestKeysProbe`, `absentParamHeaderProbe`,
+ * `missingNameHeaderErrorCodeProbe`, `missingNameHeaderStatusProbe`, and
+ * `paramHeaderMismatchRejectedProbe` are Inspector inputs.
  */
 type JsOnly =
-  "signal" | "fetchFn" | "__suppressTelemetry" | "loggingCapabilityProbe";
+  | "signal"
+  | "fetchFn"
+  | "__suppressTelemetry" | "__newChecks"
+  | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
+  | "serverRequestsProbe"
+  | "inputRequestKeysProbe"
+  | "absentParamHeaderProbe"
+  | "missingNameHeaderErrorCodeProbe"
+  | "missingNameHeaderStatusProbe"
+  | "paramHeaderMismatchRejectedProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })
@@ -128,7 +177,7 @@ type _McpSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof mcpConformanceSuiteConfig>,
     MCPConformanceSuiteConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "__newChecks"
   >
 >;
 
@@ -253,7 +302,7 @@ type _OAuthSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof oauthConformanceSuiteConfig>,
     OAuthConformanceSuiteConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "__newChecks"
   >
 >;
 
@@ -312,19 +361,20 @@ type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "login" | "__suppressTelemetry" | "__telemetryRunSource"
+    "signal" | "login" | "__suppressTelemetry" | "__newChecks" | "__telemetryRunSource"
   >
 >;
 
 /** The apps and tasks options cover the engine's, less the server's own. */
 type SuiteOmitted =
-  "signal" | "__suppressTelemetry" | BaseOmitted | HttpOmitted;
+  "signal" | "__suppressTelemetry" | "__newChecks" | BaseOmitted | HttpOmitted;
 type _RunSuiteKeys = [
   Expect<
     KeysCovered<
       NonNullable<z.infer<typeof runConformanceConfig>["apps"]>,
       NonNullable<RunConformanceConfig["apps"]>,
-      SuiteOmitted
+      // Not carried while its only check is behind the new-checks flag.
+      SuiteOmitted | "fixtures"
     >
   >,
   Expect<

@@ -406,6 +406,7 @@ export function buildHostedStepHandlers(
         promptIndex: turnOrdinal,
         toolPolicyGate: ctx.toolPolicyGate,
         expectedQuestions: step.expectedQuestions,
+        toolCallTimeoutForServer: ctx.toolCallTimeoutForServer,
       });
       const accounting = buildPinnedTurnAccounting(pinned, result);
       if (

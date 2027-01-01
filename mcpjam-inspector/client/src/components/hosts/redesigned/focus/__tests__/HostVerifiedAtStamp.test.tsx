@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { HostVerifiedAtStamp } from "../HostVerifiedAtStamp";
 
+const DEPLOYED_AT = vi.hoisted(() => Date.UTC(2026, 8, 20));
 const { CATALOG_VERIFIED_AT, CATALOG, catalogState } = vi.hoisted(() => {
   const verifiedAt = Date.UTC(2026, 8, 2); // 2026-09-02
   const catalog = {
     hostsById: {
+      mcpjam: { id: "mcpjam", verifiedAt },
       cursor: { id: "cursor", verifiedAt },
       unverified: { id: "unverified" },
     },
@@ -47,7 +49,7 @@ vi.mock("@mcpjam/sdk/host-compat", () => ({
 // Production web stamps this with the deploy time, which only ever applies to
 // the MCPJam profile.
 vi.mock("@/generated/mcpjam-web-deployed-at", () => ({
-  MCPJAM_WEB_DEPLOYED_AT: Date.UTC(2026, 8, 20),
+  MCPJAM_WEB_DEPLOYED_AT: DEPLOYED_AT,
 }));
 
 afterEach(() => {
@@ -113,9 +115,14 @@ describe("HostVerifiedAtStamp", () => {
     expect(screen.queryByTestId("host-verified-at-stamp")).toBeNull();
   });
 
-  it("renders nothing for MCPJam when the catalog has no row for it", () => {
-    // The deploy stamp alone must not stand in for a profile we can't read.
-    renderAt(CATALOG_VERIFIED_AT, "mcpjam");
-    expect(screen.queryByTestId("host-verified-at-stamp")).toBeNull();
-  });
+  it.each([
+    ["fresh", DEPLOYED_AT],
+    ["stale", DEPLOYED_AT + 31 * 24 * 60 * 60 * 1000],
+  ] as const)(
+    "hides the stamp for MCPJam even when its deploy date is %s",
+    (_, now) => {
+      renderAt(now, "mcpjam");
+      expect(screen.queryByTestId("host-verified-at-stamp")).toBeNull();
+    },
+  );
 });

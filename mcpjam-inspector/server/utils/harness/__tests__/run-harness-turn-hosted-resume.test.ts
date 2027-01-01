@@ -191,6 +191,8 @@ vi.mock("../registry.js", async (importOriginal) => {
         pinnedRuntimeVersion: adapter?.pinnedRuntimeVersion,
         durableManagedToolResultVersion: adapter?.durableManagedToolResultVersion,
         id: harnessState.harnessId,
+        supportsNativeToolApproval: adapter?.supportsNativeToolApproval,
+        supportsHostExecutedToolApproval: adapter?.supportsHostExecutedToolApproval,
         displayName: "Claude Code",
         defaultPermissionMode: "allow-all",
         supportsSkills: false,
@@ -269,7 +271,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 
 import * as scopeBridge from "../harness-scope-step-up.js";
 import { parseHarnessToolName } from "../mcp-config.js";
-import { getHarnessAdapter } from "../registry.js";
+import { buildBrokerDummyAuth, getHarnessAdapter } from "../registry.js";
 import { handleJsonRpc } from "../../../services/mcp-http-bridge.js";
 import { runHarnessTurn } from "../run-harness-turn";
 import { getCodexAppServerBootstrap } from "../codex-appserver/codex-appserver-bootstrap.js";
@@ -843,6 +845,22 @@ describe("runHarnessTurn hosted resume", () => {
       sessionId: "harness-session-0",
       continueFrom: paused,
     });
+  });
+
+  it("uses the direct relay and fresh model connections for hosted Codex Playground approvals", async () => {
+    harnessState.harnessId = "codex";
+    const result = await runHarnessTurn(hostedTurnOptions({
+      harness: "codex",
+      modelId: "openai/gpt-5-nano",
+      provider: "openai",
+      requireToolApproval: true,
+    }), "ui");
+    expect(await readHostedResponse(result)).not.toContain('"type":"error"');
+
+    expect(buildBrokerDummyAuth).toHaveBeenLastCalledWith("codex", "https://broker.example", true);
+    expect(vi.mocked(getHarnessAdapter).mock.results.at(-1)?.value.createHarness).toHaveBeenCalledWith(
+      expect.objectContaining({ auth: expect.objectContaining({ MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" }) }),
+    );
   });
 
   it.skipIf(!process.env.MCPJAM_CODEX_BIN).each([

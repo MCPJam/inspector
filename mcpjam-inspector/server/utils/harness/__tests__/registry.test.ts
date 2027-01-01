@@ -265,11 +265,13 @@ describe("harness registry", () => {
     expect(toNativeModel?.("openai/gpt-5")).toBeUndefined();
   });
 
-  it("maps Codex models via an allowlist (gpt-5 family only)", () => {
+  it("maps Codex models via an allowlist", () => {
     const { toNativeModel } = getHarnessAdapter("codex");
     expect(toNativeModel?.("openai/gpt-5-nano")).toBe("gpt-5-nano");
     expect(toNativeModel?.("openai/gpt-5.5")).toBe("gpt-5.5");
-    // Not a blanket strip: non-gpt-5 OpenAI ids ⇒ undefined (Codex default).
+    expect(toNativeModel?.("openai/gpt-6-astra")).toBe("gpt-6-astra");
+    expect(toNativeModel?.("openai/gpt-6-astral")).toBeUndefined();
+    // Not a blanket strip: unlisted OpenAI ids return undefined (Codex default).
     expect(toNativeModel?.("openai/o1")).toBeUndefined();
     // Non-OpenAI ids never map.
     expect(toNativeModel?.("anthropic/claude-haiku-4.5")).toBeUndefined();
@@ -1173,7 +1175,7 @@ function addUsage(total, usage) {
       }));
     });
 
-    it("enables threshold-based native search for forwarding or a qualified request", () => {
+    it("enables threshold-based native search for attached servers or a qualified request", () => {
       const adapter = getHarnessAdapter("claude-code");
       adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson, forwardingMcpJson: mcpJson });
       expect(createClaudeCodeHarness).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -1181,6 +1183,10 @@ function addUsage(total, usage) {
       }));
       expect(adapter.forwardingRuntime?.configurationVersion).toBe("tool-search-auto-v1");
       adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson });
+      expect(createClaudeCodeHarness).toHaveBeenLastCalledWith(expect.objectContaining({
+        env: expect.objectContaining({ ENABLE_TOOL_SEARCH: "auto" }),
+      }));
+      adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson: { mcpServers: {} } });
       expect(createClaudeCodeHarness).not.toHaveBeenLastCalledWith(expect.objectContaining({
         env: expect.objectContaining({ ENABLE_TOOL_SEARCH: expect.anything() }),
       }));

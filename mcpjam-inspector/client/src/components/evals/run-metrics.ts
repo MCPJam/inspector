@@ -1,3 +1,4 @@
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import { computeMeasuredIterationResult } from "./pass-criteria";
 import {
   iterationLatencyP50,
@@ -42,14 +43,6 @@ export function runNeedsIterationFold(run: EvalSuiteRunListItem): boolean {
   if (isActiveRun(run)) return true;
   if (!run.metrics) return true;
   return run.metrics.results.unscored > 0;
-}
-
-function durationMs(iteration: EvalIteration): number | null {
-  const start = iteration.startedAt;
-  const end = iteration.updatedAt;
-  if (typeof start !== "number" || typeof end !== "number") return null;
-  if (end < start) return null;
-  return end - start;
 }
 
 /**
@@ -120,7 +113,7 @@ export function runMetricsFromIterations(
     results[bucket] += 1;
 
     if (iteration.status === "completed") {
-      const duration = durationMs(iteration);
+      const duration = iterationDurationMs(iteration);
       if (duration !== null) durationsMs.push(duration);
     }
     if (

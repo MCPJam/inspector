@@ -1,4 +1,8 @@
 import {
+  iterationDurationMs,
+  iterationFinishedAt,
+} from "@/shared/eval-iteration-times";
+import {
   CommitGroup,
   EvalCase,
   EvalIteration,
@@ -507,7 +511,7 @@ export function runContextRevisionSummary(
 /**
  * The launch-time environment-drift 409 (`ENVIRONMENT_REVISION_CONFLICT`),
  * distinguished from a generic run failure so the retry-able cause is visible.
- * Returns the server's readable message ("Environment changed — retry the run.")
+ * Returns the server's readable message ("The environment changed. Retry the run.")
  * or `null` when this isn't a drift conflict.
  */
 export function getEnvironmentConflictMessage(error: unknown): string | null {
@@ -516,7 +520,7 @@ export function getEnvironmentConflictMessage(error: unknown): string | null {
   const message = error instanceof Error ? error.message : null;
   return message && message.length > 0
     ? message
-    : "Environment changed since the suite was configured — retry the run.";
+    : "The environment changed. Retry the run.";
 }
 
 /**
@@ -552,7 +556,7 @@ export function computeIterationSummary(items: EvalIteration[]) {
     summary.tokens += iteration.tokensUsed || 0;
 
     const startedAt = iteration.startedAt ?? iteration.createdAt;
-    const completedAt = iteration.updatedAt ?? iteration.createdAt;
+    const completedAt = iterationFinishedAt(iteration);
     if (startedAt && completedAt) {
       const duration = Math.max(completedAt - startedAt, 0);
       totalDuration += duration;
@@ -1338,14 +1342,6 @@ export function percentile(values: number[], p: number): number | null {
   return sorted[lo] * (1 - w) + sorted[hi] * w;
 }
 
-function iterationDurationMs(it: EvalIteration): number | null {
-  const start = it.startedAt;
-  const end = it.updatedAt;
-  if (typeof start !== "number" || typeof end !== "number") return null;
-  if (end < start) return null;
-  return end - start;
-}
-
 /** p50 of per-iteration durations (ms) across `completed` iterations. */
 export function iterationLatencyP50(items: EvalIteration[]): number | null {
   const vals = items
@@ -1572,7 +1568,7 @@ export function costUnavailableReason(
   cost?: number | null,
 ): string | null {
   if (basis?.source === "sdk_runner") {
-    return "Reported by your runner — MCPJam did not price this run.";
+    return "Reported by your runner. MCPJam did not price this run.";
   }
   if (typeof cost === "number") return null;
   if (basis?.status === "estimated") return null;

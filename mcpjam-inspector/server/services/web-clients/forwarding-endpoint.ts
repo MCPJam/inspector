@@ -18,6 +18,7 @@
  * `mountWebConnectorEndpoint`): claude.ai stopped after `initialize` when the
  * app's security, CORS and indexing headers rode along on the answers.
  */
+import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import {
   WEB_CONNECTOR_PATH_PREFIX,
@@ -72,6 +73,7 @@ import {
   type LedgerState,
   type ToolCallLedger,
 } from "./tool-call-ledger.js";
+import { publishTurnCall, turnCallOf, turnOutcomeOf } from "./turn-calls.js";
 import {
   webClientTurnWindows,
   type TurnWindow,
@@ -105,6 +107,8 @@ export type WebConnectorEndpointDeps = {
   /** Used when the upstream target brings no fetch of its own. */
   fetchUpstream?: typeof fetch;
   recorder?: WebClientRecorder;
+  /** Where a turn's own calls go, raw (`turn-calls.ts`). */
+  publishCall?: typeof publishTurnCall;
 };
 
 /** Implementation-defined JSON-RPC server error; the vendor shows its message on the failed call. */
@@ -288,6 +292,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
   const turns = deps.turns ?? webClientTurnWindows;
   const ledger = deps.ledger ?? webClientToolCallLedger;
   const recorder = deps.recorder ?? webClientRecorder;
+  const publishCall = deps.publishCall ?? publishTurnCall;
   const verifyBearer = deps.verifyBearer ?? verifyAuthKitBearer;
   const authorizationServers =
     deps.authorizationServers ?? authkitAuthorizationServers;
@@ -435,14 +440,33 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     const { request, connector, body } = args;
     const connectorId = connector.connectorId;
     const window = turns.active(connectorId);
-    const requestScope = webClientScope(connectorId, window?.turnId);
+    const turnId = window?.turnId;
+    const requestScope = webClientScope(connectorId, turnId);
     // A GET stream or a 2026-07-28 subscription outlives the turn it opened
     // in, so each of its frames goes under the turn running when it arrives.
     const longLived =
       request.method === "GET" ||
       body.messages.some((message) => message.method === "subscriptions/listen");
+    // Each call's ledger id, minted now so its frames carry it from the
+    // first: JSON-RPC ids repeat across requests, these never do.
+    // A call sent is found by itself, its answer by its JSON-RPC id.
+    const entryIds = new Map<unknown, string>();
+    for (const call of body.messages.filter(isToolCall)) {
+      const id = randomUUID();
+      entryIds.set(call, id).set(call.id, id);
+    }
     const frame: Frame = (direction, message) =>
-      observe(() =>
+      observe(() => {
+        const ledgerEntryId = entryIds.get(
+          direction === "send" ? message : answerId(message),
+        );
+        // Every answer to a call reaches its turn, the server's or the error
+        // MCPJam sent in its place, so a failed call's card shows why.
+        const outcome =
+          turnId && direction === "receive" && ledgerEntryId
+            ? turnOutcomeOf(message, ledgerEntryId)
+            : undefined;
+        if (turnId && outcome) publishCall(turnId, outcome);
         recorder.frame({
           connector,
           scopeId: longLived
@@ -450,8 +474,9 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
             : requestScope,
           direction,
           message,
-        }),
-      );
+          ...(ledgerEntryId ? { ledgerEntryId } : {}),
+        });
+      });
     observe(() =>
       recordClient(recorder, connectorId, requestScope, request, body.messages),
     );
@@ -596,6 +621,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         const durableId = durableIds[index];
         const entry = ledger.forwarded({
           ...call,
+          id: entryIds.get(call.jsonrpcId),
           ...(durableId ? { durableId } : {}),
         });
         pending.set(call.jsonrpcId, { entryId: entry.id, durableId });
@@ -607,6 +633,13 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       });
       return refuseCalls(COPY.notRecorded);
     }
+    // The turn's cards take each forwarded call raw; Logs keep the redacted frames.
+    if (turnId)
+      for (const message of body.messages) {
+        const id = entryIds.get(message);
+        const event = id && turnCallOf(message, id, connector.serverId);
+        if (event) observe(() => publishCall(turnId, event));
+      }
 
     let response: Response;
     try {

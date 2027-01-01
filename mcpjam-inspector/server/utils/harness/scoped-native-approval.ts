@@ -6,7 +6,7 @@ export type NativeMcpApprovalDriver = (request: {
   invocationId: string;
   input: unknown;
   signal?: AbortSignal;
-}) => Promise<boolean>;
+}) => Promise<boolean | "denied">;
 
 const scope = new AsyncLocalStorage<NativeMcpApprovalDriver | undefined>();
 

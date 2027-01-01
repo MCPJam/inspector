@@ -1,3 +1,4 @@
+import { runInputRequestsCompleteCheck } from "./input-requests-complete.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import {
@@ -31,6 +32,7 @@ import {
 } from "./task-result-payload.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { needsSetupDetails } from "../conformance-input.js";
+import { runGetStatusValidCheck } from "./get-status-valid.js";
 
 const TASK_ANSWERS_REJECTED_MESSAGE =
   "The server rejected your input answers, so there was nothing to check. Fix the answers in setup, then run again.";
@@ -377,6 +379,8 @@ export async function runReadChecks(context: TaskCheckContext) {
     }
   }
 
+  await runGetStatusValidCheck(context);
+
   if (selected.has("tasks-status-payload-shape")) {
     const stepStartedAt = Date.now();
     // The payload rules below are the EXTENSION's (`result` inline on
@@ -492,6 +496,8 @@ export async function runReadChecks(context: TaskCheckContext) {
       );
     }
   }
+
+  await runInputRequestsCompleteCheck(context);
 
   if (selected.has("tasks-ttl-integer-shape")) {
     const stepStartedAt = Date.now();

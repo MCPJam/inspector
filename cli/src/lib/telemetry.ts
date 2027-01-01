@@ -23,8 +23,8 @@ import {
   type StderrLike,
 } from "./update-notifier.js";
 
-const POSTHOG_KEY = "phc_dTOPniyUNU2kD8Jx8yHMXSqiZHM8I91uWopTMX6EBE9";
-const POSTHOG_HOST = "https://us.i.posthog.com";
+export const POSTHOG_KEY = "phc_dTOPniyUNU2kD8Jx8yHMXSqiZHM8I91uWopTMX6EBE9";
+export const POSTHOG_HOST = "https://us.i.posthog.com";
 const TELEMETRY_STATE_FILE = "telemetry.json";
 const TELEMETRY_EVENT_NAME = "cli_command";
 /** One per conformance run, the same name the SDK and the Inspector send. */
@@ -167,6 +167,13 @@ export function getTelemetryStatus(
     debugMode: decision.debugMode,
     disableReason: decision.disableReason,
   };
+}
+
+/** The running command's telemetry options, for a feature flag request. */
+export function activeTelemetryOptions(): TelemetryOptions & {
+  commandOptOut: boolean;
+} {
+  return { ...activeRun?.options, commandOptOut: activeRun?.commandOptOut ?? false };
 }
 
 export function setTelemetryEnabled(

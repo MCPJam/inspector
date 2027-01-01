@@ -324,7 +324,7 @@ export function TestCaseListSidebar({
                   ? "Add at least one case first"
                   : isCopyingSdkEvalBrief
                     ? "Copying…"
-                    : "Copy markdown brief with all cases and the explore-to-sdk-evals skill—paste into your coding agent to generate @mcpjam/sdk tests"}
+                    : "Copy markdown brief with all cases and the explore-to-sdk-evals skill. Paste into your coding agent to generate @mcpjam/sdk tests"}
               </TooltipContent>
             </Tooltip>
           ) : null}

@@ -529,7 +529,8 @@ export type SwarmWaveDetectorId =
   | "error_recovered_pass"
   | "token_outlier"
   | "latency_outlier"
-  | "no_tools_used";
+  | "no_tools_used"
+  | "approval_unanswered";
 
 export interface SwarmWaveSignalCandidate {
   detector: SwarmWaveDetectorId;

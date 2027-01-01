@@ -7,6 +7,7 @@ import {
   type BrowserOptions,
 } from "./sessions-browser.js";
 import { registerSessionsExportCommands } from "./sessions-export.js";
+import { registerSessionsToolErrorsCommand } from "./sessions-tool-errors.js";
 /**
  * `mcpjam cloud sessions` — find a conversation, or list Playground chat
  * sessions.
@@ -28,6 +29,7 @@ import {
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listChatSessionsOperation,
   resolveProject,
   searchSessionsOperation,
@@ -238,6 +240,7 @@ export function registerSessionsCommands(program: Command): void {
 
   registerSessionsBrowserCommands(sessions);
   registerSessionsExportCommands(sessions);
+  registerSessionsToolErrorsCommand(sessions);
 
   // ── Agent Playground ──────────────────────────────────────────────────────
 
@@ -416,6 +419,41 @@ export function registerSessionsCommands(program: Command): void {
       project: options.project,
       promptIndex: parseIntegerOption(options.prompt, "--prompt", { min: 0 }),
       title: options.title,
+    })
+  );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-cases")
+        .description(
+          "Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases: a goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Prints { nextCursor?, skipped, cases }; save each case with `cloud eval cases create --json`."
+        )
+        .option("--swarm-run <swarmRunId>", "A settled swarm run: a case for each goal, oldest first")
+        .option("--goal-run <goalRunId>", "A finished goal run")
+        .option("--session <sessionId...>", "Sessions to turn into cases")
+        .option("--route-assertions", "Put a goal case's recorded route checks in its steps")
+        .option("--limit <n>", "Goals per page for a swarm run, 1-10. Defaults to 3.")
+        .option("--cursor <cursor>", "The nextCursor of the previous page")
+    ),
+    proposeEvalCasesOperation,
+    (
+      options: PlatformOptions & {
+        project?: string;
+        swarmRun?: string;
+        goalRun?: string;
+        session?: string[];
+        routeAssertions?: boolean;
+        limit?: string;
+        cursor?: string;
+      }
+    ) => ({
+      project: options.project,
+      swarmRunId: options.swarmRun,
+      goalRunId: options.goalRun,
+      sessionIds: options.session,
+      includeRouteAssertions: options.routeAssertions,
+      limit: parseIntegerOption(options.limit, "--limit", { min: 1, max: 10 }),
+      cursor: options.cursor,
     })
   );
   bindOperation(

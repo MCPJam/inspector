@@ -56,6 +56,7 @@ export function RunResultPage({
   decisionSummaryEnabled,
   onEditCase,
   onEditScripts,
+  onEditJudge,
   onCrumbsChange,
 }: {
   suiteId: string;
@@ -75,6 +76,7 @@ export function RunResultPage({
   onEditCase?: (testCaseId: string) => void;
   /** Opens suite settings from a failed setup or cleanup script's card. */
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
   onCrumbsChange?: (crumbs: RunResultCrumbs | null) => void;
 }) {
   const enabled = useRunResultPagesEnabled();
@@ -206,6 +208,7 @@ export function RunResultPage({
     <ProjectLinkShareButton
       target={{
         projectId: target.run.projectId ?? run?.projectId ?? projectId,
+        resourceType: iterationNumber === null ? "eval result" : "eval iteration",
         resourceName:
           iterationNumber === null
             ? row.title
@@ -264,6 +267,7 @@ export function RunResultPage({
           onEditCase={editCase}
           share={share}
           onEditScripts={onEditScripts}
+          onEditJudge={onEditJudge}
           pager={
             pager && (
               <IterationPager

@@ -192,9 +192,10 @@ export function McpjamAgentThread({
         id: sessionId,
         title: existing?.title ?? title,
         ts: Date.now(),
+        ...(projectId ? { projectId } : {}),
       });
     },
-    [canAccept, isReady, session, sessionId, evalScope, tooLarge],
+    [canAccept, isReady, session, sessionId, evalScope, tooLarge, projectId],
   );
 
   useEffect(() => {

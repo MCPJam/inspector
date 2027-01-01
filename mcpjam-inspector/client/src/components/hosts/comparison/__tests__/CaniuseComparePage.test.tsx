@@ -126,7 +126,7 @@ describe("CaniuseComparePage", () => {
         </MemoryRouter>,
       );
       const matrix = within(screen.getByTestId("compare-matrix"));
-      const events = within(matrix.getByRole("article", { name: "MCP Events" }));
+      const events = within(matrix.getByRole("article", { name: "Event delivery" }));
       expect(matrix.queryByRole("table")).not.toBeInTheDocument();
       const rows = events.getAllByRole("listitem");
       expect(rows).toHaveLength(3);

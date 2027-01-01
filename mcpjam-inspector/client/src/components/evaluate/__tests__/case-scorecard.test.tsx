@@ -209,7 +209,7 @@ describe("CaseScorecard — the left rail", () => {
     const step = rowFor("No tool errors so far");
     expect(
       within(step).getAllByTestId("scorecard-row-marker")[0],
-    ).toHaveAttribute("title", "Step 3 — graded when the run reaches it");
+    ).toHaveAttribute("title", "Step 3: graded when the run reaches it");
     const suite = rowFor("Track increases in token usage");
     expect(
       within(suite).getAllByTestId("scorecard-row-marker")[0],

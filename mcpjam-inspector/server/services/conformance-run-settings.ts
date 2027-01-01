@@ -16,16 +16,18 @@ import { checkConformanceConnection } from "../routes/shared/conformance-connect
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "../../shared/conformance-timeout.js";
 import {
   conformanceSuiteConfigs,
-  decodeStoredProbes,
   isSelected,
   runnableSelection,
   storedSelection,
   type ConformanceProbes,
   type ConformanceSelection,
-  type StoredConformanceProbes,
   type StoredConformanceSettings,
   withoutTaskAnswersCheck,
 } from "../../shared/conformance-settings.js";
+import {
+  decodeStoredProbes,
+  type StoredConformanceProbes,
+} from "../../shared/conformance-stored-probes.js";
 
 /** What the caller asked for: the server's saved settings, or none. */
 export type ConformanceSettingsMode = "saved" | "none";

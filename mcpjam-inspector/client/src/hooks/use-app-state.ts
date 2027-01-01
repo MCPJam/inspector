@@ -627,6 +627,7 @@ export function useAppState({
     activeProjectServersFlat: projectState.activeProjectServersFlat,
     activeMcpProfile: activeHost?.mcpProfile,
     activeHostConfig: activeHost,
+    activeHostId: selectedHost?.hostId,
     requestSignIn,
     logger,
   });
@@ -973,6 +974,7 @@ export function useAppState({
     connectServerWithResult: serverState.connectServerWithResult,
     reconnectServerForClientSwitch: serverState.reconnectServerForClientSwitch,
     ensureServersReady: serverState.ensureServersReady,
+    signInToMock: serverState.signInToMock,
     syncAgentStatus: serverState.syncAgentStatus,
     handleUpdate: serverState.handleUpdate,
     handleRemoveServer: serverState.handleRemoveServer,

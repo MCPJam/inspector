@@ -101,9 +101,11 @@ export function createStreamTranslator(input: {
   const steps = input.stepTracker ?? createStepTracker();
 
   const items = new Map<string, ItemState>();
+  let activeTurnId: string | undefined;
   let usageAtTurnStart: TokenUsageBreakdown | undefined;
   let latestTotal: TokenUsageBreakdown | undefined;
-  let latestLast: TokenUsageBreakdown | undefined;
+  let stepUsage: TokenUsageBreakdown | undefined;
+  let awaitingToolStepUsage = false;
   let summedLast: TokenUsageBreakdown = {};
   let sawUsage = false;
   let finished = false;
@@ -149,8 +151,10 @@ export function createStreamTranslator(input: {
     emit({
       type: "finish-step",
       finishReason: { unified: reason },
-      usage: toHarnessUsage(latestLast),
+      usage: toHarnessUsage(stepUsage),
     });
+    stepUsage = undefined;
+    awaitingToolStepUsage = false;
   };
 
   /** Total usage for the TURN: the cumulative delta when trustworthy, the sum
@@ -329,6 +333,7 @@ export function createStreamTranslator(input: {
   };
 
   const onItemStarted = (item: ThreadItem) => {
+    if (awaitingToolStepUsage) emitStepFinish("tool-calls");
     const tracked = state(item.id, item.type);
     tracked.type = item.type;
     steps.itemStarted(item.id, item.type);
@@ -403,7 +408,11 @@ export function createStreamTranslator(input: {
       emitToolResult(toolCallId, seed.toolName, result, isError);
     }
 
-    if (steps.itemCompleted(item.id, item.type)) emitStepFinish("tool-calls");
+    if (steps.itemCompleted(item.id, item.type)) {
+      // Even if an earlier request reported usage, the tool request can
+      // report its own usage after this boundary.
+      awaitingToolStepUsage = true;
+    }
   };
 
   const handleNotification: Translator["handleNotification"] = (
@@ -495,14 +504,21 @@ export function createStreamTranslator(input: {
         return;
       }
 
+      case "turn/started": {
+        const turn = params.turn as { id?: string } | undefined;
+        activeTurnId = turn?.id;
+        return;
+      }
+
       case "thread/tokenUsage/updated": {
+        // Resume and fork replay the previous turn's last request usage.
+        if (!activeTurnId || params.turnId !== activeTurnId) return;
         const usage = params.tokenUsage as ThreadTokenUsage | undefined;
         if (!usage) return;
         sawUsage = true;
         if (usage.total) {
-          // The FIRST total seen in a turn is the baseline. On a resumed thread
-          // it already includes previous turns, which is exactly why the turn's
-          // usage is a delta rather than the total itself.
+          // The first live total includes the current request and any history.
+          // Subtract that request to recover the cumulative baseline.
           if (usageAtTurnStart === undefined) {
             usageAtTurnStart = subtractLast(usage.total, usage.last);
           }
@@ -510,8 +526,9 @@ export function createStreamTranslator(input: {
           tokensBeforeCompaction = usage.total.totalTokens;
         }
         if (usage.last) {
-          latestLast = usage.last;
+          stepUsage = addBreakdowns(stepUsage ?? {}, usage.last);
           summedLast = addBreakdowns(summedLast, usage.last);
+          if (awaitingToolStepUsage) emitStepFinish("tool-calls");
         }
         return;
       }
@@ -606,7 +623,8 @@ export function createStreamTranslator(input: {
       );
     }
     closeAllBlocks();
-    if (steps.closeStep()) emitStepFinish("stop");
+    if (awaitingToolStepUsage) emitStepFinish("tool-calls");
+    if (steps.closeStep() || stepUsage) emitStepFinish("stop");
     if (outcome.error && outcome.error.message !== lastTerminalError) {
       emitError({ error: outcome.error.message });
     }

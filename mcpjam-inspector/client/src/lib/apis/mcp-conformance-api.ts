@@ -88,6 +88,7 @@ export async function runProtocolConformance(
     checkIds?: MCPCheckId[];
     /** The advice to run; absent runs all of it, empty runs none. */
     readinessIds?: MCPReadinessId[];
+    promptOverrides?: ConformanceProbes["promptOverrides"];
     probes?: ConformanceProbes;
   },
 ): Promise<{ success: boolean; result: MCPConformanceResult }> {
@@ -98,6 +99,9 @@ export async function runProtocolConformance(
       : {}),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
     ...(options?.readinessIds ? { readinessIds: options.readinessIds } : {}),
+    ...(options?.promptOverrides
+      ? { promptOverrides: options.promptOverrides }
+      : {}),
     ...protocolProbeFields(options?.probes),
   };
   return runByMode({
@@ -121,11 +125,16 @@ export async function runAppsConformance(
   options?: ConformanceRunBudget & {
     checkIds?: MCPAppsCheckId[];
     protocolVersion?: McpProtocolVersion;
+    /** The UI tool `ui-tool-result-content-present` calls. */
+    uiToolResultProbe?: ConformanceProbe;
   },
 ): Promise<{ success: boolean; result: MCPAppsConformanceResult }> {
   const checkFields = {
     ...conformanceBudgetFields(options),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
+    ...(options?.uiToolResultProbe
+      ? { uiToolResultProbe: options.uiToolResultProbe }
+      : {}),
     ...(options?.protocolVersion
       ? { protocolVersion: options.protocolVersion }
       : {}),
@@ -230,6 +239,8 @@ export async function startOAuthConformance(
 export async function submitOAuthConformanceCode(input: {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   iss?: string;
 }, options?: { signal?: AbortSignal }): Promise<{ success: boolean }> {

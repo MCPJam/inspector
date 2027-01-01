@@ -12,12 +12,14 @@ import { inspectorDiscoveryRunMetadata } from "../../utils/discovery-run-metadat
  * server first. A setting the vendor's app can't honor throws
  * `WebClientTurnRefusedError` before anything runs.
  */
+import { randomUUID } from "node:crypto";
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
   type ModelMessage,
   type UIMessageChunk,
 } from "ai";
+import { CLAUDE_WEB_DEFAULT_MODEL_ID, claudeWebModelIdNamed } from "@/shared/claude-web-models";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { approvalAnswerOf } from "@/shared/tool-approval";
 import {
@@ -32,11 +34,13 @@ import { buildHarnessMcpAtTurn } from "../../utils/harness/harness-mcp-receipt.j
 import { resolveHarnessMcpPlan } from "../../utils/harness/harness-mcp-plan.js";
 import {
   harnessSystemPromptRefusalReason,
+  turnReasoningEffortOf,
   type HarnessUnavailableKind,
 } from "../../utils/harness/harness-availability.js";
 import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import { harnessToolApprovalRefusalReason } from "../../utils/harness/harness-tool-approval.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
+import { CHATGPT_HOSTED_REFUSAL } from "../../utils/harness/real-ui/chatgpt-web.js";
 import type { RealUiFailure } from "../../utils/harness/real-ui/page-module.js";
 import {
   createUiChunkProvenanceSigner,
@@ -46,10 +50,18 @@ import type {
   ChatEngineLoopResult,
   MCPJamHandlerOptions,
 } from "../../utils/mcpjam-stream-handler.js";
-import { runWebClientTurn } from "./run-web-client-turn.js";
-import { webClientEnvironmentFor } from "./web-client-environment.js";
+import { logger } from "../../utils/logger.js";
+import type { ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
+import type { ChunkWriter } from "../../utils/stream-turn-driver.js";
+import { calledAppTool } from "./evidence/app-tools.js";
+import { webClientScope } from "./forwarding-recorder.js";
+import { runWebClientTurn, type HeldWebTurn, type WebTurnReply } from "./run-web-client-turn.js";
+import { watchTurnCalls } from "./turn-calls.js";
+import { createWebTurnStream } from "./web-client-turn-stream.js";
+import { webClientEnvironmentFor, webClientTurnsRunHosted } from "./web-client-environment.js";
+import type { WebChatStart } from "./web-chat-threads.js";
 import { WebAccountUnavailableError, rotateRunAccounts } from "./web-client-run.js";
-import { webTurnMessages, webTurnSpans } from "./web-client-trace.js";
+import { webTurnMessages, webTurnSpans, withTurnCalls } from "./web-client-trace.js";
 import {
   ambiguousExecutionMessage,
   runRecoverableWebTurn,
@@ -114,11 +126,12 @@ function lastUserText(messages: readonly ModelMessage[]): string {
 
 /**
  * A turn refused before its page is driven, for a setting the vendor's app
- * can't honor. `kind` is the one the preflight refuses the same setting with.
+ * can't honor or a browser it can't run in. `kind` is the one the preflight
+ * refuses the same setting with.
  */
 export class WebClientTurnRefusedError extends Error {
   constructor(
-    readonly kind: Extract<HarnessUnavailableKind, "tool-approval" | "setting-unsupported">,
+    readonly kind: Extract<HarnessUnavailableKind, "tool-approval" | "setting-unsupported" | "surface-unsupported">,
     message: string,
   ) {
     super(message);
@@ -157,6 +170,18 @@ function refuseUnsupportedSettings(runtimeId: WebClientRuntimeId, options: MCPJa
   }
 }
 
+/**
+ * ChatGPT's prompt goes in after its plugin's mention, which the hosted
+ * browser can't type. The page refuses that too, but only once a browser is
+ * open, and there recovery reads it as a lost browser and opens another to
+ * retry; refused here, no browser opens at all.
+ */
+function refuseHostedChatGpt(runtimeId: WebClientRuntimeId): void {
+  if (runtimeId === "chatgpt-web" && webClientTurnsRunHosted()) {
+    throw new WebClientTurnRefusedError("surface-unsupported", CHATGPT_HOSTED_REFUSAL);
+  }
+}
+
 export async function runWebClientHarnessTurn(
   options: MCPJamHandlerOptions,
   streamSink: "ui" | "none",
@@ -167,6 +192,7 @@ export async function runWebClientHarnessTurn(
     throw new Error("This turn is not a web client turn.");
   }
   refuseUnsupportedSettings(runtimeId, options);
+  refuseHostedChatGpt(runtimeId);
   const name = WEB_CLIENT_DISPLAY_NAMES[vendor];
   if (!options.projectId) {
     throw new Error(`${name} runs on a project's web account. Open a project, then send again.`);
@@ -197,15 +223,46 @@ export async function runWebClientHarnessTurn(
   }
   const messages = options.messages;
   const promptIndex = Math.max(0, messages.filter((m) => m.role === "user").length - 1);
+  // Minted here, not by the turn, so this turn's calls can be watched from
+  // before its first window opens (`turn-calls.ts`). A retry keeps it.
+  const turnId = randomUUID();
+  const serverIds = options.selectedServers ?? [];
+  const threadId = options.evalIterationId
+    ? `iteration:${options.evalIterationId}`
+    : options.chatSessionId
+      ? `chat:${options.chatSessionId}`
+      : undefined;
+  // The turn's effort, else its saved selection's; the adapter's table has
+  // already refused one the site can't be set to.
+  const reasoningEffort = turnReasoningEffortOf(options);
   const run = async (
     onPaused?: WebTurnPauseListener,
+    writer?: ChunkWriter,
   ): Promise<ChatEngineLoopResult> => {
+    const stream = createWebTurnStream({
+      ...(writer ? { writer } : {}),
+      turnId,
+      promptIndex,
+      modelId: options.modelId,
+      harness: runtimeId,
+      startedAt: Date.now(),
+      ...(options.onToolCall ? { onToolCall: options.onToolCall } : {}),
+      ...(options.onToolResult ? { onToolResult: options.onToolResult } : {}),
+    });
+    // The turn's own calls, raw, as the endpoint forwards them.
+    const watch = watchTurnCalls({ turnId, serverIds, onUpdate: (call) => stream.call(call) });
+    stream.start();
+    // Logs: the endpoint files this turn's frames under the turn's scope.
+    options.onHarnessMcpReady?.(Object.fromEntries(serverIds.map((id) => [id, webClientScope(id, turnId)])));
     const turn = {
       runtimeId,
       projectId: options.projectId!,
-      serverIds: options.selectedServers ?? [],
+      serverIds,
       prompt: lastUserText(messages),
+      modelId: options.modelId,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
       runId,
+      turnId,
       ...(options.evalIterationId ? { iterationId: options.evalIterationId } : {}),
       approval: {
         requireToolApproval: options.requireToolApproval === true,
@@ -222,6 +279,26 @@ export async function runWebClientHarnessTurn(
         : {}),
       environment,
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
+      // Only an eval asks for pictures of the vendor's page; the Playground never pays for them.
+      evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
+      // claude.ai can show the reply before the App's frame: a tool that declares an App means one is coming.
+      expectsApp: () => calledAppTool(watch.calls(), options.mcpClientManager, serverIds),
+      // Only an eval with steps on the vendor's App keeps the window open after the reply.
+      holdForSteps: Boolean(options.evalIterationId && options.onWebTurnHeld),
+      // Only an eval records the vendor's window, from the send until it closes.
+      video: Boolean(options.evalIterationId && options.onWebTurnVideo),
+      onVideo: (video: ScreenRecordingResult) => options.onWebTurnVideo?.({ ...video, turnId, promptIndex }),
+      // A Playground chat, or an eval iteration's turns, go on in one vendor chat.
+      ...(threadId ? { thread: { key: `${runtimeId}:${options.projectId}:${threadId}`, promptIndex } } : {}),
+      onChatStart: (start: WebChatStart) => {
+        if (start !== "reopen_failed" && start !== "not_continued") return;
+        logger.info("[web-clients] the turn started a new chat in place of the conversation's own", { runtimeId, start, promptIndex });
+        stream.chatReset(start === "reopen_failed" ? "web-chat-gone" : "web-chat-not-continued");
+      },
+      onReply: (reply: WebTurnReply) => {
+        stream.calls(withTurnCalls(reply.toolCalls, watch.calls()));
+        stream.reply(reply.replyText);
+      },
     };
     const recovery = webRecovery();
     let result: RecoverableWebTurnResult;
@@ -230,6 +307,10 @@ export async function runWebClientHarnessTurn(
         ? await runRecoverableWebTurn(turn, recovery, onPaused)
         : await runWebClientTurn(turn);
     } catch (error) {
+      await watch.close();
+      // Cards already streamed are closed and kept in the snapshot.
+      if (!options.abortSignal?.aborted)
+        stream.finish({ messages, spans: [], calls: withTurnCalls([], watch.calls()), failed: true });
       // The run's account is gone, so the run's pool stops handing it out.
       if (error instanceof WebAccountUnavailableError) runContext?.onAccountLost?.(error.message);
       // A Stop while the turn still waited its turn, before any page was
@@ -238,6 +319,10 @@ export async function runWebClientHarnessTurn(
         return { messageHistory: messages, aborted: true };
       throw error;
     }
+    // Another replica's late frames are drained before the turn is told.
+    await watch.close();
+    const calls = withTurnCalls(result.toolCalls, watch.calls());
+    const modelId = traceModelId(options.modelId, result.ok ? result.page : undefined);
     const traceOf = (failed: boolean): PersistedTurnTrace => ({
       ...inspectorDiscoveryRunMetadata(undefined, true),
       turnId: result.turnId,
@@ -245,16 +330,16 @@ export async function runWebClientHarnessTurn(
       startedAt: result.startedAt,
       endedAt: result.endedAt,
       spans: webTurnSpans({
-        calls: result.toolCalls,
+        calls,
         turnId: result.turnId,
         startedAt: result.startedAt,
         endedAt: result.endedAt,
         promptIndex,
-        modelId: options.modelId,
+        modelId,
         failed,
       }),
       finishReason: failed ? "error" : "stop",
-      modelId: options.modelId,
+      modelId,
     });
     // A Stop ends the turn as the person's, whatever the page was doing.
     if (!result.ok && options.abortSignal?.aborted) return { messageHistory: messages, aborted: true };
@@ -266,8 +351,13 @@ export async function runWebClientHarnessTurn(
       // A signed-out account can't serve the run's later sessions either.
       if (result.failure.kind === "needs_sign_in") runContext?.onAccountLost?.(message);
       // What reached the server stays on the record; the run still failed.
-      throw new WebClientRunError(result.failure, message, result.stop, traceOf(true));
+      const failedTrace = traceOf(true);
+      stream.calls(calls);
+      stream.finish({ messages, spans: failedTrace.spans, calls, failed: true });
+      throw new WebClientRunError(result.failure, message, result.stop, failedTrace);
     }
+    if (result.evidence) options.onWebTurnEvidence?.({ ...result.evidence, turnId: result.turnId, promptIndex });
+    if (result.held) handOver(result.held, promptIndex, options.onWebTurnHeld);
     const adapter = getHarnessAdapter(runtimeId);
     const plan = resolveHarnessMcpPlan({
       dispatch: { mcpClient: "harness" },
@@ -302,8 +392,11 @@ export async function runWebClientHarnessTurn(
     };
     const messageHistory = [
       ...messages,
-      ...webTurnMessages(result.page.conversation, result.toolCalls, result.turnId),
+      ...webTurnMessages(result.page.conversation, calls, result.turnId),
     ];
+    stream.calls(calls);
+    stream.reply(result.page.conversation.replyText);
+    stream.finish({ messages: messageHistory, spans: turnTrace.spans, calls, failed: false });
     await options.onConversationComplete?.(messageHistory, turnTrace);
     return { messageHistory, turnTrace, aborted: false };
   };
@@ -321,24 +414,15 @@ export async function runWebClientHarnessTurn(
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
       // The pause panel's data: who can finish signing in, and the request.
-      settled = await run((paused, turnId) => {
+      settled = await run((paused, pausedTurnId) => {
         writer.write({ type: "data-web-run-paused", data: { ...paused, clientName: name } });
         const interval = options.heartbeatIntervalMs ?? 15_000;
         if (!Number.isFinite(interval) || interval < 1) return;
         const timer = setInterval(() => {
-          writeTraceEvent(writer, { type: "heartbeat", turnId, promptIndex });
+          writeTraceEvent(writer, { type: "heartbeat", turnId: pausedTurnId, promptIndex });
         }, interval);
         return () => clearInterval(timer);
-      });
-      if (settled.aborted) return;
-      const reply = settled.messageHistory.at(-1);
-      const text =
-        reply && Array.isArray(reply.content)
-          ? reply.content.map((part) => (part.type === "text" ? part.text : "")).join("")
-          : "";
-      writer.write({ type: "text-start", id: "web-reply" });
-      writer.write({ type: "text-delta", id: "web-reply", delta: text });
-      writer.write({ type: "text-end", id: "web-reply" });
+      }, writer);
     },
     onError: (error) => (error instanceof Error ? error.message : String(error)),
   });
@@ -362,4 +446,34 @@ export async function runWebClientHarnessTurn(
         : stream,
     }),
   };
+}
+
+/** Gives a held turn to its holder; with none, or one that fails, the turn closes. */
+function handOver(held: HeldWebTurn, promptIndex: number, onHeld: MCPJamHandlerOptions["onWebTurnHeld"]): void {
+  try {
+    if (onHeld) {
+      onHeld({ ...held, promptIndex });
+      return;
+    }
+  } catch (error) {
+    logger.warn("[web-clients] a held turn could not be handed over; closing it", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+  void held.release();
+}
+
+/**
+ * The model a web turn's trace names: the run's own when the chat was set
+ * to it, else the model the chat used. That one is named by its Claude web
+ * id where it has one (`claude-web/default` runs on `claude-web/sonnet-5.5`),
+ * and by the vendor's name otherwise (a model the turn couldn't set).
+ */
+export function traceModelId(
+  runModelId: string,
+  page: { model?: string; modelPinned?: true } | undefined,
+): string {
+  if (!page?.model) return runModelId;
+  if (page.modelPinned && runModelId !== CLAUDE_WEB_DEFAULT_MODEL_ID) return runModelId;
+  return claudeWebModelIdNamed(page.model) ?? page.model;
 }

@@ -163,15 +163,13 @@ function harnessNeedsCanonicalModelReason(
   const name = getHarnessAdapter(harness).displayName;
   const pairs = [...byRaw.entries()]
     .slice(0, 10)
-    .map(([raw, canonical]) => `"${raw}" → "${canonical}"`)
+    .map(([raw, canonical]) => `"${raw}" (use "${canonical}")`)
     .join(", ");
   const more = byRaw.size > 10 ? `, +${byRaw.size - 10} more` : "";
   return (
-    `the ${name} harness leases model credentials against the model id this ` +
-    "run pinned, and these cases pin a short form that the runtime resolves " +
-    "to a different string — the lease would be refused mid-run, after the " +
-    "iteration's box had already started. Save the case with the full id " +
-    `instead: ${pairs}${more}`
+    `Couldn't start this run on ${name}: a case names its model by a short ` +
+    `name ${name} can't use, ${pairs}${more}. Open the case, choose the ` +
+    "model again from the model list, and save it."
   );
 }
 

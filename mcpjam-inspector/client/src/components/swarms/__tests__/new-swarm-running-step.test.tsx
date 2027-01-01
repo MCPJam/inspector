@@ -576,6 +576,28 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent("May not have run.");
   });
 
+  it("shows a retry reason for a sandbox capacity failure without a transcript", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 3,
+          chatSessionId: "missing-session",
+        }}
+        stream={{ ...streamState, sessions: {}, cellStatus: {}, connected: false }}
+        convexSession={null}
+        attempt={{ status: "failed", errorCode: "sandbox_at_capacity" }}
+        fallbackTrace={null}
+        runStatus="partial"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("swarm-live-pane-failure")).toHaveTextContent(
+      /at capacity.*try the run again/i,
+    );
+  });
+
   it("does not reassure with Done when a completed attempt saved an empty transcript", () => {
     persistedState.trace = { traceVersion: 1, messages: [] };
     render(

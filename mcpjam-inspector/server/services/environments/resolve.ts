@@ -507,8 +507,8 @@ export function environmentModelRequiredError(
 export function environmentLaunchConflictError(error?: unknown): WebRouteError {
   const message =
     error !== undefined && environmentConflictKind(error) === "drift"
-      ? "This environment's host or server group changed while the run was being prepared — retry the run."
-      : "Environment changed — retry the run.";
+      ? "This environment's host or server group changed while the run was being prepared. Retry the run."
+      : "The environment changed. Retry the run.";
   return new WebRouteError(
     409,
     ErrorCode.ENVIRONMENT_REVISION_CONFLICT,

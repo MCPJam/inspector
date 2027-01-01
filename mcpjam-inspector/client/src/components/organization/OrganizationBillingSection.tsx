@@ -174,16 +174,17 @@ function getPlanColumnCta(params: {
   const isHigherTier = getPlanRank(plan) > getPlanRank(currentPlan);
   const isDowngrade = getPlanRank(plan) < getPlanRank(currentPlan);
   const isEnterprisePlan = plan === "enterprise";
+  const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
   if (isCurrentPlan) {
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
 
-  if (isEnterprisePlan || params.contractManaged) {
+  if (isEnterprisePlan || isEnterpriseToFree || params.contractManaged) {
     return {
       label: "Contact us",
       disabled: false,
-      variant: "outline",
+      variant: isEnterprisePlan && isHigherTier ? "default" : "outline",
       onClick: navigateToSupport,
     };
   }

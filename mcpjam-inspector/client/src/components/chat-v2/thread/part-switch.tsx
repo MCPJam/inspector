@@ -72,6 +72,7 @@ import {
   widgetSlotShouldRender,
 } from "@/components/chat-v2/thread/tool-render-overrides";
 import { WidgetReplay } from "./widget-replay";
+import { LiveReasoningBlock } from "./parts/live-reasoning-block";
 import { isFailedWidgetResult } from "./widget-result-policy";
 import {
   computeWidgetRecordMode,
@@ -244,11 +245,14 @@ function LivePartSwitch({
   tornDownWidgetIds?: ReadonlySet<string>;
   displayMode?: DisplayMode;
   onDisplayModeChange?: (mode: DisplayMode) => void;
-  onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
+  onToolApprovalResponse?: (options: {
+    id: string;
+    approved: boolean;
+  }) => void | Promise<boolean>;
   onForwardingToolApprovalResponse?: (options: {
     id: string;
     approved: boolean;
-  }) => void;
+  }) => void | Promise<boolean>;
   messageParts?: AnyPart[];
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
@@ -1024,6 +1028,13 @@ function LivePartSwitch({
     case "text":
       return <TextPart text={part.text} role={role} />;
     case "reasoning":
+      if (
+        hostStyle === "mcpjam" &&
+        (reasoningDisplayMode === "collapsed" ||
+          reasoningDisplayMode === "collapsible")
+      ) {
+        return <LiveReasoningBlock text={part.text} state={part.state} />;
+      }
       return (
         <ReasoningPart
           text={part.text}

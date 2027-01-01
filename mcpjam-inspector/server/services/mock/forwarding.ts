@@ -94,8 +94,23 @@ async function closeQuietly(manager: Pick<MCPClientManager, "disconnectAllServer
   }
 }
 
+/**
+ * Why the sign-in's real-server account cannot be used, if it cannot. A call
+ * then fails with this, and never falls back to another account (D18).
+ */
+export function realAccountProblem(resolved: ResolvedMock): string | undefined {
+  const account = resolved.realAccount;
+  if (!account || account.state === "ok") return undefined;
+  const what = account.state === "removed" ? "was removed" : "needs reconnecting";
+  return `Live calls to ${account.serverName ?? "the real server"} use your account ${account.name}, which ${what}. Sign in to the mock again to choose another account.`;
+}
+
 export function forwardingRealServer(input: ForwardingInput): ForwardingReal {
-  const { resolved, check } = input;
+  const { resolved } = input;
+  const accountProblem = realAccountProblem(resolved);
+  // An unusable account reads like blocked forwarding: discovery from the pinned listing, no dispatch.
+  const check: ForwardingInput["check"] = async (signal) =>
+    accountProblem ? { allowed: false, reason: "no_access" } : input.check(signal);
   const id = resolved.baseServerId;
   const pinned: PinnedDiscovery = resolved.discovery ?? {};
   let opened: Promise<{ manager: MCPClientManager; live: LiveRealServer }> | undefined;
@@ -206,7 +221,7 @@ export function forwardingRealServer(input: ForwardingInput): ForwardingReal {
       const verdict = await check(options?.signal);
       return verdict.allowed
         ? { allowed: true }
-        : { allowed: false, reason: verdict.reason, message: FORWARD_REFUSAL_MESSAGES[verdict.reason] };
+        : { allowed: false, reason: verdict.reason, message: accountProblem ?? FORWARD_REFUSAL_MESSAGES[verdict.reason] };
     },
     callTool: async (call) => {
       const refused = await refuseTaskCall(call.name);

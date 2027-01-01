@@ -46,12 +46,14 @@ export function ConformanceToolArgs({
   inputSchema,
   argProperties,
   value,
+  includeOptionalDefaults = true,
   onChange,
   onInvalidChange,
 }: {
   inputSchema?: Record<string, unknown>;
   argProperties?: Record<string, unknown>;
   value: Record<string, unknown>;
+  includeOptionalDefaults?: boolean;
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
@@ -85,6 +87,7 @@ export function ConformanceToolArgs({
     <SchemaArgsForm
       inputSchema={inputSchema!}
       value={value}
+      includeOptionalDefaults={includeOptionalDefaults}
       onChange={onChange}
       onInvalidChange={onInvalidChange}
     />
@@ -94,11 +97,13 @@ export function ConformanceToolArgs({
 function SchemaArgsForm({
   inputSchema,
   value,
+  includeOptionalDefaults,
   onChange,
   onInvalidChange,
 }: {
   inputSchema: Record<string, unknown>;
   value: Record<string, unknown>;
+  includeOptionalDefaults: boolean;
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
@@ -108,8 +113,17 @@ function SchemaArgsForm({
   // (a reset, another row's choice) re-derive the fields, as
   // `RawArgsJsonEditor` does with its text.
   const valueKey = JSON.stringify(value);
-  const fromValue = () =>
-    applyParametersToFields(generateFormFieldsFromSchema(inputSchema), value);
+  const fromValue = () => {
+    const fields = generateFormFieldsFromSchema(inputSchema);
+    return applyParametersToFields(
+      includeOptionalDefaults
+        ? fields
+        : fields.map((field) =>
+            field.required ? field : { ...field, isSet: false },
+          ),
+      value,
+    );
+  };
   const [draft, setDraft] = useState(() => ({
     fields: fromValue(),
     forValue: valueKey,

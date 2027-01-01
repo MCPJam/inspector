@@ -100,6 +100,36 @@ describe("local installs keep App controls in-process", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("a close on one replica ends the copy on every replica, and the next open is fresh", async () => {
+    const port = createPluginInstanceControlPort(identity, {
+      env: {},
+      hosted: false,
+    })!;
+    const closing = new PluginInstanceRegistry();
+    const other = new PluginInstanceRegistry();
+    const opened = await closing.openActivationPersistent(
+      identity,
+      { ...binding, hostRevision: "replicas" },
+      signal(),
+      port,
+    );
+    await other.getPersistent(opened.token, identity, signal(), port);
+    await closing.closePersistent(opened.token, identity, signal(), port);
+    await expect(
+      other.getPersistent(opened.token, identity, signal(), port),
+    ).rejects.toThrow("INSTANCE_UNAVAILABLE");
+    const reopened = await other.openActivationPersistent(
+      identity,
+      { ...binding, hostRevision: "replicas" },
+      signal(),
+      port,
+    );
+    expect(reopened.token).not.toBe(opened.token);
+    expect(reopened.instance.activation.operationId).not.toBe(
+      opened.instance.activation.operationId,
+    );
+  });
+
   it("enforces expiry, renewal limits and the context version contract", async () => {
     let now = 1_000_000;
     const store = new LocalPluginControlStore(() => now);

@@ -549,6 +549,12 @@ export function ShareUsageThreadDetail({
       messages: messages as any,
       widgetSnapshots,
       spans: hydratedSpans,
+      turns: turnTraces?.map((turn) => ({
+        turnId: turn.turnId,
+        promptIndex: turn.promptIndex,
+        durationMs: Math.max(0, turn.endedAt - turn.startedAt),
+        usage: turn.usage,
+      })),
       ...requestPayloadEnvelopeFields(requestPayloads),
       ...(renderObservations.length > 0
         ? { widgetRenderObservations: renderObservations }
@@ -582,6 +588,7 @@ export function ShareUsageThreadDetail({
       },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
+      showClientRefusals: thread?.sourceType === "swarm",
       hideInternalScreenshotCalls,
     });
     return {

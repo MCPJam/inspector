@@ -1,8 +1,8 @@
 import { shouldUseLocalHarness, isLocalHarnessVenue } from "../../utils/harness/local/run-resources.js";
-import { setupLocalHarness, ensureLocalHarnessTarget, localHarnessAccountEnabled, LocalRuntimePreparingError, verifyLocalHarnessMember } from "../../utils/harness/local/readiness.js";
+import { setupLocalHarness, ensureLocalHarnessTarget, localHarnessAccountEnabled, LocalFolderConsentRevokedError, LocalRuntimePreparingError, verifyLocalHarnessMember } from "../../utils/harness/local/readiness.js";
 import { DEFAULT_LOCAL_HARNESS_ID, localRuntimeOf } from "../../utils/harness/local/runtimes/index.js";
 import { harnessDisplayName } from "../../../shared/harness-model-support.js";
-import { revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, readLocalHarnessAuthorization, acknowledgeLocalHarnessAutoApprove } from "../../utils/harness/local/authorization.js";
+import { revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, readLocalHarnessConsentState, acknowledgeLocalHarnessAutoApprove } from "../../utils/harness/local/authorization.js";
 /**
  * Local-harness control routes — `/api/mcp/local-harness/*`.
  *
@@ -79,7 +79,10 @@ import {
   resolveLocalHarnessActor,
 } from "../../utils/harness/local/acting-user.js";
 import { registerLocalInstance } from "../../utils/harness/harness-model-broker.js";
-import { stopAllLocalHarnessSessions } from "../../utils/harness/local/session-registry.js";
+import {
+  stopAllLocalHarnessSessions,
+  stopLocalHarnessGrant,
+} from "../../utils/harness/local/session-registry.js";
 import { localEvalVenue } from "../../utils/harness/local/eval-venue.js";
 import {
   compareLocalHarnessConsent,
@@ -186,6 +189,7 @@ for (const path of ["/setup", "/readiness"] as const) {
     } catch (error) {
       if (error instanceof LocalRuntimePreparingError) return c.json({ state: "installing" }, 202);
       if (error instanceof LocalHarnessConsentContextChangedError) return c.json(error.responseBody(), 409);
+      if (error instanceof LocalFolderConsentRevokedError) return c.json({ error: error.message, code: error.code }, 409);
       return c.json({ error: error instanceof Error ? error.message : `${harnessDisplayName(harnessId)} setup failed` }, 409);
     }
   });
@@ -343,12 +347,13 @@ localHarness.get("/availability", async (c) => {
   const preferredVenue = projectId && await shouldUseLocalHarness(harnessId, c.req.header("authorization"), projectId) ? "local" : "hosted";
 
   const actor = projectId ? await resolveConsentActor(c) : null;
-  const authorization = actor?.ok && machineId && projectId
-    ? await readLocalHarnessAuthorization(actor.actor.userId, machineId, projectId, harnessId)
+  const consent = actor?.ok && machineId && projectId
+    ? await readLocalHarnessConsentState(actor.actor.userId, machineId, projectId, harnessId)
     : null;
   return c.json({
     harnessId,
-    autoApproveAcknowledged: Boolean(authorization?.autoApproveAcknowledgedAt),
+    autoApproveAcknowledged: Boolean(consent?.authorization?.autoApproveAcknowledgedAt),
+    consentRevoked: consent?.revoked === true,
     preferredVenue,
     setupAvailable: isLocalHarnessVenue(harnessId) && await localHarnessAccountEnabled(c.req.header("authorization"), undefined, harnessId),
     available:
@@ -767,9 +772,8 @@ localHarness.post("/consent/grant", async (c) => {
 /**
  * `POST /consent/revoke` — "Forget & re-authorize".
  *
- * Scoped to a presented grant id when one is supplied, so a delayed revoke from
- * an old tab cannot sever a newer grant; unconditional otherwise, which is what
- * the user means when they click the button with nothing in flight.
+ * Forget revokes the signed-in account's project authorization even without a
+ * cached grant. Grant-only revocation leaves authorization and newer grants in place.
  */
 localHarness.post("/consent/revoke", async (c) => {
   const actor = await resolveConsentActor(c);
@@ -780,11 +784,16 @@ localHarness.post("/consent/revoke", async (c) => {
     projectId?: unknown;
     forget?: unknown;
   } | null;
+  const { userId } = actor.actor;
+  const projectId =
+    typeof body?.projectId === "string" ? body.projectId : undefined;
   const grantId = typeof body?.grantId === "string" ? body.grantId : null;
-  if (body?.forget === true || !grantId) await revokeLocalHarnessAuthorization(actor.actor.userId, typeof body?.projectId === "string" ? body.projectId : undefined);
-  const removed = await revokeLocalHarnessGrants(
-    grantId ? { grantId } : undefined,
-  );
+  if (body?.forget === true || !grantId) {
+    const removed = await revokeLocalHarnessAuthorization(userId, projectId);
+    return c.json({ ok: true, removed });
+  }
+  const removed = await revokeLocalHarnessGrants({ userId, grantId });
+  await stopLocalHarnessGrant(userId, grantId);
   return c.json({ ok: true, removed });
 });
 

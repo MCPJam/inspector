@@ -1577,7 +1577,7 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
   });
 
   it("requires persona approvals for mounted App server tools with no saved capability profile", async () => {
-    vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", "false");
+    sharedInterfaceEnabledMock.mockResolvedValue(false);
     await startJourneyRun(baseOpts({
       harness: "codex",
       modelId: "gpt-5-nano",
@@ -1593,16 +1593,12 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
     );
   });
 
-  it.each([
-    { personaActions: false, sharedInterface: false },
-    { personaActions: false, sharedInterface: true },
-    { personaActions: true, sharedInterface: false },
-    { personaActions: true, sharedInterface: true },
-  ])(
-    "requires both approval gates for an Apps-enabled target ($personaActions/$sharedInterface)",
-    async ({ personaActions, sharedInterface }) => {
-      vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", String(personaActions));
-      sharedInterfaceEnabledMock.mockResolvedValueOnce(sharedInterface);
+  it.each([{ sharedInterface: false }, { sharedInterface: true }])(
+    "gates persona approvals for an Apps-enabled target on the shared interface rollout alone ($sharedInterface)",
+    async ({ sharedInterface }) => {
+      // A leftover deployment switch must not matter: the rollout flag decides.
+      vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", String(!sharedInterface));
+      sharedInterfaceEnabledMock.mockResolvedValue(sharedInterface);
       personaDrivesOneTurn();
       const startWorkspace = vi.fn();
       const performClientAction = vi.fn();
@@ -1652,14 +1648,14 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
         requireToolApproval: true,
       }));
 
-      expect(sharedInterfaceEnabledMock).toHaveBeenCalledTimes(personaActions ? 1 : 0);
-      if (personaActions && sharedInterface) {
+      expect(sharedInterfaceEnabledMock).toHaveBeenCalled();
+      if (sharedInterface) {
         expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
         expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
         expect(startWorkspace).toHaveBeenCalledWith(
           expect.objectContaining({ hasClientDecisions: true }),
         );
-        expect(decisions).toEqual([true, false]);
+        expect(decisions).toEqual([true, "denied"]);
         expect(performClientAction).toHaveBeenCalledTimes(2);
         const [terminal] = terminalReports();
         expect(terminal.status, String(terminal.errorMessage)).toBe("succeeded");
@@ -1675,6 +1671,8 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
             targetId: "environment:env-1",
             terminalStatus: "failed",
             errorCode: "persona_approval_unavailable",
+            errorMessage:
+              "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
           }),
         );
       }
@@ -1708,17 +1706,12 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
 
 describe("swarm runner — server-executed built-ins reach the harness", () => {
   it.each([
-    ["both switches off", false, false],
-    ["persona client-actions switch on only", true, false],
-    ["shared-interface mock true with client-actions off", false, true],
+    ["the shared interface rollout is off", false],
+    ["the shared interface rollout is on", true],
   ] as const)(
     "includes mounted app tools for native turns when %s",
-    async (_case, clientActionsEnabled, sharedInterfaceEnabled) => {
+    async (_case, sharedInterfaceEnabled) => {
       personaDrivesOneTurn();
-      vi.stubEnv(
-        "MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS",
-        String(clientActionsEnabled),
-      );
       sharedInterfaceEnabledMock.mockResolvedValue(sharedInterfaceEnabled);
       const viewTools = {
         widget_tools: { execute: vi.fn() },
@@ -1734,6 +1727,10 @@ describe("swarm runner — server-executed built-ins reach the harness", () => {
         computerUseSupported: true,
         computerWidgetTools,
         viewTools,
+        // With the rollout on, the persona drives the client's own controls.
+        startWorkspace: vi.fn(),
+        performClientAction: vi.fn(),
+        listPersonaAppControls: vi.fn(async () => []),
       }));
       prepareChatV2Mock.mockResolvedValue({
         allTools: { mcp__server_duplicate: preparedMcpTool },
@@ -1760,9 +1757,7 @@ describe("swarm runner — server-executed built-ins reach the harness", () => {
       expect(builtIns!.computer).toBe(computerWidgetTools.computer);
       expect(builtIns!.finish_widget).toBe(computerWidgetTools.finish_widget);
       expect(builtIns!.mcp__server_duplicate).toBeUndefined();
-      expect(sharedInterfaceEnabledMock).toHaveBeenCalledTimes(
-        clientActionsEnabled ? 1 : 0,
-      );
+      expect(sharedInterfaceEnabledMock).toHaveBeenCalled();
     },
   );
 
@@ -2154,6 +2149,7 @@ describe("swarm attempt box — the attempt's signal", () => {
       result: {
         ok: false,
         status: 503,
+        resource: "desktop",
         error: "The gateway is temporarily unavailable.",
       },
       errorCode: "sandbox_error",
@@ -2214,6 +2210,54 @@ describe("swarm attempt box — the attempt's signal", () => {
       }),
     );
     expect(JSON.stringify(terminalReports())).not.toMatch(/capacity/i);
+  });
+
+  it("finishes the fourth Claude Code session when sandbox capacity stays full", async () => {
+    vi.useFakeTimers();
+    personaDrivesOneTurn();
+    const startedAt = Date.now();
+    const provision = provisionJourneySandboxMock.getMockImplementation()!;
+    provisionJourneySandboxMock.mockImplementation(async (args) =>
+      args.sessionIdx === 3
+        ? {
+            ok: false,
+            status: 503,
+            code: "at_capacity",
+            retryAfterMs: 30_000,
+            error: "The sandbox pool is full.",
+          }
+        : provision(args),
+    );
+
+    const run = startJourneyRun({
+      ...baseOpts({ harness: "claude-code", builtInToolIds: [] }, 4),
+      getBearer: async () =>
+        Date.now() - startedAt >= 60_000 ? "renewed-token" : "initial-token",
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const whileWaiting = terminalReports();
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    const afterCapacityBudget = terminalReports();
+    await vi.runAllTimersAsync();
+    await run;
+
+    expect(whileWaiting.map(({ status }) => status)).toEqual([
+      "succeeded",
+      "succeeded",
+      "succeeded",
+    ]);
+    expect(afterCapacityBudget).toHaveLength(4);
+    expect(afterCapacityBudget[3]).toMatchObject({
+      sessionIdx: 3,
+      status: "failed",
+      errorCode: "sandbox_at_capacity",
+      errorMessage: expect.stringMatching(/at capacity.*try/i),
+    });
+    expect(reportAttemptMock).toHaveBeenCalledWith(
+      "https://convex.site",
+      "renewed-token",
+      expect.objectContaining({ sessionIdx: 3, status: "failed" }),
+    );
   });
 });
 

@@ -181,6 +181,14 @@ describe("caniuse report card", () => {
     ]);
   });
 
+  it("features the Not supported clients when none support it", async () => {
+    const coverage = capabilityCoverage({ ...events, read: () => [] }, clients);
+    expect(
+      coverage.probedRows.some(({ status }) => status === "supported" || status === "partial"),
+    ).toBe(false);
+    expect(await cardText(coverage)).toContain("Claude");
+  });
+
   it("keeps an unmeasured capability distinct from measured zero support", async () => {
     const unknown = capabilityCoverage(
       { ...events, read: () => undefined },
