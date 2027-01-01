@@ -12,6 +12,10 @@ on:
         description: On disposable runners, diagnose the startup stage and exercise a loopback tool
         type: boolean
         default: false
+      prepare_mac_keychain:
+        description: With renderer diagnostics, supply an empty native keychain only on a Mac runner with no default
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,11 +39,13 @@ jobs:
       - run: >-
           node --test .github/scripts/released-desktop.test.mjs
           .github/scripts/released-desktop-mac.test.mjs
+          .github/scripts/released-desktop-keychain.test.mjs
           .github/scripts/released-desktop-pipe.test.mjs
           .github/scripts/released-desktop-tools.test.mjs
       - name: Verify published artifact and observe native startup
         run: node .github/scripts/released-desktop.mjs
         env:
           INSPECT_RENDERER: ${{ inputs.inspect_renderer }}
+          PREPARE_MAC_KEYCHAIN: ${{ inputs.prepare_mac_keychain }}
           RELEASE_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}

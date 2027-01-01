@@ -1,10 +1,11 @@
 // Only the manual, hosted workflow launches a stock binary. Startup can
 // register a protocol handler and poll for updates on the disposable runner.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,6 +28,7 @@ import {
   shouldInspectBlankStartup,
 } from "./released-desktop-stages.mjs";
 
+import { prepareKeychain } from "./released-desktop-keychain.mjs";
 import { openDesktopPipe } from "./released-desktop-pipe.mjs";
 import { exerciseTools } from "./released-desktop-tools.mjs";
 
@@ -241,10 +243,11 @@ function frameworkVersion(binary) {
 // The first child has exited and released its pipes before the comparison.
 // Always propagate the original error, even when the second child connects.
 export async function verifyLaunch(
-  { platform, env, dir },
+  { platform, env, dir, session = { inUse: false } },
   launch,
   readFrameworkVersion,
   report,
+  prepare,
 ) {
   assertHostedRunner(env);
   const mac = platform === "darwin";
@@ -255,19 +258,61 @@ export async function verifyLaunch(
     if (comparison) args.push("--use-mock-keychain");
     return { home, args, stdio, mac, diagnose, comparison };
   }
+  const first = options(false);
+  const requested = mac && env.PREPARE_MAC_KEYCHAIN === "true";
+  if (
+    requested &&
+    (!diagnose ||
+      env.RUNNER_OS !== "macOS" ||
+      env.GITHUB_WORKFLOW_REF !==
+        repo + "/.github/workflows/released-desktop.yml@refs/heads/main" ||
+      !/^\/private\/tmp\/mj-[A-Za-z0-9]{6}$/.test(dir) ||
+      !prepare)
+  )
+    throw new Error(
+      "Keychain fixture requires the hosted Mac diagnostic workflow",
+    );
+  // This run has a different OS precondition from the unprepared baseline.
+  // Never report a mock comparison as a successful launch.
+  const fixture = requested ? prepare(first.home) : undefined;
   let blank = false;
+  let finished = false;
   try {
-    return await launch(options(false), () => {
-      blank = true;
-    });
+    if (fixture)
+      await report({ event: "mac_runner_keychain", state: fixture.state });
+    const result = await launch(
+      first,
+      () => {
+        blank = true;
+      },
+      session,
+    );
+    if (session.inUse) throw new Error("Desktop exit unconfirmed");
+    finished = true;
+    fixture?.close();
+    return result;
   } catch (error) {
+    // A failed teardown is not permission to delete a live process's files.
+    // The hosted VM owns cleanup in this case, even if a mock might succeed.
+    if (session.inUse) throw error;
+    if (fixture && !finished) {
+      try {
+        fixture.close();
+      } catch (cleanup) {
+        throw new AggregateError(
+          [error, cleanup],
+          "Mac startup and runner cleanup failed",
+          { cause: error },
+        );
+      }
+    }
     if (mac && diagnose && blank) {
       let supported = false;
       let result = "unsupported";
       try {
         supported = readFrameworkVersion() === "43.8.3";
         if (supported) {
-          await launch(options(true));
+          await launch(options(true), undefined, session);
           result = "subscribed";
         }
       } catch {
@@ -283,9 +328,9 @@ export async function verifyLaunch(
   }
 }
 
-async function observe(binary, version, options, onBlank) {
+async function observe(binary, version, options, onBlank, session) {
   const { home, args, stdio, mac, diagnose, comparison } = options;
-  mkdirSync(home, { mode: 0o700 });
+  if (comparison) mkdirSync(home, { mode: 0o700 });
   const port = await freePort();
   const start = performance.now();
   const child = spawn(binary, args, {
@@ -293,6 +338,7 @@ async function observe(binary, version, options, onBlank) {
     cwd: home,
     stdio,
   });
+  session.inUse = true;
   const probe = diagnose ? openDesktopPipe(child, port) : null;
   const output = mac ? stageReader(child.stdout) : null;
   const errors = mac ? stageReader(child.stderr) : null;
@@ -355,7 +401,7 @@ async function observe(binary, version, options, onBlank) {
       );
     return blank;
   }
-  return watchLaunch({ child, probe, exited }, run, diagnoseFailure, onBlank);
+  return watchLaunch({ child, probe, exited, session }, run, diagnoseFailure, onBlank);
 }
 
 async function closeDesktop({ child, probe, exited }) {
@@ -407,6 +453,7 @@ export async function watchLaunch(desktop, run, diagnose, onBlank) {
   }
   try {
     await closeDesktop(desktop);
+    if (desktop.session) desktop.session.inUse = false;
   } catch (error) {
     throw failure ? failure.error : error;
   }
@@ -427,6 +474,7 @@ if (import.meta.main) {
     }),
   );
   const asset = publishedAsset(release, version, platform);
+  const session = { inUse: false };
   const dir = mkdtempSync(
     scratchPrefix(platform === "darwin", process.env.INSPECT_RENDERER === "true"),
   );
@@ -448,11 +496,14 @@ if (import.meta.main) {
       platform,
       dir,
     );
+    // Exclusive creation prevents an archive from choosing the profile path.
+    mkdirSync(join(dir, "home"), { mode: 0o700 });
     const timings = await verifyLaunch(
-      { platform, env: process.env, dir },
-      (options, onBlank) => observe(binary, version, options, onBlank),
+      { platform, env: process.env, dir, session },
+      (options, onBlank, state) => observe(binary, version, options, onBlank, state),
       () => frameworkVersion(binary),
       (report) => writeSync(2, JSON.stringify(report) + "\n"),
+      (home) => prepareKeychain(home, spawnSync, lstatSync),
     );
     process.stdout.write(
       JSON.stringify({
@@ -464,7 +515,7 @@ if (import.meta.main) {
       }) + "\n",
     );
   } finally {
-    rmSync(dir, {
+    if (!session.inUse) rmSync(dir, {
       recursive: true,
       force: true,
       maxRetries: 8,

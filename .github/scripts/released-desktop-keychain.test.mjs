@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { join } from "node:path";
+// The same runner as @mcpjam/testing/property, before installing dependencies.
+import { checkProperty, PropertyFailure } from "../../testing/src/property.ts";
+import { prepareKeychain } from "./released-desktop-keychain.mjs";
+import { verifyLaunch, watchLaunch } from "./released-desktop.mjs";
+
+const env = {
+  GITHUB_ACTIONS: "true",
+  GITHUB_REPOSITORY: "MCPJam/inspector",
+  GITHUB_EVENT_NAME: "workflow_dispatch",
+  GITHUB_REF: "refs/heads/main",
+  GITHUB_WORKFLOW_REF:
+    "MCPJam/inspector/.github/workflows/released-desktop.yml@refs/heads/main",
+  RUNNER_ENVIRONMENT: "github-hosted",
+  RUNNER_OS: "macOS",
+  PREPARE_MAC_KEYCHAIN: "true",
+  INSPECT_RENDERER: "true",
+  GH_TOKEN: "NEVER_FORWARD",
+};
+
+const dir = "/private/tmp/mj-aBcd12";
+
+test("a hosted Mac with no default keychain exercises the signed build without a mock", async () => {
+  const events = [];
+  let ready = false;
+  const result = await verifyLaunch(
+    { platform: "darwin", env, dir },
+    async ({ args, comparison }) => {
+      assert.equal(ready, true, "runner has no default keychain at startup");
+      assert.equal(comparison, false);
+      assert.ok(!args.includes("--use-mock-keychain"));
+      events.push("launch");
+      return { subscribed: true };
+    },
+    () => assert.fail("unneeded comparison"),
+    (x) => events.push(x),
+    (home) => {
+      assert.equal(home, join(dir, "home"));
+      ready = true;
+      return { state: "temporary", close: () => events.push("cleanup") };
+    },
+  );
+  assert.deepEqual(result, { subscribed: true });
+  assert.deepEqual(events, [
+    { event: "mac_runner_keychain", state: "temporary" },
+    "launch",
+    "cleanup",
+  ]);
+});
+
+function launchCases(verify) {
+  return async (draw) => {
+    const platform = draw.pick(["darwin", "win32"]);
+    const requested = draw.pick(["true", "false", undefined]);
+    const inspect = draw.pick(["true", "false"]);
+    const guard = draw.pick([
+      "valid",
+      "wrong workflow",
+      "wrong OS",
+      "wrong directory",
+    ]);
+    const outcome = draw.pick(["started", "failed", "blank"]);
+    const cleanup = draw.pick(["clean", "failed"]);
+    const runtime = {
+      ...env,
+      INSPECT_RENDERER: inspect,
+      PREPARE_MAC_KEYCHAIN: requested,
+      ...(guard === "wrong workflow" && { GITHUB_WORKFLOW_REF: "unknown" }),
+      ...(guard === "wrong OS" && { RUNNER_OS: "Linux" }),
+    };
+    const calls = [];
+    const original = new Error("timeout");
+    const teardown = new Error("could not remove fixture");
+    const active = platform === "darwin" && requested === "true";
+    const refused = active && (inspect !== "true" || guard !== "valid");
+    const invoke = () =>
+      verify(
+        {
+          platform,
+          env: runtime,
+          dir: guard === "wrong directory" ? "/tmp" : dir,
+        },
+        async ({ comparison, args }, blank) => {
+          calls.push(comparison ? "mock" : "primary");
+          assert.equal(args.includes("--use-mock-keychain"), comparison);
+          if (comparison || outcome === "started") return 42;
+          if (outcome === "blank") blank();
+          throw original;
+        },
+        () => "43.8.3",
+        ({ event }) => calls.push(event),
+        () => {
+          calls.push("setup");
+          return {
+            state: "temporary",
+            close() {
+              calls.push("cleanup");
+              if (cleanup === "failed") throw teardown;
+            },
+          };
+        },
+      );
+    if (refused) {
+      await assert.rejects(invoke(), /hosted Mac diagnostic workflow/);
+      assert.deepEqual(calls, []);
+      draw.saw("refused");
+      return;
+    }
+    const broken = active && cleanup === "failed";
+    if (outcome === "started" && !broken) assert.equal(await invoke(), 42);
+    else
+      await assert.rejects(invoke(), (e) =>
+        outcome === "started"
+          ? e === teardown
+          : broken
+            ? e.cause === original && e.errors[1] === teardown
+            : e === original,
+      );
+    const compare =
+      !broken &&
+      platform === "darwin" &&
+      inspect === "true" &&
+      outcome === "blank";
+    assert.deepEqual(calls, [
+      ...(active ? ["setup", "mac_runner_keychain"] : []),
+      "primary",
+      ...(active ? ["cleanup"] : []),
+      ...(compare ? ["mock", "mac_mock_keychain_comparison"] : []),
+    ]);
+    draw.saw(active ? "prepared" : "unchanged");
+  };
+}
+
+test("preparation is opt-in, precedes startup, and cannot mask a failure", async () => {
+  const opts = { everyCase: true, maxCases: 288 };
+  const out = await checkProperty(launchCases(verifyLaunch), opts);
+  assert.equal(out.cases, 288);
+  assert.deepEqual(
+    { ...out.saw },
+    { prepared: 6, refused: 42, unchanged: 240 },
+  );
+  for (const broken of [
+    (config, ...rest) =>
+      verifyLaunch(
+        { ...config, env: { ...config.env, PREPARE_MAC_KEYCHAIN: "false" } },
+        ...rest,
+      ),
+    (...args) => verifyLaunch(...args).catch(() => 42),
+  ]) {
+    const fail = await checkProperty(launchCases(broken), opts).catch((e) => e);
+    assert.ok(fail instanceof PropertyFailure);
+    const replay = { replay: fail.replay };
+    await assert.rejects(
+      checkProperty(launchCases(broken), replay),
+      PropertyFailure,
+    );
+    await checkProperty(launchCases(verifyLaunch), replay);
+  }
+});
+
+test("a local or self-hosted run cannot prepare a keychain", async () => {
+  for (const change of [
+    { RUNNER_ENVIRONMENT: "self-hosted" },
+    { GITHUB_ACTIONS: undefined },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_REF: "refs/heads/test" },
+    { GITHUB_REPOSITORY: "other/inspector" },
+  ]) {
+    await assert.rejects(
+      verifyLaunch(
+        { platform: "darwin", env: { ...env, ...change }, dir },
+        assert.fail,
+        assert.fail,
+        assert.fail,
+        assert.fail,
+      ),
+      /disposable hosted/,
+    );
+  }
+});
+
+test("fixture verification and removal cannot operate on an existing or swapped file", async () => {
+  const result = await checkProperty(
+    (draw) => {
+      const setup = draw.pick([0, 10, 11, 12, 13, 14, 15, 1, null]);
+      const verify = draw.pick([0, 1, null]);
+      const cleanup = draw.pick([0, 1, null]);
+      const identity = draw.pick([
+        "same",
+        "symlink",
+        "different",
+        "other volume",
+      ]);
+      const home = join(dir, "home");
+      const events = [];
+      const stat = (file) => {
+        assert.equal(file, join(home, "release-test.keychain-db"));
+        const original = events.length === 1;
+        return {
+          ino: !original && identity === "different" ? 2 : 1,
+          dev: !original && identity === "other volume" ? 2 : 1,
+          isFile: () => original || identity !== "symlink",
+        };
+      };
+      const run = (bin, args, options) => {
+        assert.equal(options.stdio, "ignore");
+        assert.ok(options.timeout > 0 && options.timeout <= 60000);
+        if (bin === "/usr/bin/security") {
+          assert.deepEqual(args, [
+            "delete-keychain",
+            join(home, "release-test.keychain-db"),
+          ]);
+          assert.deepEqual(options.env, { HOME: home });
+          events.push("delete");
+          return { status: cleanup };
+        }
+        assert.equal(bin, "/usr/bin/swift");
+        const phase = events.length ? "verify" : "prepare";
+        assert.deepEqual(options.env, { HOME: home, PHASE: phase });
+        assert.equal(args[0], "-e");
+        events.push(phase);
+        return {
+          status: phase === "verify" ? verify : setup,
+          stdout: "PRIVATE",
+          stderr: "PRIVATE",
+        };
+      };
+      function attempt() {
+        const fixture = prepareKeychain(home, run, stat);
+        fixture.close();
+        return fixture.state;
+      }
+      if (setup === 10) assert.equal(attempt(), "existing");
+      else if (
+        setup === 0 &&
+        verify === 0 &&
+        identity === "same" &&
+        cleanup === 0
+      )
+        assert.equal(attempt(), "temporary");
+      else
+        assert.throws(
+          attempt,
+          (e) => e instanceof Error && !e.message.includes("PRIVATE"),
+        );
+      assert.deepEqual(events, [
+        "prepare",
+        ...(setup === 0 ? ["verify"] : []),
+        ...(setup === 0 && identity === "same" ? ["delete"] : []),
+      ]);
+      draw.saw(setup === 0 ? "created" : "no mutation");
+    },
+    { everyCase: true, maxCases: 324 },
+  );
+  assert.equal(result.cases, 324);
+  assert.deepEqual({ ...result.saw }, { created: 36, "no mutation": 288 });
+});
+
+test("a live or unconfirmed child keeps ownership of its keychain until VM disposal", async () => {
+  const calls = [];
+  const original = new Error("startup");
+  const session = { inUse: false };
+  await assert.rejects(
+    verifyLaunch(
+      { platform: "darwin", env, dir, session },
+      async (_options, onBlank) => {
+        session.inUse = true;
+        return watchLaunch(
+          {
+            child: {
+              exitCode: null,
+              signalCode: null,
+              kill: () => false,
+              stdio: [],
+            },
+            exited: new Promise(() => {}),
+            session,
+          },
+          async () => {
+            throw original;
+          },
+          async () => true,
+          onBlank,
+        );
+      },
+      () => assert.fail("unsafe retry"),
+      () => {},
+      () => ({ state: "temporary", close: () => calls.push("cleanup") }),
+    ),
+    (e) => e === original,
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(session.inUse, true);
+});
+
+test("a throwing second-process verification also cleans up the owned fixture", () => {
+  const events = [];
+  const run = (bin, args, config) => {
+    const phase = config.env.PHASE ?? "delete";
+    events.push(phase);
+    if (phase === "verify") throw new Error("PRIVATE");
+    return { status: 0 };
+  };
+  assert.throws(
+    () =>
+      prepareKeychain(join(dir, "home"), run, () => ({
+        dev: 4,
+        ino: 2,
+        isFile: () => true,
+      })),
+    /fresh process/,
+  );
+  assert.deepEqual(events, ["prepare", "verify", "delete"]);
+});
+
+test("a confirmed shutdown releases the profile before keychain cleanup", async () => {
+  const session = { inUse: false };
+  const value = await verifyLaunch(
+    { platform: "darwin", env, dir, session },
+    async (_options, onBlank, state) => {
+      assert.equal(state, session);
+      state.inUse = true;
+      return watchLaunch(
+        {
+          child: { exitCode: 0, signalCode: null, stdio: [] },
+          exited: Promise.resolve(true),
+          session: state,
+        },
+        async () => 123,
+        assert.fail,
+        onBlank,
+      );
+    },
+    assert.fail,
+    () => {},
+    () => ({
+      state: "temporary",
+      close: () => assert.equal(session.inUse, false),
+    }),
+  );
+  assert.equal(value, 123);
+  assert.equal(session.inUse, false);
+});
