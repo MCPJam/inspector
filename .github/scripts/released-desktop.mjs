@@ -503,7 +503,7 @@ if (import.meta.main) {
       (options, onBlank, state) => observe(binary, version, options, onBlank, state),
       () => frameworkVersion(binary),
       (report) => writeSync(2, JSON.stringify(report) + "\n"),
-      (home) => prepareKeychain(home, spawnSync, lstatSync),
+      (home) => prepareKeychain(home, spawnSync, lstatSync, mkdirSync),
     );
     process.stdout.write(
       JSON.stringify({
