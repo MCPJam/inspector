@@ -95,6 +95,15 @@ describe("nativeModelIdFor", () => {
     ["openai", "openai/gpt-6-astra", "gpt-6-astra"],
     ["openai", "openai/gpt-6.3-astra", "gpt-6.3-astra"],
     ["anthropic", "anthropic/claude-sonnet-4.5", "claude-sonnet-4-5"],
+    ["anthropic", "anthropic/claude-fable-5.2", "claude-fable-5-2"],
+    ["anthropic", "anthropic/claude-opus-5.6", "claude-opus-5-6"],
+    ["anthropic", "anthropic/claude-sonnet-5.6", "claude-sonnet-5-6"],
+    ["openai", "openai/gpt-6.2-sol", "gpt-6.2-sol"],
+    ["openai", "openai/gpt-6.1-terra", "gpt-6.1-terra"],
+    ["google", "google/gemini-helium", "gemini-helium"],
+    ["google", "google/gemini-4-carbon", "gemini-4-carbon"],
+    ["google", "google/gemini-4-neon", "gemini-4-neon"],
+    ["google", "google/gemini-4-hydrogen", "gemini-4-hydrogen"],
     ["google", "google/gemini-2.5-pro", "gemini-2.5-pro"],
   ])("looks up %s model %s", (provider, canonical, native) => {
     expect(nativeModelIdFor(provider, canonical)).toBe(native);

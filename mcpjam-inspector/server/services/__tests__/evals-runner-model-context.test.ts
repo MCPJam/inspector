@@ -1,5 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { buildModelDefinition } from "../evals-runner.js";
+import { decideTurnRail } from "../../utils/selection-rail.js";
+import { getCanonicalModelId } from "../../../shared/types.js";
+
+describe("inline eval billing", () => {
+  it("keeps an admitted Codex case on its harness with an OpenAI key", () => {
+    const definition = buildModelDefinition(
+      { title: "Codex", model: "gpt-5", provider: "openai" },
+      {
+        inlineTests: true,
+        suiteHostConfig: { harness: "codex" },
+        modelApiKeys: { openai: "test-key" },
+      },
+    );
+    expect(decideTurnRail({ model: definition })).toBe("hosted");
+  });
+
+  it.each([
+    ["gpt-6.3-astra", "openai", "own-key"],
+    ["gemini-helium", "google", "own-key"],
+    ["openai/gpt-6.3-astra", "openai", "hosted"],
+    ["gpt-6.3-astra", "google", "hosted"],
+  ])("routes %s with a %s key to %s", (model, keyProvider, expected) => {
+    const provider = model === "gemini-helium" ? "google" : "openai";
+    const definition = buildModelDefinition(
+      { title: model, model, provider },
+      { inlineTests: true, modelApiKeys: { [keyProvider]: "test-key" } },
+    );
+    const id = getCanonicalModelId(String(definition.id), provider);
+    expect(decideTurnRail({ model: { ...definition, id } })).toBe(expected);
+  });
+});
 
 describe("eval model context windows", () => {
   it("uses catalog windows only for a provider-qualified matching model", () => {

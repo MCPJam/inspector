@@ -19,8 +19,10 @@ import {
  * Anthropic's dashed ids do), add a reviewed exception instead.
  */
 const OFF_CATALOG = [
+  "anthropic/claude-fable-5.2",
+  "anthropic/claude-opus-5.6",
   "openai/gpt-5.1",
-  "openai/gpt-6.3-astra",
+  "deepseek/deepseek-flash",
   "deepseek/deepseek-chat",
   "deepseek/deepseek-reasoner",
   "google/gemini-2.0-flash-exp",

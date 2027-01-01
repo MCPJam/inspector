@@ -540,13 +540,31 @@ export enum Model {
  * Each OpenAI / Anthropic / Google row here has a reviewed canonical ↔ native
  * row in its adapter's table (pinned by the adapter contract tests).
  */
-export const SUPPORTED_MODELS_REVIEWED_AT = "2026-09-25";
+export const SUPPORTED_MODELS_REVIEWED_AT = "2026-12-22";
 
 // SUPPORTED_MODELS now holds only BYOK entries (the user brings their own key):
 // bare provider ids and "azure/…" ids. Hosted ("free") models are no longer
 // listed here — they come from the backend catalog (live) or the generated
 // snapshot (fallback). See hostedModelDefinitionsFromSnapshot / HOSTED_MODEL_IDS.
 export const SUPPORTED_MODELS: ModelDefinition[] = [
+  {
+    id: "claude-fable-5-2",
+    name: "Claude Fable 5.2",
+    provider: "anthropic",
+    contextLength: 1000000,
+  },
+  {
+    id: "claude-opus-5-6",
+    name: "Claude Opus 5.6",
+    provider: "anthropic",
+    contextLength: 1000000,
+  },
+  {
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
+    provider: "anthropic",
+    contextLength: 1000000,
+  },
   {
     id: Model.CLAUDE_FABLE_5,
     name: "Claude Fable 5",
@@ -610,6 +628,18 @@ export const SUPPORTED_MODELS: ModelDefinition[] = [
   {
     id: "gpt-6.3-astra",
     name: "GPT-6.3 Astra",
+    provider: "openai",
+    contextLength: 1050000,
+  },
+  {
+    id: "gpt-6.2-sol",
+    name: "GPT-6.2 Sol",
+    provider: "openai",
+    contextLength: 1050000,
+  },
+  {
+    id: "gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
     provider: "openai",
     contextLength: 1050000,
   },
@@ -729,6 +759,18 @@ export const SUPPORTED_MODELS: ModelDefinition[] = [
     contextLength: 128000,
   },
   {
+    id: "deepseek-flash",
+    name: "DeepSeek Flash",
+    provider: "deepseek",
+    contextLength: 1000000,
+  },
+  {
+    id: "deepseek-v4-pro",
+    name: "DeepSeek V4 Pro",
+    provider: "deepseek",
+    contextLength: 1000000,
+  },
+  {
     id: Model.DEEPSEEK_CHAT,
     name: "DeepSeek Chat",
     provider: "deepseek",
@@ -741,6 +783,30 @@ export const SUPPORTED_MODELS: ModelDefinition[] = [
     contextLength: 128000,
   },
   // Google Gemini models (latest first)
+  {
+    id: "gemini-helium",
+    name: "Gemini Helium",
+    provider: "google",
+    contextLength: 1048576,
+  },
+  {
+    id: "gemini-4-carbon",
+    name: "Gemini Carbon",
+    provider: "google",
+    contextLength: 1000000,
+  },
+  {
+    id: "gemini-4-neon",
+    name: "Gemini Neon",
+    provider: "google",
+    contextLength: 1000000,
+  },
+  {
+    id: "gemini-4-hydrogen",
+    name: "Gemini Hydrogen",
+    provider: "google",
+    contextLength: 1000000,
+  },
   {
     id: Model.GEMINI_2_5_PRO,
     name: "Gemini 2.5 Pro",
@@ -760,6 +826,18 @@ export const SUPPORTED_MODELS: ModelDefinition[] = [
     contextLength: 1048576,
   },
   // Mistral models
+  {
+    id: "mistral-5-flash",
+    name: "Mistral 5 Flash",
+    provider: "mistral",
+    contextLength: 1048576,
+  },
+  {
+    id: "mistral-5-nano",
+    name: "Mistral 5 Nano",
+    provider: "mistral",
+    contextLength: 1048576,
+  },
   {
     id: Model.MISTRAL_SMALL_2603,
     name: "Mistral Small 4",
@@ -832,6 +910,12 @@ export const SUPPORTED_MODELS: ModelDefinition[] = [
     name: "Grok Code Fast 1",
     provider: "xai",
     contextLength: 256000,
+  },
+  {
+    id: "grok-4.7",
+    name: "Grok 4.7",
+    provider: "xai",
+    contextLength: 500000,
   },
   {
     id: Model.GROK_4_5,

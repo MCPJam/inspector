@@ -58,6 +58,8 @@ const MODEL_ID_MAPPINGS: Record<string, string> = {
   "gpt-5.5": "openai/gpt-5",
   "openai/gpt-5.5": "openai/gpt-5",
   "gpt-6.3-astra": "openai/gpt-5", // Map to closest available
+  "gpt-6.2-sol": "openai/gpt-5",
+  "gpt-6.1-terra": "openai/gpt-5",
   "gpt-6.1-sol": "openai/gpt-5",
   "gpt-6-sol": "openai/gpt-5",
   "gpt-6-astra": "openai/gpt-5",

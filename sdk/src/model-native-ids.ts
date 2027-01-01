@@ -43,6 +43,21 @@ const HOSTED = `${VERBATIM}; canonical spelling from hosted-model-ids.generated.
 export const ANTHROPIC_NATIVE_MODEL_IDS: readonly NativeModelIdMapping[] =
   Object.freeze([
     {
+      canonicalId: "anthropic/claude-fable-5.2",
+      nativeId: "claude-fable-5-2",
+      evidence: "platform.claude.com/docs/en/models/overview",
+    },
+    {
+      canonicalId: "anthropic/claude-opus-5.6",
+      nativeId: "claude-opus-5-6",
+      evidence: "platform.claude.com/docs/en/models/overview",
+    },
+    {
+      canonicalId: "anthropic/claude-sonnet-5.6",
+      nativeId: "claude-sonnet-5-6",
+      evidence: "platform.claude.com/docs/en/models/overview",
+    },
+    {
       canonicalId: "anthropic/claude-fable-5",
       nativeId: "claude-fable-5",
       evidence: HOSTED,
@@ -116,8 +131,17 @@ export const OPENAI_NATIVE_MODEL_IDS: readonly NativeModelIdMapping[] = [
   {
     canonicalId: "openai/gpt-6.3-astra",
     nativeId: "gpt-6.3-astra",
-    evidence:
-      "SUPPORTED_MODELS row sent verbatim to api.openai.com by createLlmModel; id from OpenAI's model page (developers.openai.com/api/docs/models/gpt-6.3-astra), read 2026-12-11, not yet seen in GET /v1/models or the hosted catalog",
+    evidence: "developers.openai.com/api/docs/models/gpt-6.3-astra",
+  },
+  {
+    canonicalId: "openai/gpt-6.2-sol",
+    nativeId: "gpt-6.2-sol",
+    evidence: "developers.openai.com/api/docs/models",
+  },
+  {
+    canonicalId: "openai/gpt-6.1-terra",
+    nativeId: "gpt-6.1-terra",
+    evidence: "developers.openai.com/api/docs/models",
   },
   {
     canonicalId: "openai/gpt-6.1-sol",
@@ -211,6 +235,26 @@ const GOOGLE_VERBATIM =
 const GOOGLE_HOSTED = `${GOOGLE_VERBATIM}; canonical spelling from hosted-model-ids.generated.ts`;
 
 export const GOOGLE_NATIVE_MODEL_IDS: readonly NativeModelIdMapping[] = [
+  {
+    canonicalId: "google/gemini-helium",
+    nativeId: "gemini-helium",
+    evidence: "aistudio.google.com/docs/models",
+  },
+  {
+    canonicalId: "google/gemini-4-carbon",
+    nativeId: "gemini-4-carbon",
+    evidence: "aistudio.google.com/docs/models",
+  },
+  {
+    canonicalId: "google/gemini-4-neon",
+    nativeId: "gemini-4-neon",
+    evidence: "aistudio.google.com/docs/models",
+  },
+  {
+    canonicalId: "google/gemini-4-hydrogen",
+    nativeId: "gemini-4-hydrogen",
+    evidence: "aistudio.google.com/docs/models",
+  },
   {
     canonicalId: "google/gemini-2.5-pro",
     nativeId: "gemini-2.5-pro",
