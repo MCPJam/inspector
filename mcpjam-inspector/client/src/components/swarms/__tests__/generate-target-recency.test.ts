@@ -1,161 +1,78 @@
-import { describe, expect, it } from "vitest";
-import {
-  preferredAttachmentId,
-  attachmentConnectedAt,
-  mostRecentlyConnectedAttachmentId,
-} from "../generate-target-recency";
+import { checkProperty } from "@mcpjam/testing/property";
+import { expect, it } from "vitest";
+import { preferredAttachmentId } from "../generate-target-recency";
 
-const group = (id: string, ...names: string[]) => ({
-  _id: id,
-  resolvedServerNames: names,
-});
+// Every server connects at startup, in any order, so the last one connected says
+// little about the last one used.
+it("picks the group used last, else the one connected last, else none", async () => {
+  const report = await checkProperty(
+    (draw) => {
+      const time = () => draw.pick([undefined, 1, 2, 3]);
+      const connected = [time(), time(), time()];
+      // Outside the app, no connection is known.
+      const inApp = draw.choice(4) > 0;
+      const written = draw.pick([
+        (at: number) => at,
+        (at: number) => new Date(at),
+        (at: number) => new Date(at).toISOString(),
+      ]);
+      const servers = Object.fromEntries(
+        connected.map((at, i) => [
+          `server-${i}`,
+          {
+            lastConnectionTime: at
+              ? written(at)
+              : draw.pick([undefined, null, "not a date"]),
+          },
+        ]),
+      );
+      // Server 3 is one this app has not heard of.
+      const members = [0, 1].map(() =>
+        draw.pick([[], [0], [1], [0, 1], [2], [3]]),
+      );
+      const environments = Array.from({ length: draw.choice(2) }, () => ({
+        serverAttachmentId: draw.pick(["group-0", "group-1", "deleted", null]),
+        lastUsedAt: time(),
+      }));
+      const picked = preferredAttachmentId({
+        attachments: members.map((names, i) => ({
+          _id: `group-${i}`,
+          resolvedServerNames: names.map((name) => `server-${name}`),
+        })),
+        environments,
+        servers: inApp ? servers : undefined,
+      });
+      draw.note(
+        JSON.stringify({ inApp, connected, members, environments, picked }),
+      );
 
-const at = (iso: string) => ({ lastConnectionTime: new Date(iso) });
-
-describe("mostRecentlyConnectedAttachmentId", () => {
-  it("picks the group whose server connected last", () => {
-    const servers = {
-      alpha: at("2026-08-01T10:00:00Z"),
-      beta: at("2026-08-29T10:00:00Z"),
-    };
-    expect(
-      mostRecentlyConnectedAttachmentId(
-        [group("att-1", "alpha"), group("att-2", "beta")],
-        servers,
-      ),
-    ).toBe("att-2");
-  });
-
-  it("rates a group by its newest member, not its oldest", () => {
-    const servers = {
-      stale: at("2026-01-01T00:00:00Z"),
-      fresh: at("2026-08-29T00:00:00Z"),
-    };
-    expect(
-      attachmentConnectedAt(group("att-1", "stale", "fresh"), servers),
-    ).toBe(new Date("2026-08-29T00:00:00Z").getTime());
-  });
-
-  it("returns null when nothing has ever connected", () => {
-    expect(
-      mostRecentlyConnectedAttachmentId([group("att-1", "alpha")], {}),
-    ).toBeNull();
-  });
-
-  it("returns null outside an AppStateProvider", () => {
-    expect(
-      mostRecentlyConnectedAttachmentId([group("att-1", "alpha")], undefined),
-    ).toBeNull();
-  });
-
-  it("ignores a group whose servers are unknown to the runtime", () => {
-    const servers = { alpha: at("2026-08-29T10:00:00Z") };
-    expect(
-      mostRecentlyConnectedAttachmentId(
-        [group("att-ghost", "not-connected-yet"), group("att-1", "alpha")],
-        servers,
-      ),
-    ).toBe("att-1");
-  });
-
-  it("survives an unparseable timestamp instead of ordering on NaN", () => {
-    const servers = {
-      broken: { lastConnectionTime: "not a date" },
-      alpha: at("2026-08-01T10:00:00Z"),
-    };
-    expect(
-      mostRecentlyConnectedAttachmentId(
-        [group("att-broken", "broken"), group("att-1", "alpha")],
-        servers,
-      ),
-    ).toBe("att-1");
-  });
-
-  it("keeps a stable answer when two groups share the newest server", () => {
-    const servers = { shared: at("2026-08-29T10:00:00Z") };
-    const groups = [group("att-1", "shared"), group("att-2", "shared")];
-    expect(mostRecentlyConnectedAttachmentId(groups, servers)).toBe("att-1");
-    expect(mostRecentlyConnectedAttachmentId(groups, servers)).toBe("att-1");
-  });
-});
-
-const used = (id: string, at?: number) => ({
-  serverAttachmentId: id,
-  ...(at === undefined ? {} : { lastUsedAt: at }),
-});
-
-describe("preferredAttachmentId", () => {
-  it("prefers the group last worked against, not the one that connected last", () => {
-    // Auto-connect stamps every server at startup, in whatever order they
-    // settle, so connection time alone makes the default arbitrary.
-    const servers = {
-      stdio: at("2026-08-30T10:00:05Z"),
-      remote: at("2026-08-30T10:00:01Z"),
-    };
-    expect(
-      preferredAttachmentId({
-        attachments: [
-          group("att-stdio", "stdio"),
-          group("att-remote", "remote"),
-        ],
-        environments: [used("att-remote", 1788100000000)],
-        servers,
-      }),
-    ).toBe("att-remote");
-  });
-
-  it("falls back to connection recency when nothing has been used yet", () => {
-    const servers = {
-      alpha: at("2026-08-01T10:00:00Z"),
-      beta: at("2026-08-29T10:00:00Z"),
-    };
-    expect(
-      preferredAttachmentId({
-        attachments: [group("att-1", "alpha"), group("att-2", "beta")],
-        environments: [],
-        servers,
-      }),
-    ).toBe("att-2");
-  });
-
-  it("treats an absent lastUsedAt as no signal, not as never used", () => {
-    const servers = { beta: at("2026-08-29T10:00:00Z") };
-    expect(
-      preferredAttachmentId({
-        attachments: [group("att-1", "alpha"), group("att-2", "beta")],
-        environments: [used("att-1")],
-        servers,
-      }),
-    ).toBe("att-2");
-  });
-
-  it("ignores a setup that names no group", () => {
-    expect(
-      preferredAttachmentId({
-        attachments: [group("att-1", "alpha")],
-        environments: [{ lastUsedAt: 1788100000000 }],
-        servers: {},
-      }),
-    ).toBeNull();
-  });
-
-  it("ignores a used group the project no longer has", () => {
-    expect(
-      preferredAttachmentId({
-        attachments: [group("att-1", "alpha")],
-        environments: [used("att-gone", 1788100000000)],
-        servers: {},
-      }),
-    ).toBeNull();
-  });
-
-  it("returns null with neither signal, leaving the caller's default", () => {
-    expect(
-      preferredAttachmentId({
-        attachments: [group("att-1", "alpha")],
-        environments: [],
-        servers: {},
-      }),
-    ).toBeNull();
-  });
+      const newest = (times: (number | undefined)[]) =>
+        Math.max(0, ...times.map((at) => at ?? 0));
+      const used = [0, 1].map((i) =>
+        newest(
+          environments
+            .filter((setup) => setup.serverAttachmentId === `group-${i}`)
+            .map((setup) => setup.lastUsedAt),
+        ),
+      );
+      const joined = members.map((names) =>
+        newest(inApp ? names.map((name) => connected[name]) : []),
+      );
+      const by = newest(used) > 0 ? used : joined;
+      draw.saw(
+        by === used ? "used" : newest(joined) > 0 ? "connected" : "none",
+      );
+      if (newest(by) === 0) return picked && "no signal picks nothing";
+      const best = by.findIndex((at) => at === newest(by));
+      if (by[0] !== by[1] && picked !== `group-${best}`)
+        return "the latest wins";
+      if (!picked) return "a tie still picks one";
+      if (by === joined && picked !== `group-${best}`)
+        return "a tie keeps the first";
+    },
+    { runs: 5_000, seed: 1 },
+  );
+  expect(report.saw.used).toBeGreaterThan(500);
+  expect(report.saw.connected).toBeGreaterThan(500);
+  expect(report.saw.none).toBeGreaterThan(50);
 });
