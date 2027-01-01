@@ -183,14 +183,17 @@ function SchemaArgsForm({
   const reportInvalid = useEffectEvent(onInvalidChange);
   const errorId = useId();
   const invalidField = fields.find(unparsable);
-  const parsedText = parseJsonObject(text, label);
-  const notStrings = (args: Record<string, unknown> = {}) =>
-    stringsOnly &&
-    Object.values(args).some((entry) => typeof entry !== "string");
-  const textNotStrings = parsedText.ok && notStrings(parsedText.value);
-  const invalid = raw
-    ? !parsedText.ok || textNotStrings
-    : invalidField !== undefined;
+  const readText = (source: string) => {
+    const parsed = parseJsonObject(source, label);
+    const strings =
+      !stringsOnly ||
+      !parsed.ok ||
+      Object.values(parsed.value ?? {}).every((v) => typeof v === "string");
+    const error = "Prompt argument values must be strings.";
+    return strings ? parsed : { ok: false as const, error };
+  };
+  const typed = readText(text);
+  const invalid = raw ? !typed.ok : invalidField !== undefined;
   useEffect(() => {
     reportInvalid(invalid);
   }, [invalid]);
@@ -218,8 +221,8 @@ function SchemaArgsForm({
     onChange(args);
   };
   const updateText = (next: string) => {
-    const parsed = parseJsonObject(next, label);
-    if (!parsed.ok || notStrings(parsed.value)) {
+    const parsed = readText(next);
+    if (!parsed.ok) {
       setDraft({ ...draft, text: next });
       return;
     }
@@ -254,13 +257,13 @@ function SchemaArgsForm({
         <>
           <EventJsonEditor
             label={label}
-            errorId={textNotStrings ? errorId : undefined}
+            errorId={typed.ok ? undefined : errorId}
             value={text}
             onChange={updateText}
           />
-          {textNotStrings && (
+          {!typed.ok && (
             <p id={errorId} className="text-[11px] text-destructive">
-              Prompt argument values must be strings.
+              {typed.error}
             </p>
           )}
         </>

@@ -277,11 +277,16 @@ it("sends what is typed as Raw JSON, and blocks while it does not parse", () => 
   expect(invalid).toHaveBeenLastCalledWith(true);
   expect(screen.getByRole("button", { name: "Form" })).toBeDisabled();
   expect(sent()).toEqual({ message: "hi" });
+  // Valid JSON, so the editor itself has nothing to say about it.
+  fireEvent.change(box, { target: { value: "[]" } });
+  expect(invalid).toHaveBeenLastCalledWith(true);
+  expect(screen.getByText(/must be a JSON object/)).toBeVisible();
   // An argument the schema does not list must not swap the editor mid-word.
   fireEvent.change(box, { target: { value: '{"message":"yo","m":1}' } });
   expect(invalid).toHaveBeenLastCalledWith(false);
   expect(box).toBeInTheDocument();
   expect(box).toHaveValue('{"message":"yo","m":1}');
+  expect(screen.queryByText(/must be a JSON object/)).toBeNull();
   expect(sent()).toEqual({ message: "yo", m: 1 });
 });
 
