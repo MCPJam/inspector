@@ -111,7 +111,9 @@ describe("FindingSummary", () => {
     const list = screen.getByTestId("affected-iterations");
     expect(within(list).getByText("Judge error")).toBeVisible();
     expect(
-      within(list).getByText("Session not loaded on this page"),
+      within(list).getByText(
+        "This session isn't loaded on this page. Open it from the run list.",
+      ),
     ).toBeVisible();
     fireEvent.click(within(list).getAllByRole("button", { name: /Open/ })[0]);
     expect(onOpenEvidence).toHaveBeenCalledWith({
