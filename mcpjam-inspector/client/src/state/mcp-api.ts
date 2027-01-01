@@ -1,5 +1,9 @@
 import { inheritConnectionOrigin, stampConnectionOrigin } from "@/lib/connection-origin";
-import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
+import {
+  serverCheckQueue,
+  isServerCheckQueueError,
+  ServerCheckQueueExhausted,
+} from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
 import {
@@ -85,6 +89,7 @@ function hostedValidationDiagnostics(
   dispatched: boolean,
   flow: "connect" | "reconnect",
 ) {
+  if (error instanceof ServerCheckQueueExhausted) return error.normalized;
   if (error instanceof WebApiError) {
     if (error.normalized) {
       const normalized: ConnectFailureError = {

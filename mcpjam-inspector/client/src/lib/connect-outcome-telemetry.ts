@@ -41,6 +41,12 @@ import {
 export type ConnectOutcome = (typeof CONNECT_OUTCOMES)[number];
 type ConnectFlow = "connect" | "reconnect" | "background";
 
+// Scoped to one queue job. Its retries each dispatch a new reducer action.
+export type QueuedReconnectTiming = {
+  startedAt?: number;
+  cancelAttempt?: () => void;
+};
+
 type PendingAttempt = {
   flow: Exclude<ConnectFlow, "background">;
   startedAt: number;
@@ -259,19 +265,47 @@ export function classifyConnectFailure(
   return "failure";
 }
 
-export function createConnectOutcomeTracker(now: () => number = Date.now) {
+export function createConnectOutcomeTracker(
+  now: () => number = () => Date.now(),
+) {
   const pending = new Map<string, PendingAttempt>();
 
-  function observe(action: AppAction): void {
+  function safely(record: () => void) {
+    try {
+      record();
+    } catch {
+      // Telemetry never breaks a connect or queue cancellation.
+    }
+  }
+
+  function cancel(name: string, attempt = pending.get(name)) {
+    if (!attempt || pending.get(name) !== attempt) return;
+    pending.delete(name);
+    track("server_connect_outcome", {
+      outcome: "cancelled",
+      flow: attempt.flow,
+      hosted: HOSTED_MODE,
+      transport: attempt.transport,
+      duration_ms: now() - attempt.startedAt,
+    });
+  }
+
+  function observe(action: AppAction, timing?: QueuedReconnectTiming): void {
     switch (action.type) {
       case "CONNECT_REQUEST":
-      case "RECONNECT_REQUEST":
-        pending.set(action.name, {
+      case "RECONNECT_REQUEST": {
+        const { name } = action;
+        const attempt: PendingAttempt = {
           flow: action.type === "CONNECT_REQUEST" ? "connect" : "reconnect",
-          startedAt: now(),
+          startedAt: timing ? (timing.startedAt ??= now()) : now(),
           transport: transportOf(action.config),
-        });
+        };
+        pending.set(name, attempt);
+        // A delayed cancellation cannot consume a newer attempt for this name.
+        if (timing)
+          timing.cancelAttempt = () => safely(() => cancel(name, attempt));
         return;
+      }
       case "CONNECT_SUCCESS":
       case "CONNECT_FAILURE": {
         const attempt = pending.get(action.name);
@@ -304,17 +338,7 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         // The user disconnected mid-attempt: the attempt goes silent (its op
         // token is bumped), so this is how it ended. Not CONNECT_CANCELLED —
         // a queue preemption fires that too and then re-runs the check.
-        const attempt = pending.get(action.name);
-        if (!attempt) return;
-        pending.delete(action.name);
-        track("server_connect_outcome", {
-          outcome: "cancelled",
-          flow: attempt.flow,
-          hosted: HOSTED_MODE,
-          transport: attempt.transport,
-          duration_ms: now() - attempt.startedAt,
-        });
-        return;
+        return cancel(action.name);
       }
       default:
         return;
@@ -323,14 +347,10 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
 
   return {
     observe,
-    wrapDispatch(dispatch: Dispatch<AppAction>): Dispatch<AppAction> {
-      return (action) => {
+    wrapDispatch(dispatch: Dispatch<AppAction>) {
+      return (action: AppAction, timing?: QueuedReconnectTiming) => {
         dispatch(action);
-        try {
-          observe(action);
-        } catch {
-          // Telemetry never breaks a connect.
-        }
+        safely(() => observe(action, timing));
       };
     },
   };

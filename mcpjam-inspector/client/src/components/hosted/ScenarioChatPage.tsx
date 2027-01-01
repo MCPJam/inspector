@@ -803,6 +803,7 @@ export function ScenarioChatPage({
   }, [session, sessionServersActive]);
 
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId,
     projectId: session?.payload.projectId ?? null,
     serverIdsByName: session ? hostedServerIdsByName : {},

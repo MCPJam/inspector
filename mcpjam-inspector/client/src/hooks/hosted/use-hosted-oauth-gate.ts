@@ -40,6 +40,9 @@ import {
   type HostedServerValidateContext,
 } from "@/lib/apis/web/servers-api";
 import { describeHostedOAuthFailure } from "@/lib/hosted-oauth-failure";
+import { ServerCheckQueueExhausted } from "@/lib/server-check-queue";
+import { queueRetryExcluded } from "@/lib/server-check-refusal";
+import { hostedValidationScope } from "@/lib/hosted-validation-scope";
 import { toast } from "@/lib/toast";
 import { slugify } from "@/lib/scenario-session";
 import { captureCurrentReturnPath, routePaths } from "@/lib/app-navigation";
@@ -256,6 +259,7 @@ async function waitForStoredAccessToken(
 }
 
 async function validateWithRetry(
+  isCurrent: () => boolean,
   serverId: string,
   oauthAccessToken?: string,
   hostedContext?: HostedServerValidateContext
@@ -263,6 +267,7 @@ async function validateWithRetry(
   let lastError: unknown = null;
 
   for (let attempt = 1; attempt <= VALIDATION_RETRY_ATTEMPTS; attempt++) {
+    if (!isCurrent()) break;
     try {
       await validateHostedServer(
         serverId,
@@ -273,7 +278,10 @@ async function validateWithRetry(
       return { ok: true };
     } catch (error) {
       lastError = error;
-      if (attempt < VALIDATION_RETRY_ATTEMPTS) {
+      // The OAuth retry cannot restart a completed queue window or
+      // turn an unverified refusal into another validation.
+      if (error instanceof ServerCheckQueueExhausted || queueRetryExcluded(error)) break;
+      if (isCurrent() && attempt < VALIDATION_RETRY_ATTEMPTS) {
         await new Promise((resolve) =>
           window.setTimeout(resolve, VALIDATION_RETRY_MS)
         );
@@ -350,7 +358,7 @@ export function useHostedOAuthGate({
     )
   );
   const oauthStateByServerIdRef = useRef(oauthStateByServerId);
-  const processingServerIdsRef = useRef<Set<string>>(new Set());
+  const verifications = useRef(new Map<string, symbol>());
   // Bumped per server every time a runtime 401 escalates it. Credential
   // verification reads it before awaiting and again after: a 401 observed on the
   // wire is NEWER evidence than a verification that started before it, so a
@@ -450,11 +458,15 @@ export function useHostedOAuthGate({
       server: HostedOAuthServerDescriptor,
       status: HostedOAuthStatus
     ) => {
-      if (processingServerIdsRef.current.has(server.serverId)) {
+      if (verifications.current.has(server.serverId)) {
         return;
       }
 
-      processingServerIdsRef.current.add(server.serverId);
+      const verification = Symbol();
+      verifications.current.set(server.serverId, verification);
+      const owner = hostedValidationScope();
+      const ownsSlot = () => verifications.current.get(server.serverId) === verification;
+      const isCurrent = () => ownsSlot() && !owner.aborted && !isUnmountedRef.current;
       try {
         const isResume = status === "resuming";
         const accessToken = isVaultBacked
@@ -468,7 +480,7 @@ export function useHostedOAuthGate({
           : getStoredTokens(server.serverName, server.serverUrl ?? undefined)
               ?.access_token ?? null;
 
-        if (isUnmountedRef.current) return;
+        if (!isCurrent()) return;
 
         if (!accessToken && !isVaultBacked) {
           clearHostedOAuthResumeMarker();
@@ -505,6 +517,7 @@ export function useHostedOAuthGate({
           runtimeRequiredEpochRef.current.get(server.serverId) ?? 0;
 
         const validation = await validateWithRetry(
+          isCurrent,
           server.serverId,
           accessToken ?? undefined,
           scenarioId && projectId
@@ -517,7 +530,7 @@ export function useHostedOAuthGate({
               }
             : undefined
         );
-        if (isUnmountedRef.current) return;
+        if (!isCurrent()) return;
 
         // A 401 landed while this verification was in flight. Its prompt is the
         // newer truth about the credential; leave it standing.
@@ -571,7 +584,21 @@ export function useHostedOAuthGate({
           server.serverId
         );
       } finally {
-        processingServerIdsRef.current.delete(server.serverId);
+        const currentVerification = ownsSlot();
+        if (currentVerification) verifications.current.delete(server.serverId);
+        if (currentVerification && owner.aborted && !isUnmountedRef.current) {
+          // Stop the old verification without erasing the new actor's token
+          // or replacing a newer prompt with a stale verdict.
+          setOAuthStateByServerId((previous) => {
+            const current = previous[server.serverId];
+            if (current?.status !== "verifying" && current?.status !== "resuming")
+              return previous;
+            return {
+              ...previous,
+              [server.serverId]: { ...current, status: "needs_auth", errorMessage: null },
+            };
+          });
+        }
       }
     };
 
@@ -593,6 +620,9 @@ export function useHostedOAuthGate({
 
   const authorizeServer = useCallback(
     async (server: HostedOAuthServerDescriptor) => {
+      // A fresh authorization must be able to verify before an older
+      // request settles, even when both refer to the same server.
+      verifications.current.delete(server.serverId);
       clearHostedOAuthResumeMarker();
       clearHostedOAuthPendingState(server.serverName);
       setOAuthStateByServerId((previous) => ({

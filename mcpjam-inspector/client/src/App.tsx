@@ -5391,6 +5391,7 @@ export default function App() {
     appState.servers,
   ]);
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId:
       typeof currentUser?._id === "string" ? currentUser._id : undefined,
     projectId: convexProjectId,
@@ -7085,7 +7086,10 @@ export default function App() {
             activeHost={activeHost}
             activeHostId={activeHostId}
             isActiveHostSelectionHydrated={isActiveHostSelectionHydrated}
-            suspendAutoConnect={shouldSuspendFirstRunBackgroundConnections}
+            suspendAutoConnect={
+              shouldSuspendFirstRunBackgroundConnections ||
+              (HOSTED_MODE && isHostedChatRoute)
+            }
           />
           <AppReadyProvider
             isLoadingAppState={isLoading}
