@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { consumeAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import { MemoryRouter, useLocation } from "react-router";
@@ -45,6 +45,7 @@ vi.mock("../NewSubscriptionCheckout", () => ({
     interval: string;
     dueToday: string;
     resumed?: boolean;
+    onBusyChange: (busy: boolean) => void;
     onPaid: (ticket: typeof paidTicket) => void;
     onResumed?: (outcome: "complete" | "retry") => void;
     onAlreadyPaid: () => void;
@@ -52,6 +53,8 @@ vi.mock("../NewSubscriptionCheckout", () => ({
     <div data-testid="new-subscription-checkout">
       {props.interval} {props.dueToday}
       {props.resumed ? "resumed" : ""}
+      <button onClick={() => props.onBusyChange(true)}>Submit payment</button>
+      <button onClick={() => props.onBusyChange(false)}>Payment failed</button>
       <button onClick={() => props.onPaid(paidTicket)}>Paid in place</button>
       <button onClick={() => props.onResumed?.("complete")}>
         Session complete
@@ -199,6 +202,23 @@ describe("UpgradePage", () => {
     renderPage("?plan=pro&interval=monthly&source=pricing_page");
     expect(screen.getByRole("radio", { name: /Monthly/ })).toBeChecked();
     expect(result.current[0]).toBe("annual");
+  });
+
+  it("keeps the submitted checkout mounted while another tab changes the interval", async () => {
+    renderPage("?plan=pro&source=sidebar_cta");
+    const form = screen.getByTestId("new-subscription-checkout");
+    expect(form).toHaveTextContent("monthly");
+    await userEvent.click(screen.getByRole("button", { name: "Submit payment" }));
+
+    act(() => {
+      window.localStorage.setItem("mcpjam.billingInterval:user-1:org-1", "annual");
+      window.dispatchEvent(new StorageEvent("storage"));
+    });
+    expect(screen.getByTestId("new-subscription-checkout")).toBe(form);
+    expect(form).toHaveTextContent("monthly");
+
+    await userEvent.click(screen.getByRole("button", { name: "Payment failed" }));
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent("annual");
   });
 
   it("switches interval in the URL and tracks it", async () => {

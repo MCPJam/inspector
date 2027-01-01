@@ -140,7 +140,10 @@ export function UpgradePage() {
         isInstantUpgrade(paidFrom, tier, candidate) ||
         (paidFrom.plan === tier && paidFrom.interval === candidate)),
   );
-  const [paying, setPaying] = useState(false);
+  // A storage event from another tab must not remount a submitting checkout.
+  const [payingInterval, setPayingInterval] = useState<BillingInterval | null>(
+    null,
+  );
   const [preferredInterval, saveInterval] = useBillingIntervalPreference(
     billingStatus?.plan === "free" &&
       billingStatus.canManageBilling &&
@@ -153,11 +156,12 @@ export function UpgradePage() {
   const requested = defaultUpgradeInterval(
     params.interval,
     paidFrom?.interval,
-    preferredInterval,
+    payingInterval ?? preferredInterval,
   );
   const interval: BillingInterval = available.includes(requested)
     ? requested
     : (available[0] ?? requested);
+  const setPaying = (busy: boolean) => setPayingInterval(busy ? interval : null);
   // A trial has no Stripe subscription yet, so it buys through first-time
   // checkout like a Free org.
   const isPaid = billingStatus?.source === "subscription";
@@ -276,7 +280,7 @@ export function UpgradePage() {
           interval={interval}
           currency={currency}
           savingsPercent={getAnnualDiscountPercent(planCatalog, tier)}
-          disabled={ticket !== null || paying}
+          disabled={ticket !== null || payingInterval !== null}
           onChange={changeInterval}
         />
       </section>
