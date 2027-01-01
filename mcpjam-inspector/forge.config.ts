@@ -7,7 +7,8 @@ import { MakerDMG } from "@electron-forge/maker-dmg";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
-import { resolve } from "path";
+import { cpSync, mkdirSync } from "node:fs";
+import { dirname, resolve } from "path";
 import { assertWsNativeFallback } from "./src/ws-native-fallback.assert";
 import { electronBuildSurface } from "./shared/sentry-config";
 
@@ -61,6 +62,22 @@ const osxNotarizeOptions =
         : undefined
     : undefined;
 
+/**
+ * Vite leaves playwright and playwright-core external (vite.main.config.ts),
+ * and the package has no node_modules, so `import("playwright")` fails in the
+ * packaged app. Claude web and ChatGPT web drive Playwright's Chromium, so
+ * copy both packages in. playwright-core has no dependencies and playwright
+ * depends only on it.
+ */
+function copyPlaywrightIntoPackage(buildPath: string): void {
+  for (const name of ["playwright-core", "playwright"]) {
+    const source = dirname(require.resolve(`${name}/package.json`));
+    const target = resolve(buildPath, "node_modules", name);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(source, target, { recursive: true, dereference: true });
+  }
+}
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: {
@@ -68,7 +85,9 @@ const config: ForgeConfig = {
       // This prevents the "different Team IDs" error on macOS.
       // sharp 0.35 also loads libvips from @img; leaving those inside asar
       // makes the dynamic import fail and every local Codex turn skip native images.
-      unpack: "{*.node,**/node_modules/@img/**}",
+      // Playwright is unpacked so its installer and the Chromium download it
+      // forks read and write real files (see copyPlaywrightIntoPackage).
+      unpack: "{*.node,**/node_modules/@img/**,**/node_modules/playwright/**,**/node_modules/playwright-core/**}",
     },
     appBundleId: "com.mcpjam.inspector",
     appCategoryType: "public.app-category.developer-tools",
@@ -233,6 +252,8 @@ const config: ForgeConfig = {
       // Before anything best-effort: refuse to pack a main bundle whose `ws`
       // would reach for the empty optional-peer-dep stub. Runs on every
       // package/make, costs a grep over already-built output.
+      copyPlaywrightIntoPackage(buildPath);
+
       assertWsNativeFallback(resolve(buildPath, ".vite/build"), {
         existsSync,
         readdirSync,

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   signIn: vi.fn(),
   show: vi.fn(),
+  install: vi.fn(),
   toast: { error: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
@@ -25,6 +26,7 @@ vi.mock("@/lib/web-accounts/local-sign-in", async (importOriginal) => ({
   readLocalWebClientStatus: mocks.read,
   signInLocalWebClient: mocks.signIn,
   showLocalWebClientSignIn: mocks.show,
+  installLocalBrowser: mocks.install,
 }));
 
 const status = (
@@ -118,6 +120,70 @@ describe("local web client pane", () => {
     // It wraps instead of being cut off.
     expect(command).toHaveClass("whitespace-pre-wrap", "break-words");
     expect(command).not.toHaveClass("truncate");
+    expect(screen.getByTestId("browser-install-message")).toHaveTextContent(
+      "Claude web needs Chromium to open claude.ai. It's about 150 MB.",
+    );
+    expect(screen.getByTestId("local-web-pane-note")).toHaveTextContent(
+      "claude.ai works once Chromium is installed. Install it above.",
+    );
+    // The button installs; there is nothing to check again.
+    expect(
+      screen.queryByRole("button", { name: "Check again" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("installs Chromium from the banner, then reads the progress", async () => {
+    await mount(
+      status({ signIn: "browser_missing", browser: { state: "missing" } }),
+    );
+    mocks.install.mockResolvedValue({ browser: { state: "installing" } });
+    mocks.read.mockResolvedValue(
+      status({
+        signIn: "browser_missing",
+        browser: { state: "installing", percent: 5 },
+      }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Install Chromium" }),
+    );
+    expect(mocks.install).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(screen.getByTestId("local-web-status-chip")).toHaveTextContent(
+        "Installing browser 5%",
+      ),
+    );
+  });
+
+  it("says why the install failed and offers to try again", async () => {
+    await mount(
+      status({
+        signIn: "browser_missing",
+        browser: { state: "failed", error: "The download timed out." },
+      }),
+    );
+    expect(screen.getByTestId("browser-install-message")).toHaveTextContent(
+      "Chromium didn't install. The download timed out.",
+    );
+    mocks.install.mockResolvedValue({ browser: { state: "installing" } });
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.install).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the command out in the desktop app", async () => {
+    window.isElectron = true;
+    try {
+      await mount(
+        status({ signIn: "browser_missing", browser: { state: "missing" } }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Install Chromium" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("browser-install-command"),
+      ).not.toBeInTheDocument();
+    } finally {
+      window.isElectron = undefined;
+    }
   });
 
   it("shows install progress while the browser installs", async () => {

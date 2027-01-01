@@ -314,6 +314,23 @@ export async function runPlaywrightChromiumInstall(
   });
 }
 
+/**
+ * The installer for this process. The desktop app can't run the Playwright
+ * CLI (its RunAsNode fuse is off), so it installs through Playwright's own
+ * code with the download in an Electron utility process.
+ */
+function defaultInstallRunner(
+  versions: { electron?: string } = process.versions,
+): InstallRunner {
+  if (!versions.electron) return runPlaywrightChromiumInstall;
+  return async (onProgress) => {
+    const { installChromiumInElectron } = await import(
+      "./electron-chromium-install.js"
+    );
+    await installChromiumInElectron(onProgress);
+  };
+}
+
 /** @deprecated Use `runPlaywrightChromiumInstall`; kept for callers that predate the one installer. */
 export const installPlaywrightChromium = (): Promise<void> =>
   runPlaywrightChromiumInstall();
@@ -395,7 +412,7 @@ export async function startChromiumInstall(
     return explicitInstallState;
   }
   const isInstalled = options.isInstalled ?? isChromiumInstalled;
-  const runInstall = options.runInstall ?? runPlaywrightChromiumInstall;
+  const runInstall = options.runInstall ?? defaultInstallRunner();
 
   // Clears the STANDING FAILURE too, not just the ladder: it is what gates
   // every automatic caller above, and this click is the one thing that is
@@ -487,7 +504,7 @@ export async function ensureLocalChromiumInstalled(
   // started from the consent screen.
   if (activeInstall) return activeInstall;
 
-  const runInstall = options.runInstall ?? runPlaywrightChromiumInstall;
+  const runInstall = options.runInstall ?? defaultInstallRunner();
 
   // Reserved SYNCHRONOUSLY, with the "is it there already?" probe and the
   // pending-retry check moved inside. Both are awaits, and a second caller

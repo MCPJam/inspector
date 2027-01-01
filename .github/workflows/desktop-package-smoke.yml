@@ -32,6 +32,12 @@ on:
       - "mcpjam-inspector/.env.production"
       - "mcpjam-inspector/assets/**"
       - "mcpjam-inspector/shared/sentry-config.ts"
+      # The packaged app installs Chromium and runs Claude web and ChatGPT web
+      # through these; the smoke mode below exercises the install.
+      - "mcpjam-inspector/src/packaged-smoke.ts"
+      - "mcpjam-inspector/server/utils/electron-chromium-install.ts"
+      - "mcpjam-inspector/server/utils/browser-rendering-setup.ts"
+      - "mcpjam-inspector/server/services/web-clients/**"
       - ".github/workflows/desktop-package-smoke.yml"
 
 concurrency:
@@ -103,3 +109,19 @@ jobs:
           fi
           echo "Packaged: $app"
           du -sh "$app"
+
+      # The packaged app loads Playwright from app.asar.unpacked and installs
+      # Chromium through an Electron utility process (the RunAsNode fuse is
+      # off, so nothing else can run Playwright's download there). This runs
+      # that install in the real bundle and fails on a Playwright upgrade that
+      # changes how it forks its downloader.
+      - name: Install Chromium in the packaged app
+        working-directory: mcpjam-inspector
+        run: |
+          set -euo pipefail
+          app=$(find out -maxdepth 2 -name "*.app" -print -quit)
+          bin=$(find "$app/Contents/MacOS" -maxdepth 1 -type f -print -quit)
+          MCPJAM_PACKAGED_SMOKE=chromium \
+            PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/ms-playwright" \
+            "$bin" | tee "$RUNNER_TEMP/packaged-smoke.log"
+          grep -q '"installed":true' "$RUNNER_TEMP/packaged-smoke.log"

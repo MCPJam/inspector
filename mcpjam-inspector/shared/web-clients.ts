@@ -8,6 +8,14 @@
 /** One flag gates the whole effort, in the backend and the app alike. */
 export const WEB_CLIENTS_FEATURE_FLAG = "web-clients-enabled" as const;
 
+/**
+ * The desktop app also needs this one, read only by the Inspector. A
+ * `platform` condition on the flag above can't do it: the backend forwards
+ * only `email` to PostHog, so any other property turns that flag off there
+ * for everyone.
+ */
+export const WEB_CLIENTS_DESKTOP_FEATURE_FLAG = "web-clients-desktop" as const;
+
 export const WEB_CLIENT_VENDORS = ["claude", "chatgpt"] as const;
 export type WebClientVendor = (typeof WEB_CLIENT_VENDORS)[number];
 

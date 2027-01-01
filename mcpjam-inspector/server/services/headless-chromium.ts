@@ -23,7 +23,8 @@ let activeRenders = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Same resolution as the widget harness: the runtime `playwright` package,
-// else `playwright-core` (present transitively).
+// else `playwright-core` (present transitively). In the desktop app too, once
+// Chromium is installed; without it, renders still get null.
 async function loadChromium() {
   try {
     return (await import("playwright")).chromium;

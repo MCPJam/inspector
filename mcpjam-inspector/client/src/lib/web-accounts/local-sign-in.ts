@@ -12,9 +12,11 @@ import type { WebClientVendor } from "@/shared/web-clients";
 export type LocalSignInState =
   "checking" | "signed_in" | "signed_out" | "in_use" | "browser_missing";
 
+/** `error` is the installer's reason, on `failed` only. */
 export type LocalBrowserState = {
   state: "ready" | "installing" | "missing" | "failed";
   percent?: number;
+  error?: string;
 };
 
 /**
@@ -75,6 +77,17 @@ export async function readLocalWebClientStatus(
 export function signInLocalWebClient(vendor: WebClientVendor) {
   return webPost<Record<string, never>, LocalWebClientStatus>(
     `${vendorPath(vendor)}/sign-in`,
+    {},
+  );
+}
+
+/**
+ * Installs the Chromium that local sign-ins and turns use, or joins the
+ * install already running. Answers at once; the status reports progress.
+ */
+export function installLocalBrowser() {
+  return webPost<Record<string, never>, { browser: LocalBrowserState }>(
+    "/api/web-clients/local/browser/install",
     {},
   );
 }

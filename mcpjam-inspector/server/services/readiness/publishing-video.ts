@@ -173,6 +173,8 @@ export async function verifyPublishingVideo(
     proxy = await startLocalBrowserProxy(createPublicNetworkPolicy(), {
       maxTransferBytes: MAX_BYTES,
     });
+    // The desktop app packages Playwright, so with Chromium installed this
+    // captures there too; without it, the launch fails into `unavailable`.
     const { chromium } = await import("playwright");
     browser = await chromium.launch({
       timeout: 8_000,

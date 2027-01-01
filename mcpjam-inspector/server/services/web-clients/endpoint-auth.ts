@@ -6,11 +6,13 @@
  */
 import {
   WEB_CLIENT_SITES,
+  WEB_CLIENTS_DESKTOP_FEATURE_FLAG,
   WEB_CLIENTS_FEATURE_FLAG,
 } from "../../../shared/web-clients.js";
 import { HOSTED_MODE } from "../../config.js";
 import { isAllowedRequestOrigin } from "../../middleware/origin-validation.js";
 import { serverRolloutAnswer } from "../../utils/analytics.js";
+import { localPlatform } from "../../utils/local-platform.js";
 import { rolloutAnswerWithoutPostHog } from "../../utils/feature-flag-source.js";
 import {
   AuthKitConfigError,
@@ -64,26 +66,34 @@ const ANSWER_TTL_MS = 60_000;
 const keptAnswers = new Map<string, { enabled: boolean; until: number }>();
 
 /**
- * `web-clients-enabled` for the user an OAuth token names. A capability
- * connector names no user, so only a flag file can turn it on; PostHog has
- * no one to ask about.
+ * `web-clients-enabled` for the user an OAuth token names, and in the desktop
+ * app `web-clients-desktop` too. A capability connector names no user, so
+ * only a flag file can turn it on; PostHog has no one to ask about.
  */
 export async function webClientsEnabledFor(userId?: string): Promise<boolean> {
+  const platform = HOSTED_MODE ? "web" : localPlatform();
+  const flags = [
+    WEB_CLIENTS_FEATURE_FLAG,
+    ...(platform === "web" || platform === "npm"
+      ? []
+      : [WEB_CLIENTS_DESKTOP_FEATURE_FLAG]),
+  ];
   if (!userId)
-    return rolloutAnswerWithoutPostHog(WEB_CLIENTS_FEATURE_FLAG) === true;
+    return flags.every((flag) => rolloutAnswerWithoutPostHog(flag) === true);
   const now = Date.now();
   const kept = keptAnswers.get(userId);
   if (kept && kept.until > now) return kept.enabled;
-  const answer = await serverRolloutAnswer(
-    WEB_CLIENTS_FEATURE_FLAG,
-    userId,
-    // What `GET /api/web/flags` sends for this Inspector, so New Client and
-    // the turn agree. A local Inspector that runs web clients is the npm one:
-    // the desktop app mounts none, and the Docker build reports npm too.
-    HOSTED_MODE
-      ? { deployment: "hosted", platform: "web" }
-      : { deployment: "self_hosted", platform: "npm" },
-  );
+  // What `GET /api/web/flags` sends for this Inspector, so New Client and the
+  // turn agree. The Docker build reports npm here.
+  const properties = {
+    deployment: HOSTED_MODE ? "hosted" : "self_hosted",
+    platform,
+  };
+  let answer: boolean | undefined = true;
+  for (const flag of flags) {
+    answer = await serverRolloutAnswer(flag, userId, properties);
+    if (answer !== true) break;
+  }
   if (keptAnswers.size >= 1000) keptAnswers.clear();
   // A failed lookup is not kept, so one failure never holds a user off.
   if (answer !== undefined)
