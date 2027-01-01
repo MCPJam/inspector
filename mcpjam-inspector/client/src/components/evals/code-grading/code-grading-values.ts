@@ -75,11 +75,11 @@ function exampleScript(
   return [
     "set -e",
     setup
-      ? "# Name test data after this ID so the cleanup script can find it."
+      ? "# The ID in the name lets the cleanup script find this account."
       : "# Use the same name as the setup script.",
     `account="test-$${variable}"`,
     `echo "${setup ? "Creating" : "Deleting"} $account"`,
-    "# Replace the echo with your own command, such as:",
+    "# Replace echo with your own command. For example:",
     setup
       ? '# curl -fsS -X POST https://api.example.com/accounts -d "name=$account"'
       : '# curl -fsS -X DELETE "https://api.example.com/accounts/$account"',
@@ -94,7 +94,7 @@ export const SCRIPT_SLOTS = {
     action: "Set up",
     onFailure: "If it fails, the run stops.",
     about:
-      "Runs in its own sandbox, so the agent can't see files it creates. Stops after 5 minutes. $MCPJAM_RUN_ID is set.",
+      "Runs in a separate sandbox, so the agent can't see files this script creates. Times out after 5 minutes. You can use $MCPJAM_RUN_ID.",
     example: exampleScript("MCPJAM_RUN_ID", "setup"),
   },
   iterationSetup: {
@@ -103,7 +103,7 @@ export const SCRIPT_SLOTS = {
     action: "Set up",
     onFailure: "If it fails, the iteration is left out of the pass rate.",
     about:
-      "Runs in the agent's sandbox when it has one, so the agent can use files it creates. Stops after 5 minutes. $MCPJAM_RUN_ID and $MCPJAM_ITERATION_ID are set.",
+      "If the agent has a sandbox, this script runs there and the agent can use files it creates. Times out after 5 minutes. You can use $MCPJAM_RUN_ID and $MCPJAM_ITERATION_ID.",
     example: exampleScript("MCPJAM_ITERATION_ID", "setup"),
   },
   iterationCleanup: {
@@ -112,7 +112,7 @@ export const SCRIPT_SLOTS = {
     action: "Clean up",
     onFailure: "If it fails, the iteration shows a warning.",
     about:
-      "Runs after the agent and any code evaluators, in its own sandbox without the agent's files. Stops after 2 minutes. $MCPJAM_RUN_ID and $MCPJAM_ITERATION_ID are set.",
+      "Runs after any code evaluators, in a separate sandbox without the agent's files. Times out after 2 minutes. You can use $MCPJAM_RUN_ID and $MCPJAM_ITERATION_ID.",
     example: exampleScript("MCPJAM_ITERATION_ID", "cleanup"),
   },
   runCleanup: {
@@ -121,7 +121,7 @@ export const SCRIPT_SLOTS = {
     action: "Clean up",
     onFailure: "If it fails, the run shows a warning.",
     about:
-      "Runs in its own sandbox, without files from earlier scripts. Stops after 2 minutes. $MCPJAM_RUN_ID is set.",
+      "Runs in a separate sandbox without files from earlier scripts. Times out after 2 minutes. You can use $MCPJAM_RUN_ID.",
     example: exampleScript("MCPJAM_RUN_ID", "cleanup"),
   },
 } satisfies {

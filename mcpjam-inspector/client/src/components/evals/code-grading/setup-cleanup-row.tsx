@@ -20,7 +20,7 @@ import {
 } from "./code-grading-values";
 
 const SCRIPT_DESCRIPTION =
-  "Bash that prepares test data and cleans it up.";
+  "Bash scripts that create test data and delete it afterward.";
 
 /** Monospace with ligatures off: JetBrains Mono would draw `!=` as one glyph. */
 export const SCRIPT_TEXT_CLASS =
