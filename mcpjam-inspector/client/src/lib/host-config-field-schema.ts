@@ -808,6 +808,48 @@ const SAME_ORIGIN_APP_IFRAME_FIELD: HostConfigFieldDef = {
 };
 
 /**
+ * Whether the client lets the model use tools offered by a page or an app
+ * view. MCPJam supports all three; a client turns one off with an explicit
+ * `false`. `read` returns the stored value only, so a client nobody has
+ * measured reads `undefined` and the row stays hidden on public surfaces.
+ */
+const APP_TOOLS_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
+  {
+    id: "webmcp",
+    section: "agent",
+    subsection: "Agent tooling",
+    label: "WebMCP",
+    path: "mcpProfile.webmcp",
+    description:
+      "The model can use tools a web page registers through the WebMCP browser API.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.webmcp,
+  },
+  {
+    id: "appTools.mcpApps",
+    section: "apps",
+    subsection: "App-provided tools",
+    label: "App tools (MCP Apps)",
+    path: "mcpProfile.apps.appTools.mcpApps",
+    description:
+      "The model can call tools an MCP App's view offers over the MCP Apps bridge.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.mcpApps,
+  },
+  {
+    id: "appTools.webmcp",
+    section: "apps",
+    subsection: "App-provided tools",
+    label: "App tools (WebMCP)",
+    path: "mcpProfile.apps.appTools.webmcp",
+    description:
+      "The model can call tools an MCP App's view registers through WebMCP inside its iframe.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.webmcp,
+  },
+];
+
+/**
  * How the client handles `notifications/tools/list_changed`. Two
  * independently-measured facts: whether it opens the server→client channel at
  * all, and whether it acts on the notification once one arrives.
@@ -1468,6 +1510,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     kind: { kind: "boolean" },
     read: (cfg) => (cfg as HostConfigDtoWithCatalogFacts).doubleIframed,
   },
+  ...APP_TOOLS_FIELDS,
 
   // ============================================================
   // Apps · Widget tool results
@@ -1562,8 +1605,17 @@ export function fieldDiverges(
   hosts: ReadonlyArray<HostConfigDtoV2>
 ): boolean {
   if (hosts.length < 2) return false;
-  const read = (cfg: HostConfigDtoV2) =>
-    stableStringify(comparable(field.read(cfg)));
+  const read = (cfg: HostConfigDtoV2) => {
+    const value = field.read(cfg);
+    // An extension cell shows only its level; each client's run behind it
+    // (date, checks, link) always differs, so it is not part of the fact.
+    if (field.kind.kind === "extension-probe") {
+      return value !== null && typeof value === "object" && "level" in value
+        ? String(value.level)
+        : "untested";
+    }
+    return stableStringify(comparable(value));
+  };
   const first = read(hosts[0]);
   for (let i = 1; i < hosts.length; i += 1) {
     if (read(hosts[i]) !== first) return true;

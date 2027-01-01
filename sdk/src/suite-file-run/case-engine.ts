@@ -16,6 +16,7 @@
 import type { LanguageModel } from "ai";
 import type { MCPClientManager } from "../mcp-client-manager/index.js";
 import type { EvalSuiteFileToolPolicy } from "../contract/suite-file.js";
+import type { EvalTraceInput } from "../eval-reporting-types.js";
 import type { ResolvedEvalSuiteFileCase } from "../suite-file-loader.js";
 
 /**
@@ -29,8 +30,12 @@ export type SuiteFileCaseEngineInput = {
   testCase: ResolvedEvalSuiteFileCase;
   /** The model the caller planned for the case, on its own key or its lease. */
   model: { id: string; provider: string };
-  /** Builds that model. The engine resolves no credentials of its own. */
-  createModel: () => LanguageModel;
+  /**
+   * Builds that model. The engine resolves no credentials of its own, and
+   * passes the iteration the model is for, so a provider refusal is labeled
+   * on that iteration (an engine that passes none: on the case alone).
+   */
+  createModel: (iterationNumber?: number) => LanguageModel;
   /** Connected to every target server. */
   manager: MCPClientManager;
   /**
@@ -59,7 +64,28 @@ export type SuiteFileCaseEngineInput = {
    * had not started yet, `skipped` with the error.
    */
   beforeIteration?: (iterationNumber: number) => Promise<void>;
+  /**
+   * Runs the real agent a client names (`harness` in `hostConfig`) on this
+   * machine: for the member who set it up (the CLI login's subject), with
+   * its model calls sent on the caller's project lease. Only for an engine
+   * that says it can (`SuiteFileCaseEngineModule.checkLocalHarness`).
+   */
+  localHarness?: SuiteFileLocalHarness;
 };
+
+export type SuiteFileLocalHarness = {
+  projectId: string;
+  /** The AuthKit `sub` of the CLI login. */
+  subject: string;
+  email?: string;
+  /** Sends one provider request (`/v1/messages`, `/v1/responses`) on the lease. */
+  modelFetch: (path: string, init: RequestInit) => Promise<Response>;
+};
+
+/** Why a client's real agent can't run here, or nothing when it can. */
+export type SuiteFileLocalHarnessCheck =
+  | { ok: true }
+  | { ok: false; reason: string; message: string };
 
 /** One iteration, as the app's engine recorded it. */
 export type SuiteFileCaseEngineIteration = {
@@ -77,6 +103,8 @@ export type SuiteFileCaseEngineIteration = {
   usage: { inputTokens: number; outputTokens: number; totalTokens: number };
   /** The iteration row's metadata, as the app writes it. */
   metadata?: Record<string, unknown>;
+  /** Conversation, spans, prompts, and widget snapshots for opt-in upload. */
+  trace?: EvalTraceInput;
   durationMs: number;
 };
 

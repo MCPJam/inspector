@@ -355,6 +355,10 @@ describe("NewReportDialog", () => {
     renderRoute();
     let dialog = await openDialog(user);
     await user.click(dialog.getByRole("combobox", { name: "Server" }));
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search servers…" }),
+      "tasks",
+    );
     await user.click(
       await screen.findByRole("option", { name: TASKS_SERVER.name }),
     );

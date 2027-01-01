@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { Resume } from "./bot-actions";
+import type { Operation, Resume } from "./bot-actions";
 import type { DispatchRequest } from "./dispatch-client";
 
 export function matchesReleaseBotToken(header: string | null, hash?: string) {
@@ -19,6 +19,7 @@ interface SlackMessage {
   reply_count?: number;
   latest_reply?: string;
   user?: string;
+  team?: string;
   ts?: string;
   text?: string;
   edited?: unknown;
@@ -39,6 +40,7 @@ export interface BotSettings {
   channel: string;
   botUser: string;
   operators: string[];
+  verifiedOnly: ReadonlyMap<string, string>;
   slackToken: string;
 }
 
@@ -107,11 +109,13 @@ type Authorization =
 
 function isOriginalOperatorMessage(
   message: SlackMessage,
-  operators: string[]
+  settings: BotSettings
 ): message is SlackMessage & { user: string } {
   return (
     !!message.user &&
-    operators.includes(message.user) &&
+    (settings.verifiedOnly.has(message.user)
+      ? settings.verifiedOnly.get(message.user) === message.team
+      : settings.operators.includes(message.user)) &&
     !message.edited &&
     !message.subtype &&
     !message.bot_id &&
@@ -120,13 +124,14 @@ function isOriginalOperatorMessage(
 }
 
 export async function authorizeReleaseMessage(
-  { ts, inputs }: BotDispatch,
+  dispatch: BotDispatch,
   settings: BotSettings,
   available: (action: DispatchRequest["action"]) => Promise<boolean>,
   callSlack = slack
 ): Promise<Authorization> {
+  const { inputs } = dispatch;
   const auth = await claimOperatorMessage(
-    ts,
+    dispatch,
     settings,
     () => available(inputs.action),
     callSlack
@@ -183,7 +188,7 @@ export async function proposeRecovery(
     !root ||
     !(
       (root.user === settings.botUser && root.bot_id) ||
-      (isOriginalOperatorMessage(root, settings.operators) &&
+      (isOriginalOperatorMessage(root, settings) &&
         root.text?.includes("<@" + settings.botUser + ">"))
     ) ||
     root.ts !== thread ||
@@ -235,13 +240,31 @@ async function validProposal(
   );
 }
 
+type OperatorRequest = BotDispatch | Extract<Operation, { ts: string }>;
+
+function isVerifiedDeployment(request: OperatorRequest) {
+  if ("inputs" in request) {
+    const inputs = request.inputs;
+    return (
+      (inputs.action === "start" || inputs.action === "publish") &&
+      inputs.skip_verify === false &&
+      inputs.deploy_mcp_production === false
+    );
+  }
+  return (
+    request.action === "deploy" &&
+    (request.workflow === "webapp" || request.workflow === "backend")
+  );
+}
+
 export async function claimOperatorMessage(
-  ts: string,
+  request: OperatorRequest,
   settings: BotSettings,
   available: () => Promise<boolean>,
   callSlack = slack,
   proposal?: { op: Resume; after: number; verifyOnly?: boolean }
 ): Promise<{ user: string } | { error: string; status: number }> {
+  const { ts } = request;
   const age = Date.now() / 1000 - Number(ts);
   if (age < 0 || age > 600)
     return {
@@ -260,12 +283,17 @@ export async function claimOperatorMessage(
     item.channel !== settings.channel ||
     !m ||
     m.ts !== ts ||
-    !isOriginalOperatorMessage(m, settings.operators)
+    !isOriginalOperatorMessage(m, settings)
   )
     return {
       status: 403,
       error:
         "An original message from a release operator in the configured channel is required."
+    };
+  if (settings.verifiedOnly.has(m.user) && !isVerifiedDeployment(request))
+    return {
+      status: 403,
+      error: "This operator can only request verified releases and deploys."
     };
   const mention = "<@" + settings.botUser + ">";
   if (proposal && m.text !== proposal.op.confirmedReply)
@@ -290,7 +318,7 @@ export async function claimOperatorMessage(
     const botStartedThread = root?.user === settings.botUser && root.bot_id;
     const operatorAddressedBot =
       root &&
-      isOriginalOperatorMessage(root, settings.operators) &&
+      isOriginalOperatorMessage(root, settings) &&
       root.text?.includes(mention);
     if (
       !parent.ok ||

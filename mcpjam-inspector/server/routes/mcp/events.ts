@@ -14,6 +14,7 @@
  *   POST subscriptions               EventsCreateSubscriptionRequest (+ projectId?) → {subscription}
  *   POST subscriptions/:id/state     {desiredState} → {subscription}
  *   POST subscriptions/:id/rotate    → {subscription}
+ *   GET  subscriptions/:id/slot-state  → EventsSlotStateResponse (MCPJam URL only)
  *   POST simulate                    EventsSimulateRequest → {entry}
  *   GET  feed?after=&limit=&projectId=  → {entries, nextAfter}
  *   GET  stream?after=&projectId=       SSE of EventsStreamFrame
@@ -26,12 +27,16 @@
  * Errors answer `{code, message}` with the `EventsRouteErrorCode` set.
  */
 
+import { z } from "zod";
+import { MCP_PROTOCOL_VERSIONS } from "@mcpjam/sdk";
+import { withLocalEventsVersion } from "./events-version.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import type { HttpBindings } from "@hono/node-server";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { describeModeRefusal, isEventDeliveryMode, subscribableModes } from "@mcpjam/sdk";
-import { isEventsProfileId, MAX_DELIVERY_BODY_BYTES } from "@mcpjam/sdk/events";
-import { LOCAL_EVENTS_HOOK_ROUTE, LOCAL_EVENTS_HOOKS_PATH } from "@/shared/local-events-hooks";
+import { isEventsProfileId } from "@mcpjam/sdk/events";
+import { LOCAL_EVENTS_HOOK_ROUTE } from "@/shared/local-events-hooks";
 import type {
   EventsCreateSubscriptionRequest,
   EventsHostSelection,
@@ -40,7 +45,12 @@ import type {
   EventsSupportView,
 } from "@/shared/events-api";
 import "../../types/hono";
-import { SERVER_PORT } from "../../config.js";
+import { localEventsCallbackBase } from "../../services/events/receivers.js";
+import {
+  maxWebhookBodyBytes,
+  receiveConformanceWebhook,
+  recordOversizedConformanceWebhook,
+} from "../../services/events/local-conformance-receiver.js";
 import {
   LocalEventsError,
   LocalEventsRuntime,
@@ -48,6 +58,7 @@ import {
 import { parseReceiverChoice } from "../../services/events/receivers.js";
 import { classifyEventsRouteError } from "../../services/events/route-errors.js";
 import { streamEventCatalogChanges } from "../../services/events/catalog-changes.js";
+import { requestBearer } from "../../utils/latest-local-bearer.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 
 export interface LocalEventsRouterOptions {
@@ -177,8 +188,7 @@ function respondWithError(c: Context, method: string, error: unknown, source: st
 export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}): Hono {
   const router = new Hono();
   const runtimes = new WeakMap<MCPClientManager, LocalEventsRuntime>();
-  const publicOrigin =
-    options.publicOrigin ?? (() => `http://127.0.0.1:${SERVER_PORT}${LOCAL_EVENTS_HOOKS_PATH}`);
+  const publicOrigin = options.publicOrigin ?? localEventsCallbackBase;
 
   const runtimeFor = (manager: MCPClientManager): LocalEventsRuntime => {
     let runtime = runtimes.get(manager);
@@ -219,26 +229,33 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     const serverId = typeof body.serverId === "string" ? body.serverId : "";
     if (!serverId) return eventsError(c, 400, "EVENTS_NOT_FOUND", "serverId is required");
     const cursor = typeof body.cursor === "string" ? body.cursor : undefined;
-    const manager = c.mcpClientManager;
+    const pin = z.enum(MCP_PROTOCOL_VERSIONS).optional().safeParse(body.protocolVersion);
+    if (!pin.success) return eventsError(c, 400, "EVENTS_INVALID_PAYLOAD", "Invalid protocol version");
     try {
-      const support = await manager.ensureEventsSupport(serverId);
-      if (!support.declared) {
-        // Undeclared is an answer, not an error: nothing is sent to the
-        // server, and the tab shows the raw capabilities it DID declare.
-        const undeclared: EventsListResponse = {
-          events: [],
-          ...toSupportView(manager, serverId),
-        };
-        return c.json(undeclared);
-      }
-      const result = await manager.listServerEvents(serverId, cursor ? { cursor } : undefined);
-      const response: EventsListResponse = {
-        events: result.events as EventsListResponse["events"],
-        localCallbackBase: publicOrigin(),
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-        ...toSupportView(manager, serverId),
-      };
-      return c.json(response);
+      const page = await withLocalEventsVersion(
+        c.mcpClientManager, serverId, pin.data, async (manager, serverId) => {
+          const support = await manager.ensureEventsSupport(serverId);
+          if (!support.declared) {
+            // Undeclared is an answer, not an error: nothing is sent to the
+            // server, and the tab shows the raw capabilities it DID declare.
+            const undeclared: EventsListResponse = {
+              events: [],
+              ...toSupportView(manager, serverId),
+            };
+            return undeclared;
+          }
+          const result = await manager.listServerEvents(serverId, cursor ? { cursor } : undefined);
+          const response: EventsListResponse = {
+            events: result.events as EventsListResponse["events"],
+            localCallbackBase: publicOrigin(),
+            ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+            ...toSupportView(manager, serverId),
+          };
+          return response;
+        },
+        c.req.raw.signal,
+      );
+      return c.json(page);
     } catch (error) {
       return respondWithError(c, "events/list", error, "mcp.events.list");
     }
@@ -328,7 +345,7 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     }
     const receiver = parseReceiverChoice(body.receiver);
     if (!receiver || (body.receiver !== undefined && mode !== "webhook")) {
-      return eventsError(c, 400, "EVENTS_UNAVAILABLE", "Choose This machine or Custom URL for webhook delivery.");
+      return eventsError(c, 400, "EVENTS_UNAVAILABLE", "Choose This machine, MCPJam URL or Custom URL for webhook delivery.");
     }
     const projectId = projectIdOf(body.projectId);
     const request: EventsCreateSubscriptionRequest = {
@@ -364,7 +381,7 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
           { handshakeObserved: support.handshakeObserved },
         );
       }
-      const subscription = runtimeFor(manager).create(request);
+      const subscription = runtimeFor(manager).create(request, requestBearer(c));
       return c.json({ subscription });
     } catch (error) {
       return respondWithError(c, "events/subscribe", error, "mcp.events.subscriptions.create");
@@ -394,6 +411,14 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
       return c.json({ subscription });
     } catch (error) {
       return respondWithError(c, "events/subscribe", error, "mcp.events.subscriptions.rotate");
+    }
+  });
+
+  router.get("/subscriptions/:id/slot-state", async (c) => {
+    try {
+      return c.json(await runtimeFor(c.mcpClientManager).hostedSlotState(c.req.param("id")));
+    } catch (error) {
+      return respondWithError(c, "events/subscribe", error, "mcp.events.subscriptions.slot-state");
     }
   });
 
@@ -500,25 +525,55 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
   // --- The development receiver ----------------------------------------------------
 
   router.post(LOCAL_EVENTS_HOOK_ROUTE, async (c) => {
-    const declared = Number(c.req.header("content-length") ?? "");
-    if (Number.isFinite(declared) && declared > MAX_DELIVERY_BODY_BYTES) {
+    const rejectOversized = (bytes: number) => {
+      recordOversizedConformanceWebhook(c.mcpClientManager, c.req.param("serverId"),
+        c.req.param("inboxId"), c.req.param("slotId"), bytes);
       return c.json({ error: "body_too_large" }, 413);
+    };
+    const maxBytes = maxWebhookBodyBytes(
+      c.mcpClientManager, c.req.param("serverId"), c.req.param("inboxId"),
+    );
+    const declared = Number(c.req.header("content-length") ?? "");
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return rejectOversized(declared);
     }
     // The RAW bytes, before anything parses them: the signature covers
     // exactly what was sent. Read with a ceiling, so a chunked body that lies
     // about (or omits) its length cannot make this process buffer it all.
-    const body = await readBoundedBody(c.req.raw, MAX_DELIVERY_BODY_BYTES);
-    if (!body) return c.json({ error: "body_too_large" }, 413);
-    const result = await runtimeFor(c.mcpClientManager).receive({
+    const body = await readBoundedBody(c.req.raw, maxBytes);
+    if (!body) return rejectOversized(maxBytes + 1);
+    const delivery = {
       serverSegment: c.req.param("serverId"),
       inboxId: c.req.param("inboxId"),
       slotId: c.req.param("slotId"),
       headers: c.req.raw.headers,
       body,
-    });
+    };
+    const result = await (receiveConformanceWebhook(c.mcpClientManager, delivery) ??
+      runtimeFor(c.mcpClientManager).receive(delivery));
+    // `@hono/node-server` sends a response's status code and headers, not its
+    // `statusText`. Node keeps a `statusMessage` set before it writes them.
+    const outgoing = (c.env as Partial<HttpBindings> | undefined)?.outgoing;
+    if (outgoing && result.statusText) outgoing.statusMessage = result.statusText;
     return c.json((result.body ?? {}) as Record<string, unknown>, result.status as 200, {
       ...(result.headers ?? {}),
     });
+  });
+
+  // Deliveries are POSTs. A server that follows a 302 sends a GET, and the
+  // conformance checks for redirects have to see that request.
+  router.get(LOCAL_EVENTS_HOOK_ROUTE, async (c) => {
+    const result = await receiveConformanceWebhook(c.mcpClientManager, {
+      method: "GET",
+      serverSegment: c.req.param("serverId"),
+      inboxId: c.req.param("inboxId"),
+      slotId: c.req.param("slotId"),
+      headers: c.req.raw.headers,
+      body: new Uint8Array(),
+    });
+    return result?.status === 200
+      ? c.json(result.body as Record<string, unknown>)
+      : c.json({ error: "not_found" }, 404);
   });
 
   return router;

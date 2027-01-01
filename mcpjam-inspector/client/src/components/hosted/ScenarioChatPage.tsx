@@ -804,6 +804,7 @@ export function ScenarioChatPage({
   }, [session, sessionServersActive]);
 
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId,
     projectId: session?.payload.projectId ?? null,
     serverIdsByName: session ? hostedServerIdsByName : {},
@@ -1538,6 +1539,7 @@ export function ScenarioChatPage({
             systemPrompt: session.payload.systemPrompt,
             temperature: session.payload.temperature,
             requireToolApproval: session.payload.requireToolApproval,
+            webmcp: session.payload.mcpProfile?.webmcp,
             modelVisibleMcpToolResults:
               session.payload.modelVisibleMcpToolResults,
             mcpToolResultImageRendering:

@@ -84,7 +84,11 @@ function isModelContractError(message: string): boolean {
         issue && typeof issue === "object" && "code" in issue && "path" in issue,
     );
   } catch {
-    return false;
+    // Backend caps job.error at 2,000 chars, which can truncate a serialized
+    // Zod issue array mid-JSON. Still recognize it so raw Zod text never shows.
+    return (
+      /"code"\s*:\s*"[^"]+"/.test(trimmed) && /"path"\s*:\s*\[/.test(trimmed)
+    );
   }
 }
 

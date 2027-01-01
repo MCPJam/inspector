@@ -16,7 +16,7 @@ import { webBodyLimit } from "./middleware/web-body-limit.js";
 import { v1BodyLimit } from "./middleware/v1-body-limit.js";
 import { logger } from "hono/logger";
 import { scrubCredentialUrl } from "../shared/credential-urls.js";
-import { logger as appLogger } from "./utils/logger";
+import { logger as appLogger, startInspectorDelivery } from "./utils/logger";
 import { reportServiceCredentialAtBoot } from "./services/service-credential-boot";
 import { reportRouteFailure } from "./utils/route-error-report.js";
 import { attachSocketDiagnostics } from "./utils/socket-diagnostics.js";
@@ -360,6 +360,7 @@ logGuestAuthorityOnce(appLogger);
 // effect — an import would be hoisted above the env load.
 initServerSentry();
 startTelemetryCanary();
+startInspectorDelivery();
 // Generate session token for API authentication
 generateSessionToken();
 setXaaIdpLogger(appLogger);

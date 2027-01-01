@@ -5,9 +5,13 @@
  * `createModelFromString` from `@mcpjam/sdk` honors the lock too.
  */
 import { registerDeploymentResolver } from "./address.js";
+import { registerLeaseOptOut } from "./lease-privacy.js";
+import { nodeApiOptsOut } from "./node-backend-fetch.js";
 import { resolveDeployment } from "./resolve.js";
 
 registerDeploymentResolver(
   (explicit, env) =>
     resolveDeployment({ baseUrl: explicit, credential: "api-key", env }).baseUrl
 );
+
+registerLeaseOptOut(nodeApiOptsOut);

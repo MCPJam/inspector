@@ -1,21 +1,22 @@
-import { liveTelemetryContentPolicy } from "./telemetry-transport-policy";
-import { TELEMETRY_POLICY_HEADER } from "../../../shared/strict-posthog";
 import { hasAnalyticsConsent } from "./analytics-consent";
+import { browserDoNotTrack } from "./runtime-config";
+import {
+  liveTelemetryTransportPolicy,
+  postHogOptedOut,
+} from "./telemetry-transport-policy";
+import { TELEMETRY_POLICY_HEADER } from "../../../shared/posthog-project";
 
-// Event capture, session replay, logs and metrics: the relay subpaths that
-// write into PostHog (server/routes/relay.ts `isIngestSubpath`).
-const INGEST_PATH = /^\/(?:tlm|relay)\/(?:e|i\/v0\/e|s|i\/v1\/(?:logs|metrics))\/?$/;
+// The SDK reads its remote config once per page, right after it starts. A
+// visitor who has not answered, or declined, can still allow analytics later
+// on this page, and replay needs that config when they do.
+const REMOTE_CONFIG_PATH = /^\/(?:tlm|relay)\/array\/[^/]+\/config$/;
 
-// posthog-js keeps a batch it accepted before a withdrawal and sends it
-// afterwards. Checking consent when it leaves stops that upload.
-function withheldIngest(input: string | URL): boolean {
-  if (hasAnalyticsConsent()) return false;
-  try {
-    return INGEST_PATH.test(new URL(input, window.location.href).pathname);
-  } catch (error) {
-    console.debug("[telemetry-transport] unparseable telemetry URL", error);
-    return false;
-  }
+// Already queued batches and retries bypass SDK capture checks, so consent is
+// read again when a request leaves.
+function withheld(url: string): boolean {
+  if (browserDoNotTrack()) return true;
+  if (hasAnalyticsConsent()) return postHogOptedOut();
+  return !REMOTE_CONFIG_PATH.test(new URL(url, window.location.href).pathname);
 }
 
 let restore: (() => void) | undefined;
@@ -36,16 +37,15 @@ export function installTelemetryTransport(): () => void {
       /^\/(tlm|relay)(\/|$)/.test(url.pathname)
     );
   };
-  const livePolicy = liveTelemetryContentPolicy;
+  const livePolicy = liveTelemetryTransportPolicy;
   const originalFetch = window.fetch;
   const originalGlobalFetch = globalThis.fetch;
   const wrapped: typeof fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!matches(url)) return originalFetch.call(window, input, init);
-    // A success, so the SDK drops the batch instead of retrying it.
-    if (withheldIngest(url)) {
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
+    // A 4xx stops PostHog retrying without claiming the relay accepted anything.
+    if (withheld(url))
+      return Promise.resolve(new Response(null, { status: 403 }));
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
@@ -81,13 +81,10 @@ export function installTelemetryTransport(): () => void {
     return setHeader.call(this, name, value);
   };
   proto.send = function (body) {
-    const url = urls.get(this);
-    if (destinations.get(this) && url !== undefined && withheldIngest(url)) {
-      this.abort();
-      return;
-    }
-    if (destinations.get(this))
+    if (destinations.get(this)) {
+      if (withheld(urls.get(this) ?? "")) return this.abort();
       setHeader.call(this, TELEMETRY_POLICY_HEADER, livePolicy());
+    }
     return send.call(this, body);
   };
   restore = () => {

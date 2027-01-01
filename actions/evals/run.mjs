@@ -478,7 +478,13 @@ export async function runAction(
         `--idempotency-key=${inputs.idempotencyKey}`,
       ];
       if (inputs.waitTimeout) args.push(`--wait-timeout=${inputs.waitTimeout}`);
-      const cliEnv = { ...env, MCPJAM_API_KEY: inputs.apiKey };
+      const cliEnv = {
+        ...env,
+        MCPJAM_API_KEY: inputs.apiKey,
+        ...(!env.MCPJAM_API_URL?.trim() && env.MCPJAM_BASE_URL?.trim()
+          ? { MCPJAM_BASE_URL: origin, MCPJAM_API_URL: `${origin}/api/v1` }
+          : {}),
+      };
       const run = await invoke(args, cliEnv);
       state.runExitCode = run.code;
       const { receipt, ids } = parseReceipt(run.stdout);

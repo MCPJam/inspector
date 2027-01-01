@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -49,6 +50,8 @@ import {
   LOCAL_HARNESS_IDS,
   localHarnessRolloutFlag,
 } from "../../../../shared/harness-descriptors.js";
+
+enableMockTelemetry();
 
 // posthog-js generates a v7 UUID for a visitor it has not identified.
 const ANONYMOUS_ID = "0192a3f1-8c5e-7b3d-8f21-6a4c9e0d1b2f";

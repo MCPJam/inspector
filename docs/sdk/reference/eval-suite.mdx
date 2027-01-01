@@ -209,6 +209,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `concurrency` | `number` | No | `5` | Parallel runs per test |
 | `retries` | `number` | No | `0` | Retry failed tests |
 | `timeoutMs` | `number` | No | `30000` | Timeout per test (ms) |
+| `onEvent` | `(event: EvalRunEvent) => void \| Promise<void>` | No | - | Ordered streaming observer for `run()` and `runWithClient()` emitting `runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish`, and `runFinish`. Callback failures are recorded on `observerErrors` without changing results, and callbacks drain for up to 10 seconds at run end. Python SDK: `on_event` (`mcpjam.eval_run_events`). |
 | `onProgress` | `ProgressCallback` | No | - | Progress callback (tracks total across all tests) |
 | `onFailure` | `(report: string) => void` | No | - | Called per test with a failure report if any iterations fail |
 | `mcpjam` | [`MCPJamReportingConfig`](/sdk/reference/eval-reporting) | No | - | Override suite-level MCPJam config |
@@ -224,6 +225,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `aggregate.accuracy` | `number` | Overall accuracy (0.0 - 1.0) |
 | `aggregate.tokenUsage` | `{ total, perTest[] }` | Token usage |
 | `aggregate.latency` | `{ e2e, llm, mcp }` | Latency stats with p50/p95 |
+| `observerErrors` | `EvalObserverError[]` | Set whenever `onEvent` is supplied (empty array if none fail); records callbacks that throw, reject, or time out during the 10-second end-of-run drain |
 
 #### Example
 

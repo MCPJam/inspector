@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { PlatformOperation, PlatformOperationContext, RunEvalSuiteInput, RunEvalSuiteResult } from "./operations.js";
 import type { PlatformEvalRun } from "./types.js";
+import { accountsChosenForRun } from "./eval-run-accounts.js";
 import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
@@ -334,8 +335,8 @@ async function baselineKnobs(
  */
 function baselineRunAccounts(baseline: PlatformEvalRun, kept: readonly string[]): RunEvalSuiteInput["accounts"] {
   const chosen = new Map<string, string | undefined>();
-  for (const account of baseline.accounts ?? []) {
-    if (!kept.includes(account.serverId) || !account.cases?.some((entry) => entry.source === "run")) continue;
+  for (const account of accountsChosenForRun(baseline)) {
+    if (!kept.includes(account.serverId)) continue;
     const previous = chosen.get(account.serverId);
     if (!account.accountId || (chosen.has(account.serverId) && previous !== account.accountId)) {
       throw operationInputError(

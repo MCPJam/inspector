@@ -60,6 +60,7 @@ before(async () => {
       RELEASE_BOT_SLACK_CHANNEL: "fixture-channel",
       RELEASE_BOT_SLACK_USER: "fixture-bot",
       RELEASE_BOT_SLACK_OPERATORS: "fixture-operator",
+      RELEASE_BOT_SLACK_VERIFIED_ONLY: "T123:U789",
       RELEASE_BOT_SLACK_VERIFIER_TOKEN: "fixture-verifier"
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -185,6 +186,15 @@ test("recovery verifies each target and consumes each operator message once", as
   assert.equal(await post({ ...deploy, expectedSha: "b".repeat(40) }), 409);
   assert.equal(await post(deploy), 200);
   assert.equal(await post(deploy), 409);
+  const restrictedTs = ts.slice(0, -1) + "4";
+  assert.equal(await post({ ...cancel, ts: restrictedTs }), 403);
+  assert.equal(await post({ action: "promote", ts: restrictedTs }), 403);
+  assert.equal(
+    await post({ action: "retry", ts: restrictedTs, skipVerification: true }),
+    403
+  );
+  assert.equal(await post({ ...deploy, ts: restrictedTs }), 200);
+  assert.equal(await post({ ...deploy, ts: restrictedTs }), 409);
   const rerun = {
     action: "rerun",
     workflow: "main_tests",

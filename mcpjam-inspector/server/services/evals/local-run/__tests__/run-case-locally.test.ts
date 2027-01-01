@@ -28,6 +28,10 @@ vi.mock("../no-backend", async (original) => {
   };
 });
 
+import { runAsHeadlessLocalHarness } from "../../../../utils/harness/local/headless.js";
+import { prepareLocalHarnessRun } from "../../../../utils/harness/local/run-resources.js";
+vi.mock("../../../../utils/harness/local/run-resources.js", { spy: true });
+
 import { runSuiteFileCaseLocally } from "../run-case-locally";
 
 const NOTES_SERVER = fileURLToPath(
@@ -237,7 +241,35 @@ describe("runSuiteFileCaseLocally", () => {
     expect(backendAttempts).toEqual([]);
   });
 
-  it("skips an iteration the caller refused before it ran, and every later one, with the refusal", async () => {
+  it("settles every unstarted row when headless preparation fails", async () => {
+    const testCase = suiteCase(
+      `      - id: s1
+        kind: prompt
+        prompt: Read note 1
+`,
+      { iterations: 2 },
+    );
+    vi.mocked(prepareLocalHarnessRun).mockRejectedValue(new Error("Consent revoked"));
+    try {
+      const result = await runSuiteFileCaseLocally({
+        testCase,
+        model: { id: "claude-haiku-4.5", provider: "anthropic" },
+        createModel: () => notesModel(),
+        manager,
+        serverIds: ["notes"],
+        hostConfig: { harness: "claude-code" },
+        localHarness: { projectId: "project", subject: "member", modelFetch: vi.fn() },
+      });
+      expect(result.iterations).toHaveLength(2);
+      for (const row of result.iterations) {
+        expect(row).toMatchObject({ status: "setup_failed", error: "Consent revoked" });
+      }
+    } finally {
+      vi.mocked(prepareLocalHarnessRun).mockRestore();
+    }
+  });
+
+  it.each([false, true])("skips an iteration the caller refused before it ran, and every later one, with the refusal (headless %s)", async (headless) => {
     const testCase = suiteCase(
       `      - id: s1
         kind: prompt
@@ -246,7 +278,7 @@ describe("runSuiteFileCaseLocally", () => {
       { iterations: 3 },
     );
     const createModel = vi.fn(() => notesModel());
-    const result = await runSuiteFileCaseLocally({
+    const run = () => runSuiteFileCaseLocally({
       testCase,
       model: { id: "claude-haiku-4.5", provider: "anthropic" },
       createModel,
@@ -257,12 +289,21 @@ describe("runSuiteFileCaseLocally", () => {
       },
     });
 
+    // Exercise headless case settlement with the same deterministic model.
+    const result = headless
+      ? await runAsHeadlessLocalHarness(
+          { projectId: "project", subject: "member", modelFetch: vi.fn() },
+          run,
+        )
+      : await run();
+
     expect(result.iterations.map(({ status, passed, error }) => ({ status, passed, error }))).toEqual([
       { status: "completed", passed: true, error: undefined },
       { status: "skipped", passed: false, error: "Platform billing is unavailable." },
       { status: "skipped", passed: false, error: "Platform billing is unavailable." },
     ]);
-    expect(createModel).toHaveBeenCalledTimes(1);
+    // Built once, for the one iteration that ran, and told which one it is.
+    expect(createModel.mock.calls).toEqual([[1]]);
     expect(backendAttempts).toEqual([]);
   });
 

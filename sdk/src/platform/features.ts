@@ -393,6 +393,8 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_server_revisions: null,
   get_server_revision: null,
   diff_server_revisions: null,
+  list_held_connectors: "web-clients",
+  settle_held_send: "web-clients",
   list_server_accounts: null,
   get_server_account: null,
   upload_server_account_tokens: null,

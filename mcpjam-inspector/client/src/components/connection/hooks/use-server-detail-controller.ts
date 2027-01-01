@@ -11,6 +11,11 @@ import { toast } from "@/lib/toast";
 import { reportCaught } from "@/lib/error-reporting";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { track } from "@/lib/analytics";
+import {
+  canShowSignInDialog,
+  showSignInDialog,
+  usePendingSignIns,
+} from "@/lib/oauth/sign-in-claims";
 import type { ServerWithName, ServerUpdateResult } from "@/hooks/use-app-state";
 import type { Project } from "@/state/app-types";
 import type { ServerFormData } from "@/shared/types.js";
@@ -189,6 +194,7 @@ export interface ServerDetailController {
     isOpenAIAppAndMCPApp: boolean;
   };
   auth: {
+    signInPending: boolean;
     summary: ServerAuth;
     reveal: ServerAuthReveal;
     /** Runs an interactive OAuth flow for a connection account. */
@@ -372,6 +378,8 @@ export function useServerDetailController({
   const focusSaveOnConfig = useRef(false);
   const [saveHint, setSaveHint] = useState<string | null>(null);
   const isConnected = server.connectionStatus === "connected";
+  const pendingSignIn = usePendingSignIns()(server.name);
+  const signInInBrowser = canShowSignInDialog(pendingSignIn);
   const focusSaveAction = useCallback(() => {
     const button = saveButtonRef.current;
     const target = button?.disabled ? saveHintRef.current : button;
@@ -537,9 +545,13 @@ export function useServerDetailController({
       else selectTab("configuration");
       return;
     }
-    void handleConnect({
-      allowInteractiveOAuthFlow: true,
-    });
+    const runConnect = () => {
+      void handleConnect({
+        allowInteractiveOAuthFlow: true,
+      });
+    };
+    if (!isConnected && showSignInDialog(server.name, runConnect)) return;
+    runConnect();
   };
 
   const handleClose = () => {
@@ -560,6 +572,8 @@ export function useServerDetailController({
    */
   const saveBlocked =
     isDuplicateServerName ||
+    // A save may still take over a connect that has not reached its sign-in.
+    (pendingSignIn !== undefined && pendingSignIn.phase !== "connecting") ||
     isSaving ||
     isReconnecting ||
     (!formState.hasChanges && !isConnected) ||
@@ -607,11 +621,15 @@ export function useServerDetailController({
       isReconnecting,
       statusLabel: connectionStatusLabel,
       indicatorClassName,
+      // A sign-in waiting in the browser keeps the switch, which reopens its
+      // dialog.
       toggleDisabled:
-        isSaving ||
-        isReconnecting ||
-        server.connectionStatus === "connecting" ||
-        server.connectionStatus === "oauth-flow",
+        !(signInInBrowser && !isConnected) &&
+        (isSaving ||
+          isReconnecting ||
+          (pendingSignIn !== undefined && !isConnected) ||
+          server.connectionStatus === "connecting" ||
+          server.connectionStatus === "oauth-flow"),
       connect: handleConnect,
       disconnect: handleDisconnect,
       toggle: toggleConnection,
@@ -636,10 +654,21 @@ export function useServerDetailController({
       isOpenAIAppAndMCPApp: isOpenAIAppAndMCPApp(tools.data),
     },
     auth: {
+      signInPending: pendingSignIn !== undefined && !signInInBrowser,
       summary: serverAuth,
       reveal: serverAuthReveal,
-      authenticate: (connectionIntent) =>
-        onReconnect(server.name, { forceOAuthFlow: true, connectionIntent }),
+      authenticate: async (connectionIntent) => {
+        const runAuthenticate = () =>
+          void onReconnect(server.name, {
+            forceOAuthFlow: true,
+            connectionIntent,
+          });
+        if (showSignInDialog(server.name, runAuthenticate)) return;
+        await onReconnect(server.name, {
+          forceOAuthFlow: true,
+          connectionIntent,
+        });
+      },
       switchAccount: () =>
         onReconnect(server.name, { allowInteractiveOAuthFlow: false }),
     },

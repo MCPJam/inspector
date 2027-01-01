@@ -134,6 +134,21 @@ describe("strict telemetry reconstruction", () => {
     });
 
   });
+  it("groups XAA exceptions only by an allowlisted refusal reason", () => {
+    const capture = (reason: string) =>
+      rebuildSentryEvent({
+        ...dirty,
+        fingerprint: [secret],
+        tags: { xaa_failure: reason },
+      }).fingerprint;
+
+    expect(capture("authorization_rejected")).toEqual([
+      "xaa.connect.mint",
+      "authorization_rejected",
+    ]);
+    expect(capture(secret)).toEqual(["{{ default }}", "UnknownError"]);
+  });
+
   it("groups a frameless exception by the cataloged event that captured it", () => {
     const options = {
       ...catalog,
@@ -217,6 +232,7 @@ describe("strict telemetry reconstruction", () => {
         ...dirty,
         type: "transaction",
         transaction: secret,
+        contexts: { trace: { trace_id: span.trace_id, span_id: "c".repeat(16) } },
         start_timestamp: 3,
         timestamp: 4,
         spans: [span],
@@ -224,7 +240,7 @@ describe("strict telemetry reconstruction", () => {
       catalog
     );
     expect(JSON.stringify(output)).not.toContain(secret);
-    expect(output.transaction).toBe("unknown_operation");
+    expect(output?.transaction).toBe("unknown_operation");
     expect(
       rebuildSentrySpan({ ...span, description: "/api/items/:id" }, catalog)
     ).toMatchObject({ description: "/api/items/:id", data: {} });

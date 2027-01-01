@@ -2,6 +2,7 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { usePlanCheckoutReturn } from "@/hooks/usePlanCheckoutReturn";
 import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
@@ -47,7 +48,7 @@ import { TrialDecisionDialog } from "./components/billing/TrialDecisionDialog";
 import { ReturningGuestDialog } from "./components/auth/returning-guest-prompt";
 import { AnnouncementQueueProvider } from "./components/announcement-slot";
 import { StdioCommandApprovalDialog } from "./components/connection/StdioCommandApprovalDialog";
-import { AutoOAuthAuthorizationDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
+import { AutoOAuthAuthorizationDialog, PendingSignInDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
 import { LauncherProjectChoiceDialog } from "./components/connection/LauncherProjectChoiceDialog";
 import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
@@ -1756,7 +1757,7 @@ export function ConformanceRoute() {
     saveTimeout,
     inputsByServer,
     loadDefaults,
-    lastRunByServer,
+    lastRunByServer, findPendingTask,
     saveDefaults,
   } = useConformanceServerData({
     projectId: convexProjectId,
@@ -1817,6 +1818,7 @@ export function ConformanceRoute() {
         onSelectServer={setSelectedServer}
         onConnectServer={connectServer}
         onEditServer={editServer}
+        serverIdFor={(name) => serversByName.get(name)}
         persist={
           convexProjectId
             ? { projectId: convexProjectId, serverId: savedServerId }
@@ -1838,7 +1840,7 @@ export function ConformanceRoute() {
         onLoadServerDefaults={loadDefaults}
         isSavedServer={(name) => serversByName.has(name)}
         onSaveServerDefaults={saveDefaults}
-        lastRuns={lastRunByServer}
+        lastRuns={lastRunByServer} findPendingTask={findPendingTask}
         projectServerNames={projectServers?.map(
           (server: { name: string }) => server.name,
         )}
@@ -3044,6 +3046,7 @@ export function HomeRoute() {
 export default function App() {
   const activeTab = useActiveTab();
   const currentOrgRoute = useCurrentOrgRoute();
+  usePlanCheckoutReturn(currentOrgRoute?.orgId ?? null);
   const billingLocation = useCurrentLocationParts();
   const navigate = useAppNavigate();
   const [hostsTabSelectedHostId, setHostsTabSelectedHostId] = useState<
@@ -5103,6 +5106,7 @@ export default function App() {
       },
       telemetryPrivacy.actor,
       telemetryPrivacy.answered ? telemetryPrivacy.policy?.content : undefined,
+      telemetryPrivacy.policy?.suppressClientLocation,
     );
   });
   // Identity answers belong to this actor; missing answers stay id-only.
@@ -5388,6 +5392,7 @@ export default function App() {
     appState.servers,
   ]);
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId:
       typeof currentUser?._id === "string" ? currentUser._id : undefined,
     projectId: convexProjectId,
@@ -7083,7 +7088,10 @@ export default function App() {
             activeHost={activeHost}
             activeHostId={activeHostId}
             isActiveHostSelectionHydrated={isActiveHostSelectionHydrated}
-            suspendAutoConnect={shouldSuspendFirstRunBackgroundConnections}
+            suspendAutoConnect={
+              shouldSuspendFirstRunBackgroundConnections ||
+              (HOSTED_MODE && isHostedChatRoute)
+            }
           />
           <AppReadyProvider
             isLoadingAppState={isLoading}
@@ -7100,6 +7108,7 @@ export default function App() {
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />
+            <PendingSignInDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
               isAuthenticated={isMemberAuthenticated}

@@ -57,6 +57,8 @@ import {
   setPendingDirectScopeStepUpReplayCredentialBinding,
   setPendingDirectScopeStepUpReplayFlowDigest,
 } from "@/lib/scope-step-up-replay";
+import type { OAuthFlowControl } from "@/lib/oauth/mcp-oauth";
+import { withSignIn } from "@/lib/oauth/sign-in-claims";
 import type { ConnectionIntent } from "@/shared/oauth-connections";
 
 /**
@@ -472,7 +474,10 @@ export function driveScopeStepUp(
     requiredScope: challenge.requiredScope,
     resourceMetadataUrl: challenge.resourceMetadataUrl,
   };
-  const authorize = (binding: StepUpCredentialBinding) => {
+  const authorize = (
+    binding: StepUpCredentialBinding,
+    control: OAuthFlowControl,
+  ) => {
     // Which credential this sign-in authorizes, recorded on whichever saved
     // call is waiting for it, so the callback replays only onto the very
     // credential the call used.
@@ -498,6 +503,7 @@ export function driveScopeStepUp(
     const connectionIntent = connectionIntentForBinding(binding);
     return applyToolCallStepUp(server, stepUp, {
       ...(operation ? { operation } : {}),
+      control,
       // Hosted: the callback completes against this marker. Without it the
       // hosted callback has no context and the step-up never resumes.
       beforeRedirect: () =>
@@ -530,21 +536,29 @@ export function driveScopeStepUp(
   };
   // Synchronous unless there is a credential whose ownership has to be
   // looked up first; a call that used none needs no lookup.
-  const start = () =>
-    options?.connectionId && hostBridge?.resolveCredentialBinding
-      ? resolveCredentialBinding(server, options.connectionId).then(authorize)
-      : authorize(unconfirmedBinding(options?.connectionId));
-  let started: ReturnType<typeof start>;
-  try {
-    started = start();
-  } catch (error) {
-    started = Promise.reject(error);
-  }
+  const started = withSignIn(
+    {
+      serverName: server.name,
+      keepsConnection: true,
+      restart: () => {
+        // The canceled attempt must not count against the retry budget.
+        resetScopeStepUp(server, operation);
+        driveScopeStepUp(server, challenge, operation, options);
+      },
+    },
+    () => undefined,
+    ({ control }) =>
+      options?.connectionId && hostBridge?.resolveCredentialBinding
+        ? resolveCredentialBinding(server, options.connectionId).then(
+            (binding) => authorize(binding, control),
+          )
+        : authorize(unconfirmedBinding(options?.connectionId), control),
+  );
   const cleanup = () => {
     if (options?.directReplay)
       clearPendingDirectScopeStepUpReplay(options.directReplay);
   };
-  void Promise.resolve(started)
+  void started
     .then(
       (outcome) => {
         // No redirect means no callback will ever settle a call saved for

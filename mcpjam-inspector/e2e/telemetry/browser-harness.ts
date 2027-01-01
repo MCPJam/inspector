@@ -30,9 +30,8 @@
  *  - It is the full Chromium (`channel: "chromium"`), not Playwright's
  *    default headless shell, whose `navigator.userAgentData` brand
  *    `HeadlessChrome` trips the same filter.
- *  - `Math.random` is pinned low (an init script), so Sentry's 10% replay and
- *    trace sampling take the sampled branch every run — the same pin the
- *    jsdom harness uses.
+ *  - An init script pins `Math.random` to the same deterministic sequence
+ *    as the jsdom harness so both exercise the same SDK sampling decisions.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -111,7 +110,7 @@ function staticFile(pathname: string): string | null {
   return fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
 }
 
-/** Deterministic, always below the app's 0.1 sample rates. */
+/** Keep draws below 0.05 to make sampling decisions reproducible. */
 function pinRandomScript() {
   let state = 0x2545f491;
   Math.random = () => {

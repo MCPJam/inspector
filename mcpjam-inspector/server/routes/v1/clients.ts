@@ -54,10 +54,10 @@ import {
 } from "@mcpjam/sdk/host-compat";
 import { retiredTemplateError } from "@mcpjam/sdk/host-config/templates";
 // DERIVED, not re-listed: the wire enum is the SDK's own harness list, so a
-// harness added to HARNESS_IDS is accepted here without a second hand-edit
+// harness added to RUNNABLE_HARNESS_IDS is accepted here without a second hand-edit
 // nobody would think to make (this route accepts no unknown-harness value, so
 // a stale copy is a silent "that host cannot be created through the API").
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { parseWithSchema, ErrorCode, WebRouteError } from "../web/errors.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
@@ -87,6 +87,8 @@ type HostListRow = {
   serverCount: number;
   ownerScope?: { type?: string } | null;
   hasComputer?: boolean;
+  /** The client a run with none named uses (absent from an older backend). */
+  isDefault?: boolean;
   createdAt: number;
   updatedAt: number;
 };
@@ -146,6 +148,7 @@ function toClientDto(row: HostListRow) {
     serverCount: row.serverCount,
     ownerScope: row.ownerScope ?? null,
     hasComputer: row.hasComputer ?? false,
+    isDefault: row.isDefault ?? false,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -621,7 +624,7 @@ const clientSetSchema = z
     respectToolVisibility: z.boolean().nullable().optional(),
     progressiveToolDiscovery: z.boolean().nullable().optional(),
     runUnloadedToolCalls: z.boolean().nullable().optional(),
-    harness: z.enum(HARNESS_IDS).nullable().optional(),
+    harness: z.enum(RUNNABLE_HARNESS_IDS).nullable().optional(),
     computer: z
       .strictObject({
         kind: z.literal("personal"),

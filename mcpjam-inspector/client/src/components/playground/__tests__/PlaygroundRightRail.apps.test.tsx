@@ -139,6 +139,9 @@ vi.mock("@/components/tools/ResultsPanel", () => ({
 
 import { PlaygroundRightRail } from "../PlaygroundRightRail";
 import { resolveExtensionCapabilities } from "@/components/host-workspace/extension-owners";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { LoggerView } from "@/components/logger-view";
 import {
   ExtensionWorkspaceProvider,
   useExtensionOwners,
@@ -173,21 +176,25 @@ const registration = (
   servers: [server],
   ...(capabilities ? { capabilities } : {}),
 });
+// The Playground's handle, around the extension owners as PlaygroundTab has it.
+const devtools = createPlaygroundTools("playground", { logs: LoggerView });
 function view(
   chatId: string,
   capabilities?: ExtensionRegistration["capabilities"],
 ) {
   return (
-    <ExtensionWorkspaceProvider>
-      <Center registration={registration(chatId, capabilities)} />
-      <PlaygroundRightRail
-        onClose={() => {}}
-        hostConfig={null}
-        hostId="h"
-        projectId="p"
-        isAuthenticated
-      />
-    </ExtensionWorkspaceProvider>
+    <ClientPageDevtoolsProvider value={devtools}>
+      <ExtensionWorkspaceProvider>
+        <Center registration={registration(chatId, capabilities)} />
+        <PlaygroundRightRail
+          onClose={() => {}}
+          hostConfig={null}
+          hostId="h"
+          projectId="p"
+          isAuthenticated
+        />
+      </ExtensionWorkspaceProvider>
+    </ClientPageDevtoolsProvider>
   );
 }
 

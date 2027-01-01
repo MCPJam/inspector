@@ -20,8 +20,6 @@ import {
   UserPlus,
   Users,
   ShieldCheck,
-  Loader2,
-  Download,
   Layers,
   Cable,
   MessagesSquare,
@@ -72,8 +70,8 @@ import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-promp
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
-import { useUpdateNotification } from "@/hooks/useUpdateNotification";
-import { Button } from "@mcpjam/design-system/button";
+import { DesktopUpdateButton } from "./DesktopUpdateButton";
+import { ChristmasTree } from "@/components/christmas-tree";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
   Tooltip,
@@ -589,43 +587,6 @@ export function MCPSidebar({
     HOSTED_MODE && !user && (isWorkOsAuthLoading || isConvexAuthLoading);
   const learningEnabled = !!learningFlagEnabled && isAuthenticated;
   const themeMode = usePreferencesStore((s) => s.themeMode);
-  const {
-    status: updateStatus,
-    restartRequested,
-    showUpdateError,
-    retryUpdate,
-    restartAndInstall,
-  } = useUpdateNotification();
-  const showUpdateButton = updateStatus.kind !== "idle";
-  const updateFailed = updateStatus.kind === "failed";
-  const updateRecovering = updateStatus.kind === "recovering";
-  const updateInstalling = updateRecovering || restartRequested;
-  const updateBusy =
-    updateInstalling ||
-    updateStatus.kind === "pending" ||
-    updateStatus.kind === "retry-waiting";
-  const updateLabel = updateRecovering
-    ? "Restarting to retry update…"
-    : restartRequested
-      ? "Updating…"
-      : updateStatus.kind === "pending"
-        ? "Downloading…"
-        : updateStatus.kind === "retry-waiting"
-          ? "Retrying download…"
-          : updateStatus.kind === "failed"
-            ? updateStatus.action === "retry-download"
-              ? "Retry download"
-              : updateStatus.action === "relaunch-retry"
-                ? "Relaunch to retry"
-                : "Update failed"
-            : "Relaunch to update";
-  const handleUpdateClick = () => {
-    if (updateBusy) return;
-    if (updateFailed) {
-      if (updateStatus.action === "instructions") showUpdateError();
-      else retryUpdate();
-    } else restartAndInstall();
-  };
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const learnMore = useLearnMore();
   const { signUp } = useInspectorAuth();
@@ -771,6 +732,7 @@ export function MCPSidebar({
                   alt="MCP Jam"
                   className="h-4 w-auto"
                 />
+                <ChristmasTree className="ml-1.5" />
               </button>
             ) : state === "expanded" ? (
               <div className="relative isolate w-full">
@@ -796,6 +758,7 @@ export function MCPSidebar({
                     alt="MCP Jam"
                     className="h-4 w-auto"
                   />
+                  <ChristmasTree className="ml-1.5" />
                 </button>
                 <SidebarTrigger
                   className={cn(
@@ -847,40 +810,9 @@ export function MCPSidebar({
             activeOrganizationId={activeOrganizationId}
             onSwitchOrganization={onSwitchOrganization}
           />
-          {showUpdateButton && (
-            <div
-              className={cn(
-                "pt-2",
-                isSidebarCollapsed ? "flex justify-center" : "px-3",
-              )}
-            >
-              <Button
-                size={isSidebarCollapsed ? "icon" : "sm"}
-                aria-label={updateLabel}
-                title={isSidebarCollapsed ? updateLabel : undefined}
-                onClick={handleUpdateClick}
-                disabled={updateBusy}
-                className={cn(
-                  "gap-1 rounded-full bg-primary text-[11px] font-medium text-primary-foreground hover:bg-primary/90",
-                  isSidebarCollapsed ? "size-8 p-0" : "h-5 w-full px-2",
-                  updateBusy && "pointer-events-none hover:bg-primary",
-                )}
-              >
-                {updateBusy ? (
-                  <Loader2
-                    className={cn(
-                      "animate-spin",
-                      isSidebarCollapsed ? "size-4" : "size-2.5",
-                    )}
-                    aria-hidden
-                  />
-                ) : isSidebarCollapsed ? (
-                  <Download className="size-4" aria-hidden />
-                ) : null}
-                {!isSidebarCollapsed && updateLabel}
-              </Button>
-            </div>
-          )}
+          <DesktopUpdateButton
+            layout={isSidebarCollapsed ? "collapsed" : "sidebar"}
+          />
         </SidebarHeader>
         <SidebarContent className="gap-0">
           {authResolving ? (

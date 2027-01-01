@@ -153,7 +153,6 @@ describe("CaniuseCapabilityPage", () => {
 
   it.each([
     ["skills-over-mcp", "Skills over MCP"],
-    ["mcp-events", "Events"],
     ["client-credentials", "Client Credentials"],
   ])("lists the %s extension with every client untested", (slug, title) => {
     renderCapability(slug);
@@ -168,6 +167,23 @@ describe("CaniuseCapabilityPage", () => {
     expect(
       screen.queryByRole("heading", { name: "Probe runs" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryAllByLabelText(/Last checked/)).toHaveLength(0);
+    expect(screen.getAllByLabelText(/No probe run yet/).length).toBeGreaterThan(0);
+  });
+
+  it("filters Events by delivery method", () => {
+    renderCapability("mcp-events");
+    for (const name of ["Push", "Poll", "Webhooks", "Any mode"]) {
+      const button = screen.getByRole("button", { name });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      if (name === "Any mode") continue;
+      const supported = within(screen.getByRole("region", { name: "Supported" }));
+      const chatgpt = supported.queryByRole("img", { name: /^ChatGPT\./ });
+      expect(Boolean(chatgpt)).toBe(name === "Webhooks");
+      const claudeCode = supported.queryAllByRole("img", { name: /^Claude Code/ });
+      expect(claudeCode.length > 0).toBe(name !== "Webhooks");
+    }
   });
 
   it("shows GitHub Copilot Desktop in the supported Tasks group", () => {

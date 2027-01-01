@@ -2,11 +2,17 @@ import {
   AlignLeft,
   Code2,
   Hammer,
+  Info,
   ClipboardCheck,
   ListChecks,
   MessageSquare,
   Monitor,
 } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@mcpjam/design-system/tooltip";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 
@@ -27,6 +33,7 @@ export function TraceViewModeTabs({
   mode,
   onModeChange,
   showToolsTab,
+  viewHints,
   showStepsTab = false,
   stepsActive = false,
   onSelectSteps,
@@ -43,6 +50,7 @@ export function TraceViewModeTabs({
   mode: TraceViewMode;
   onModeChange: (mode: TraceViewMode) => void;
   showToolsTab: boolean;
+  viewHints?: { timeline: string; raw: string };
   /** Show the step-aligned "Steps" tab when the case is authored as steps
    *  (interact/assert) — the replay mirror of the left-pane step list. */
   showStepsTab?: boolean;
@@ -179,19 +187,34 @@ export function TraceViewModeTabs({
       <span className="truncate">Tool Calls</span>
     </button>
   ) : null;
-  const timelineTab = (
+  const withHint = (mode: "timeline" | "raw", button: React.ReactElement) =>
+    viewHints ? (
+      <Tooltip key={mode}>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        <TooltipContent variant="muted" side="bottom" sideOffset={4}>
+          {viewHints[mode]}
+        </TooltipContent>
+      </Tooltip>
+    ) : (
+      button
+    );
+  const timelineButton = (
     <button
       key="timeline"
       type="button"
       {...selectedProps(standardActive("timeline"))}
       onClick={() => handleModeChange("timeline")}
       className={tabClass(standardActive("timeline"))}
-      title="Trace"
+      title={viewHints ? undefined : "Trace"}
     >
       <AlignLeft className={iconClassName} />
       <span className="truncate">Trace</span>
+      {viewHints && (
+        <Info aria-hidden="true" className="size-3 shrink-0 opacity-70" />
+      )}
     </button>
   );
+  const timelineTab = withHint("timeline", timelineButton);
   const browserTab = showBrowserTab ? (
     <button
       key="browser"
@@ -212,19 +235,23 @@ export function TraceViewModeTabs({
       <span className="truncate">Replay</span>
     </button>
   ) : null;
-  const rawTab = (
+  const rawButton = (
     <button
       key="raw"
       type="button"
       {...selectedProps(standardActive("raw"))}
       onClick={() => handleModeChange("raw")}
       className={tabClass(standardActive("raw"))}
-      title="Raw JSON"
+      title={viewHints ? undefined : "Raw JSON"}
     >
       <Code2 className={iconClassName} />
       <span className="truncate">Raw</span>
+      {viewHints && (
+        <Info aria-hidden="true" className="size-3 shrink-0 opacity-70" />
+      )}
     </button>
   );
+  const rawTab = withHint("raw", rawButton);
 
   // Evals (default layout) lead with Steps (when present) then Chat — Steps is
   // the step-aligned replay default for authored-step cases. Chat / playground /

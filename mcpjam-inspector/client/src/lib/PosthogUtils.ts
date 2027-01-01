@@ -9,8 +9,9 @@ import { getCachedGuestSession } from "./guest-session";
 import { getPostHogTabStorageOptions } from "./posthog-tab-storage";
 import { VANITY_LANDING_HOSTS } from "./vanity-landing-hosts";
 import { HOSTED_MODE } from "./config";
-import { getRuntimeDoNotTrack } from "./runtime-config";
+import { browserDoNotTrack } from "./runtime-config";
 import { scrubSensitiveUrl } from "../../../shared/credential-url";
+import { setPostHogOptOutReader } from "./telemetry-transport-policy";
 import { stampPostHogEvent } from "./telemetry-context";
 import {
   followAnalyticsConsentAcrossTabs,
@@ -96,6 +97,7 @@ function getPostHogBootstrap(serverFlags?: ClientFeatureFlagValues | null) {
 // replay and the other remotely configured features are unaffected.
 const SERVER_EVALUATED_FLAG_OPTIONS = {
   ...getPostHogTabStorageOptions(),
+  respect_dnt: true,
   advanced_disable_feature_flags: true,
   advanced_disable_feature_flags_on_first_load: true,
 } as const;
@@ -198,7 +200,7 @@ export const LANDING_ANALYTICS_HOSTS = VANITY_LANDING_HOSTS;
 export const isPostHogDisabled =
   import.meta.env.VITE_DISABLE_POSTHOG_LOCAL === "true" ||
   getPostHogApiHost() === "/tlm" ||
-  getRuntimeDoNotTrack();
+  browserDoNotTrack();
 
 // DO_NOT_TRACK sends nothing at all, not even the remote config and survey
 // loads the opted-out branch otherwise still makes. Flags are the server's
@@ -272,7 +274,12 @@ export const options = {
   before_send: [
     dropInjectedScriptException,
     stampPostHogEvent,
-    (event: CaptureResult | null) => { scrubPostHogPersistence(); return event; },
+    (event: CaptureResult | null) => {
+      scrubPostHogPersistence();
+      // capture_exceptions only controls automatic capture.
+      if (event?.event === "$exception" && !isErrorCaptureSurface()) return null;
+      return event;
+    },
     // A withdrawal the browser would not store leaves posthog-js reading the
     // earlier stored grant, so it keeps capturing; the page's choice wins here.
     (event: CaptureResult | null) =>
@@ -332,6 +339,7 @@ export const options = {
 
   // Optional: Set static super properties that never change
   loaded: (posthog: any) => {
+    setPostHogOptOutReader(() => posthog.has_opted_out_capturing());
     persistedPostHog = posthog;
     scrubPostHogPersistence(posthog);
     followAnalyticsConsentAcrossTabs(posthog);
@@ -422,23 +430,16 @@ export const getPostHogOptions = (
         // every page load for events that are then discarded.
         disable_session_recording: true,
         capture_exceptions: false,
-        ...(getRuntimeDoNotTrack() ? NO_REQUEST_OPTIONS : {}),
+        ...(browserDoNotTrack() ? NO_REQUEST_OPTIONS : {}),
         // Disable event capture; flags still arrive through the server bootstrap.
         // Must be `opt_out_capturing_by_default` — `opt_out_capturing` is a method,
         // not a config field, so passing it here was silently ignored and dev
         // events flowed into prod PostHog from 2026-03-12 until this fix.
         opt_out_capturing_by_default: true,
-        // A grant posthog-js stored while this origin ran an enabled build
-        // would override the default above. Its own key keeps the disable
-        // authoritative.
-        consent_persistence_name: `__ph_opt_in_out_disabled_${POSTHOG_PROJECT_KEY}`,
-        // Nothing is sent from here by default, but anything that opts in
-        // later still goes through the same scrubber.
-        before_send: [
-          dropInjectedScriptException,
-          stampPostHogEvent,
-    (event: CaptureResult | null) => { scrubPostHogPersistence(); return event; },
-        ],
+        // A saved opt-in overrides PostHog's default. Leave it untouched
+        // for enabled sessions and reject any later explicit capture here.
+        consent_persistence_name: "mcpjam_posthog_disabled",
+        before_send: () => null,
         disable_capture_url_hashes: true,
         // Same flag person properties as the enabled branch.
         loaded: (posthog: any) => {
@@ -458,6 +459,7 @@ export function detectPlatform() {
 
   // Check if running in Docker
   const isDocker =
+    (typeof __BUILD_SURFACE__ !== "undefined" && __BUILD_SURFACE__ === "docker") ||
     import.meta.env.VITE_DOCKER === "true" ||
     import.meta.env.VITE_RUNTIME === "docker";
 

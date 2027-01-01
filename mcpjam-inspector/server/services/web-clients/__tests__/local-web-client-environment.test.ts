@@ -6,6 +6,7 @@
  */
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pointAtSharedProxy } from "../../../utils/shared-sign-in-proxy.js";
 import { Hono } from "hono";
 import { createLocalConnectorRegistry } from "../local-connectors";
 import {
@@ -167,6 +168,20 @@ describe("a local web client environment", () => {
     await expect(
       env.ensureConnector({ projectId: "p", webAccountId: "local:chatgpt", serverId: "tickets", auth: "oauth" }),
     ).rejects.toThrow(/tickets is a mock server.*Run it from Playground/);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it("never gives a vendor's app the MCPJam sign-in a shared account connects with", async () => {
+    const registry = createLocalConnectorRegistry();
+    const config = pointAtSharedProxy(
+      { url: "https://mcp.example.test/mcp" },
+      { projectId: "p", serverId: "s", serverName: "orders", connectionId: "a" },
+      "member-jwt",
+    );
+    const env = environment({ registry, servers: { getServerConfig: () => config } });
+    await expect(
+      env.ensureConnector({ projectId: "p", webAccountId: "local:chatgpt", serverId: "orders", auth: "oauth" }),
+    ).rejects.toThrow(/orders uses the project's shared sign-in/);
     expect(registry.list()).toEqual([]);
   });
 

@@ -16,6 +16,7 @@ import {
   crashReportingIntegrations,
   dropUpdaterInstallSpawnRejection,
 } from "./crash-reporting.js";
+import type { DesktopOperation } from "../shared/desktop-operation.js";
 import type { DesktopStartupFailureCode } from "../shared/desktop-startup-failure.js";
 
 /**
@@ -42,6 +43,36 @@ export async function reportDesktopStartupFailure(details: {
   await Sentry.flush(2000);
 }
 
+// Automatic instrumentation stays off. Enable only after an included-span
+// budget check. A local environment variable must not enable paid volume.
+const startupCapacityVerified = false;
+export const desktopRoutes = [...INSPECTOR_SENTRY_CATALOG.routes, "desktop.start"];
+
+export function captureDesktopStartup(row: DesktopOperation): void {
+  if (!startupCapacityVerified || row.operation !== "desktop.start" ||
+      telemetryOptedOut(process.env.DO_NOT_TRACK, process.env.MCPJAM_TELEMETRY_DISABLED)) return;
+  try {
+    Sentry.captureEvent(desktopTransaction(row, Date.now()));
+  } catch {
+    // A failed transport must never turn a successful start into a restart.
+    Sentry.getClient()?.recordDroppedEvent("internal_sdk_error", "transaction");
+  }
+}
+
+export function desktopTransaction(row: DesktopOperation, now: number) {
+  return {
+    type: "transaction" as const,
+    transaction: "desktop.start",
+    start_timestamp: (now - row.durationMs) / 1000,
+    timestamp: now / 1000,
+    contexts: { trace: {
+      trace_id: row.trace_id, span_id: row.span_id, op: "function",
+      status: row.outcome === "ok" ? "ok" : "internal_error",
+    } },
+    spans: [],
+  };
+}
+
 export function initDesktopSentry(input: {
   release: string;
   packaged: boolean;
@@ -57,6 +88,7 @@ export function initDesktopSentry(input: {
   const metadata = sentryBuildMetadata(input.root, [".vite/build/main.cjs"]);
   const options = () => ({
     ...INSPECTOR_SENTRY_CATALOG,
+    routes: desktopRoutes,
     ...metadata,
     frameAliases: { ...frameAliases, ...metadata.frameAliases },
     release: input.release,

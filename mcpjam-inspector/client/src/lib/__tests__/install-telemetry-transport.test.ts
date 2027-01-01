@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 const policy: { content: "full" | "strict" } = { content: "full" };
-import { TELEMETRY_POLICY_HEADER } from "../../../../shared/strict-posthog";
+import { TELEMETRY_POLICY_HEADER } from "../../../../shared/posthog-project";
 let undo: (() => void) | undefined;
 afterEach(() => { undo?.(); undo = undefined; vi.unstubAllGlobals(); vi.resetModules(); window.localStorage.clear(); });
 async function install() {
@@ -46,6 +46,24 @@ it("adds the live policy only to same-origin telemetry fetch destinations, inclu
   expect(options.headers[TELEMETRY_POLICY_HEADER]).toBe("full");
 });
 
+it("tightens a queued fetch and XHR on entering a location-restricted project", async () => {
+  const { fetch, header, Xhr } = await install();
+  const cachedFetch = window.fetch;
+  const xhr: XMLHttpRequest = Object.create(Xhr.prototype);
+  xhr.open("POST", "/tlm/batch/");
+  xhr.setRequestHeader(TELEMETRY_POLICY_HEADER, "full");
+  const options = { headers: { [TELEMETRY_POLICY_HEADER]: "full" } };
+  const bridge = await import("../telemetry-transport-policy");
+  bridge.setTelemetryTransportPolicyReader(() => "full-no-location");
+  await cachedFetch("/relay/e/", options);
+  xhr.send("queued");
+  expect(header).toHaveBeenCalledOnce();
+  expect(header).toHaveBeenCalledWith(TELEMETRY_POLICY_HEADER, "full-no-location");
+  const sent = new Headers(fetch.mock.calls.at(-1)?.[1].headers);
+  expect(sent.get(TELEMETRY_POLICY_HEADER)).toBe("full-no-location");
+  expect(options.headers[TELEMETRY_POLICY_HEADER]).toBe("full");
+});
+
 it("leaves app XHR calls untouched and stamps only telemetry send with live policy", async () => {
   const { open, send, header, Xhr } = await install();
   const app = Object.create(Xhr.prototype) as XMLHttpRequest;
@@ -79,7 +97,7 @@ it("holds back PostHog uploads queued before a withdrawal, and nothing else", as
   window.localStorage.setItem("mcpjam-analytics-consent", "denied");
   for (const path of ["/tlm/e/", "/tlm/s/?ver=1", "/relay/i/v0/e/"]) {
     const response = await window.fetch(path, { method: "POST", body: "QUEUED" });
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(403);
   }
   expect(fetch).not.toHaveBeenCalled();
   await window.fetch("/tlm/array/phc_key/config");

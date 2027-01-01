@@ -1,5 +1,6 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Context } from "hono";
+import { Hono, type Context } from "hono";
 
 // HOSTED_MODE is a module-load-time const, so it has to be mocked before
 // importing analytics.ts. Kept in its own file so the main analytics tests
@@ -19,6 +20,8 @@ vi.mock("posthog-node", () => ({
 }));
 
 import { captureServerEvent, shutdownAnalytics } from "../analytics.js";
+
+enableMockTelemetry();
 
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;
@@ -40,10 +43,27 @@ describe("captureServerEvent (hosted mode)", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await shutdownAnalytics();
   });
 
+  it("keeps request-level events out of PostHog when a caller opts out", async () => {
+    const app = new Hono();
+    app.post("/send", (c) => {
+      c.set("guestId", "guest_sender");
+      captureServerEvent(c, "send_message_server");
+      return c.json({ accepted: true });
+    });
+    const send = (headers: Record<string, string>) =>
+      app.request("/send", { method: "POST", headers });
+    expect(await (await send({ "Sec-GPC": "1" })).json()).toEqual({ accepted: true });
+    expect(captureMock).not.toHaveBeenCalled();
+    await send({});
+    expect(captureMock).toHaveBeenCalledTimes(1);
+  });
+
   it("stamps deployment: hosted", () => {
+    vi.stubEnv("DOCKER_CONTAINER", "true");
     captureServerEvent(
       fakeContext({
         requestLogContext: {
@@ -52,6 +72,7 @@ describe("captureServerEvent (hosted mode)", () => {
       }),
       "send_message_server",
     );
+    expect(captureMock.mock.calls[0][0].properties.platform).toBe("web");
     expect(captureMock.mock.calls[0][0].properties.deployment).toBe("hosted");
   });
 });

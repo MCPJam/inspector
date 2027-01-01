@@ -13,7 +13,6 @@ import {
   hasAnalyticsConsent,
   subscribeAnalyticsConsent,
 } from "./analytics-consent";
-import { telemetryOptedOut } from "../../../shared/sentry-identity";
 import { matchAppRoute } from "./app-routes";
 import { parseProjectPath } from "./project-route";
 import * as Sentry from "@sentry/react";
@@ -27,7 +26,7 @@ import {
   type LocationLike,
 } from "../../../shared/credential-urls";
 import { HOSTED_MODE } from "./config";
-import { getRuntimeDoNotTrack } from "./runtime-config";
+import { browserDoNotTrack } from "./runtime-config";
 import {
   desktopSentryFallback,
   filterSentryEventIdentity,
@@ -59,11 +58,10 @@ export function resolveClientSentryConfig() {
     // otherwise report its test failures to the same project that pages us.
     // The server's DO_NOT_TRACK turns it off too, without a rebuild.
     enabled:
-      import.meta.env.VITE_DISABLE_SENTRY !== "true" && !getRuntimeDoNotTrack(),
+      import.meta.env.VITE_DISABLE_SENTRY !== "true" && !browserDoNotTrack(),
     // The sample rates only. The integration itself is added later, by
-    // `syncSentryReplay`, once the session's privacy level allows recording;
-    // `off` surfaces (npx/Docker, dev builds) never add it.
-    replayEnabled: recordingSurface() !== "off",
+    // `syncSentryReplay`, once the session's privacy level allows recording.
+    replayEnabled: recordingSurface() === "hosted",
     // Lets `beforeSend` recognise a frame the browser stamped with the
     // document instead of a script — see shared/injected-script-frames.ts.
     // The origin, not the href: it is stable across SPA route changes, and
@@ -165,8 +163,9 @@ export function initSentry() {
     transport: (options) => withStrictSentryTransport(
       Sentry.makeFetchTransport(options),
       fullSentrySerializer(config, processQueryEvent),
+      recordingSurface(),
       async () => {
-        if (!config.enabled || telemetryOptedOut(navigator.doNotTrack)) return true;
+        if (!config.enabled || browserDoNotTrack()) return true;
         if (!window.isElectron) return false;
         try { return (await window.electronAPI?.sentry?.isDisabled?.()) !== false; }
         catch { return true; }

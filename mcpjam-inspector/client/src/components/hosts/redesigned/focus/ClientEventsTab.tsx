@@ -2,6 +2,7 @@ import { CheckCircle2, CircleSlash } from "lucide-react";
 import { Switch } from "@mcpjam/design-system/switch";
 import {
   EVENT_DELIVERY_MODES,
+  readEventsHostSetting,
   setEventsHostSetting,
   type EventDeliveryMode,
 } from "@mcpjam/sdk/browser";
@@ -85,8 +86,7 @@ function StatusLine({ ok, children }: { ok: boolean; children: string }) {
  * The client's MCP Events delivery modes (`com.mcpjam/events`, MCPJam policy:
  * no server sees it), named as the spec names them. Subscriptions made as
  * this client, and the agent's subscriptions from chat, use only these.
- * Under a vendor harness the vendor's own client decides, and none of them
- * receives MCP Events, so nothing is editable.
+ * Native support can differ from the modes available through the Playground.
  */
 export function ClientEventsTab({
   draft,
@@ -106,6 +106,9 @@ export function ClientEventsTab({
     readOnly,
   });
 
+  const setting = readEventsHostSetting(draft);
+  const savedModes = setting.kind === "valid" ? setting.modes : [];
+
   const toggle = (mode: EventDeliveryMode, on: boolean) => {
     onDraftChange((prev) => {
       const current = describeClientEvents(prev, {
@@ -122,14 +125,16 @@ export function ClientEventsTab({
     <div className="flex flex-col gap-3" data-testid="client-events-tab">
       <FocusBlock
         title="Event delivery"
-        subtitle="The MCP Events delivery modes this client receives. Subscriptions made as this client can use only these modes."
+        subtitle="The MCP Events delivery methods configured for this client."
       >
         <div
           className="flex flex-col gap-1.5 rounded-md border border-border/50 px-3 py-2"
           data-testid="client-events-status"
         >
-          <StatusLine ok={view.modes.length > 0}>
-            {receivesLine(view)}
+          <StatusLine ok={savedModes.length > 0}>
+            {view.harness && savedModes.length > 0
+              ? `Configured for ${listModes(savedModes, "and")}.`
+              : receivesLine(view)}
           </StatusLine>
           <StatusLine ok={view.agentTools.available}>
             {agentLine(view)}
@@ -140,9 +145,8 @@ export function ClientEventsTab({
             className="rounded-md border border-border/50 bg-muted/40 px-3 py-2 text-[11px] leading-snug text-muted-foreground"
             data-testid="client-events-harness"
           >
-            {view.harness.name} runs this client&apos;s agent loop, and it
-            doesn&apos;t receive MCP Events, so this client receives none. Its
-            delivery modes can&apos;t be changed here.
+            {view.harness.name} runs this client&apos;s agent loop. MCPJam
+            can’t receive events through this harness or change its delivery methods.
           </p>
         ) : null}
         <div className="flex flex-col divide-y divide-border/50 rounded-md border border-border/50">
@@ -159,7 +163,7 @@ export function ClientEventsTab({
                     </code>
                   </span>
                   <Switch
-                    checked={view.modes.includes(mode)}
+                    checked={savedModes.includes(mode)}
                     onCheckedChange={(checked) => toggle(mode, checked)}
                     disabled={!view.editable}
                     aria-label={`${label} (${method})`}
