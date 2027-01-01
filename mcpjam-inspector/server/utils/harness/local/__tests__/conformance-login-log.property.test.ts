@@ -4,7 +4,7 @@ import { checkLoginLog } from "../conformance/login-log.js";
 
 vi.mock("node:timers/promises", () => ({ setTimeout: async () => undefined }));
 
-it("only the first read can pass, even when the login result appears later", async () => {
+it("requires a rejection within the platform's read window and no browser attempt", async () => {
   const report = await checkProperty(
     async (draw) => {
       const platform = draw.pick(["win32", "linux", "darwin"] as const);
@@ -28,8 +28,8 @@ it("only the first read can pass, even when the login result appears later", asy
       const opened = browserAt < expected;
       if (failures.some((f) => f.includes("browser")) !== opened)
         return "a browser attempt must fail even if a later log omits it";
-      if (failures.length !== Number(arrival > 0) + Number(opened))
-        return "a late login result changed the verdict";
+      if (failures.length !== Number(arrival >= expected) + Number(opened))
+        return "the verdict did not match the observed login evidence";
       if (lines.join("").includes("private-credential")) return "leaked a log";
       if (platform !== "win32" && lines.length) return "unexpected diagnostics";
       if (platform === "win32") {

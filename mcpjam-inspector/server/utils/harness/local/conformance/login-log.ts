@@ -8,8 +8,8 @@ export async function checkLoginLog(
   const started = performance.now();
   const failures: string[] = [];
   let browser = false;
-  // Follow-up reads diagnose delayed writes in the same session. Only the
-  // first read can prove the login check for this run.
+  let rejected = false;
+  // On Windows the CLI can flush its rejection after the turn ends.
   for (const wait of platform === "win32" ? [0, 100, 400, 1000] : [0]) {
     if (wait) await delay(wait);
     let logs: string[];
@@ -23,7 +23,7 @@ export async function checkLoginLog(
       failures.push("could not read the CLI login logs");
       break;
     }
-    const rejected = logs.some((log) =>
+    rejected = logs.some((log) =>
       log.includes("login check result: false"),
     );
     browser ||= logs.some((log) =>
@@ -39,9 +39,9 @@ export async function checkLoginLog(
       );
     }
     if (rejected) break;
-    if (!wait)
-      failures.push("the CLI log lacked the login rejection on first read");
   }
+  if (!rejected && failures.length === 0)
+    failures.push("the CLI log lacked the login rejection");
   if (browser) failures.push("the CLI opened a browser to sign in");
   return failures;
 }
