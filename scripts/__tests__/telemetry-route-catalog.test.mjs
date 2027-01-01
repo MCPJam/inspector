@@ -92,6 +92,27 @@ test("only explicit HTTP methods and route literals count as .on mounts", () => 
   }
 });
 
+test("root mounts survive and a loop that can stop early never invents a route", () => {
+  const root = mkdtempSync(join(tmpdir(), "inspector-route-catalog-"));
+  const entry = join(root, "fixture.ts");
+  try {
+    writeFileSync(entry, [
+      'import { Hono } from "hono";',
+      'const app = new Hono();',
+      'export default app;',
+      'app.on("GET", "/", handle);',
+      'app.on("OPTIONS", "/*", handle);',
+      'for (const path of ["/", "/ok"]) app.post(path, handle);',
+      'for (const path of ["/skip-a", "/skip-b"]) { app.get(path, handle); break; }',
+    ].join("\n"));
+    assert.deepEqual(mountedRoutes(entry).map((r) => r.method + " " + r.path).sort(), [
+      "GET /", "OPTIONS /*", "POST /", "POST /ok",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("only static Hono paths and the mounted wrapper contribute templates", () => {
   const root = mkdtempSync(join(tmpdir(), "inspector-const-routes-"));
   const entry = join(root, "entry.ts");

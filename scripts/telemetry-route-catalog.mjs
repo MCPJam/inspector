@@ -31,6 +31,7 @@ function literalHttpMounts(args) {
 }
 
 function cleanTemplate(path) {
+  if (path === "/" || path === "/*") return path;
   return typeof path === "string" && /^\/[a-zA-Z0-9_./:-]+(?:\/\*)?$/.test(path) &&
     !path.includes("//") ? path : undefined;
 }
@@ -88,6 +89,7 @@ function loopMounts(loop, lists, routers) {
   const src = loop.expression;
   const values = ts.isIdentifier(src) ? lists.get(src.text) : fixedList(src);
   if (!values) return [];
+  if (ts.isBlock(loop.statement) && loop.statement.statements.length !== 1) return [];
   const body = ts.isBlock(loop.statement) ? loop.statement.statements[0] : loop.statement;
   if (!body || !ts.isExpressionStatement(body) || !ts.isCallExpression(body.expression)) return [];
   const call = body.expression;
