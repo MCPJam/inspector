@@ -145,6 +145,32 @@ beforeEach(() => {
 });
 
 describe("Playground event discovery", () => {
+  it("reads only the new connection, then retries all catalogs on request", async () => {
+    const servers = mocks.servers;
+    const view = (projectId: string) => (
+      <PlaygroundEventsProvider projectId={projectId} hostId={null} host={null}>
+        <Consumer />
+      </PlaygroundEventsProvider>
+    );
+    const { rerender } = render(view("project"));
+    try {
+      await act(async () => {
+        const expanded = { ...servers, trains: servers.flights };
+        mocks.servers = expanded;
+        rerender(view("project"));
+      });
+      expect(runtime?.catalogs).toHaveLength(2);
+      const reads = () => mocks.catalog.mock.calls.map(([name]) => name);
+      expect(reads()).toEqual(["flights", "trains"]);
+      await act(async () => { await runtime?.refresh(); });
+      expect(reads().slice(2)).toEqual(["flights", "trains"]);
+      await act(async () => { rerender(view("another-project")); });
+      expect(reads().slice(4)).toEqual(["flights", "trains"]);
+    } finally {
+      mocks.servers = servers;
+    }
+  });
+
   const beta = { extensions: { "io.modelcontextprotocol/events": {} } };
   const catalog = bundledHostCompatCatalog();
   function savedClient(id: string, style = id) {
