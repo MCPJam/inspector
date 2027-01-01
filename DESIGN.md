@@ -524,8 +524,9 @@ recover from our failure.
 
 **E4 — Consistent.** One failure verb: **"Couldn't"**. Not "Failed to", "Could
 not" or "Unable to". "Failed to" is a log verb, correct in `console.*` and thrown
-errors and wrong in front of a reader. One name per thing, too: pick *server* or
-*connection* and use it in every message about that thing.
+errors and wrong in front of a reader. **"Couldn't" is for when an MCPJam action
+fails**; common outside terms like "Payment failed" stay. One name per thing,
+too: pick *server* or *connection* and use it in every message about that thing.
 
 ### Where the message goes
 
@@ -536,6 +537,7 @@ it disappears, and it cannot be copied.
 | The situation | The surface |
 | --- | --- |
 | The reader's own input is wrong or missing | **Inline**, beside the control |
+| A failure inside an open dialog | **Inside the dialog**, above the buttons |
 | An unmet prerequisite with a known recovery elsewhere | **Preflight notice** using the detailed `Alert` |
 | A failure with a real cause and a real next step | **`ErrorCard`** |
 | A background failure, complete in one line | **Toast** |
@@ -546,6 +548,10 @@ dismissible toast for a validation error risks the reader missing the correction
 entirely, and errors belong adjacent to where they occurred. A message asking
 someone to select, enter or fix something belongs beside the control they are
 looking at.
+
+**Failures inside an open dialog stay in the dialog.** Put the error above the
+dialog's action buttons, keep what the reader typed, keep the submit button
+clickable, and do not show a toast.
 
 #### Review the whole screen
 
