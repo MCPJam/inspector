@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import { preparePosts, type PostStore } from "../SavedEventPosts";
 import { defaultModeDraft, replayLimitNeeds } from "../events-conformance-draft";
 import { EventsModeTriggerFields } from "../EventsModeTriggerFields";
@@ -82,4 +83,33 @@ it("only passes references to the run, keeping custom headers transient", async 
       vi.fn(),
     ),
   ).rejects.toThrow();
+});
+it.each([
+  [
+    "names the check and gives the reason when the backend refuses a trigger",
+    new ConvexError(
+      "This check cannot use a POST URL trigger. Switch trigger mode.",
+    ),
+    "No Replay Without a Cursor. This check cannot use a POST URL trigger. Switch trigger mode.",
+  ],
+  [
+    "keeps the general text when the save fails with no reason",
+    new Error(
+      "[CONVEX A(conformancePostsNode:save)] [Request ID: 0123456789abcdef] Server Error",
+    ),
+    "Could not save the POST trigger. Check the URL and JSON body, then try again.",
+  ],
+])("%s", async (_name, failure, message) => {
+  const store: PostStore = {
+    saved: [],
+    save: vi.fn().mockRejectedValue(failure),
+    remove: vi.fn(),
+  };
+  const onSaved = vi.fn();
+  const trigger = { kind: "url" as const, url: "https://shop.example/emit" };
+  const inputs = { [id]: { eventName: "order", trigger } };
+  await expect(
+    preparePosts(store, inputs, { [id]: draft }, onSaved),
+  ).rejects.toThrow(new Error(message));
+  expect(onSaved).not.toHaveBeenCalled();
 });

@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { describeConvexFailure } from "@/lib/convex-error";
 import { savedPostUrl } from "@/shared/conformance-events-input";
-import type { EventsRuleCheckId } from "@mcpjam/sdk/browser";
+import {
+  EVENTS_RULE_CHECK_CATALOG,
+  type EventsRuleCheckId,
+} from "@mcpjam/sdk/browser";
 import type { EventsCheckInputs } from "./events-check-selection";
 import type { ModeDraft } from "./events-conformance-draft";
 
@@ -82,9 +86,14 @@ export async function preparePosts(
           ? { body: JSON.stringify(trigger.body) }
           : {}),
       });
-    } catch {
+    } catch (error) {
+      const { refusal, message } = describeConvexFailure(error, "");
+      const title =
+        EVENTS_RULE_CHECK_CATALOG.find((check) => check.id === id)?.title ?? id;
       throw new Error(
-        "Could not save the POST trigger. Check the URL and JSON body, then try again.",
+        refusal
+          ? `${title}. ${message}`
+          : "Could not save the POST trigger. Check the URL and JSON body, then try again.",
       );
     }
     onSaved(id);
