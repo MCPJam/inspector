@@ -1,6 +1,7 @@
 import { checkProperty } from "@mcpjam/testing/property";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { platformMcpPrivacyFetch } from "../platform-mcp-privacy.js";
 
 const pinned = vi.hoisted(() => vi.fn<typeof fetch>());
@@ -9,14 +10,64 @@ vi.mock("../hosted-mcp-base-fetch.js", () => ({
 }));
 vi.mock("../log-events.js", () => ({ resolveEnvironment: () => "prod" }));
 vi.mock("../logger.js", () => ({ logger: {} }));
-vi.mock("../analytics.js", () => ({ isAnalyticsDisabled: () => false }));
 
-function transport(url: string) {
+enableMockTelemetry();
+
+function transport(url: string, gpc = true) {
   const request = new Request("https://ask.example.test", {
-    headers: { "Sec-GPC": "1" },
+    headers: gpc ? { "Sec-GPC": "1" } : {},
   });
   return platformMcpPrivacyFetch(new Context(request), url);
 }
+
+it("keeps the original opt-out and checks the environment at each send", async () => {
+  const { cases, saw } = await checkProperty(
+    async (draw) => {
+      const mode = draw.pick(["late", "initial", "gpc", "enabled"]);
+      const setting = draw.pick(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"]);
+      const endpoint = draw.pick([
+        "https://mcp.mcpjam.com/mcp",
+        "https://mcp-staging.mcpjam.com/mcp",
+      ]);
+      vi.stubEnv("VITE_DISABLE_POSTHOG_LOCAL", "false");
+      vi.stubEnv("DO_NOT_TRACK", "0");
+      vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "0");
+      vi.stubEnv(setting, mode === "initial" ? "true" : "0");
+      const send = transport(endpoint, mode === "gpc") ?? pinned;
+      vi.stubEnv(setting, mode === "late" ? "1" : "0");
+      pinned.mockClear().mockResolvedValue(new Response(null));
+      const request = new Request(endpoint, {
+        headers: { authorization: "Bearer fixture" },
+      });
+      const init = { signal: new AbortController().signal };
+      await send(request, init);
+      expect(pinned).toHaveBeenCalledOnce();
+      const [input, options] = pinned.mock.calls[0];
+      const forwarded = new Request(input, options);
+      expect(forwarded.headers.get("authorization")).toBe("Bearer fixture");
+      expect(forwarded.headers.get("dnt")).toBe(
+        mode === "enabled" ? null : "1",
+      );
+      expect(request.headers.has("dnt")).toBe(false);
+      expect(options?.signal).toBe(init.signal);
+      if (mode === "enabled") {
+        expect(options).toBe(init);
+      } else {
+        expect(forwarded.redirect).toBe("error");
+        for (const other of [endpoint + "?", endpoint + "#", endpoint + "/"]) {
+          await expect(send(other)).rejects.toThrow(
+            "Unexpected platform MCP endpoint",
+          );
+        }
+        expect(pinned).toHaveBeenCalledOnce();
+      }
+      draw.saw(mode);
+    },
+    { everyCase: true, maxCases: 16, maxMs: 1000 },
+  );
+  expect(cases).toBe(16);
+  expect(saw).toEqual({ late: 4, initial: 4, gpc: 4, enabled: 4 });
+});
 
 it("matches canonical worker URLs at configuration and delivery", async () => {
   const { cases, saw } = await checkProperty(

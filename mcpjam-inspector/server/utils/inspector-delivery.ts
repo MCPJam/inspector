@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { HOSTED_MODE } from "../config.js";
-import { telemetryOptedOut } from "../../shared/sentry-identity.js";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
 import type { DesktopOperation } from "../../shared/desktop-operation.js";
 
 const totals = () => ({
@@ -81,10 +81,7 @@ export function createInspectorDelivery(disabled: () => boolean) {
     (process.env.RAILWAY_ENVIRONMENT_NAME === undefined ||
       production(process.env.RAILWAY_ENVIRONMENT_NAME)) &&
     !disabled() &&
-    !telemetryOptedOut(
-      process.env.DO_NOT_TRACK,
-      process.env.MCPJAM_TELEMETRY_DISABLED,
-    );
+    !serverOptsOutOfTelemetry();
   const key = process.env.JAMOS_INSPECTOR_KEY;
   if (!eligible() || !key || key.length !== 64 || !/^[a-f0-9]+$/.test(key))
     return;

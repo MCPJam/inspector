@@ -180,7 +180,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       // `loadEnv` with no prefix reads the shell's variables as well as `.env*`.
-      devDoNotTrack(env.DO_NOT_TRACK),
+      devDoNotTrack(env.DO_NOT_TRACK, env.MCPJAM_TELEMETRY_DISABLED),
       lexerSafeMinify(),
       // PostHog has no other way to get maps: Sentry deletes them from
       // `dist/client` before deploy, so PostHog followed `sourceMappingURL` and

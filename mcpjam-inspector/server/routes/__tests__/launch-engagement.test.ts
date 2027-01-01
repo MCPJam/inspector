@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { log } = vi.hoisted(() => ({ log: vi.fn() }));
@@ -8,6 +9,8 @@ import { securityHeadersMiddleware } from "../../middleware/security-headers.js"
 import { originValidationMiddleware } from "../../middleware/origin-validation.js";
 import { sessionAuthMiddleware } from "../../middleware/session-auth.js";
 import relayRoutes, { relayBodyLimit } from "../relay";
+
+enableMockTelemetry();
 const event = {
   event_id: "ba52198b-e99c-449a-b17d-deba083c8445",
   launch_id: "platform-launch-2026-09",

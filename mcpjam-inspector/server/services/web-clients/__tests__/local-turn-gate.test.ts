@@ -4,6 +4,7 @@
  * client reads, unless a flag file answers. Evidence: fixture (PostHog is a
  * stub; the bearer's identity is given).
  */
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FlagsIdentity } from "../../../utils/flag-identity.js";
 
@@ -16,6 +17,8 @@ vi.mock("posthog-node", () => ({
 
 import { createLocalTurnGate } from "../local-turn-gate.js";
 import { WebClientRunError } from "../web-client-harness-turn.js";
+
+enableMockTelemetry();
 
 // Answers are kept for a minute per id, so each case asks about its own member.
 let memberNumber = 0;

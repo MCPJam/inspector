@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { gunzipSync } from "node:zlib";
 import { checkProperty } from "@mcpjam/testing/property";
 import { Hono } from "hono";
@@ -12,6 +13,8 @@ import { setTelemetryPolicyQueryForTests } from "../../services/telemetry-privac
 import { POSTHOG_PROJECT_KEY } from "../../utils/analytics";
 import relayRoutes, { relayBodyLimit } from "../relay";
 import { disableEventGeoip } from "../relay-privacy";
+
+enableMockTelemetry();
 
 afterEach(() => {
   setTelemetryPolicyQueryForTests(null);

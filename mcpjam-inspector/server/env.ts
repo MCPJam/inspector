@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "fs";
 import { join, resolve } from "path";
 import { tryGetGuestAuthority } from "./utils/guest-authority.js";
 import { logger as appLogger, printForOperator } from "./utils/logger.js";
-import { telemetryOptedOut } from "../shared/sentry-identity.js";
+import { serverOptsOutOfTelemetry } from "./utils/telemetry-environment.js";
 import { sandboxOriginOf } from "../shared/sandbox-origin.js";
 import { isPlatformAgentEnabled } from "./utils/platform-agent.js";
 
@@ -21,7 +21,7 @@ export interface InspectorClientRuntimeConfig {
   convexSiteUrl?: string;
   workosClientId?: string;
   workosApiHostname?: string;
-  /** Present only under DO_NOT_TRACK: the browser then starts no Sentry and sends PostHog nothing. */
+  /** Present only under a server telemetry opt-out: the browser then starts no Sentry and sends PostHog nothing. */
   doNotTrack?: boolean;
   /** `MCPJAM_SANDBOX_ORIGIN`; the browser prefers it to its build-time sandbox origin. */
   sandboxOrigin?: string;
@@ -248,9 +248,7 @@ export function getInspectorClientRuntimeConfig(): InspectorClientRuntimeConfig 
     workosApiHostname,
     // The server's opt-out reaches the browser here rather than as a build
     // argument, so one image serves installs that opt out and ones that do not.
-    ...(telemetryOptedOut(process.env.DO_NOT_TRACK)
-      ? { doNotTrack: true }
-      : {}),
+    ...(serverOptsOutOfTelemetry() ? { doNotTrack: true } : {}),
     sandboxOrigin: getRuntimeSandboxOrigin(),
     ...(isPlatformAgentEnabled() ? {} : { platformAgentDisabled: true }),
     ...(publicOrigin ? { publicOrigin } : {}),

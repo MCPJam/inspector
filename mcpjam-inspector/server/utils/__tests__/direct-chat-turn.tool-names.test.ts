@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { tool } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +10,8 @@ import {
 } from "../direct-chat-turn.js";
 
 import * as Sentry from "@sentry/node";
+
+enableMockTelemetry();
 vi.mock("@sentry/node", () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 
 type AnthropicBody = {

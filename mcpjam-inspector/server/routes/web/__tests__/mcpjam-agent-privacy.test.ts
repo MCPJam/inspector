@@ -234,6 +234,31 @@ it("keeps privacy choices separate between concurrent widget callers", async () 
   expect(direct).not.toHaveBeenCalled();
 });
 
+it.each(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"])(
+  "honors %s enabled after the widget connection starts",
+  async (setting) => {
+    pinned.mockImplementation(async (input, init) => {
+      const response = await respond(input, init);
+      if (sent.at(-1)?.method === "initialize") vi.stubEnv(setting, "1");
+      return response;
+    });
+    const response = await call("/widget-content", {});
+    expect(response.status).toBe(200);
+    const initial = sent.findIndex((r) => r.method === "initialize");
+    expect(initial).toBeGreaterThanOrEqual(0);
+    expect(sent[initial].headers.has("dnt")).toBe(false);
+    const later = sent.slice(initial + 1);
+    expect(later.map((r) => r.method)).toContain("resources/read");
+    for (const request of later) {
+      expect(request.url).toBe(origin);
+      expect(request.headers.get("authorization")).toBe("Bearer fixture");
+      expect(request.headers.get("dnt")).toBe("1");
+      expect(request.redirect).toBe("error");
+    }
+    expect(direct).not.toHaveBeenCalled();
+  },
+);
+
 it("keeps the opt-out on a connection retry", async () => {
   pinned.mockImplementationOnce(async (input, init) => {
     await respond(input, init);

@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono, type Context } from "hono";
 
@@ -19,6 +20,8 @@ vi.mock("posthog-node", () => ({
 }));
 
 import { captureServerEvent, shutdownAnalytics } from "../analytics.js";
+
+enableMockTelemetry();
 
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;

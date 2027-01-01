@@ -348,7 +348,7 @@ export async function localHarnessAccountEnabled(bearer: string | undefined, pro
 /**
  * Why the account check refused, in the terms a refusal's text needs:
  * - `actor-refused`: no member identity here (signing in again won't help);
- * - `flags-off`: the flag source is off (`DO_NOT_TRACK`, no flag file);
+ * - `flags-off`: telemetry is off and no fixed flag answers are configured;
  * - `rollout-unknown`: the rollout request failed;
  * - `not-rolled-out`: this member's account isn't in the harness's rollout;
  * - `not-set-up`: in the rollout, without this project's authorization here.

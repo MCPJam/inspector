@@ -1,6 +1,6 @@
 import { checkProperty } from "@mcpjam/testing/property";
 import * as versions from "../log-events";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyticsTransport } from "../analytics-transport";
 import { RUNTIME_COMPAT } from "../../../server/utils/harness/local/runtime-compat";
 import { rebuildServerAnalytics } from "../../../shared/strict-server-analytics";
@@ -8,9 +8,38 @@ import { PostHog } from "posthog-node";
 
 const actor = "user_01H00000000000000000000000";
 const host = "https://us.i.posthog.com";
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  vi.stubEnv("DO_NOT_TRACK", "");
+  vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("server analytics network boundary", () => {
+  it("rechecks the process opt-out when a flag request is retried", async () => {
+    const { saw } = await checkProperty(async (draw) => {
+      const key = draw.pick(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"]);
+      const value = draw.pick(["0", "1", "true"]);
+      const localAnalyticsOff = draw.pick([true, false]);
+      const fetch = vi.fn(async () => new Response("{}"));
+      vi.stubGlobal("fetch", fetch);
+      vi.stubEnv("DO_NOT_TRACK", "");
+      vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
+      const send = analyticsTransport(host, "public-token", () => localAnalyticsOff);
+      vi.stubEnv(key, value);
+      await send(host + "/flags/?v=4", {
+        method: "POST",
+        headers: {},
+        body: JSON.stringify({ distinct_id: actor }),
+      });
+      expect(fetch).toHaveBeenCalledTimes(value === "0" ? 1 : 0);
+      draw.saw(value === "0" ? "allowed" : "suppressed");
+    }, { everyCase: true, maxCases: 12 });
+    expect(saw).toEqual({ allowed: 4, suppressed: 8 });
+  });
+
   it("stamps only eligible API batches with the Inspector server version", async () => {
     const version = vi.spyOn(versions, "resolveAppVersion");
     try {

@@ -21,7 +21,7 @@ describe("the text a refusal shows", () => {
       "Couldn't check whether Claude Code can run on this machine. Check your connection, then run the eval again.",
     );
     expect(localVenueRefusalText("flags-off", "claude-code")).toBe(
-      "Couldn't run Claude Code on this machine because DO_NOT_TRACK is set, so this Inspector can't check access to local clients. Choose another client.",
+      "Couldn't check access to Claude Code on this machine because telemetry is off. Choose another client.",
     );
     expect(localVenueRefusalText("unsupported-platform", "codex")).toBe(
       "Couldn't run Codex on this machine because it doesn't support this operating system or processor. Choose another client.",

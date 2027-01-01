@@ -7,7 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { CANIUSE_LANDING_HOSTS, HOSTED_MODE } from "../config.js";
 import { POSTHOG_PROJECT_KEY } from "../utils/analytics.js";
 import { requestOptsOutOfAnalytics } from "../utils/request-analytics.js";
-import { telemetryOptedOut } from "../../shared/sentry-identity.js";
+import { serverOptsOutOfTelemetry } from "../utils/telemetry-environment.js";
 import { createFixedWindowMap } from "../middleware/passthrough-rate-limit.js";
 import {
   edgeAttestationConfigured,
@@ -1620,7 +1620,7 @@ const relayRoutes = new Hono();
 // stops posthog-js retrying it.
 relayRoutes.use("*", async (c, next) => {
   if (
-    telemetryOptedOut(process.env.DO_NOT_TRACK) ||
+    serverOptsOutOfTelemetry() ||
     requestOptsOutOfAnalytics(c)
   ) {
     return c.json({ error: "telemetry_disabled" }, 403);
@@ -1835,6 +1835,11 @@ relayRoutes.all("*", async (c) => {
     // Update the supported request set alongside SDK endpoint changes.
     // Every query parameter but the payload and the project key loses its
     // credentials (relay-credentials.ts).
+    // Consent can change while a batch waits for its policy lookup.
+    if (serverOptsOutOfTelemetry()) {
+      recordResponseStatus(403);
+      return c.json({ error: "telemetry_disabled" }, 403);
+    }
     const target = `${upstreamBase}${subpath}${scrubForwardedSearch(search)}`;
     try {
       upstream = await fetch(target, {

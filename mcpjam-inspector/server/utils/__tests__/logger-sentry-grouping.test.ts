@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, expect, it, vi } from "vitest";
 import * as Sentry from "@sentry/node";
 import type { Envelope } from "@sentry/core";
@@ -7,6 +8,8 @@ import { strictServerSentryOptions } from "../strict-sentry-options.js";
 import { logger } from "../logger.js";
 import { runWithSentryIdentity } from "../sentry-request-identity.js";
 import { reportServiceCredentialAtBoot } from "../../services/service-credential-boot.js";
+
+enableMockTelemetry();
 
 afterEach(async () => {
   await Sentry.close(1000);

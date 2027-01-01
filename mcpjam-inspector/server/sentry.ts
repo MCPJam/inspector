@@ -1,9 +1,8 @@
 import * as Sentry from "@sentry/node";
+import { serverOptsOutOfTelemetry } from "./utils/telemetry-environment.js";
 import { projectsHttpIntegration } from "./utils/projects-transaction.js";
 import { buildServerSentryConfig } from "../shared/sentry-config.js";
-import {
-  withSentryBoundary,
-} from "../shared/strict-sentry.js";
+import { withSentryBoundary } from "../shared/strict-sentry.js";
 import {
   serverBuildSurface,
   strictServerSentryOptions,
@@ -28,11 +27,9 @@ import { resolveAppVersion, resolveEnvironment } from "./utils/log-events.js";
  * for that reason; `__tests__/sentry-carrier-alignment.test.ts` holds it.
  */
 export function initServerSentry(): void {
-  // The conventional opt-out for software that runs on the user's own
-  // machine. `server/utils/analytics.ts` honors the same variable; anyone who
-  // sets it has said no to telemetry, and crash reports are telemetry.
-  const dnt = process.env.DO_NOT_TRACK;
-  const enabled = !(dnt === "1" || dnt === "true");
+  // Crash reports and analytics share the same process opt-outs.
+  // The transport also checks at send time for queued envelopes.
+  const enabled = !serverOptsOutOfTelemetry();
   const hosted = process.env.VITE_MCPJAM_HOSTED_MODE === "true";
 
   Sentry.init({
@@ -54,7 +51,7 @@ export function initServerSentry(): void {
     beforeBreadcrumb: undefined,
     transport: (options) => withSentryBoundary(
       Sentry.makeNodeTransport(options), strictServerSentryOptions,
-      () => ["1", "true"].includes(process.env.DO_NOT_TRACK ?? ""),
+      serverOptsOutOfTelemetry,
       options.recordDroppedEvent,
     ),
     integrations: (defaults) => [
@@ -92,7 +89,7 @@ export function initServerSentry(): void {
 
   if (!enabled) {
     process.stderr.write(
-      "[sentry] DO_NOT_TRACK is set; error reporting disabled\n",
+      "[sentry] Telemetry opted out. Error reporting disabled\n",
     );
   }
 }

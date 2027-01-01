@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { once } from "node:events";
 import { serve } from "@hono/node-server";
 import { initServerSentry } from "../../sentry.js";
@@ -12,6 +13,8 @@ import {
 import { strictServerSentryOptions } from "../../utils/strict-sentry-options.js";
 import { sentryRequestIdentityMiddleware } from "../../utils/sentry-request-identity.js";
 import { requestLogContextMiddleware } from "../request-log-context.js";
+
+enableMockTelemetry();
 
 const { rows, config } = vi.hoisted(() => ({
   rows: new Array<Record<string, unknown>>(),

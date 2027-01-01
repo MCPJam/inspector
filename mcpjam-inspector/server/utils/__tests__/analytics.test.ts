@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "hono";
 
@@ -38,6 +39,8 @@ import {
   evaluateLocalHarnessRollout,
   shutdownAnalytics,
 } from "../analytics.js";
+
+enableMockTelemetry();
 
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;
