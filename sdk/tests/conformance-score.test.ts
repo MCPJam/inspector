@@ -45,6 +45,22 @@ function passing(count: number): OutcomeCheckLike[] {
 }
 
 describe("computeConformanceScore", () => {
+  it("does not turn a missing probe into a pass by adding an inapplicable check", () => {
+    const missing = {
+      ...check("modern-logs-require-log-level", "skipped", "could-not-run"),
+      details: { missingInput: "logProbe" },
+    };
+    const na = check("other", "skipped", "not-applicable");
+    for (const selection of [[missing], [missing, na]]) {
+      expect(computeConformanceScore(selection)).toMatchObject({
+        outcome: "incomplete",
+        score: null,
+        passed: 0,
+        applicable: 0,
+      });
+    }
+  });
+
   it("scores 100 when every applicable check passed, advice or not", () => {
     const clean = computeConformanceScore(passing(26));
     expect(clean.score).toBe(100);
