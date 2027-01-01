@@ -21,6 +21,7 @@ const env = {
 };
 
 const dir = "/private/tmp/mj-aBcd12";
+const relativeFile = "Library/Keychains/login.keychain-db";
 
 test("a hosted Mac with no default keychain exercises the signed build without a mock", async () => {
   const events = [];
@@ -196,7 +197,7 @@ test("fixture verification and removal cannot operate on an existing or swapped 
       const home = join(dir, "home");
       const events = [];
       const stat = (file) => {
-        assert.equal(file, join(home, "release-test.keychain-db"));
+        assert.equal(file, join(home, relativeFile));
         const original = events.length === 1;
         return {
           ino: !original && identity === "different" ? 2 : 1,
@@ -208,10 +209,7 @@ test("fixture verification and removal cannot operate on an existing or swapped 
         assert.equal(options.stdio, "ignore");
         assert.ok(options.timeout > 0 && options.timeout <= 60000);
         if (bin === "/usr/bin/security") {
-          assert.deepEqual(args, [
-            "delete-keychain",
-            join(home, "release-test.keychain-db"),
-          ]);
+          assert.deepEqual(args, ["delete-keychain", join(home, relativeFile)]);
           assert.deepEqual(options.env, { HOME: home });
           events.push("delete");
           return { status: cleanup };
@@ -228,7 +226,7 @@ test("fixture verification and removal cannot operate on an existing or swapped 
         };
       };
       function attempt() {
-        const fixture = prepareKeychain(home, run, stat);
+        const fixture = prepareKeychain(home, run, stat, () => {});
         fixture.close();
         return fixture.state;
       }
@@ -256,6 +254,101 @@ test("fixture verification and removal cannot operate on an existing or swapped 
   );
   assert.equal(result.cases, 324);
   assert.deepEqual({ ...result.saw }, { created: 36, "no mutation": 288 });
+});
+
+test("the fresh process must see the private default before launch", async () => {
+  const reasons = [
+    [20, "missing_default"],
+    [21, "lookup_failed"],
+    [22, "path_unreadable"],
+    [23, "different_default"],
+    [24, "status_failed"],
+    [25, "locked"],
+    [26, "permission_missing"],
+    [null, "verify_failed"],
+    [1, "verify_failed"],
+    [0, "ready"],
+  ];
+  const check = async (draw) => {
+    const [status, reason] = draw.pick(reasons);
+    const checkAt = draw.pick(["verify", "prepare"]);
+    const events = [];
+    let source;
+    const home = join(dir, "home");
+    const run = (bin, args, options) => {
+      const phase = options.env.PHASE ?? "delete";
+      events.push(phase);
+      if (phase === "prepare") source = args[1];
+      return {
+        status: phase === checkAt ? status : 0,
+        stdout: "PRIVATE",
+        stderr: "PRIVATE",
+      };
+    };
+    const launch = verifyLaunch(
+      { platform: "darwin", env, dir },
+      async () => events.push("launch"),
+      assert.fail,
+      () => {},
+      (root) =>
+        prepareKeychain(
+          root,
+          run,
+          () => ({ dev: 1, ino: 2, isFile: () => true }),
+          (path, options) => {
+            assert.deepEqual(options, { mode: 0o700 });
+            events.push(path);
+          },
+        ),
+    );
+    if (status === 0) await launch;
+    else
+      await assert.rejects(launch, {
+        message:
+          checkAt === "verify"
+            ? "Runner keychain fresh process: " + reason
+            : "Mac runner keychain: " +
+              (reason === "verify_failed" ? "setup failed" : reason),
+      });
+    assert.ok(source.includes('let file = home + "/' + relativeFile + '"'));
+    assert.doesNotMatch(
+      source,
+      /SecKeychainSet(Default|DomainDefault|SearchList)|SecKeychainUnlock/,
+    );
+    assert.deepEqual(events, [
+      ...["Library", "Library/Preferences", "Library/Keychains"].map((p) =>
+        join(home, p),
+      ),
+      "prepare",
+      ...(status !== 0 && checkAt === "prepare"
+        ? []
+        : ["verify", ...(status === 0 ? ["launch"] : []), "delete"]),
+    ]);
+    draw.saw(status === 0 ? "ready" : "blocked");
+  };
+  await checkProperty(check, { replay: [0, 0] });
+  await checkProperty(check, { replay: [0, 1] });
+  const result = await checkProperty(check, {
+    everyCase: true,
+    maxCases: reasons.length * 2,
+  });
+  assert.equal(result.cases, reasons.length * 2);
+  assert.deepEqual({ ...result.saw }, { ready: 2, blocked: 18 });
+});
+
+test("a pre-existing profile directory stops setup before any native call", () => {
+  const refused = new Error("already exists");
+  for (const at of [1, 2, 3]) {
+    let count = 0;
+    assert.throws(
+      () =>
+        prepareKeychain(join(dir, "home"), assert.fail, assert.fail, () => {
+          if (++count === at) throw refused;
+        }),
+      (error) => error === refused,
+    );
+    assert.equal(count, at);
+  }
 });
 
 test("a live or unconfirmed child keeps ownership of its keychain until VM disposal", async () => {
@@ -305,11 +398,16 @@ test("a throwing second-process verification also cleans up the owned fixture", 
   };
   assert.throws(
     () =>
-      prepareKeychain(join(dir, "home"), run, () => ({
-        dev: 4,
-        ino: 2,
-        isFile: () => true,
-      })),
+      prepareKeychain(
+        join(dir, "home"),
+        run,
+        () => ({
+          dev: 4,
+          ino: 2,
+          isFile: () => true,
+        }),
+        () => {},
+      ),
     /fresh process/,
   );
   assert.deepEqual(events, ["prepare", "verify", "delete"]);
