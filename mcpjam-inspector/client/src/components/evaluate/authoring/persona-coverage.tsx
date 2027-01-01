@@ -14,6 +14,9 @@ import { GoalCoverage, type CoverageData } from "./goal-coverage";
 
 type Props = CoverageData & {
   projectId: string;
+  headerActions?: React.ReactNode;
+  picker?: React.ReactNode;
+  benchmarkIds?: string[];
   clients: { hostId: string; name: string }[];
   openEditor: (goalId: string, revisionId?: string) => void;
 };
@@ -73,6 +76,7 @@ export function PersonaCoverage(props: Props) {
   const directoryLink = context.size ? directory + "?" + context : directory;
   const filters = new URLSearchParams(context);
   if (search.get("by") === "goal") filters.set("by", "goal");
+  if (search.get("by") === "persona") filters.set("by", "persona");
   if (search.get("gaps") === "1") filters.set("gaps", "1");
   const query = search.get("q") ?? "";
   if (query) filters.set("q", query);
@@ -147,28 +151,32 @@ export function PersonaCoverage(props: Props) {
                   : "Compare what each persona needs with the Journeys in this project."}
             </p>
           </div>
-          {isPersonas || !personas.length ? (
-            newPersona
-          ) : (
-            <PersonaPickerPopover
-              personas={personas}
-              open={picking}
-              onOpenChange={setPicking}
-              triggerLabel="New goal"
-              triggerSize="sm"
-              groupLabel="Choose a persona for this goal"
-              mode={{
-                kind: "add",
-                onCreate: () => setForm({}),
-                onAdd: (id) => {
-                  const persona = personas.find((p) => p._id === id);
-                  if (persona) setForm({ persona });
-                },
-              }}
-            />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {!isPersonas && props.headerActions}
+            {isPersonas || !personas.length ? (
+              newPersona
+            ) : (
+              <PersonaPickerPopover
+                personas={personas}
+                open={picking}
+                onOpenChange={setPicking}
+                triggerLabel="New goal"
+                triggerSize="sm"
+                groupLabel="Choose a persona for this goal"
+                mode={{
+                  kind: "add",
+                  onCreate: () => setForm({}),
+                  onAdd: (id) => {
+                    const persona = personas.find((p) => p._id === id);
+                    if (persona) setForm({ persona });
+                  },
+                }}
+              />
+            )}
+          </div>
         </div>
       )}
+      {!isPersonas && !personas.length && !goals.length && props.picker}
       {isPersonas && !profile && (
         <div className="divide-y">
           {personas.map((persona) => (
@@ -197,7 +205,10 @@ export function PersonaCoverage(props: Props) {
             goals={goals}
             scenarios={scenarios}
             profile={profile}
-            byGoal={!profile && filters.has("by")}
+            projectId={projectId}
+            benchmarkIds={props.benchmarkIds ?? []}
+            picker={props.picker}
+            byGoal={!profile && filters.get("by") !== "persona"}
             gaps={!profile && filters.has("gaps")}
             query={query}
             setFilter={(key, value) => {

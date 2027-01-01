@@ -51,6 +51,7 @@ function Experiments() {
   const [params] = useSearchParams();
   return (
     <PreviewExperimentsPanel
+      suiteId="s1"
       projectId={B}
       climbId={params.get("climb") ?? undefined}
     />

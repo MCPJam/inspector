@@ -155,10 +155,14 @@ export function GoalCoverage({
   actions,
   profile,
   byGoal,
+  picker,
   gaps,
   query,
   setFilter,
 }: CoverageData & {
+  projectId?: string;
+  benchmarkIds?: string[];
+  picker?: ReactNode;
   actions: Actions;
   profile?: Persona;
   byGoal: boolean;
@@ -167,8 +171,14 @@ export function GoalCoverage({
   setFilter: (key: "by" | "gaps" | "q", value?: string) => void;
 }) {
   const people = new Map(personas.map((p) => [p._id, p]));
-  function toggleFilter(key: "by" | "gaps", label: string, active: boolean, off: string, on: string) {
-    const enabled = key === "by" ? "goal" : "1";
+  function toggleFilter(
+    key: "by" | "gaps",
+    label: string,
+    active: boolean,
+    off: string,
+    on: string,
+  ) {
+    const enabled = key === "by" ? "persona" : "1";
     return (
       <ToggleGroup
         type="single"
@@ -176,10 +186,16 @@ export function GoalCoverage({
         variant="outline"
         aria-label={label}
         value={active ? enabled : "off"}
-        onValueChange={(value) => value && setFilter(key, value === enabled ? value : undefined)}
+        onValueChange={(value) =>
+          value && setFilter(key, value === enabled ? value : undefined)
+        }
       >
-        <ToggleGroupItem className="flex-none" value="off">{off}</ToggleGroupItem>
-        <ToggleGroupItem className="flex-none" value={enabled}>{on}</ToggleGroupItem>
+        <ToggleGroupItem className="flex-none" value="off">
+          {off}
+        </ToggleGroupItem>
+        <ToggleGroupItem className="flex-none" value={enabled}>
+          {on}
+        </ToggleGroupItem>
       </ToggleGroup>
     );
   }
@@ -215,8 +231,7 @@ export function GoalCoverage({
         .includes(query.trim().toLowerCase())
     )
       continue;
-    // Equal labels share a heading, never a Journey list or an edit target.
-    const key = byGoal ? goalLabel(goal) : goal.personaRefId;
+    const key = byGoal ? goal._id : goal.personaRefId;
     const rows = groups.get(key) ?? [];
     rows.push({ persona, goal, saved });
     groups.set(key, rows);
@@ -231,7 +246,8 @@ export function GoalCoverage({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          {toggleFilter("by", "Group goals", byGoal, "By persona", "By goal")}
+          {toggleFilter("by", "Group goals", !byGoal, "By goal", "By persona")}
+          {picker}
           {toggleFilter("gaps", "Filter goals", gaps, "All", "Gaps")}
           {load}
           <Input
@@ -254,7 +270,9 @@ export function GoalCoverage({
                   {byGoal ? (
                     <>
                       <Target className="size-4 shrink-0" />
-                      <span className="wrap-anywhere">{key}</span>
+                      <span className="wrap-anywhere">
+                        {goalLabel(rows[0].goal)}
+                      </span>
                     </>
                   ) : person ? (
                     actions.profileLink(person)
@@ -263,7 +281,12 @@ export function GoalCoverage({
                   )}
                 </h3>
                 {["MCP tool", "Coverage"].map((label) => (
-                  <span key={label} className="hidden text-xs text-muted-foreground @2xl:block">{label}</span>
+                  <span
+                    key={label}
+                    className="hidden text-xs text-muted-foreground @2xl:block"
+                  >
+                    {label}
+                  </span>
                 ))}
                 {!byGoal && person && actions.newGoal(person, "ghost")}
               </div>

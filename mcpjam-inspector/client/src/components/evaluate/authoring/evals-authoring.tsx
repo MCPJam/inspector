@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { useQuery, usePaginatedQuery } from "convex/react";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import { Navigate, useLocation, useSearchParams } from "react-router";
-import { ArrowLeft } from "lucide-react";
+import type { ClimbDetail } from "@/components/climbs/climb-api";
 import { Button } from "@mcpjam/design-system/button";
-import { Badge } from "@mcpjam/design-system/badge";
+import { BenchmarkPicker } from "./benchmark-picker";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useEvalsPreviewStatus } from "@/hooks/useEvalsPreview";
 import { useSoftQuery } from "@/hooks/use-soft-query";
@@ -16,10 +17,18 @@ import { JourneyLibrary } from "./journey-library";
 import { PersonaCoverage } from "./persona-coverage";
 import { PreviewBenchmarks } from "./preview-benchmarks";
 import { BenchmarkApproval } from "./benchmark-approval";
-import { PreviewExperimentsPanel } from "./preview-experiments-panel";
+
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
-import { PreviewNavigation, previewEditorSearch, previewPanelSearch, type PreviewTab } from "./preview-navigation";
+import {
+  usePreviewBenchmarks,
+  previewEditorSearch,
+  previewPanelSearch,
+} from "./preview-navigation";
 import { previewRunPath } from "./preview-result-navigation";
+
+const memberQuery = makeFunctionReference<"query", {}, { _id: string } | null>(
+  "users:getCurrentUser",
+);
 
 const clientsQuery = makeFunctionReference<
   "query",
@@ -86,7 +95,13 @@ export function EvalsAuthoring({
     );
   if (approval !== null && params.get("tab") === "benchmarks")
     return <BenchmarkApproval key={JSON.stringify([projectId, approval])} projectId={projectId} requestId={approval} />;
-  return <AuthoringWorkspace key={projectId} projectId={projectId} />;
+  return <MemberWorkspace projectId={projectId} />;
+}
+
+function MemberWorkspace({projectId}: {projectId:string}) {
+  const member = useQuery(memberQuery, {});
+  if (!member) return <Skeleton className="h-48 w-full" />;
+  return <AuthoringWorkspace key={JSON.stringify([projectId,member._id])} projectId={projectId} />;
 }
 
 function AuthoringWorkspace({ projectId }: { projectId: string }) {
@@ -110,7 +125,21 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
   );
   const isPersonas = location.pathname.endsWith("/personas");
   const tab = search.get("tab");
-  const activeTab: PreviewTab = isPersonas ? "personas" : tab === "coverage" || tab === "experiments" || tab === "journeys" ? tab : "benchmarks";
+  const coverage = !isPersonas && tab === "coverage";
+  const experiments = !isPersonas && tab === "experiments";
+  const benchmarkId = search.get("benchmark");
+  const climbId = search.get("climb");
+  const legacy = experiments && !benchmarkId && climbId && climbs === true;
+  const experiment = useSoftQuery<ClimbDetail>(
+    "climbs:get",
+    legacy ? { climbId } : "skip",
+  );
+  const [selected, setSelected] = useState<string[]>([]);
+  const [draftVersion, setDraftVersion] = useState(0);
+  const catalog = usePreviewBenchmarks(coverage ? projectId : null);
+  const benchmarkIds = selected.filter((id) =>
+    catalog.data?.some((item) => item.id === id),
+  );
   const openEditor = (id: string, saved?: string, caseId?: string) => {
     const params = previewEditorSearch(search, id, saved);
     if (caseId) params.set("case", caseId);
@@ -163,7 +192,8 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     const persona = personas.find((item) => item._id === goal.personaRefId);
     return (
       <ScenarioEditor
-        key={`${goal._id}:${revisionId ?? "new"}`}
+        key={JSON.stringify([goal._id, revisionId, draftVersion])}
+        onDiscard={() => setDraftVersion((version) => version + 1)}
         projectId={projectId}
         goal={goal}
         revision={revision ?? undefined}
@@ -185,44 +215,67 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
       />
     );
   }
-  return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-6">
-      <header className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/evaluate")}>
-          <ArrowLeft />
-          Evaluate
-        </Button>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">
-                Evals Preview
-              </h1>
-              <Badge variant="secondary">Private</Badge>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Start with a person. Give them a goal. Write the conversation.
-            </p>
-          </div>
-        </div>
-        <PreviewNavigation
-          projectId={projectId}
-          activeTab={activeTab}
-          personaCount={personas.length}
-          benchmarkId={search.get("benchmark")}
-          showExperiments={climbs === true}
+  if (experiments && (!benchmarkId || climbs === false)) {
+    if (
+      climbs === undefined ||
+      (legacy && !experiment.error && experiment.data === undefined)
+    )
+      return <Skeleton className="h-24 w-full" />;
+    if (legacy && experiment.data?.climb.projectId === projectId) {
+      const params = new URLSearchParams(search);
+      params.set("benchmark", experiment.data.climb.suiteId);
+      return (
+        <Navigate
+          replace
+          to={{
+            pathname: location.pathname,
+            search: params.toString(),
+            hash: location.hash,
+          }}
         />
-      </header>
-      {activeTab === "benchmarks" ? (
-        <PreviewBenchmarks projectId={projectId} benchmarkId={search.get("benchmark")} onSelect={selectBenchmark} openEditor={openEditor} />
-      ) : activeTab === "experiments" && climbs !== false ? (
-        <PreviewExperimentsPanel projectId={projectId} climbId={search.get("climb") || undefined} />
-      ) : activeTab === "experiments" ? (
-        <section className="space-y-3"><h2 className="font-semibold">Climbs are unavailable</h2><p className="text-sm text-muted-foreground">Return to Benchmarks to review Journeys and runs.</p><Button variant="outline" onClick={() => selectBenchmark(null)}>Back to Benchmarks</Button></section>
-      ) : activeTab === "journeys" ? (
-        <JourneyLibrary projectId={projectId} personas={personas} goals={goals} clients={clients} scenarios={scenarios} openEditor={openEditor} />
+      );
+    }
+    return (
+      <section className="space-y-3 p-6">
+        <h2 className="font-semibold">
+          {climbs === false
+            ? "Climbs are unavailable"
+            : climbId
+              ? "Couldn't open this experiment. Choose a Benchmark to see its experiments."
+              : "Choose a Benchmark to view its experiments"}
+        </h2>
+        <Button variant="outline" onClick={() => selectBenchmark(null)}>
+          Back to Benchmarks
+        </Button>
+      </section>
+    );
+  }
+  const library = {
+    projectId,
+    personas,
+    goals,
+    clients,
+    scenarios,
+    openEditor,
+  };
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6">
+      {isPersonas || coverage ? (
+        <PersonaCoverage {...library}
+          benchmarkIds={benchmarkIds}
+          picker={coverage && (catalog.error ? (
+            <p role="alert">Couldn't load Benchmarks. Reload the page to try again.</p>
+          ) : catalog.data ? (
+            <BenchmarkPicker benchmarks={catalog.data} value={benchmarkIds} onChange={setSelected} />
+          ) : <Skeleton className="h-8 w-32" />)}
+        />
+      ) : tab === "journeys" ? (
+        <>
+          {benchmarkId && <Button variant="ghost" size="sm" onClick={() => selectBenchmark(benchmarkId)}>Back to Benchmark</Button>}
+          <JourneyLibrary {...library} />
+        </>
       ) : (
-        <PersonaCoverage projectId={projectId} personas={personas} goals={goals} clients={clients} scenarios={scenarios} openEditor={openEditor} />
+        <PreviewBenchmarks projectId={projectId} benchmarkId={benchmarkId} onSelect={selectBenchmark} openEditor={openEditor} showExperiments={climbs === true} />
       )}
     </div>
   );
