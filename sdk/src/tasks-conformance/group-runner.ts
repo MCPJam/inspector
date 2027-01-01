@@ -71,6 +71,11 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import {
+  serverConfigForToolCallAnswers,
+  toolCallAnswersFor,
+  toolCallAnswersGap,
+} from "./tool-call-answers.js";
 import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
@@ -144,12 +149,17 @@ export class TaskGroupRunner extends TaskOperations {
       inputAnswers,
       legacyAnswersUsed && answersNeedPin(this.config)
     );
+    // 2026-07-28: a run that answers MUST declare `elicitation` on every
+    // request, and then the server may also ask at the tool call itself.
+    const answerToolCall = toolCallAnswersFor(this.config);
     // `captureRpc` must be the connection's logger. The client uses a logger
     // on the config instead of its default one (CLI `--rpc` sets one), and
     // then the checks would see no frame. `captureRpc` passes each frame on
     // to the host's logger, so the host still gets every one.
     const serverConfig = {
-      ...serverConfigForAnswers(this.config.serverConfig, inputAnswers),
+      ...(answerToolCall
+        ? serverConfigForToolCallAnswers(this.config.serverConfig)
+        : serverConfigForAnswers(this.config.serverConfig, inputAnswers)),
       rpcLogger: captureRpc,
     };
     try {
@@ -281,6 +291,16 @@ export class TaskGroupRunner extends TaskOperations {
                 )
               : undefined;
 
+          /** Likewise when the saved answers did not get the call through. */
+          const answersGap = (
+            id: MCPTasksCheckId
+          ): MCPTasksCheckResult | undefined => {
+            const gap = toolCallAnswersGap(creationResult);
+            return gap
+              ? couldNotRun(id, gap, needsSetupDetails("tasksProbe", gap))
+              : undefined;
+          };
+
           if (resumed && wire !== resumed.wire)
             throw new Error("Task protocol changed while polling.");
           let createdTaskId = resumed?.taskId;
@@ -386,6 +406,7 @@ export class TaskGroupRunner extends TaskOperations {
             } else if (creationResult instanceof Error) {
               checks.push(
                 loginGap("tasks-result-type-discipline") ??
+                  answersGap("tasks-result-type-discipline") ??
                   badArgs("tasks-result-type-discipline") ??
                   failed(
                     "tasks-result-type-discipline",
@@ -783,6 +804,7 @@ export class TaskGroupRunner extends TaskOperations {
             if (!createdTaskId && creationResult instanceof Error) {
               return (
                 loginGap(id) ??
+                answersGap(id) ??
                 badArgs(id) ??
                 couldNotRun(
                   id,
@@ -986,12 +1008,12 @@ export class TaskGroupRunner extends TaskOperations {
           signal: this.config.signal,
           onRequest: this.requestHeaders.observe,
           onResponse: this.responseStatuses.observe,
-          ...(inputAnswers
-            ? {
-                beforeConnect: (manager, serverId) =>
-                  manager.setElicitationHandler(serverId, inputAnswers.handler),
-              }
-            : {}),
+          beforeConnect: (manager, serverId) => {
+            if (inputAnswers)
+              manager.setElicitationHandler(serverId, inputAnswers.handler);
+            if (answerToolCall)
+              manager.setMrtrInputCollector(serverId, answerToolCall);
+          },
         }
       );
     } catch (error) {
