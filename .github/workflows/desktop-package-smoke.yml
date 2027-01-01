@@ -69,7 +69,7 @@ jobs:
       # mac-release.yml uses. NODE_OPTIONS is not optional: without it the
       # main-process Vite bundle OOMs at node's ~4GB default heap.
       - name: Build application
-        run: npm run build -w @mcpjam/inspector
+        run: npm run build:desktop -w @mcpjam/inspector
         env:
           NODE_OPTIONS: --max-old-space-size=8192
 
@@ -102,4 +102,8 @@ jobs:
             exit 1
           fi
           echo "Packaged: $app"
+          # Forge copies sdk/dist as an extra resource, outside app.asar.
+          test -s "$app/Contents/Resources/dist/index.js"
+          test -s "$app/Contents/Resources/dist/internal/inspector.js"
+          test ! -e "$app/Contents/Resources/dist/index.d.ts"
           du -sh "$app"
