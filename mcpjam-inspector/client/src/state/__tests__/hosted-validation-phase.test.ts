@@ -1,9 +1,15 @@
 import { checkProperty } from "@mcpjam/testing/property";
 import { expect, it, vi } from "vitest";
-import { createConnectOutcomeTracker } from "@/lib/connect-outcome-telemetry";
-import { preemptedCheck } from "@/lib/server-check-queue";
+import { delay } from "@/lib/delay";
+import { itWithClock } from "@/test/clock";
+import { rebuildStrictPostHogEvent } from "@/shared/strict-posthog";
+import {
+  createConnectOutcomeTracker,
+  resolveConnectFailureNormalized,
+} from "@/lib/connect-outcome-telemetry";
+import { preemptedCheck, serverCheckQueue } from "@/lib/server-check-queue";
 import { validateHostedServer } from "@/lib/apis/web/servers-api";
-import { WebApiError } from "@/lib/apis/web/base";
+import { WebApiError, webPost } from "@/lib/apis/web/base";
 import { reconnectServer, testConnection } from "../mcp-api";
 
 const { track, authFetch } = vi.hoisted(() => ({
@@ -248,3 +254,396 @@ it("keeps a bare Inspector 429 separate from reported provider and MCP server li
   expect(cases).toBe(8);
   expect(saw).toEqual({ limiter: 2, html: 2, provider: 2, server: 2 });
 });
+
+function checkOutcome(
+  flow: string,
+  result: Awaited<ReturnType<typeof testConnection>>,
+  diagnostics: Record<string, unknown>,
+) {
+  track.mockClear();
+  const tracker = createConnectOutcomeTracker(() => 0);
+  const name = "private.invalid";
+  tracker.observe({
+    type: flow === "connect" ? "CONNECT_REQUEST" : "RECONNECT_REQUEST",
+    config,
+    name,
+  });
+  tracker.observe({
+    type: "CONNECT_FAILURE",
+    name,
+    normalized: result.normalized,
+    error: result.error ?? "",
+  });
+  const props = {
+    outcome: "failure",
+    flow,
+    hosted: true,
+    transport: "http",
+    duration_ms: 0,
+    ...diagnostics,
+  };
+  expect(track.mock.calls).toEqual([["server_connect_outcome", props]]);
+  const projected = rebuildStrictPostHogEvent({
+    event: "server_connect_outcome",
+    properties: { ...track.mock.calls[0][1], $session_id: name },
+  });
+  expect(projected?.properties).toMatchObject(props);
+  expect(projected?.properties).not.toHaveProperty("http_status");
+  expect(JSON.stringify(projected)).not.toContain(name);
+}
+
+itWithClock(
+  "reports dispatch for the failing POST attempt after throttling",
+  async ({ advance }) => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const retries = draw.choice(3);
+        const flow = draw.pick(["connect", "reconnect"]);
+        const sent = draw.pick([false, true]);
+        let attempt = 0;
+        authFetch
+          .mockReset()
+          .mockImplementation(
+            async (_url: string, request: { onDispatch?: () => void }) => {
+              if (attempt++ < retries) {
+                request.onDispatch?.();
+                return Response.json(
+                  { code: "RATE_LIMITED" },
+                  {
+                    status: 429,
+                    headers: { "Retry-After": "0" },
+                  },
+                );
+              }
+              if (sent) request.onDispatch?.();
+              throw new TypeError("private.invalid");
+            },
+          );
+        const pending =
+          flow === "connect"
+            ? testConnection(config, "server-id", options)
+            : reconnectServer("server-id", config, options);
+        await advance(10);
+        const result = await pending;
+        expect(attempt).toBe(retries + 1);
+        expect(result).toMatchObject({
+          success: false,
+          error: "private.invalid",
+        });
+        const step = sent ? "connect" : "setup";
+        checkOutcome(flow, result, {
+          failure_step: step,
+          failure_origin: "unknown",
+          error_type: "type_error",
+          error_slug: "internal/unknown",
+        });
+        draw.saw(step);
+        if (retries) draw.saw("retried");
+      },
+      { everyCase: true, maxCases: 16, maxMs: 1000 },
+    );
+    expect(cases).toBe(16);
+    expect(saw).toEqual({ setup: 8, connect: 8, retried: 12 });
+  },
+);
+
+itWithClock(
+  "keeps exhausted check queues separate from upstream failures",
+  async ({ advance }) => {
+    const jitter = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const { cases, saw } = await checkProperty(
+        async (draw) => {
+          const flow = draw.pick(["connect", "reconnect", "outer"]);
+          const reason = draw.pick(["FULL", "TIMEOUT", "UNAVAILABLE"]);
+          const wait = draw.pick(["120", "2"]);
+          const status = reason === "UNAVAILABLE" ? 503 : 429;
+          const code = status === 429 ? "RATE_LIMITED" : "INTERNAL_ERROR";
+          const verdict =
+            wait === "120"
+              ? draw.pick([
+                  "absent", "trusted", "redirected", "normalized",
+                  "forged", "wrong-code", "wrong-header",
+                ])
+              : "absent";
+          const confirmed = verdict === "trusted" || verdict === "normalized";
+          const slow = reason === "TIMEOUT" && wait === "2";
+          const started = Date.now();
+          const attempts = new Map<AbortSignal, number>();
+          authFetch
+            .mockReset()
+            .mockImplementation(
+              async (
+                _url: string,
+                request: { onDispatch?: () => void; signal: AbortSignal },
+              ) => {
+                request.onDispatch?.();
+                attempts.set(request.signal, Date.now() - started);
+                if (slow) await delay(30_000, request.signal);
+                const response = Response.json(
+                  {
+                    code: verdict === "wrong-code" ? "OTHER" : code,
+                    message: "private.invalid",
+                    ...((verdict === "normalized" || verdict === "forged") && {
+                      normalized: {
+                        slug: "provider/quota",
+                        connectFailure: { origin: "user_server", upstreamStatus: 502 },
+                      },
+                    }),
+                    details: { reason: "SERVER_CHECK_QUEUE_" + reason },
+                    origin: "mcpjam",
+                  },
+                  { status, headers: { "Retry-After": wait } },
+                );
+                if (verdict !== "absent" && verdict !== "forged")
+                  response.headers.set(
+                    "x-mcpjam-error-origin",
+                    verdict === "wrong-header" ? "ambiguous" : "mcpjam",
+                  );
+                if (verdict === "redirected")
+                  Object.defineProperty(response, "redirected", {
+                    value: true,
+                  });
+                return response;
+              },
+            );
+          const pending =
+            flow === "outer"
+              ? serverCheckQueue
+                  .run(
+                    { ...options, identity: "connection-operation" },
+                    (queueSignal) =>
+                      reconnectServer("server-id", config, {
+                        ...options,
+                        queueSignal,
+                      }),
+                  )
+                  .catch((error: unknown) => ({
+                    success: false,
+                    error: error instanceof Error ? error.message : "",
+                    normalized: resolveConnectFailureNormalized(error),
+                  }))
+              : flow === "connect"
+                ? testConnection(config, "server-id", options)
+                : reconnectServer("server-id", config, options);
+          await advance(slow ? 158_000 : 130_000);
+          const result = await pending;
+          expect(result).toMatchObject({
+            success: false,
+            error: "Server checks are still busy. Click Connect to retry.",
+          });
+          if (slow) {
+            expect([...attempts.values()]).toEqual([
+              0, 32_000, 64_000, 96_000, 128_000,
+            ]);
+            draw.saw("slow");
+          }
+          expect(authFetch).toHaveBeenCalledTimes(
+            wait === "120" ? 1 : slow ? 5 : 60,
+          );
+          checkOutcome(flow === "outer" ? "reconnect" : flow, result, {
+            failure_step: status === 429 ? "setup" : "connect",
+            failure_origin: confirmed ? "mcpjam" : "unknown",
+            error_type: "http",
+            error_slug: "inspector/http_error",
+            inspector_http_status: status,
+          });
+          draw.saw(reason);
+          draw.saw(verdict);
+          draw.saw(flow);
+        },
+        { everyCase: true, maxCases: 72, maxMs: 3000 },
+      );
+      expect(cases).toBe(72);
+      expect(saw).toEqual({
+        FULL: 24,
+        TIMEOUT: 24,
+        UNAVAILABLE: 24,
+        connect: 24,
+        reconnect: 24,
+        outer: 24,
+        absent: 18,
+        trusted: 9,
+        normalized: 9,
+        forged: 9,
+        "wrong-code": 9,
+        "wrong-header": 9,
+        redirected: 9,
+        slow: 3,
+      });
+    } finally {
+      jitter.mockRestore();
+      authFetch.mockReset();
+    }
+  },
+);
+
+itWithClock(
+  "still counts a logical dispatch once when the request succeeds on retry",
+  async ({ advance }) => {
+    const onDispatch = vi.fn();
+    const onAttemptDispatch = vi.fn();
+    const responses = [
+      Response.json(
+        { code: "RATE_LIMITED" },
+        { status: 429, headers: { "Retry-After": "0" } },
+      ),
+      Response.json({ success: true }),
+    ];
+    for (const response of responses) {
+      authFetch.mockImplementationOnce(
+        async (_url: string, request: { onDispatch?: () => void }) => {
+          request.onDispatch?.();
+          return response;
+        },
+      );
+    }
+    const pending = webPost(
+      "/api/web/servers/validate",
+      {},
+      {
+        onDispatch,
+        onAttemptDispatch,
+      },
+    );
+    await advance(10);
+    await expect(pending).resolves.toEqual({ success: true });
+    expect(onDispatch).toHaveBeenCalledOnce();
+    expect(onAttemptDispatch.mock.calls).toEqual([
+      [false],
+      [true],
+      [false],
+      [true],
+    ]);
+  },
+);
+
+itWithClock(
+  "only the owning queue restarts a refused validation and cancellation wins at every wait",
+  async ({ advance }) => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const owned = draw.pick([true, false]);
+        const refusal = draw.pick([true, false]);
+        const abortAt = draw.pick([5000, 31000, 33000]);
+        const controller = new AbortController();
+        const signals: AbortSignal[] = [];
+        authFetch
+          .mockReset()
+          .mockImplementation(
+            async (
+              _url: string,
+              request: { signal: AbortSignal; onDispatch?: () => void },
+            ) => {
+              signals.push(request.signal);
+              request.onDispatch?.();
+              await delay(30_000, request.signal);
+              return Response.json(
+                {
+                  code: "RATE_LIMITED",
+                  details: {
+                    reason: refusal ? "SERVER_CHECK_QUEUE_TIMEOUT" : "OTHER",
+                  },
+                },
+                { status: 429, headers: { "Retry-After": "2" } },
+              );
+            },
+          );
+        const pending = validateHostedServer(
+          "server-id",
+          undefined,
+          undefined,
+          owned ? context : { ...context, queueSignal: controller.signal },
+          controller.signal,
+        );
+        await advance(abortAt);
+        const reason = new DOMException("Cancelled", "AbortError");
+        const rejected = expect(pending).rejects.toBe(reason);
+        controller.abort(reason);
+        await advance(160_000);
+        await rejected;
+        expect(signals).toHaveLength(abortAt === 33000 ? 2 : 1);
+        if (signals.length === 2) {
+          expect(signals[0] !== signals[1]).toBe(owned && refusal);
+          draw.saw(owned && refusal ? "queue" : "generic");
+        } else draw.saw("cancelled");
+      },
+      { everyCase: true, maxCases: 12, maxMs: 1000 },
+    );
+    expect(cases).toBe(12);
+    expect(saw).toEqual({ queue: 1, generic: 3, cancelled: 8 });
+  },
+);
+
+itWithClock(
+  "preserves the abort reason while reading a partial validation body",
+  async ({ advance }) => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const status = draw.pick([200, 503]);
+        const outcome = draw.pick(["timeout", "abort", "malformed", "valid"]);
+        const controller = new AbortController();
+        const abort = new DOMException("cancelled", "AbortError");
+        let deadline: AbortSignal | undefined;
+        authFetch.mockReset().mockImplementationOnce(
+          async (
+            _url: string,
+            request: { signal: AbortSignal; onDispatch?: () => void },
+          ) => {
+            request.onDispatch?.();
+            deadline = request.signal;
+            if (outcome === "valid")
+              return Response.json({ success: true }, { status });
+            if (outcome === "malformed") return new Response("{", { status });
+            return new Response(
+              new ReadableStream({
+                start(stream) {
+                  stream.enqueue(new TextEncoder().encode("{"));
+                  request.signal.addEventListener(
+                    "abort",
+                    () => stream.error(request.signal.reason),
+                    { once: true },
+                  );
+                },
+              }),
+              { status },
+            );
+          },
+        );
+        const pending = validateHostedServer(
+          "server-id",
+          undefined,
+          undefined,
+          { ...context, queueSignal: controller.signal },
+        ).catch((error: unknown) => error);
+        await advance(1);
+        if (outcome === "abort") controller.abort(abort);
+        await advance(50_000);
+        const result = await pending;
+        if (outcome === "abort") expect(result).toBe(abort);
+        else if (outcome === "timeout") {
+          expect(result).toBe(deadline?.reason);
+          expect(result).toMatchObject({ name: "TimeoutError" });
+        } else if (status === 503) {
+          expect(result).toBeInstanceOf(WebApiError);
+          expect(result).toMatchObject({ status });
+        } else {
+          expect(result).toEqual(outcome === "valid" ? { success: true } : null);
+        }
+        expect(authFetch).toHaveBeenCalledOnce();
+        draw.saw(outcome);
+        draw.saw(String(status));
+      },
+      { everyCase: true, maxCases: 8, maxMs: 1000 },
+    );
+    expect(cases).toBe(8);
+    expect(saw).toEqual({
+      timeout: 2,
+      abort: 2,
+      malformed: 2,
+      valid: 2,
+      200: 4,
+      503: 4,
+    });
+  },
+);

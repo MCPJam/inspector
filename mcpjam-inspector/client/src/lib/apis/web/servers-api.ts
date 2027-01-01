@@ -1,9 +1,17 @@
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { isRetryableQueueRefusal } from "@/lib/server-check-refusal";
 import { HOSTED_MODE } from "@/lib/config";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
-import { isServerCheckQueueError, serverCheckQueue } from "@/lib/server-check-queue";
-import { tryGetHostedServerDisplayName } from "./context";
+import {
+  isServerCheckQueueError,
+  serverCheckQueue,
+} from "@/lib/server-check-queue";
+import {
+  buildServerRequest,
+  getApiContextRevision,
+  tryGetHostedServerDisplayName,
+} from "./context";
 import { webPost } from "./base";
-import { buildServerRequest } from "./context";
 
 export type HostedServerValidateContext = {
   /** Internal browser slot already held by a non-interactive connection operation. Never sent on the wire. */
@@ -195,6 +203,9 @@ export async function validateHostedServer(
       request,
       { signal },
     );
+  // The first caller's request can wait through several attempts. Keep its
+  // wire values stable even if the caller edits its capabilities meanwhile.
+  const validation: Record<string, unknown> = JSON.parse(JSON.stringify(request));
   const execute = async (checkSignal: AbortSignal) => {
     // Browser waiting has no timeout. Once dispatched, allow the backend's
     // 30-second queue window plus a 20-second connection budget. The server
@@ -211,7 +222,8 @@ export async function validateHostedServer(
         ),
       50_000,
     );
-    const metadata = serverCheckQueue.attemptMetadata(checkSignal) ?? {
+    const attempt = serverCheckQueue.attemptMetadata(checkSignal);
+    const metadata = attempt ?? {
       requestId: crypto.randomUUID(),
       intent: "manual" as const,
     };
@@ -247,11 +259,14 @@ export async function validateHostedServer(
     try {
       return await webPost<typeof request, HostedServerValidateResponse>(
         "/api/web/servers/validate",
-        { ...request, _serverCheck: metadata },
+        { ...validation, _serverCheck: metadata },
         {
           signal: requestSignal,
-          onDispatch: () => {
-            dispatched = true;
+          // Two 30s queue waits cannot share this 50s deadline. Let the queue
+          // release the slot and retry with a fresh signal and request ID.
+          retryInQueue: attempt && isRetryableQueueRefusal,
+          onAttemptDispatch: (sent) => {
+            dispatched = sent;
           },
         },
       );
@@ -277,11 +292,11 @@ export async function validateHostedServer(
             tryGetHostedServerDisplayName(String(request.serverId)) ??
             serverNameOrId,
         ),
-        identity: JSON.stringify([
-          request.clientInfo,
-          request.supportedProtocolVersions,
-          request.mcpProtocolVersion,
-        ]),
+        // Share only an equivalent validation in the same API context.
+        // Give explicit sign-ins their own slot without keying on a token.
+        identity: validation.oauthAccessToken
+          ? crypto.randomUUID()
+          : canonicalDigest([getApiContextRevision(), validation]),
         signal,
       },
       execute,

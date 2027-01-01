@@ -1,9 +1,19 @@
 import { useSyncExternalStore } from "react";
+import { describeError } from "@mcpjam/sdk/browser";
+import type { ConnectFailureError } from "@/shared/connect-failure";
+import {
+  isRetryableQueueRefusal,
+  type QueueRefusal,
+} from "./server-check-refusal";
+import { inheritConnectionOrigin } from "./connection-origin";
 import { composeAbortSignals } from "./compose-abort-signals";
 
 export type CheckQueueState = "queued" | "connecting" | undefined;
 type Job = {
   key: string;
+  identity: string;
+  onAutomaticStop?: () => void;
+  callers: number;
   projectId: string;
   serverName: string;
   scope: string;
@@ -77,6 +87,9 @@ export class ServerCheckQueue {
     if (job.controller.signal.aborted) return;
     for (const listener of this.cancelListeners)
       listener(job.projectId, job.serverName);
+    this.abortRequest(job, reason);
+  }
+  private abortRequest(job: Job, reason: unknown) {
     job.controller.abort(reason);
     if (job.state === "queued") this.finish(job, undefined, reason);
   }
@@ -158,9 +171,15 @@ export class ServerCheckQueue {
     this.drainSoon();
   }
   cancelAutomatic(projectId: string) {
-    this.cancel(
-      (j) => j.projectId === projectId && j.automatic && j.state === "queued",
-    );
+    for (const job of this.jobs.values())
+      if (job.projectId === projectId && job.automatic && job.state === "queued")
+        this.stopAutomatic(job);
+  }
+  // Ordinary preemption may resume. Disabling automatic retries ends the job.
+  private stopAutomatic(job: Job) {
+    if (job.controller.signal.aborted) return;
+    this.abort(job);
+    job.onAutomaticStop?.();
   }
   cancelServer(projectId: string, name: string) {
     this.cancel((j) => j.projectId === projectId && j.serverName === name);
@@ -181,15 +200,46 @@ export class ServerCheckQueue {
         this.abort(job);
       }
   }
+  private join<T>(job: Job, signal?: AbortSignal): Promise<T> {
+    const shared = job.promise as Promise<T>;
+    job.callers++;
+    if (!signal) return shared;
+    // A reconnect has one owner that can supersede the entire operation.
+    // Ordinary validation callers instead bring independent deadlines.
+    if (job.identity === "connection-operation") {
+      if (job.callers === 1) {
+        const abort = () => this.abort(job, signal.reason ?? cancelError());
+        signal.addEventListener("abort", abort, { once: true });
+        job.detach = () => signal.removeEventListener("abort", abort);
+      }
+      return shared;
+    }
+    return new Promise<T>((resolve, reject) => {
+      const abort = () => {
+        if (this.jobs.get(job.key) !== job || job.controller.signal.aborted) return;
+        const reason = signal.reason ?? cancelError();
+        reject(reason);
+        // A probe deadline must leave concurrent connections on the
+        // same server alone, even when the final caller gives up.
+        if (--job.callers === 0) this.abortRequest(job, reason);
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      void shared
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", abort));
+    });
+  }
   run<T>(
     options: {
       projectId: string;
       serverName: string;
       identity: string;
       signal?: AbortSignal;
+      onAutomaticStop?: () => void;
     },
     run: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
+    if (options.signal?.aborted) return Promise.reject(options.signal.reason);
     const scope = this.scopes.get(options.projectId) ?? "-";
     const key = JSON.stringify([
       options.projectId,
@@ -202,9 +252,8 @@ export class ServerCheckQueue {
       this.automatic.delete(
         JSON.stringify([options.projectId, options.serverName]),
       );
-      return existing.promise as Promise<T>;
+      return this.join<T>(existing, options.signal);
     }
-    if (options.signal?.aborted) return Promise.reject(options.signal.reason);
     let resolve!: Job["resolve"];
     let reject!: Job["reject"];
     const promise = new Promise<unknown>((res, rej) => {
@@ -214,6 +263,7 @@ export class ServerCheckQueue {
     const job: Job = {
       ...options,
       key,
+      callers: 0,
       scope,
       automatic: this.automatic.delete(
         JSON.stringify([options.projectId, options.serverName]),
@@ -227,20 +277,15 @@ export class ServerCheckQueue {
       reject,
       promise,
     };
-    if (options.signal) {
-      const abort = () =>
-        this.abort(job, options.signal!.reason ?? cancelError());
-      options.signal.addEventListener("abort", abort, { once: true });
-      job.detach = () => options.signal!.removeEventListener("abort", abort);
-    }
+    const caller = this.join<T>(job, options.signal);
     if (job.automatic && this.automaticDisabled.has(job.projectId)) {
       this.abort(job);
-      return promise as Promise<T>;
+      return caller;
     }
     this.jobs.set(key, job);
     this.emit();
     this.drainSoon();
-    return promise as Promise<T>;
+    return caller;
   }
   private drainSoon() {
     queueMicrotask(() => this.drain());
@@ -275,7 +320,7 @@ export class ServerCheckQueue {
       const requeuePreempted = () => {
         if (job.controller.signal.aborted) return false;
         if (job.automatic && this.automaticDisabled.has(job.projectId)) {
-          this.abort(job);
+          this.stopAutomatic(job);
           return false;
         }
         for (const listener of this.cancelListeners)
@@ -316,7 +361,7 @@ export class ServerCheckQueue {
               this.automaticDisabled.has(job.projectId) &&
               isServerCheckQueueError(error)
             ) {
-              this.abort(job);
+              this.stopAutomatic(job);
               this.finish(job, undefined, job.controller.signal.reason);
               return;
             }
@@ -334,9 +379,7 @@ export class ServerCheckQueue {
                 this.emit();
                 return;
               }
-              error = new Error(
-                "Server checks are still busy. Click Connect to retry.",
-              );
+              error = new ServerCheckQueueExhausted(error);
             }
             this.finish(
               job,
@@ -455,25 +498,30 @@ export function saveServerOrder(projectId: string, names: string[]) {
   if (changed) for (const listener of orderListeners) listener();
 }
 
-/**
- * A refusal the queue retries after `Retry-After`: busy (429) or the queue
- * coordinator briefly unreachable (503). Usually the MCP server was never
- * reached, but a 503 can also end a check that lost its lease mid-run, so a
- * retry may run that connection check again.
- */
-function isRetryableQueueRefusal(error: unknown): boolean {
-  const candidate = error as {
-    status?: number;
-    details?: { reason?: string };
-  } | null;
-  const reason = candidate?.details?.reason ?? "";
-  return (
-    (candidate?.status === 429 &&
-      ["SERVER_CHECK_QUEUE_FULL", "SERVER_CHECK_QUEUE_TIMEOUT"].includes(
-        reason,
-      )) ||
-    (candidate?.status === 503 && reason === "SERVER_CHECK_QUEUE_UNAVAILABLE")
-  );
+// A terminal error must not carry retryable details or upstream response data.
+// Both the validation caller and the outer automatic reconnect read normalized.
+export class ServerCheckQueueExhausted extends Error {
+  readonly status;
+  readonly reason;
+  readonly normalized: ConnectFailureError;
+
+  constructor(refusal: QueueRefusal) {
+    super("Server checks are still busy. Click Connect to retry.");
+    this.status = refusal.status;
+    this.reason = refusal.details.reason;
+    this.normalized = {
+      ...describeError(new Error(this.message)),
+      inspectorOnly: true,
+      inspectorStatus: this.status,
+    };
+    // Capacity refusals precede admission. A lost lease can be mid-check.
+    if (this.status === 429) {
+      this.normalized.connectFailure = { step: "setup", errorType: "http" };
+    }
+    if (refusal instanceof Error) {
+      inheritConnectionOrigin(refusal, this.normalized);
+    }
+  }
 }
 
 export function isServerCheckQueueError(error: unknown): boolean {

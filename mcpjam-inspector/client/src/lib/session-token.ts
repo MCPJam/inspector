@@ -16,7 +16,10 @@ import {
   resetTokenCache,
   shouldRetryApiAuth401,
 } from "@/lib/apis/web/context";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
+import {
+  getApiAuthorizationHeader,
+  waitForAuthorization,
+} from "@/lib/apis/web/api-authorization";
 import { getConvexSiteUrl } from "@/lib/convex-site-url";
 import { forceRefreshGuestSession } from "@/lib/guest-session";
 import { track } from "@/lib/analytics";
@@ -679,6 +682,11 @@ export async function authFetch(
   input: RequestInfo | URL,
   { onDispatch, ...init }: RequestInit & { onDispatch?: () => void } = {},
 ): Promise<Response> {
+  const signal =
+    init.signal === undefined && input instanceof Request
+      ? input.signal
+      : init.signal;
+  signal?.throwIfAborted();
   const surface = resolveAuthFetchSurface(input);
   const callerProvidedAuthorization = hasAuthorizationHeader(init?.headers);
   // Only resolve the hosted bearer for paths that actually call Convex on
@@ -690,10 +698,11 @@ export async function authFetch(
   const hostedAuthHeader = callerProvidedAuthorization
     ? null
     : hostedAuthEligible
-      ? await getApiAuthorizationHeader()
+      ? await getApiAuthorizationHeader(signal)
       : await localMcpAuthorizationHeader(input);
   const mergedInit = buildAuthFetchInit(input, init, hostedAuthHeader);
   // Only the first send counts, after authorization and header setup.
+  signal?.throwIfAborted();
   onDispatch?.();
   const response = await fetch(input, mergedInit);
 
@@ -771,8 +780,13 @@ export async function authFetch(
 
   // Clear both the 30s bearer cache and the stale guest token,
   // then fetch a fresh guest token and retry once.
+  signal?.throwIfAborted();
   resetTokenCache();
-  const refreshedGuestToken = await forceRefreshGuestSession();
+  const refreshedGuestToken = await waitForAuthorization(
+    forceRefreshGuestSession,
+    signal,
+  );
+  signal?.throwIfAborted();
   if (!refreshedGuestToken) {
     if (surface) {
       track("guest_refresh_failure", {

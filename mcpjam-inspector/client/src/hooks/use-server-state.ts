@@ -129,6 +129,7 @@ import { connectionIntentForBinding } from "@/lib/scope-step-up-credential";
 import { HOSTED_MODE } from "@/lib/config";
 import {
   connectOutcomeTracker,
+  type QueuedReconnectTiming,
   ServerMappingMissingError,
   resolveConnectFailureNormalized,
 } from "@/lib/connect-outcome-telemetry";
@@ -808,6 +809,13 @@ interface ConnectOptions {
   signIn?: SignInClaim;
 }
 
+const superseded = new DOMException("Superseded reconnect", "AbortError");
+interface QueuedReconnect extends QueuedReconnectTiming {
+  pending?: Promise<EnsureServerConnectionResult>;
+  token?: number;
+  controller: AbortController;
+}
+
 interface ReconnectServerInternalOptions {
   queueSignal?: AbortSignal;
   forceOAuthFlow?: boolean;
@@ -1101,7 +1109,7 @@ export function useServerState({
   const checkWasConnectedRef = useRef(new Map<string, boolean>());
   const {
     getOpToken,
-    nextOpToken,
+    nextOpToken: advanceOpToken,
     isStaleOp,
     watchForOps,
     requestAutoOAuthAuthorization,
@@ -1114,6 +1122,15 @@ export function useServerState({
     checkWasConnectedRef,
     dispatch,
     appStateServersRef,
+  );
+  // Preemption invalidates an attempt token but keeps the job eligible to resume.
+  const ownersRef = useRef(new Map<string, QueuedReconnect>());
+  const nextOpToken = useCallback(
+    (name: string, job?: QueuedReconnect) => {
+      if (!job) ownersRef.current.delete(name);
+      return advanceOpToken(name);
+    },
+    [advanceOpToken],
   );
   const signInProjectId =
     effectiveProjects[effectiveActiveProjectId]?.sharedProjectId ??
@@ -1403,7 +1420,13 @@ export function useServerState({
   activeMcpProfileRef.current = activeMcpProfile;
   useEffect(() => {
     registerSignInProject(() => signInProjectIdRef.current);
-    return registerAuthChallengeHostProfile(() => activeMcpProfileRef.current);
+    const release = registerAuthChallengeHostProfile(() => activeMcpProfileRef.current);
+    return () => {
+      release();
+      const owned = ownersRef.current;
+      ownersRef.current = new Map();
+      for (const job of owned.values()) job.controller.abort(superseded);
+    };
   }, []);
 
   const activeProject = useMemo(() => {
@@ -6031,10 +6054,11 @@ export function useServerState({
     [],
   );
 
-  const executeReconnectServerInternal = useCallback(
+  const executeReconnect = useCallback(
     async (
       serverName: string,
       options?: ReconnectServerInternalOptions,
+      job?: QueuedReconnect,
     ): Promise<EnsureServerConnectionResult> => {
       let credentialFailure: string | undefined;
       const reconnectForAttempt = async (
@@ -6152,15 +6176,16 @@ export function useServerState({
         serverName,
         server.connectionStatus === "connected",
       );
-      if (!options?.connectionIntent)
-        dispatch({
-          type: "RECONNECT_REQUEST",
-          preserveConnected: true,
-          name: serverName,
-          config: server.config,
-          select,
-        });
-      const token = nextOpToken(serverName);
+      const request: AppAction = {
+        type: "RECONNECT_REQUEST",
+        preserveConnected: true,
+        name: serverName,
+        config: server.config,
+        select,
+      };
+      if (!options?.connectionIntent) dispatch(request, job);
+      const token = nextOpToken(serverName, job);
+      if (job) job.token = token;
       const signIn = options?.signIn;
       const signInControl = {
         ...signIn?.control,
@@ -6962,41 +6987,66 @@ export function useServerState({
       options?: ReconnectServerInternalOptions,
     ): Promise<EnsureServerConnectionResult> => {
       const target = tryResolveProjectServer(serverName);
-      if (!target || options?.allowInteractiveOAuthFlow !== false)
-        return executeReconnectServerInternal(serverName, options);
+      const owners = ownersRef.current;
+      if (!target || options?.allowInteractiveOAuthFlow !== false) {
+        owners.get(serverName)?.controller.abort(superseded);
+        return executeReconnect(serverName, options);
+      }
       checkWasConnectedRef.current.set(
         serverName,
         latestEffectiveServersRef.current[serverName]?.connectionStatus ===
           "connected",
       );
+      const job: QueuedReconnect = { controller: new AbortController() };
+      const tokenAtEnqueue = getOpToken(serverName);
+      const replaced = () =>
+        ownersRef.current.get(serverName) !== job ||
+        (job.token === undefined && isStaleOp(serverName, tokenAtEnqueue));
       try {
-        return await serverCheckQueue.run(
+        job.pending = serverCheckQueue.run(
           {
             projectId: target.projectId,
             serverName,
             identity: "connection-operation",
+            signal: job.controller.signal,
+            onAutomaticStop: () => job.cancelAttempt?.(),
           },
-          (queueSignal) =>
-            executeReconnectServerInternal(serverName, {
-              ...options,
-              queueSignal,
-            }),
+          async (queueSignal): Promise<EnsureServerConnectionResult> => {
+            if (replaced()) return { status: "superseded" };
+            try {
+              const attempt = { ...options, queueSignal };
+              return await executeReconnect(serverName, attempt, job);
+            } catch (error) {
+              // Requeueing a stale 409 would cancel the newer operation.
+              if (replaced()) return { status: "superseded" };
+              throw error;
+            }
+          },
         );
+        // Joined callers share the owner's promise, even before the first slot.
+        if (owners.get(serverName)?.pending !== job.pending)
+          owners.set(serverName, job);
+        return await job.pending;
       } catch (error) {
+        if (error === superseded) return { status: "superseded" };
         if (error instanceof DOMException && error.name === "AbortError")
           return { status: "failed", error: "Server check cancelled" };
         const message =
           error instanceof Error ? error.message : "Connection failed";
-        dispatch({
-          type: "CONNECT_FAILURE",
-          name: serverName,
-          error: message,
-          normalized: resolveConnectFailureNormalized(error, message),
-        });
+        // A joined caller never owns a token or closes an attempt.
+        if (job.token !== undefined && !isStaleOp(serverName, job.token))
+          dispatch({
+            type: "CONNECT_FAILURE",
+            name: serverName,
+            error: message,
+            normalized: resolveConnectFailureNormalized(error, message),
+          });
         return { status: "failed", error: message };
+      } finally {
+        if (owners.get(serverName) === job) owners.delete(serverName);
       }
     },
-    [executeReconnectServerInternal, dispatch],
+    [executeReconnect, dispatch, getOpToken, isStaleOp],
   );
 
   const reconnectServerInternal = useCallback(
