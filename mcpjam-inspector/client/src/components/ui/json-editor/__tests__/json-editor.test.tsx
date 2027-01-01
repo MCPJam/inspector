@@ -153,6 +153,33 @@ describe("JsonEditor", () => {
       expect(container.querySelector(".cm-lineWrapping")).toBeTruthy();
       expect(container.querySelector("textarea")).toBeNull();
     });
+
+    it("links the error to the same text box, and lets it go when fixed", () => {
+      const editor = (rawContent: string, errorId?: string) => (
+        <>
+          <JsonEditor
+            rawContent={rawContent}
+            errorId={errorId}
+            mode="edit"
+            ariaLabel="Arguments JSON"
+            showToolbar={false}
+          />
+          <p id="wrong">Use an object.</p>
+        </>
+      );
+      const { rerender } = render(editor("{}"));
+      const box = screen.getByRole("textbox", { name: "Arguments JSON" });
+      expect(box).toBeValid();
+
+      rerender(editor("[]", "wrong"));
+      expect(screen.getByRole("textbox", { name: "Arguments JSON" })).toBe(box);
+      expect(box).toBeInvalid();
+      expect(box).toHaveAccessibleDescription("Use an object.");
+
+      rerender(editor("{}"));
+      expect(box).toBeValid();
+      expect(box).not.toHaveAttribute("aria-describedby");
+    });
   });
 
   describe("collapsible tree view sizing", () => {

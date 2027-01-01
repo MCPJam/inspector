@@ -9,15 +9,18 @@ import { TasksCheckOverride, TasksSuiteDefaults } from "../TasksCheckOverride";
 vi.mock("@/components/events/SubscribeForm", () => ({
   EventJsonEditor: ({
     label,
+    errorId,
     value,
     onChange,
   }: {
     label: string;
+    errorId?: string;
     value: string;
     onChange: (value: string) => void;
   }) => (
     <textarea
       aria-label={label}
+      aria-describedby={errorId}
       value={value}
       onChange={(event) => onChange(event.target.value)}
     />
@@ -190,12 +193,14 @@ it("keeps the error in view with the answers closed, until they are fixed", asyn
   const error = screen.getByRole("alert");
   expect(error).toHaveTextContent(/Enter a JSON object/);
   expect(fold()).not.toContainElement(error);
+  expect(answersBox()).toHaveAttribute("aria-describedby", error.id);
   // The last good answers are not what the box holds, so they are not counted.
   expect(screen.queryByText("· 1 set")).toBeNull();
   expect(answersValid()).toBe(false);
 
   fireEvent.change(answersBox(), { target: { value: "" } });
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(answersBox()).not.toHaveAttribute("aria-describedby");
   expect(answersValid()).toBe(true);
 });
 

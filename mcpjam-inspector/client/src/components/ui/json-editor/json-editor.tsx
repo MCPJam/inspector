@@ -103,6 +103,7 @@ function EditableJsonEditor({
   onChange,
   rawContent,
   ariaLabel,
+  errorId,
   onRawChange,
   mode: controlledMode,
   onModeChange,
@@ -370,6 +371,7 @@ function EditableJsonEditor({
         ) : editSurface === "codemirror" ? (
           <CodeMirrorJsonEditor
             ariaLabel={ariaLabel}
+            errorId={errorId}
             content={editor.content}
             onChange={editor.setContent}
             onCursorChange={editor.setCursorPosition}

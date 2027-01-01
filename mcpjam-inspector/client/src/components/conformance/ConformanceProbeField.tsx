@@ -10,6 +10,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -271,12 +272,10 @@ export function TaskAnswersField({
     probe.inputResponses ? JSON.stringify(probe.inputResponses, null, 2) : "",
   );
   const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   // Gone (its tool cleared or changed) means nothing left to fix.
-  const onInvalidChangeRef = useRef(onInvalidChange);
-  useEffect(() => {
-    onInvalidChangeRef.current = onInvalidChange;
-  });
-  useEffect(() => () => onInvalidChangeRef.current(false), []);
+  const reportInvalid = useEffectEvent(onInvalidChange);
+  useEffect(() => () => reportInvalid(false), []);
 
   const withAnswers = (inputResponses?: Record<string, unknown>) => {
     const next = { ...probe };
@@ -334,6 +333,7 @@ export function TaskAnswersField({
           </p>
           <EventJsonEditor
             label={ANSWERS_LABEL}
+            errorId={error ? errorId : undefined}
             value={text}
             onChange={change}
           />
@@ -341,7 +341,7 @@ export function TaskAnswersField({
       </details>
       {/* Outside the fold: it blocks Run, so it must show while closed too. */}
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p id={errorId} role="alert" className="text-xs text-destructive">
           {error}
         </p>
       )}

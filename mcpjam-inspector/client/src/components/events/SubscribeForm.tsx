@@ -39,11 +39,14 @@ const MANAGED_FIELDS: Record<EventsDeliveryModeView, string[]> = {
 export function EventJsonEditor({
   label,
   showLabel = false,
+  errorId,
   value,
   onChange,
 }: {
   label: string;
   showLabel?: boolean;
+  /** The id of the message that says what is wrong with the value, if any. */
+  errorId?: string;
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -52,6 +55,7 @@ export function EventJsonEditor({
     <JsonEditor
       mode="edit"
       ariaLabel={label}
+      errorId={errorId}
       rawContent={value}
       showValidationErrorInStatusBar={value.trim().length > 0}
       onRawChange={onChange}

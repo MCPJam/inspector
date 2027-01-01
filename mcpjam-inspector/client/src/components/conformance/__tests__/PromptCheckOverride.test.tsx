@@ -26,15 +26,18 @@ vi.mock("@/lib/apis/mcp-prompts-api", () => ({
 vi.mock("@/components/events/SubscribeForm", () => ({
   EventJsonEditor: ({
     label,
+    errorId,
     value,
     onChange,
   }: {
     label: string;
+    errorId?: string;
     value: string;
     onChange: (value: string) => void;
   }) => (
     <textarea
       aria-label={label}
+      aria-describedby={errorId}
       value={value}
       onChange={(event) => onChange(event.target.value)}
     />
@@ -167,9 +170,9 @@ it("blocks Raw JSON that is not an object of strings", async () => {
   fireEvent.change(box, { target: { value: "not-json" } });
   expect(valid).toHaveBeenLastCalledWith(false);
   fireEvent.change(box, { target: { value: '{"name":1}' } });
-  expect(
-    screen.getByText("Prompt argument values must be strings."),
-  ).toBeInTheDocument();
+  expect(box).toHaveAccessibleDescription(
+    "Prompt argument values must be strings.",
+  );
   expect(valid).toHaveBeenLastCalledWith(false);
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.change(box, { target: { value: '{"name":"Ada"}' } });

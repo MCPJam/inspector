@@ -7,7 +7,7 @@
  * the server no longer lists), or saved arguments the schema does not list,
  * keep the free-form editor.
  */
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { ToolCallArgsEditor } from "@/components/evals/checks-section";
 import {
@@ -182,6 +182,7 @@ function SchemaArgsForm({
   if (draft !== saved) setDraft(draft);
   const { fields, text } = draft;
   const reportInvalid = useEffectEvent(onInvalidChange);
+  const errorId = useId();
   const invalidField = fields.find(unparsable);
   const parsedText = parseJsonObject(text, label);
   const notStrings = (args: Record<string, unknown> = {}) =>
@@ -263,9 +264,14 @@ function SchemaArgsForm({
     >
       {raw ? (
         <>
-          <EventJsonEditor label={label} value={text} onChange={updateText} />
+          <EventJsonEditor
+            label={label}
+            errorId={textNotStrings ? errorId : undefined}
+            value={text}
+            onChange={updateText}
+          />
           {textNotStrings && (
-            <p className="text-[11px] text-destructive">
+            <p id={errorId} className="text-[11px] text-destructive">
               Prompt argument values must be strings.
             </p>
           )}
