@@ -7,10 +7,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../swarm-agent", () => ({ reportTargetGrounding: mocks.report }));
 vi.mock("../swarm-setup-turn", () => ({
   runSwarmSetupTurn: mocks.setup,
+  swarmSetupChatSessionId: (runId: string, target: { targetId?: string; hostId: string }) =>
+    `swarm-setup:${runId}:${target.targetId ?? target.hostId}`,
   SwarmSetupError: class extends Error {
     constructor(
       public partial: unknown,
       public platformFailure?: unknown,
+      public cause?: unknown,
+      public fromTargetServer = false,
     ) {
       super("setup failed");
     }
@@ -201,5 +205,279 @@ describe("target preparation", () => {
     await prepareTargetGrounding({ ...a, signal: AbortSignal.abort() });
     expect(mocks.setup).not.toHaveBeenCalled();
     expect(mocks.report).not.toHaveBeenCalled();
+  });
+
+  it("does not retry into the same queue when queue_full or queue_wait_exhausted stops setup", async () => {
+    for (const reason of ["queue_full", "queue_wait_exhausted"] as const) {
+      mocks.setup.mockReset();
+      mocks.setup.mockRejectedValue(
+        new SwarmSetupError({
+          ...empty,
+          status: "failed",
+          readiness: "unavailable",
+          reason,
+        }),
+      );
+      await expect(prepareTargetGrounding(args())).rejects.toThrow();
+      expect(mocks.setup).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("retries once after a short wait when queue_unavailable stops setup", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.setup
+        .mockRejectedValueOnce(
+          new SwarmSetupError({
+            ...empty,
+            status: "failed",
+            readiness: "unavailable",
+            reason: "queue_unavailable",
+          }),
+        )
+        .mockResolvedValueOnce(empty);
+      const pending = prepareTargetGrounding(args());
+      await vi.advanceTimersByTimeAsync(3_500);
+      await pending;
+      expect(mocks.setup).toHaveBeenCalledTimes(2);
+      expect(mocks.setup.mock.calls[1][0].retried).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting setups immediately when the run is aborted", async () => {
+    const ac = new AbortController();
+    let releaseFirst!: () => void;
+    mocks.setup.mockImplementationOnce(
+      () =>
+        new Promise<SetupRecord>((resolve) => {
+          releaseFirst = () => resolve(empty);
+        }),
+    );
+    const shared = {
+      ...args(),
+      target: { hostId: "h", targetId: "env-a", serverIds: ["srv-1"] },
+      signal: ac.signal,
+      swarmMcpTraffic: { swarmRunId: "sr-abort-test", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(shared);
+    const second = prepareTargetGrounding(shared);
+    await Promise.resolve();
+    ac.abort(new DOMException("Run stopped", "AbortError"));
+    await expect(second).rejects.toThrow("Run stopped");
+    expect(mocks.setup).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await first;
+  });
+
+  it("serializes setups that share only a plugin server under a rate limit", async () => {
+    let active = 0;
+    let peak = 0;
+    let releaseFirst!: () => void;
+    mocks.setup
+      .mockImplementationOnce(
+        () =>
+          new Promise<SetupRecord>((resolve) => {
+            active++;
+            peak = Math.max(peak, active);
+            releaseFirst = () => {
+              active--;
+              resolve(empty);
+            };
+          }),
+      )
+      .mockImplementationOnce(async () => {
+        active++;
+        peak = Math.max(peak, active);
+        active--;
+        return empty;
+      });
+    const sharedPlugin = {
+      ...args(),
+      target: {
+        hostId: "h",
+        targetId: "env-plugin",
+        serverIds: [],
+        pluginServerIds: ["plugin-srv-1"],
+      },
+      swarmMcpTraffic: { swarmRunId: "sr-plugin-slot", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const p1 = prepareTargetGrounding(sharedPlugin);
+    const p2 = prepareTargetGrounding(sharedPlugin);
+    await Promise.resolve();
+    expect(mocks.setup).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await Promise.all([p1, p2]);
+    expect(peak).toBe(1);
+    expect(mocks.setup).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a goal its full setup time even after waiting >15 min for a setup slot", async () => {
+    vi.useFakeTimers();
+    try {
+      let releaseFirst!: () => void;
+      let secondStartedAt = 0;
+      mocks.setup
+        .mockImplementationOnce(
+          () =>
+            new Promise<SetupRecord>((resolve) => {
+              releaseFirst = () => resolve(empty);
+            }),
+        )
+        .mockImplementationOnce(async () => {
+          secondStartedAt = Date.now();
+          await new Promise((r) => setTimeout(r, 60_000));
+          return empty;
+        });
+
+      const startedAt = Date.now();
+      const shared = {
+        ...args(),
+        target: { hostId: "h", targetId: "env-long-slot", serverIds: ["srv-long"] },
+        swarmMcpTraffic: { swarmRunId: "sr-long-slot", requestsPerMinute: 10 },
+      } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+      const first = prepareTargetGrounding(shared);
+      const second = prepareTargetGrounding(shared);
+      // First goal holds the single slot for 20 minutes (> 15-minute setup cap).
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      releaseFirst();
+      await first;
+      // Second goal now gets its slot and runs a full 60s setup cleanly.
+      await vi.advanceTimersByTimeAsync(60_000);
+      await second;
+      expect(secondStartedAt - startedAt).toBeGreaterThanOrEqual(20 * 60_000);
+      expect(mocks.setup).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("classifies runTimeoutMs during a slot wait as queue_wait_exhausted with fromTargetServer=false and no retry", async () => {
+    const ac = new AbortController();
+    let releaseFirst!: () => void;
+    mocks.setup.mockImplementationOnce(
+      () =>
+        new Promise<SetupRecord>((resolve) => {
+          releaseFirst = () => resolve(empty);
+        }),
+    );
+    const base = {
+      ...args(),
+      target: { hostId: "h", targetId: "env-timeout", serverIds: ["srv-timeout"] },
+      swarmMcpTraffic: { swarmRunId: "sr-run-timeout", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(base);
+    const second = prepareTargetGrounding({
+      ...base,
+      signal: ac.signal,
+      isRunTimeout: () => true,
+    });
+    await Promise.resolve();
+    ac.abort(new DOMException("run timed out", "AbortError"));
+    const err = await second.catch((e) => e);
+    expect(err).toBeInstanceOf(SwarmSetupError);
+    expect(err.partial.reason).toBe("queue_wait_exhausted");
+    expect(err.partial.writeCallsDispatched).toBe(0);
+    expect(err.fromTargetServer).toBe(false);
+    expect(mocks.setup).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await first;
+  });
+
+  it("refreshes bearer via getBearer after slot wait, on retry, and before grounding reports", async () => {
+    let token = "stale-token";
+    let releaseFirst!: () => void;
+    mocks.setup
+      .mockImplementationOnce(
+        () =>
+          new Promise<SetupRecord>((resolve) => {
+            releaseFirst = () => resolve(empty);
+          }),
+      )
+      .mockRejectedValueOnce(
+        new SwarmSetupError({
+          ...empty,
+          status: "failed",
+          readiness: "unavailable",
+          reason: "transport_failed",
+        }),
+      )
+      .mockResolvedValueOnce(empty);
+
+    const base = {
+      ...args(),
+      bearer: "stale-token",
+      getBearer: async () => token,
+      target: { hostId: "h", targetId: "env-tok", serverIds: ["srv-tok"] },
+      swarmMcpTraffic: { swarmRunId: "sr-tok", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(base);
+    const second = prepareTargetGrounding(base);
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    token = "after-wait-token";
+    releaseFirst();
+    await first;
+    // Wait for first setup attempt of `second` to fail and enter retry.
+    await new Promise((r) => setTimeout(r, 10));
+    await second;
+
+    // `second`'s setup turn received the refreshed token acquired after the slot wait.
+    expect(mocks.setup.mock.calls[1]?.[0]?.authHeader).toBe(
+      "Bearer after-wait-token",
+    );
+    expect(mocks.setup.mock.calls[2]?.[0]?.authHeader).toBe(
+      "Bearer after-wait-token",
+    );
+    // Grounding reports for `second` used the refreshed token, never the stale one.
+    const reportBearers = mocks.report.mock.calls.map((c) => c[1]);
+    expect(reportBearers).toContain("after-wait-token");
+    expect(reportBearers.at(-1)).toBe("after-wait-token");
+  });
+
+  it("refreshes bearer via getBearer before reporting queue_wait_exhausted on runTimeoutMs", async () => {
+    const ac = new AbortController();
+    let token = "expired-token";
+    let releaseFirst!: () => void;
+    mocks.setup.mockImplementationOnce(
+      () =>
+        new Promise<SetupRecord>((resolve) => {
+          releaseFirst = () => resolve(empty);
+        }),
+    );
+    const base = {
+      ...args(),
+      bearer: "expired-token",
+      getBearer: async () => token,
+      target: { hostId: "h", targetId: "env-tok-to", serverIds: ["srv-tok-to"] },
+      swarmMcpTraffic: { swarmRunId: "sr-tok-to", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(base);
+    const second = prepareTargetGrounding({
+      ...base,
+      signal: ac.signal,
+      isRunTimeout: () => true,
+    });
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    token = "fresh-timeout-token";
+    ac.abort(new DOMException("run timed out", "AbortError"));
+    await expect(second).rejects.toBeInstanceOf(SwarmSetupError);
+    expect(mocks.report).toHaveBeenCalledWith(
+      expect.any(String),
+      "fresh-timeout-token",
+      expect.objectContaining({
+        setup: expect.objectContaining({ reason: "queue_wait_exhausted" }),
+      }),
+      undefined,
+      undefined,
+    );
+    releaseFirst();
+    await first;
   });
 });

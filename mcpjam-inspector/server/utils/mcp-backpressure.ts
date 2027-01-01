@@ -4,6 +4,11 @@ import { HOSTED_MODE } from "../config.js";
 import { logger } from "./logger.js";
 import { abortableSleep } from "./run-supervisor/backoff.js";
 import { withDeadline } from "./run-supervisor/deadline.js";
+import {
+  currentQueueWaitSignal,
+  notifyQueueWaitEnter,
+  notifyQueueWaitExit,
+} from "./run-supervisor/pausable-deadline.js";
 import { retryAfterMsOf } from "./run-supervisor/retry.js";
 import {
   getServiceCredential,
@@ -26,14 +31,14 @@ export interface McpAdmissionCoordinator {
   report(observation: { status: number; retryAfterMs?: number }): Promise<void>;
 }
 
+export type McpAdmissionErrorCode =
+  | "mcp_admission_unavailable"
+  | "mcp_admission_queue_full"
+  | "mcp_admission_wait_exhausted";
+
 export class McpAdmissionError extends Error {
   readonly name = "McpAdmissionError";
-  constructor(
-    readonly code:
-      | "mcp_admission_unavailable"
-      | "mcp_admission_queue_full"
-      | "mcp_admission_wait_exhausted",
-  ) {
+  constructor(readonly code: McpAdmissionErrorCode) {
     // Do not inherit a transport error's retryable wording. These failures
     // occurred before dispatch (or while recording pressure), not at the MCP.
     super(
@@ -218,10 +223,12 @@ export function createMcpBackpressureFetch(options: {
       queued = new AbortController();
       queuedByRequestId.set(id, queued);
     }
+    const waitSignal = currentQueueWaitSignal();
+    const signals = [queued?.signal, originalSignal, waitSignal].filter(
+      (s): s is AbortSignal => Boolean(s),
+    );
     const signal =
-      queued && originalSignal
-        ? AbortSignal.any([queued.signal, originalSignal])
-        : (queued?.signal ?? originalSignal);
+      signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     const startedAt = Date.now();
     const queueEndsAt = startedAt + waitBudgetMs;
     const deadline = withDeadline(
@@ -231,6 +238,7 @@ export function createMcpBackpressureFetch(options: {
     );
     // A held slot is spent once the request fires, or voided by a cooldown.
     let holdsSlot = false;
+    notifyQueueWaitEnter();
     try {
       while (enabled()) {
         deadline.signal.throwIfAborted();
@@ -279,6 +287,7 @@ export function createMcpBackpressureFetch(options: {
           : "mcp_admission_unavailable",
       );
     } finally {
+      notifyQueueWaitExit();
       deadline.dispose();
       if (
         queuedByRequestId &&

@@ -78,9 +78,18 @@ export function followBearer(
  * which the engine already sends as-is.
  */
 export function bearerTurnAuthorization(
-  bearer: RunBearer,
+  bearer: BearerSource,
 ): TurnAuthorization | undefined {
   if (typeof bearer === "string") return undefined;
+  if (typeof bearer === "function") {
+    const getAuthorization = async () => `Bearer ${await bearer()}`;
+    return {
+      start: () => {},
+      getAuthorization,
+      getCleanupAuthorization: getAuthorization,
+      dispose: () => {},
+    };
+  }
   return {
     start: () => {},
     getAuthorization: async () => `Bearer ${bearer.current()}`,

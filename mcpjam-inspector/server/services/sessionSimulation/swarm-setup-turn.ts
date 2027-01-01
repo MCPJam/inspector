@@ -12,8 +12,16 @@ import {
   type SponsoredPlatformFailure,
 } from "../../../shared/swarm-sponsorship";
 import { spendRefusalOf } from "./admission-retry";
-import { withDeadline } from "../../utils/run-supervisor/deadline";
+import {
+  runWithQueueWaitObserver,
+  withPausableDeadline,
+} from "../../utils/run-supervisor/pausable-deadline";
+import {
+  McpAdmissionError,
+  type McpAdmissionErrorCode,
+} from "../../utils/mcp-backpressure";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration";
+import { bearerTurnAuthorization } from "../../utils/run-bearer";
 import { drainAssistantTurn } from "./runner";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits";
 import { abortable, type DiscoveryTool } from "./target-discovery";
@@ -57,12 +65,50 @@ export class SwarmSetupError extends Error {
  */
 export const SETUP_PLATFORM_STOPPED_MESSAGE =
   "MCPJam couldn't run setup for this target, so its conversations didn't run. Run it again later.";
+const SETUP_TOTAL_MS = 15 * 60_000;
+
 /** The sentence stored on a target's attempts when its setup turn stopped them. */
 export function setupFailureMessage(
   setup: SetupRecord,
   platformFailure?: SponsoredPlatformFailure,
+  requestsPerMinute?: number,
 ): string {
   if (platformFailure) return SETUP_PLATFORM_STOPPED_MESSAGE;
+  const partialWriteWarning = setup.writeCallsDispatched > 0;
+  if (setup.reason === "queue_full") {
+    const why = requestsPerMinute
+      ? `Setup was stopped by MCPJam's request queue because too many requests were queued under this swarm's ${requestsPerMinute} requests/min limit, so this target's conversations didn't run.`
+      : "Setup was stopped because MCPJam's request queue was full, so this target's conversations didn't run.";
+    const next = partialWriteWarning
+      ? requestsPerMinute
+        ? "Some test data may already have been created; check or clean it up before raising the requests/min limit or running fewer goals at once."
+        : "Some test data may already have been created; check or clean it up before running fewer goals at once."
+      : requestsPerMinute
+        ? "Raise the requests/min limit or run fewer goals at once, then run it again."
+        : "Run fewer goals at once, then run it again.";
+    return `${why} ${next}`;
+  }
+  if (setup.reason === "queue_wait_exhausted") {
+    const why = requestsPerMinute
+      ? `Setup timed out while waiting in MCPJam's request queue under your ${requestsPerMinute} requests/min limit, so this target's conversations didn't run.`
+      : "Setup timed out while waiting in MCPJam's request queue, so this target's conversations didn't run.";
+    const next = partialWriteWarning
+      ? requestsPerMinute
+        ? "Some test data may already have been created; check or clean it up before raising the requests/min limit or running fewer goals at once."
+        : "Some test data may already have been created; check or clean it up before running fewer goals at once."
+      : requestsPerMinute
+        ? "Raise the requests/min limit or run fewer goals at once, then run it again."
+        : "Run fewer goals at once, then run it again.";
+    return `${why} ${next}`;
+  }
+  if (setup.reason === "queue_unavailable") {
+    const why =
+      "Setup stopped because MCPJam's request-queuing service didn't respond, so this target's conversations didn't run.";
+    const next = partialWriteWarning
+      ? "Some test data may already have been created; check or clean it up before running it again."
+      : "Try again in a moment.";
+    return `${why} ${next}`;
+  }
   if (setup.reason === "timeout")
     return "Setup ran out of time before this target's test data was ready, so its conversations didn't run. Run it again.";
   if (setup.reason === "transport_failed")
@@ -76,6 +122,56 @@ export function setupFailureMessage(
   if (setup.reason === "call_record_limit")
     return "Setup made more tool calls than it can track, so this target's conversations didn't run.";
   return "Setup couldn't create this target's test data, so its conversations didn't run. Run it again.";
+}
+
+function admissionCodeFromText(text: string): McpAdmissionErrorCode | undefined {
+  if (
+    text.includes(
+      "The request was not sent because the MCP server wait exceeded the request budget.",
+    )
+  ) {
+    return "mcp_admission_wait_exhausted";
+  }
+  if (text.includes("mcp_admission_queue_full")) {
+    return "mcp_admission_queue_full";
+  }
+  if (text.includes("mcp_admission_unavailable")) {
+    return "mcp_admission_unavailable";
+  }
+  return undefined;
+}
+
+function admissionCodeOf(error: unknown): McpAdmissionErrorCode | undefined {
+  let cur: unknown = error;
+  for (let i = 0; i < 6 && cur; i++) {
+    if (cur instanceof McpAdmissionError) return cur.code;
+    cur = cur instanceof Error ? cur.cause : undefined;
+  }
+  if (error instanceof Error) {
+    return admissionCodeFromText(error.message);
+  }
+  return undefined;
+}
+
+function admissionCodeFromToolResult(
+  result: unknown,
+): McpAdmissionErrorCode | undefined {
+  const rec = record(result);
+  if (!rec) return undefined;
+  if (typeof rec.error === "string") {
+    const code = admissionCodeFromText(rec.error);
+    if (code) return code;
+  }
+  if (Array.isArray(rec.content)) {
+    for (const part of rec.content) {
+      const text = record(part)?.text;
+      if (typeof text === "string") {
+        const code = admissionCodeFromText(text);
+        if (code) return code;
+      }
+    }
+  }
+  return undefined;
 }
 /**
  * The model turn itself failed. Matched by name, as `spendRefusalOf` does,
@@ -96,6 +192,7 @@ export function createSetupToolGate(args: {
   setup: SetupRecord;
   results: Map<number, unknown>;
   signal: AbortSignal;
+  onQueueError?: (error: unknown) => void;
 }): ToolSet {
   const tools: ToolSet = {};
   let dispatched = 0;
@@ -133,13 +230,44 @@ export function createSetupToolGate(args: {
         // Synchronous reservation before execute prevents parallel calls exceeding the cap.
         dispatched++;
         if (isWrite) args.setup.writeCallsDispatched++;
-        const result = await execute(input, {
-          ...options,
-          abortSignal: args.signal,
-        });
+        let result: unknown;
+        try {
+          result = await execute(input, {
+            ...options,
+            abortSignal: args.signal,
+          });
+        } catch (err) {
+          const code = admissionCodeOf(err);
+          if (code) {
+            const rejectedBeforeSend =
+              code === "mcp_admission_queue_full" ||
+              code === "mcp_admission_wait_exhausted";
+            if (rejectedBeforeSend) {
+              if (isWrite) args.setup.writeCallsDispatched--;
+              call.dispatched = false;
+            }
+            if (isWrite) args.onQueueError?.(err);
+          }
+          throw err;
+        }
         call.ok =
           record(result)?.isError !== true &&
           record(result)?.error === undefined;
+        if (!call.ok) {
+          const resultAdmissionCode = admissionCodeFromToolResult(result);
+          if (resultAdmissionCode) {
+            const rejectedBeforeSend =
+              resultAdmissionCode === "mcp_admission_queue_full" ||
+              resultAdmissionCode === "mcp_admission_wait_exhausted";
+            if (rejectedBeforeSend) {
+              if (isWrite) args.setup.writeCallsDispatched--;
+              call.dispatched = false;
+            }
+            if (isWrite) {
+              args.onQueueError?.(new McpAdmissionError(resultAdmissionCode));
+            }
+          }
+        }
         args.results.set(index, result);
         return result;
       },
@@ -156,12 +284,18 @@ export async function runSwarmSetupTurn(args: {
   modelDefinition: ModelDefinition;
   managerFactory: JourneyManagerFactory;
   authHeader: string;
+  /** Re-resolves a fresh bearer before each model call during a long setup. */
+  getBearer?: () => Promise<string>;
   signal?: AbortSignal;
   retried?: boolean;
   /** The target has sponsored conversations: the setup turn carries the claim. */
   sponsored?: boolean;
 }): Promise<SetupRecord> {
-  const deadline = withDeadline(args.signal, GROUNDING_LIMITS.setupMs, "setup");
+  const deadline = withPausableDeadline(args.signal, {
+    activeMs: GROUNDING_LIMITS.setupMs,
+    totalMs: SETUP_TOTAL_MS,
+    label: "setup",
+  });
   const setup: SetupRecord = {
     status: "failed",
     readiness: "unavailable",
@@ -185,10 +319,12 @@ export async function runSwarmSetupTurn(args: {
   // be told apart from one in the Convex lookups before it or the model call
   // after it.
   let reachingTargetServer = false;
+  let toolQueueError: unknown;
   const onConnecting = () => {
     reachingTargetServer = true;
   };
   try {
+    return await runWithQueueWaitObserver(deadline, async () => {
     deadline.signal.throwIfAborted();
     connection = await abortable(
       args.managerFactory(args.target, { onConnecting }).then(async (built) => {
@@ -262,6 +398,9 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
       setup,
       results,
       signal: deadline.signal,
+      onQueueError: (err) => {
+        toolQueueError ??= err;
+      },
     });
     const turn = await abortable(
       drainAssistantTurn({
@@ -278,6 +417,9 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
         hostId: args.target.hostId,
         projectId: args.projectId,
         authHeader: args.authHeader,
+        ...(args.getBearer
+          ? { turnAuthorization: bearerTurnAuthorization(args.getBearer) }
+          : {}),
         mcpClientManager: connection.manager,
         tools,
         maxSteps: GROUNDING_LIMITS.setupSteps,
@@ -291,6 +433,7 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
       }),
       deadline.signal,
     );
+    if (toolQueueError) throw toolQueueError;
     const last = turn.history.filter((m) => m.role === "assistant").at(-1);
     const text =
       typeof last?.content === "string"
@@ -312,6 +455,7 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     setup.status = "completed";
     Object.assign(setup, judgeReadiness(setup, report));
     return setup;
+    });
   } catch (error) {
     Object.assign(
       setup,
@@ -327,29 +471,45 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     // sentence leaves out the "Run it again" a timeout or lost connection
     // gives: another run creates another batch. A failed model turn is the
     // engine's own error (`RecordedAssistantTurnError`), not the server's.
+    const effectiveError = toolQueueError ?? error;
+    const admissionCode = admissionCodeOf(effectiveError);
     setup.reason = setup.createdEntitiesTruncated
       ? "entity_record_limit"
       : setup.toolCallsTruncated
         ? "call_record_limit"
-        : deadline.signal.aborted
-          ? "timeout"
-          : isModelTurnFailure(error)
-            ? "model_failed"
-            : "transport_failed";
+        : admissionCode === "mcp_admission_queue_full"
+          ? "queue_full"
+          : admissionCode === "mcp_admission_wait_exhausted" ||
+              deadline.timedOutInQueue()
+            ? "queue_wait_exhausted"
+            : admissionCode === "mcp_admission_unavailable"
+              ? "queue_unavailable"
+              : deadline.signal.aborted
+                ? "timeout"
+                : isModelTurnFailure(effectiveError)
+                  ? "model_failed"
+                  : "transport_failed";
+    const isQueueError =
+      setup.reason === "queue_full" ||
+      setup.reason === "queue_wait_exhausted" ||
+      setup.reason === "queue_unavailable";
     const platformFailure = args.sponsored
       ? sponsoredPlatformFailure({
           code:
-            spendRefusalOf(error)?.code ??
-            ((error as { errorRefusal?: { code?: string } })?.errorRefusal
-              ?.code),
-          message: error instanceof Error ? error.message : String(error),
+            spendRefusalOf(effectiveError)?.code ??
+            ((effectiveError as { errorRefusal?: { code?: string } })
+              ?.errorRefusal?.code),
+          message:
+            effectiveError instanceof Error
+              ? effectiveError.message
+              : String(effectiveError),
         })
       : undefined;
     throw new SwarmSetupError(
       setup,
       platformFailure,
-      error,
-      reachingTargetServer,
+      effectiveError,
+      isQueueError ? false : reachingTargetServer,
     );
   } finally {
     setup.durationMs = Date.now() - setup.startedAt;
