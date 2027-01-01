@@ -288,7 +288,9 @@ export function buildTelemetryCatalogs({ root = ROOT, cache = createCatalogCache
   const diagnosticFields = { code: sortUnique(codes), scope: ["user", "organization", "platform"] };
   const outputs = { [OUTPUTS.sdk]: { ...catalogs.sdk, slugs, diagnosticFields } };
   if (full) {
-    catalogs.inspector.routeEntries = mountedRoutes(join(root, "mcpjam-inspector/server/app.ts"), cache);
+    catalogs.inspector.routeEntries = mountedRoutes(
+      join(root, "mcpjam-inspector/server/app.ts"), cache, { markMiddleware: true },
+    );
     catalogs.inspector.routes = catalogs.inspector.routeEntries.map((entry) => entry.path);
     catalogs.inspector.files.push("dist/server/index.js", ".vite/build/main.cjs");
     catalogs.inspector.errors.push(...DEPENDENCY_ERRORS);
