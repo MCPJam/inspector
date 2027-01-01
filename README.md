@@ -113,10 +113,10 @@ Wire MCPJam into GitHub Actions, GitLab CI, or any CI system to run conformance,
 
 MCPJam Inspector runs three ways: a hosted web app, a desktop app for Mac and Windows, or via your terminal. The web app is HTTPS-only and has no install. Terminal and Desktop support HTTP/S and local STDIO servers.
 
-[![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg?style=for-the-badge&logo=node.js)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-22-green.svg?style=for-the-badge&logo=node.js)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5+-blue.svg?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 
-> Node.js 20+ is only required for the terminal install (`npx`). The hosted and desktop apps have no local runtime requirements.
+> The `@mcpjam/inspector` package declares Node.js `>=22.0.0`. Its current `posthog-node` dependency requires Node.js `>=22.22.0`, so use Node.js `>=22.22.0` for terminal `npx` installs. Other transitive dependency runtime requirements have not been independently audited. The hosted and packaged desktop apps have no local runtime requirements.
 
 **Hosted web app**: Open [app.mcpjam.com](https://app.mcpjam.com). No install, always latest, and you can share server links with teammates like a Google Doc. HTTPS server URLs only; no STDIO, tunneling, skills, or tasks (those need the local inspector). [Hosted docs](https://docs.mcpjam.com/hosted/overview)
 
