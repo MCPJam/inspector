@@ -36,17 +36,32 @@ export class BranchWatch {
 
   /** Forgets what ran since the last read, including where branches start. */
   drop(): void {
-    this.ask("Profiler.takePreciseCoverage");
+    this.take();
   }
 
   /** The footprint since the last read. */
   read(): Footprint {
+    const footprint: Footprint = new Set();
+    for (const script of this.take()) {
+      for (const { ranges } of script.functions) {
+        this.addFunction(footprint, script.scriptId, ranges);
+      }
+    }
+    return footprint;
+  }
+
+  /**
+   * The followed scripts that ran since the last take. Node says only once
+   * that a function ran uncounted, so every take has to check for it.
+   */
+  private take(): Profiler.ScriptCoverage[] {
     const { result } = this.ask(
       "Profiler.takePreciseCoverage",
     ) as Profiler.TakePreciseCoverageReturnType;
-    const footprint: Footprint = new Set();
-    for (const script of result) {
-      if (!this.files.some((file) => script.url.includes(file))) continue;
+    const followed = result.filter((script) =>
+      this.files.some((file) => script.url.includes(file)),
+    );
+    for (const script of followed) {
       for (const {
         functionName,
         isBlockCoverage,
@@ -57,10 +72,9 @@ export class BranchWatch {
             `${functionName || "A function"} in ${script.url} ran before followBranches, so Node does not count its branches. Call followBranches first, then import the file with \`await import\`.`,
           );
         }
-        this.addFunction(footprint, script.scriptId, ranges);
       }
     }
-    return footprint;
+    return followed;
   }
 
   /** The branch a name is about, whatever its count, or none for a label. */

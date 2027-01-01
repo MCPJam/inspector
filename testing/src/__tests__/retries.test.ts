@@ -59,14 +59,25 @@ async function failureOf(property: Property, options: PropertyOptions) {
   return thrown;
 }
 
+const FOLLOWED = ["combination-lock", "one-time-setup"] as const;
+
 /**
  * Every case a guided search ran to its end. Run number `call` stalls once,
  * after the followed code, or inside it while it reads digit `within`.
  */
-async function search(call = -1, within?: number) {
-  const { turn } = await import("./fixtures/combination-lock");
+async function search(
+  name: (typeof FOLLOWED)[number],
+  call = -1,
+  within?: number,
+) {
   // Its own, because one that is used again already knows where branches start.
-  const follow = followBranches("fixtures/combination-lock");
+  const follow = followBranches(`fixtures/${name}`);
+  // Imported anew, so that code that runs once has not run yet.
+  vi.resetModules();
+  const { turn } =
+    name === "one-time-setup"
+      ? await import("./fixtures/one-time-setup")
+      : await import("./fixtures/combination-lock");
   const ran: string[] = [];
   let calls = 0;
   const report = await checkProperty(
@@ -110,17 +121,21 @@ describe("retries after maxMs", () => {
     }
   }, 120_000);
 
-  it("keep a guided search the same after followed code ran", async () => {
-    const control = await search();
-    for (const call of [0, 1, 5, 20]) {
-      for (const within of [undefined, 0, 1]) {
-        expect(
-          await search(call, within),
-          `run ${call}, stalled ${within === undefined ? "after the code" : `at digit ${within}`}`,
-        ).toEqual(control);
+  it.each(FOLLOWED)(
+    "keep a guided search of %s the same after followed code ran",
+    async (name) => {
+      const control = await search(name);
+      for (const call of [0, 1, 5, 20]) {
+        for (const within of [undefined, 0, 1]) {
+          expect(
+            await search(name, call, within),
+            `run ${call}, stalled ${within === undefined ? "after the code" : `at digit ${within}`}`,
+          ).toEqual(control);
+        }
       }
-    }
-  }, 120_000);
+    },
+    120_000,
+  );
 
   it.each<[number, number, number[]]>([
     [1, -1, [94]],
