@@ -69,6 +69,7 @@ export function parseMetadata(message) {
     if (!entry || Object.hasOwn(entry, key)) return null;
     entry[key] = match[3] ?? match[4] ?? match[5];
   }
+  fillUpdateTypes(String(message), entries);
   const complete = entries.every(
     (entry) =>
       /^[\w@./:-]+$/.test(entry['dependency-name'] ?? '') &&
@@ -76,6 +77,33 @@ export function parseMetadata(message) {
       UPDATE_TYPES.includes(entry['update-type']),
   );
   return entries.length > 0 && complete ? entries : null;
+}
+
+// Security and some grouped updates omit `update-type`. Derive it from the
+// versions as fetch-metadata does; without both versions it stays missing.
+function fillUpdateTypes(message, entries) {
+  const moves = [...message.matchAll(/^Updates `(\S+)` from (\S+) to (\S+)$/gm)];
+  const first = /^Bumps .* from (v?\d\S*) to (v?\d\S*)\.$/m.exec(message);
+  const seen = new Map();
+  entries.forEach((entry, index) => {
+    const name = entry['dependency-name'];
+    const nth = seen.get(name) ?? 0;
+    seen.set(name, nth + 1);
+    if (Object.hasOwn(entry, 'update-type')) return;
+    const move = moves.filter((match) => match[1] === name)[nth];
+    const from = move?.[2] ?? (index === 0 ? first?.[1] : undefined);
+    const to = entry['dependency-version'] ?? move?.[3] ?? (index === 0 ? first?.[2] : undefined);
+    const level = changeLevel(from, to);
+    if (level) entry['update-type'] = `version-update:semver-${level}`;
+  });
+}
+
+function changeLevel(from, to) {
+  const parts = (version) => /^v?\d+(\.\d+)*([-+][\w.+-]*)?$/.test(version ?? '') && version.replace(/^v/, '').split('.');
+  const [a, b] = [parts(from), parts(to)];
+  if (!a || !b || from === to) return null;
+  if (a[0] !== b[0]) return 'major';
+  return a.length < 2 || b.length < 2 || a[1] !== b[1] ? 'minor' : 'patch';
 }
 
 // fetch-metadata's rule for reading the directory back out of the branch name.

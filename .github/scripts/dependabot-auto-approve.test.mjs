@@ -144,7 +144,7 @@ for (const [name, override] of [
   ['Dependabot as author but a person as committer', { committer: 'mallory' }],
   ['no metadata', { text: 'Bump it' }],
   ['unreadable metadata', { text: message('- dependency-name: [a, b]') }],
-  ['missing update type', { text: message(dependency().replace(/\n {2}update-type.*/, '')) }],
+  ['missing update type and no versions', { text: message(dependency().replace(/\n {2}update-type.*/, '')).replace(/Bumps x.*\n/, '') }],
   ['shell text in a dependency name', { text: message(dependency('"$(touch /tmp/pwned)"')) }],
 ]) {
   test(`held: ${name}`, async () => {
@@ -176,6 +176,16 @@ test('the required-check test approves once the covering checks are required', a
   const fixture = { pr: example, commits: [commit({ text: message(dependency('vite', 'direct:production', 'major')) })] };
   assert.equal((await decide({ ...fixture, required: ALL_CHECKS })).approvals.length, 0);
   assert.equal((await decide({ ...fixture, required: ['Build examples'] })).approvals.length, 1);
+});
+
+test('an omitted update type is derived from the versions', () => {
+  const bare = dependency('hono', 'indirect').replace(/\n {2}update-type.*/, '');
+  const levels = (text) => script.parseMetadata(text)?.map((entry) => entry['update-type'].split('-').at(-1));
+  const moved = (from, to) => `Updates \`hono\` from ${from} to ${to}\n${message(bare.replace('1.0.1', to))}`;
+  assert.deepEqual(levels(moved('4.13.16', '4.13.28')), ['patch']);
+  assert.deepEqual(levels(moved('4.12.0', '4.13.0')), ['minor']);
+  assert.deepEqual(levels(moved('3.9.0', '4.0.0')), ['major']);
+  assert.equal(levels(moved('abc123', 'def456')), undefined);
 });
 
 test('a security advisory approves a runtime update when alerts can be read', async () => {
