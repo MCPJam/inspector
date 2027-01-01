@@ -21,7 +21,10 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
   useDbUserReady: () => true,
 }));
 vi.mock("posthog-js/react", () => ({ usePostHog: () => ({ capture: noop }) }));
-vi.mock("@/lib/analytics", () => ({ track }));
+vi.mock("@/lib/analytics", () => ({
+  getAnalyticsOrganizationGroup: () => null,
+  track,
+}));
 vi.mock("@/state/oauth-orchestrator", () => ({
   ensureAuthorizedForReconnect: async (server: {
     config: MCPServerConfig;

@@ -17,7 +17,10 @@ const { track, authFetch } = vi.hoisted(() => ({
   authFetch: vi.fn(),
 }));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
-vi.mock("@/lib/analytics", () => ({ track }));
+vi.mock("@/lib/analytics", () => ({
+  getAnalyticsOrganizationGroup: () => null,
+  track,
+}));
 vi.mock("@/lib/session-token", () => ({ authFetch }));
 
 it("keeps the validation phase and error class without guessing an upstream cause", async () => {
@@ -70,7 +73,7 @@ it("keeps the validation phase and error class without guessing an upstream caus
         failure_origin: "unknown",
         error_type: typed ? "type_error" : "error",
         error_slug: "internal/unknown",
-      });
+      }, null);
     },
     { everyCase: true, maxCases: 16, maxMs: 100 },
   );
@@ -170,7 +173,7 @@ it("distinguishes a bare Inspector 502 without guessing origin from its status o
         error_slug: "inspector/http_error", error_type: "http", failure_step: "connect",
         failure_origin: origin, inspector_http_status: 502,
       };
-      expect(track.mock.calls).toEqual([["server_connect_outcome", props]]);
+      expect(track.mock.calls).toEqual([["server_connect_outcome", props, null]]);
       const projected = rebuildStrictPostHogEvent({ event: "server_connect_outcome", properties: { ...props, $session_id: name } });
       expect(projected?.properties).toMatchObject(props);
       expect(JSON.stringify(projected)).not.toContain(name);
@@ -238,7 +241,7 @@ it("keeps a bare Inspector 429 separate from reported provider and MCP server li
         inspector_http_status: 429,
         ...(upstream ? { http_status: 429 } : {}),
       };
-      expect(track.mock.calls).toEqual([["server_connect_outcome", props]]);
+      expect(track.mock.calls).toEqual([["server_connect_outcome", props, null]]);
       const projected = rebuildStrictPostHogEvent({
         event: "server_connect_outcome",
         properties: { ...props, $session_id: name },
@@ -282,7 +285,7 @@ function checkOutcome(
     duration_ms: 0,
     ...diagnostics,
   };
-  expect(track.mock.calls).toEqual([["server_connect_outcome", props]]);
+  expect(track.mock.calls).toEqual([["server_connect_outcome", props, null]]);
   const projected = rebuildStrictPostHogEvent({
     event: "server_connect_outcome",
     properties: { ...track.mock.calls[0][1], $session_id: name },
