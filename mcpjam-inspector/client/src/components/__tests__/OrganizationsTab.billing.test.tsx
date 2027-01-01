@@ -3022,6 +3022,27 @@ describe("OrganizationsTab billing", () => {
     expect(upsell.getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
   });
 
+  it("tracks a single Plans switch from the Free plan Team offer", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({ billingStatus: billingStatusFixture() }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+    const offer = within(screen.getByTestId("free-plan-team-upsell"));
+    fireEvent.click(offer.getByRole("radio", { name: /^Annual/ }));
+    expect(
+      trackMock.mock.calls.filter(([event]) => event === "billing_interval_switched"),
+    ).toEqual([
+      [
+        "billing_interval_switched",
+        expect.objectContaining({
+          entry_point: "plans_page",
+          previous_billing_interval: "monthly",
+          billing_interval: "annual",
+        }),
+      ],
+    ]);
+  });
+
   it("updates pricing when the billing interval toggle changes", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({

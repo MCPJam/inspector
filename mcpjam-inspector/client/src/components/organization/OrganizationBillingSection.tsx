@@ -989,6 +989,11 @@ export function OrganizationBillingSection({
     ready: isComparisonReady,
   });
 
+  const selectOfferInterval = (nextInterval: BillingInterval) => {
+    setBillingInterval(nextInterval);
+    if (showPlanComparison) trackIntervalSwitch(nextInterval);
+  };
+
   // One-shot: consume the flag so a reload doesn't scroll the page again.
   useEffect(() => {
     if (!consumeUrlFlag("plans", "open")) return;
@@ -1377,7 +1382,7 @@ export function OrganizationBillingSection({
             pendingPlanChangeTarget={pendingPlanChangeTarget}
             deferredTrialBillingCopy={deferredTrialBillingCopy}
             billingInterval={billingInterval}
-            onIntervalChange={setBillingInterval}
+            onIntervalChange={selectOfferInterval}
             onDowngradePlan={(plan, interval) =>
               void onDowngradePlan(plan, interval)
             }
@@ -1468,10 +1473,7 @@ export function OrganizationBillingSection({
                         size="sm"
                         className="w-full sm:w-auto sm:shrink-0 sm:self-center"
                         billingInterval={billingInterval}
-                        onChange={(nextInterval) => {
-                          setBillingInterval(nextInterval);
-                          trackIntervalSwitch(nextInterval);
-                        }}
+                        onChange={selectOfferInterval}
                         annualDiscount={compareAnnualDiscount}
                       />
                     )}
