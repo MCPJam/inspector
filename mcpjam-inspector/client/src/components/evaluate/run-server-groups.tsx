@@ -79,19 +79,17 @@ export function RunServerGroups({
   if (entries.every((entry) => !entry.group && entry.servers.length === 0)) {
     return null;
   }
+  const [entry] = entries;
   const namedServers = accounts?.map((account) => serverName(account.serverId));
   if (
+    entries.length === 1 &&
+    !entry.group &&
     namedServers?.length &&
-    entries.every(
-      (entry) =>
-        !entry.group &&
-        entry.servers.every((server) => namedServers.includes(server)),
-    )
+    entry.servers.every((server) => namedServers.includes(server))
   ) {
     return null;
   }
 
-  const [entry] = entries;
   if (entries.length === 1 && !entry.group && entry.servers.length === 1) {
     return (
       <Tooltip>
