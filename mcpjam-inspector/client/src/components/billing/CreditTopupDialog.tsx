@@ -20,7 +20,8 @@ import {
   type CreditTopupSource,
 } from "@/hooks/useCreditTopup";
 import { track } from "@/lib/analytics";
-import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
+import { useAppNavigate } from "@/lib/app-navigation";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { LegalConsentNotice } from "@/components/legal/LegalConsentNotice";
 
 interface CreditTopupDialogProps {
@@ -237,7 +238,7 @@ export function CreditTopupDialog({
               type="button"
               onClick={() => {
                 onOpenChange(false);
-                navigate(buildOrganizationPath(organizationId, "plans"));
+                navigate(buildPlansEntryPath(organizationId, "credit_topup"));
               }}
             >
               Compare plans

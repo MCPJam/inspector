@@ -325,4 +325,24 @@ describe("review skipped plugin command", () => {
     ]);
     expect(JSON.parse(authFetchMock.mock.calls[1][1].body).fingerprint).toBe(TERMS.fingerprint);
   });
+  it("tells Apps to rediscover only after the shown command is approved", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL));
+    let answer = answerNextPrompt(false);
+    expect(await reviewStdioCommandApproval("proj-1", "srv-1", "Files", "apps")).toBe(false);
+    await answer;
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL)).mockResolvedValueOnce(jsonResponse({ success: true }));
+    answer = answerNextPrompt(true);
+    expect(await reviewStdioCommandApproval("proj-1", "srv-1", "Files", "apps")).toBe(true);
+    await answer;
+    expect(JSON.parse(authFetchMock.mock.calls[2][1].body).fingerprint).toBe(TERMS.fingerprint);
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+  it("does not approve another server's returned command", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL));
+    expect(await reviewStdioCommandApproval("proj-1", "different", "Files", "apps")).toBe(false);
+    expect(useStdioCommandApprovalStore.getState().queue).toEqual([]);
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
 });

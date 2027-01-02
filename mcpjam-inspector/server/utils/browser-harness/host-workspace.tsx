@@ -166,6 +166,7 @@ export function mountHarnessWorkspace(
           <HostStyledShell
             hostSnapshot={hostSnapshotFromStyle(presentation.hostStyle)}
             activeHost={null}
+            servers={null}
             themeMode={presentation.theme ?? "light"}
             className="run-host-shell"
           >

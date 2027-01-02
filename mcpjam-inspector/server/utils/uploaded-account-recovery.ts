@@ -7,7 +7,7 @@
  * token". It never switches account or starts an OAuth flow.
  *
  * A read that finds nothing newer uses the connection up, and a read the
- * backend refuses (member removed, local runs withdrawn, export denied) also
+ * backend refuses (member removed, sharing stopped, export denied) also
  * disconnects it. Either way every later rejected exchange fails at once with
  * that error, with no further refresh or read. A refresh that failed for a
  * passing reason (another refresh holds the lease, a rate limit, an outage)

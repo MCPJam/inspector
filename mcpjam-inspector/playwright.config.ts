@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { fileURLToPath } from "node:url";
-import { smokeGuestStorageFile } from "./e2e/smoke-guest-setup";
+import { smokeGuestStorageFile, usesSmokeGuest } from "./e2e/smoke-guest-setup";
 import {
   communityBackendEnv,
   NO_PRODUCTION_BROWSER_ARGS,
@@ -34,7 +34,7 @@ const packageRoot = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   testDir: "./e2e",
-  globalSetup: deployedBaseUrl ? undefined : "./e2e/smoke-guest-setup.ts",
+  globalSetup: usesSmokeGuest() ? "./e2e/smoke-guest-setup.ts" : undefined,
   // Visual captures and these two specs run under their own configs.
   // local-access.spec.ts needs a browser that
   // has NOT been handed the access key seeded below, and a local server, so it
@@ -49,12 +49,12 @@ export default defineConfig({
     baseURL,
     ...(!deployedBaseUrl
       ? {
-          storageState: smokeGuestStorageFile(),
           // A local boot must never reach production; see e2e/community-backend.ts.
           launchOptions: { args: NO_PRODUCTION_BROWSER_ARGS },
         }
       : {}),
     extraHTTPHeaders: cfAccessHeaders,
+    storageState: usesSmokeGuest() ? smokeGuestStorageFile() : undefined,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",

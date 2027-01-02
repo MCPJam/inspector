@@ -410,7 +410,7 @@ describe("web hosted rpc logs", () => {
       "srv-denied": {
         status: 403,
         code: "FORBIDDEN",
-        message: '"Denied" couldn\'t connect: Access denied. Check the server\'s settings on the Servers page.',
+        message: '"Denied" couldn\'t connect: Access denied. Check the server\'s settings on the Connect tab.',
         details: { serverId: "srv-denied", serverName: "Denied", serverRefusalReason: "other" },
       },
     });

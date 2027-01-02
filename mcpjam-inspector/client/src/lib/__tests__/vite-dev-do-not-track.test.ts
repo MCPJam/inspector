@@ -10,6 +10,11 @@ afterEach(() => {
 });
 
 describe("the dev server's DO_NOT_TRACK", () => {
+  it("forwards the same opt-out from the MCPJam environment setting", () => {
+    expect(devDoNotTrackTags("0", "true")).toEqual(devDoNotTrackTags("1"));
+    expect(devDoNotTrackTags(undefined, "0")).toEqual([]);
+  });
+
   it.each(["1", "true"])(
     "opts the dev document out before the bundle runs, with DO_NOT_TRACK=%s",
     (value) => {

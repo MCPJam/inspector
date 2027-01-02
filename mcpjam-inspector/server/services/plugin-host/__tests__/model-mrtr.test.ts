@@ -198,8 +198,42 @@ describe("original model MRTR owner", () => {
       ),
     ).toMatchObject({ kind: "recover" });
     expect(state.resume).toHaveBeenCalledTimes(1);
-    expect(f.write.mock.calls.at(-1)![0].data.kind).toBe("resolved");
+    expect(f.write.mock.calls.at(-1)![0].data).toMatchObject({
+      kind: "resolved",
+      outcome: "completed",
+      toolError: true,
+    });
     expect(publication).not.toHaveBeenCalled();
+  });
+  it("marks a resume whose call returned an MCP error result", async () => {
+    const f = fixture();
+    await expect(f.adapter.execute(f.execution, vi.fn())).rejects.toMatchObject(
+      { code: "MRTR_SUSPENDED" },
+    );
+    const event = f.write.mock.calls[0][0].data;
+    const submission = { continuationId: event.continuationId, round: 1, responsesBlobId: "private" };
+    state.resume.mockResolvedValueOnce({
+      isError: true,
+      content: [{ type: "text", text: "fixture refused" }],
+    });
+    await f.adapter.resume(event.pluginModelOperation, submission, "server");
+    expect(f.write.mock.calls.at(-1)![0].data).toMatchObject({
+      kind: "resolved",
+      outcome: "completed",
+      toolError: true,
+    });
+  });
+  it("does not mark an ordinary completed resume as an error", async () => {
+    const f = fixture();
+    await expect(f.adapter.execute(f.execution, vi.fn())).rejects.toMatchObject(
+      { code: "MRTR_SUSPENDED" },
+    );
+    const event = f.write.mock.calls[0][0].data;
+    const submission = { continuationId: event.continuationId, round: 1, responsesBlobId: "private" };
+    await f.adapter.resume(event.pluginModelOperation, submission, "server");
+    const resolved = f.write.mock.calls.at(-1)![0].data;
+    expect(resolved).toMatchObject({ kind: "resolved", outcome: "completed" });
+    expect(resolved).not.toHaveProperty("toolError");
   });
   it("publishes only a completed continuation and replays its closed token", async () => {
     const catalog = await state.resolve();

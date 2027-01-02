@@ -18,6 +18,7 @@ import type { Context } from "hono";
 import { mcpClientFamily } from "@mcpjam/sdk/internal/telemetry";
 import { HOSTED_MODE } from "../config.js";
 import { getRequestLocal } from "../middleware/request-local.js";
+import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { captureServerEventForActor } from "./analytics.js";
 import { readClientDeclaration } from "./launch-context.js";
 import type { RequestLogContext } from "./log-events.js";
@@ -78,6 +79,7 @@ function resolveDistinctId(c: Context): string | undefined {
 
 export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
   if (!HOSTED_MODE || !isV1Path(c.req.path)) return;
+  if (requestOptsOutOfAnalytics(c)) return;
   const distinctId = resolveDistinctId(c);
   if (!distinctId) return;
 

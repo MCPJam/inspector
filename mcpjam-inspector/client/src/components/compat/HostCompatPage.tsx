@@ -12,9 +12,8 @@ import { buildCompatibilitySnapshot } from "@/lib/webmcp/review-surface-snapshot
  * Standalone Compatibility destination — "does my server work on these hosts?".
  *
  * With multiple connected servers it leads with a servers × hosts matrix
- * (click a row to drill in); the selected server's full report (conformance
- * gate + per-host apps/server findings) renders below. With a single server it
- * is just that report. Reuses the same engine + `HostCompatContent` as the
+ * with the selected server's client report below. With one server it shows
+ * only the report. Reuses the same engine + `HostCompatContent` as the
  * server-detail modal tab.
  *
  * The "Test in host" CTA is intentionally absent on this page: it needs the
@@ -84,8 +83,7 @@ export function HostCompatPage({
           Compatibility
         </h1>
         <p className="text-xs text-muted-foreground">
-          Whether your servers work on each client — spec conformance first, then
-          per-client apps &amp; server gaps.
+          See which app and server features each client supports.
         </p>
       </div>
 

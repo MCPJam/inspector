@@ -1,5 +1,5 @@
 /**
- * Mount-scoped registration of the always-on `ui_*` tool catalog.
+ * Mount-scoped registration of the app catalog or selected-context `ui_*` tools.
  *
  * Mounted once near the App root (beside the inspector command handlers, in
  * BOTH local and hosted modes). Registration feeds ONE destination: the UI
@@ -13,23 +13,44 @@
  * operator (the standalone scenario chat route): inspector-driving tools must
  * not exist on that page at all. Toggling `enabled` registers/unregisters
  * accordingly.
+ * Selected-result surfaces supply a stable `tools` array and `scope: "surface"`;
+ * cleanup also fences retained callbacks before a different selection mounts.
  */
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { buildUiToolsCatalog } from "./ui-tools-catalog";
-import { useUiToolsRegistry } from "./ui-tools-registry";
+import { useUiToolsRegistry, type UiToolDefinition } from "./ui-tools-registry";
+import { errorResult } from "./groups/shared";
 
-export function useRegisterUiTools(options?: { enabled?: boolean }): void {
+export function useRegisterUiTools(options?: {
+  enabled?: boolean;
+  /** A stable, context-specific list; omitted for the app-wide catalog. */
+  tools?: readonly UiToolDefinition[];
+  scope?: "global" | "surface";
+}): void {
   const enabled = options?.enabled ?? true;
-  useEffect(() => {
+  const tools = options?.tools;
+  const scope = options?.scope ?? "global";
+  useLayoutEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const registerUiTool = useUiToolsRegistry.getState().registerUiTool;
-    for (const def of buildUiToolsCatalog()) {
-      // Global scope: the app-wide catalog must survive the snapshot's
-      // 64-entry cap ahead of any surface-scoped registrations.
-      registerUiTool(def, { signal: controller.signal, scope: "global" });
+    for (const def of tools ?? buildUiToolsCatalog()) {
+      const scoped = tools
+        ? {
+            ...def,
+            execute: (...args: Parameters<UiToolDefinition["execute"]>) =>
+              controller.signal.aborted
+                ? Promise.resolve(
+                    errorResult("This action expired. Reopen its page."),
+                  )
+                : def.execute(...args),
+          }
+        : def;
+      // The app-wide catalog gets priority in the snapshot's 64-entry cap;
+      // context-specific registrations use surface scope instead.
+      registerUiTool(scoped, { signal: controller.signal, scope });
     }
     return () => controller.abort();
-  }, [enabled]);
+  }, [enabled, tools, scope]);
 }

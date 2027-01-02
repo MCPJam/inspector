@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
+import {
+  INVALID_AUTHORIZATION_URL,
+  isWebUrl,
+} from "@/lib/oauth/authorization-url";
 import { OAUTH_POPUP_MARKER_TTL_MS } from "@/lib/oauth/popup-handoff-marker";
 import {
   useOAuthPopupHandoff,
@@ -9,6 +13,7 @@ interface OAuthAuthorizationModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   authorizationUrl: string;
+  onInvalidUrl?: (error: string) => void;
   /** The popup's answer: a code or a provider error, its `state` checked. */
   onCallback?: (message: OAuthCallbackMessage) => void;
   /** Bump while a sign-in is pending to open its popup again. */
@@ -19,6 +24,7 @@ export const OAuthAuthorizationModal = ({
   open,
   onOpenChange,
   authorizationUrl,
+  onInvalidUrl,
   onCallback,
   reopenRequest = 0,
 }: OAuthAuthorizationModalProps) => {
@@ -28,8 +34,8 @@ export const OAuthAuthorizationModal = ({
     reopen: reopenHandoff,
     cancel: cancelHandoff,
   } = useOAuthPopupHandoff();
-  const latestRef = useRef({ onOpenChange, onCallback });
-  latestRef.current = { onOpenChange, onCallback };
+  const latestRef = useRef({ onOpenChange, onCallback, onInvalidUrl });
+  latestRef.current = { onOpenChange, onCallback, onInvalidUrl };
   const seenReopenRequestRef = useRef(reopenRequest);
 
   const close = useCallback(() => {
@@ -41,6 +47,12 @@ export const OAuthAuthorizationModal = ({
   useEffect(() => {
     if (open && !hasOpenedRef.current) {
       hasOpenedRef.current = true;
+      if (!isWebUrl(authorizationUrl)) {
+        cancelHandoff();
+        latestRef.current.onInvalidUrl?.(INVALID_AUTHORIZATION_URL);
+        close();
+        return;
+      }
       let cancelled = false;
 
       // The handoff outlives the modal's open state: a COOP provider page
@@ -93,7 +105,7 @@ export const OAuthAuthorizationModal = ({
     if (!open) {
       hasOpenedRef.current = false;
     }
-  }, [open, authorizationUrl, startHandoff, close]);
+  }, [open, authorizationUrl, startHandoff, cancelHandoff, close]);
 
   useEffect(() => {
     if (reopenRequest === seenReopenRequestRef.current) return;

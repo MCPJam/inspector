@@ -338,13 +338,14 @@ export async function webPostWithMrtr<TResponse>(
   options: {
     serverNameOrId: string;
     chatSessionId?: string;
+    onDispatch?: () => void;
     wrapResult: (result: unknown) => TResponse;
   },
 ): Promise<TResponse> {
-  const response = await webPost<Record<string, unknown>, unknown>(path, {
-    ...payload,
-    ...hostedMrtrHandshake(),
-  });
+  const body = { ...payload, ...hostedMrtrHandshake() };
+  const response = options.onDispatch
+    ? await webPost(path, body, { onDispatch: options.onDispatch })
+    : await webPost(path, body);
   if (!isHostedDirectMrtrPending(response)) return response as TResponse;
   return options.wrapResult(await driveHostedDirectMrtr(response, options));
 }

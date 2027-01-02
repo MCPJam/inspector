@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   authorizeReleaseMessage,
+  claimOperatorMessage,
   matchesReleaseBotToken,
   parseBotDispatch
 } from "../src/lib/bot-release.ts";
@@ -11,6 +12,7 @@ const settings = {
   channel: "C123",
   botUser: "U123",
   operators: ["U456"],
+  verifiedOnly: new Map(),
   slackToken: "synthetic"
 };
 const ts = Math.floor(Date.now() / 1000) - 1 + ".000001";
@@ -218,4 +220,71 @@ test("a human reply can address Osprey through its thread", async () => {
   ])
     assert.equal((await fromThread(root)).status, 403);
   assert.equal((await fromThread(botRoot, { channel: "other" })).status, 403);
+});
+
+test("verified-only access requires activation and the configured Slack team", async () => {
+  const verifiedOnly = new Map([["U789", "T123"]]);
+  for (const [config, team] of [
+    [settings, "T123"],
+    [{ ...settings, verifiedOnly }, undefined],
+    [{ ...settings, verifiedOnly }, "T999"]
+  ]) {
+    const result = await authorizeReleaseMessage(
+      dispatch(),
+      config,
+      async () => assert.fail("unexpected availability check"),
+      fixture("<@U123>", { user: "U789", team })
+    );
+    assert.equal(result.status, 403);
+  }
+});
+
+test("verified-only operators can claim exactly the verified actions, even on role overlap", async () => {
+  const restricted = new Map([["U789", "T123"]]);
+  const run = { workflow: "release", runId: 123, attempt: 1, ts };
+  const expectedSha = "a".repeat(40);
+  for (const operators of [["U456"], ["U456", "U789"]]) {
+    const config = { ...settings, operators, verifiedOnly: restricted };
+    for (const [request, allowed] of [
+      [dispatch("start"), true],
+      [dispatch("retry"), true],
+      [dispatch("promote"), false],
+      ...["start", "retry"].map((action) => [
+        parseBotDispatch({ ts, action, skipVerification: true }),
+        false
+      ]),
+      ...["webapp", "backend"].map((workflow) => [
+        { action: "deploy", workflow, expectedSha, ts },
+        true
+      ]),
+      [{ action: "cancel", ...run }, false],
+      [{ action: "resume", ...run, expectedSha }, false],
+      [{ action: "deploy", workflow: "other", ts }, false],
+      [{ action: "future", ts }, false]
+    ]) {
+      const calls = [];
+      const slack = fixture("<@U123>", { user: "U789", team: "T123" });
+      const args = [
+        config,
+        async () => {
+          calls.push("available");
+          return true;
+        },
+        async (method, ...rest) => {
+          calls.push(method);
+          return slack(method, ...rest);
+        }
+      ];
+      const result = request.inputs
+        ? await authorizeReleaseMessage(request, ...args)
+        : await claimOperatorMessage(request, ...args);
+      if (allowed) {
+        assert.equal(result.user, "U789");
+        assert.deepEqual(calls, ["reactions.get", "available", "reactions.add"]);
+      } else {
+        assert.equal(result.status, 403);
+        assert.deepEqual(calls, ["reactions.get"]);
+      }
+    }
+  }
 });

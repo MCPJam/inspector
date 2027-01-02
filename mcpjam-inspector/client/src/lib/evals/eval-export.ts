@@ -204,6 +204,7 @@ export function buildSdkEnvSnippet(
   serverIds: string[],
   serverEntries: Record<string, ServerWithName | undefined>,
   projectId?: string | null,
+  baseUrl?: string | null,
 ): SdkEnvSnippetResult {
   const serverConnections = buildServerConnections(serverIds, serverEntries);
   const httpConnections = serverConnections.filter(
@@ -233,6 +234,7 @@ export function buildSdkEnvSnippet(
     ...(projectId
       ? [`export MCPJAM_PROJECT_ID=${shellSingleQuote(projectId)}`]
       : []),
+    ...(baseUrl ? [`export MCPJAM_BASE_URL=${shellSingleQuote(baseUrl)}`] : []),
   ];
 
   if (httpConnections.length > 0) {

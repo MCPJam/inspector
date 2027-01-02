@@ -53,6 +53,7 @@ function openState(
     // Registered in `prepareStep`, just before its model request goes out.
     llmStartMs: step.startAt - runStartedAt,
     modelId: step.modelId ?? handle.modelId,
+    toolRenames: step.toolRenames,
     ...(provider ? { provider } : {}),
     // As the failure path draws it: a step that started a tool had its
     // answer by then.

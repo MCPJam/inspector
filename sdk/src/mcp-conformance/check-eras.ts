@@ -83,7 +83,8 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     were removed from the 2026 wire (a modern server answers -32601), so on
  *     a modern run they are era-skipped and `modern-client-handshake` /
  *     `modern-removed-methods-not-found` carry the equivalent evidence.
- *   - The three `modern-subscription-*` checks are modern-only for the
+ *   - The `modern-subscription-*` checks and
+ *     `modern-no-requests-on-listen-stream` are modern-only for the
  *     strongest possible reason: `subscriptions/listen` does not exist on the
  *     2025 wire at all, so there is nothing for them to assert on a legacy
  *     run. They observe ONE real listen stream (see `raw-listen.ts`) and skip
@@ -107,6 +108,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // all removed by 2026-07-28 (which leaves notification POST headers
   // undefined), so these three have nothing to assert on a modern run.
   "notification-post-accepted": ["legacy"],
+  // Every revision says how a notification the server cannot accept is
+  // refused. On 2026-07-28 the check sends its own notification.
+  "notification-refusal-http-error": ["legacy", "modern"],
   "get-stream-or-405": ["legacy"],
   "session-id-visible-ascii": ["legacy"],
   // The response-Content-Type MUST is stated identically by every revision.
@@ -136,6 +140,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "protocol-invalid-method-error": ["legacy", "modern"],
   "error-response-echoes-request-id": ["legacy", "modern"],
   "late-cancellation-tolerated": ["legacy"],
+  // The 2025 rule: HTTP 400 for a bad version header. 2026-07-28 states it
+  // with its own error code (`modern-unsupported-version-error`).
+  "protocol-version-header-invalid-rejected": ["legacy"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
@@ -150,13 +157,23 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-protocol-version-header-mismatch": ["modern"],
   "modern-method-header-mismatch": ["modern"],
   "modern-name-header-mismatch": ["modern"],
+  "modern-param-header-mismatch": ["modern"],
+  "modern-param-header-base64-decoded": ["modern"],
   "modern-param-header-missing-rejected": ["modern"],
+  "modern-missing-name-header-error-code": ["modern"],
   "modern-param-header-not-expected-when-absent": ["modern"],
   "progress-values-increase": ["legacy", "modern"],
   "progress-token-from-active-request": ["legacy", "modern"],
   "progress-only-while-in-progress": ["legacy", "modern"],
+  "modern-param-header-mismatch-rejected": ["modern"],
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
+  "modern-missing-name-header-status": ["modern"],
+  "modern-missing-version-header-rejected": ["modern"],
+  "modern-missing-envelope-status-400": ["modern"],
+  "modern-missing-client-capabilities-rejected": ["modern"],
+  "modern-missing-meta-rejected": ["modern"],
+  "modern-missing-protocol-version-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
   "modern-input-requests-known-kinds": ["modern"],
@@ -172,6 +189,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-stream-notifications-relate-to-request": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
+  "modern-no-requests-on-listen-stream": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
 } as const satisfies Record<MCPCheckId, MCPCheckEras>;
 
@@ -185,6 +203,8 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  // 2025-03-26 has no MCP-Protocol-Version header.
+  "protocol-version-header-invalid-rejected": "2025-06-18",
   "meta-key-prefix-label-chars": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
   "meta-key-prefix-format": "2025-06-18",

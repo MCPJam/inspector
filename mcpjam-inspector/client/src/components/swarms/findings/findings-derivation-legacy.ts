@@ -239,7 +239,7 @@ function runNeverLaunched(run: SwarmOverviewRun): boolean {
 
 /** The launch-outcome caveat every connection row carries, verbatim. */
 export const CONNECTION_CAVEAT =
-  "Launch outcomes — not a finding about the server";
+  "Launch outcomes, not server findings";
 
 // ── Per-goal evidence ───────────────────────────────────────────────────────
 

@@ -63,19 +63,25 @@ import type { CaseScorecardInput } from "./case-scorecard-model";
 import { buildCaseScorecard, withRunnerChecks } from "./case-scorecard-model";
 import {
   joinTrialResults,
+  resultFromScore,
   rubricCheckTrialRows,
   type JoinedScorecardGroup,
   type JoinedScorecardRow,
 } from "./trial-results";
 import { customJudgeIterationRows } from "./custom-judge-iteration-rows";
 import { ScorecardGroupSection } from "./scorecard-group";
-import { StageRail, buildStageRailCells } from "./stage-rail";
 import {
   defaultSelectedTrialStage,
   judgeDecidedStage,
 } from "../stage-trial-model";
 import { EvaluatorScorecardSummary } from "@/components/evals/evaluator-library/evaluator-scorecard-summary";
 import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
+import { isRequiredRole } from "@mcpjam/sdk/predicates";
+import {
+  joinIterationScores,
+  parseEvaluationConfig,
+  parseIterationScores,
+} from "@/components/evals/scores-list";
 import { isJudgeOutput, TrialScorecardRow } from "./trial-scorecard-row";
 import { TrialScorecardTabs } from "./trial-scorecard-tabs";
 import { TrialScorecardChain } from "./trial-scorecard-chain";
@@ -83,6 +89,10 @@ import { iterationOutcome, outcomeLabel } from "../run-result-pages/outcome";
 import type { TrialChainDisplay } from "./trial-chain-state";
 import { stageFloor, type StageFloorTrace } from "./stage-floor";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
+import type { ScorecardRow } from "./case-scorecard-model";
+
+const UNMATCHED_CODE_RESULT =
+  "Couldn't match this code evaluator result to its definition. Run the case again for a new result.";
 
 /**
  * The chain's own account of a failed stage, as a sentence.
@@ -200,7 +210,6 @@ export function TrialScorecard({
   report,
   authored,
   iteration,
-  presentation = "legacy",
   steps,
   chain,
   judgeCase,
@@ -220,7 +229,6 @@ export function TrialScorecard({
   report?: PlatformEvalIterationReport | null;
   authored: CaseScorecardInput;
   iteration: EvalIteration | null;
-  presentation?: "legacy" | "inspector";
   /** The steps the trial ran, which are not always the ones on screen. */
   steps: readonly TestStep[];
   chain?: EvalRunDecisionChain | null;
@@ -336,7 +344,7 @@ export function TrialScorecard({
       ));
 
   /**
-   * The stage the reader picked off the rail, or `null` for "has not picked" —
+   * The stage the reader picked from the chain, or `null` for "has not picked" —
    * the opening is then derived at render. A different iteration is a different
    * chain, so a carried selection would open a stage this one never broke at.
    */
@@ -450,12 +458,52 @@ export function TrialScorecard({
     ];
   });
 
-  /**
-   * A rail needs a verified chain behind it: six links whose states came from
-   * somewhere, and a first break to open at. Without one, six neutral dots
-   * hiding five of six sections is a worse answer than the stack.
-   */
-  const railed = chain?.status === "verified" && sections.length > 0;
+  const codeScoreEntries = useMemo(() => {
+    const scores = parseIterationScores(iteration?.metadata) ?? [];
+    const config = parseEvaluationConfig(iteration?.metadata);
+    return joinIterationScores(scores, config)
+      .filter(({ score }) => score.scorerId.startsWith("code:"))
+      .map(({ score, definition }) => {
+        const row: ScorecardRow = {
+          key: `code:${score.scorerId}:${score.definitionHash}`,
+          stage: "userValue",
+          provenance: "suite",
+          label: definition?.label ?? score.scorerId,
+          kindLabel: "Code evaluator",
+          role:
+            definition === null || isRequiredRole(definition.role)
+              ? "required"
+              : "advisory",
+          roleLock: "inherited",
+          editable: false,
+          ...(definition
+            ? { expectation: `Pass threshold ${definition.passThreshold}` }
+            : {}),
+          tooltip: definition
+            ? "Recorded suite code evaluator result."
+            : UNMATCHED_CODE_RESULT,
+        };
+        const result = definition
+          ? resultFromScore(score, definition)
+          : {
+              state: "failed" as const,
+              source: "scoreRow" as const,
+              reason: UNMATCHED_CODE_RESULT,
+            };
+        const joinedRow: JoinedScorecardRow = {
+          ...row,
+          result,
+          ...(score.evidence?.length
+            ? { evidence: { scoreEvidence: score.evidence } }
+            : {}),
+        };
+        return {
+          key: `suite-code:${score.scorerId}:${score.definitionHash}`,
+          row: joinedRow,
+        };
+      });
+  }, [iteration?.metadata]);
+
   const sectionStages = sections.map((section) => section.stage);
   const selectedStage =
     chosenStage && sectionStages.includes(chosenStage)
@@ -466,9 +514,6 @@ export function TrialScorecard({
           judgeHidden,
           maskedStage,
         });
-  const visibleSections = railed
-    ? sections.filter((section) => section.stage === selectedStage)
-    : sections;
 
   const inProgress =
     isRunning ||
@@ -553,29 +598,6 @@ export function TrialScorecard({
     );
   }
 
-  const stageContent = (
-    <section className="space-y-6" aria-label="User value chain">
-      {railed ? (
-        <div className="grid gap-6 sm:grid-cols-[170px_minmax(0,1fr)]">
-          <StageRail
-            cells={buildStageRailCells({
-              stages: sectionStages,
-              rows: chainRows,
-              waitingForUserValue,
-              maskedStage,
-            })}
-            selected={selectedStage}
-            onSelect={setChosenStage}
-          />
-          <div className="min-w-0 space-y-6">
-            {visibleSections.map(renderSection)}
-          </div>
-        </div>
-      ) : (
-        visibleSections.map(renderSection)
-      )}
-    </section>
-  );
   const summary = (
     <EvaluatorScorecardSummary
       questions={authored.suiteJudgeConfig?.rubricChecks?.questions}
@@ -587,65 +609,54 @@ export function TrialScorecard({
     />
   );
   const iterationResult = iteration ? iterationOutcome(iteration) : "unknown";
-  const scoreRows = scoresSection ? (
-    <details
-      className="rounded-md border border-border/50"
-      data-testid="iteration-score-rows"
-    >
-      <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted-foreground">
-        Score rows
-      </summary>
-      <div className="border-t border-border/50">{scoresSection}</div>
-    </details>
-  ) : null;
-
-  if (presentation === "inspector") {
-    return (
-      <div className="flex flex-col gap-6 p-4" data-testid="trial-scorecard">
-        <TrialScorecardTabs
-          iterationId={iteration?._id ?? null}
-          entries={sections.flatMap((section) =>
-            section.rows.map((row) => ({
-              key: `${section.stage}:${row.key}`,
-              row,
-            })),
-          )}
-          verdict={{
-            result: iterationResult,
-            label: iteration ? outcomeLabel(iterationResult) : "Unknown",
-          }}
-          librarySummary={summary}
-          chainContent={
-            <TrialScorecardChain
-              notice={chainNotice}
-              stages={sections.map((section) => ({
-                stage: section.stage,
-                label: section.label,
-                question: section.question,
-                state: stageState(section.stage),
-                content: renderSection(section),
-              }))}
-              selectedStage={selectedStage}
-              onSelectStage={setChosenStage}
-            />
-          }
-          stageCount={sections.length}
-          scoresSection={scoresSection}
-          judgeHidden={judgeHidden}
-          judgeSlot={judgeSlot}
-          syncedStepId={syncedStepId}
-          onSyncStep={onSyncStep}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col gap-6 p-4" data-testid="trial-scorecard">
-      {chainNotice}
-      {summary}
-      {stageContent}
-      {scoreRows}
+      <TrialScorecardTabs
+        iterationId={iteration?._id ?? null}
+        entries={[
+          ...sections.flatMap((section) =>
+            section.rows
+              .filter(
+                (row) =>
+                  !(
+                    row.provenance === "route" &&
+                    row.key === "route" &&
+                    !row.join
+                  ),
+              )
+              .map((row) => ({
+                key: `${section.stage}:${row.key}`,
+                row,
+              })),
+          ),
+          ...codeScoreEntries,
+        ]}
+        verdict={{
+          result: iterationResult,
+          label: iteration ? outcomeLabel(iterationResult) : "Unknown",
+        }}
+        librarySummary={summary}
+        chainContent={
+          <TrialScorecardChain
+            notice={chainNotice}
+            stages={sections.map((section) => ({
+              stage: section.stage,
+              label: section.label,
+              question: section.question,
+              state: stageState(section.stage),
+              content: renderSection(section),
+            }))}
+            selectedStage={selectedStage}
+            onSelectStage={setChosenStage}
+          />
+        }
+        stageCount={sections.length}
+        scoresSection={scoresSection}
+        judgeHidden={judgeHidden}
+        judgeSlot={judgeSlot}
+        syncedStepId={syncedStepId}
+        onSyncStep={onSyncStep}
+      />
     </div>
   );
 }

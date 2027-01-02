@@ -76,9 +76,6 @@ const URI_AUTHORITY = "mcpjam";
  * suite the platform tools run.
  */
 export const WORKER_SKILL_ROOTS = [
-  // The one skill here that teaches THIS server's tools rather than how to
-  // author eval files elsewhere. Everything below it is about writing evals;
-  // this is about running them through the eval tools the worker exposes.
   "skills/run-mcpjam-evals",
   "skills/drive-mcpjam-playground",
   // REFERENCE MATERIAL, not a procedure — and the reason it is served rather
@@ -92,6 +89,11 @@ export const WORKER_SKILL_ROOTS = [
   "skills/mcpjam-eval-import",
   "sdk/skills/create-mcp-eval",
   "sdk/skills/explore-to-sdk-evals",
+  "mcp/skills/run-a-benchmark",
+  "mcp/skills/review-an-mcp-run",
+  "mcp/skills/resume-benchmark-review",
+  "mcp/skills/climb-an-mcp-server",
+  "mcp/skills/run-a-versioned-experiment",
 ];
 
 /** Files that are never part of a skill. */

@@ -22,7 +22,15 @@ describe("MCPAppsConformanceTest", () => {
 
       expect(result.passed).toBe(true);
       expect(result.checks).toHaveLength(MCP_APPS_CHECK_IDS.length);
-      expect(result.checks.every((check) => check.status === "passed")).toBe(true);
+      // Every check passes but the content check: it calls a UI tool only
+      // when one is named, and this run names none.
+      expect(
+        result.checks
+          .filter((check) => check.status !== "passed")
+          .map((check) => [check.id, check.status, check.skipReason]),
+      ).toEqual([
+        ["ui-tool-result-content-present", "skipped", "not-applicable"],
+      ]);
       expect(result.categorySummary.tools.passed).toBe(1);
       expect(result.categorySummary.resources.passed).toBe(5);
       expect(result.discovery.uiToolCount).toBe(1);
@@ -57,6 +65,7 @@ describe("MCPAppsConformanceTest", () => {
         "ui-resource-mime-type-valid": "skipped",
         "ui-resource-contents-valid": "skipped",
         "ui-resource-meta-valid": "skipped",
+        "ui-tool-result-content-present": "skipped",
       });
     } finally {
       await mockServer.stop();

@@ -28,10 +28,16 @@ How the model works with tools during a chat.
 - **Respect tool visibility**: honors the SEP-1865 `_meta.ui.visibility` field. When on, tools whose visibility is `["app"]` are hidden from the model. When off, every tool goes to the model, like hosts that don't filter by visibility.
 - **Progressive tools** (`Auto`, `On`, `Off`): when on, the model gets `search_mcp_tools` and `load_mcp_tools` instead of the full tool list and loads only the tools it needs. **Auto** turns it on once the client has about 30 tools, 10k tokens of tool definitions, or 3% of the model's context window; **On** always uses it; **Off** never does.
 - **Tool results sent to the model**: which parts of a tool result the model receives. Choose one of the four combinations below by selecting `content`, `structuredContent`, or `_meta`. Selecting `_meta` selects all three parts, and at least one part stays selected. The line under the setting describes the current choice.
-  - With all three on (the default), the model gets the whole result as one JSON string.
+  - With all three on, the model gets the whole result as one JSON string.
   - With `content` and `structuredContent` on, the model gets each of them once, without `_meta`.
   - With only `content` on, the model gets `content`. If `content` is empty, it gets `structuredContent` instead.
   - With only `structuredContent` on, the model gets `structuredContent`. If there is none, it gets `content` instead.
+
+  The default depends on the client template you start from:
+  - **`structuredContent` only**: ChatGPT, Claude Code and Codex CLI.
+  - **`content` only**: Claude, Claude Desktop and OpenCode.
+  - **`content` and `structuredContent`**: Grokbot and GitHub Copilot Desktop.
+  - **All three**: other templates.
 
   This is what the model reads. What a widget receives when it calls a tool is set by **Widget tool results** on the Apps tab.
 - **MCP tool-result images** and **UI placement**: whether images in tool results reach the model and where previews appear.

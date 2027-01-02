@@ -1,5 +1,7 @@
 import { navigateApp } from "@/lib/app-navigation";
 import { depositOAuthCallbackParams } from "@/lib/oauth-callback-inbox";
+import { isCanceledSignIn } from "@/lib/oauth/canceled-sign-ins";
+import { toast } from "@/lib/toast";
 import { useEffect } from "react";
 
 export function useElectronOAuth() {
@@ -33,6 +35,12 @@ export function useElectronOAuth() {
           flow === "mcp" ||
           params.get("state")?.startsWith("electron_mcp:")
         ) {
+          if (isCanceledSignIn(params.get("state"))) {
+            toast.info(
+              "This sign-in was canceled. To sign in, connect the server again.",
+            );
+            return;
+          }
           params.delete("flow");
           // Into the inbox, and only the marker into the address bar: the
           // desktop app's telemetry runs already, so writing the one-time code

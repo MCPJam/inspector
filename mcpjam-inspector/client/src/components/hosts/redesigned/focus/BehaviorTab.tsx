@@ -1,4 +1,7 @@
+import { appToolsEnabled } from "@/shared/app-resource-capability";
+import { hostSupportsWidgetRendering } from "@/lib/host-capabilities";
 import { UnloadedToolCallsField } from "./UnloadedToolCallsField";
+import { ToolResultEvidence } from "../../comparison/ToolResultEvidence";
 import { ToolResultStructuredContentField } from "./ToolResultStructuredContentField";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { useMemo, useState, type ReactNode } from "react";
@@ -293,6 +296,11 @@ export function BehaviorTab({
   const fTemp = hostConfigField("temperature");
   const fApproval = hostConfigField("requireToolApproval");
   const fVisibility = hostConfigField("respectToolVisibility");
+  const fWidgetVisibility = hostConfigField("blockModelOnlyCalls");
+  const widgetCallsEnabled =
+    hostSupportsWidgetRendering(draft.clientCapabilities, {
+      hostStyle: draft.hostStyle,
+    }) && appToolsEnabled(draft);
   const fDirectImages = hostConfigField(
     "modelVisibleMcpToolResults.directContent.image",
   );
@@ -547,6 +555,35 @@ export function BehaviorTab({
         />
 
         <FieldRow
+          label={fWidgetVisibility.label}
+          description={
+            widgetCallsEnabled
+              ? fWidgetVisibility.description
+              : "Enable MCP Apps and server tools to allow widget tool calls."
+          }
+          control={
+            <Switch
+              checked={draft.mcpProfile?.apps?.blockModelOnlyCalls ?? true}
+              onCheckedChange={(checked) =>
+                onDraftChange((prev) => ({
+                  ...prev,
+                  mcpProfile: {
+                    profileVersion: 1,
+                    ...prev.mcpProfile,
+                    apps: {
+                      ...prev.mcpProfile?.apps,
+                      blockModelOnlyCalls: checked,
+                    },
+                  },
+                }))
+              }
+              aria-label={fWidgetVisibility.label}
+              disabled={readOnly || !widgetCallsEnabled}
+            />
+          }
+        />
+
+        <FieldRow
           label={
             <span className="inline-flex items-center gap-1.5">
               {fProgressive.label}
@@ -637,6 +674,13 @@ export function BehaviorTab({
           />
         )}
 
+        <details className="border-t border-border/60 pt-2.5">
+          <summary className="cursor-pointer text-xs font-medium">Model visibility and output limits</summary>
+          <p className="my-2 text-xs text-muted-foreground">
+            Reference measurements for the client style. Custom settings can change what reaches the model.
+          </p>
+          <ToolResultEvidence clients={[{ id: draft.hostStyle, name: draft.hostStyle }]} />
+        </details>
         {/* Harness runs drop this rule and let the real CLI apply its own. */}
         {selectedHarness ? null : (
           <ToolResultStructuredContentField

@@ -249,15 +249,11 @@ export interface RunAssistantTurnOptions
    */
   prepareAdvertisedTools?: MCPJamHandlerOptions["prepareAdvertisedTools"];
 
-  /**
-   * Harness MCP-proxy plane strategy — how a harness turn's cloud sandbox
-   * reaches THIS inspector's MCP servers. `runHarnessTurn` REQUIRES it whenever
-   * a harness host has selected MCP servers (it throws otherwise). The live-chat
-   * routes set it directly on their handler options; eval/synthetic drive the
-   * harness through this facade, so it must be a pass-through here too. Emulated
-   * turns and harness turns with no MCP servers ignore it.
-   */
+  /** Required to route selected servers from the harness sandbox to Inspector. */
   harnessMcpProxy?: MCPJamHandlerOptions["harnessMcpProxy"];
+  firstPersonaMessage?: MCPJamHandlerOptions["firstPersonaMessage"];
+  harnessServerNames?: MCPJamHandlerOptions["harnessServerNames"];
+  harnessDeadlineAt?: number;
 
   /**
    * Resolved per-server `toolPolicy` decisions and the sink for the calls the
@@ -266,6 +262,7 @@ export interface RunAssistantTurnOptions
    * unpoliced path.
    */
   harnessToolPolicy?: MCPJamHandlerOptions["harnessToolPolicy"];
+  toolCallTimeoutForServer?: MCPJamHandlerOptions["toolCallTimeoutForServer"];
   /** Reports back what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: MCPJamHandlerOptions["onHarnessEvidenceDecision"];
   onHarnessPolicyBlocks?: MCPJamHandlerOptions["onHarnessPolicyBlocks"];
@@ -530,6 +527,9 @@ function buildHandlerOptions(
     // (runHarnessTurn REQUIRES harnessMcpProxy when servers are selected) and
     // (b) claim the correct owner lane (`swarm-chat` for swarm).
     ...(opts.harnessMcpProxy ? { harnessMcpProxy: opts.harnessMcpProxy } : {}),
+    ...(opts.firstPersonaMessage ? { firstPersonaMessage: opts.firstPersonaMessage } : {}),
+    ...(opts.harnessServerNames ? { harnessServerNames: opts.harnessServerNames } : {}),
+    ...(opts.harnessDeadlineAt ? { harnessDeadlineAt: opts.harnessDeadlineAt } : {}),
     ...evalHarnessTurnOptionsFrom(opts),
     toolTraceContext: opts.toolTraceContext,
     ...webTurnOptions(opts),
@@ -540,6 +540,7 @@ function buildHandlerOptions(
       ? { harnessToolPolicy: opts.harnessToolPolicy }
       : {}),
     onHarnessPolicyBlocks: opts.onHarnessPolicyBlocks,
+    toolCallTimeoutForServer: opts.toolCallTimeoutForServer,
     onBoxSkillsWritten: opts.onBoxSkillsWritten,
     ...(opts.journeyRunId ? { journeyRunId: opts.journeyRunId } : {}),
     ...(opts.hostId ? { hostId: opts.hostId } : {}),

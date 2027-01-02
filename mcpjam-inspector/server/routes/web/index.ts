@@ -15,18 +15,20 @@ import { requireVerifiedAuth } from "../../middleware/require-verified-auth.js";
 import { denyGuests } from "../../middleware/deny-guests.js";
 import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { audioDailyLimitMiddleware } from "../../middleware/audio-daily-limit.js";
-import { conformanceRunRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
+import { conformanceRunRateLimitMiddleware, eventsRequestRateLimitMiddleware, taskRequestRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
 import {
   mcpEgressRateLimitMiddleware,
   promoteServerCheck,
 } from "../../middleware/mcp-egress-rate-limit.js";
 import { passthroughRateLimitMiddleware } from "../../middleware/passthrough-rate-limit.js";
 import { mcpOperationRateLimit } from "../../middleware/mcp-operation-rate-limit.js";
+import { serverConnectionPollRateLimitMiddleware } from "../../middleware/server-connection-poll-rate-limit.js";
 import servers from "./servers.js";
 import tools from "./tools.js";
 import resources from "./resources.js";
 import tasksWeb from "./tasks.js";
 import eventsWeb from "./events.js";
+import eventsRelay from "./events-relay.js";
 import prompts from "./prompts.js";
 import chatV2 from "./chat-v2.js";
 import chatPrepare from "./chat-prepare.js";
@@ -40,6 +42,7 @@ import swarmGenerate from "./swarm-generate.js";
 import { harnessForwardingApprovals } from "./harness-forwarding.js";
 import { harnessWidgets } from "./harness-widget.js";
 import { harnessMcp } from "./harness-mcp.js";
+import sharedSignInProxy from "./shared-sign-in-proxy.js";
 import mockMcp, { mockDoorMiddleware } from "./mock-mcp.js";
 import { registerMockInProcessHandler } from "../../services/mock/registry.js";
 import { inProcessMockHandler } from "../../services/mock/route.js";
@@ -94,6 +97,10 @@ web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // simulate and slot-state re-check project Events access with the caller's
 // bearer before touching the inbox with the admin token.
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+// The local app's way to an MCPJam webhook URL. Outside `/events/*`, whose
+// per-server budget meters calls to the caller's MCP server. A conformance run
+// polls, so a guest gets the polling budget, not the shared 60 a minute.
+web.use("/events-relay/*", bearerAuthMiddleware, serverConnectionPollRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/scenarios/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // Swarm (journey-execution) launch route — member-gated. The runner-control
@@ -144,11 +151,13 @@ web.use("/shared/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 for (const startsWork of [
   "/conformance/protocol",
   "/conformance/apps",
-  "/conformance/tasks",
   "/conformance/oauth/start",
 ]) {
   web.use(startsWork, conformanceRunRateLimitMiddleware);
 }
+// Bound all requests. Charge a start only after checking the launch or claim.
+web.use("/conformance/events", eventsRequestRateLimitMiddleware);
+web.use("/conformance/tasks", taskRequestRateLimitMiddleware);
 web.post("/servers/checks/promote", promoteServerCheck);
 // All hosted checks share ten active slots per verified user across replicas.
 // A canvas refresh connects, captures and probes, so it takes a slot too.
@@ -318,6 +327,7 @@ web.route("/tools", tools);
 web.route("/resources", resources);
 web.route("/tasks", tasksWeb);
 web.route("/events", eventsWeb);
+web.route("/events-relay", eventsRelay);
 web.route("/prompts", prompts);
 web.route("/scenarios", scenarios);
 web.route("/swarm", swarmRuns);
@@ -343,6 +353,8 @@ web.use("/harness-forwarding/*", bearerAuthMiddleware, denyGuests("Forwarding ap
 web.route("/harness-forwarding", harnessWidgets);
 web.route("/harness-forwarding", harnessForwardingApprovals);
 web.route("/harness-mcp", harnessMcp);
+// Brings its own bearer middleware and limit; see the note in the router.
+web.route("/shared-mcp", sharedSignInProxy);
 web.route("/mock-mcp", mockMcp);
 // MCPJam's own dialers call a mock in process through this handler (hosted,
 // `npx` and the desktop app all mount this router).
@@ -461,7 +473,7 @@ web.onError((error, c) => {
   const routeError = mapWebBoundaryError(
     error,
     isAgentRequestPath(c.req.path)
-      ? { capture: agentRouteCapture("web.onError") }
+      ? { capture: agentRouteCapture("web.onError", c.req.raw) }
       : undefined,
   );
   return webErrorFromRoute(c, routeError);

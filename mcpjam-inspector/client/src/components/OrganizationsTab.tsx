@@ -1,4 +1,9 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
 import {
   DataManagementSettings,
@@ -76,13 +81,20 @@ import {
   type OrganizationSeatPaymentIntent,
   type OrganizationPlan,
 } from "@/hooks/useOrganizationBilling";
+import { withPlanCheckoutTarget } from "@/hooks/usePlanCheckoutReturn";
 import {
   formatPlanName,
   canShowSubscriptionNotices,
   getBillingErrorMessage,
+  getBillingFlowErrorTelemetry,
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
 import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
+import {
+  buildPlansEntryPath,
+  usePlansEntryPoint,
+  type BillingEntryPoint,
+} from "@/lib/billing-entry-point";
 import type { OrganizationRouteSection } from "@/lib/app-navigation";
 import { SettingsPageShell } from "@/components/settings/SettingsPageShell";
 import { SettingsStatePanel } from "@/components/settings/SettingsStatePanel";
@@ -152,7 +164,11 @@ interface PendingDowngradeBase {
 type PendingDowngradeConfirmation = PendingDowngradeBase &
   (
     | { targetPlan: "free"; targetBillingInterval: null }
-    | { targetPlan: "pro" | "team"; targetBillingInterval: BillingInterval }
+    | {
+        targetPlan: "pro" | "team";
+        targetBillingInterval: BillingInterval;
+        entryPoint: BillingEntryPoint;
+      }
   );
 
 interface ScheduledBillingChangeCancellationState {
@@ -515,11 +531,11 @@ export function OrganizationsTab({
   onOrganizationDeleted,
 }: OrganizationsTabProps) {
   const appNavigate = useAppNavigate();
-  const { user, signIn } = useInspectorAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useInspectorAuth();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
 
   const { sortedOrganizations, isLoading } = useOrganizationQueries({
-    isAuthenticated,
+    isAuthenticated: isAuthenticated && Boolean(user),
   });
   const deletingOrganizationIds = useOrganizationDeletionStore(
     (state) => state.deletingOrganizationIds,
@@ -530,7 +546,7 @@ export function OrganizationsTab({
     ? sortedOrganizations.find((org) => org._id === organizationId)
     : null;
 
-  if (isAuthLoading) {
+  if (isAuthLoading || isWorkOsLoading) {
     return (
       <OrganizationStateShell organizationId={organizationId}>
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -653,6 +669,7 @@ interface CheckoutNavigationOptions {
   navigation?: "new-tab" | "same-tab";
   onBeforeNavigate?: () => void;
   source?: "billing_page" | "plans_page" | "pricing_deep_link";
+  entryPoint?: BillingEntryPoint;
 }
 
 type SeatPaymentSurface = "billing_page" | "plans_page" | "members_page";
@@ -776,6 +793,12 @@ function OrganizationPage({
                     : "overview";
   const sharedBillingSource =
     activeSection === "plans" ? "plans_page" : "billing_page";
+  const plansEntryPoint = usePlansEntryPoint();
+  const entryPoint = checkoutIntent
+    ? "pricing_deep_link"
+    : activeSection === "plans"
+      ? plansEntryPoint
+      : "billing_page";
   const trackBillingEvent = useCallback(
     (
       event: Parameters<typeof track>[0],
@@ -819,6 +842,7 @@ function OrganizationPage({
       effective_plan: billingStatus.effectivePlan ?? billingStatus.plan,
       can_manage_billing: billingStatus.canManageBilling,
       has_checkout_intent: checkoutIntent !== null,
+      entry_point: entryPoint,
       requested_plan: checkoutIntent?.plan ?? null,
       requested_interval: checkoutIntent?.interval ?? null,
     });
@@ -826,6 +850,7 @@ function OrganizationPage({
     activeSection,
     billingStatus,
     checkoutIntent,
+    entryPoint,
     isLoadingBilling,
     isLoadingPlanCatalog,
     organization._id,
@@ -1037,6 +1062,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1100,6 +1126,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1201,6 +1228,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1360,7 +1388,6 @@ function OrganizationPage({
       `${buildOrganizationPath(organization._id, "discord")}?tab=${tab}`,
     );
   };
-  const handleViewBilling = () => navigateToSection("billing");
 
   const openBillingUrl = useCallback(
     async (
@@ -1418,6 +1445,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1442,7 +1470,13 @@ function OrganizationPage({
     });
     try {
       const billingUrl = await openIntervalChangePortal(
-        getBillingReturnUrl(),
+        billingStatus
+          ? withPlanCheckoutTarget(
+              getBillingReturnUrl(),
+              billingStatus.plan,
+              targetBillingInterval,
+            )
+          : getBillingReturnUrl(),
         targetBillingInterval,
       );
       if (!(await openBillingUrl(billingUrl, "new-tab", reservedTab))) {
@@ -1465,6 +1499,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_interval: targetBillingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1503,6 +1538,7 @@ function OrganizationPage({
         setPendingDowngradeConfirmation({
           targetPlan,
           targetBillingInterval,
+          entryPoint,
           currentPlan,
           currentBillingInterval: billingStatus.billingInterval,
         });
@@ -1510,6 +1546,7 @@ function OrganizationPage({
       }
       await handlePlanChange(targetPlan, targetBillingInterval, {
         source: sharedBillingSource,
+        entryPoint,
       });
       return;
     }
@@ -1548,6 +1585,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1566,6 +1604,7 @@ function OrganizationPage({
     if (targetPlan !== "free") {
       await handlePlanChange(targetPlan, targetBillingInterval, {
         source: sharedBillingSource,
+        entryPoint: pendingDowngradeConfirmation.entryPoint,
       });
       setPendingDowngradeConfirmation(null);
       return;
@@ -1603,6 +1642,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: "free",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1620,19 +1660,21 @@ function OrganizationPage({
     options: CheckoutNavigationOptions = {},
   ) => {
     const source = options.source ?? "billing_page";
+    const entryPoint = options.entryPoint ?? source;
     const navigation = options.navigation ?? "new-tab";
     const reservedTab = navigation === "new-tab" ? reserveBillingTab() : null;
     trackBillingEvent("billing_flow_started", {
       location: "organization_billing",
       flow: "plan_change",
       source,
+      entry_point: entryPoint,
       current_plan: billingStatus?.plan ?? "unknown",
       target_plan: tier,
       target_interval: billingInterval,
     });
     try {
       const result = await startPlanChange(
-        getBillingReturnUrl(),
+        withPlanCheckoutTarget(getBillingReturnUrl(), tier, billingInterval),
         tier,
         billingInterval,
         { confirmPaidPlanChange: true },
@@ -1684,6 +1726,8 @@ function OrganizationPage({
         source,
         outcome:
           result.kind === "checkout" ? "checkout_handoff" : "portal_handoff",
+        entry_point: entryPoint,
+        billing_interval: billingInterval,
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
         target_interval: billingInterval,
@@ -1694,10 +1738,12 @@ function OrganizationPage({
         location: "organization_billing",
         flow: "plan_change",
         source,
+        entry_point: entryPoint,
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
         target_interval: billingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1830,9 +1876,11 @@ function OrganizationPage({
               activeSection === "plans" ? "plans_page" : "billing_page",
             )}
             <OrganizationBillingSection
+              key={organization._id}
               organizationId={organization._id}
               showCredits={activeSection === "billing"}
               showPlanComparison={activeSection === "plans"}
+              entryPoint={entryPoint}
               billingStatus={billingStatus}
               organizationName={organization.name}
               canManageCredits={canEdit || organization.isCreator === true}
@@ -1843,9 +1891,10 @@ function OrganizationPage({
               pendingPlanChangeTarget={pendingPlanChangeTarget}
               isOpeningPortal={isOpeningPortal}
               onDowngradePlan={handleDowngradePlan}
-              onStartPlanChange={(tier, billingInterval) =>
+              onStartPlanChange={(tier, billingInterval, offerEntryPoint) =>
                 handlePlanChange(tier, billingInterval, {
                   source: sharedBillingSource,
+                  entryPoint: offerEntryPoint,
                 })
               }
               checkoutIntent={checkoutIntent}
@@ -1859,7 +1908,11 @@ function OrganizationPage({
                         variant="link"
                         size="sm"
                         className="h-auto p-0"
-                        onClick={() => navigateToSection("plans")}
+                        onClick={() =>
+                          appNavigate(
+                            buildPlansEntryPath(organization._id, "billing_page"),
+                          )
+                        }
                       >
                         Compare plans
                       </Button>
@@ -1995,7 +2048,21 @@ function OrganizationPage({
                                 type="button"
                                 size="sm"
                                 className="mt-1"
-                                onClick={handleViewBilling}
+                                onClick={() => {
+                                  const tier = upgradeTierFor(
+                                    memberInviteGate.upgradePlan,
+                                  );
+                                  if (!tier)
+                                    return navigateToSection("billing");
+                                  openUpgradePage(
+                                    buildUpgradeHref({
+                                      tier,
+                                      source: "member_invite",
+                                      organizationId: organization._id,
+                                      returnTo: window.location.pathname,
+                                    }),
+                                  );
+                                }}
                               >
                                 {memberUpsellCtaLabel}
                               </Button>

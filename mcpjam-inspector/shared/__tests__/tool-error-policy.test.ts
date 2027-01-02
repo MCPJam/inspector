@@ -1,7 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { failsOnToolError, withFailOnToolError } from "../tool-error-policy";
+import {
+  failsOnToolError,
+  withFailOnToolError,
+  withToolCheck,
+} from "../tool-error-policy";
 
 describe("failsOnToolError", () => {
+  it("uses the frozen tool role over either legacy setting", () => {
+    expect(
+      failsOnToolError(undefined, {
+        goalCompletion: { role: "required" },
+        toolExecution: { role: "advisory" },
+      }),
+    ).toBe(false);
+    expect(
+      failsOnToolError(
+        { failOnToolError: false },
+        {
+          goalCompletion: { role: "advisory" },
+          toolExecution: { role: "required" },
+        },
+      ),
+    ).toBe(true);
+  });
+
+  it("does not turn an inherited requirement into a case check on save", () => {
+    const inherited = { mode: "inherit" as const, list: [] };
+    expect(withToolCheck(inherited, false)).toBe(inherited);
+    const explicit = withToolCheck(inherited, true);
+    expect(withToolCheck(explicit, true)).toBe(explicit);
+    expect(withToolCheck(explicit, false)).toEqual({
+      mode: "extend",
+      list: [],
+    });
+  });
   it("is on unless the case stores false", () => {
     expect(failsOnToolError(undefined)).toBe(true);
     expect(failsOnToolError({})).toBe(true);

@@ -463,7 +463,7 @@ function SortableServerCard({
   dndDisabled: boolean;
   server: ServerWithName;
   onDisconnect: (name: string) => void;
-  onCancelSignIn: (name: string) => void;
+  onCancelSignIn?: (name: string) => void;
   onReconnect: (
     name: string,
     opts?: {
@@ -560,7 +560,7 @@ interface ServersTabProps {
     options?: { onConfigSaved?: () => void }
   ) => void | Promise<void>;
   onDisconnect: (serverName: string) => void;
-  onCancelSignIn: (serverName: string) => void;
+  onCancelSignIn?: (serverName: string) => void;
   onReconnect: (
     serverName: string,
     options?: {
@@ -2072,7 +2072,10 @@ export function ServersTab({
                         clearPendingQuickConnectIfMatches(serverName);
                         onDisconnect(serverName);
                       }}
-                      onCancelSignIn={onCancelSignIn}
+                      onCancelSignIn={(serverName) => {
+                        clearPendingQuickConnectIfMatches(serverName);
+                        onCancelSignIn?.(serverName);
+                      }}
                       onReconnect={handleReconnectServer}
                       onRemove={(serverName) => {
                         clearPendingQuickConnectIfMatches(serverName);
@@ -2114,7 +2117,6 @@ export function ServersTab({
                       clearPendingQuickConnectIfMatches(serverName);
                       onDisconnect(serverName);
                     }}
-                    onCancelSignIn={onCancelSignIn}
                     onReconnect={handleReconnectServer}
                     onRemove={(serverName) => {
                       clearPendingQuickConnectIfMatches(serverName);

@@ -16,19 +16,12 @@ import { Gavel } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
-import type { JudgeCase } from "@/components/evals/goal-completion-presentation";
-
-export type JudgeAnswerState =
-  | { kind: "scored"; judgeCase: JudgeCase; threshold: number; gating: boolean }
-  | { kind: "judging" }
-  | { kind: "failed" }
-  | { kind: "needsOrgModel"; gating: boolean }
-  | { kind: "notRun" }
-  | { kind: "quickRun" }
-  | { kind: "suiteOff" }
-  | { kind: "skipped" }
-  /** A reviewer is labelling this trial and has not revealed the verdict. */
-  | { kind: "withheld" };
+import { JudgeEvidence } from "@/components/shared/session-quality/judge-evidence";
+import {
+  JUDGE_JOB_CAP_MESSAGE,
+  requiredJudgeRecoveryMessage,
+  type JudgeAnswerState,
+} from "@/components/shared/session-quality/goal-judge-display";
 
 /** The band a score falls in, in the words a reader would use. */
 function answerWord(passed: boolean, score: number, threshold: number): string {
@@ -39,6 +32,7 @@ function answerWord(passed: boolean, score: number, threshold: number): string {
 }
 
 export function JudgeAnswerRow({
+  iterationId,
   state,
   model,
   inline = false,
@@ -46,6 +40,7 @@ export function JudgeAnswerRow({
   onOpenSuiteSettings,
   children,
 }: {
+  iterationId?: string;
   state: JudgeAnswerState;
   /** The judge model's display name, when the run recorded one. */
   model?: string;
@@ -58,22 +53,32 @@ export function JudgeAnswerRow({
 }) {
   if (inline) {
     return (
-      <div
-        data-testid="judge-answer-row"
-        data-judge-state={state.kind}
-        className="space-y-1.5"
+      <JudgeEvidence
+        source={
+          state.kind === "scored" && iterationId ? { iterationId } : undefined
+        }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Gavel className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <Body
-            state={state}
-            model={model}
-            onRetry={onRetry}
-            onOpenSuiteSettings={onOpenSuiteSettings}
-          />
-        </div>
-        {state.kind === "withheld" ? children : null}
-      </div>
+        {({ warning, disclosure }) => (
+          <div
+            data-testid="judge-answer-row"
+            data-judge-state={state.kind}
+            className="space-y-1.5"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Gavel className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <Body
+                state={state}
+                model={model}
+                onRetry={onRetry}
+                onOpenSuiteSettings={onOpenSuiteSettings}
+              />
+              {warning}
+            </div>
+            {disclosure}
+            {state.kind === "withheld" ? children : null}
+          </div>
+        )}
+      </JudgeEvidence>
     );
   }
   return (
@@ -110,32 +115,21 @@ function Body({
   onOpenSuiteSettings?: () => void;
 }) {
   if (state.kind === "scored") {
-    const { judgeCase, threshold, gating } = state;
-    if (judgeCase.status === "error" || judgeCase.status === "skipped") {
-      return (
-        <>
-          <span className="text-xs text-muted-foreground">
-            The judge could not grade this iteration
-          </span>
-          {onRetry ? <RetryButton onRetry={onRetry} /> : null}
-        </>
-      );
-    }
-    const word = answerWord(judgeCase.passed, judgeCase.score, threshold);
+    const { score, passed, threshold, gating } = state;
+    const word = answerWord(passed, score, threshold);
     return (
       <>
         <span
           className={cn(
             "text-xs font-semibold",
-            judgeCase.passed ? "text-success" : "text-muted-foreground",
+            passed ? "text-success" : "text-muted-foreground",
           )}
           data-testid="judge-answer-word"
         >
           {word}
         </span>
         <span className="text-[11px] tabular-nums text-muted-foreground">
-          {Math.round(judgeCase.score * 100)}%
-          {model ? ` · ${model}` : null}
+          {Math.round(score * 100)}%{model ? ` · ${model}` : null}
         </span>
         {/* The chip's tooltip says what the role decides. */}
         <RoleChip role={gating ? "required" : "advisory"} />
@@ -145,15 +139,22 @@ function Body({
   if (state.kind === "judging") {
     return <span className="text-xs text-muted-foreground">Judging…</span>;
   }
-  if (state.kind === "needsOrgModel") {
+  if (state.kind === "needsOrgModel" || state.kind === "jobCapReached") {
+    const capped = state.kind === "jobCapReached";
+    const message = state.gating
+      ? requiredJudgeRecoveryMessage(capped, Boolean(onOpenSuiteSettings))
+      : capped
+        ? JUDGE_JOB_CAP_MESSAGE
+        : "Grading needs an organization judge model. Choose one on the run results to grade this run.";
     return (
       <>
         <span className="text-xs text-muted-foreground">
-          {!state.gating
-            ? "Grading needs an organization judge model. Choose one on the run results to grade this run."
-            : onOpenSuiteSettings
-              ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
-              : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+          {capped ? (
+            <>
+              <span>Not graded</span>:{" "}
+            </>
+          ) : null}
+          {message}
         </span>
         {state.gating && onOpenSuiteSettings ? (
           <Button
@@ -173,7 +174,13 @@ function Body({
     return (
       <>
         <span className="text-xs text-muted-foreground">
-          The judge could not grade this iteration
+          {state.notGradedReason ? (
+            <>
+              <span>Not graded</span>: {state.notGradedReason}
+            </>
+          ) : (
+            "The judge could not grade this iteration"
+          )}
         </span>
         {onRetry ? <RetryButton onRetry={onRetry} /> : null}
       </>
@@ -189,7 +196,7 @@ function Body({
   if (state.kind === "quickRun") {
     return (
       <span className="text-xs text-muted-foreground">
-        Quick runs are not graded — use Run test
+        Quick runs are not graded. Use Run test to grade this case.
       </span>
     );
   }
@@ -239,47 +246,4 @@ function RetryButton({ onRetry }: { onRetry: () => void }) {
       Retry
     </Button>
   );
-}
-
-/**
- * Which state a trial's judge is in.
- *
- * Pure so the states are testable without a run: the editor holds the live
- * data, this decides what the row says about it.
- */
-export function judgeAnswerState(input: {
-  /** Withhold the answer while a blind label is being taken. */
-  hidden?: boolean;
-  /** `compare:` batches are quick runs; they carry no `suiteRunId`. */
-  isQuickRun: boolean;
-  judgeEnabledOnSuite: boolean;
-  skippedForCase: boolean;
-  runJudgeStatus: "pending" | "completed" | "failed" | undefined;
-  needsOrgModel?: boolean;
-  judgeCase: JudgeCase | null | undefined;
-  threshold: number;
-  gating: boolean;
-}): JudgeAnswerState {
-  // Fails closed and FIRST: a label recorded as blind beside a visible
-  // verdict is not calibration data, and would inflate the agreement rate.
-  // Only a verdict is withheld: every later state reads `judgeCase` alone,
-  // and without one there is nothing to leak and no label control to lift
-  // the mask, so "hidden until you label" would never clear.
-  if (input.hidden && input.judgeCase) return { kind: "withheld" };
-  if (input.skippedForCase) return { kind: "skipped" };
-  if (!input.judgeEnabledOnSuite) return { kind: "suiteOff" };
-  if (input.isQuickRun) return { kind: "quickRun" };
-  if (input.judgeCase) {
-    return {
-      kind: "scored",
-      judgeCase: input.judgeCase,
-      threshold: input.threshold,
-      gating: input.gating,
-    };
-  }
-  if (input.runJudgeStatus === "pending") return { kind: "judging" };
-  if (input.needsOrgModel)
-    return { kind: "needsOrgModel", gating: input.gating };
-  if (input.runJudgeStatus === "failed") return { kind: "failed" };
-  return { kind: "notRun" };
 }

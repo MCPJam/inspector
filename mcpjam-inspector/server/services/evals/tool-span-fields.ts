@@ -76,6 +76,7 @@ function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
     tool: call.tool,
     toolCallId: call.toolCallId,
     startedAt: call.startedAt,
+    arguments: call.input,
     signal: call.abortSignal,
     ...(paused ? {} : { error }),
     result,

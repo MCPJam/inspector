@@ -9,13 +9,12 @@ import {
 } from "@mcpjam/sdk/host-compat";
 import {
   cloneHostTemplateInput,
-  hostConfigInputsEqual,
   hostConfigDtoToInput,
   emptyHostConfigInputV2,
   type HostConfigInputV2,
 } from "@/lib/client-config-v2";
 import { canonicalizeHostConfigV2 } from "@mcpjam/sdk/host-config/internal";
-import { addHostTemplateDefaults } from "../host-template-defaults";
+import { applyHostTemplate } from "../host-template-defaults";
 import { UpdateHostToLatestButton } from "../UpdateHostToLatestButton";
 import { toast } from "@/lib/toast";
 
@@ -143,59 +142,89 @@ describe("UpdateHostToLatestButton", () => {
     ).toBeDisabled();
   });
 
-  it("adds an absent preset default while preserving explicit choices", async () => {
-    const latest = catalogDraftFor("chatgpt");
+  it("turns resources back on when the latest client has them on", async () => {
+    const latest = catalogDraftFor("claude-desktop");
+    expect(latest.mcpProfile?.modelResources).toEqual({
+      list: true,
+      templates: false,
+      read: true,
+      omitUiFromLists: true,
+    });
+    const ui = renderButton({
+      initialDraft: {
+        ...latest,
+        mcpProfile: {
+          ...latest.mcpProfile,
+          profileVersion: 1,
+          modelResources: {
+            list: false,
+            templates: false,
+            read: false,
+            omitUiFromLists: true,
+          },
+        },
+      },
+    });
+    // A saved value that differs may be the user's own edit: the button works,
+    // but nothing pops up.
+    expect(toast.info).not.toHaveBeenCalled();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: /update to latest/i }));
+    expect(ui.draftRef.current.mcpProfile?.modelResources).toEqual(
+      latest.mcpProfile?.modelResources,
+    );
+    expect(toast.success).toHaveBeenCalledWith("Updated to latest");
     expect(
-      latest.mcpProfile?.apps?.pluginExtensions?.capabilities?.mentions,
-    ).toBe(false);
-    const initial: HostConfigInputV2 = {
-      ...latest,
+      screen.getByRole("button", { name: /update to latest/i }),
+    ).toBeDisabled();
+  });
+
+  it("matches the latest client settings and keeps what the user brought", async () => {
+    const latest = catalogDraftFor("chatgpt", "dark");
+    const brought = {
       modelId: "custom-model",
       systemPrompt: "Keep my instructions",
       temperature: 0.2,
-      computer: { kind: "personal", workdir: "/workspace/qa" },
+      requireToolApproval: !latest.requireToolApproval,
+      computer: { kind: "personal" as const, workdir: "/workspace/qa" },
       builtInToolIds: ["bash"],
       serverIds: ["server-qa"],
+      optionalServerIds: ["server-optional"],
       serverConnectionOverrides: {
         "server-qa": { requestTimeoutOverride: 4321 },
       },
-      mcpProfile: {
-        ...latest.mcpProfile,
-        profileVersion: 1,
-        apps: {
-          ...latest.mcpProfile?.apps,
-          mcpAppsOverrides: {
-            serverTools: false,
-            availableDisplayModes: ["inline"],
-          },
-          pluginExtensions: { enabled: true, capabilities: { forms: false } },
-        },
-      },
     };
-    const expected: HostConfigInputV2 = {
-      ...initial,
+    const initial: HostConfigInputV2 = {
+      ...latest,
+      ...brought,
+      respectToolVisibility: !latest.respectToolVisibility,
+      progressiveToolDiscovery: !latest.progressiveToolDiscovery,
+      connectionDefaults: {
+        headers: { "x-qa": "mine" },
+        requestTimeout: 4321,
+      },
+      clientCapabilities: { experimental: {}, custom: [] },
+      hostCapabilitiesOverride: { serverTools: false },
+      hostContext: { theme: "dark", locale: "xx" },
       mcpProfile: {
-        ...initial.mcpProfile,
         profileVersion: 1,
+        paginationTraversal: "firstPageOnly",
         apps: {
-          ...initial.mcpProfile?.apps,
-          mcpAppsOverrides: {
-            ...latest.mcpProfile?.apps?.mcpAppsOverrides,
-            serverTools: false,
-            availableDisplayModes: ["inline"],
-          },
-          pluginExtensions: {
-            ...latest.mcpProfile?.apps?.pluginExtensions,
-            enabled: true,
-            capabilities: {
-              ...latest.mcpProfile?.apps?.pluginExtensions?.capabilities,
-              forms: false,
-            },
-          },
+          mcpAppsOverrides: { availableDisplayModes: ["inline"] },
+          pluginExtensions: { enabled: false, capabilities: { forms: true } },
         },
       },
     };
     const untouched = structuredClone(initial);
+    const expected: HostConfigInputV2 = {
+      ...latest,
+      ...brought,
+      connectionDefaults: {
+        ...latest.connectionDefaults,
+        headers: { ...latest.connectionDefaults.headers, "x-qa": "mine" },
+      },
+    };
     const ui = renderButton({
       initialDraft: initial,
       initialName: "My QA client",
@@ -211,33 +240,6 @@ describe("UpdateHostToLatestButton", () => {
       expected,
     );
     expect(initial).toEqual(untouched);
-    expect(
-      screen.getByRole("button", { name: /update to latest/i }),
-    ).toBeDisabled();
-  });
-
-  it("does not overwrite an explicit false with a newer true default", () => {
-    const latest = catalogDraftFor("chatgpt");
-    const initial: HostConfigInputV2 = {
-      ...latest,
-      mcpProfile: {
-        ...latest.mcpProfile,
-        profileVersion: 1,
-        apps: {
-          ...latest.mcpProfile?.apps,
-          pluginExtensions: {
-            ...latest.mcpProfile?.apps?.pluginExtensions,
-            enabled: true,
-            capabilities: {
-              ...latest.mcpProfile?.apps?.pluginExtensions?.capabilities,
-              mentions: false,
-            },
-          },
-        },
-      },
-    };
-    renderButton({ initialDraft: initial });
-    expect(toast.info).not.toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: /update to latest/i }),
     ).toBeDisabled();
@@ -273,48 +275,6 @@ describe("UpdateHostToLatestButton", () => {
     expect(ui.onSaveLatest).toHaveBeenCalledOnce();
   });
 
-  it("keeps explicit capability payloads and false values while adding other defaults", async () => {
-    const latest = catalogDraftFor("chatgpt");
-    const initial: HostConfigInputV2 = {
-      ...latest,
-      clientCapabilities: { experimental: {}, custom: [] },
-      hostCapabilitiesOverride: { serverTools: false },
-      mcpProfile: {
-        profileVersion: 1,
-        apps: {
-          pluginExtensions: {
-            enabled: false,
-            capabilities: { mentions: false },
-          },
-          mcpAppsOverrides: {
-            availableDisplayModes: ["inline"],
-            toolResult: { content: { image: false } },
-          },
-        },
-      },
-    };
-    const ui = renderButton({ initialDraft: initial });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: /update to latest/i }));
-    expect(ui.draftRef.current.clientCapabilities).toMatchObject({
-      experimental: {},
-      custom: [],
-    });
-    expect(ui.draftRef.current.hostCapabilitiesOverride).toEqual({
-      serverTools: false,
-    });
-    expect(
-      ui.draftRef.current.mcpProfile?.apps?.pluginExtensions,
-    ).toMatchObject({ enabled: false, capabilities: { mentions: false } });
-    expect(
-      ui.draftRef.current.mcpProfile?.apps?.mcpAppsOverrides,
-    ).toMatchObject({
-      availableDisplayModes: ["inline"],
-      toolResult: { content: { image: false } },
-    });
-  });
-
   it("keeps an unsuccessful update as an unsaved draft and does not report success", async () => {
     const initial = { ...catalogDraftFor("chatgpt"), mcpProfile: undefined };
     const onSaveLatest = vi.fn().mockResolvedValue(false);
@@ -339,7 +299,9 @@ describe("UpdateHostToLatestButton", () => {
     });
     await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
     const [, options] = vi.mocked(toast.info).mock.calls[0];
-    expect(options?.description).toContain("keep your saved settings");
+    expect(options?.description).toBe(
+      `Match the latest ${catalogLabelFor("chatgpt")} settings. Your model, instructions and servers stay.`,
+    );
     await act(async () => options?.action?.onClick());
     act(() =>
       ui.setDraft({ ...ui.draftRef.current, modelId: "changed-model" }),
@@ -370,35 +332,27 @@ describe("UpdateHostToLatestButton", () => {
     },
   );
 
-  it("converges after the actual saved configuration canonicalizer", () => {
-    const latest = catalogDraftFor("chatgpt");
-    const sparse: HostConfigInputV2 = {
-      ...latest,
-      mcpProfile: {
-        ...latest.mcpProfile,
-        profileVersion: 1,
-        apps: {
-          ...latest.mcpProfile?.apps,
-          pluginExtensions: {
-            enabled: true,
-            capabilities: {
-              fileResources: false,
-              fileViewers: false,
-              localFiles: false,
-              forms: false,
-            },
-          },
-        },
-      },
-    };
-    const first = addHostTemplateDefaults(latest, sparse);
+  // Saving sorts ChatGPT's CSP lists, which used to look like a pending update.
+  it("is up to date once an updated client is saved and loaded again", () => {
     const saved = hostConfigDtoToInput({
-      ...cloneHostTemplateInput(canonicalizeHostConfigV2(first)),
+      ...cloneHostTemplateInput(
+        canonicalizeHostConfigV2(
+          applyHostTemplate(getCatalogTemplate(liveCatalog, "chatgpt"), {
+            ...catalogDraftFor("chatgpt"),
+            mcpProfile: undefined,
+          }),
+        ),
+      ),
       id: "saved-config",
       schemaVersion: 2,
     });
-    const second = addHostTemplateDefaults(latest, saved);
-    expect(second).toEqual(saved);
-    expect(hostConfigInputsEqual(saved, second)).toBe(true);
+    renderButton({
+      initialDraft: saved,
+      initialName: catalogLabelFor("chatgpt"),
+    });
+    const button = screen.getByRole("button", { name: "Update to latest" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "You're up to date");
+    expect(toast.info).not.toHaveBeenCalled();
   });
 });

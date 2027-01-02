@@ -48,6 +48,7 @@ export const pluginBindingDigest = (value: unknown) => {
 const PER_REQUEST_APP_PERMISSIONS = [
   "serverTools",
   "updateModelContext",
+  "contextDelivery",
   "message",
 ] as const;
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
@@ -67,7 +68,7 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
  *    and each feature route refuses its own capability per request
  *    (`PLUGIN_EXTENSION_DISABLED`). Launcher toggles (sidebar Apps,
  *    conversation panels, file viewers) gate new opens only.
- *  - `mcpProfile.apps.mcpAppsOverrides.{serverTools,updateModelContext,message}`
+ *  - `mcpProfile.apps.mcpAppsOverrides.{serverTools,updateModelContext,contextDelivery,message}`
  *    and `requireToolApproval`, recomputed by every request.
  *  - `mcpProfile.apps.modelContextPolicy`, the client's App context budgets.
  *    They bound what an App may add, not where it runs, so whatever enforces

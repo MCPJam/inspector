@@ -6,14 +6,14 @@
  * every DNS lookup and socket connect to a non-loopback destination, then
  * uses it the way a browser would and shuts it down with SIGTERM.
  *
- * Opted out, nothing reaches PostHog or Sentry — not at boot, where hosted
+ * Opted out, nothing reaches PostHog, Axiom or Sentry at boot, where hosted
  * mode reports its missing service credential through the logger; not in use,
  * where the browser asks for its flags and posts to the `/tlm` relay; and not
  * at shutdown, which flushes analytics — and the flags served come from the
  * flag file. A broken flag file is reported on stderr at boot, in production
  * and without verbose logging. The control boots the same server without the
  * opt-out and shows
- * the guard sees PostHog and Sentry attempts, so silence above is a result
+ * the guard sees PostHog, Axiom and Sentry attempts, so silence above is a result
  * rather than a guard that sees nothing.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,13 +35,18 @@ const FLAG_FILE = JSON.stringify({
 });
 
 const isTelemetryVendor = ({ target }: NetworkAttempt) =>
-  /(^|\.)(posthog\.com|sentry\.io)$/i.test(target);
+  /(^|\.)(posthog\.com|sentry\.io|axiom\.co)$/i.test(target);
+
+const AXIOM_FIXTURE = { AXIOM_TOKEN: "fixture-only", AXIOM_CLEAN_DATASET: "test" };
 
 /** Use the server the way a browser does, touching every telemetry path. */
 async function exercise(server: GuardedServer) {
   const get = (path: string, init?: RequestInit) =>
     fetch(`${server.baseUrl}${path}`, init);
-  const document = await (await get("/")).text();
+  const root = await get("/");
+  const document = await root.text();
+  const direct = await get("/index.html");
+  const index = await direct.text();
   const flags = await (
     await get(`/api/web/flags?distinct_id=${VISITOR}&platform=web`)
   ).json();
@@ -56,6 +61,8 @@ async function exercise(server: GuardedServer) {
   ]);
   return {
     document,
+    index,
+    caching: [root, direct].map((res) => res.headers.get("cache-control")),
     flags,
     relay: await Promise.all(
       relay.map(async (response) => ({
@@ -81,12 +88,13 @@ describe("a hosted server under DO_NOT_TRACK", () => {
     const started = await Promise.allSettled([
       startGuardedServer({
         env: {
+          ...AXIOM_FIXTURE,
           DO_NOT_TRACK: "1",
           MCPJAM_FEATURE_FLAGS_FILE: "flags.json",
         },
         files: { "flags.json": FLAG_FILE },
       }),
-      startGuardedServer({}),
+      startGuardedServer({ env: AXIOM_FIXTURE }),
       startGuardedServer({
         env: {
           DO_NOT_TRACK: "1",
@@ -125,7 +133,7 @@ describe("a hosted server under DO_NOT_TRACK", () => {
     }
   });
 
-  it("reaches neither PostHog nor Sentry at boot, in use, or at shutdown", () => {
+  it("blocks all three vendors at boot, in use, and at shutdown", () => {
     expect(optedOutBoot.filter(isTelemetryVendor)).toEqual([]);
     expect(optedOutExit, optedOut.output()).toBe(0);
     expect(optedOut.attempts().filter(isTelemetryVendor)).toEqual([]);
@@ -148,6 +156,33 @@ describe("a hosted server under DO_NOT_TRACK", () => {
     });
   });
 
+  it("injects the same opt-out on a direct index request", () => {
+    expect(optedOutUse.index).toContain('"doNotTrack":true');
+    expect(optedOutUse.caching).toEqual(["no-store", "no-store"]);
+  });
+
+  it("keeps both documents, flag lookups, relay and shutdown quiet with only the MCPJam opt-out", async () => {
+    const server = await startGuardedServer({
+      env: {
+        MCPJAM_TELEMETRY_DISABLED: "1",
+        ...AXIOM_FIXTURE,
+      },
+    });
+    try {
+      const result = await exercise(server);
+      expect(result.document).toContain('"doNotTrack":true');
+      expect(result.index).toContain('"doNotTrack":true');
+      expect(result.caching).toEqual(["no-store", "no-store"]);
+      expect(result.flags).toEqual({ flags: {} });
+      expect(result.relay.map((r) => r.status)).toEqual([403, 403, 403]);
+      expect(await server.stop()).toBe(0);
+      expect(server.attempts().filter(isTelemetryVendor)).toEqual([]);
+    } finally {
+      await server.stop();
+      removeScratch(server);
+    }
+  }, 120_000);
+
   it("serves only allowlisted flag-file answers", () => {
     expect(optedOutUse.flags).toEqual({
       flags: {
@@ -167,9 +202,10 @@ describe("a hosted server under DO_NOT_TRACK", () => {
     expect(brokenFlagsServed).toEqual({ flags: {} });
   });
 
-  it("control: without it, the guard sees the server reach PostHog and Sentry", () => {
+  it("the enabled control attempts to reach PostHog, Sentry and Axiom", () => {
     const vendors = controlAttempts.filter(isTelemetryVendor).map((a) => a.target);
     expect(vendors.some((host) => /(^|\.)posthog\.com$/i.test(host)), control.output()).toBe(true);
     expect(vendors.some((host) => /(^|\.)sentry\.io$/i.test(host)), control.output()).toBe(true);
+    expect(vendors.some((host) => /(^|\.)axiom\.co$/i.test(host))).toBe(true);
   });
 });

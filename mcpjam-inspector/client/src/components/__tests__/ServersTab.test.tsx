@@ -43,8 +43,8 @@ vi.mock("posthog-js", async (importOriginal) => {
     default: { ...actual.default, captureException: posthogCaptureException },
   };
 });
-vi.mock("@/lib/PosthogUtils", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/PosthogUtils")>()),
+vi.mock("@/lib/session-privacy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session-privacy")>()),
   isErrorCaptureSurface: () => true,
   isCredentialBearingPath: () => false,
 }));
@@ -576,7 +576,6 @@ describe("ServersTab shared detail modal", () => {
     projectServers,
     onConnect: vi.fn(),
     onDisconnect: vi.fn(),
-    onCancelSignIn: vi.fn(),
     onReconnect: vi.fn().mockResolvedValue(undefined),
     onUpdate: vi.fn().mockResolvedValue({
       ok: true,
@@ -1878,7 +1877,6 @@ describe("ServersTab installed plugins", () => {
     projectServers,
     onConnect: vi.fn(),
     onDisconnect: vi.fn(),
-    onCancelSignIn: vi.fn(),
     onReconnect: vi.fn().mockResolvedValue(undefined),
     onUpdate: vi.fn(),
     onRemove: vi.fn(),
@@ -2053,7 +2051,6 @@ describe("ServersTab server canvas route", () => {
     projectServers,
     onConnect: vi.fn(),
     onDisconnect: vi.fn(),
-    onCancelSignIn: vi.fn(),
     onReconnect: vi.fn().mockResolvedValue(undefined),
     onUpdate: vi.fn(),
     onRemove: vi.fn(),

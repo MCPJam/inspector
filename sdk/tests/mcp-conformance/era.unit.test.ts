@@ -107,6 +107,7 @@ describe("CHECK_ERAS map", () => {
       "ping",
       "logging-set-level",
       "late-cancellation-tolerated",
+      "protocol-version-header-invalid-rejected",
       "server-sse-polling-session",
       "server-sse-streams-functional",
       "notification-post-accepted",
@@ -124,6 +125,8 @@ describe("CHECK_ERAS map", () => {
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
       "post-response-content-type",
+      // Every revision says how a notification is refused.
+      "notification-refusal-http-error",
       "tools-list",
       "tools-input-schemas-valid",
       "prompts-list",
@@ -257,10 +260,11 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
+        "modern-no-requests-on-listen-stream",
       ])
     );
 
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(3);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(

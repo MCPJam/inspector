@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { LocalHarnessComposerNotice } from "@/components/harness/LocalHarnessComposerNotice";
 import { LocalHarnessTrustDialog } from "@/components/harness/LocalHarnessTrustDialog";
 import { useLocalHarnessController } from "@/hooks/useLocalHarnessTarget";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { ensureLocalHarnessReady } from "@/lib/local-harness-consent";
 
 export interface CompareLaneLocalConsentScope {

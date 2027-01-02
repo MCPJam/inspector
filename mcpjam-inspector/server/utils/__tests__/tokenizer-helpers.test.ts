@@ -82,6 +82,7 @@ describe("mapModelIdToTokenizerBackend", () => {
         "gpt-6-luna",
         "gpt-6-sol",
         "gpt-6.1-sol",
+        "gpt-6.3-astra",
       ]) {
         expect(mapModelIdToTokenizerBackend(id)).toBe("openai/gpt-5");
         expect(mapModelIdToTokenizerBackend(`openai/${id}`)).toBe(

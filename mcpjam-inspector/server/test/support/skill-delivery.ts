@@ -7,6 +7,8 @@
  * engine is handed through the code each engine runs, never through
  * `resolveTurnSkills` itself.
  */
+import { createHash } from "node:crypto";
+import { computeSkillVersionHash, sha256HexOfText } from "@mcpjam/sdk";
 import type { PinnedSkillArtifact } from "../../../shared/skill-types.js";
 import type { PluginRuntimeAttribution } from "../../services/environments/plugin-attribution.js";
 import type { ResolvedEnvironmentRuntime } from "../../services/environments/runtime.js";
@@ -104,6 +106,9 @@ export function pluginPin(
 export function serverPin(
   overrides: Partial<RunPinnedSkill> = {},
 ): RunPinnedSkill {
+  const name = overrides.name ?? "search";
+  const description = overrides.description ?? "Search the docs server.";
+  const content = overrides.content ?? "# Search";
   return {
     serverSkillId: "ss_docs_search",
     serverSkillVersionId: "ssv_docs_search_2",
@@ -112,14 +117,50 @@ export function serverPin(
     skillUri: "skill://docs/search",
     serverSkillVersionNumber: 2,
     serverSkillCapturedAt: 1_700_000_000_000,
-    name: "search",
-    description: "Search the docs server.",
-    content: "# Search",
-    contentHash: "hash-search",
+    name,
+    description,
+    content,
+    contentHash: createHash("sha256")
+      .update(JSON.stringify({ schemaVersion: 1, name, description, content }))
+      .digest("hex"),
     modelRef: "docs/search",
     sharing: "project",
     channels: ["mcp-server"],
     ...overrides,
+  };
+}
+
+export const SERVER_SKILL_FILE = { path: "docs/guide.md", content: "# Guide" };
+
+export async function serverPinWithFile(): Promise<RunPinnedSkill> {
+  const pin = serverPin();
+  const { name, description, content } = pin;
+  const { path, content: fileContent } = SERVER_SKILL_FILE;
+  const fileHash = await sha256HexOfText(fileContent);
+  const skillUri = "skill://docs/search/SKILL.md";
+  const markdownHash = await sha256HexOfText(
+    `---\nname: ${name}\ndescription: ${description}\n---\n${content}`,
+  );
+  return {
+    ...pin,
+    skillUri,
+    aggregateHash: await computeSkillVersionHash({
+      skillUri,
+      frontmatter: { name, description },
+      resources: [
+        { uri: skillUri, digest: `sha256:${markdownHash}` },
+        { uri: `skill://docs/search/${path}`, digest: `sha256:${fileHash}` },
+      ],
+      contentSha256: await sha256HexOfText(content),
+    }),
+    files: [
+      {
+        path,
+        contentHash: fileHash,
+        size: Buffer.byteLength(fileContent),
+        url: dataUrl(fileContent, "text/markdown"),
+      },
+    ],
   };
 }
 
@@ -442,7 +483,7 @@ export function evalEnvironment(): {
           name: server.name,
           description: server.description,
           content: server.content,
-          contentSha256: server.contentHash,
+          contentSha256: createHash("sha256").update(server.content).digest("hex"),
           versionHash: server.contentHash,
           versionNumber: 2,
           capturedAt: 1_700_000_000_000,

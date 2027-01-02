@@ -36,6 +36,15 @@ export const REQUEST_TIMEOUT = -32001;
 
 export const LISTEN_PROBE_TIMEOUT_MS = 5_000;
 
+/**
+ * A task id the server never issued. Fabricated rather than derived from a
+ * real one: a mutated real id could collide with a live task on a busy server,
+ * and a probe for an unknown task must never touch one.
+ */
+export function unknownTaskId(): string {
+  return `mcpjam-conformance-unknown-task-${Date.now()}`;
+}
+
 export type UndeclaredProbeOutcome =
   /** Rejected with -32021: the required behavior. */
   | "rejected"

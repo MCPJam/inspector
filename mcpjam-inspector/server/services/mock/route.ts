@@ -21,6 +21,7 @@
 import { randomUUID } from "node:crypto";
 import {
   buildMock,
+  listMockSkills,
   MockRecordRefusedError,
   NO_REAL_SERVER,
   type MockCallEvent,
@@ -32,6 +33,7 @@ import {
 import type { ManagerCallerContext } from "../../routes/web/auth.js";
 import { logger } from "../../utils/logger.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
+import { fullManifestDigest } from "../../../shared/server-skill-refs.js";
 import { MOCK_CALLS_HEADER, formatMockCalls } from "./answer-marks.js";
 import { actorDigest, resolveMock, type ResolvedMock } from "./backend.js";
 import { anonymousLiveReal } from "./anonymous-forward.js";
@@ -59,6 +61,17 @@ import { backendTaskStore } from "./task-store.js";
 
 export const MOCK_VERSION_HEADER = "x-mcpjam-mock-version";
 export const DEFAULT_MOCK_PROFILE: MockDialProfile = { timeoutMs: 30_000 };
+
+const JOURNEY_DISCOVERY_METHODS = new Set([
+  "server/discover",
+  "initialize",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "resources/list",
+  "resources/templates/list",
+  "prompts/list",
+]);
 
 /** Who is calling and how they proved it, whichever door they came through. */
 export type MockDoor =
@@ -184,12 +197,14 @@ async function admit(
   if (door.kind === "anonymous") return admitAnonymous(request, mockId, deps.anonymous);
   const caller = identityOf(door.caller);
   if (door.kind === "in-process" && door.signIn) {
+    if (door.journeyRun !== undefined || door.journeyReferenceBase) throw new MockRefusal("forbidden");
     // MCPJam's own dialer holds the person's stored sign-in: the token door
     // names them, and the dialer's own bearer serves them.
     const admitted = await admitMockToken(
       mockId,
       { resolveCredential: door.grant, downstreamBearer: async () => door.bearerToken },
       deps.resolveToken,
+      door.pinnedVersion,
     );
     const person = admitted.caller.workosUserId;
     // A dialer with no user id is no one the token can name: refuse it.
@@ -202,19 +217,52 @@ async function admit(
     }
     return { ...admitted, caller, bearerToken: door.bearerToken };
   }
-  // A test run's URL (external clients only) names the run to serve; the
-  // backend checks it, and its owner and epoch, on this and every request.
-  const run = door.kind === "http" ? runOfUrl(request.url) : undefined;
+  // The URL or the hosted runner's private binding selects a run. The backend
+  // checks ownership and epoch on every request.
+  const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
+  const run = door.kind === "http" ? runOfUrl(request.url) : journeyRun;
   if (run === "incomplete") throw new MockRefusal("run_url_invalid");
-  const grant = door.kind === "in-process" ? door.grant : undefined;
+  const grant = door.kind === "in-process" && !journeyRun ? door.grant : undefined;
   const { bearerToken } = door;
   const resolved = await (deps.resolve ?? resolveMock)({ mockId, caller, bearerToken, grant, ...(run && { run }) });
   // A grant minted for one project opens nothing in another, whatever the
   // dialer's own context says.
-  if (door.kind === "in-process" && door.projectId !== resolved.projectId) {
-    throw new MockRefusal("forbidden");
+  if (door.kind === "in-process") {
+    if (door.projectId !== resolved.projectId) throw new MockRefusal("forbidden");
+    if (door.pinnedVersion !== undefined && (resolved.mockId !== mockId || resolved.version !== door.pinnedVersion)) {
+      throw new MockRefusal("forbidden");
+    }
+    if (door.journeyReferenceBase &&
+      (door.pinnedVersion === undefined ||
+       resolved.baseServerId !== door.journeyReferenceBase.serverId ||
+       resolved.baseJourneyReferenceVersion !== door.journeyReferenceBase.version)) {
+      throw new MockRefusal("forbidden");
+    }
+    if (journeyRun !== undefined && (resolved.baseServerId ||
+        (journeyRun && (resolved.run?.runId !== journeyRun.runId || resolved.run.epoch !== journeyRun.epoch)))) {
+      throw new MockRefusal("forbidden");
+    }
   }
   return { resolved, caller, bearerToken };
+}
+
+async function reviewedSkillFile(
+  resolved: ResolvedMock,
+  scope: MockDoorContext["journeySkillScope"],
+  uri: string,
+) {
+  if (!scope || scope.serverId !== resolved.mockId) return false;
+  const skill = scope.skills.find((entry) => entry.files.some((file) => file.uri === uri));
+  if (!skill || skill.files.some((file) => scope.excludedUris.includes(file.uri))) return false;
+  const approved = skill.files.find((file) => file.uri === uri);
+  if (!approved) return false;
+  // Use the SDK's own manifest, not a URI prefix or a matching resource template.
+  const listed = await listMockSkills(resolved.definition, []);
+  const resources = listed.find((entry) => entry.uri === skill.uri)?.resources;
+  if (!Array.isArray(resources)) return false;
+  const file = resources.find((entry) => entry.uri === uri);
+  return file?.digest === `sha256:${approved.digest}` &&
+    file.size === approved.size && (await fullManifestDigest(resources)) === skill.manifestDigest;
 }
 
 export async function serveMock(
@@ -223,6 +271,21 @@ export async function serveMock(
   door: MockDoor,
   deps: MockRouteDeps = {},
 ): Promise<Response> {
+  const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
+  const journey = journeyRun !== undefined;
+  const reference = door.kind === "in-process" && !!door.journeyReferenceBase;
+  const journeyFacts = journey || reference ? await readRequestFacts(request) : undefined;
+  const skillDoor = door.kind === "in-process" && journey && !reference &&
+    door.pinnedVersion !== undefined && door.profile.advertiseSkillsExtension;
+  if (
+    journeyFacts &&
+    !JOURNEY_DISCOVERY_METHODS.has(journeyFacts.method ?? "") &&
+    !(skillDoor && journeyFacts.method === "skills/list") &&
+    !(skillDoor && journeyRun && journeyFacts.resourceUri) &&
+    !((journeyRun || reference) && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)
+  ) {
+    return mockRefusalResponse("forbidden");
+  }
   let admitted: AdmittedCaller;
   try {
     const answer = await admit(request, mockId, door, deps);
@@ -239,6 +302,11 @@ export async function serveMock(
     return mockRefusalResponse("unavailable");
   }
   const { resolved, caller, bearerToken } = admitted;
+  if (journeyFacts?.resourceUri && (door.kind !== "in-process" ||
+      !await reviewedSkillFile(resolved, door.journeySkillScope, journeyFacts.resourceUri))) {
+    return mockRefusalResponse("forbidden");
+  }
+  const facts = journeyFacts ?? await readRequestFacts(request);
   const anonymous = door.kind === "anonymous";
   // A mock token never goes past the token door.
   const grant = door.kind === "in-process" && !door.signIn ? door.grant : undefined;
@@ -259,7 +327,6 @@ export async function serveMock(
           grant,
           signal,
         });
-  const facts = await readRequestFacts(request);
   // An ordinary connection works on the version's shared records; a run's URL on the run's own copy.
   const context: MockStateContext = resolved.run
     ? { scope: "run", runId: resolved.run.runId, epoch: resolved.run.epoch }
@@ -298,7 +365,7 @@ export async function serveMock(
     });
   const sharedBus = acquireSharedBus(
     // Anonymous callers are strangers to each other: each request gets a bus of its own.
-    anonymous
+    anonymous || reference
       ? `anonymous|${randomUUID()}`
       : sharedBusKey({ caller, bearerToken, mockId, version: resolved.version, run: resolved.run }),
     onBusError,
@@ -346,12 +413,12 @@ export async function serveMock(
       observer,
       bus: feedBus ? withFeed(sharedBus.bus, feedBus) : sharedBus.bus,
       records: {
-        store: anonymous ? INERT_RECORDS : (deps.recordStore ?? recordStoreFor)({ mockId, version: resolved.version, door, bearer }),
+        store: anonymous || reference ? INERT_RECORDS : (deps.recordStore ?? recordStoreFor)({ mockId, version: resolved.version, door, bearer }),
         context,
       },
       ...(admitted.auth && { auth: admitted.auth }),
       tasks: {
-        store: anonymous ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
+        store: anonymous || journey || reference ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
         owner: caller.workosUserId ?? actorDigest(caller, bearerToken),
         onError: (error) =>
           logger.warn("[mock-route] a mock task could not be stored", {

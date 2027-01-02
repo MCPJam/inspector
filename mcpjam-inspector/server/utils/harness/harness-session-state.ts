@@ -11,6 +11,7 @@
 import { type Harness } from "@mcpjam/sdk/host-config/internal";
 import type { ExecutionScope } from "../execution-scope.js";
 import { logger } from "../logger.js";
+import { headlessLocalHarness } from "./local/headless.js";
 import type { HarnessResetReason } from "@/shared/harness-session";
 import {
   readHarnessEvidenceDecision,
@@ -201,6 +202,9 @@ export async function postSessionState(
 ): Promise<
   { ok: true; payload: any } | { ok: false; status: number; error: string }
 > {
+  // A headless run (`mcpjam test`) keeps its lanes in its own process.
+  const headless = headlessLocalHarness();
+  if (headless) return headless.sessions.post(pathSuffix, body);
   const url = new URL(
     `/web/harness/session-state/${pathSuffix}`,
     getConvexHttpUrl()

@@ -106,6 +106,57 @@ it("dismisses only the focused owner and waits for every input before reopening"
   expect(unchangedGuest.current).toBe(guest);
 });
 
+it("only reveals the selected App and releases fullscreen while input is pending", () => {
+  const exit = vi.fn();
+  function Pane({
+    name,
+    owner,
+    waiting,
+  }: {
+    name: string;
+    owner: string | null;
+    waiting: boolean;
+  }) {
+    const view = useFullscreenDismissal({
+      fullscreen: true,
+      enabled: true,
+      canInline: false,
+      unowned: name !== owner,
+      hostInputPending: waiting,
+      element: () => null,
+      inline: vi.fn(),
+      exit: () => exit(name),
+      open: vi.fn(),
+    });
+    return (
+      <button hidden={view.collapsed} onClick={view.dismiss}>
+        {name}
+      </button>
+    );
+  }
+  const chat = (owner: string | null, waiting = false) => (
+    <>
+      <Pane name="library" owner={owner} waiting={waiting} />
+      <Pane name="tray" owner={owner} waiting={false} />
+    </>
+  );
+  const view = render(chat("library"));
+  const library = screen.getByText("library");
+  fireEvent.click(library);
+  view.rerender(chat("tray"));
+  expect(library.hidden).toBe(true);
+  expect(screen.getByText("tray").hidden).toBe(false);
+  view.rerender(chat("tray", true));
+  view.rerender(chat("library", true));
+  expect(library.hidden).toBe(true);
+  expect(exit).toHaveBeenCalledTimes(2);
+  view.rerender(chat(null));
+  expect(library.hidden).toBe(true);
+  view.rerender(chat("library"));
+  expect(library.hidden).toBe(false);
+  expect(screen.getByText("tray").hidden).toBe(true);
+});
+
 it("keeps the committed owner's callbacks when a concurrent render suspends", async () => {
   const exit = vi.fn();
   const pending = new Promise<void>(() => {});
