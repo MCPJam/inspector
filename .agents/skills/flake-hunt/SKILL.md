@@ -22,7 +22,6 @@ node .github/scripts/flake-hunt.mjs --cache <dir on a disk with room>
 | `--workflow <file>` | `test.yml`                      | repeatable; `lint.yml` covers Build and Test    |
 | `--cache <dir>`     | `<tmpdir>/mcpjam-flake-hunt`    | logs and job lists; a second run is cheap       |
 | `--max-calls N`     | `1000`                          | stops before spending more; the report says so  |
-| `--top N`, `--json` | `20`, off                       | length and format of the output                 |
 
 A cold 14-day run of `test.yml` costs a few hundred calls. A warm rerun on the
 same UTC day refetches the run lists of today and the two days before once they
@@ -71,7 +70,7 @@ for a faster loop run `npx vitest run <file>` from `mcpjam-inspector/`.
 Read each exit code directly, never through a pipe.
 
 If it never fails alone, add the load CI has: run it beside its shard
-(`-- --shard=N/6`, with N from the job name), or run two or three copies of
+(`-- --shard=N/18`, with N from the job name), or run two or three copies of
 the loop at once, or both. Record the failure rate before you change code.
 
 When the race is on a file, a tight read loop beside the suspected writer
@@ -104,4 +103,4 @@ PR that it was app code. Otherwise report it with the evidence.
 Run the same loop, under the same load, with at least as many iterations as
 it took to reproduce the failure, and more than 30 for a rare one. Report the
 loop count and failure count before and after. Then run the checks in
-`preflight-ci`.
+`verify-before-pr`.

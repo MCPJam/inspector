@@ -11,13 +11,17 @@ export function cleanLine(line) {
   return line.replace(ANSI, "").replace(TIMESTAMP, "").replace(/\r$/, "");
 }
 
+// Example job links per test, and entries per list in the report.
+const EXAMPLES = 3;
+const TOP = 20;
+
 const FAILED_JOB = new Set(["failure", "timed_out"]);
 
 /**
  * The failed jobs that passed on a later try of the same commit.
  *
  * `tries` is every attempt of every run of one workflow and event on one
- * head SHA: `{ runId, attempt, startedAt, jobs }`. Tries are ordered by when
+ * head SHA: `{ attempt, startedAt, jobs }`. Tries are ordered by when
  * the attempt started, since a rerun of an older run can start after a newer
  * run failed. A failed job flaked when a later try ran a job of the same name
  * that passed. A skipped job, or one the later try did not run, proves
@@ -27,28 +31,16 @@ export function findFlakedJobs(tries) {
   const ordered = [...tries].sort(
     (a, b) => a.startedAt.localeCompare(b.startedAt) || a.attempt - b.attempt,
   );
-  const flaked = [];
-  ordered.forEach((attemptRecord, index) => {
-    const later = ordered.slice(index + 1);
-    for (const job of attemptRecord.jobs) {
-      if (!FAILED_JOB.has(job.conclusion)) continue;
-      const passedBy = later.find((other) =>
-        other.jobs.some(
-          (otherJob) =>
-            otherJob.name === job.name && otherJob.conclusion === "success",
-        ),
-      );
-      if (passedBy) {
-        flaked.push({
-          job,
-          runId: attemptRecord.runId,
-          attempt: attemptRecord.attempt,
-          passedOn: { runId: passedBy.runId, attempt: passedBy.attempt },
-        });
-      }
-    }
+  return ordered.flatMap(({ jobs }, index) => {
+    const passedLater = new Set(
+      ordered
+        .slice(index + 1)
+        .flatMap((later) => later.jobs)
+        .filter((job) => job.conclusion === "success")
+        .map((job) => job.name),
+    );
+    return jobs.filter((job) => FAILED_JOB.has(job.conclusion) && passedLater.has(job.name));
   });
-  return flaked;
 }
 
 // Parts of an error message that change between runs of the same failure.
@@ -154,35 +146,20 @@ function parsePlaywright(lines) {
 /**
  * The tests a failed job log names: Vitest `FAIL` lines, Vitest unhandled
  * errors (attributed to the file they came from) and Playwright failures.
- * Each failure appears once even when the log prints it twice.
+ * Each failure appears once even when the log prints it twice. `error` is the
+ * first `##[error]` line: why a job failed when no test did.
  */
-export function parseFailures(logText) {
+export function parseLog(logText) {
   const lines = logText.split("\n").map(cleanLine);
-  const failures = [];
-  for (const line of lines) {
-    const fail = parseVitestFail(line);
-    if (fail) failures.push(fail);
-  }
-  failures.push(...parseUnhandled(lines), ...parsePlaywright(lines));
-  const seen = new Set();
-  return failures.filter((failure) => {
-    const key = failureKey(failure);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const named = [...lines.map(parseVitestFail).filter(Boolean), ...parseUnhandled(lines), ...parsePlaywright(lines)];
+  const error = lines.map((line) => /##\[error\](.*)$/.exec(line)).find(Boolean);
+  return {
+    failures: [...new Map(named.map((failure) => [failureKey(failure), failure])).values()],
+    error: error ? normalizeMessage(error[1]) : null,
+  };
 }
 
-/** The first `##[error]` line of a log: why a job failed when no test did. */
-export function firstError(logText) {
-  for (const raw of logText.split("\n")) {
-    const match = /##\[error\](.*)$/.exec(cleanLine(raw));
-    if (match) return normalizeMessage(match[1]);
-  }
-  return null;
-}
-
-export function failureKey({ kind, file, name }) {
+function failureKey({ kind, file, name }) {
   return `${kind}\u0000${file}\u0000${name}`;
 }
 
@@ -190,10 +167,10 @@ export function failureKey({ kind, file, name }) {
  * Ranks failures by the number of flaked jobs they appeared in.
  *
  * `events` is one entry per flaked job: `{ url, jobName, workflow, date,
- * failures }`. A job whose log names no test is ranked under its job name and
+ * failures, error }`. A job whose log names no test is ranked under its job name and
  * first error, so infrastructure failures still show up.
  */
-export function rankFlakes(events, { examples = 3 } = {}) {
+export function rankFlakes(events) {
   const tests = new Map();
   const files = new Map();
   for (const event of events) {
@@ -219,7 +196,7 @@ export function rankFlakes(events, { examples = 3 } = {}) {
       };
       entry.count += 1;
       entry.jobs.add(`${event.workflow} / ${event.jobName}`);
-      if (entry.examples.length < examples) entry.examples.push(event.url);
+      if (entry.examples.length < EXAMPLES) entry.examples.push(event.url);
       if (event.date > entry.lastSeen) entry.lastSeen = event.date;
       tests.set(key, entry);
       if (!fileSeen.has(failure.file)) {
@@ -241,7 +218,7 @@ export function rankFlakes(events, { examples = 3 } = {}) {
 }
 
 /** The report as text for a terminal. */
-export function formatReport(ranking, summary, { top = 20 } = {}) {
+export function formatReport(ranking, summary) {
   const lines = [
     `Flake report for ${summary.repo}, ${summary.since} to ${summary.until} (${summary.workflows.join(", ")})`,
     `${summary.runs} completed runs, ${summary.retriedCommits} commits tried more than once, ${summary.flakedJobs} jobs failed and then passed.`,
@@ -251,9 +228,9 @@ export function formatReport(ranking, summary, { top = 20 } = {}) {
         : ""
     }.`,
     "",
-    `Top ${Math.min(top, ranking.tests.length)} flaky tests:`,
+    `Top ${Math.min(TOP, ranking.tests.length)} flaky tests:`,
   ];
-  ranking.tests.slice(0, top).forEach((entry, index) => {
+  ranking.tests.slice(0, TOP).forEach((entry, index) => {
     const project = entry.project ? `[${entry.project}] ` : "";
     lines.push(
       `${String(index + 1).padStart(2)}. ${entry.count}x  ${entry.kind}  ${project}${entry.file}`,
@@ -263,7 +240,7 @@ export function formatReport(ranking, summary, { top = 20 } = {}) {
     );
   });
   lines.push("", "Flaked jobs per test file:");
-  for (const { file, count } of ranking.files.slice(0, top)) {
+  for (const { file, count } of ranking.files.slice(0, TOP)) {
     lines.push(`  ${String(count).padStart(3)}  ${file}`);
   }
   return lines.join("\n");

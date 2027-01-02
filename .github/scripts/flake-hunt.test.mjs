@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createGitHub, hunt, parseArgs, windowDays } from "./flake-hunt.mjs";
-import { cleanLine, findFlakedJobs, firstError, formatReport, parseFailures, rankFlakes } from "./flake-hunt-report.mjs";
+import { cleanLine, findFlakedJobs, formatReport, parseLog, rankFlakes } from "./flake-hunt-report.mjs";
 
 const ts = "2026-11-21T18:25:24.6503458Z ";
 const red = (text) => `\x1b[31m${text}\x1b[39m`;
@@ -56,8 +56,8 @@ test("cleanLine strips colour codes and the runner timestamp", () => {
   assert.equal(cleanLine(`${ts}${red("FAIL")} x\r`), "FAIL x");
 });
 
-test("parseFailures reads each Vitest FAIL line once, with or without a project", () => {
-  assert.deepEqual(parseFailures(vitestLog), [
+test("parseLog reads each Vitest FAIL line once, with or without a project", () => {
+  assert.deepEqual(parseLog(vitestLog).failures, [
     { kind: "test", project: "client", file: "client/src/a.test.tsx", name: "Suite > opens the dialog" },
     { kind: "test", project: "server", file: "server/b.test.ts", name: "handles > a > nested name" },
     { kind: "test", project: "client", file: "client/src/d.test.tsx", name: "joins the project directory" },
@@ -65,8 +65,8 @@ test("parseFailures reads each Vitest FAIL line once, with or without a project"
   ]);
 });
 
-test("parseFailures attributes unhandled errors to the file they came from", () => {
-  assert.deepEqual(parseFailures(unhandledLog), [
+test("parseLog attributes unhandled errors to the file they came from", () => {
+  assert.deepEqual(parseLog(unhandledLog).failures, [
     {
       kind: "unhandled",
       project: null,
@@ -82,59 +82,56 @@ test("parseFailures attributes unhandled errors to the file they came from", () 
   ]);
 });
 
-test("parseFailures reads Playwright failures but not its flaky list", () => {
-  assert.deepEqual(parseFailures(playwrightLog), [
+test("parseLog reads Playwright failures but not its flaky list", () => {
+  assert.deepEqual(parseLog(playwrightLog).failures, [
     { kind: "playwright", project: "chromium", file: "e2e/smoke.spec.ts", name: "opens the app" },
     { kind: "playwright", project: "chromium", file: "e2e/oauth.spec.ts", name: "OAuth › finishes the flow" },
   ]);
 });
 
-test("firstError returns the first ##[error] message", () => {
-  assert.equal(firstError(vitestLog), "Process completed with exit code 1.");
-  assert.equal(firstError("nothing here"), null);
+test("parseLog returns the first ##[error] message", () => {
+  assert.equal(parseLog(vitestLog).error, "Process completed with exit code 1.");
+  assert.equal(parseLog("nothing here").error, null);
 });
 
 const job = (name, conclusion, id = Math.random()) => ({ id, name, conclusion, url: `job/${id}` });
 
 test("findFlakedJobs pairs a failed job with a later attempt that passed it", () => {
   const flaked = findFlakedJobs([
-    { runId: 1, attempt: 2, startedAt: "2026-11-20T00:30:00Z", jobs: [job("Inspector Tests 3/6", "success"), job("Run Tests", "success")] },
+    { attempt: 2, startedAt: "2026-11-20T00:30:00Z", jobs: [job("Inspector Tests 3/6", "success"), job("Run Tests", "success")] },
     {
-      runId: 1,
       attempt: 1,
       startedAt: "2026-11-20T00:00:00Z",
       jobs: [job("Inspector Tests 3/6", "failure", 11), job("Run Tests", "success", 12)],
     },
   ]);
   assert.deepEqual(
-    flaked.map(({ job: failed, passedOn }) => [failed.id, passedOn]),
-    [[11, { runId: 1, attempt: 2 }]],
+    flaked.map((failed) => failed.id),
+    [11],
   );
 });
 
 test("findFlakedJobs matches by job name across runs on the same SHA", () => {
   const flaked = findFlakedJobs([
     {
-      runId: 1,
       attempt: 1,
       startedAt: "2026-11-20T00:00:00Z",
       jobs: [job("A", "failure", 1), job("B", "failure", 2), job("C", "cancelled", 3)],
     },
     {
-      runId: 2,
       attempt: 1,
       startedAt: "2026-11-20T01:00:00Z",
       jobs: [job("A", "success"), job("B", "failure"), job("C", "success")],
     },
   ]);
-  assert.deepEqual(flaked.map(({ job: failed }) => failed.id), [1]);
+  assert.deepEqual(flaked.map((failed) => failed.id), [1]);
 });
 
 test("findFlakedJobs ignores a failure that no later try passed", () => {
   assert.deepEqual(
     findFlakedJobs([
-      { runId: 2, attempt: 1, startedAt: "2026-11-20T01:00:00Z", jobs: [job("A", "success")] },
-      { runId: 3, attempt: 1, startedAt: "2026-11-20T02:00:00Z", jobs: [job("A", "failure")] },
+      { attempt: 1, startedAt: "2026-11-20T01:00:00Z", jobs: [job("A", "success")] },
+      { attempt: 1, startedAt: "2026-11-20T02:00:00Z", jobs: [job("A", "failure")] },
     ]),
     [],
   );
@@ -143,8 +140,8 @@ test("findFlakedJobs ignores a failure that no later try passed", () => {
 test("findFlakedJobs does not count a later success that skipped or dropped the job", () => {
   assert.deepEqual(
     findFlakedJobs([
-      { runId: 1, attempt: 1, startedAt: "2026-11-20T00:00:00Z", jobs: [job("A", "failure"), job("B", "failure")] },
-      { runId: 1, attempt: 2, startedAt: "2026-11-20T01:00:00Z", jobs: [job("A", "skipped"), job("C", "success")] },
+      { attempt: 1, startedAt: "2026-11-20T00:00:00Z", jobs: [job("A", "failure"), job("B", "failure")] },
+      { attempt: 2, startedAt: "2026-11-20T01:00:00Z", jobs: [job("A", "skipped"), job("C", "success")] },
     ]),
     [],
   );
@@ -153,16 +150,13 @@ test("findFlakedJobs does not count a later success that skipped or dropped the 
 test("findFlakedJobs orders tries by when the attempt started, not when its run was created", () => {
   // Run 1 is older, but its second attempt started after run 2 failed.
   const flaked = findFlakedJobs([
-    { runId: 1, attempt: 1, startedAt: "2026-11-20T00:00:00Z", jobs: [job("A", "failure", 1)] },
-    { runId: 2, attempt: 1, startedAt: "2026-11-20T01:00:00Z", jobs: [job("A", "failure", 2)] },
-    { runId: 1, attempt: 2, startedAt: "2026-11-20T02:00:00Z", jobs: [job("A", "success")] },
+    { attempt: 1, startedAt: "2026-11-20T00:00:00Z", jobs: [job("A", "failure", 1)] },
+    { attempt: 1, startedAt: "2026-11-20T01:00:00Z", jobs: [job("A", "failure", 2)] },
+    { attempt: 2, startedAt: "2026-11-20T02:00:00Z", jobs: [job("A", "success")] },
   ]);
   assert.deepEqual(
-    flaked.map(({ job: failed, passedOn }) => [failed.id, passedOn]),
-    [
-      [1, { runId: 1, attempt: 2 }],
-      [2, { runId: 1, attempt: 2 }],
-    ],
+    flaked.map((failed) => failed.id),
+    [1, 2],
   );
 });
 
@@ -177,12 +171,11 @@ test("rankFlakes counts flaked jobs per test and per file, newest first on ties"
       { url: "u3", jobName: "Inspector Tests 2/6", workflow: "test.yml", date: "2026-11-15", failures: [c] },
       { url: "u4", jobName: "Packaging", workflow: "test.yml", date: "2026-11-11", failures: [], error: "npm ci failed" },
     ],
-    { examples: 1 },
   );
   assert.deepEqual(
     ranking.tests.map((entry) => [entry.name, entry.count, entry.examples, entry.lastSeen]),
     [
-      ["one", 2, ["u1"], "2026-11-12"],
+      ["one", 2, ["u1", "u2"], "2026-11-12"],
       ["three", 1, ["u3"], "2026-11-15"],
       ["npm ci failed", 1, ["u4"], "2026-11-11"],
       ["two", 1, ["u1"], "2026-11-10"],
@@ -212,9 +205,9 @@ test("parseArgs defaults to test.yml over 14 days and rejects unknown flags", ()
   const options = parseArgs([]);
   assert.equal(options.days, 14);
   assert.deepEqual(options.workflows, ["test.yml"]);
-  assert.deepEqual(parseArgs(["--workflow", "lint.yml", "--days", "3"]).workflows, ["lint.yml"]);
+  assert.deepEqual(parseArgs(["--workflow", "lint.yml", "--workflow", "test.yml"]).workflows, ["lint.yml", "test.yml"]);
   assert.throws(() => parseArgs(["--days", "0"]), /positive whole number/);
-  assert.throws(() => parseArgs(["--retry"]), /Unknown option/);
+  assert.throws(() => parseArgs(["--retry"]), { code: "ERR_PARSE_ARGS_UNKNOWN_OPTION" });
 });
 
 test("windowDays lists each UTC day of the window, oldest first", () => {
@@ -237,7 +230,8 @@ function fakeGh(
     },
   } = {},
 ) {
-  return async ([, path]) => {
+  return async (args) => {
+    const path = args.at(-1);
     calls.push(path);
     if (path.includes("/workflows/test.yml/runs")) {
       const listed = path.includes(`created=${today}..`) ? runs : [];
@@ -248,6 +242,7 @@ function fakeGh(
       const list = jobs[`${attempt[1]}/${attempt[2]}`];
       return JSON.stringify({ total_count: list.length, jobs: list });
     }
+    assert.ok(args.includes("--allow-escape-sequences"), "gh refuses to print a coloured log without the flag");
     if (path.endsWith("/jobs/70/logs")) return vitestLog;
     if (path.endsWith("/jobs/71/logs")) throw new Error("gh api ... exited 1: gh: HTTP 404");
     throw new Error(`unexpected path ${path}`);
@@ -263,8 +258,8 @@ async function withCache(body) {
   }
 }
 
-const huntWith = (cache, maxCalls, run, flags = []) =>
-  hunt({ ...parseArgs(["--days", "1", "--cache", cache, ...flags]), maxCalls }, createGitHub({ maxCalls, run }));
+const huntWith = (cache, maxCalls, run) =>
+  hunt({ ...parseArgs(["--days", "1", "--cache", cache]), maxCalls }, createGitHub({ maxCalls, run }));
 
 test("hunt ranks a rerun's failures and reads them from the cache the second time", () =>
   withCache(async (cache) => {
@@ -316,14 +311,17 @@ test("hunt counts a job that passed inside a later cancelled run", () =>
     assert.equal(result.ranking.tests[0].name, "Suite > opens the dialog");
   }));
 
-test("hunt keeps each repository's run lists apart in a shared cache", () =>
-  withCache(async (cache) => {
-    await huntWith(cache, 50, fakeGh([]), ["--repo", "a/one"]);
-    const calls = [];
-    const second = await huntWith(cache, 50, fakeGh(calls), ["--repo", "b/two"]);
-    assert.ok(calls.length > 0 && calls.every((path) => path.startsWith("repos/b/two/")));
-    assert.equal(second.summary.flakedJobs, 2);
-  }));
+test("a log is read without the escape-sequence flag when gh does not know it", async () => {
+  const github = createGitHub({
+    maxCalls: 1,
+    run: async (args) => {
+      if (args.includes("--allow-escape-sequences")) throw new Error("gh exited 1: unknown flag: --allow-escape-sequences");
+      return vitestLog;
+    },
+  });
+  assert.equal(await github.log("repos/o/r/actions/jobs/1/logs"), vitestLog);
+  assert.equal(github.calls, 1);
+});
 
 test("hunt reports how far it got when it stops at the call budget", () =>
   withCache(async (cache) => {

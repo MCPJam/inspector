@@ -1,8 +1,7 @@
 // Finds the tests that fail CI and then pass when the same commit runs again.
 //
 //   node .github/scripts/flake-hunt.mjs [--days 14] [--workflow test.yml]...
-//       [--repo MCPJam/inspector] [--cache <dir>] [--top 20] [--json]
-//       [--max-calls 1000]
+//       [--cache <dir>] [--max-calls 1000]
 //
 // It reads GitHub Actions runs through `gh api`, groups every attempt of every
 // run by workflow, event and head SHA, and treats a job that failed on one try
@@ -10,18 +9,20 @@
 // jobs' logs, pulls out the failing Vitest and Playwright tests, and ranks
 // them by how many flaked jobs they appeared in.
 //
-// Logs, finished attempts' job lists and run lists are cached per repository
-// under --cache (default: <tmpdir>/mcpjam-flake-hunt), so a second run the
-// same day costs only the run lists of the last two days. --max-calls stops
-// the hunt before it spends more of the shared 5,000-an-hour API limit; the
-// report then says it is partial and how far it got.
+// Logs, finished attempts' job lists and run lists are cached under --cache
+// (default: <tmpdir>/mcpjam-flake-hunt), so a second run the same day refetches
+// only recent run lists and reads the job lists and logs that are new.
+// --max-calls stops the hunt before it spends more of the shared 5,000-an-hour
+// API limit; the report then says it is partial and how far it got.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { findFlakedJobs, firstError, formatReport, parseFailures, rankFlakes } from "./flake-hunt-report.mjs";
+import { parseArgs as parseFlags } from "node:util";
+import { findFlakedJobs, formatReport, parseLog, rankFlakes } from "./flake-hunt-report.mjs";
 
+const REPO = "MCPJam/inspector";
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A day's run list can still change while its runs are being retried.
 const RECENT_DAY_TTL_MS = 60 * 60 * 1000;
@@ -29,39 +30,22 @@ const RECENT_DAY_TTL_MS = 60 * 60 * 1000;
 // conclusion, so until then a day's run list is refetched daily.
 const RERUN_WINDOW_MS = 30 * DAY_MS;
 
-export function parseArgs(argv) {
-  const options = {
-    days: 14,
-    workflows: [],
-    repo: "MCPJam/inspector",
-    cache: join(tmpdir(), "mcpjam-flake-hunt"),
-    top: 20,
-    json: false,
-    maxCalls: 1000,
+export function parseArgs(args) {
+  const { values } = parseFlags({
+    args,
+    options: {
+      days: { type: "string", default: "14" },
+      workflow: { type: "string", multiple: true, default: ["test.yml"] },
+      cache: { type: "string", default: join(tmpdir(), "mcpjam-flake-hunt") },
+      "max-calls": { type: "string", default: "1000" },
+    },
+  });
+  const count = (flag) => {
+    const parsed = Number(values[flag]);
+    if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(`--${flag} needs a positive whole number`);
+    return parsed;
   };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
-    const value = () => {
-      const next = argv[++index];
-      if (next === undefined) throw new Error(`${flag} needs a value`);
-      return next;
-    };
-    const number = () => {
-      const parsed = Number(value());
-      if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(`${flag} needs a positive whole number`);
-      return parsed;
-    };
-    if (flag === "--days") options.days = number();
-    else if (flag === "--workflow") options.workflows.push(value());
-    else if (flag === "--repo") options.repo = value();
-    else if (flag === "--cache") options.cache = value();
-    else if (flag === "--top") options.top = number();
-    else if (flag === "--max-calls") options.maxCalls = number();
-    else if (flag === "--json") options.json = true;
-    else throw new Error(`Unknown option ${flag}`);
-  }
-  if (options.workflows.length === 0) options.workflows.push("test.yml");
-  return options;
+  return { days: count("days"), workflows: values.workflow, cache: values.cache, maxCalls: count("max-calls") };
 }
 
 class BudgetSpent extends Error {}
@@ -69,17 +53,28 @@ class BudgetSpent extends Error {}
 /** `gh api` with a call counter that refuses to pass `maxCalls`. */
 export function createGitHub({ maxCalls, run = runGh }) {
   let calls = 0;
+  const spend = () => {
+    if (calls >= maxCalls) throw new BudgetSpent(`spent the ${maxCalls}-call budget`);
+    calls += 1;
+  };
   return {
     get calls() {
       return calls;
     },
-    async api(path) {
-      if (calls >= maxCalls) throw new BudgetSpent(`spent the ${maxCalls}-call budget`);
-      calls += 1;
-      return run(["api", path]);
-    },
     async json(path) {
-      return JSON.parse(await this.api(path));
+      spend();
+      return JSON.parse(await run(["api", path]));
+    },
+    // Job logs hold colour codes, which newer `gh` versions refuse to print
+    // without this flag and older ones do not know.
+    async log(path) {
+      spend();
+      try {
+        return await run(["api", "--allow-escape-sequences", path]);
+      } catch (error) {
+        if (!/unknown flag/.test(error.message)) throw error;
+        return run(["api", path]);
+      }
     },
   };
 }
@@ -123,7 +118,7 @@ export function windowDays(days, now = Date.now()) {
 
 // The run list endpoint returns at most 1,000 runs per query, so the window
 // is read one day at a time.
-async function listRuns(github, cache, { repo, workflow, day, today }) {
+async function listRuns(github, cache, { workflow, day, today }) {
   const key = `${workflow.replace(/[^\w.-]/g, "_")}-${day}.json`;
   const age = Date.parse(today) - Date.parse(day);
   const ageLimit = age > RERUN_WINDOW_MS ? Infinity : age > 2 * DAY_MS ? DAY_MS : RECENT_DAY_TTL_MS;
@@ -132,7 +127,7 @@ async function listRuns(github, cache, { repo, workflow, day, today }) {
   const runs = [];
   for (let page = 1; ; page += 1) {
     const body = await github.json(
-      `repos/${repo}/actions/workflows/${workflow}/runs?created=${day}..${day}&per_page=100&page=${page}`,
+      `repos/${REPO}/actions/workflows/${workflow}/runs?created=${day}..${day}&per_page=100&page=${page}`,
     );
     if (body.total_count > 1000) {
       process.stderr.write(`warning: ${workflow} has ${body.total_count} runs on ${day}; GitHub lists only 1,000\n`);
@@ -147,7 +142,6 @@ async function listRuns(github, cache, { repo, workflow, day, today }) {
         status: run.status,
         conclusion: run.conclusion,
         createdAt: run.created_at,
-        url: run.html_url,
       })),
     );
     if (body.workflow_runs.length < 100 || runs.length >= Math.min(body.total_count, 1000)) break;
@@ -156,14 +150,14 @@ async function listRuns(github, cache, { repo, workflow, day, today }) {
   return runs;
 }
 
-async function listJobs(github, cache, repo, runId, attempt) {
+async function listJobs(github, cache, runId, attempt) {
   const key = `${runId}-${attempt}.json`;
   const cached = cache.read("jobs", key);
   if (cached) return JSON.parse(cached);
   const jobs = [];
   for (let page = 1; ; page += 1) {
     const body = await github.json(
-      `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
+      `repos/${REPO}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
     );
     jobs.push(
       ...body.jobs.map((job) => ({
@@ -182,19 +176,18 @@ async function listJobs(github, cache, repo, runId, attempt) {
   return jobs;
 }
 
-async function jobLog(github, cache, repo, jobId) {
+async function jobLog(github, cache, jobId) {
   const key = `${jobId}.log`;
   const cached = cache.read("logs", key);
   if (cached !== null) return cached;
   let text;
   try {
-    text = await github.api(`repos/${repo}/actions/jobs/${jobId}/logs`);
+    text = await github.log(`repos/${REPO}/actions/jobs/${jobId}/logs`);
   } catch (error) {
     // GitHub drops some jobs' logs; the job still counts, under this reason.
     const gone = /HTTP (404|410)/.exec(error.message);
     if (!gone) throw error;
-    text = `##[error]log unavailable (HTTP ${gone[1]})
-`;
+    text = `##[error]log unavailable (HTTP ${gone[1]})`;
   }
   cache.write("logs", key, text);
   return text;
@@ -216,15 +209,15 @@ function retriedCommits(runs) {
 // Every attempt of every run on one commit, with its job list. A successful
 // attempt's jobs are fetched too: a job it skipped or did not run did not pass.
 // A cancelled attempt can hold jobs that finished before the cancel.
-async function triesOf(github, cache, repo, group) {
+async function triesOf(github, cache, group) {
   const tries = [];
   for (const run of group) {
     for (let attempt = 1; attempt <= run.attempt; attempt += 1) {
       const final = attempt === run.attempt;
       if (final && !["success", "failure", "timed_out", "cancelled"].includes(run.conclusion)) continue;
-      const jobs = await listJobs(github, cache, repo, run.id, attempt);
+      const jobs = await listJobs(github, cache, run.id, attempt);
       const starts = jobs.map((job) => job.startedAt).filter(Boolean).sort();
-      tries.push({ runId: run.id, attempt, startedAt: starts[0] ?? run.createdAt, jobs });
+      tries.push({ attempt, startedAt: starts[0] ?? run.createdAt, jobs });
     }
   }
   return { workflow: group[0].workflow, tries };
@@ -246,13 +239,11 @@ const flakeEvent = (job, workflow, log) => ({
   jobName: job.name,
   workflow,
   date: job.completedAt ?? "",
-  failures: parseFailures(log),
-  error: firstError(log),
+  ...parseLog(log),
 });
 
 export async function hunt(options, github = createGitHub(options)) {
-  // One directory per --repo: run list keys hold only the workflow and day.
-  const cache = createCache(join(options.cache, options.repo.replace(/[^\w.-]/g, "_")));
+  const cache = createCache(options.cache);
   const days = windowDays(options.days);
   const today = days.at(-1);
   const runs = [];
@@ -264,16 +255,16 @@ export async function hunt(options, github = createGitHub(options)) {
   let budgetHit = await untilBudget(async () => {
     for (const workflow of options.workflows) {
       for (const day of days) {
-        runs.push(...(await listRuns(github, cache, { repo: options.repo, workflow, day, today })));
+        runs.push(...(await listRuns(github, cache, { workflow, day, today })));
         runListsRead += 1;
       }
     }
     stage = "reading attempts";
     retried = retriedCommits(runs);
-    for (const group of retried) commits.push(await triesOf(github, cache, options.repo, group));
+    for (const group of retried) commits.push(await triesOf(github, cache, group));
   });
   const flaked = commits.flatMap(({ workflow, tries }) =>
-    findFlakedJobs(tries).map((flake) => ({ ...flake, workflow })),
+    findFlakedJobs(tries).map((job) => ({ job, workflow })),
   );
   if (!budgetHit) {
     stage = "reading logs";
@@ -281,16 +272,16 @@ export async function hunt(options, github = createGitHub(options)) {
     // machine's resources, and each finished log stays counted on a budget stop.
     budgetHit = await untilBudget(async () => {
       for (const { job, workflow } of flaked) {
-        events.push(flakeEvent(job, workflow, await jobLog(github, cache, options.repo, job.id)));
+        events.push(flakeEvent(job, workflow, await jobLog(github, cache, job.id)));
       }
     });
   }
   // Flaked jobs found before a budget stop still rank, under their job name.
   for (const { job, workflow } of flaked.slice(events.length)) {
-    events.push(flakeEvent(job, workflow, "##[error]log not read (call budget spent)\n"));
+    events.push(flakeEvent(job, workflow, "##[error]log not read (call budget spent)"));
   }
   const summary = {
-    repo: options.repo,
+    repo: REPO,
     since: days[0],
     until: today,
     workflows: options.workflows,
@@ -304,7 +295,7 @@ export async function hunt(options, github = createGitHub(options)) {
     budgetHit,
     stoppedWhile: budgetHit ? stage : null,
   };
-  return { summary, ranking: rankFlakes(events), events };
+  return { summary, ranking: rankFlakes(events) };
 }
 
 async function main() {
@@ -316,11 +307,7 @@ async function main() {
     );
   }
   const { summary, ranking } = await hunt(options);
-  process.stdout.write(
-    options.json
-      ? `${JSON.stringify({ summary, ...ranking }, null, 2)}\n`
-      : `${formatReport(ranking, summary, { top: options.top })}\n`,
-  );
+  process.stdout.write(`${formatReport(ranking, summary)}\n`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
