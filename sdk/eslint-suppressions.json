@@ -12,6 +12,11 @@
       "count": 1
     }
   },
+  "src/contract/credit-recovery.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
   "src/contract/friction-signals.ts": {
     "no-useless-assignment": {
       "count": 1
@@ -32,14 +37,9 @@
       "count": 1
     }
   },
-  "src/events-conformance/receiver.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
   "src/events-conformance/runner.ts": {
     "prettier/prettier": {
-      "count": 102
+      "count": 79
     }
   },
   "src/http-server-doctor.ts": {
@@ -224,6 +224,11 @@
   },
   "tests/eval-execution-variants.test.ts": {
     "prefer-const": {
+      "count": 1
+    }
+  },
+  "tests/events-conformance/cursor-probe.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
