@@ -108,7 +108,7 @@ test("a mint that redirects is never cached for replay", async (t) => {
   assert.equal(redirecting.counts.POST, 2);
 });
 
-test("a run keeps fill values out of its output and report", async (t) => {
+async function keepsSecretsOut(t, command, reportNames) {
   // The app echoes what was typed in a failing request and a console error.
   const server = createServer((request, response) => {
     const found = request.url === "/";
@@ -130,7 +130,7 @@ test("a run keeps fill values out of its output and report", async (t) => {
     rmSync(out, { recursive: true, force: true });
   });
   const steps = [
-    { goto: "/" },
+    { goto: "/#token=sekret-token" },
     { fill: "label=URL", value: "http://my-host.test:9/mcp?x=y" },
     { waitFor: "text=never shown" },
   ];
@@ -139,7 +139,7 @@ test("a run keeps fill values out of its output and report", async (t) => {
       process.execPath,
       [
         join(import.meta.dirname, "..", "inspector-driver.mjs"),
-        "run",
+        command,
         JSON.stringify(steps),
         "--base-url",
         `http://127.0.0.1:${server.address().port}`,
@@ -154,6 +154,21 @@ test("a run keeps fill values out of its output and report", async (t) => {
   assert.equal(code, 1, stdout);
   assert.match(stdout, /http-404 .*\[redacted\]/);
   assert.match(stdout, /cannot reach \[redacted\]/);
-  const report = readFileSync(join(out, "run-final.json"), "utf8");
-  for (const text of [stdout, report]) assert.doesNotMatch(text, /my-host/);
-});
+  const reports = reportNames.map((name) =>
+    readFileSync(join(out, name), "utf8"),
+  );
+  for (const text of [stdout, ...reports]) {
+    assert.doesNotMatch(text, /my-host|sekret/);
+  }
+}
+
+test("a run keeps fill values and goto tokens out of its output and report", (t) =>
+  keepsSecretsOut(t, "run", ["run-final.json"]));
+
+test("a record keeps fill values and goto tokens out of its evidence", (t) =>
+  keepsSecretsOut(t, "record", [
+    "light-final.json",
+    "dark-final.json",
+    "evidence.json",
+    "evidence.md",
+  ]));
