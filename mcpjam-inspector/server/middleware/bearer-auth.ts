@@ -457,6 +457,7 @@ export async function bearerAuthMiddleware(
       });
     }
     c.set("workosUserId", verdict.sub);
+    c.set("analyticsVerifiedAuthKitSubject", verdict.sub);
     if (verdict.sid) c.set("workosSessionId", verdict.sid);
     return next();
   }
@@ -484,6 +485,7 @@ export async function bearerAuthMiddleware(
   if (verdict.kind === "foreign_audience") {
     // Who to count in usage analytics, and nothing else: see `analyticsUserId`.
     c.set("analyticsUserId", verdict.sub);
+    c.set("analyticsVerifiedAuthKitSubject", verdict.sub);
   }
 
   // Everything else passes through UNVERIFIED, exactly as every JWT used to:
