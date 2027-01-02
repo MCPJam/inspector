@@ -1,83 +1,24 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { checkEdit } from "./hook.mjs";
-import { countFile } from "./rules.mjs";
-import {
-  countSpawnWithoutErrorListener,
-  fetchCallsWithoutSignal,
-} from "./review-rules.mjs";
+import { RULES, countFile } from "./rules.mjs";
+import { spawnsWithoutErrorListener } from "./review-rules.mjs";
 
-const fetches = (text) => fetchCallsWithoutSignal(text, "a.ts").length;
-
+const RATCHET = fileURLToPath(new URL("./ratchet.mjs", import.meta.url));
 const CHILD_PROCESS = 'import { spawn, fork } from "node:child_process";\n';
 const spawns = (body) =>
-  countSpawnWithoutErrorListener(CHILD_PROCESS + body, "a.ts");
+  spawnsWithoutErrorListener(CHILD_PROCESS + body, "a.ts").length;
 
 describe("review rules", () => {
   it("runs through countFile like the other rules", () => {
-    const counts = countFile("sdk/src/x.ts", "await fetch(url);\n");
-    assert.equal(counts["fetch-without-signal"], 1);
-    assert.equal(counts["spawn-without-error-listener"], 0);
-  });
-
-  it("does not count a Python fetch call", () => {
-    const counts = countFile("sdk/python/x.py", "response = fetch(url)\n");
-    assert.equal(counts["fetch-without-signal"], 0);
-  });
-
-  it("reads a slash after postfix ++ or an identifier named of as division", () => {
-    assert.equal(fetches("const x = n++ / 2; fetch(u); const y = 1 / 3;\n"), 1);
-    assert.equal(fetches("const z = of / 2; fetch(u); const w = 6 / 3;\n"), 1);
-    assert.equal(fetches("for (const m of /fetch(x)/g.exec(s)) go(m);\n"), 0);
-  });
-
-  it("counts fetch calls whose missing signal is visible", () => {
-    assert.equal(fetches("const r = await fetch(url);\n"), 1);
-    assert.equal(fetches('await fetch(`${base}/x`, { method: "POST" });\n'), 1);
-    assert.equal(fetches("globalThis.fetch(url, { headers });\n"), 1);
-    assert.equal(fetches("fetch(a);\nfetch(b);\n"), 2);
-    assert.equal(fetches("const r = ok ? await fetch(url) : cached;\n"), 1);
-  });
-
-  it("does not count fetch calls that pass a signal or may carry one", () => {
-    assert.equal(fetches("await fetch(url, { signal });\n"), 0);
-    assert.equal(
-      fetches("await fetch(url, { signal: AbortSignal.timeout(5000) });\n"),
-      0,
-    );
-    assert.equal(fetches("await fetch(url, init);\n"), 0);
-    assert.equal(fetches('await fetch(url, { ...init, method: "GET" });\n'), 0);
-    assert.equal(fetches("const f = (...args) => fetch(...args);\n"), 0);
-    assert.equal(
-      fetches('await fetch(url, { "signal": AbortSignal.timeout(25) });\n'),
-      0,
-    );
-  });
-
-  it("reads only the options' own signal, and counts one set to undefined", () => {
-    assert.equal(
-      fetches('await fetch(url, { headers: { signal: "blue" } });\n'),
-      1,
-    );
-    assert.equal(fetches("await fetch(url, { signal: undefined });\n"), 1);
-    assert.equal(fetches("await fetch(url, { signal: null });\n"), 1);
-    assert.equal(fetches("await fetch(url, { signal: opts.signal });\n"), 0);
-  });
-
-  it("does not count fetch in comments, strings, methods or other objects", () => {
-    assert.equal(fetches("// a later fetch(url) retries\n"), 0);
-    assert.equal(fetches("/* fetch (paging) */\n"), 0);
-    assert.equal(fetches('const src = "e.waitUntil(fetch(url))";\n'), 0);
-    assert.equal(
-      fetches("export default { async fetch(request, env) { return x; } };\n"),
-      0,
-    );
-    assert.equal(
-      fetches("class W { fetch(request: Request): Response { return r; } }\n"),
-      0,
-    );
-    assert.equal(fetches("await client.fetch(url);\n"), 0);
-    assert.equal(fetches("const r = /fetch(x)/.test(s);\n"), 0);
+    const text = `${CHILD_PROCESS}const child = spawn("x");\n`;
+    const counts = countFile("sdk/src/x.ts", text);
+    assert.equal(counts["spawn-without-error-listener"], 1);
   });
 
   it("counts a spawned child that nothing listens to for errors", () => {
@@ -121,9 +62,9 @@ describe("review rules", () => {
     );
     assert.equal(spawns('return spawn("x", { stdio: "inherit" });\n'), 0);
     assert.equal(spawns('const src = `const child = spawn("x");`;\n'), 0);
-    assert.equal(
-      countSpawnWithoutErrorListener('const child = spawn("x");\n', "a.ts"),
-      0,
+    assert.deepEqual(
+      spawnsWithoutErrorListener('const child = spawn("x");\n', "a.ts"),
+      [],
       "spawn from a module that is not child_process",
     );
   });
@@ -150,12 +91,87 @@ describe("review rules", () => {
   });
 
   it("prints the fix from the edit hook", () => {
+    const after = `${CHILD_PROCESS}const child = spawn("x");\n`;
     const problem = checkEdit("sdk/src/a.ts", {
-      before: "const a = 1;",
-      after: "await fetch(url);",
-      fileBefore: "const a = 1;\n",
-      fileAfter: "await fetch(url);\n",
+      before: "",
+      after,
+      fileBefore: "",
+      fileAfter: after,
     });
-    assert.match(problem, /no `signal`: \+1\. Pass a `signal`/);
+    assert.match(problem, /no `error` listener: \+1\. Add `child\.on/);
+  });
+});
+
+describe("review rules in the ratchet", () => {
+  const repo = mkdtempSync(join(tmpdir(), "slop-warn-"));
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: repo });
+  const write = (path, text) => writeFileSync(join(repo, path), text);
+  const run = (env = {}) => {
+    const { status, stdout } = spawnSync("node", [RATCHET, "--base", "base"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_STEP_SUMMARY: "",
+        GITHUB_ACTIONS: "true",
+        ...env,
+      },
+    });
+    const annotated = [...stdout.matchAll(/^::warning file=(.+),line=(\d+)::/gm)];
+    return { status, stdout, lines: annotated.map((m) => `${m[1]}:${m[2]}`) };
+  };
+
+  const old = 'function old() {\n  const child = spawn("x");\n}\n';
+  const handled =
+    'function ok() {\n  const child = spawn("x");\n  child.on("error", f);\n}\n';
+  git("init", "-q");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "test");
+  write("a.ts", CHILD_PROCESS + old + handled);
+  git("add", ".");
+  git("commit", "-qm", "base");
+  git("tag", "base");
+
+  it("warns on the added line, not on existing ones, and passes", () => {
+    const added = 'function b() {\n  const child = spawn("x");\n}\n';
+    write("a.ts", CHILD_PROCESS + added + old + handled);
+    const result = run();
+    assert.equal(result.status, 0);
+    assert.deepEqual(result.lines, ["a.ts:3"]);
+    assert.match(result.stdout, /Warnings \(non-blocking\)/);
+    // hook.mjs blocks the end of a turn on this line.
+    assert.doesNotMatch(result.stdout, /Files that added to a rising rule/);
+  });
+
+  it("warns on the child whose listener was removed", () => {
+    const unhandled = handled.replace('  child.on("error", f);\n', "");
+    write("a.ts", `// moved down\n${CHILD_PROCESS}${old}${unhandled}`);
+    assert.deepEqual(run().lines, ["a.ts:7"]);
+  });
+
+  it("escapes the path of a new file, and annotates only in GitHub Actions", () => {
+    write("a.ts", CHILD_PROCESS + old + handled);
+    write("b,c.ts", CHILD_PROCESS + old);
+    assert.deepEqual(run().lines, ["b%2Cc.ts:3"]);
+    const local = run({ GITHUB_ACTIONS: "" });
+    assert.equal(local.status, 0);
+    assert.deepEqual(local.lines, []);
+    assert.match(local.stdout, /`b,c\.ts:3`/);
+  });
+
+  it("still fails when another rule rises with it", () => {
+    write("d.ts", "export const d = c as any;\n");
+    const result = run();
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.lines, ["b%2Cc.ts:3"]);
+    assert.match(result.stdout, /d\.ts`: as-any \+1/);
+  });
+
+  it("warns for no other rule", () => {
+    assert.deepEqual(
+      RULES.filter((rule) => rule.warnOnly).map((rule) => rule.id),
+      ["spawn-without-error-listener"],
+    );
   });
 });

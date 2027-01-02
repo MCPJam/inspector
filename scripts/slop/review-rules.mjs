@@ -2,83 +2,12 @@
  * Ratchet rules for bug classes that reviewers kept flagging on inspector PRs
  * and that the syntax tree can find with few false positives. `rules.mjs`
  * spreads them into RULES, so the ratchet, the scorecard and the edit hook
- * enforce them like the rest.
+ * read them like the rest.
  *
- * Both rules read calls from the syntax tree (`parse.mjs`), so a call named
- * in a comment, a string or a regex literal does not count.
+ * Calls are read from the syntax tree (`parse.mjs`), so one named in a
+ * comment, a string or a regex literal does not count.
  */
 import { parse, typescript, walk } from "./parse.mjs";
-
-/** `fetch`, `globalThis.fetch`, `window.fetch` or `self.fetch`; not `client.fetch`. */
-function isGlobalFetch(callee) {
-  const ts = typescript();
-  if (ts.isIdentifier(callee)) return callee.text === "fetch";
-  return (
-    ts.isPropertyAccessExpression(callee) &&
-    callee.name.text === "fetch" &&
-    ts.isIdentifier(callee.expression) &&
-    ["globalThis", "window", "self"].includes(callee.expression.text)
-  );
-}
-
-/** The name of an object literal property, quoted or not. */
-function propertyName(property) {
-  const ts = typescript();
-  const name = property.name;
-  return name && (ts.isIdentifier(name) || ts.isStringLiteral(name))
-    ? name.text
-    : undefined;
-}
-
-/** `undefined`, `null` or `void 0`: a signal property that passes none. */
-function isAbsent(value) {
-  const ts = typescript();
-  return (
-    (ts.isIdentifier(value) && value.text === "undefined") ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    ts.isVoidExpression(value)
-  );
-}
-
-/**
- * Whether a `fetch` call visibly passes no signal: no options, or an options
- * object whose own `signal` is missing, `undefined` or `null`. A `signal`
- * nested deeper, as in `headers`, is not the request's. Options passed as a
- * variable, a call or a spread may carry one, so they do not count, and nor
- * does a pass-through `fetch(...args)`.
- */
-function passesNoSignal(call) {
-  const ts = typescript();
-  if (call.arguments.some(ts.isSpreadElement)) return false;
-  const init = call.arguments[1];
-  if (init === undefined) return true;
-  if (!ts.isObjectLiteralExpression(init)) return false;
-  if (init.properties.some(ts.isSpreadAssignment)) return false;
-  const signal = init.properties.find((p) => propertyName(p) === "signal");
-  if (!signal) return true;
-  return ts.isPropertyAssignment(signal) && isAbsent(signal.initializer);
-}
-
-/**
- * Offsets of global `fetch()` calls that pass no `signal`, so nothing can
- * cancel them. A method named `fetch` (a Worker's `fetch(request) {`) is a
- * definition, not a call.
- */
-export function fetchCallsWithoutSignal(text, path) {
-  const ts = typescript();
-  const tree = parse(path, text);
-  const offsets = [];
-  walk(tree, (node) => {
-    if (
-      ts.isCallExpression(node) &&
-      isGlobalFetch(node.expression) &&
-      passesNoSignal(node)
-    ) {
-      offsets.push(node.getStart(tree));
-    }
-  });
-  return offsets;
-}
 
 const CHILD_PROCESS_IMPORT =
   /["'](?:node:)?child_process["']|["']cross-spawn["']/;
@@ -211,41 +140,37 @@ function listensForError(scope, name, tree) {
 }
 
 /**
- * Child processes from `spawn` or `fork`, held in a variable with no `error`
+ * Offsets of child processes from `spawn` or `fork`, held in a variable with no `error`
  * listener on that variable in the scope where it lives. Node emits `error`
  * when the binary is missing or the process cannot start, and an emitter
  * with no listener throws it, so the caller's close or exit handler never
  * runs. A listener that a helper adds after the child is passed to it is
  * not seen, so such a child counts.
  */
-export function countSpawnWithoutErrorListener(text, path) {
-  if (!CHILD_PROCESS_IMPORT.test(text)) return 0;
+export function spawnsWithoutErrorListener(text, path) {
+  if (!CHILD_PROCESS_IMPORT.test(text)) return [];
   const ts = typescript();
   const tree = parse(path, text);
-  let count = 0;
+  const offsets = [];
   walk(tree, (node) => {
     if (!ts.isCallExpression(node) || !isSpawn(node)) return;
     const held = assignment(node);
     if (!held) return;
     if (!listensForError(scopeOf(held), textOf(held.target, tree), tree)) {
-      count += 1;
+      offsets.push(node.getStart(tree));
     }
   });
-  return count;
+  return offsets;
 }
 
 export const REVIEW_RULES = [
   {
-    id: "fetch-without-signal",
-    label: "`fetch()` calls with no `signal`",
-    appliesTo: (path) => !path.endsWith(".py"),
-    fix: "Pass a `signal` so the request can be cancelled: the caller's signal, or `AbortSignal.timeout(ms)` where nothing above sets a deadline. `AbortSignal.any` combines the two.",
-    count: (text, path) => fetchCallsWithoutSignal(text, path).length,
-  },
-  {
     id: "spawn-without-error-listener",
+    // A listener added by a helper is not seen, so a rise only warns.
+    warnOnly: true,
     label: "spawned child processes with no `error` listener",
-    fix: 'Add `child.on("error", ...)` that settles the caller\'s promise and cleans up. Without it a missing binary or a failed start throws from the emitter instead of reaching your exit handler.',
-    count: countSpawnWithoutErrorListener,
+    fix: 'Add `child.on("error", ...)` that settles the caller\'s promise and cleans up. Without it a missing binary or a failed start throws from the emitter instead of reaching your exit handler. If a helper the child is passed to adds the listener, ignore this.',
+    find: spawnsWithoutErrorListener,
+    count: (text, path) => spawnsWithoutErrorListener(text, path).length,
   },
 ];

@@ -9,6 +9,9 @@
  * committed baseline file, means two PRs that each pass cannot drift a
  * baseline out of date when both merge.
  *
+ * A rule marked `warnOnly` never fails the change: its additions are listed
+ * and, in GitHub Actions, shown as warnings on the lines they are on.
+ *
  *   node scripts/slop/ratchet.mjs                 # vs merge-base with origin/main
  *   node scripts/slop/ratchet.mjs --base HEAD^1   # CI: the PR merge commit's base
  *
@@ -87,6 +90,11 @@ export function resolveScope(argv) {
   return { base, head };
 }
 
+function diffRange(base, head) {
+  if (head === WORKTREE) return [base];
+  return head === INDEX ? ["--cached", base] : [base, head];
+}
+
 export function changedPaths(
   base,
   head,
@@ -104,8 +112,13 @@ export function changedPaths(
           .filter((path) => path && !ignoreUntracked?.has(path));
     return [...new Set([...tracked, ...untracked])].filter(reviewed);
   }
-  const range = head === INDEX ? ["--cached", base] : [base, head];
-  return git(["diff", "--name-only", "--no-renames", "-z", ...range])
+  return git([
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    ...diffRange(base, head),
+  ])
     .split("\0")
     .filter((path) => path && reviewed(path));
 }
@@ -127,28 +140,83 @@ function readChanged(head, path) {
   return readAt(head === INDEX ? "" : head, path);
 }
 
+const linesOf = (offsets, text) =>
+  offsets.map((offset) => text.slice(0, offset).split("\n").length);
+
+/**
+ * Lines of `path` where `rule` counts something it did not count there
+ * before: on an added or edited line, or on a line the change left alone but
+ * that the rule passed until now.
+ */
+function newLines(rule, path, base, head, before, after) {
+  const known = new Set(linesOf(rule.find(before, path), before));
+  const diff = git([
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-renames",
+    ...diffRange(base, head),
+    "--",
+    path,
+  ]);
+  const hunks = [
+    ...diff.matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm),
+  ].map(([, removed = 1, start, added = 1]) => ({
+    start: Number(start),
+    added: Number(added),
+    shift: Number(removed) - Number(added),
+  }));
+  return linesOf(rule.find(after, path), after).filter((line) => {
+    const above = hunks.filter(({ start }) => start < line);
+    const edited = hunks.some(
+      ({ start, added }) => start <= line && line < start + added,
+    );
+    const was = above.reduce((n, { shift }) => n + shift, line);
+    return edited || !known.has(was);
+  });
+}
+
 export function compare(base, head = WORKTREE, options = {}) {
   const deltas = Object.fromEntries(RULES.map((rule) => [rule.id, 0]));
   const increases = [];
+  const warnings = [];
   const advice = [];
   for (const path of changedPaths(base, head, { ...options, includeTests: true })) {
     if (isClientTest(path)) {
       advice.push(...testAdvice(path, readAt(base, path), readChanged(head, path)));
       continue;
     }
-    const before = countFile(path, readAt(base, path));
-    const after = countFile(path, readChanged(head, path));
+    const textBefore = readAt(base, path);
+    const textAfter = readChanged(head, path);
+    const before = countFile(path, textBefore);
+    const after = countFile(path, textAfter);
     for (const rule of RULES) {
       const delta = after[rule.id] - before[rule.id];
       deltas[rule.id] += delta;
-      if (delta > 0) increases.push({ path, rule: rule.id, delta });
+      if (delta <= 0) continue;
+      if (rule.warnOnly) {
+        for (const line of newLines(rule, path, base, head, textBefore, textAfter)) {
+          warnings.push({ path, line, rule });
+        }
+      } else increases.push({ path, rule: rule.id, delta });
     }
   }
-  return { deltas, increases, advice };
+  return { deltas, increases, warnings, advice };
 }
 
-function report({ deltas, increases, advice }, waived) {
-  const failing = RULES.filter((rule) => deltas[rule.id] > 0);
+/** A GitHub Actions command that shows a warning on a line of the PR's diff. */
+function annotation({ path, line, rule }) {
+  const data = (text) =>
+    text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  const file = data(path).replace(/:/g, "%3A").replace(/,/g, "%2C");
+  return `::warning file=${file},line=${line}::${data(`${rule.label}: ${rule.fix}`)}`;
+}
+
+function report({ deltas, increases, warnings, advice }, waived) {
+  const failing = RULES.filter((rule) => deltas[rule.id] > 0 && !rule.warnOnly);
+  // Like a failing rule, one that did not rise over the whole change is quiet.
+  const warned = warnings.filter(({ rule }) => deltas[rule.id] > 0);
   const lines = ["## Slop ratchet", ""];
   lines.push("| Rule | Net change |", "|---|---|");
   for (const rule of RULES) {
@@ -171,11 +239,20 @@ function report({ deltas, increases, advice }, waived) {
         : "Remove the additions, or remove as many elsewhere in the same change. A CODEOWNER can apply `slop-waiver` with a reason.",
     );
   } else {
-    lines.push("", "No rule went up.");
+    lines.push("", warned.length ? "No failing rule went up." : "No rule went up.");
+  }
+  if (warned.length) {
+    lines.push("", "### Warnings (non-blocking)", "");
+    for (const { path, line, rule } of warned) {
+      lines.push(`- \`${path}:${line}\`: ${rule.label}. ${rule.fix}`);
+    }
   }
   if (advice.length) lines.push("", "### Test advice (non-blocking)", "", ...advice);
   const text = lines.join("\n");
   console.log(text);
+  if (process.env.GITHUB_ACTIONS === "true") {
+    for (const warning of warned) console.log(annotation(warning));
+  }
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   }
