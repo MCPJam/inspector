@@ -186,9 +186,12 @@ describe("v1 directory readiness", () => {
       c.set("guestId", "guest_caller");
       return c.json(readinessAnalyticsActor(c, "project") ?? null);
     });
-    const off = await app.request("/actor", { headers: { DNT: "1" } });
-    expect(await off.json()).toBeNull();
-    expect(await (await app.request("/actor")).json()).toEqual({
+    const actorFor = async (headers: Record<string, string>) =>
+      (await app.request("/actor", { headers })).json();
+    expect(await actorFor({ "cf-ipcountry": "US", DNT: "1" })).toBeNull();
+    // Must opt in first, and has not.
+    expect(await actorFor({ "cf-ipcountry": "DE" })).toBeNull();
+    expect(await actorFor({ "cf-ipcountry": "US" })).toEqual({
       distinctId: "guest_caller",
       projectId: "project",
     });

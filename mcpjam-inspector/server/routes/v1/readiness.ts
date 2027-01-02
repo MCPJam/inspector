@@ -46,6 +46,7 @@ import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { captureServerEvent } from "../../utils/analytics.js";
 import { requestOptsOutOfAnalytics } from "../../utils/request-analytics.js";
 import type { ServerAnalyticsActor } from "../../utils/analytics.js";
+import { requestAllowsAnalytics } from "../../utils/analytics-consent.js";
 import type { RequestLogContext } from "../../utils/log-events.js";
 import { getInternalBackendConfig } from "../../services/internal-backend.js";
 import {
@@ -202,7 +203,8 @@ function toRunDto(run: Record<string, any>, projectId: string) {
  * is the one that carries the verdict. Returns `undefined` rather than
  * inventing an identity when none resolves: an event attributed to nobody is
  * worse than no event, since an unmatched `distinct_id` pollutes person
- * profiles.
+ * profiles. Also `undefined` when the caller has not allowed analytics where
+ * they must opt in, so the run's terminal event follows the same choice.
  */
 export function readinessAnalyticsActor(
   c: Context,
@@ -212,7 +214,7 @@ export function readinessAnalyticsActor(
   const ctx = c.var?.requestLogContext as RequestLogContext | undefined;
   const distinctId =
     ctx?.userExternalId ?? ctx?.guestExternalId ?? c.get?.("guestId") ?? null;
-  if (!distinctId) return undefined;
+  if (!distinctId || !requestAllowsAnalytics(c)) return undefined;
   return {
     distinctId,
     organizationId: ctx?.orgId ?? undefined,

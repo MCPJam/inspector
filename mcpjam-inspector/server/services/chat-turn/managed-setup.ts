@@ -15,6 +15,7 @@ import {
   LocalFolderConsentRevokedError,
   localFolderConsentWasRevoked,
 } from "../../utils/harness/local/readiness.js";
+import { requestAllowsAnalytics } from "../../utils/analytics-consent.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import type { LocalHarnessExecutionTarget } from "../../utils/harness/local/local-turn.js";
 import { readWebConversationState } from "../../routes/web/web-conversation-state.js";
@@ -564,6 +565,7 @@ export async function resolveManagedTurnSetup(args: {
           harnessId: attendedLocalHarness,
           requireToolApproval,
           reuseCredentials: true,
+          analyticsAllowed: requestAllowsAnalytics(c),
         })
       ).target;
     } catch (error) {

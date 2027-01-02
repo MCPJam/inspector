@@ -26,7 +26,10 @@ enableMockTelemetry();
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;
 }): Context {
+  // A visitor who allowed analytics; consent cases are in analytics.test.ts.
+  const headers = new Headers({ cookie: "mcpjam-analytics-consent=granted" });
   return {
+    req: { raw: { headers }, header: (name: string) => headers.get(name) ?? undefined },
     var: { requestLogContext: overrides.requestLogContext },
     get: () => undefined,
   } as unknown as Context;
@@ -52,7 +55,11 @@ describe("captureServerEvent (hosted mode)", () => {
       return c.json({ accepted: true });
     });
     const send = (headers: Record<string, string>) =>
-      app.request("/send", { method: "POST", headers });
+      app.request("/send", {
+        method: "POST",
+        // Where consent is not required, so only the opt-out header decides.
+        headers: { "cf-ipcountry": "US", ...headers },
+      });
     expect(await (await send({ "Sec-GPC": "1" })).json()).toEqual({ accepted: true });
     expect(captureMock).not.toHaveBeenCalled();
     await send({});

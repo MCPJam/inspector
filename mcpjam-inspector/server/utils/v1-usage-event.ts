@@ -6,7 +6,9 @@
  * HTTP. `requestLogContextMiddleware` calls this once the response is known,
  * because it already holds the route pattern, status and duration.
  *
- * Hosted only: a self-hosted install is not ours to count per request.
+ * Hosted only: a self-hosted install is not ours to count per request. Sent
+ * only when the caller allows analytics (`requestAllowsAnalytics`), like every
+ * other server event.
  *
  * Privacy: route PATTERNS, never paths; no bodies, query strings, error
  * messages or raw user agents. The agent is reduced to a known family
@@ -20,6 +22,7 @@ import { HOSTED_MODE } from "../config.js";
 import { getRequestLocal } from "../middleware/request-local.js";
 import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { captureServerEventForActor } from "./analytics.js";
+import { requestAllowsAnalytics } from "./analytics-consent.js";
 import { readClientDeclaration } from "./launch-context.js";
 import type { RequestLogContext } from "./log-events.js";
 
@@ -81,7 +84,7 @@ export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
   if (!HOSTED_MODE || !isV1Path(c.req.path)) return;
   if (requestOptsOutOfAnalytics(c)) return;
   const distinctId = resolveDistinctId(c);
-  if (!distinctId) return;
+  if (!distinctId || !requestAllowsAnalytics(c)) return;
 
   const ctx = c.var.requestLogContext as RequestLogContext | undefined;
   const client = readClientDeclaration(c);

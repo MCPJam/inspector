@@ -44,6 +44,7 @@ vi.mock("../grants.js", () => ({
 vi.mock("../instance-key.js", () => ({ readLocalInstanceIdentity: async () => ({ publicKey: "key", keyId: "registered" }), setRegisteredKeyId: vi.fn() }));
 vi.mock("../../harness-model-broker.js", () => ({ registerLocalInstance: mocks.register }));
 import { ensureLocalHarnessTarget, localHarnessAccountEnabled, localHarnessMemberRefusal, resetLocalHarnessRolloutForTests, setupLocalHarness } from "../readiness.js";
+import { emitLocalRuntimeEvent, setRuntimeMetricsSinkForTests } from "../runtime-metrics.js";
 import { takeTurnRuntimeStatus } from "../turn-runtime-status.js";
 import { resetLaunchCredentialsForTests } from "../launch-credentials.js";
 import { parkLocalTurn, resetApprovalParkForTests } from "../approval-park.js";
@@ -80,6 +81,21 @@ describe("shared local readiness", () => {
     expect(mocks.status).toHaveBeenCalledOnce();
     expect(takeTurnRuntimeStatus(ready.target)).toEqual({ state: "ready", runtimeRoot: "/runtime", packVersion: "1" });
     expect(takeTurnRuntimeStatus(ready.target)).toBeUndefined();
+  });
+  it("drops runtime events once the request's analytics answer is no", async () => {
+    const sent = vi.fn();
+    setRuntimeMetricsSinkForTests(sent);
+    const emit = () => emitLocalRuntimeEvent("local_runtime_install_started", { harness_id: "claude-code" });
+    try {
+      await ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended", analyticsAllowed: true });
+      emit();
+      expect(sent).toHaveBeenCalledOnce();
+      await ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended", analyticsAllowed: false });
+      emit();
+      expect(sent).toHaveBeenCalledOnce();
+    } finally {
+      setRuntimeMetricsSinkForTests(null);
+    }
   });
   it("still refreshes the revocation list on every turn", async () => {
     await ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended" });
