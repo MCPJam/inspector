@@ -465,6 +465,8 @@ async function cmdRecord(values, arg) {
     );
   }
   const { VIEWPORT } = await import("./lib/inspector-driver-browser.mjs");
+  // This gets pasted into a PR, so no fill value or `goto` token may reach it.
+  const redactedSteps = steps.map(redactStep);
   const evidence = {
     capturedAt,
     commit,
@@ -473,9 +475,9 @@ async function cmdRecord(values, arg) {
       browser: values.headed ? "headed" : "headless",
       fresh: Boolean(values.fresh),
     },
-    steps: steps.map(describeStep),
-    // What compare checks: the steps as run, with fill values redacted.
-    canonicalSteps: steps.map(redactStep),
+    steps: redactedSteps.map(describeStep),
+    // What compare checks: the steps as run, without their secrets.
+    canonicalSteps: redactedSteps,
     runs,
   };
   writeFileSync(

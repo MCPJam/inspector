@@ -108,7 +108,7 @@ test("a mint that redirects is never cached for replay", async (t) => {
   assert.equal(redirecting.counts.POST, 2);
 });
 
-async function keepsFillValuesOut(t, command, reportNames) {
+async function keepsSecretsOut(t, command, reportNames) {
   // The app echoes what was typed in a failing request and a console error.
   const server = createServer((request, response) => {
     const found = request.url === "/";
@@ -130,7 +130,7 @@ async function keepsFillValuesOut(t, command, reportNames) {
     rmSync(out, { recursive: true, force: true });
   });
   const steps = [
-    { goto: "/" },
+    { goto: "/#token=sekret-token" },
     { fill: "label=URL", value: "http://my-host.test:9/mcp?x=y" },
     { waitFor: "text=never shown" },
   ];
@@ -158,15 +158,15 @@ async function keepsFillValuesOut(t, command, reportNames) {
     readFileSync(join(out, name), "utf8"),
   );
   for (const text of [stdout, ...reports]) {
-    assert.doesNotMatch(text, /my-host/);
+    assert.doesNotMatch(text, /my-host|sekret/);
   }
 }
 
-test("a run keeps fill values out of its output and report", (t) =>
-  keepsFillValuesOut(t, "run", ["run-final.json"]));
+test("a run keeps fill values and goto tokens out of its output and report", (t) =>
+  keepsSecretsOut(t, "run", ["run-final.json"]));
 
-test("a record keeps fill values out of its output, reports and evidence", (t) =>
-  keepsFillValuesOut(t, "record", [
+test("a record keeps fill values and goto tokens out of its evidence", (t) =>
+  keepsSecretsOut(t, "record", [
     "light-final.json",
     "dark-final.json",
     "evidence.json",
