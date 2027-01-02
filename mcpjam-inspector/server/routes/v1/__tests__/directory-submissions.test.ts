@@ -880,6 +880,14 @@ describe("v1 directory submissions", () => {
       expect(convexMutationMock).not.toHaveBeenCalled();
     });
 
+    it("rejects the ChatGPT server-only option for Claude", async () => {
+      const res = await request("POST", `${BASE}/${SUBMISSION}/runs`, {
+        body: { serverOnly: true },
+      });
+      expect(res.status).toBe(400);
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+
     it("forwards the test plan revision the start names, and only when named", async () => {
       await request("POST", `${BASE}/${SUBMISSION}/runs`, {
         body: { testPlanRevision: 2 },

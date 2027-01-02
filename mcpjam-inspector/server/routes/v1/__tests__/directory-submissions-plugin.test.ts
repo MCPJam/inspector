@@ -219,6 +219,24 @@ describe("a ChatGPT plugin submission's plugin and attempt", () => {
 });
 
 describe("a ChatGPT plugin submission's run", () => {
+  it("runs an explicit server-only check even with a saved plugin", async () => {
+    const res = await request("POST", `${BASE}/${SUBMISSION}/runs`, { serverOnly: true });
+    expect(res.status).toBe(202);
+    const args = mutationArgs("claudeReadinessRuns:requestReadinessRun");
+    expect(args).toMatchObject({ submissionMode: "mcp-only", submissionId: SUBMISSION });
+    expect(args).not.toHaveProperty("pluginVersionId");
+  });
+
+  it.each([{ pluginVersionId: PLUGIN_VERSION }, { reviewerAttemptId: "attempt" }])(
+    "rejects a server-only check with %o", async (extra) => {
+    const res = await request("POST", `${BASE}/${SUBMISSION}/runs`, {
+      serverOnly: true,
+      ...extra,
+    });
+    expect(res.status).toBe(400);
+    expect(convexMutationMock).not.toHaveBeenCalled();
+  });
+
   it("grades the named version as a package beside the saved server", async () => {
     const res = await request("POST", `${BASE}/${SUBMISSION}/runs`, {
       pluginVersionId: PLUGIN_VERSION,

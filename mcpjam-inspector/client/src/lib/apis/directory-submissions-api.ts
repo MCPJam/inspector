@@ -68,11 +68,13 @@ export const startDirectorySubmissionRun = (
   idempotencyKey: string,
   pluginVersionId?: string,
   testPlanRevision?: number,
+  serverOnly = false,
 ) =>
   client().startDirectorySubmissionRun({
     ...scope,
     idempotencyKey,
     pluginVersionId,
+    ...(serverOnly ? { serverOnly } : {}),
     testPlanRevision,
   });
 

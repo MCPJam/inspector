@@ -120,6 +120,7 @@ const updateSchema = z.strictObject({
 });
 
 const startSchema = z.strictObject({
+  serverOnly: z.boolean().optional(),
   idempotencyKey,
   /** The one field that can spend. Off unless sent, as on the readiness starts. */
   includeLlmObservations: z.boolean().optional(),
@@ -223,8 +224,7 @@ function refuseRun(message: string): WebRouteError {
 /**
  * What a run grades beside the saved server. ChatGPT reviews a plugin as a
  * package, so its run grades a stored version of it: the one the caller
- * names, never one read off the submission. The shapes without a package are
- * not offered for a plugin submission.
+ * names, never one read off the submission. Server-only checks opt out explicitly.
  */
 function packageOf(
   flow: DirectoryFlow,
@@ -410,7 +410,14 @@ directorySubmissions.post(`${ONE}/runs`, async (c) => {
   const convex = createConvexClient(convexAuthToken);
   const row = await readSubmission(convex, projectId, submissionId);
   const flow = flowOf(row);
-  const graded = packageOf(
+  if (body.serverOnly && (flow.directory !== "openai" || body.pluginVersionId !== undefined || body.reviewerAttemptId)) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Use serverOnly for ChatGPT without a plugin version or reviewer attempt.",
+    );
+  }
+  const graded = body.serverOnly ? { submissionMode: "mcp-only" as const } : packageOf(
     flow,
     body.pluginVersionId === undefined
       ? undefined
