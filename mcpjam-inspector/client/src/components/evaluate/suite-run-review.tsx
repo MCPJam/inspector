@@ -29,6 +29,7 @@ import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
 import { hasBlockingPreflight, scopePreflightToEnvironments, scopePreflightToHosts, type RunPreflightState } from "./suite-run-preflight";
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
+import { RunDisabledNotice } from "./eval-iteration-limit-notice";
 import { PreflightNotice } from "./preflight-notice";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import { buildProactiveCreditsRefusal, extractEvaluateLaunchLimitRefusal } from "@/lib/limit-refusal-adapter";
@@ -720,7 +721,7 @@ export function SuiteRunReviewContent({
               </div>
             </PreflightNotice>
           ) : !starting && disabledReason && (
-            <p role="alert" className="text-xs text-destructive">{disabledReason}</p>
+            <RunDisabledNotice reason={disabledReason} onClose={onClose} />
           )}
           {scopedPreflight?.orgModelsLoading && (
             <p role="status" className="text-sm text-muted-foreground">

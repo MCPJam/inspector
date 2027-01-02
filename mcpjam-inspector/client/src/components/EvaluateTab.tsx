@@ -1,5 +1,4 @@
 import type { EvalSuiteRunListItem } from "./evals/types";
-import { createElement } from "react";
 import { ModelDisplayNamesContext } from "@/lib/model-display-name";
 import { evalChatSuiteContext } from "@/lib/mcpjam-agent/eval-chat-context";
 import { syncEvalChatContext } from "@/lib/mcpjam-agent/eval-scope";
@@ -55,6 +54,7 @@ import { useEvaluateRouteFromUrl } from "@/lib/eval-route-url";
 import { useEvalTabContext } from "@/hooks/use-eval-tab-context";
 import { useEvalIterationQuota } from "@/hooks/use-eval-iteration-quota";
 import { useIsDirectGuest } from "@/hooks/use-is-direct-guest";
+import { useOrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-editor-enabled";
 import {
   environmentTargetLabel,
@@ -89,6 +89,10 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ConnectedSuitesOverview as SuitesOverview } from "./evaluate/suites-overview";
 import { SuiteListRunReview } from "./evaluate/suite-list-run-review";
+import {
+  EvalIterationLimitContext,
+  EvalIterationLimitNotice,
+} from "./evaluate/eval-iteration-limit-notice";
 import { useRunSuiteOnArrival } from "./evals/use-run-suite-on-arrival";
 import { ProjectRunsTable } from "./evals/project-runs-table";
 import { stripTimestampSuffix } from "./evals/suite-overview-presentation";
@@ -249,6 +253,11 @@ function EvaluateTabContent({
     () => getEvalIterationQuotaDisabledReason(evalIterationQuota),
     [evalIterationQuota],
   );
+  const billingStatus = useOrganizationBillingStatus(organizationId, {
+    enabled: Boolean(evalRunsDisabledReason),
+  });
+  // PlanLimitDialog only handles legacy quota limits.
+  const canOpenEvalLimitDialog = billingStatus?.pricingVersion === "v1";
   const {
     servers: projectServers = [],
     isLoading: isProjectServersLoading,
@@ -352,28 +361,41 @@ function EvaluateTabContent({
     directDeleteTestCase,
   } = handlers;
 
+  const evalIterationLimit = useMemo(() => {
+    if (
+      !canOpenEvalLimitDialog ||
+      !organizationId ||
+      !evalIterationQuota ||
+      !evalRunsDisabledReason
+    ) {
+      return null;
+    }
+    return {
+      reason: evalRunsDisabledReason,
+      open: () =>
+        usePlanLimitDialogStore.getState().open({
+          kind: "evalIterations",
+          organizationId,
+          used: evalIterationQuota.used,
+          allowed: evalIterationQuota.allowed,
+          resetsAt: evalIterationQuota.resetsAt,
+          windowKind: evalIterationQuota.windowKind,
+          origin: "evals",
+        }),
+    };
+  }, [
+    canOpenEvalLimitDialog,
+    evalIterationQuota,
+    evalRunsDisabledReason,
+    organizationId,
+  ]);
+
   const guardEvalIterationQuota = useCallback(() => {
-    if (!evalRunsDisabledReason) {
-      return true;
-    }
-    // The user just clicked Run — highest-intent moment there is. Give them a
-    // decision surface instead of a dismissible error. Falls back to the
-    // toast when we can't resolve the org (nothing to upgrade).
-    if (organizationId && evalIterationQuota) {
-      usePlanLimitDialogStore.getState().open({
-        kind: "evalIterations",
-        organizationId,
-        used: evalIterationQuota.used,
-        allowed: evalIterationQuota.allowed,
-        resetsAt: evalIterationQuota.resetsAt,
-        windowKind: evalIterationQuota.windowKind,
-        origin: "evals",
-      });
-      return false;
-    }
-    toast.error(evalRunsDisabledReason);
+    if (!evalRunsDisabledReason) return true;
+    if (evalIterationLimit) evalIterationLimit.open();
+    else toast.error(evalRunsDisabledReason);
     return false;
-  }, [evalIterationQuota, evalRunsDisabledReason, organizationId]);
+  }, [evalIterationLimit, evalRunsDisabledReason]);
 
   const [judgeRunIds, setJudgeRunIds] = useState<string[]>([]);
   const handleRerunWithQuota = useCallback(
@@ -1688,9 +1710,7 @@ function EvaluateTabContent({
 
   const renderPlaygroundBody = () => renderSuitesBrowsePanel();
 
-  return createElement(
-    ModelDisplayNamesContext.Provider,
-    { value: availableModels },
+  const testing = (
     <EvalTabGate
       variant="playground"
       isLoading={isLoading}
@@ -1789,6 +1809,12 @@ function EvaluateTabContent({
         {judgeRunIds.map((runId) => (
           <LaunchedCaseJudge key={runId} runId={runId} />
         ))}
+        {evalIterationLimit && !isCreateRoute && (
+          <EvalIterationLimitNotice
+            limit={evalIterationLimit}
+            className="mx-6 mt-3 shrink-0"
+          />
+        )}
         {isCreateRoute ? (
           <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <CreateSuitePage
@@ -1905,6 +1931,14 @@ function EvaluateTabContent({
           onConfirmDeleteTestCase={handlers.confirmDeleteTestCase}
         />
       </EvalAgentWorkspace>
-    </EvalTabGate>,
+    </EvalTabGate>
+  );
+
+  return (
+    <ModelDisplayNamesContext.Provider value={availableModels}>
+      <EvalIterationLimitContext.Provider value={evalIterationLimit}>
+        {testing}
+      </EvalIterationLimitContext.Provider>
+    </ModelDisplayNamesContext.Provider>
   );
 }

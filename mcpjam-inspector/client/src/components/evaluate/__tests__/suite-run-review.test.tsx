@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { SuiteRunReview, SuiteRunReviewContent } from "../suite-run-review";
 import { selectReviewTargets } from "../select-review-targets";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
+import { EvalIterationLimitContext } from "../eval-iteration-limit-notice";
 import { supportsLiveSkillCases } from "@/lib/evals/case-run-steps";
 import type { EvalSuite, EvalCase } from "../../evals/types";
 import { toast } from "sonner";
@@ -184,9 +185,42 @@ describe("suite run review", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(disabledReason);
       const button = screen.getByRole("button", { name: "Run test case" });
       expect(button).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
       await userEvent.setup().click(button);
       expect(onStart).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, "Find my account"])(
+    "offers upgrade options from blocked run setup (case: %s)",
+    async (caseTitle) => {
+      const limit = { reason: "Eval iteration limit reached.", open: vi.fn() };
+      const onStart = vi.fn();
+      const onClose = vi.fn();
+      render(
+        <EvalIterationLimitContext.Provider value={limit}>
+          <SuiteRunReview
+            suite={suite}
+            cases={cases}
+            caseTitle={caseTitle}
+            environments={environments}
+            hostNamesById={names}
+            disabledReason={limit.reason}
+            onStart={onStart}
+            onClose={onClose}
+          />
+        </EvalIterationLimitContext.Provider>,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(limit.reason);
+      expect(screen.getByRole("button", {
+        name: caseTitle ? "Run test case" : "Start run",
+      })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "See upgrade options" }));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledWith({ preserveDraft: true });
+      expect(limit.open).toHaveBeenCalledOnce();
+      expect(onStart).not.toHaveBeenCalled();
     },
   );
 
