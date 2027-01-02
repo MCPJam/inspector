@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { SuiteRunReview, selectReviewTargets } from "../suite-run-review";
+import { SuiteRunReview, SuiteRunReviewContent } from "../suite-run-review";
+import { selectReviewTargets } from "../select-review-targets";
+import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { EvalIterationLimitContext } from "../eval-iteration-limit-notice";
 import { supportsLiveSkillCases } from "@/lib/evals/case-run-steps";
 import type { EvalSuite, EvalCase } from "../../evals/types";
@@ -28,6 +30,48 @@ const environments = [
 const names = new Map([["claude", "Claude"]]);
 
 describe("suite run review", () => {
+  it("opens credit recovery only when credits are the launch blocker", async () => {
+    const notifyLimitHit = vi.spyOn(useMCPJamLimitDialogStore.getState(), "notifyLimitHit").mockImplementation(() => {});
+    const props = {
+      suite,
+      cases,
+      environments,
+      hostNamesById: names,
+      onStart: vi.fn(),
+      onClose: vi.fn(),
+      preflight: {
+        disconnected: [],
+        removed: [],
+        refused: [],
+        disabledProviders: [],
+        organizationId: "org-eval",
+        serverName: (ref: string) => ref,
+        outOfCreditsReason: "Out of MCPJam credits",
+      },
+    };
+    const { rerender } = render(<SuiteRunReviewContent {...props} />);
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "See credit options" }));
+    expect(notifyLimitHit).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId: "org-eval",
+      limitKind: "total",
+      userInitiated: true,
+    }));
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    rerender(
+      <SuiteRunReviewContent
+        {...props}
+        preflight={{ ...props.preflight, organizationId: undefined }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
+    rerender(<SuiteRunReviewContent {...props} disabledReason="A run is already in progress." />);
+    expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
+    notifyLimitHit.mockRestore();
+  });
+
   it("does not offer live skills for a mixed suite", () => {
     expect(supportsLiveSkillCases(cases)).toBe(true);
     expect(

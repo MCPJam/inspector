@@ -14,6 +14,8 @@ import {
   canCheckoutPlanEntry,
   formatCatalogPrice,
 } from "@/lib/pricing-catalog";
+import type { BillingEntryPoint } from "@/lib/billing-entry-point";
+import { usePlansIntervalAnalytics } from "@/hooks/use-plans-interval-analytics";
 import {
   Fragment,
   useEffect,
@@ -87,6 +89,8 @@ import { PaymentsHistorySection } from "@/components/billing/PaymentsHistorySect
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { ErrorCard } from "@/components/ui/error-card";
 import { useCreditTopupReturnFlowBilling } from "@/hooks/useCreditTopupReturnFlow";
+import { useAuth } from "@workos-inc/authkit-react";
+import { useBillingIntervalPreference } from "@/hooks/use-billing-interval-preference";
 
 /** Column highlighted as the recommended tier (matches common pricing-page “Popular”). */
 const POPULAR_PLAN: OrganizationPlan = "team";
@@ -342,6 +346,17 @@ function formatPerSeatCadence(
       : "Flat rate, billed monthly";
   }
   return interval === "annual" ? "Billed annually" : "Billed monthly";
+}
+
+function getFreeOfferInterval(
+  entry: NonNullable<PlanCatalog["plans"][OrganizationPlan]>,
+  preferred: BillingInterval,
+): BillingInterval {
+  const { plan } = entry;
+  if (plan !== "pro" && plan !== "team") return preferred;
+  if (canCheckoutPlanEntry(entry, plan, preferred)) return preferred;
+  const alternate = preferred === "monthly" ? "annual" : "monthly";
+  return canCheckoutPlanEntry(entry, plan, alternate) ? alternate : preferred;
 }
 
 const PER_SEAT_MO_SUFFIX = "/seat/mo";
@@ -726,6 +741,8 @@ function FreePlanTeamUpsell({
   isBillingActionPending,
   pendingPlanChangeTarget,
   deferredTrialBillingCopy,
+  billingInterval,
+  onIntervalChange,
   onDowngradePlan,
   onStartPlanChange,
 }: {
@@ -736,6 +753,8 @@ function FreePlanTeamUpsell({
   isBillingActionPending: boolean;
   pendingPlanChangeTarget: "pro" | "team" | null;
   deferredTrialBillingCopy: string | null;
+  billingInterval: BillingInterval;
+  onIntervalChange: (interval: BillingInterval) => void;
   onDowngradePlan: (
     plan: OrganizationPlan,
     billingInterval: BillingInterval,
@@ -745,19 +764,20 @@ function FreePlanTeamUpsell({
     billingInterval: BillingInterval,
   ) => void;
 }) {
-  const [billingInterval, setBillingInterval] =
-    useState<BillingInterval>("annual");
   const entry = planCatalog.plans.team;
   if (!entry) {
     return null;
   }
 
+  const monthlySupported = canCheckoutPlanEntry(entry, "team", "monthly");
+  const annualSupported = canCheckoutPlanEntry(entry, "team", "annual");
+  const offeredInterval = getFreeOfferInterval(entry, billingInterval);
   const priceLabel = formatCatalogPrice(
     entry,
-    billingInterval,
+    offeredInterval,
     planCatalog.currency,
   );
-  const priceSubtext = formatPerSeatCadence("team", entry, billingInterval);
+  const priceSubtext = formatPerSeatCadence("team", entry, offeredInterval);
   const cta = getPlanColumnCta({
     plan: "team",
     currentPlan,
@@ -769,7 +789,7 @@ function FreePlanTeamUpsell({
     scheduledCancellationDate: null,
     onDowngradePlan,
     onStartPlanChange,
-    billingInterval,
+    billingInterval: offeredInterval,
   });
   const showCtaSpinner =
     pendingPlanChangeTarget === "team" && cta.label === "Upgrade";
@@ -792,13 +812,15 @@ function FreePlanTeamUpsell({
           </Badge>
         </div>
         <div className="w-full space-y-1">
-          <BillingIntervalToggle
-            className="mb-2"
-            size="sm"
-            billingInterval={billingInterval}
-            onChange={setBillingInterval}
-            annualDiscount={getAnnualDiscountPercent(planCatalog, "team")}
-          />
+          {monthlySupported && annualSupported && (
+            <BillingIntervalToggle
+              className="mb-2"
+              size="sm"
+              billingInterval={offeredInterval}
+              onChange={onIntervalChange}
+              annualDiscount={getAnnualDiscountPercent(planCatalog, "team")}
+            />
+          )}
           <PlanPriceDisplay label={priceLabel} />
           <p className="text-xs leading-snug text-muted-foreground">
             {priceSubtext}
@@ -869,7 +891,9 @@ interface OrganizationBillingSectionProps {
   onStartPlanChange: (
     plan: "pro" | "team",
     billingInterval: BillingInterval,
+    entryPoint: BillingEntryPoint,
   ) => Promise<void>;
+  entryPoint?: BillingEntryPoint;
   checkoutIntent?: CheckoutIntentWithOrganization | null;
   onCheckoutIntentConsumed?: () => void;
   /** Rendered below the credit usage card (above payments history). */
@@ -891,6 +915,7 @@ export function OrganizationBillingSection({
   isOpeningPortal,
   onDowngradePlan,
   onStartPlanChange,
+  entryPoint = showPlanComparison ? "plans_page" : "billing_page",
   checkoutIntent = null,
   onCheckoutIntentConsumed,
   currentPlanPanel,
@@ -902,12 +927,38 @@ export function OrganizationBillingSection({
 
   // Plans sit below credits and payment history, so a deep link that lands at
   // the top of the page hides the one thing the user clicked for.
-  const [arrivedForPlans, setArrivedForPlans] = useState(false);
   const plansHeadingRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledForKeyRef = useRef<string | null>(null);
   const upgradePageEnabled = useUpgradePageEnabled();
-  const [billingInterval, setBillingInterval] =
-    useState<BillingInterval>("annual");
+  const { user } = useAuth();
+  const currentPlan = getDisplayedCurrentPlan(billingStatus);
+  const isStaffPlan = isStaffSetPlan(billingStatus);
+  const isFreeOffer = !isStaffPlan && currentPlan === "free";
+  const rememberInterval = isFreeOffer && !!user?.id;
+  const [preferredInterval, setPreference] = useBillingIntervalPreference(
+    rememberInterval ? user.id : null,
+    organizationId,
+  );
+  const [localInterval, setLocalInterval] = useState<BillingInterval | null>(null);
+  const selectedInterval = rememberInterval
+    ? preferredInterval
+    : (localInterval ??
+      billingStatus?.billingInterval ??
+      (isFreeOffer ? "monthly" : "annual"));
+  const setBillingInterval = rememberInterval ? setPreference : setLocalInterval;
+  const supportsInterval = (interval: BillingInterval) =>
+    canCheckoutPlan(planCatalog, "pro", interval) ||
+    canCheckoutPlan(planCatalog, "team", interval);
+  const monthlySupported = supportsInterval("monthly");
+  const annualSupported = supportsInterval("annual");
+  const compareInterval =
+    !isFreeOffer || monthlySupported === annualSupported
+      ? selectedInterval
+      : monthlySupported
+        ? "monthly"
+        : "annual";
+  const compareHasIntervalChoice =
+    !isFreeOffer || monthlySupported === annualSupported;
   const annualDiscounts = (["pro", "team"] as const)
     .filter((plan) => planCatalog?.plans[plan])
     .map((plan) => getAnnualDiscountPercent(planCatalog, plan))
@@ -923,36 +974,34 @@ export function OrganizationBillingSection({
   const [pendingPlanChange, setPendingPlanChange] = useState<{
     plan: "pro" | "team";
     interval: BillingInterval;
+    entryPoint: BillingEntryPoint;
   } | null>(null);
+  const billingInterval =
+    pendingPlanChange?.interval ?? checkoutIntent?.interval ?? compareInterval;
+  const isComparisonReady =
+    Boolean(planCatalog) && !isLoadingBilling && !isLoadingPlanCatalog;
+  const trackIntervalSwitch = usePlansIntervalAnalytics({
+    interval: billingInterval,
+    billingStatus,
+    entryPoint,
+    organizationId,
+    visible: showPlanComparison,
+    ready: isComparisonReady,
+  });
+
+  const selectOfferInterval = (nextInterval: BillingInterval) => {
+    setBillingInterval(nextInterval);
+    if (showPlanComparison) trackIntervalSwitch(nextInterval);
+  };
 
   // One-shot: consume the flag so a reload doesn't scroll the page again.
   useEffect(() => {
-    if (consumeUrlFlag("plans", "open")) setArrivedForPlans(true);
-  }, []);
-
-  useEffect(() => {
-    if (!arrivedForPlans) return;
-    setArrivedForPlans(false);
+    if (!consumeUrlFlag("plans", "open")) return;
     plansHeadingRef.current?.scrollIntoView({
       behavior: "smooth",
       block: "start",
     });
-  }, [arrivedForPlans]);
-
-  useEffect(() => {
-    if (checkoutIntent?.interval) {
-      setBillingInterval(checkoutIntent.interval);
-    }
-  }, [checkoutIntent?.interval]);
-
-  useEffect(() => {
-    if (checkoutIntent) return;
-    if (billingStatus?.billingInterval === "annual") {
-      setBillingInterval("annual");
-    } else if (billingStatus?.billingInterval === "monthly") {
-      setBillingInterval("monthly");
-    }
-  }, [billingStatus?.billingInterval, checkoutIntent]);
+  }, []);
 
   useEffect(() => {
     if (!checkoutIntent) {
@@ -1027,13 +1076,14 @@ export function OrganizationBillingSection({
     if (!upgradePageEnabled) {
       // The deep link pre-selects the plan; the buyer still confirms it (and
       // may switch interval) before anything reaches Stripe.
-      setBillingInterval(checkoutIntent.interval);
       setPendingPlanChange({
         plan: checkoutIntent.plan,
+        entryPoint: "pricing_deep_link",
         interval: checkoutIntent.interval,
       });
       track("plans_upgrade_confirm_shown", {
         location: "billing_deep_link",
+        entry_point: "pricing_deep_link",
         organization_id: organizationId,
         target_plan: checkoutIntent.plan,
         billing_interval: checkoutIntent.interval,
@@ -1065,9 +1115,7 @@ export function OrganizationBillingSection({
     upgradePageEnabled,
   ]);
 
-  const currentPlan = getDisplayedCurrentPlan(billingStatus);
   // A staff plan changes only through MCPJam, so no column offers self-serve.
-  const isStaffPlan = isStaffSetPlan(billingStatus);
   const billingConfigured = billingStatus?.billingConfigured ?? false;
   const canManageBilling = billingStatus?.canManageBilling ?? false;
   const isBillingActionPending = isStartingPlanChange || isOpeningPortal;
@@ -1109,12 +1157,13 @@ export function OrganizationBillingSection({
   const openUpgradeFor = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
+    source: BillingEntryPoint,
   ) =>
     openUpgradePage(
       buildUpgradeHref({
         tier: plan,
         interval: targetBillingInterval,
-        source: "plans_page",
+        source,
         organizationId,
         returnTo: buildOrganizationPath(organizationId, "billing"),
       }),
@@ -1125,13 +1174,14 @@ export function OrganizationBillingSection({
     targetBillingInterval: BillingInterval,
   ) => {
     if (opensUpgradePage(plan, targetBillingInterval)) {
-      openUpgradeFor(plan, targetBillingInterval);
+      openUpgradeFor(plan, targetBillingInterval, entryPoint);
       return;
     }
-    setPendingPlanChange({ plan, interval: targetBillingInterval });
+    setPendingPlanChange({ plan, interval: targetBillingInterval, entryPoint });
     track("plans_upgrade_confirm_shown", {
       location: "org_plans",
       organization_id: organizationId,
+      entry_point: entryPoint,
       target_plan: plan,
       billing_interval: targetBillingInterval,
       current_plan: currentPlan,
@@ -1146,23 +1196,24 @@ export function OrganizationBillingSection({
 
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange || isStaffPlan) return;
-    const { plan, interval } = pendingPlanChange;
+    const { plan, interval, entryPoint: offerEntryPoint } = pendingPlanChange;
     // Switching to annual in the dialog turns a renewal change into an upgrade.
     if (opensUpgradePage(plan, interval)) {
       setPendingPlanChange(null);
-      openUpgradeFor(plan, interval);
+      openUpgradeFor(plan, interval, offerEntryPoint);
       return;
     }
     track("plans_upgrade_confirm_submitted", {
       location: "org_plans",
       organization_id: organizationId,
+      entry_point: offerEntryPoint,
       target_plan: plan,
       billing_interval: interval,
       price_cents: planCatalog?.plans[plan]?.prices[interval] ?? null,
       current_plan: currentPlan,
     });
     try {
-      await onStartPlanChange(plan, interval);
+      await onStartPlanChange(plan, interval, offerEntryPoint);
     } finally {
       // The checkout redirect leaves this page, but a failure or an in-place
       // plan update does not: either way the confirmation is spent.
@@ -1257,6 +1308,7 @@ export function OrganizationBillingSection({
             track("plans_upgrade_confirm_dismissed", {
               location: "org_plans",
               organization_id: organizationId,
+              entry_point: pendingPlanChange.entryPoint,
               target_plan: pendingPlanChange.plan,
               billing_interval: pendingPlanChange.interval,
               current_plan: currentPlan,
@@ -1268,8 +1320,9 @@ export function OrganizationBillingSection({
           currency={planCatalog.currency}
           interval={pendingPlanChange.interval}
           onIntervalChange={(nextInterval) => {
+            if (nextInterval === pendingPlanChange.interval) return;
             setPendingPlanChange({
-              plan: pendingPlanChange.plan,
+              ...pendingPlanChange,
               interval: nextInterval,
             });
             // Keep the comparison table showing the interval that is about to
@@ -1278,7 +1331,9 @@ export function OrganizationBillingSection({
             track("plans_upgrade_confirm_interval_selected", {
               location: "org_plans",
               organization_id: organizationId,
+              entry_point: pendingPlanChange.entryPoint,
               target_plan: pendingPlanChange.plan,
+              previous_billing_interval: pendingPlanChange.interval,
               billing_interval: nextInterval,
               price_cents: pendingPlanEntry.prices[nextInterval] ?? null,
               current_plan: currentPlan,
@@ -1326,6 +1381,8 @@ export function OrganizationBillingSection({
             isBillingActionPending={isBillingActionPending}
             pendingPlanChangeTarget={pendingPlanChangeTarget}
             deferredTrialBillingCopy={deferredTrialBillingCopy}
+            billingInterval={billingInterval}
+            onIntervalChange={selectOfferInterval}
             onDowngradePlan={(plan, interval) =>
               void onDowngradePlan(plan, interval)
             }
@@ -1411,13 +1468,15 @@ export function OrganizationBillingSection({
                           : "Compare Free vs Team"}
                       </CardTitle>
                     </div>
-                    <BillingIntervalToggle
-                      size="sm"
-                      className="w-full sm:w-auto sm:shrink-0 sm:self-center"
-                      billingInterval={billingInterval}
-                      onChange={setBillingInterval}
-                      annualDiscount={compareAnnualDiscount}
-                    />
+                    {isComparisonReady && compareHasIntervalChoice && (
+                      <BillingIntervalToggle
+                        size="sm"
+                        className="w-full sm:w-auto sm:shrink-0 sm:self-center"
+                        billingInterval={billingInterval}
+                        onChange={selectOfferInterval}
+                        annualDiscount={compareAnnualDiscount}
+                      />
+                    )}
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
                     {ORG_COMPARE_PLANS_NOTE}
@@ -1429,7 +1488,7 @@ export function OrganizationBillingSection({
                       Loading plan catalog...
                     </div>
                   </div>
-                ) : (
+                ) : isLoadingBilling ? null : (
                   <div className="relative w-full overflow-x-auto overscroll-x-contain">
                     <div className="min-w-[44rem] px-4 pb-6 sm:px-6">
                       <Table className="table-fixed">
@@ -1443,6 +1502,9 @@ export function OrganizationBillingSection({
                             </TableHead>
                             {offeredPlans(planCatalog).map((plan) => {
                               const entry = planCatalog.plans[plan]!;
+                              const offerInterval = isFreeOffer
+                                ? getFreeOfferInterval(entry, billingInterval)
+                                : billingInterval;
                               const isEnterprisePlan = plan === "enterprise";
                               const priceLabel = isEnterprisePlan
                                 ? "Custom"
@@ -1450,21 +1512,21 @@ export function OrganizationBillingSection({
                                   ? "$0"
                                   : formatCatalogPrice(
                                       entry,
-                                      billingInterval,
+                                      offerInterval,
                                       planCatalog.currency,
                                     );
                               const priceSubtext = isEnterprisePlan
                                 ? formatPerSeatCadence(
                                     plan,
                                     entry,
-                                    billingInterval,
+                                    offerInterval,
                                   )
                                 : plan === "free"
                                   ? "No credit card required"
                                   : formatPerSeatCadence(
                                       plan,
                                       entry,
-                                      billingInterval,
+                                      offerInterval,
                                     );
                               const cancellationDateMs =
                                 billingStatus?.stripeCancelAt ??
@@ -1508,7 +1570,7 @@ export function OrganizationBillingSection({
                                     targetBillingInterval,
                                   ),
                                 onStartPlanChange: requestPlanChange,
-                                billingInterval,
+                                billingInterval: offerInterval,
                               });
                               const showPlanChangeSpinner =
                                 pendingPlanChangeTarget === plan &&
@@ -1572,7 +1634,7 @@ export function OrganizationBillingSection({
                                         <p className="text-xs leading-snug text-muted-foreground">
                                           {isV2PlanCatalog(planCatalog) &&
                                           entry.billingModel === "flat"
-                                            ? billingInterval === "annual"
+                                            ? offerInterval === "annual"
                                               ? "Billed annually"
                                               : "Billed monthly"
                                             : priceSubtext}

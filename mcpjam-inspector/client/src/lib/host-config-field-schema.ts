@@ -1361,12 +1361,21 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     description:
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
     kind: { kind: "capability" },
-    read: (cfg) =>
-      (
+    read: (cfg) => {
+      const wire = (
         cfg.clientCapabilities?.extensions as
           | Record<string, unknown>
           | undefined
-      )?.[MCP_SKILLS_EXTENSION_ID],
+      )?.[MCP_SKILLS_EXTENSION_ID];
+      if (wire !== undefined) return wire;
+      if (
+        "mcpSkillsInteractiveSince" in cfg &&
+        typeof cfg.mcpSkillsInteractiveSince === "string"
+      ) {
+        return { interactiveSince: cfg.mcpSkillsInteractiveSince };
+      }
+      return undefined;
+    },
   },
 
   // ============================================================
@@ -1605,8 +1614,17 @@ export function fieldDiverges(
   hosts: ReadonlyArray<HostConfigDtoV2>
 ): boolean {
   if (hosts.length < 2) return false;
-  const read = (cfg: HostConfigDtoV2) =>
-    stableStringify(comparable(field.read(cfg)));
+  const read = (cfg: HostConfigDtoV2) => {
+    const value = field.read(cfg);
+    // An extension cell shows only its level; each client's run behind it
+    // (date, checks, link) always differs, so it is not part of the fact.
+    if (field.kind.kind === "extension-probe") {
+      return value !== null && typeof value === "object" && "level" in value
+        ? String(value.level)
+        : "untested";
+    }
+    return stableStringify(comparable(value));
+  };
   const first = read(hosts[0]);
   for (let i = 1; i < hosts.length; i += 1) {
     if (read(hosts[i]) !== first) return true;
@@ -1676,6 +1694,7 @@ export function groupHostConfigFields(
 export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
   /** Every era the client speaks; the profile's list is legacy-only. */
   supportedProtocolVersions?: string[];
+  mcpSkillsInteractiveSince?: string;
   /**
    * How the catalog knows this host's facts. Carried so a field can tell
    * "we ran a probe and the host sent nothing" apart from "nobody has

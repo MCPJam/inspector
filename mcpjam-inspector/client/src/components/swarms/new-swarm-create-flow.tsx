@@ -2232,6 +2232,7 @@ function NewSwarmCreateFlowSession({
           />
         ) : step === "confirm" ? (
           <NewSwarmConfirmStep
+            organizationId={organizationId}
             proposed={proposed}
             onProposedChange={setProposed}
             reusedPersonas={reusedPersonas}
