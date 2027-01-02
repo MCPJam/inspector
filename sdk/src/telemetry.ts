@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { PostHog, type PostHogOptions } from "posthog-node";
 import { detectEvalCiMetadata } from "./eval-ci.js";
 import { sdkTelemetryDisabled } from "./internal/sentry-boundary.js";
 import { telemetryRecord } from "./internal/telemetry.js";
@@ -13,7 +12,8 @@ const SEMVER =
   /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?$/;
 /** A week: longer than any run, short enough to reject garbage. */
 const MAX_RUN_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
-let client: PostHog | undefined;
+/** Sends not yet settled, for a host that ends the process itself. */
+const pending = new Set<Promise<void>>();
 
 /**
  * The only `run_source` labels the SDK sends: `sdk` for direct use (also in
@@ -155,10 +155,16 @@ function runProperties(value: unknown) {
   };
 }
 
-/** Rebuild retries too: no library-added properties or old opt-out state escape. */
-export const sdkAnalyticsTransport: NonNullable<
-  PostHogOptions["fetch"]
-> = async (url, options) => {
+/** Rebuilds every batch: only allowlisted events and properties leave. */
+export const sdkAnalyticsTransport = async (
+  url: string,
+  options: {
+    method: string;
+    headers?: Record<string, string>;
+    body?: unknown;
+    signal?: AbortSignal;
+  }
+): Promise<Response> => {
   const dropped = () => new Response("{}", { status: 200 });
   if (
     sdkTelemetryDisabled() ||
@@ -216,24 +222,16 @@ export const sdkAnalyticsTransport: NonNullable<
   });
 };
 
+/**
+ * One anonymous `eval_test_run_triggered` per `EvalTest.run`. Sent at once: a
+ * script that exits after its run would drop a batched event.
+ */
 export function captureSdkRun(iterations: unknown, concurrency: unknown): void {
-  if (sdkTelemetryDisabled()) return;
-  client ??= new PostHog(TOKEN, {
-    host: HOST,
-    disableCompression: true,
-    enableExceptionAutocapture: false,
-    fetch: sdkAnalyticsTransport,
-  });
-  client.capture({
-    distinctId: "anonymous",
-    event: "eval_test_run_triggered",
-    properties: {
-      iterations,
-      concurrency,
-      sdk_version: readSdkVersion(),
-      sdk_language: sdkLanguage,
-      $insert_id: randomUUID(),
-    },
+  void sendOnce("eval_test_run_triggered", {
+    iterations,
+    concurrency,
+    sdk_version: readSdkVersion(),
+    sdk_language: sdkLanguage,
   });
 }
 
@@ -300,12 +298,22 @@ export function startSdkRunTelemetry(
 }
 
 /**
- * One event straight through the transport, in ONE bounded attempt. The
- * queued client loses an event when a short script exits before its 10s
- * flush, and its immediate send retries on plain timers that hold an offline
- * process open. Never throws, never rejects.
+ * One event straight through the transport, in ONE bounded attempt. A queued
+ * client loses an event when a short script exits before its flush, and its
+ * retries on plain timers hold an offline process open. Never throws, never
+ * rejects.
  */
-async function sendOnce(
+function sendOnce(
+  event: string,
+  properties: Record<string, unknown>
+): Promise<void> {
+  const send = attemptSend(event, properties);
+  pending.add(send);
+  void send.then(() => pending.delete(send));
+  return send;
+}
+
+async function attemptSend(
   event: string,
   properties: Record<string, unknown>
 ): Promise<void> {
@@ -331,12 +339,7 @@ async function sendOnce(
   }
 }
 
+/** Waits for sends in flight. Call before `process.exit`, which drops them. */
 export async function flushSdkTelemetry(): Promise<void> {
-  await client?.flush();
-}
-
-export async function shutdownSdkTelemetry(): Promise<void> {
-  const previous = client;
-  client = undefined;
-  await previous?.shutdown();
+  await Promise.all(pending);
 }

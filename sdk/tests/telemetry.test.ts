@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let telemetry: typeof import("../src/telemetry.js");
@@ -22,7 +23,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   process.env.DO_NOT_TRACK = "1";
-  await telemetry.shutdownSdkTelemetry();
+  await telemetry.flushSdkTelemetry();
   for (const [key, value] of Object.entries(original)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -50,10 +51,9 @@ describe("SDK analytics boundary", () => {
     expect(sentBatch()[0].properties.entry_point).toBe("server_doctor");
   });
 
-  it("reconstructs actual posthog-node output and exposes no raw client", async () => {
+  it("sends the rebuilt eval run event and exposes no raw client", async () => {
     expect(telemetry).not.toHaveProperty("posthog");
     telemetry.captureSdkRun(12, 3);
-    await telemetry.flushSdkTelemetry();
     expect(network).toHaveBeenCalledTimes(1);
     const [url, options] = network.mock.calls[0];
     expect(url).toBe("https://us.i.posthog.com/batch/");
@@ -77,29 +77,62 @@ describe("SDK analytics boundary", () => {
   });
 
   it.each(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"])(
-    "honors %s at import, capture and queued delivery",
+    "honors %s at import and at capture",
     async (key) => {
-      await telemetry.shutdownSdkTelemetry();
       process.env[key] = "true";
       vi.resetModules();
       telemetry = await import("../src/telemetry.js");
       telemetry.captureSdkRun(1, 1);
-      await telemetry.flushSdkTelemetry();
-      expect(network).not.toHaveBeenCalled();
       delete process.env[key];
-      telemetry.captureSdkRun(2, 1);
+      expect(network).not.toHaveBeenCalled();
       process.env[key] = "1";
-      await telemetry.flushSdkTelemetry();
-      expect(network).not.toHaveBeenCalled();
+      telemetry.captureSdkRun(2, 1);
       delete process.env[key];
+      expect(network).not.toHaveBeenCalled();
       telemetry.captureSdkRun(3, 1);
-      await telemetry.flushSdkTelemetry();
       expect(network).toHaveBeenCalledTimes(1);
-      expect(
-        JSON.parse(network.mock.calls[0][1].body).batch[0].properties.iterations
-      ).toBe(3);
+      expect(sentBatch()[0].properties.iterations).toBe(3);
     }
   );
+
+  it("sends every valid eval run at once, without waiting for a flush", async () => {
+    await checkProperty(
+      (draw) => {
+        const iterations = 1 + draw.choice(999_999);
+        const concurrency = 1 + draw.choice(1023);
+        network.mockClear();
+        telemetry.captureSdkRun(iterations, concurrency);
+        const sent = network.mock.calls.length && sentBatch()[0].properties;
+        if (
+          !sent ||
+          sent.iterations !== iterations ||
+          sent.concurrency !== concurrency
+        )
+          return "an eval run was not sent at once with its counts";
+      },
+      { runs: 200, seed: 161 }
+    );
+  });
+
+  it("holds flush until every send in flight has settled", async () => {
+    const settle: Array<() => void> = [];
+    network.mockImplementation(
+      () =>
+        new Promise((resolve) => settle.push(() => resolve(new Response("{}"))))
+    );
+    telemetry.captureSdkRun(1, 1);
+    void telemetry.captureConformanceRun("sdk", RUN);
+    let flushed = false;
+    const flush = telemetry.flushSdkTelemetry().then(() => {
+      flushed = true;
+    });
+    settle[0]();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(flushed).toBe(false);
+    settle[1]();
+    await flush;
+    network.mockResolvedValue(new Response("{}"));
+  });
 
   it("rejects invalid run counts before creating a sender", async () => {
     for (const invalid of [0, -1, 1.1, Infinity, NaN, "2", {}, 1000001])
@@ -370,7 +403,6 @@ describe("sdk_language", () => {
   it("says python on every event once the Python driver's handshake sets it", async () => {
     telemetry.setSdkLanguage("python");
     telemetry.captureSdkRun(1, 1);
-    await telemetry.flushSdkTelemetry();
     await telemetry.captureConformanceRun("sdk", RUN);
     await telemetry.startSdkRunTelemetry("eval_test").finish("passed");
     const languages = network.mock.calls.flatMap(([, init]) =>
