@@ -217,6 +217,12 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch h
           "toolName": "show_map",
         },
       ],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -338,6 +344,7 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch h
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -509,6 +516,12 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch h
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": "pinned_server_not_connected: "Asana" is not connected in this run's environment",
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -636,7 +649,8 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch h
         "stepResults": [
           {
             "kind": "toolCall",
-            "status": "ok",
+            "reason": "pinned_server_not_connected: "Asana" is not connected in this run's environment",
+            "status": "fail",
             "stepId": "turn-1",
             "stepIndex": 0,
           },
@@ -651,6 +665,7 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch h
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "failed",
       "resultSource": "reported",
       "status": "setup_failed",
@@ -917,6 +932,12 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch m
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -1039,6 +1060,7 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch m
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -1202,6 +1224,12 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch p
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -1317,6 +1345,7 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-batch p
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -1538,6 +1567,12 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-stream 
           "toolName": "show_map",
         },
       ],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -1644,6 +1679,7 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-stream 
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -1840,6 +1876,12 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-stream 
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -1940,6 +1982,7 @@ exports[`runner parity (golden Convex payload + event sequence) > hosted-stream 
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -2108,6 +2151,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch ca
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -2251,6 +2300,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch ca
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -2462,6 +2512,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch in
           "toolName": "add-to-cart",
         },
       ],
+      "effort": {
+        "approvals": 0,
+        "clicks": 1,
+        "decisionMs": 15,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -2609,6 +2665,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch in
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "failed",
       "resultSource": "reported",
       "status": "completed",
@@ -2733,6 +2790,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch mo
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": "pinned_server_not_connected: "Asana" is not connected in this run's environment",
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -2860,7 +2923,8 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch mo
         "stepResults": [
           {
             "kind": "toolCall",
-            "status": "ok",
+            "reason": "pinned_server_not_connected: "Asana" is not connected in this run's environment",
+            "status": "fail",
             "stepId": "turn-1",
             "stepIndex": 0,
           },
@@ -2868,6 +2932,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch mo
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "failed",
       "resultSource": "reported",
       "status": "setup_failed",
@@ -3040,6 +3105,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch mu
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -3162,6 +3233,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch mu
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -3282,6 +3354,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch ne
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -3402,6 +3480,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch ne
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -3522,6 +3601,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch pr
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -3637,6 +3722,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch pr
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -3817,6 +3903,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch to
           "toolName": "search",
         },
       ],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -3957,6 +4049,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch to
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -4094,6 +4187,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch to
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -4215,6 +4314,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch to
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -4352,6 +4452,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch to
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -4473,6 +4579,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch to
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "failed",
       "resultSource": "reported",
       "status": "completed",
@@ -4593,6 +4700,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch un
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -4708,6 +4821,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch un
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "failed",
       "resultSource": "reported",
       "status": "completed",
@@ -4838,6 +4952,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch wi
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -4962,6 +5082,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-batch wi
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -5138,6 +5259,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream h
           "toolName": "show_map",
         },
       ],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -5244,6 +5371,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream h
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -5455,6 +5583,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream m
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -5562,6 +5696,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream m
         "turnCount": 2,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",
@@ -5822,6 +5957,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream p
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "failed",
       "resultSource": "reported",
       "status": "failed",
@@ -5936,6 +6072,12 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream p
   {
     "payload": {
       "actualToolCalls": [],
+      "effort": {
+        "approvals": 0,
+        "clicks": 0,
+        "decisionMs": 0,
+        "questions": 0,
+      },
       "error": undefined,
       "errorDetails": undefined,
       "iterationId": "iter-1",
@@ -6036,6 +6178,7 @@ exports[`runner parity (golden Convex payload + event sequence) > local-stream p
         "turnCount": 1,
         "unexpectedCount": 0,
       },
+      "onlyIfActive": true,
       "result": "passed",
       "resultSource": "reported",
       "status": "completed",

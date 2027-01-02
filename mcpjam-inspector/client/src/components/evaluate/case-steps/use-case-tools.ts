@@ -9,6 +9,7 @@ import {
   readEvalToolMetadata,
   useEvalToolMetadata,
 } from "@/lib/mcpjam-agent/eval-tool-metadata";
+import { withMcpResourceTools } from "@/components/evals/harness-system-tools";
 import { getEffectiveSuiteServers } from "@/components/evals/helpers";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import type { EvalSuite } from "@/components/evals/types";
@@ -39,5 +40,8 @@ export function useCaseTools(
       listEvalTools({ projectId, serverIds: [serverId] }),
     );
   }, [Boolean(suite), projectId, target]);
-  return useMemo(() => readEvalToolMetadata(target).tools, [target, entries]);
+  return useMemo(
+    () => withMcpResourceTools(readEvalToolMetadata(target).tools),
+    [target, entries],
+  );
 }

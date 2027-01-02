@@ -187,6 +187,14 @@ describe("workspace tool catalog", () => {
       "list_directory_submission_findings",
       "get_directory_submission_finding",
       "export_directory_submission",
+      "get_publishing_pack",
+      "generate_publishing_pack",
+      "update_publishing_pack",
+      "verify_publishing_pack_video",
+      "save_publishing_pack_revision",
+      "list_publishing_pack_revisions",
+      "compare_publishing_pack",
+      "download_publishing_pack",
       "list_directory_submission_events",
       "record_directory_submission_status",
       "record_directory_submission_snapshot",
@@ -291,6 +299,11 @@ describe("workspace tool catalog", () => {
       "install_registry_directory_server",
       "install_registry_server",
       "uninstall_registry_server",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
+      "export_report",
     ]);
     for (const id of MCPJAM_TOOL_IDS) expect(isMcpjamToolId(id)).toBe(true);
     expect(isMcpjamToolId("web_search")).toBe(false);

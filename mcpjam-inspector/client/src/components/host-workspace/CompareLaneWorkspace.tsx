@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { OwnedPluginFormHost } from "@/components/elicitation/OwnedPluginFormHost";
+import type { ExtensionOperationProfile } from "@/lib/extension-operation-health";
 import { registerComposerSlot } from "@/components/elicitation/composer-form-store";
 import { HostWorkspace } from "./HostWorkspace";
 import { WorkspaceFileActionsProvider } from "./file-actions";
@@ -20,12 +21,15 @@ export function CompareLaneWorkspace({
   diagnostics,
   showDiagnostics,
   active = true,
+  hostProfile,
 }: {
   apps: Pick<ThreadAppWorkspace, "scope" | "fileActions" | "panel" | "open"> | null;
   children: ReactNode;
   diagnostics: ReactNode;
   showDiagnostics: boolean;
   active?: boolean;
+  /** The lane client's runtime profile, for form outcomes. */
+  hostProfile?: ExtensionOperationProfile;
 }) {
   const slot = useRef<HTMLDivElement>(null);
   const workspaceId = apps?.scope?.pluginWorkspace.workspaceId;
@@ -49,6 +53,7 @@ export function CompareLaneWorkspace({
               projectId={apps.scope.projectId}
               workspaceId={apps.scope.pluginWorkspace.workspaceId}
               active={active && !showDiagnostics}
+              hostProfile={hostProfile}
             />
           </HostWorkspace>
           <div ref={slot} className="shrink-0" data-compare-lane-form-slot />

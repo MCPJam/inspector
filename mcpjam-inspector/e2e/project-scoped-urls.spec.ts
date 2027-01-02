@@ -64,11 +64,17 @@ test.describe("canonical project URLs", () => {
     });
   }
 
-  test("/organizations redirects a local guest to Servers", async ({
+  test("/organizations prompts a local guest to sign in without redirecting", async ({
     page,
   }) => {
     await page.goto("/organizations");
     await expect(page.getByTestId("app-shell")).toBeVisible();
-    await expect(page).toHaveURL(/\/(?:p\/[a-z0-9]{16,64}\/)?servers$/);
+    await expect(
+      page.getByRole("heading", { name: "Sign in to manage organizations" }),
+    ).toBeVisible();
+    const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+    await expect(signIn).toBeVisible();
+    await expect(signIn).toBeEnabled();
+    await expect(page).toHaveURL("/organizations");
   });
 });

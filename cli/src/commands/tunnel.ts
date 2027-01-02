@@ -6,7 +6,9 @@ import {
 } from "@mcpjam/sdk/platform";
 import { cliError, usageError, writeResult } from "../lib/output.js";
 import { recordCommandOutcome } from "../lib/command-outcome.js";
-import { exitInterrupted } from "../lib/telemetry.js";
+import { MCPJAM_CLOUD_API_URL } from "@mcpjam/sdk/internal/deployment";
+import { TunnelAttempt } from "@mcpjam/sdk/internal/telemetry";
+import { captureTunnelEvent, exitInterrupted } from "../lib/telemetry.js";
 import {
   announceCloudContext,
   preflightCloudCredentials,
@@ -152,9 +154,9 @@ export function registerTunnelCommands(program: Command): void {
           options: platform,
           quiet: globalOptions.quiet,
         });
-        let client;
+        let client, baseUrl;
         try {
-          ({ client } = buildCloudClientContext(
+          ({ client, baseUrl } = buildCloudClientContext(
             platform,
             globalOptions.timeout,
           ));
@@ -203,7 +205,12 @@ export function registerTunnelCommands(program: Command): void {
           }
         };
 
+        const environment =
+          baseUrl === MCPJAM_CLOUD_API_URL ? "production" : "custom";
         const session = new TunnelSession({
+          attempt: new TunnelAttempt("cli", (event) =>
+            captureTunnelEvent(event, environment),
+          ),
           createGrant: (signal) =>
             createTunnelOperation.execute(
               { project: resolved.project, name: options.server },

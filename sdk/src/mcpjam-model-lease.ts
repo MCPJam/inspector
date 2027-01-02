@@ -22,6 +22,7 @@ import { aiRequestHeaders } from "./ai-request-headers.js";
 
 /** A minted lease and everything needed to spend it. */
 import { resolveBaseUrl, trimTrailingSlashes } from "./deployment/address.js";
+import { applyLeaseOptOut } from "./deployment/lease-privacy.js";
 import { isLoopbackHost } from "./oauth/state-machines/shared/client-id-metadata.js";
 import { redactTelemetryString } from "./telemetry-redaction.js";
 
@@ -522,7 +523,7 @@ export class McpjamLeaseClient {
    * record, as the requests have always sent. A callback that fails is a
    * credential failure, reported as one.
    */
-  private async platformHeaders(): Promise<Record<string, string>> {
+  private async platformHeaders(url: string): Promise<Record<string, string>> {
     const headers: Record<string, string> = aiRequestHeaders("sdk-harness");
     for (const [name, value] of Object.entries(this.extraHeaders)) {
       if (CLIENT_OWNED_HEADERS.has(name.toLowerCase())) continue;
@@ -564,6 +565,7 @@ export class McpjamLeaseClient {
     }
     headers["content-type"] = "application/json";
     headers.authorization = `Bearer ${token}`;
+    applyLeaseOptOut(url, headers);
     return headers;
   }
 
@@ -611,16 +613,14 @@ export class McpjamLeaseClient {
     const pending = this.revoking.get(lease.runId);
     if (pending) return pending;
     const revoke = withDeadline(async (signal) => {
-      const response = await this.fetchImpl(
-        `${this.baseUrl}/api/v1/projects/${encodeURIComponent(this.project)}/model-leases/revoke`,
-        {
-          method: "POST",
-          headers: await this.platformHeaders(),
-          body: JSON.stringify({ runId: lease.runId }),
-          signal,
-          ...McpjamLeaseClient.NO_REDIRECTS,
-        }
-      );
+      const url = `${this.baseUrl}/api/v1/projects/${encodeURIComponent(this.project)}/model-leases/revoke`;
+      const response = await this.fetchImpl(url, {
+        method: "POST",
+        headers: await this.platformHeaders(url),
+        body: JSON.stringify({ runId: lease.runId }),
+        signal,
+        ...McpjamLeaseClient.NO_REDIRECTS,
+      });
       if (response.ok) this.held.delete(lease.runId);
     }, 5_000)
       .catch(() => {})
@@ -646,7 +646,7 @@ export class McpjamLeaseClient {
     const send = async () =>
       this.fetchImpl(url, {
         method: "POST",
-        headers: await this.platformHeaders(),
+        headers: await this.platformHeaders(url),
         body: JSON.stringify({ model: this.model, modelSelection: this.modelSelection, ...(this.modelSelection.settings?.reasoningEffort ? {reasoningEffort: this.modelSelection.settings.reasoningEffort} : {}) }),
         signal,
         ...McpjamLeaseClient.NO_REDIRECTS,

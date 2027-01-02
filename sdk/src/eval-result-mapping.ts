@@ -302,6 +302,19 @@ export type PromptsToEvalResultOverrides = Partial<
 };
 
 /**
+ * Join non-empty prompt-level errors from one iteration's prompts, so local
+ * `EvalTest` grading and uploaded results derive the same `iterationError`.
+ */
+export function derivePromptErrors(
+  prompts: readonly PromptResult[]
+): string | undefined {
+  const errorParts = prompts
+    .map((p) => p.getError())
+    .filter((e): e is string => typeof e === "string" && e.trim().length > 0);
+  return errorParts.length > 0 ? errorParts.join("\n") : undefined;
+}
+
+/**
  * Build one {@link EvalResultInput} from several {@link PromptResult}s (e.g. a
  * multi-turn Vitest flow). Aggregates tool calls, messages, tokens, duration,
  * and merged timeline spans the same way as a single EvalTest iteration.
@@ -363,11 +376,7 @@ export function promptsToEvalResult(
 
   const durationSum = prompts.reduce((sum, p) => sum + p.e2eLatencyMs(), 0);
 
-  const errorParts = prompts
-    .map((p) => p.getError())
-    .filter((e): e is string => typeof e === "string" && e.trim().length > 0);
-  const derivedError =
-    errorParts.length > 0 ? errorParts.join("\n") : undefined;
+  const derivedError = derivePromptErrors(prompts);
   const iterationError = overrides.error ?? derivedError;
 
   const graded = gradeCallerVerdict({

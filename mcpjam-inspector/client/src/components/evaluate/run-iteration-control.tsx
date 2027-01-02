@@ -6,25 +6,36 @@ export function RunIterationControl({
   value,
   onChange,
   disabled = false,
+  label = "Iterations per case",
+  fewerLabel = "Fewer iterations",
+  moreLabel = "More iterations",
+  min = 1,
+  max = 10,
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** The count's name, for surfaces that count something other than iterations. */
+  label?: string;
+  fewerLabel?: string;
+  moreLabel?: string;
+  min?: number;
+  max?: number;
 }) {
   const id = useId();
   const count = Number(value);
-  const valid = Number.isInteger(count) && count >= 1 && count <= 10;
+  const valid = Number.isInteger(count) && count >= min && count <= max;
   return (
     <section>
       <label htmlFor={id} className="mb-3 block text-sm font-semibold">
-        Iterations per case
+        {label}
       </label>
       <div className="flex items-center gap-2">
         <Button
           variant="outline"
           size="icon"
-          aria-label="Fewer iterations"
-          disabled={disabled || !valid || count <= 1}
+          aria-label={fewerLabel}
+          disabled={disabled || !valid || count <= min}
           onClick={() => onChange(String(count - 1))}
         >
           <Minus className="size-4" />
@@ -32,8 +43,8 @@ export function RunIterationControl({
         <Input
           id={id}
           type="number"
-          min={1}
-          max={10}
+          min={min}
+          max={max}
           step={1}
           value={value}
           disabled={disabled}
@@ -44,8 +55,8 @@ export function RunIterationControl({
         <Button
           variant="outline"
           size="icon"
-          aria-label="More iterations"
-          disabled={disabled || !valid || count >= 10}
+          aria-label={moreLabel}
+          disabled={disabled || !valid || count >= max}
           onClick={() => onChange(String(count + 1))}
         >
           <Plus className="size-4" />
@@ -53,7 +64,7 @@ export function RunIterationControl({
       </div>
       {!valid && (
         <p role="alert" className="mt-2 text-xs text-destructive">
-          Enter a whole number from 1 to 10.
+          Enter a whole number from {min} to {max}.
         </p>
       )}
     </section>

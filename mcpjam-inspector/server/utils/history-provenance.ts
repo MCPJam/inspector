@@ -955,7 +955,7 @@ export function createUiChunkProvenanceSigner(
                 RESULT_SIGNATURE_FIELD,
                 signature,
               ),
-              undefined,
+              chunk.type === "tool-output-available" ? chunk.output : undefined,
               signToolResult,
             ) as never,
           },
@@ -1502,6 +1502,7 @@ export interface HistoryPresentation {
    * is marked content left out.
    */
   excludeUnverified: boolean;
+  mergeAdjacentUsers?: boolean;
 }
 
 /**
@@ -1762,7 +1763,7 @@ export function presentHistoryForModel(
           : part,
       );
     if (content.length === 0) {
-      if (message.content.length > 0) leftOutSinceLast = true;
+      if (presentation.mergeAdjacentUsers !== false && message.content.length > 0) leftOutSinceLast = true;
       continue;
     }
     push({ ...message, content } as ModelMessage);

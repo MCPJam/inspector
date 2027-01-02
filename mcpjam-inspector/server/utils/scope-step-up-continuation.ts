@@ -64,6 +64,8 @@ export type ClaimedScopeStepUpContinuation = Readonly<{
   input: unknown;
   inputHash: string;
   challenge: InsufficientScopeInfo;
+  /** When the call paused, for the resumed span's wait. */
+  createdAt: number;
   expiresAt: number;
 }>;
 
@@ -349,6 +351,7 @@ export function claimLocalScopeStepUpContinuation(input: {
     input: record.input,
     inputHash: record.inputHash,
     challenge: record.challenge,
+    createdAt: record.createdAt,
     expiresAt: record.expiresAt,
   };
 }

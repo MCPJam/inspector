@@ -3,6 +3,8 @@
  * or recorded in `agent-parity/map.ts`. See that file for the rule and for
  * what a name-level check cannot see.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_OPERATIONS } from "@mcpjam/sdk/platform";
@@ -11,6 +13,7 @@ import backlog from "./agent-parity/backlog.json";
 import { checkParity, type ParityInputs } from "./agent-parity/check.js";
 import {
   BACKLOG_MAX,
+  HELD_CONNECTOR_OPERATIONS,
   COVERED,
   NOT_BACKEND_PREFIXES,
   NOT_EXPOSED,
@@ -49,6 +52,23 @@ describe("agent parity", () => {
     expect(appCalls.has("md:hidden")).toBe(false);
   });
 
+  it("keeps the conformance run query but ignores the OAuth scope example", () => {
+    expect(appCalls.get("conformanceRuns:getRun")).toContain(
+      "client/src/components/conformance/ConformanceHistory.tsx",
+    );
+    expect(appCalls.get("orders:write") ?? []).not.toContain(
+      "client/src/components/conformance/InsufficientScopeField.tsx",
+    );
+  });
+
+  it.each(Object.entries(HELD_CONNECTOR_OPERATIONS))(
+    "exposes %s through v1 and %s without requiring a UI caller",
+    (fn, operation) => {
+      expect(reachable.has(fn)).toBe(true);
+      expect(ALL_OPERATIONS.some((op) => op.name === operation)).toBe(true);
+    },
+  );
+
   it("accounts for every backend function the app calls", () => {
     const problems = checkParity({
       appCalls,
@@ -65,6 +85,46 @@ describe("agent parity", () => {
 
   it("keeps the backlog sorted, so a diff shows exactly what changed", () => {
     expect(backlog).toEqual([...backlog].sort());
+  });
+});
+
+describe("agent parity scanner", () => {
+  it("ignores JSX display values but keeps calls and function props", () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-parity-"));
+    const path = join(root, "input.tsx");
+    try {
+      writeFileSync(
+        path,
+        `<>
+          <div className="md:hidden" />
+          <div className={cn("size-8", (runIdSet || !byRun) && "lg:hidden")} />
+          <div className={cn(useQuery("lg:visibility") ? "sm:block" : "xl:hidden")} />
+          <div className={cn(useQuery("md:style"), useQuery("sm:style"))} />
+          <Input placeholder="orders:prompt" />
+          <Input placeholder={("orders:filter")} />
+          <Input placeholder={\`orders:help\`} />
+          <Input placeholder={useQuery("orders:hint")} />
+          <QueryPanel
+            functionName="orders:detail"
+            fallbackFunctionName={"orders:list"}
+            onSave={useMutation("orders:write")}
+          />
+        </>`,
+      );
+      expect(backendNamesIn([path], root, PREFIXES)).toEqual(
+        new Map([
+          ["lg:visibility", ["input.tsx"]],
+          ["md:style", ["input.tsx"]],
+          ["sm:style", ["input.tsx"]],
+          ["orders:detail", ["input.tsx"]],
+          ["orders:hint", ["input.tsx"]],
+          ["orders:list", ["input.tsx"]],
+          ["orders:write", ["input.tsx"]],
+        ]),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

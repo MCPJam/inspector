@@ -60,7 +60,7 @@ describe("featureGuidance", () => {
     );
   });
 
-  it("asks evals for a judge choice, ready or not", () => {
+  it("asks for a judge when the default is unknown", () => {
     expect(
       featureGuidance(feature({ id: "evals", status: "ready" }), {
         eligibleConnectionIds: ["conn_1"],
@@ -73,7 +73,7 @@ describe("featureGuidance", () => {
         { eligibleConnectionIds: [], canManage: true },
       ),
     ).toBe(
-      "Add a direct cloud provider in Providers. Then choose a judge model from it for each suite.",
+      "Add a direct cloud provider in Providers. Then choose a judge for the suite if no default model is available.",
     );
     expect(
       featureGuidance(
@@ -81,7 +81,7 @@ describe("featureGuidance", () => {
         { eligibleConnectionIds: [], canManage: false },
       ),
     ).toBe(
-      "Ask an organization admin to add a direct cloud provider. Then choose a judge model from it for each suite.",
+      "Ask an organization admin to add a direct cloud provider. Then choose a judge for the suite if no default model is available.",
     );
   });
 

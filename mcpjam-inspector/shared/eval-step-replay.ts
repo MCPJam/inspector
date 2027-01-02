@@ -41,6 +41,22 @@ export type EvalStepResultRecord = {
   kind: TestStep["kind"];
   status: EvalStepResultStatus;
   reason?: string;
+  /**
+   * Where this step left its recording: each question the run declined
+   * because no saved reply fit, and each call it denied because no approval
+   * rule covered it. Persisted only; the public steps route leaves it out.
+   */
+  offRecording?: OffRecordingMark[];
+};
+
+/** One place a run left the script its case recorded. */
+export type OffRecordingMark = {
+  kind: "question" | "approval";
+  server?: string;
+  tool?: string;
+  /** The question's message; absent for an approval. */
+  message?: string;
+  reason: string;
 };
 
 /** Public-safe evidence for one step, lifted from the resolved trace envelope. */

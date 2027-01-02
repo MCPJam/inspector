@@ -194,9 +194,10 @@ describe("tasks-status-payload-shape", () => {
     //     in — `inspectedPayloads` is 3 here.
     // (2) The violating frame is one the client never surfaced AT ALL: without
     //     `inputRequests` the decoder cannot resolve the `input_required`
-    //     variant, so the update-ack check beside this one reports the task
-    //     "never reported input_required". A check reading the decoded task
-    //     would therefore see nothing wrong; the wire is the only witness.
+    //     variant and refuses the frame, so polling stops there and the
+    //     update-ack check beside this one could not run. A check reading the
+    //     decoded task would therefore see nothing wrong; the wire is the only
+    //     witness.
     const result = await run(
       await serve([
         { status: "working", ttlMs: 60_000, pollIntervalMs: 5 },
@@ -224,9 +225,11 @@ describe("tasks-status-payload-shape", () => {
     expect(Number(entry.details?.inspectedPayloads)).toBeGreaterThan(1);
 
     // The decoded view never saw the state the raw frame was rejected for.
-    expect(
-      check(result, "tasks-update-ack-shape").error?.message,
-    ).toContain("never reported input_required");
+    const ack = check(result, "tasks-update-ack-shape");
+    expect(ack.skipReason).toBe("could-not-run");
+    expect(ack.error?.message).toContain(
+      "is not a valid io.modelcontextprotocol/tasks payload",
+    );
   });
 
   it("reports a repeated bad snapshot once, not once per poll", async () => {
@@ -452,6 +455,36 @@ describe("tasks-ttl-integer-shape", () => {
     );
   });
 
+  it("fails a ttlMs sent as a string, which is not an integer either", async () => {
+    // The extension schema types `ttlMs` as integer or null: "60000" is
+    // neither, even though it spells a whole number.
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { ttlMs: "60000" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'ttlMs is "60000", a string, which is not an integer',
+    );
+  });
+
+  it("fails a pollIntervalMs sent as a string", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: "5" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'pollIntervalMs is "5", a string, which is not an integer',
+    );
+  });
+
+  it("fails an explicit null pollIntervalMs", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: null } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("pollIntervalMs is null");
+  });
+
   it("fails a whole number beyond the schema's safe-integer range", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, ttlMs: Number.MAX_SAFE_INTEGER + 1 };
@@ -628,6 +661,23 @@ describe("tasks-update-ack-shape", () => {
       "skipped",
       "not-applicable",
     ]);
+  });
+
+  it("could not run, and is no skip, when the first read of the task fails", async () => {
+    // A read that failed is not a task that never asked for input.
+    const fixture = await serve(defaultTaskPhases(), {
+      misbehave: { firstGetErrorCode: -32603 },
+    });
+    const entry = check(
+      await run(fixture, [ID], { inputResponses: RESPONSES }),
+      ID,
+    );
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(entry.error?.message).toContain("polling task");
+    expect(entry.error?.message).not.toContain("never reported");
   });
 
   it("could not run when tasks/update is rejected", async () => {
@@ -838,7 +888,9 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     );
 
     expect(entry.status).toBe("passed");
-    expect(fixture.tasks()).toHaveLength(0);
+    // The undeclared call made none; the one task is T4's declared call,
+    // which shows the tool does make a task when asked (catalog T4.W1).
+    expect(fixture.tasks()).toHaveLength(1);
   });
 
   it("still fails a task payload labelled complete: it is not a valid tool result", async () => {

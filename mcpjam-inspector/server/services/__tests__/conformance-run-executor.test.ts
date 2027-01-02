@@ -7,6 +7,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
+import { Hono } from "hono";
+import { withRequestAnalytics } from "../../utils/request-analytics.js";
 
 const { createConvexClientMock, runConformanceMock } = vi.hoisted(() => ({
   createConvexClientMock: vi.fn(),
@@ -41,8 +44,9 @@ function convexClient(started: {
     return {};
   });
   const action = vi.fn(async () => undefined);
-  createConvexClientMock.mockReturnValue({ mutation, action });
-  return { mutation, action };
+  const setAuth = vi.fn();
+  createConvexClientMock.mockReturnValue({ mutation, action, setAuth });
+  return { mutation, action, setAuth };
 }
 
 const SERVER = { url: "https://connector.example.com/mcp" };
@@ -56,6 +60,32 @@ describe("executePersistedConformanceRun replay", () => {
     });
   });
 
+  it("binds a fresh protocol run before announcing its receipt", async () => {
+    const { setAuth } = convexClient({ runId: "protocol-run", status: "queued" });
+    const bindRunBearer = vi.fn(async () => "worker-token");
+    const onRunStarted = vi.fn(async () => { expect(setAuth).toHaveBeenCalledWith("worker-token"); });
+    await executePersistedConformanceRun({
+      convexToken: "named-report", projectId: "project", server: SERVER as never,
+      source: "api", suites: ["protocol"], target: { kind: "server", serverId: "server" },
+      bindRunBearer, onRunStarted,
+    });
+    expect(bindRunBearer).toHaveBeenCalledExactlyOnceWith("protocol-run");
+    expect(onRunStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("finalizes the empty run after a refused worker grant without executing any protocol checks", async () => {
+    const { mutation, setAuth } = convexClient({ runId: "protocol-run" });
+    const bindRunBearer = vi.fn(async () => { throw new Error("No execution grant"); });
+    const onRunStarted = vi.fn();
+    await expect(executePersistedConformanceRun({
+      convexToken: "named-report", projectId: "project", server: SERVER as never,
+      source: "api", target: { kind: "server", serverId: "server" }, bindRunBearer, onRunStarted,
+    })).rejects.toThrow("No execution grant");
+    expect(setAuth).not.toHaveBeenCalled(); expect(onRunStarted).not.toHaveBeenCalled();
+    expect(runConformanceMock).not.toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledWith("conformanceRuns:finalizeRun", { runId: "protocol-run" });
+  });
+
   it("does not re-enter runConformance when startRun reuses a queued row", async () => {
     const { mutation, action } = convexClient({
       runId: "run_1",
@@ -63,6 +93,7 @@ describe("executePersistedConformanceRun replay", () => {
       status: "queued",
     });
     const onRunStarted = vi.fn();
+    const bindRunBearer = vi.fn();
 
     const result = await executePersistedConformanceRun({
       convexToken: "tok",
@@ -71,9 +102,10 @@ describe("executePersistedConformanceRun replay", () => {
       source: "api",
       target: { kind: "server", serverId: "s1" },
       externalRunId: "api:p1:s1:k1",
-      onRunStarted,
+      onRunStarted, bindRunBearer,
     });
 
+    expect(bindRunBearer).not.toHaveBeenCalled();
     expect(result).toEqual({
       runId: "run_1",
       reused: true,
@@ -151,8 +183,8 @@ describe("executePersistedConformanceRun replay", () => {
           durationMs: 5,
           cases: [
             {
-              id: "ui-tools-present",
-              title: "UI Tools Present",
+              id: "ui-tool-metadata-valid",
+              title: "UI Tool Metadata Valid",
               status: "failed",
               durationMs: 5,
               category: "tools",
@@ -554,6 +586,7 @@ describe("executePersistedConformanceRun usage telemetry", () => {
     });
     // Start every case with server analytics on; each case sets the rest.
     vi.stubEnv("DO_NOT_TRACK", "");
+    vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
     vi.stubEnv("VITE_DISABLE_POSTHOG_LOCAL", "");
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -570,6 +603,37 @@ describe("executePersistedConformanceRun usage telemetry", () => {
     });
   };
 
+  it("carries request opt-outs through the real executor, only for that request", async () => {
+    vi.stubEnv("ENVIRONMENT", "prod");
+    const report = await checkProperty(async (draw) => {
+      const header = draw.pick(["DNT", "Sec-GPC"]);
+      const value = draw.pick(["1", "0, yes", "0"]);
+      const quiet = value !== "0";
+      const app = new Hono();
+      app.use("*", withRequestAnalytics);
+      app.post("/", async (c) => {
+        await run("api");
+        return c.json({ ok: true });
+      });
+      for (const headers of [{ [header]: value }, {}]) {
+        runConformanceMock.mockClear();
+        const res = await app.request("/", { method: "POST", headers });
+        expect(res.status).toBe(200);
+        expect(runConformanceMock).toHaveBeenCalledTimes(1);
+        const config = runConformanceMock.mock.calls[0]![0];
+        if (quiet && header in headers) {
+          expect(config).toMatchObject({ __suppressTelemetry: true });
+          expect(config).not.toHaveProperty("__telemetryRunSource");
+        } else {
+          expect(config).toMatchObject({ __telemetryRunSource: "api" });
+          expect(config).not.toHaveProperty("__suppressTelemetry");
+        }
+      }
+      draw.saw(quiet ? "suppressed" : "enabled");
+    }, { everyCase: true, maxCases: 6 });
+    expect(report.saw).toEqual({ suppressed: 4, enabled: 2 });
+  });
+
   it.each(["api", "github_app", "benchmark"] as const)(
     "labels a prod %s run for the SDK to count",
     async (source) => {
@@ -584,6 +648,7 @@ describe("executePersistedConformanceRun usage telemetry", () => {
   it.each([
     ["a staging api run", "staging", {}, "api"],
     ["a prod run with DO_NOT_TRACK", "prod", { DO_NOT_TRACK: "1" }, "api"],
+    ["a prod run with the MCPJam opt-out", "prod", { MCPJAM_TELEMETRY_DISABLED: "true" }, "api"],
     [
       "a prod run with local analytics off",
       "prod",

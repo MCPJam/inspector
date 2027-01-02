@@ -131,6 +131,30 @@ export type Predicate = (
    */
   | { type: "widgetRendered"; toolName?: string }
   /**
+   * A server asked the person a question whose message contains
+   * `messageContains`, at least `minCount` times (default 1), from `server`
+   * when set. Reads `clientDecisions`; fails closed when the iteration
+   * recorded none.
+   */
+  | {
+      type: "serverAsked";
+      server?: string;
+      messageContains: string;
+      minCount?: number;
+    }
+  /**
+   * A tool call on `toolName` (from `server` when set) was decided
+   * `decision`, at least `minCount` times (default 1). Reads
+   * `clientDecisions`; fails closed when the iteration recorded none.
+   */
+  | {
+      type: "approvalDecided";
+      server?: string;
+      toolName: string;
+      decision: "approved" | "denied";
+      minCount?: number;
+    }
+  /**
    * Every rendered widget observation (narrowed to `toolName` when set) mounted
    * in strictly under `ms` milliseconds. Fails closed when no observation in
    * scope rendered — an unrendered widget has no latency to attest.
@@ -307,9 +331,10 @@ export type Predicate = (
    *
    * Deterministic validation, not a guess: an annotation is the server's own
    * DECLARATION. The author asserts the prompt is read-only by adding this
-   * check; the predicate only reads the hint. `status: "error"` when no tool
-   * in the inventory carries annotations at all — a pass there would read as
-   * "nothing destructive was called".
+   * check; the predicate only reads the hint. Passes when no tools were
+   * called; when a tool was called, returns `status: "error"` if no tool in
+   * the inventory carries annotations at all (or the called tool has none) —
+   * a pass there would read as "nothing destructive was called".
    */
   | { type: "noDestructiveToolCalled" }
   /**
@@ -395,6 +420,29 @@ export const RENDER_OBSERVATION_PREDICATE_KINDS = [
   "widgetRendered",
   "widgetRenderLatencyUnder",
   "widgetNoConsoleErrors",
+] as const satisfies readonly PredicateType[];
+
+/**
+ * Predicates that read `clientDecisions`: the questions a server asked and the
+ * tool calls a client decided during the iteration. Only a hosted eval run's
+ * client records them, so they fail closed on a transcript without the
+ * channel, and code-first and local runs refuse them up front.
+ */
+export const CLIENT_DECISION_PREDICATE_KINDS = [
+  "serverAsked",
+  "approvalDecided",
+] as const satisfies readonly PredicateType[];
+
+/**
+ * Predicates that grade the model's reply (`finalAssistantMessage`). A run
+ * with no model, such as a frozen run, has no reply for them to read.
+ */
+export const FINAL_MESSAGE_PREDICATE_KINDS = [
+  "responseCloseTo",
+  "responseContains",
+  "responseMatches",
+  "finalAssistantMessageNonEmpty",
+  "noEndingQuestion",
 ] as const satisfies readonly PredicateType[];
 
 export function requiresRenderObservations(kind: string): boolean {
@@ -706,6 +754,21 @@ export const predicateUnion = z.discriminatedUnion("type", [
     ...checkPolicyShape,
   }),
   z.object({
+    type: z.literal("serverAsked"),
+    server: z.string().min(1).optional(),
+    messageContains: z.string().min(1).max(500),
+    minCount: z.number().int().positive().optional(),
+    ...checkPolicyShape,
+  }),
+  z.object({
+    type: z.literal("approvalDecided"),
+    server: z.string().min(1).optional(),
+    toolName: z.string().min(1),
+    decision: z.enum(["approved", "denied"]),
+    minCount: z.number().int().positive().optional(),
+    ...checkPolicyShape,
+  }),
+  z.object({
     type: z.literal("widgetRenderLatencyUnder"),
     ms: z.number().int().positive(),
     toolName: z.string().min(1).optional(),
@@ -939,6 +1002,18 @@ export type TranscriptToolCall = {
    * in which case the join falls back to tool name and order.
    */
   toolCallId?: string;
+  /**
+   * The arguments were not read whole (cut short or redacted on the way
+   * here). The call counts as a call of its tool; no check grades its
+   * arguments.
+   */
+  inexactArguments?: boolean;
+  /**
+   * Model-visible tool key before account-variant routing (e.g. `edit__work`
+   * when `toolName` was routed to `edit`), so declaration checks look up the
+   * exact account variant's schema and annotations.
+   */
+  inventoryKey?: string;
 };
 
 /**
@@ -1102,6 +1177,26 @@ export type TranscriptCapture = {
  * its internal per-iteration state onto this shape) and by hand-authored test
  * fixtures. New predicates that need more signal extend this type.
  */
+/** One question answered or tool call decided on the client's side of an iteration. */
+export type TranscriptClientDecision =
+  | {
+      kind: "question";
+      server?: string;
+      tool?: string;
+      message: string;
+      outcome: "accepted" | "declined" | "cancelled";
+      /** No saved reply fit, so the run left its recorded script here. */
+      offRecording?: boolean;
+    }
+  | {
+      kind: "approval";
+      server?: string;
+      tool: string;
+      outcome: "approved" | "denied";
+      /** No saved rule fit, or the rule's cap was used up. */
+      offRecording?: boolean;
+    };
+
 export type IterationTranscript = {
   /** Ordered tool calls across all turns of the iteration. */
   toolCalls: TranscriptToolCall[];
@@ -1128,6 +1223,11 @@ export type IterationTranscript = {
   toolCallTimings?: TranscriptToolCallTiming[];
   /** The tools advertised to the model this iteration. See {@link capture}. */
   toolInventory?: TranscriptToolInventoryEntry[];
+  /**
+   * The questions servers asked and the tool calls the client decided, in
+   * order. Absent ⇒ the decision predicates fail closed.
+   */
+  clientDecisions?: TranscriptClientDecision[];
   /** Complete raw catalog snapshot for each selected server, including pages. */
   toolDeclarations?: TranscriptToolDeclaration[];
   /**

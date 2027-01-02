@@ -24,6 +24,16 @@ const post = (body: unknown) =>
   });
 
 describe("a resolved mock", () => {
+  it("refuses a different resolved version on a pinned in-process call", async () => {
+    const pinned: MockDoor = {
+      ...door("ann"), kind: "in-process", grant: "g", projectId: "proj1", pinnedVersion: 3,
+    };
+    const response = await serveMock(post({}), "mock1", pinned, {
+      resolve: async () => resolvedMock({ projectId: "proj1", version: 4 }),
+    });
+    expect(await response.json()).toMatchObject({ error: { data: { mockCode: "mock_forbidden" } } });
+  });
+
   it("serves its tools and answers a call from the saved case", async () => {
     const resolve = vi.fn(async () => resolvedMock());
     const client = await dialMock((r) => serveMock(r, "mock1", door("ann"), { resolve }));

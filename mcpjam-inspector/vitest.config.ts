@@ -1,4 +1,6 @@
 import os from "node:os";
+import path from "node:path";
+import { nodeTests } from "./client/vitest.node.config";
 import { defineConfig } from "vitest/config";
 
 // Size the fork pool to the machine's memory as well as its cores.
@@ -25,6 +27,10 @@ const workersByCpu = os.availableParallelism() - 1;
 const maxWorkers = Math.max(1, Math.min(workersByCpu, workersByMemory));
 const execArgv = [`--max-old-space-size=${WORKER_HEAP_MB}`];
 
+const diagnostics = process.env.MCPJAM_TEST_DIAGNOSE === "1"
+  ? { setupFiles: [path.resolve(__dirname, "scripts/diagnose-setup.mjs")] }
+  : {};
+
 export default defineConfig({
   test: {
     // Telemetry catalogs are build outputs: fresh before the run and before
@@ -44,7 +50,18 @@ export default defineConfig({
         extends: "./client/vitest.config.ts",
         test: {
           name: "client",
+          exclude: nodeTests,
           root: "./client",
+          ...diagnostics,
+          execArgv,
+        },
+      },
+      {
+        extends: "./client/vitest.node.config.ts",
+        test: {
+          name: "client-node",
+          root: "./client",
+          ...diagnostics,
           execArgv,
         },
       },
@@ -69,6 +86,14 @@ export default defineConfig({
         test: {
           name: "lib",
           root: "./lib",
+          execArgv,
+        },
+      },
+      {
+        extends: "./test-servers/vitest.config.ts",
+        test: {
+          name: "test-servers",
+          root: "./test-servers",
           execArgv,
         },
       },

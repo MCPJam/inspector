@@ -4,13 +4,18 @@
  * screen and the server's saved rehearsals, then Claude's form or ChatGPT's
  * plugin page.
  */
+import { PublishingPackEditor } from "./PublishingPackEditor";
+import { ReviewerSection } from "./ReviewerSection";
+import { PortalField } from "./PortalField";
+import { AddServerModal } from "@/components/connection/AddServerModal";
+import type { ServerFormData } from "@/shared/types";
 import { AddPluginModal } from "@/components/plugins/AddPluginModal";
 import { PreviewServerIconSource } from "./PreviewServerIcon";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { formatDistanceToNow } from "date-fns";
 import { usePluginsEnabledState } from "@/hooks/usePluginsEnabled";
-import { createDirectorySubmission, listServerSubmissions } from "@/lib/apis/directory-submissions-api";
+import { createDirectorySubmission, listServerSubmissions, type SubmissionPlugin } from "@/lib/apis/directory-submissions-api";
 import { MarketplaceOverview } from "./MarketplaceOverview";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { directoryFlowField } from "@mcpjam/sdk/browser";
@@ -22,6 +27,7 @@ import { useDirectorySubmission } from "@/hooks/use-directory-submission";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
 import { useProjectMembers } from "@/hooks/useProjects";
 import { useDirectoryTestPlan } from "@/hooks/use-directory-test-plan";
+import { CHECKING_ACCESS, useSharedAccountCheckBlock } from "@/hooks/use-shared-account-check-block";
 import { useProjectServers } from "@/hooks/useViews";
 import { routePaths } from "@/lib/app-navigation";
 import { useAppRouteContext } from "@/lib/app-route-context";
@@ -97,6 +103,8 @@ export function ReadinessPage({
   selected,
   people = NO_PEOPLE,
   linkedSubmissionId,
+  linkedPack,
+  onAddServer,
   onSubmissionChange,
   onSelect,
 }: {
@@ -106,11 +114,18 @@ export function ReadinessPage({
   selected: string | null;
   people?: People;
   linkedSubmissionId?: string | null;
-  onSubmissionChange?: (id: string | null) => void;
+  linkedPack?: boolean;
+  onAddServer?: (form: ServerFormData, onSaved: () => void) => void;
+  onSubmissionChange?: (id: string | null, pack?: boolean) => void;
   onSelect: (name: string) => void;
 }) {
   const pluginsEnabled = usePluginsEnabledState() === true;
   const autoStart = useRef<string | null>(null);
+  const [localPack, setLocalPack] = useState(false);
+  const packOpen = linkedPack ?? localPack;
+  const [addingServer, setAddingServer] = useState(false);
+  const [sourceImportOpen, setSourceImportOpen] = useState(false);
+  const [sourcePlugin, setSourcePlugin] = useState<{ projectId: string; plugin: SubmissionPlugin }>();
   const selectedServer = servers.find((entry) => entry.server.name === selected);
   const [open, setOpen] = useState<{ serverId: string; id: string } | null>(
     null,
@@ -129,6 +144,7 @@ export function ReadinessPage({
   const chosen = linkedSubmissionId
     ? servers.find((entry) => entry.id === linkedView?.serverId)
     : selectedServer;
+  const blocked = useSharedAccountCheckBlock(projectId, openId ? chosen?.id : undefined);
   useEffect(() => {
     if (linkedSubmissionId && chosen && chosen.server.name !== selected) {
       onSelect(chosen.server.name);
@@ -161,12 +177,13 @@ export function ReadinessPage({
     }
     autoStart.current = null;
     setOpen(null);
+    setLocalPack(false);
     onSubmissionChange?.(null);
   };
   // Set before the save is awaited, so a second press cannot start a second run.
   const starting = useRef(false);
   const launch = async (testPlanRevision?: number) => {
-    if (starting.current) return;
+    if (blocked || starting.current) return;
     starting.current = true;
     try {
       await session.startRun(testPlanRevision);
@@ -245,6 +262,7 @@ export function ReadinessPage({
   const scope =
     projectId && openId ? { projectId, submissionId: openId } : null;
   const startRun = () => {
+    if (blocked) return;
     if (
       scope &&
       planRevision !== undefined &&
@@ -257,7 +275,7 @@ export function ReadinessPage({
   };
   useEffect(() => {
     if (
-      !openId || autoStart.current !== openId || view?.id !== openId || !flow ||
+      blocked === CHECKING_ACCESS || !openId || autoStart.current !== openId || view?.id !== openId || !flow ||
       !chosen || chosen.id !== selectedServer?.id || plan.saved === undefined ||
       needsVersion || run.status === "unavailable" ||
       (flow.directory === "openai" && !pluginsEnabled)
@@ -269,6 +287,7 @@ export function ReadinessPage({
   // what the person reads is what runs. A newer save hides it unanswered.
   const saved = plan.saved;
   const pending =
+    !blocked &&
     scope &&
     saved &&
     confirming?.submissionId === scope.submissionId &&
@@ -326,15 +345,46 @@ export function ReadinessPage({
         directory={choice ?? "claude"}
         pluginsEnabled={pluginsEnabled}
         initialSubmissionId={lastSubmissionId}
-        onOpen={(id, automatic, serverId) => {
+        importedPlugin={choice === "openai" && sourcePlugin?.projectId === projectId ? sourcePlugin.plugin : undefined}
+        onImport={choice === "openai" && pluginsEnabled ? () => setSourceImportOpen(true) : undefined}
+        onOpen={(id, automatic, serverId, pack = false) => {
           const target = servers.find(entry => entry.id === serverId);
           if (target && target.server.name !== selected) onSelect(target.server.name);
           position.current = null;
           visitedSubmissions.current.clear();
           autoStart.current = automatic ? id : null;
           setOpen({ serverId, id });
-          onSubmissionChange?.(id);
+          setLocalPack(pack);
+          setSourcePlugin(undefined);
+          onSubmissionChange?.(id, pack);
         }}
+      />
+    );
+  } else if (flow && view && packOpen && (flow.directory === "claude" || pluginsEnabled)) {
+    const reviewerStep = flow.steps.find((step) => step.id === (flow.directory === "claude" ? "testLaunch" : "reviewer"));
+    body = (
+      <PublishingPackEditor
+        key={view.id}
+        projectId={projectId}
+        submissionId={view.id}
+        directory={flow.directory}
+        lastRunId={view.lastRunId}
+        pluginVersionId={view.pluginVersionId}
+        pluginError={session.pluginError}
+        onClose={close}
+        onImport={openUpload}
+        flushAnswers={session.saveNow}
+        reviewerSettings={reviewerStep && ((prepare) => (
+          <details className="space-y-3 rounded-md border border-border p-4">
+            <summary className="cursor-pointer font-medium">Reviewer sign-in and expected account</summary>
+            <ReviewerSection projectId={projectId} submissionId={view.id} step={reviewerStep} prepareSignIn={prepare}
+              values={session.values} onAnswer={session.setAnswer} steps={view.steps} resultsRunId={view.resultsRunId} />
+            {reviewerStep.fields.filter((field) => /\.(identityTool|identityArgs|expectedIdentity|expectedIdentityPath|expectedOrganization|expectedOrganizationPath)$/.test(field.key)).map((field) => (
+              <PortalField key={field.key} field={field} value={session.values[field.key]}
+                onChange={(value) => session.setAnswer(field.key, value)} />
+            ))}
+          </details>
+        ))}
       />
     );
   } else if (flow && view && flow.directory === "openai") {
@@ -387,7 +437,7 @@ export function ReadinessPage({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      {openId ? <RehearsalBar
+      {openId && !packOpen ? <RehearsalBar
         title={directory === "openai" ? (
           <ChatGptPackageTitle projectId={projectId} pluginId={view?.pluginId} versionId={view?.pluginVersionId} />
         ) : "Claude preview"}
@@ -414,6 +464,7 @@ export function ReadinessPage({
         }
         provenance={runProvenance(run, flow?.version)}
         canRun={!session.pluginSaving && !switching && view?.id === openId && Boolean(view) && (directory !== "openai" || pluginsEnabled) && run.status !== "unavailable" && !needsVersion}
+        blocked={blocked}
         running={run.status === "running"}
         hasRun={Boolean(view?.lastRunId)}
         planRevision={planRevision}
@@ -421,8 +472,21 @@ export function ReadinessPage({
       /> : null}
       {choice && !openId && <div className="flex items-center justify-between gap-4 px-6 pt-4">
         <Button variant="ghost" size="sm" onClick={() => { setLastSubmissionId(undefined); setChoice(null); }}>All marketplaces</Button>
-        <ConformanceServerPicker servers={servers.map(entry => entry.server)} loading={loading} selectedName={chosen?.server.name ?? null} onSelect={name => void select(name)} />
+        <div className="flex items-center gap-2">
+          {onAddServer && <Button size="sm" variant="outline" onClick={() => setAddingServer(true)}>Connect a remote URL</Button>}
+          <ConformanceServerPicker servers={servers.map(entry => entry.server)} loading={loading} selectedName={chosen?.server.name ?? null} onSelect={name => void select(name)} />
+        </div>
       </div>}
+      {addingServer && projectId && onAddServer && (
+        <AddServerModal isOpen projectId={projectId} requireHttps isSignedIn initialData={{ type: "http" }}
+          onClose={() => setAddingServer(false)}
+          onSubmit={(form) => { onAddServer(form, () => onSelect(form.name)); setAddingServer(false); }} />
+      )}
+      {sourceImportOpen && projectId && <AddPluginModal
+        isOpen projectId={projectId}
+        onClose={() => setSourceImportOpen(false)}
+        onInstalled={(plugin) => { setSourcePlugin({ projectId, plugin }); setSourceImportOpen(false); }}
+      />}
       {switchError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{switchError}</p>}
       <div
         inert={switching}
@@ -460,11 +524,13 @@ export function ReadinessPage({
 export function ReadinessRoute() {
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedSubmissionId = searchParams.get("submission");
-  const onSubmissionChange = (id: string | null) => {
+  const onSubmissionChange = (id: string | null, pack = false) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (id) next.set("submission", id);
       else next.delete("submission");
+      if (id && pack) next.set("view", "pack");
+      else next.delete("view");
       return next;
     });
   };
@@ -475,6 +541,7 @@ export function ReadinessRoute() {
     isAuthenticated,
     selectedServerEntry,
     setSelectedServer,
+    handleConnect,
   } = useAppRouteContext();
   const { serversByName, isLoading } = useProjectServers({
     isAuthenticated,
@@ -501,6 +568,8 @@ export function ReadinessRoute() {
       selected={selectedServerEntry?.name ?? null}
       people={people}
       linkedSubmissionId={linkedSubmissionId}
+      linkedPack={searchParams.get("view") === "pack"}
+      onAddServer={(form, onSaved) => void handleConnect(form, { onConfigSaved: onSaved })}
       onSubmissionChange={onSubmissionChange}
       onSelect={setSelectedServer}
     />

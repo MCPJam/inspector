@@ -56,8 +56,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (flag: string) =>
-    flag === "eval-suite-settings-tabs" ? false : (mocks.flags[flag] ?? true),
+  useFeatureFlagEnabled: (flag: string) => mocks.flags[flag] ?? true,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
@@ -93,14 +92,44 @@ async function saveAndReadArgs(
 }
 
 describe("Setup and cleanup and Grading save with the rest of the settings", () => {
+  it("marks only changed script slots as unsaved until they are restored or saved", async () => {
+    const user = userEvent.setup();
+    renderSettingsSheet({
+      suite: { ...baseSuite, scripts: { runSetup: "echo before" } },
+    });
+    const runSetup = screen.getByRole("textbox", { name: "Prepare the run" });
+    const iterationSetup = screen.getByRole("textbox", {
+      name: "Prepare each iteration",
+    });
+    const runLabel = screen.getByText("Prepare the run", { selector: "label" });
+    const iterationLabel = screen.getByText("Prepare each iteration", {
+      selector: "label",
+    });
+    expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
+
+    await user.clear(runSetup);
+    expect(runLabel.parentElement).toHaveTextContent("Unsaved");
+    expect(screen.getAllByText("Unsaved")).toHaveLength(1);
+
+    await user.type(iterationSetup, "echo iteration");
+    expect(iterationLabel.parentElement).toHaveTextContent("Unsaved");
+    expect(screen.getAllByText("Unsaved")).toHaveLength(2);
+
+    await user.type(runSetup, "echo before");
+    expect(runLabel.parentElement).not.toHaveTextContent("Unsaved");
+    expect(screen.getAllByText("Unsaved")).toHaveLength(1);
+
+    await saveAndReadArgs(user);
+    await waitFor(() =>
+      expect(screen.queryByText("Unsaved")).not.toBeInTheDocument(),
+    );
+  });
+
   it("saves a new script in the settings save", async () => {
     const user = userEvent.setup();
     renderSettingsSheet();
-    await user.click(
-      screen.getByRole("button", { name: "Add script: Before each iteration" }),
-    );
     await user.type(
-      screen.getByRole("textbox", { name: "Before each iteration script" }),
+      screen.getByRole("textbox", { name: "Prepare each iteration" }),
       "reset-db --seed",
     );
     const args = await saveAndReadArgs(user);
@@ -113,7 +142,9 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
 
   it("saves the grading box's files and network", async () => {
     const user = userEvent.setup();
-    renderSettingsSheet();
+    renderSettingsSheet({
+      route: { type: "suite-edit", suiteId: "suite-1", tab: "evaluators" },
+    });
     await user.type(
       screen.getByRole("textbox", { name: "Files to copy" }),
       "/home/user/app/report.json",
@@ -133,10 +164,10 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
       suite: { ...baseSuite, scripts: { runCleanup: "drop-db" } },
     });
     expect(
-      screen.getByRole("textbox", { name: "After the run script" }),
+      screen.getByRole("textbox", { name: "Clean up after the run" }),
     ).toHaveAttribute("readonly");
     await user.click(
-      screen.getByRole("button", { name: "Remove the After the run script" }),
+      screen.getByRole("button", { name: "Clear script: Clean up after the run" }),
     );
     const args = await saveAndReadArgs(user);
     expect(args).toMatchObject({ suiteId: "suite-1", scripts: null });

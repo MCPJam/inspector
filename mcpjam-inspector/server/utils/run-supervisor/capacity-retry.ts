@@ -6,9 +6,10 @@
  *   Playground   (`control-plane-client.ts`)  retry only `503 && at_capacity`;
  *                unbounded attempts inside a 10-minute deadline; no jitter;
  *                delay `max(30s, Retry-After)` doubling to 5 min; 30s an attempt.
- *   Swarm        (`swarm-sandbox.ts`)         retry `503 || status 0`; EXACTLY
- *                five attempts; no total budget; jittered `4s·2^(n-1)` capped
- *                45s; 30s an attempt.
+ *   Swarm        (`swarm-sandbox.ts`)         retry typed capacity refusals for
+ *                at most ten minutes; cap other 503s and transport errors at five
+ *                attempts; jittered `4s·2^(n-1)` capped at 45s; honor
+ *                `Retry-After`; 30s an attempt.
  *   Eval sandbox (PR 2, new)                  retry `503 && at_capacity`;
  *                `totalBudgetMs = min(5 min, remaining unit budget)`; base 15s,
  *                max 2 min.
@@ -17,9 +18,8 @@
  * — what counts as retryable, whether attempts or wall-clock bounds the loop,
  * whether delays are jittered, where `Retry-After` comes from — is a field on
  * the policy, and each caller's own tests pin its own numbers. Collapsing them
- * into one "capacity policy" would quietly change two shipped behaviours: the
- * Playground would gain jitter, or the swarm would gain a wall-clock budget it
- * never had, and neither change would show up as a failing test.
+ * into one "capacity policy" would silently change shipped behaviour by
+ * erasing those caller-specific bounds, jitter, or retry predicates.
  *
  * RESULT-BASED, never exception-based. Both existing callers work in
  * never-throwing result shapes (`ControlPlaneResult`, `ProvisionAttemptResult`)
@@ -49,6 +49,10 @@ export interface CapacityRetryPolicy<R> {
   shouldRetry: (result: R, attempt: number) => boolean;
   /** Absent ⇒ unbounded attempts, bounded only by `totalBudgetMs`. */
   maxAttempts?: number;
+  /** Optional independent attempt caps for retry classes. */
+  maxAttemptsByKey?: Readonly<Record<string, number>>;
+  /** Groups retries so one class cannot consume another class's cap. */
+  retryKeyOf?: (result: R) => string;
   baseDelayMs: number;
   maxDelayMs: number;
   /** Absent ⇒ no wall-clock bound; `maxAttempts` must then be set. */
@@ -137,11 +141,9 @@ export const PLAYGROUND_CAPACITY_POLICY = {
  *     pool would otherwise be re-polled by every one of them on the same tick
  *     — the thundering herd the Playground's single waiting user cannot
  *     produce.
- *   - **Two minutes, not ten.** This wait is spent INSIDE the iteration's own
- *     clock (10 minutes by default). A ten-minute capacity wait would eat the
- *     entire iteration and leave nothing for the work it was waiting to do.
- *   - **Attempts are capped.** With a wall clock and jitter both in play, a
- *     try cap is what keeps the worst case legible.
+ *   - Callers without a separate admission clock cap both attempts and time
+ *     inside their own budget. Suite case admission overrides those bounds
+ *     with one wall-clock allowance outside the iteration.
  *
  * The floor stays 15s: a queue that is full is not going to clear in under a
  * second, and re-polling it that fast only adds load to the thing already
@@ -163,14 +165,21 @@ export const EVAL_SANDBOX_CAPACITY_POLICY = {
   jitter: defaultJitter,
 } as const satisfies CapacityRetryBudget;
 
-/** Swarm provisioning: preserve the five-attempt, status 503/0 policy. */
+/** Typed Swarm capacity waits have a wall-clock cap; other transients also have an attempt cap. */
 export const SWARM_SANDBOX_CAPACITY_POLICY = {
-  shouldRetry: (result: { status: number }) => result.status === 503 || result.status === 0,
-  maxAttempts: 5,
+  shouldRetry: (result: { status?: number }) =>
+    result.status === 503 || result.status === 0,
+  maxAttemptsByKey: { transient: 5 },
+  retryKeyOf: (result: { status?: number; upstreamCode?: string }) =>
+    result.status === 503 && result.upstreamCode === "at_capacity"
+      ? "capacity"
+      : "transient",
   baseDelayMs: 4_000,
   maxDelayMs: 45_000,
+  totalBudgetMs: 10 * 60_000,
   attemptTimeoutMs: 30_000,
   jitter: defaultJitter,
+  retryAfterMsOf: (result: { retryAfterMs?: number }) => result.retryAfterMs,
 } as const;
 
 /**
@@ -198,6 +207,7 @@ export async function withCapacityRetry<R>(
 
   let attempts = 0;
   let waitedMs = 0;
+  const attemptsByKey = new Map<string, number>();
   let lastResult: R | undefined;
 
   for (;;) {
@@ -233,6 +243,15 @@ export async function withCapacityRetry<R>(
     }
     if (attempts >= maxAttempts) {
       return exhausted("attempts_exhausted");
+    }
+    const retryKey = policy.retryKeyOf?.(result);
+    if (retryKey !== undefined) {
+      const retryAttempts = (attemptsByKey.get(retryKey) ?? 0) + 1;
+      attemptsByKey.set(retryKey, retryAttempts);
+      const maxAttemptsForKey = policy.maxAttemptsByKey?.[retryKey];
+      if (maxAttemptsForKey !== undefined && retryAttempts >= maxAttemptsForKey) {
+        return exhausted("attempts_exhausted");
+      }
     }
 
     const delayMs = nextDelayMs(result);

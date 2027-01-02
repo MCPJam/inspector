@@ -10,11 +10,11 @@ export function ReachabilityHeader({ subscription }: { subscription: EventsSubsc
 
   const status = readDeliveryStatus(subscription.deliveryStatus);
   const failure = localWebhookFailure(subscription);
-  const subscribed = subscription.serverSubscriptionId !== undefined || subscription.observedState === "active";
+  const subscribed = subscription.observedState === "active";
   const delivered = subscription.lastWebhookAt !== undefined || Boolean(status?.lastDeliveryAt);
   const reached = delivered || subscription.callbackVerifiedAt !== undefined;
   const receiving = delivered && !failure;
-  let headline = "Subscribing";
+  let headline = "Connecting";
   if (subscribed) headline = "Waiting for the first delivery";
   if (reached) headline = "Server reached MCPJam";
   if (receiving) headline = "Receiving webhook events";
@@ -41,7 +41,7 @@ export function ReachabilityHeader({ subscription }: { subscription: EventsSubsc
       )}
       <ol aria-label="Webhook reachability" className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
         {[
-          { label: "Subscribed", complete: subscribed },
+          { label: subscribed ? "Subscribed" : "Connecting", complete: subscribed },
           { label: "Server reached MCPJam", complete: reached },
           { label: "Events arriving", complete: receiving },
         ].map(({ label, complete }) => {

@@ -8,11 +8,14 @@ import {
 } from "@/components/evaluate/tour/tour-attribution";
 import { toast } from "sonner";
 import { convexErrMessage } from "@/lib/convex-error";
-import { withLaunchReason } from "@/lib/eval-launch-reason";
+import {
+  EvalServerConnectionError,
+  withLaunchReason,
+} from "@/lib/eval-launch-reason";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
-import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
+import { buildEvaluatePath, navigateApp, useAppNavigate } from "@/lib/app-navigation";
 import type { EvalRoute, SuiteOverviewView } from "@/lib/eval-route-types";
 import type {
   EvalCase,
@@ -35,7 +38,8 @@ import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
 import { disambiguateLabels, environmentLabel } from "@/lib/environment-label";
 import { draftTestCaseId } from "./draft-test-case";
-import { isModelFree, promptTurnsToSteps } from "@/shared/steps";
+import { isModelFree } from "@/shared/steps";
+import { caseStepsForRun } from "@/lib/evals/case-run-steps";
 import type { useEvalMutations } from "./use-eval-mutations";
 import { authFetch } from "@/lib/session-token";
 import {
@@ -45,11 +49,14 @@ import {
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { trackCaseLaunchTarget } from "../evaluate/case-workspace/pending-case-launches";
 import type { ModelDefinition } from "@/shared/types";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
+import { summarizeQuickRunExecution } from "./quick-run-summary";
 import {
   buildEvalConvexAuthPayload,
   getEvalApiEndpoints,
   rethrowIfBillingError,
   runEvals,
+  runPinnedJourney,
   runEvalTestCase,
   type GenerationOptions,
 } from "@/lib/apis/evals-api";
@@ -58,6 +65,7 @@ import { serverIdsForRefs, type SharedEvalAccountSelection } from "@/lib/evals/e
 import { normalizeHostedServerNames } from "@/lib/apis/web/context";
 import { generateAndPersistEvalTests } from "@/lib/evals/generate-and-persist-tests";
 import { useConvexAccessToken } from "@/hooks/use-convex-access-token";
+import type { JourneyCapability, JourneyRunSelection } from "@/lib/evals/journey-run-selection";
 import {
   getDefaultTestCaseModelValue,
   getRunnableCaseModels,
@@ -70,6 +78,30 @@ import {
   resolveQuickRunEnvironments,
 } from "./environment-quick-run";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+
+const findJourneyRun = makeFunctionReference<
+  "query",
+  { suiteId: string; idempotencyKey: string },
+  { runId: string } | null
+>("testSuites:findSuiteRunByIdempotencyKey");
+
+export function useJourneyRunLaunch(projectId: string, onResult?: (suiteId: string, runId: string) => void) {
+  const navigate = useAppNavigate();
+  const convex = useConvex();
+  const open = (suiteId: string, runId: string) =>
+    onResult ? onResult(suiteId, runId) : navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
+  return {
+    async start(selection: JourneyRunSelection, idempotencyKey: string, capability: JourneyCapability) {
+      const runId = await runPinnedJourney(projectId, selection, idempotencyKey, capability);
+      open(selection.suiteId, runId);
+    },
+    async recover(suiteId: string, idempotencyKey: string) {
+      const match = await convex.query(findJourneyRun, { suiteId, idempotencyKey });
+      if (match) open(suiteId, match.runId);
+      return Boolean(match);
+    },
+  };
+}
 
 /**
  * What a suite launch produced. `runIds` are the run documents that were
@@ -176,6 +208,18 @@ export function formatEnsureServersReadyError(
   }
 
   return `Unable to prepare the required servers to ${actionLabel}.`;
+}
+
+function suiteServerConnectionError(
+  readiness: EnsureServersReadyResult,
+  projectServers: RemoteServer[] | undefined,
+) {
+  return new EvalServerConnectionError(
+    formatEnsureServersReadyError(readiness, "run this suite", projectServers),
+    readiness.missingServerNames.length
+      ? []
+      : [...readiness.failedServerNames, ...readiness.reauthServerNames],
+  );
 }
 
 export function normalizeSuiteServerRefs(
@@ -302,6 +346,9 @@ function isAlreadySettled(reason: unknown): boolean {
     /Cannot cancel (a )?run/i.test(reason.message)
   );
 }
+
+const quickRunInProgress = (status: unknown) =>
+  status === "pending" || status === "running";
 
 export function useEvalHandlers({
   mutations,
@@ -490,11 +537,7 @@ export function useEvalHandlers({
         // run as an empty-prompt LLM case). The sentinel model/provider strings
         // satisfy the wire schema; the server runs them model-free (routing on
         // the `toolCall` steps).
-        const caseSteps = Array.isArray(testCase.steps)
-          ? testCase.steps
-          : promptTurnsToSteps(
-              Array.isArray(testCase.promptTurns) ? testCase.promptTurns : [],
-            );
+        const caseSteps = caseStepsForRun(testCase);
         if (isModelFree(caseSteps)) {
           if (caseSteps.length === 0) {
             probesSkippedMissingConfig++;
@@ -748,6 +791,7 @@ export function useEvalHandlers({
         stayOnPage?: boolean;
         /** Stable key used by the prepared first-run flow across retries. */
         idempotencyKey?: string;
+        manualSkills?: { serverId: string; excludedUris: string[] };
         /**
          * Transient per-run override applied uniformly to every test in this
          * suite run. Does NOT mutate the persisted `EvalCase.runs` default.
@@ -793,6 +837,8 @@ export function useEvalHandlers({
          * launch still navigates and may still replay.
          */
         throwOnFailure?: boolean;
+        /** Replays recorded tool calls with no model; a live run sends no mode. */
+        mode?: "frozen";
       },
     ) => {
       const fail = (message: string) => {
@@ -835,7 +881,7 @@ export function useEvalHandlers({
       });
 
       if (!isEnvironmentSuite && suiteServers.length === 0) {
-        if (rerunEligibility.replayableLatestRun?._id && !caseScoped) {
+        if (rerunEligibility.replayableLatestRun?._id && !caseScoped && !options?.manualSkills) {
           if (options?.stayOnPage)
             throw new Error(
               "Live suite servers are unavailable. Connect them before running from eval chat.",
@@ -867,7 +913,7 @@ export function useEvalHandlers({
           const readiness = await ensureServersReady(suiteServers);
           if (!hasUnavailableServers(readiness)) {
             // Continue with the live rerun now that the servers are ready.
-          } else if (rerunEligibility.replayableLatestRun?._id && !caseScoped) {
+          } else if (rerunEligibility.replayableLatestRun?._id && !caseScoped && !options?.manualSkills) {
             if (options?.stayOnPage)
               throw new Error(
                 "Live suite servers are unavailable. Connect them before running from eval chat.",
@@ -888,6 +934,8 @@ export function useEvalHandlers({
             });
             return;
           } else {
+            if (options?.throwOnFailure)
+              throw suiteServerConnectionError(readiness, projectServers);
             if (options?.stayOnPage)
               throw new Error(
                 formatEnsureServersReadyError(
@@ -990,13 +1038,7 @@ export function useEvalHandlers({
             ensureServersReady,
           });
           if (blocked)
-            throw new Error(
-              formatEnsureServersReadyError(
-                blocked,
-                "run this suite",
-                projectServers,
-              ),
-            );
+            throw suiteServerConnectionError(blocked, projectServers);
         }
 
         // Local guests authenticate via this body token (the guest bearer);
@@ -1042,6 +1084,7 @@ export function useEvalHandlers({
         // filters its own snapshot by `caseIds` too; sending the whole list
         // would make the run's own payload disagree with what it executes.
         const wantedCaseIds = options?.caseIds;
+        if (wantedCaseIds?.length === 0) throw caseNotInSuite;
         const narrowedTests = wantedCaseIds?.length
           ? testsPayload.filter(
               (test) =>
@@ -1102,6 +1145,7 @@ export function useEvalHandlers({
                 passCriteria: { minimumPassRate },
                 notes: criteriaNote,
                 suiteRerun: true,
+                ...(options?.manualSkills ? { manualSkills: options.manualSkills } : {}),
                 ...(options?.idempotencyKey
                   ? {
                       idempotencyKey: `${options.idempotencyKey}:${
@@ -1126,6 +1170,7 @@ export function useEvalHandlers({
                     }
                   : {}),
                 ...(runGroupId ? { runGroupId } : {}),
+                ...(options?.mode === "frozen" ? { mode: "frozen" as const } : {}),
               }),
             ).then((response) => {
               const runId = response?.runId;
@@ -1319,7 +1364,8 @@ export function useEvalHandlers({
           const message = policyRefusal ?? launchMessage;
           if (options?.stayOnPage || options?.throwOnFailure) {
             toast.dismiss(runStartedToastId);
-            throw policyRefusal ? error : withLaunchReason(new Error(message), error);
+            if (policyRefusal || error instanceof EvalServerConnectionError) throw error;
+            throw withLaunchReason(new Error(message), error);
           }
           toast.error(message, { id: runStartedToastId });
         }
@@ -1574,6 +1620,18 @@ export function useEvalHandlers({
               ]
             : [],
         );
+        const preparationFailureRuns = preparationFailures.map(({ modelValue }) => ({
+          modelValue,
+          success: false,
+          iteration: null,
+          executionSummary: {
+            total: 1,
+            completed: 0,
+            failed: 1,
+            inProgress: 0,
+            iterations: [{ status: "setup_failed" as const, result: "failed" }],
+          },
+        }));
 
         for (const failure of preparationFailures) {
           console.error(
@@ -1589,7 +1647,9 @@ export function useEvalHandlers({
               "Failed to run test case",
             ),
           );
-          return null;
+          return isMultiModelRun
+            ? { iteration: null, runs: preparationFailureRuns }
+            : preparationFailureRuns[0] ?? null;
         }
 
         const afterTour = isAwaitingFirstRunAfterTour(suite._id);
@@ -1609,22 +1669,41 @@ export function useEvalHandlers({
                 skipLastMessageRunUpdate: isMultiModelRun || undefined,
               });
               const iteration = data?.iteration;
+              const executionSummary: QuickRunExecutionSummary | undefined =
+                data?.executionSummary;
+              const aggregate = executionSummary
+                ? summarizeQuickRunExecution(executionSummary)
+                : null;
+              const completionSettled = aggregate
+                ? aggregate.settled
+                : data?.success === false;
 
-              if (iteration) {
-                const startedAt = iteration.startedAt ?? iteration.createdAt;
-                const completedAt = iteration.updatedAt ?? iteration.createdAt;
+              if (completionSettled) {
+                const startedAt = iteration?.startedAt ?? iteration?.createdAt;
+                const completedAt =
+                  iteration?.updatedAt ?? iteration?.createdAt;
+                const durationCoversFullBatch = executionSummary
+                  ? executionSummary.total === 1 &&
+                    executionSummary.iterations?.length === 1 &&
+                    executionSummary.iterations[0]?.iterationId === iteration?._id
+                  : Boolean(iteration?._id);
                 const durationMs =
-                  startedAt && completedAt
+                  durationCoversFullBatch && startedAt && completedAt
                     ? Math.max(completedAt - startedAt, 0)
-                    : 0;
+                    : undefined;
+                const result = aggregate
+                  ? aggregate.analyticsResult
+                  : data?.success === false
+                    ? "execution_failed"
+                    : iteration?.result || "unknown";
 
                 track("eval_test_case_run_completed", {
                   location: options?.location ?? "test_case_list_sidebar",
                   suite_id: suite._id,
                   test_case_id: testCase._id,
                   model: preparedRun.modelValue,
-                  result: iteration.result || "unknown",
-                  duration_ms: durationMs,
+                  result,
+                  ...(durationMs !== undefined ? { duration_ms: durationMs } : {}),
                 });
               }
 
@@ -1647,7 +1726,7 @@ export function useEvalHandlers({
           }),
         );
 
-        const successfulRuns = runResults.filter(
+        const savedRuns = runResults.filter(
           (
             result,
           ): result is {
@@ -1656,6 +1735,26 @@ export function useEvalHandlers({
             data: any;
           } => result.ok,
         );
+        const activeRuns = savedRuns.filter((run) => {
+          const summary = run.data?.executionSummary;
+          return summary
+            ? summary.inProgress > 0 && summary.failed === 0
+            : quickRunInProgress(run.data?.iteration?.status);
+        });
+        const successfulRuns = savedRuns.filter((run) => {
+          const summary = run.data?.executionSummary;
+          return (
+            run.data?.success !== false &&
+            (summary
+              ? summary.total > 0 &&
+                summary.inProgress === 0 &&
+                summary.failed === 0 &&
+                (summary.skipped ?? 0) === 0 &&
+                (summary.unavailable ?? 0) === 0 &&
+                summary.completed === summary.total
+              : !quickRunInProgress(run.data?.iteration?.status))
+          );
+        });
         if (successfulRuns.length > 0) takeFirstRunAfterTour(suite._id);
         const failedRuns = runResults.filter(
           (
@@ -1666,6 +1765,22 @@ export function useEvalHandlers({
             error: unknown;
           } => !result.ok,
         );
+        const requestFailureRuns = failedRuns.map(({ modelValue, error }) => ({
+          modelValue,
+          success: false,
+          iteration: null,
+          message: getBillingErrorMessage(
+            error,
+            "Couldn't run the test case. Try again.",
+          ),
+          executionSummary: {
+            total: 0,
+            completed: 0,
+            failed: 0,
+            inProgress: 0,
+            iterations: [],
+          },
+        }));
         const totalModelsRequested = modelValuesToRun.length;
         const totalFailedRuns = [
           ...preparationFailures.map(({ modelValue, error }) => ({
@@ -1674,6 +1789,9 @@ export function useEvalHandlers({
             error,
           })),
           ...failedRuns,
+          ...savedRuns.filter((run) => run.data?.success === false).map((run) => ({
+            error: new Error(run.data.message),
+          })),
         ];
 
         // Each per-model rejection is caught inside the map above, so a
@@ -1685,11 +1803,17 @@ export function useEvalHandlers({
         );
 
         if (!options?.suppressCompletionToasts) {
-          if (successfulRuns.length === totalModelsRequested) {
+          if (activeRuns.length > 0) {
+            const message = isMultiModelRun
+              ? `${successfulRuns.length} completed, ${activeRuns.length} in progress, ${totalFailedRuns.length} failed.`
+              : "The quick run is still in progress.";
+            if (totalFailedRuns.length) toast.error(message);
+            else toast.info(message);
+          } else if (successfulRuns.length === totalModelsRequested) {
             toast.success(
               isMultiModelRun
                 ? `Test completed across ${totalModelsRequested} models!`
-                : "Test completed successfully!",
+                : successfulRuns[0]?.data?.message ?? "Test completed successfully!",
             );
           } else if (successfulRuns.length > 0) {
             // Kept even when the wall opened: it reports how many models did
@@ -1707,7 +1831,7 @@ export function useEvalHandlers({
               ),
             );
           }
-        } else if (successfulRuns.length === 0 && !evalIterationWallOpened) {
+        } else if (totalFailedRuns.length && successfulRuns.length === 0 && !evalIterationWallOpened) {
           toast.error(
             getBillingErrorMessage(
               totalFailedRuns[0]?.error,
@@ -1720,15 +1844,22 @@ export function useEvalHandlers({
           const firstSuccessfulIteration =
             successfulRuns.find((result) => result.data?.iteration?._id)?.data
               ?.iteration ??
-            successfulRuns[0]?.data?.iteration ??
+            savedRuns[0]?.data?.iteration ??
             null;
           return {
             iteration: firstSuccessfulIteration,
-            runs: successfulRuns.map((result) => result.data),
+            runs: [
+              ...preparationFailureRuns,
+              ...requestFailureRuns,
+              ...savedRuns.map((result) => ({
+                ...result.data,
+                modelValue: result.modelValue,
+              })),
+            ],
           };
         }
 
-        return successfulRuns[0]?.data ?? null;
+        return savedRuns[0]?.data ?? null;
       } catch (error) {
         console.error("Failed to run test case:", error);
         if (!openEvalIterationWall(error)) {

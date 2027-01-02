@@ -1,3 +1,4 @@
+import "../../../test/support/legacy-api-key-backend.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

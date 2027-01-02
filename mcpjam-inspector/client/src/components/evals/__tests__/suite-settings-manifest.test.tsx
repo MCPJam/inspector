@@ -88,7 +88,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (flag: string) => flag !== "eval-suite-settings-tabs",
+  useFeatureFlagEnabled: () => true,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
@@ -539,7 +539,7 @@ describe("eval suite settings manifest — render parity", () => {
     expect(scripts?.getAttribute("data-disabled-reason")).toBeNull();
     expect(
       scripts?.querySelector(
-        'button[aria-label="Remove the Before the run script"]',
+        'button[aria-label="Clear script: Prepare the run"]',
       ),
     ).not.toBeNull();
     expect(

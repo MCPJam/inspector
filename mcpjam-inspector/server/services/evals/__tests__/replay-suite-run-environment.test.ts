@@ -8,10 +8,10 @@ import { ConvexError } from "convex/values";
 // Replays use the frozen client and environment; old backends fail closed
 // when they cannot identify the environment whose secrets would be delivered.
 
-const runEvalSuiteWithAiSdkMock = vi.fn(async (_options: Record<string, unknown>) => undefined);
+const runEvalSuiteWithAiSdkMock = vi.fn(async (_options: RunEvalSuiteOptions) => undefined);
 vi.mock("../../evals-runner.js", () => ({
-  runEvalSuiteWithAiSdk: (...args: unknown[]) =>
-    runEvalSuiteWithAiSdkMock(args[0] as Record<string, unknown>),
+  runEvalSuiteWithAiSdk: (options: RunEvalSuiteOptions) =>
+    runEvalSuiteWithAiSdkMock(options),
 }));
 
 const startSuiteRunWithRecorderMock = vi.fn(async () => ({
@@ -67,7 +67,13 @@ vi.mock("../../../utils/org-model-config.js", async (importOriginal) => ({
 
 import { prepareSuiteReplayFromRun, executeSuiteReplayFromRun } from "../replay-suite-run.js";
 import { buildReplayManager, fetchReplayConfig, storeReplayConfig } from "../route-helpers.js";
-import { namePin } from "../../../test/support/skill-delivery.js";
+import {
+  agentLoads,
+  namePin,
+  serverPinWithFile,
+} from "../../../test/support/skill-delivery.js";
+import { resolveTurnSkills } from "../../environments/turn-skills.js";
+import type { RunEvalSuiteOptions } from "../../evals-runner.js";
 import type { RunPinnedSkill } from "../run-plugin-snapshot.js";
 
 /** A source run that WAS environment-backed, replayed by an ordinary caller. */
@@ -324,6 +330,33 @@ describe("prepareSuiteReplayFromRun — the source run's skills", () => {
     ).toEqual(["deploy"]);
   });
 
+  it("loads the replay's frozen server skill without changing its snapshot identity", async () => {
+    const pin = await serverPinWithFile();
+    const { client } = clientWithPins([pin]);
+    const prepared = await prepareSuiteReplayFromRun({
+      convexClient: client,
+      convexAuthToken: "token",
+      sourceRunId: "source-run-1",
+    });
+    await prepared.execute();
+
+    const { pinnedSkillSource }: RunEvalSuiteOptions =
+      runEvalSuiteWithAiSdkMock.mock.calls[0]![0];
+    expect(pinnedSkillSource?.pins).toEqual([pin]);
+    expect(pinnedSkillSource?.harnessSkills[0]?.contentHash).toBe(
+      pin.aggregateHash,
+    );
+    expect(pinnedSkillSource?.set.serverSkills[0]?.aggregateHash).toBe(
+      pin.aggregateHash,
+    );
+    if (!pinnedSkillSource) throw new Error("Replay did not prepare its pins");
+    const plan = resolveTurnSkills({
+      source: pinnedSkillSource,
+      runtime: { kind: "agent" },
+    });
+    expect(await agentLoads(plan, "docs/search")).toContain(pin.content);
+  });
+
   it("hands a replay of a run without skills an empty set, never the project's", async () => {
     const prepared = await prepareSuiteReplayFromRun({
       convexClient: convexClient(),
@@ -359,5 +392,58 @@ describe("prepareSuiteReplayFromRun — the source run's skills", () => {
       { reason: expect.stringMatching(/"deploy"/) },
     );
     expect(runEvalSuiteWithAiSdkMock).not.toHaveBeenCalled();
+  });
+});
+
+it("runs a replay in the mode the backend recorded for it", async () => {
+  // The replay names no mode, so the backend keeps the source run's. The
+  // runner must follow the row, or a frozen run's replay runs live.
+  const original = startSuiteRunWithRecorderMock.getMockImplementation()!;
+  startSuiteRunWithRecorderMock.mockImplementationOnce(async () => ({ ...await original(), mode: "frozen" }));
+  const frozen = await prepareSuiteReplayFromRun({ convexClient: convexClient(), convexAuthToken: "token", sourceRunId: "source-run-1" });
+  await frozen.execute();
+  expect(runEvalSuiteWithAiSdkMock).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "frozen" }));
+
+  startSuiteRunWithRecorderMock.mockImplementationOnce(async () => ({ ...await original(), mode: "live" }));
+  const live = await prepareSuiteReplayFromRun({ convexClient: convexClient(), convexAuthToken: "token", sourceRunId: "source-run-1" });
+  await live.execute();
+  expect(runEvalSuiteWithAiSdkMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("mode");
+});
+
+describe("prepareSuiteReplayFromRun — the budgets the replay froze", () => {
+  it("runs a replay under its own frozen budgets and its own case limit", async () => {
+    const original = startSuiteRunWithRecorderMock.getMockImplementation()!;
+    const budgets = {
+      turnTimeoutMs: 360_000,
+      unitTimeoutMs: 600_000,
+      runTimeoutMs: 1_800_000,
+      turnRetries: 2,
+      maxConcurrentCases: 1,
+      sources: {
+        turnTimeoutMs: "default",
+        unitTimeoutMs: "default",
+        runTimeoutMs: "default",
+        turnRetries: "default",
+        maxConcurrentCases: "authored",
+      },
+    };
+    startSuiteRunWithRecorderMock.mockImplementationOnce(async () => ({
+      ...(await original()),
+      executionBudgets: budgets,
+    }));
+    const prepared = await prepareSuiteReplayFromRun({
+      convexClient: convexClient(),
+      convexAuthToken: "token",
+      sourceRunId: "source-run-1",
+    });
+    await prepared.execute();
+    const options = runEvalSuiteWithAiSdkMock.mock.calls.at(-1)![0] as {
+      executionBudgets?: unknown;
+      caseJobKey?: string;
+    };
+    expect(options.executionBudgets).toEqual(budgets);
+    // Its own launch: keyed by the replay's run, never by the source run.
+    expect(options.caseJobKey).toContain("replay-run-1");
+    expect(options.caseJobKey).not.toContain("source-run-1");
   });
 });

@@ -134,6 +134,21 @@ describe("strict telemetry reconstruction", () => {
     });
 
   });
+  it("groups XAA exceptions only by an allowlisted refusal reason", () => {
+    const capture = (reason: string) =>
+      rebuildSentryEvent({
+        ...dirty,
+        fingerprint: [secret],
+        tags: { xaa_failure: reason },
+      }).fingerprint;
+
+    expect(capture("authorization_rejected")).toEqual([
+      "xaa.connect.mint",
+      "authorization_rejected",
+    ]);
+    expect(capture(secret)).toEqual(["{{ default }}", "UnknownError"]);
+  });
+
   it("groups a frameless exception by the cataloged event that captured it", () => {
     const options = {
       ...catalog,
@@ -217,6 +232,7 @@ describe("strict telemetry reconstruction", () => {
         ...dirty,
         type: "transaction",
         transaction: secret,
+        contexts: { trace: { trace_id: span.trace_id, span_id: "c".repeat(16) } },
         start_timestamp: 3,
         timestamp: 4,
         spans: [span],
@@ -224,7 +240,7 @@ describe("strict telemetry reconstruction", () => {
       catalog
     );
     expect(JSON.stringify(output)).not.toContain(secret);
-    expect(output.transaction).toBe("unknown_operation");
+    expect(output?.transaction).toBe("unknown_operation");
     expect(
       rebuildSentrySpan({ ...span, description: "/api/items/:id" }, catalog)
     ).toMatchObject({ description: "/api/items/:id", data: {} });
@@ -248,6 +264,7 @@ describe("XAA mint refusal tags", () => {
     });
 
     expect(event.tags).toEqual({
+      stack_state: "inapplicable",
       page_class: "routine",
       xaa_failure: "authorization_rejected",
       xaa_as_status: "400",
@@ -263,17 +280,20 @@ describe("XAA mint refusal tags", () => {
         xaa_as_error: 'bad "code"',
       },
     });
-    expect(event.tags).toEqual({});
+    expect(event.tags).toEqual({ stack_state: "inapplicable" });
 
-    expect(rebuildSentryEvent({ tags: { xaa_as_status: "999" } }).tags).toEqual({});
-    expect(rebuildSentryEvent({ tags: { xaa_as_status: "40" } }).tags).toEqual({});
+    expect(rebuildSentryEvent({ tags: { xaa_as_status: "999" } }).tags).toEqual({ stack_state: "inapplicable" });
+    expect(rebuildSentryEvent({ tags: { xaa_as_status: "40" } }).tags).toEqual({ stack_state: "inapplicable" });
     expect(
       rebuildSentryEvent({ tags: { xaa_as_error: "x".repeat(65) } }).tags
-    ).toEqual({});
-    expect(rebuildSentryEvent({ tags: { xaa_as_error: "" } }).tags).toEqual({});
+    ).toEqual({ stack_state: "inapplicable" });
+    expect(rebuildSentryEvent({ tags: { xaa_as_error: "" } }).tags).toEqual({ stack_state: "inapplicable" });
     expect(
       rebuildSentryEvent({ tags: { xaa_failure: "authorization_server_unknown" } })
         .tags
-    ).toEqual({ xaa_failure: "authorization_server_unknown" });
+    ).toEqual({
+      stack_state: "inapplicable",
+      xaa_failure: "authorization_server_unknown",
+    });
   });
 });

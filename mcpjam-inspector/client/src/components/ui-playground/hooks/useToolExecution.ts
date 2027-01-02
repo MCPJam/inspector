@@ -10,10 +10,8 @@ import type { AuthChallengeAttempt } from "@/state/oauth-orchestrator";
 import { useCallback, useEffect, useState } from "react";
 import type { FormField } from "@/lib/tool-form";
 import { buildParametersFromFields } from "@/lib/tool-form";
-import {
-  executeToolApi,
-  type ToolExecutionResponse,
-} from "@/lib/apis/mcp-tools-api";
+import type { ToolExecutionResponse } from "@/lib/apis/mcp-tools-api";
+import { executeTrackedTool } from "@/lib/execute-tracked-tool";
 import { readResource } from "@/lib/apis/mcp-resources-api";
 import { reportCaught } from "@/lib/error-reporting";
 import {
@@ -348,7 +346,12 @@ export function useToolExecution({
       setExecutionError(null);
 
       try {
-        const response = await executeToolApi(
+        const response = await executeTrackedTool(
+          options?.scopeStepUpReplay
+            ? "auth_replay"
+            : options?.fromCommand
+              ? "command"
+              : "manual",
           effectiveServerName,
           effectiveToolName,
           params,
@@ -358,7 +361,6 @@ export function useToolExecution({
           // Log tool execution failure
           track("app_builder_tool_executed", {
             location: "app_builder_tab",
-            toolName: effectiveToolName,
             source: "server",
             success: false,
             errorType: "api_error",
@@ -433,12 +435,10 @@ export function useToolExecution({
           modelOutput,
         );
 
-        // Log successful tool execution
         track("app_builder_tool_executed", {
           location: "app_builder_tab",
-          toolName: effectiveToolName,
           source: "server",
-          success: true,
+          success: !result?.isError && !response.authChallenge,
         });
 
         // SEP-2350: a successful call clears the bounded step-up counter. A
@@ -472,14 +472,13 @@ export function useToolExecution({
         console.error("Tool execution error:", err);
         reportCaught(err, {
           source: "app_builder_tool_execution",
-          extra: { toolName: effectiveToolName, toolSource: "server" },
+          extra: { toolSource: "server" },
         });
         const errorMessage =
           err instanceof Error ? err.message : "Tool execution failed";
 
         track("app_builder_tool_executed", {
           location: "app_builder_tab",
-          toolName: effectiveToolName,
           source: "server",
           success: false,
           errorType: "exception",

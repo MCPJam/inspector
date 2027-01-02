@@ -15,6 +15,16 @@ import { PLATFORM_CATALOG_OPERATIONS } from "../src/tools/platformTools.js";
 
 const hosted = new Set(PLATFORM_CATALOG_OPERATIONS.map(({ name }) => name));
 const group = new Set<string>(EVAL_TOOL_NAMES);
+const personaAndGoalTools = [
+  "list_personas",
+  "get_persona",
+  "create_persona",
+  "update_persona",
+  "list_goals",
+  "get_goal",
+  "create_goal",
+  "update_goal",
+];
 
 describe("the eval group local MCP serves", () => {
   it("has every eval tool this server lists, or names why not", () => {
@@ -29,11 +39,32 @@ describe("the eval group local MCP serves", () => {
     expect(EVAL_TOOL_NAMES.filter((name) => !hosted.has(name))).toEqual([]);
   });
 
-  it("serves locally what this server lists a caller with the same features", () => {
-    for (const features of [{}, { "github-checks": true }]) {
+  it("requires explicit local preview access for persona and goal tools", () => {
+    const baseline = localEvalToolNames();
+    const enabled = localEvalToolNames({ "evals-preview": true });
+    expect(enabled.filter((name) => /persona|goal/.test(name))).toEqual(
+      personaAndGoalTools
+    );
+    expect(localEvalToolNames({ "evals-preview": false })).toEqual(baseline);
+    for (const name of personaAndGoalTools) {
+      expect(baseline).not.toContain(name);
+      expect(isOperationAvailable(name, {})).toBe(true);
+    }
+  });
+
+  it("matches hosted availability with the additional local authoring gate", () => {
+    for (const features of [
+      {},
+      { "github-checks": true },
+      { "evals-preview": false },
+      { "evals-preview": true },
+    ]) {
       expect([...localEvalToolNames(features)].sort()).toEqual(
         EVAL_TOOL_NAMES.filter(
-          (name) => hosted.has(name) && isOperationAvailable(name, features)
+          (name) =>
+            (!personaAndGoalTools.includes(name) || features["evals-preview"]) &&
+            hosted.has(name) &&
+            isOperationAvailable(name, features)
         ).sort()
       );
     }
@@ -41,6 +72,13 @@ describe("the eval group local MCP serves", () => {
     expect(localEvalToolNames()).not.toContain("connect_eval_check_repo");
     expect(localEvalToolNames({ "github-checks": true })).toContain(
       "connect_eval_check_repo"
+    );
+    expect(localEvalToolNames()).not.toContain("get_eval_iteration_origin");
+    expect(localEvalToolNames({ "evals-preview": false })).not.toContain(
+      "get_eval_iteration_origin"
+    );
+    expect(localEvalToolNames({ "evals-preview": true })).toContain(
+      "get_eval_iteration_origin"
     );
   });
 });

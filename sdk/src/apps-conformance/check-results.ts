@@ -25,13 +25,6 @@ export const APPS_CHECK_METADATA: Record<
   MCPAppsCheckId,
   Pick<MCPAppsCheckResult, "id" | "category" | "title" | "description">
 > = {
-  "ui-tools-present": {
-    id: "ui-tools-present",
-    category: "tools",
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     id: "ui-tool-metadata-valid",
     category: "tools",
@@ -73,6 +66,13 @@ export const APPS_CHECK_METADATA: Record<
     title: "UI Resource Metadata Valid",
     description:
       "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
+  },
+  "ui-tool-result-content-present": {
+    id: "ui-tool-result-content-present",
+    category: "tools",
+    title: "UI Tool Result Has Content",
+    description:
+      "A tool that shows a UI still returns at least one content item in its result.",
   },
 };
 

@@ -77,6 +77,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("the status after a run left its recording", () => {
+  const recording = {
+    offRecording: 1,
+    interactFailed: false,
+    effort: { questions: 0, approvals: 1, clicks: 0, decisionMs: 0 },
+  };
+
+  test("follows the final verdict: a gating row that fails what the matchers passed ends it left_recording", () => {
+    const params = build({
+      passed: true,
+      predicateResults: [{ predicate: failingPredicate, passed: false }],
+      recording,
+    });
+    expect(params.passed).toBe(false);
+    expect(params.status).toBe("left_recording");
+  });
+
+  test("stays completed when the final verdict passes", () => {
+    const params = build({
+      passed: true,
+      predicateResults: [{ predicate: passingPredicate, passed: true }],
+      recording,
+    });
+    expect(params.passed).toBe(true);
+    expect(params.status).toBe("completed");
+  });
+});
+
 // One entry per shape the derivation has to get right. `reportedPassed` is what
 // the BOOLEAN pipeline said; the assertion is that the outgoing result follows
 // the ROWS, and that the rows and the boolean agree wherever they honestly can.
@@ -556,5 +584,15 @@ describe("the returned params carry the verdict the run must aggregate", () => {
         `${entry.label}: every row this path builds is scored`,
       ).toBe(true);
     }
+  });
+});
+
+test("missing receipts produce an error score even when the matcher saw no extras", () => {
+  const params = build({
+    passed: false,
+    evaluation: { ...evaluationFor(false), receiptError: "Incomplete evidence" },
+  });
+  expect(params.metadata).toMatchObject({
+    scores: expect.arrayContaining([expect.objectContaining({ status: "error" })]),
   });
 });

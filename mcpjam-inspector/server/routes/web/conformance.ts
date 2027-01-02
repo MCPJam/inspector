@@ -1,16 +1,14 @@
+import { HOSTED_SUITE_DEADLINE_MS } from "../../../shared/conformance-timeout.js";
+import { withHostedDeadline } from "./hosted-deadline.js";
+import { conformanceStartLimitMessage } from "../../middleware/conformance-run-rate-limit.js";
 import { mockDialForRequest } from "./mock-dial.js";
-import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
+import { ConformanceDeadlineError, conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
 import { withTasksDeadline } from "./tasks-deadline.js";
 import { z } from "zod";
 import {
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
-  MCP_READINESS_IDS,
   MCP_OAUTH_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
-  MCP_TASKS_READINESS_IDS,
   oauthConformanceProfileSchema,
   type MCPServerConfig,
 } from "@mcpjam/sdk";
@@ -32,16 +30,24 @@ import {
   runAppsConformance,
   runProtocolConformance,
   runTasksConformance,
+  createConformanceFetch,
   MOCK_HAS_NO_OAUTH,
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
+import { appsRunSelection } from "../shared/conformance-apps-tool-call";
+import { oauthInsufficientScopeProbeSchema } from "../shared/conformance-probes";
 import {
-  conformanceInputResponsesSchema,
-  conformanceTaskOverridesSchema,
-  conformanceProbeFields,
-} from "../shared/conformance-probes";
+  appsSchema,
+  protocolSchema,
+  tasksSchema,
+} from "./conformance-run-schemas.js";
 import { authorizeServer, toHttpConfig } from "./auth.js";
+import {
+  savedHeadersForConformance,
+  withoutSavedAuthorization,
+} from "./conformance-saved-headers.js";
+import type { CredentialHeaderBinding } from "../../utils/credential-header-binding.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import {
@@ -53,8 +59,12 @@ import { principalKey } from "../../utils/request-principal.js";
 import { toBrowserOAuthResult } from "../../utils/oauth-conformance-browser-result.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { tasksSdkFields } from "../../../shared/conformance-settings.js";
-import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { consumeTaskStep, hostedTaskRecovery } from "./conformance-task-recovery.js";
+import { createConvexClient } from "../../services/evals/route-helpers.js";
+import { decodeJwt } from "jose";
+import { getBackgroundRunBearerForRequest, getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import {
   awaitRendezvousResult,
   createRendezvous,
@@ -79,10 +89,6 @@ const conformanceWeb = new Hono();
  *
  * Local/desktop mode is exempt by construction (the guard no-ops outside
  * `HOSTED_MODE`): testing a server on localhost is the inspector's whole job.
- *
- * Only the TARGET is judged, never the Host headers the protocol suite sends
- * — its `localhost-host-rebinding-rejected` checks deliberately send
- * rebinding-shaped Host values to grade the server's own defenses.
  */
 async function assertConformanceTarget(
   rawUrl: string,
@@ -121,6 +127,7 @@ async function resolveHostedHttpConfig(
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
+  credentialBinding?: CredentialHeaderBinding;
   transport?: typeof fetch;
 }> {
   const wsBody = parseWithSchema(projectServerSchema, body);
@@ -136,6 +143,7 @@ async function resolveHostedHttpConfig(
     }
   );
 
+  assertCheckable(auth);
   if (auth.serverConfig.transportType !== "http") {
     throw new WebRouteError(
       400,
@@ -156,7 +164,13 @@ async function resolveHostedHttpConfig(
     // A mock's address is a placeholder: the suite reaches it through the
     // in-process door as this caller, so there is no target to guard.
     if (!options.withLogin) {
-      throw new WebRouteError(400, ErrorCode.FEATURE_NOT_SUPPORTED, MOCK_HAS_NO_OAUTH);
+      if (auth.serverConfig.useOAuth !== true) {
+        throw new WebRouteError(400, ErrorCode.FEATURE_NOT_SUPPORTED, MOCK_HAS_NO_OAUTH);
+      }
+      // A mock with sign-in: its issuer is graded at its hosted address (D16),
+      // over the network and with no credential, like any server's.
+      await assertConformanceTarget(auth.serverConfig.url, "Server URL");
+      return { serverUrl: auth.serverConfig.url };
     }
     const dialed = toHttpConfig(
       auth,
@@ -182,17 +196,21 @@ async function resolveHostedHttpConfig(
   const oauthToken = options.withLogin
     ? (auth.oauthAccessToken ?? undefined)
     : undefined;
-  const headers: Record<string, string> = {
-    ...(auth.serverConfig.headers ?? {}),
-  };
-  if (oauthToken) {
-    // Replace a saved header in any case, or the request would carry two
-    // Authorization values and the server would see them joined.
-    for (const key of Object.keys(headers)) {
-      if (key.toLowerCase() === "authorization") delete headers[key];
-    }
-    headers["Authorization"] = `Bearer ${oauthToken}`;
-  }
+  // The OAuth suite can be pointed at a caller-chosen URL, so it never gets
+  // the vaulted credential.
+  const revealed = options.withLogin
+    ? await savedHeadersForConformance(auth, {
+        bearerToken,
+        projectId: wsBody.projectId,
+        serverId: wsBody.serverId,
+        accessScope: wsBody.accessScope,
+        scenarioId: wsBody.scenarioId,
+        accessVersion: wsBody.accessVersion,
+      })
+    : { headers: { ...(auth.serverConfig.headers ?? {}) } };
+  const saved = oauthToken ? withoutSavedAuthorization(revealed) : revealed;
+  const headers = saved.headers;
+  if (oauthToken) headers["Authorization"] = `Bearer ${oauthToken}`;
 
   await assertConformanceTarget(auth.serverConfig.url, "Server URL");
 
@@ -200,6 +218,7 @@ async function resolveHostedHttpConfig(
     serverUrl: auth.serverConfig.url,
     accessToken: undefined, // OAuth token goes in headers
     customHeaders: Object.keys(headers).length > 0 ? headers : undefined,
+    ...(saved.binding ? { credentialBinding: saved.binding } : {}),
   };
 }
 
@@ -207,7 +226,8 @@ async function resolveHostedHttpConfig(
 async function resolveHostedServerConfig(
   c: any,
   bearerToken: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  onAccount?: (id: string | null) => void
 ): Promise<MCPServerConfig> {
   const wsBody = parseWithSchema(projectServerSchema, body);
   const auth = await authorizeServer(
@@ -222,9 +242,32 @@ async function resolveHostedServerConfig(
     }
   );
 
+  assertCheckable(auth);
+  onAccount?.(auth.oauthCredentialId ?? null);
+  const revealed =
+    auth.serverConfig.transportType === "http" && !auth.serverConfig.mock
+      ? await savedHeadersForConformance(auth, {
+          bearerToken,
+          projectId: wsBody.projectId,
+          serverId: wsBody.serverId,
+          accessScope: wsBody.accessScope,
+          scenarioId: wsBody.scenarioId,
+          accessVersion: wsBody.accessVersion,
+        })
+      : undefined;
+  // toHttpConfig adds the saved login as `Authorization`.
+  const saved =
+    revealed && auth.oauthAccessToken
+      ? withoutSavedAuthorization(revealed)
+      : revealed;
   // Saved login only — see `resolveHostedHttpConfig`.
   const httpConfig = toHttpConfig(
-    auth,
+    saved
+      ? {
+          ...auth,
+          serverConfig: { ...auth.serverConfig, headers: saved.headers },
+        }
+      : auth,
     WEB_CALL_TIMEOUT_MS,
     auth.oauthAccessToken ?? undefined,
     wsBody.clientCapabilities as Record<string, unknown> | undefined,
@@ -241,36 +284,16 @@ async function resolveHostedServerConfig(
   if (typeof url === "string" && url && !mockTransportOf(httpConfig)) {
     await assertConformanceTarget(url, "Server URL");
   }
+  const ownFetch = (httpConfig as { baseFetch?: unknown }).baseFetch;
+  if (saved?.binding && !ownFetch) {
+    // Hold the vaulted headers to their origins across redirects.
+    return {
+      ...httpConfig,
+      baseFetch: createConformanceFetch("MCP server", saved.binding),
+    } as MCPServerConfig;
+  }
 
   return httpConfig as MCPServerConfig;
-}
-
-/**
- * Bound a whole conformance run by wall-clock, not just its individual legs.
- * Losing the race rejects with a 504 so the route always answers inside the
- * hosted budget. Cancellable runs abort their active work at the same deadline.
- */
-async function withHostedDeadline<T>(
-  run: Promise<T>,
-  deadlineMs: number,
-  message: string,
-  controller?: AbortController
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const error = new WebRouteError(504, ErrorCode.TIMEOUT, message);
-      reject(error);
-      controller?.abort(error);
-    }, deadlineMs);
-  });
-  // Never leave the losing run as an unhandled rejection.
-  run.catch(() => {});
-  try {
-    return await Promise.race([run, deadline]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 }
 
 function toWebError(error: unknown): WebRouteError {
@@ -320,6 +343,7 @@ conformanceWeb.post("/connection-check", async (c) =>
       },
       parsed.protocolVersion,
       { requestStartedAt, signal: c.req.raw.signal, runTimeoutSeconds: parsed.runTimeoutSeconds, remainingRunTimeoutMs: parsed.remainingRunTimeoutMs },
+      resolved.credentialBinding,
     );
   }),
 );
@@ -332,31 +356,11 @@ conformanceWeb.post("/connection-check", async (c) =>
  * answering after two checks.
  */
 const HOSTED_CHECK_TIMEOUT_MS = 15_000;
-/**
- * Wall-clock ceiling for a protocol or apps run, under the proxy's 100 s
- * limit so the route answers with its own message instead of a bare 524.
- */
-const HOSTED_SUITE_DEADLINE_MS = 85_000;
-
 function suiteDeadlineMessage(suite: string): string {
   return `The ${suite} checks took longer than the ${
     HOSTED_SUITE_DEADLINE_MS / 1000
   }-second limit for a hosted run, so no results came back. Run them again, or pick fewer checks for this suite.`;
 }
-
-const protocolSchema = z
-  .object({
-    ...conformanceDeadlineFields,
-    /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_CHECK_IDS)).min(1).optional(),
-    /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
-    readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
-    /** Tools named as safe for the checks that must call one. */
-    ...conformanceProbeFields,
-  })
-  .passthrough(); // project/guest fields pass through to resolveHostedHttpConfig
 
 conformanceWeb.post("/protocol", async (c) =>
   handleRoute(c, async () => {
@@ -380,10 +384,25 @@ conformanceWeb.post("/protocol", async (c) =>
           protocolVersion: parsed.protocolVersion,
           checkIds: parsed.checkIds,
           readinessIds: parsed.readinessIds,
+          promptOverrides: parsed.promptOverrides,
           logProbe: parsed.logProbe,
+          loggingCapabilityProbe: parsed.loggingCapabilityProbe,
+          streamNotificationsProbe: parsed.streamNotificationsProbe,
+          missingNameHeaderErrorCodeProbe:
+            parsed.missingNameHeaderErrorCodeProbe,
+          missingNameHeaderStatusProbe: parsed.missingNameHeaderStatusProbe,
+          paramHeaderMismatchRejectedProbe:
+            parsed.paramHeaderMismatchRejectedProbe,
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,
           inputRequiredProbe: parsed.inputRequiredProbe,
+          serverRequestsProbe: parsed.serverRequestsProbe,
+          inputRequestKeysProbe: parsed.inputRequestKeysProbe,
+          inputRequestKindsProbe: parsed.inputRequestKindsProbe,
+          progressTokenFromActiveRequestProbe: parsed.progressTokenFromActiveRequestProbe,
+          progressOnlyWhileInProgressProbe: parsed.progressOnlyWhileInProgressProbe,
           toolCallProbe: parsed.toolCallProbe,
+          absentParamHeaderProbe: parsed.absentParamHeaderProbe,
+          progressProbe: parsed.progressProbe,
           checkTimeout: HOSTED_CHECK_TIMEOUT_MS,
         }),
         HOSTED_SUITE_DEADLINE_MS,
@@ -398,15 +417,6 @@ conformanceWeb.post("/protocol", async (c) =>
 );
 
 // ── POST /apps ──────────────────────────────────────────────────────────
-
-const appsSchema = z
-  .object({
-    ...conformanceDeadlineFields,
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).min(1).optional(),
-  })
-  .passthrough(); // project/guest fields pass through to resolveHostedServerConfig
 
 conformanceWeb.post("/apps", async (c) =>
   handleRoute(c, async () => {
@@ -426,7 +436,7 @@ conformanceWeb.post("/apps", async (c) =>
           ...config,
           protocolVersion: parsed.protocolVersion,
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
-          ...(parsed.checkIds ? { checkIds: parsed.checkIds } : {}),
+          ...appsRunSelection(parsed),
         }),
         HOSTED_SUITE_DEADLINE_MS,
         suiteDeadlineMessage("Apps"),
@@ -441,80 +451,110 @@ conformanceWeb.post("/apps", async (c) =>
 
 // ── POST /tasks ─────────────────────────────────────────────────────────
 
-/**
- * Tasks conformance provokes a real task and polls it to a terminal status,
- * all inside this single request — the runner opens its own ephemeral client,
- * so it needs no long-lived connection.
- *
- * Fitting that into the hosted budget takes three bounds, not one. Capping the
- * poll window alone leaves connect, `tools/list` and the provoking
- * `tools/call` free to burn a full `WEB_CALL_TIMEOUT_MS` *each* before polling
- * even starts, so the request could run for minutes:
- *
- * - `HOSTED_TASKS_CALL_TIMEOUT_MS` bounds each individual MCP leg, replacing
- *   the route-wide `WEB_CALL_TIMEOUT_MS` this run's config would otherwise
- *   carry.
- * - `HOSTED_TASKS_POLL_TIMEOUT_MS` bounds the poll window regardless of what
- *   the caller asks for.
- * - `HOSTED_TASKS_DEADLINE_MS` bounds the *whole* run, so however the legs
- *   compose, the route answers with a 504 instead of hanging past the budget.
- *   Cancellation aborts active requests and polling, and the SDK closes its
- *   ephemeral client before the route returns and the next group can start.
- */
+// Older callers without a run deadline still do the whole group in one request.
 const HOSTED_TASKS_POLL_TIMEOUT_MS = 20_000;
 /** Per-MCP-call ceiling inside a hosted tasks run (connect, list, call). */
 const HOSTED_TASKS_CALL_TIMEOUT_MS = 10_000;
 /** Wall-clock ceiling for the whole run, held just under the call budget. */
 const HOSTED_TASKS_DEADLINE_MS = WEB_CALL_TIMEOUT_MS - 2_000;
 
-const tasksSchema = z
-  .object({
-    ...conformanceDeadlineFields,
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Tool used to provoke a task; required on the extension wire, where
-     *  tools carry no task metadata to pick from. */
-    toolName: z.string().min(1).optional(),
-    toolArguments: z.record(z.string(), z.unknown()).optional(),
-    inputResponses: conformanceInputResponsesSchema,
-    checkOverrides: conformanceTaskOverridesSchema,
-    pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_TASKS_CHECK_IDS)).min(1).optional(),
-    /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
-    readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
-  })
-  .passthrough(); // project/guest fields pass through to resolveHostedServerConfig
-
 conformanceWeb.post("/tasks", async (c) =>
   handleRoute(c, async () => {
     const bearerToken = assertBearerToken(c);
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
-    const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const parsed = parseWithSchema(tasksSchema, body);
+    let authorizedConnectionId: string | null = null;
+    const config = await resolveHostedServerConfig(c, bearerToken, body, (id) => {
+      authorizedConnectionId = id;
+    });
+    let budgetStartedAt = requestStartedAt;
+    let recovery: ReturnType<typeof hostedTaskRecovery> | undefined;
+    let continuation = false;
+    let parsed = parseWithSchema(tasksSchema, body);
+    if (parsed.taskClaim) {
+      const bearer = await getConvexBearerForRequest(c);
+      const client = createConvexClient(bearer, c.req.raw.signal);
+      const identity = {
+        projectId: String(body.projectId),
+        serverId: String(body.serverId),
+        ...parsed.taskClaim,
+      };
+      const checkpointStep = !("command" in config) &&
+        body.accessScope !== "chat_v2" && !body.scenarioId;
+      // Verified guest tokens cannot be renewed. Leave the step unclaimed if
+      // the request and its checkpoint could outlive this token.
+      if (checkpointStep && c.get("guestId") &&
+          (decodeJwt(bearer).exp ?? 0) * 1000 <= Date.now() + 100_000) {
+        throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Refresh your guest session and try again.");
+      }
+      const getCheckpointBearer = checkpointStep
+        ? await getBackgroundRunBearerForRequest(c, identity.projectId, {
+            requireFreshSessionOnUse: true,
+          })
+        : undefined;
+      const claim = await client.mutation(consumeTaskStep, {
+        ...identity, authorizedConnectionId, checkpointStep,
+      });
+      if (!claim) throw new WebRouteError(409,ErrorCode.VALIDATION_ERROR,"This Tasks step is no longer active.");
+      // Convex already deducted authorization time. Compare both budgets
+      // at the claim, then only charge work done after that point.
+      budgetStartedAt = Date.now();
+      const browserRemaining = parsed.remainingRunTimeoutMs === undefined
+        ? claim.remaining
+        : parsed.remainingRunTimeoutMs - (budgetStartedAt - requestStartedAt);
+      const remaining = Math.min(browserRemaining, claim.remaining);
+      if (remaining <= 0) throw new WebRouteError(504, ErrorCode.TIMEOUT,
+        "The run timed out. Check the task status before running the checks again.");
+      parsed = parseWithSchema(tasksSchema, {
+        ...JSON.parse(claim.request),
+        runTimeoutSeconds: parsed.runTimeoutSeconds,
+        remainingRunTimeoutMs: remaining,
+      });
+      if (getCheckpointBearer && claim.state && parsed.taskStep && parsed.checkIds) {
+        recovery = hostedTaskRecovery(
+          getCheckpointBearer, identity, claim.state, parsed.checkIds
+        );
+      }
+      // Only a consumed, account-bound HTTP read can continue a task.
+      // Stdio starts a process and the undeclared creation probe calls a tool.
+      continuation = !!parsed.taskStep?.resume && !("command" in config) &&
+        !!parsed.checkIds && !parsed.checkIds.includes("tasks-undeclared-creation-refused");
+    } else if (parsed.taskStep?.resume) {
+      throw new WebRouteError(400,ErrorCode.VALIDATION_ERROR,"A hosted task continuation requires a claim.");
+    }
 
+    if (!continuation) {
+      const message = conformanceStartLimitMessage(c);
+      if (message) throw new WebRouteError(429, ErrorCode.RATE_LIMITED, message);
+    }
     try {
-      const result = await withTasksDeadline(
-        (signal) =>
-          runTasksConformance({
-            ...config,
-            requestStartedAt,
-            signal: AbortSignal.any([signal, c.req.raw.signal]),
-            runTimeoutSeconds: parsed.runTimeoutSeconds,
-            remainingRunTimeoutMs: parsed.remainingRunTimeoutMs,
-            protocolVersion: parsed.protocolVersion,
-            timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
-            ...tasksSdkFields(parsed),
-            pollTimeoutMs: Math.min(
-              parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS,
-              HOSTED_TASKS_POLL_TIMEOUT_MS,
-            ),
-          }),
-        HOSTED_TASKS_DEADLINE_MS,
-        `Tasks conformance exceeded the hosted request budget (${HOSTED_TASKS_DEADLINE_MS}ms); run it from the local inspector for a longer poll window`,
-      ).then((r) => r.result);
+      const bounded = parsed.runTimeoutSeconds !== undefined || parsed.remainingRunTimeoutMs !== undefined;
+      const run = (signal: AbortSignal) => runTasksConformance({
+        ...config, requestStartedAt: budgetStartedAt, signal,
+        runTimeoutSeconds: parsed.runTimeoutSeconds,
+        remainingRunTimeoutMs: parsed.remainingRunTimeoutMs,
+        protocolVersion: parsed.protocolVersion,
+        timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
+        ...tasksSdkFields(parsed),
+        taskStep: parsed.taskStep,
+        pollTimeoutMs: bounded ? parsed.pollTimeoutMs :
+          Math.min(parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS, HOSTED_TASKS_POLL_TIMEOUT_MS),
+      });
+      // Leave room for cleanup before the proxy closes this request.
+      const requestBudget = bounded ? 90_000 : HOSTED_TASKS_DEADLINE_MS;
+      const {result} = await withTasksDeadline(
+        // Finish only the claimed step after disconnect. Future polls still
+        // require the browser to claim the next step.
+        signal => run(recovery ? signal : AbortSignal.any([signal, c.req.raw.signal])),
+        Math.max(1, requestBudget - (Date.now() - requestStartedAt)),
+        `Tasks conformance exceeded the hosted request budget (${requestBudget}ms)`,
+      );
+      await recovery?.save(result);
       return { success: true, result };
     } catch (error) {
+      if (error instanceof ConformanceDeadlineError)
+        throw new WebRouteError(504, ErrorCode.TIMEOUT,
+          "The run timed out. Check the task status before running the checks again.");
       throw toWebError(error);
     }
   })
@@ -529,6 +569,7 @@ const oauthStartSchema = z
     callbackOrigin: z.string().optional(),
     /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
     readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+    insufficientScopeProbe: oauthInsufficientScopeProbeSchema.optional(),
   })
   .passthrough(); // project/guest fields pass through to resolveHostedHttpConfig
 
@@ -584,6 +625,7 @@ conformanceWeb.post("/oauth/start", async (c) =>
         )}/oauth/callback/debug`,
         oauthProfile: parsed.oauthProfile,
         readinessIds: parsed.readinessIds,
+        insufficientScopeProbe: parsed.insufficientScopeProbe,
         owner: principalKey(c),
         ...(convexBearer
           ? {
@@ -624,6 +666,8 @@ conformanceWeb.post("/oauth/start", async (c) =>
 const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
+  codeParameterCount: z.number().int().nonnegative().optional(),
+  stateParameterCount: z.number().int().nonnegative().optional(),
   state: z.string().optional(),
   iss: z.string().optional(),
 });
@@ -737,6 +781,13 @@ conformanceWeb.post("/oauth/complete", async (c) =>
       throw toWebError(error);
     }
   })
+);
+
+import { createEventsConformanceWebRoute } from "./conformance-events.js";
+
+conformanceWeb.route(
+  "/events",
+  createEventsConformanceWebRoute({ resolveHostedServerConfig }),
 );
 
 export default conformanceWeb;

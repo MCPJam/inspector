@@ -16,6 +16,7 @@ import {
   type SuiteGradingInput,
   type SuiteScriptsInput,
 } from "@mcpjam/sdk/contract";
+import { EVAL_SETUP_CLEANUP_SCRIPTS_LABEL } from "@/shared/eval-suite-settings-manifest";
 
 export type SuiteScripts = SuiteScriptsInput;
 export type SuiteGrading = SuiteGradingInput;
@@ -67,26 +68,31 @@ export const SCRIPT_SLOTS: ReadonlyArray<{
   key: ScriptSlot;
   title: string;
   note: string;
+  placeholder: string;
 }> = [
   {
     key: "runSetup",
-    title: "Before the run",
+    title: "Prepare the run",
     note: "Runs once, before the first iteration.",
+    placeholder: "# Create a test account for the run",
   },
   {
     key: "iterationSetup",
-    title: "Before each iteration",
+    title: "Prepare each iteration",
     note: "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
+    placeholder: "# Create a fresh test account",
   },
   {
     key: "iterationCleanup",
-    title: "After each iteration",
+    title: "Clean up each iteration",
     note: "Runs after grading. If it fails, the iteration shows a warning.",
+    placeholder: "# Remove this iteration's test account",
   },
   {
     key: "runCleanup",
-    title: "After the run",
+    title: "Clean up after the run",
     note: "Runs once, after the last iteration.",
+    placeholder: "# Remove the run's test account",
   },
 ];
 
@@ -273,7 +279,7 @@ export function describeCodeGradingChange(
   if (key === "scripts") {
     const previous = before.scripts ?? undefined;
     return {
-      label: "Setup and cleanup",
+      label: EVAL_SETUP_CLEANUP_SCRIPTS_LABEL,
       before: describeScripts(previous),
       after: describeScripts(after.scripts ?? undefined, previous),
     };

@@ -32,6 +32,7 @@ export function useEvalTabContext({
   const {
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useAvailableModels({ projectId });
@@ -117,6 +118,7 @@ export function useEvalTabContext({
     availableModels,
     /** The organization requires its own provider keys for AI features. */
     requireOrgKeys,
+    orgDefaultReady,
     /** The admin's way to the organization's AI providers, under the policy. */
     onManageOrgProviders,
     /** The same under any key policy, or `null` (see `useAvailableModels`). */

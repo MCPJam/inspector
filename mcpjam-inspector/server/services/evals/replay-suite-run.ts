@@ -8,6 +8,7 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { freezeEvalRunWebAccounts } from "../web-clients/web-client-run.js";
 import { runEvalSuiteWithAiSdk } from "../evals-runner.js";
+import { caseJobKey } from "./case-jobs.js";
 import {
   startSuiteRunWithRecorder,
   type SuiteRunRecorder,
@@ -32,13 +33,14 @@ import { recoverToolPolicyFromSourceRun } from "./replay-tool-policy.js";
 import { resolveFrozenRunGradingMode } from "./grading-mode.js";
 import { prepareClientKeyRun } from "./org-policy-client-keys.js";
 import {
-  fetchRunPinnedSkillsWithRetry,
+  fetchRunSkillSnapshot,
   shouldSkipExecution,
 } from "../../routes/shared/evals.js";
 import {
   buildPinnedSkillSource,
   type BuiltPinnedSkillSource,
 } from "./pinned-skill-source.js";
+import { assertLazyEvalSkillsSupported, type EvalSkillAccess } from "./server-skill-artifacts.js";
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { loadEvalRunAccountPlan, type EvalAccountPlan } from "./suite-account-choices.js";
@@ -47,6 +49,7 @@ export type ExecuteSuiteReplayFromRunParams = {
   convexClient: ConvexHttpClient;
   convexAuthToken: string;
   sourceRunId: string;
+  sharedSkillBearer?: string;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
   notes?: string;
@@ -206,6 +209,9 @@ export async function prepareSuiteReplayFromRun(
       pluginVersions: runPluginVersions = [],
       deduped,
       status,
+      // A replay names no mode; the backend keeps the source run's.
+      mode: runMode,
+      executionBudgets: runExecutionBudgets,
     } = await startSuiteRunWithRecorder({
       convexClient,
       suiteId: replayMetadata.suiteId,
@@ -213,6 +219,7 @@ export async function prepareSuiteReplayFromRun(
       passCriteria,
       serverIds: replayServerIds,
       replayedFromRunId: sourceRunId,
+      suiteServerSkills: Boolean(params.sharedSkillBearer),
       runtimeVenue,
       ...(replayLocalHarness ? { localHarnessIds: [replayLocalHarness] } : {}),
       useCurrentSuiteConfig,
@@ -269,11 +276,23 @@ export async function prepareSuiteReplayFromRun(
     // here, before its first model call, rather than run without it.
     let frozenSkills: BuiltPinnedSkillSource;
     try {
+      const frozenServerNames = new Map(
+        config.environment.serverBindings?.flatMap(
+          ({ projectServerId, serverName }) =>
+            projectServerId ? [[projectServerId, serverName] as const] : [],
+        ),
+      );
       frozenSkills = await replayRunSkills({
         convexClient,
         runId,
         pluginVersions: runPluginVersions,
         serverIds: replayServerIds,
+        serverNames: replayServerIds.map(
+          (id) => frozenServerNames.get(id) ?? id,
+        ),
+        ...(params.sharedSkillBearer && replayMetadata.projectId && !localExecution && !harnessAdmission.harness
+          ? { access: { runId, projectId: replayMetadata.projectId, bearer: params.sharedSkillBearer } }
+          : {}),
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -342,6 +361,13 @@ export async function prepareSuiteReplayFromRun(
         await runEvalSuiteWithAiSdk({
           suiteId: replayMetadata.suiteId,
           runId,
+          // Run as the row records, or a replay of a frozen run would run live
+          // and join the frozen baseline chain.
+          ...(runMode === "frozen" ? { mode: runMode } : {}),
+          // The budgets the replay's own run froze, case limit included; a
+          // replay is a launch of its own, so it gets its own line.
+          ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+          caseJobKey: caseJobKey({ suiteId: replayMetadata.suiteId, runId }),
           config: runConfig,
           modelApiKeys: resolvedModelApiKeys ?? undefined,
           orgModelConfig: resolvedOrgModelConfig,
@@ -387,22 +413,29 @@ export async function prepareSuiteReplayFromRun(
  * pinned none gets an empty set, never the project's skills as they are now.
  */
 export async function replayRunSkills(args: {
-  convexClient: Parameters<typeof fetchRunPinnedSkillsWithRetry>[0];
+  convexClient: Parameters<typeof fetchRunSkillSnapshot>[0];
   runId: string;
   pluginVersions: readonly RunPinnedPluginVersion[];
   serverIds: readonly string[];
+  serverNames?: readonly string[];
+  access?: EvalSkillAccess;
 }): Promise<BuiltPinnedSkillSource> {
-  const pins = await fetchRunPinnedSkillsWithRetry(
+  const { pinnedSkills, evalServerSkills } = await fetchRunSkillSnapshot(
     args.convexClient,
     args.runId,
   );
+  assertLazyEvalSkillsSupported(evalServerSkills, Boolean(args.access));
   return buildPinnedSkillSource({
-    pins: pins ?? [],
+    pins: pinnedSkills,
+    ...(args.access && evalServerSkills.length
+      ? { evalServerSkills: { pins: evalServerSkills, access: args.access } }
+      : {}),
     pluginVersions: args.pluginVersions,
     // A replay connects the servers its source run stored, not plugin
     // servers; a plugin skill's ref comes from the versions alone.
     pluginServers: [],
     effectiveServerIds: args.serverIds,
+    ...(evalServerSkills.length ? { serverNames: args.serverNames } : {}),
   });
 }
 

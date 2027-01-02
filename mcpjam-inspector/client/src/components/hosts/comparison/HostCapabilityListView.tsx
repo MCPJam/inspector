@@ -23,6 +23,8 @@ interface HostCapabilityListViewProps {
   divergingOnly?: boolean;
   supportFilter?: SupportFilterMode;
   searchQuery?: string;
+  /** The row a `?capability=` link restored; see `computeVisibleFieldIds`. */
+  capabilityFieldId?: string | null;
   themeMode?: HostThemeMode;
   mobileOptimized?: boolean;
 }
@@ -36,6 +38,7 @@ interface HostCapabilityListViewProps {
 const GROUPS: ReadonlyArray<{ level: SupportLevel; title: string }> = [
   { level: "supported", title: "Supported" },
   { level: "partial", title: "Partial" },
+  { level: "beta", title: "Behind a flag" },
   { level: "neutral", title: "Off / absent" },
 ];
 
@@ -45,6 +48,7 @@ export function HostCapabilityListView({
   divergingOnly = false,
   supportFilter = "all",
   searchQuery = "",
+  capabilityFieldId = null,
   themeMode = "light",
   mobileOptimized = false,
 }: HostCapabilityListViewProps) {
@@ -57,8 +61,9 @@ export function HostCapabilityListView({
         divergingOnly,
         supportFilter,
         searchQuery,
+        capabilityFieldId,
       }),
-    [allFields, configs, divergingOnly, supportFilter, searchQuery]
+    [allFields, configs, divergingOnly, supportFilter, searchQuery, capabilityFieldId]
   );
 
   // Support-shaped, currently-visible fields in registry order. Support-shape
@@ -133,6 +138,8 @@ function HostListColumn({
       partial: [],
       neutral: [],
       unsupported: [],
+      beta: [],
+      untested: [],
     };
     for (const f of fields) {
       const level = getSupportLevel(f, subject.config);

@@ -286,13 +286,15 @@ test("announce: false is only used at the allowlisted Cloud call sites", () => {
   const allowlist = [
     "commands/auth.ts",
     "commands/cloud-link.ts",
-    "commands/projects.ts",
+    "commands/server-connect.ts",
     // The `readiness submission` commands that print more than one result
     // keep hosted readiness silent, as bindOperation does for the rest.
     "commands/readiness-submissions.ts",
     "commands/readiness-submission-handoff.ts",
     // `evals export` prints the file's bytes, so it runs its own operation.
     "commands/readiness-submission-evals.ts",
+    // Pack downloads print a file receipt after writing the archive.
+    "commands/readiness-publishing-pack.ts",
   ];
   const hits: string[] = [];
   const walk = (directory: string) => {

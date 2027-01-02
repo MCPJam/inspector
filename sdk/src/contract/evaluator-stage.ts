@@ -119,6 +119,8 @@ export const ASSERTION_STAGE: Record<AssertionKind, UserValueStage> = {
   // `userValue` — so one defect was counted twice and `firstFailedStage`
   // depended on which the reader looked at first.
   noToolErrors: "response",
+  // A server asking the person is part of how it answered the call.
+  serverAsked: "response",
   toolLatencyUnder: "response",
   toolResultContains: "response",
   // What came OUT of the call, like the other `toolResult*` checks.
@@ -143,6 +145,9 @@ export const ASSERTION_STAGE: Record<AssertionKind, UserValueStage> = {
   // routing one. Advisory rows never decide a stage, so this entry places the
   // grader on the settings page and nothing more.
   noEndingQuestion: "userValue",
+  // Whether a person approved or denied a call is a fact about their side of
+  // the journey, not about which tool the model chose.
+  approvalDecided: "userValue",
 };
 
 /**

@@ -3,6 +3,7 @@ import 'dotenv/config';
 
 import { App, LogLevel } from '@slack/bolt';
 
+import { createRailwayHealthRoute } from './health-route.js';
 import { hasBackendConfig } from './installations/backend-client.js';
 import { BOT_SCOPES } from './installations/bot-scopes.js';
 import { convexInstallationStore } from './installations/store.js';
@@ -48,6 +49,8 @@ if (presentOauthKeys.length > 0 && presentOauthKeys.length < OAUTH_ENV_KEYS.leng
   );
 }
 const oauthConfigured = presentOauthKeys.length === OAUTH_ENV_KEYS.length;
+let socketModeReady = false;
+const railwayHealthRoute = createRailwayHealthRoute(() => oauthConfigured || socketModeReady);
 
 if (oauthConfigured && !process.env.SLACK_SIGNING_SECRET) {
   // Deliberately NOT one of the three mode-selecting keys: socket mode does not
@@ -92,6 +95,7 @@ const app = oauthConfigured
       installationStore: convexInstallationStore,
       logLevel,
       ignoreSelf: false,
+      customRoutes: [railwayHealthRoute],
       installerOptions: {
         // Sign in with Slack is a SEPARATE OAuth flow, owned by the
         // inspector's link bridge. Slack rejects an authorize request that
@@ -105,6 +109,12 @@ const app = oauthConfigured
       appToken: process.env.SLACK_APP_TOKEN,
       socketMode: true,
       logLevel,
+      ...(process.env.PORT
+        ? {
+            customRoutes: [railwayHealthRoute],
+            installerOptions: { port: Number(process.env.PORT) },
+          }
+        : {}),
       // The bot's own replies must reach the message listener: a thread's next
       // turn re-reads history, and `sayStream` output arrives as a bot message.
       ignoreSelf: false,
@@ -124,5 +134,6 @@ startDurableDeliveryRecovery(app.logger);
     return;
   }
   await app.start();
+  socketModeReady = true;
   app.logger.info(`MCPJam Slack app is running in socket mode (log level: ${logLevel})`);
 })();

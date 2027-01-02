@@ -863,6 +863,120 @@
           ]
         }
       ]
+    },
+    {
+      "__kind": "suiteFile",
+      "__label": "recorded — an agent step, recorded tool calls, saved replies and capped approval rules",
+      "__why": "A case compiled from a recorded session (KES-1125): the prompt keeps the calls the recording made for a frozen run, approvals are rules matched by tool and capped by the recording, and an agent step carries out an authored instruction. Every surface must accept all of it or a saved recording can't round-trip.",
+      "schemaVersion": "2",
+      "mode": "agentWorkflow",
+      "reportingMode": "standard",
+      "suite": {
+        "id": "s_recorded",
+        "name": "Flights recorded"
+      },
+      "target": {
+        "servers": [
+          {
+            "name": "flights"
+          }
+        ]
+      },
+      "defaults": {
+        "model": "anthropic/claude-sonnet-4-6",
+        "iterations": 5,
+        "passThreshold": 0.8,
+        "validity": {}
+      },
+      "cases": [
+        {
+          "id": "c_book_lima",
+          "title": "Books a flight to Lima",
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": "prompt",
+              "prompt": "Book me a flight.",
+              "recordedToolCalls": [
+                {
+                  "serverName": "flights",
+                  "toolName": "book_flight",
+                  "arguments": {
+                    "city": "Lima"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "step-2",
+              "kind": "interact",
+              "toolName": "search_flights",
+              "action": {
+                "kind": "click",
+                "target": {
+                  "role": {
+                    "role": "button",
+                    "name": "Select LA2045"
+                  }
+                }
+              }
+            },
+            {
+              "id": "step-3",
+              "kind": "agent",
+              "instruction": "Pick the cheapest flight.",
+              "toolName": "search_flights",
+              "maxActions": 5,
+              "timeoutMs": 30000,
+              "canApprove": false
+            },
+            {
+              "id": "step-4",
+              "kind": "assert",
+              "assertion": {
+                "type": "approvalDecided",
+                "server": "flights",
+                "toolName": "book_flight",
+                "decision": "approved"
+              }
+            },
+            {
+              "id": "step-5",
+              "kind": "assert",
+              "assertion": {
+                "type": "serverAsked",
+                "messageContains": "Which city?",
+                "minCount": 1
+              }
+            }
+          ],
+          "inputAnswers": [
+            {
+              "server": "flights",
+              "tool": "book_flight",
+              "action": "accept",
+              "content": {
+                "city": "Lima"
+              }
+            }
+          ],
+          "toolApprovals": [
+            {
+              "server": "flights",
+              "tool": "book_flight",
+              "arguments": {
+                "city": "Lima"
+              },
+              "action": "approve",
+              "times": 1
+            },
+            {
+              "tool": "cancel_booking",
+              "action": "deny"
+            }
+          ]
+        }
+      ]
     }
   ],
   "reject": [

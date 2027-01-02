@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
@@ -345,6 +345,31 @@ describe("HostConfigComparisonMatrix", () => {
     expect(screen.getAllByText("Not supported").length).toBeGreaterThanOrEqual(
       1,
     );
+  });
+
+  it("shows catalog-only Skills support as partial with a caveat", async () => {
+    const subject = makeSubject("h_a", "A");
+    render(
+      <HostConfigComparisonMatrix
+        subjects={[
+          {
+            ...subject,
+            config: { ...subject.config, mcpSkillsInteractiveSince: "2.1.331" },
+          },
+        ]}
+      />,
+    );
+    const skillsRow = screen.getByRole("row", { name: /Skills over MCP/ });
+    const chip = within(skillsRow).getByText("Partial");
+    expect(chip).toHaveAttribute("data-support-level", "partial");
+    await userEvent.hover(
+      within(skillsRow).getByRole("button", { name: "Capability details" }),
+    );
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent(
+      "Beta in interactive terminal sessions on v2.1.331 and later with supported models.",
+    );
+    expect(tooltip).not.toHaveTextContent("interactiveSince");
   });
 
   it("shows a per-row coverage stat for capability rows", () => {

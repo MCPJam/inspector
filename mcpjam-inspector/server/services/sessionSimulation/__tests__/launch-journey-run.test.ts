@@ -28,8 +28,9 @@ vi.mock("../../swarm-agent.js", async (importOriginal) => {
   return { ...actual, createJourneyRun: createRunMock, finalizePendingAttempts: finalizeMock };
 });
 vi.mock("../swarm-runner.js", () => ({ startJourneyRun: startRunMock }));
+const authorizeMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../routes/web/auth.js", () => ({
-  createAuthorizedManager: vi.fn(),
+  createAuthorizedManager: authorizeMock,
 }));
 vi.mock("../../evals/route-helpers.js", () => ({
   createConvexClient: () => ({ query: queryMock }),
@@ -243,6 +244,28 @@ describe("launchJourneyRun", () => {
     expect(startRunMock).not.toHaveBeenCalled();
   });
 
+  it("announces authorized server names before listing finishes", async () => {
+    createRunMock.mockResolvedValue(created());
+    await launchJourneyRun(DEPS, INPUT);
+    await settle();
+    const listing = Promise.withResolvers<void>();
+    const onConnecting = vi.fn();
+    authorizeMock.mockResolvedValueOnce({
+      manager: { listTools: () => listing.promise },
+      serverNamesById: { opaque: "stateless" },
+    });
+    const pending = startRunMock.mock.calls[0]![0].managerFactory(
+      { hostId: "h1", targetId: "t1", serverIds: ["opaque"], modelId: "m" },
+      { onConnecting },
+    );
+    await settle();
+    expect(onConnecting).toHaveBeenCalledWith(["stateless"]);
+    listing.resolve();
+    await expect(pending).resolves.toMatchObject({
+      connectedServerIds: ["opaque"],
+    });
+  });
+
   it("hands the runner a THUNK, not a captured token", async () => {
     // The run outlives the JWT that authorized it — a delegated token lives
     // about two hours and a wide fan-out runs longer. A captured string here
@@ -350,6 +373,43 @@ describe("launchJourneyRun", () => {
     await settle();
 
     expect(result).toEqual({ runId: "run_1", deduped: true });
+    expect(startRunMock).not.toHaveBeenCalled();
+  });
+
+  it("binds the detached runner to the accepted run and never provisions a replay", async () => {
+    const execution = vi.fn(async () => "single-run-token");
+    const bindJourneyBearer = vi.fn(async () => execution);
+    const deps = { ...DEPS, bindJourneyBearer };
+    createRunMock.mockResolvedValueOnce(created()).mockResolvedValueOnce(created({ deduped: true }));
+    await launchJourneyRun(deps, INPUT);
+    await settle();
+    expect(bindJourneyBearer).toHaveBeenCalledWith({ projectId: "proj_1", runId: "run_1" });
+    expect(createRunMock.mock.calls[0]![1]).toBe("create-jwt");
+    expect(await startRunMock.mock.calls[0]![0].getBearer()).toBe("single-run-token");
+    await launchJourneyRun(deps, INPUT);
+    expect(bindJourneyBearer).toHaveBeenCalledTimes(1);
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a scoped cloud run without reading general journey or host configuration", async () => {
+    createRunMock.mockResolvedValue(created());
+    queryMock.mockRejectedValue(new Error("General configuration is unavailable"));
+    const bindJourneyBearer = vi.fn(async () => async () => "single-run-token");
+    await launchJourneyRun({ ...DEPS, bindJourneyBearer }, { ...INPUT, waveId: "swarm" });
+    await settle();
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(ensureMock).not.toHaveBeenCalled();
+    expect(createRunMock.mock.calls[0]?.[2]).toMatchObject({ runtimeVenue: "hosted" });
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends an accepted run when permission for its runner cannot be established", async () => {
+    createRunMock.mockResolvedValue(created());
+    const bindJourneyBearer = vi.fn(async () => { throw new Error("Run grant unavailable"); });
+    await expect(launchJourneyRun({ ...DEPS, bindJourneyBearer }, INPUT)).rejects.toThrow("Run grant unavailable");
+    expect(finalizeMock).toHaveBeenCalledWith("https://convex.test", "run-jwt", expect.objectContaining({
+      projectId: "proj_1", runId: "run_1", terminalStatus: "failed", errorCode: "report_run_lease_unavailable",
+    }));
     expect(startRunMock).not.toHaveBeenCalled();
   });
 

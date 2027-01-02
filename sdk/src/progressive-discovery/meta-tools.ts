@@ -160,5 +160,11 @@ export function createProgressiveMetaTools(
       return { loaded, notFound };
     },
   });
+  // MCPJam's client answers both, so they are no server's tools: marked as
+  // the Inspector marks its built-in tools, a trace reader counts them as the
+  // client's own, never as calls to a tool no server has.
+  for (const name of [META_TOOL_SEARCH, META_TOOL_LOAD]) {
+    Object.assign(result[name]!, { _toolOrigin: "builtin" as const });
+  }
   return result;
 }

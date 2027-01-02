@@ -59,6 +59,7 @@ interface HostFocusPanelProps {
   onSaveLatest: (name: string, draft: HostConfigInputV2) => Promise<boolean>;
   hostLoaded: boolean;
   saveInFlight: boolean;
+  readOnly: boolean;
   attention: ReadonlyArray<HostAttentionIssue>;
   onClose: () => void;
   // `availableServers`, `onAddServer`, and `initialSelectedServerId`
@@ -82,6 +83,7 @@ export function HostFocusPanel({
   onSaveLatest,
   hostLoaded,
   saveInFlight,
+  readOnly,
   attention,
   onClose,
 }: HostFocusPanelProps) {
@@ -107,6 +109,7 @@ export function HostFocusPanel({
           onHostDisplayNameChange={onHostDisplayNameChange}
           hasNameIssue={behaviorIssues.has("hostDisplayName")}
           logoSrc={logoSrc}
+          readOnly={readOnly}
           action={
             // The stamp sits left of the button on purpose: it says how old the
             // profile is, the button is what fixes that. No wrapper here —
@@ -114,16 +117,18 @@ export function HostFocusPanel({
             // when it wraps to its own line.
             <>
               <HostVerifiedAtStamp hostStyle={draft.hostStyle} />
-              <UpdateHostToLatestButton
-                hostId={hostId}
-                draft={draft}
-                savedDraft={savedDraft}
-                hostDisplayName={hostDisplayName}
-                onDraftChange={onDraftChange}
-                onSaveLatest={onSaveLatest}
-                hostLoaded={hostLoaded}
-                saveInFlight={saveInFlight}
-              />
+              {!readOnly && (
+                <UpdateHostToLatestButton
+                  hostId={hostId}
+                  draft={draft}
+                  savedDraft={savedDraft}
+                  hostDisplayName={hostDisplayName}
+                  onDraftChange={onDraftChange}
+                  onSaveLatest={onSaveLatest}
+                  hostLoaded={hostLoaded}
+                  saveInFlight={saveInFlight}
+                />
+              )}
             </>
           }
         />
@@ -159,6 +164,7 @@ export function HostFocusPanel({
       >
         {activeTab === "behavior" ? (
           <BehaviorTab
+            readOnly={readOnly}
             draft={draft}
             onDraftChange={onDraftChange}
             attention={attention}
@@ -166,6 +172,7 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "tools" ? (
           <ToolsTab
+            readOnly={readOnly}
             projectId={projectId}
             draft={draft}
             onDraftChange={onDraftChange}
@@ -173,6 +180,9 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "browser" ? (
           <BrowserTab
+            savedDraft={savedDraft}
+            readOnly={readOnly}
+            showPersonalSettings
             projectId={projectId}
             hostId={hostId}
             draft={draft}
@@ -181,16 +191,20 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "computer" ? (
           <ComputerTab
+            readOnly={readOnly}
             projectId={projectId}
             draft={draft}
             onDraftChange={onDraftChange}
           />
         ) : null}
         {activeTab === "appearance" ? (
-          <AppearanceTab draft={draft} onDraftChange={onDraftChange} />
+          <fieldset disabled={readOnly} className="contents">
+            <AppearanceTab draft={draft} onDraftChange={onDraftChange} />
+          </fieldset>
         ) : null}
         {activeTab === "protocol" ? (
           <ProtocolTab
+            readOnly={readOnly}
             key={hostId}
             draft={draft}
             onDraftChange={onDraftChange}
@@ -199,6 +213,7 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "events" ? (
           <ClientEventsTab
+            readOnly={readOnly}
             key={hostId}
             draft={draft}
             onDraftChange={onDraftChange}
@@ -207,6 +222,8 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "apps" ? (
           <AppsExtensionTab
+            savedDraft={savedDraft}
+            readOnly={readOnly}
             key={hostId}
             draft={draft}
             onDraftChange={onDraftChange}

@@ -26,11 +26,29 @@ export interface ServedRawAppsFixture {
 }
 
 export type RawToolList = Record<string, unknown> | ((cursor?: string) => Record<string, unknown>);
+/** JSON-RPC errors to answer instead of the normal result, by method. */
+export type RawMethodErrors = Record<string, { code: number; message: string }>;
+export interface RawAppsFixtureOptions {
+  /** The raw `tools/call` result for a tool name; none answers -32601. */
+  callTool?: (name: string) => Record<string, unknown> | undefined;
+  /** Answer `tools/call` with this HTTP status and no JSON-RPC body. */
+  callToolStatus?: number;
+  /** Every `tools/call` request body received, in order. */
+  calls?: Array<{ name?: string; arguments?: unknown }>;
+}
 export async function serveRawAppsFixture(
-  toolsListResult: RawToolList
+  toolsListResult: RawToolList,
+  methodErrors: RawMethodErrors = {},
+  options: RawAppsFixtureOptions = {}
 ): Promise<ServedRawAppsFixture> {
-  const resultFor = (method: string, cursor?: string): Record<string, unknown> | undefined => {
+  const resultFor = (
+    method: string,
+    cursor?: string,
+    toolName?: string
+  ): Record<string, unknown> | undefined => {
     switch (method) {
+      case "tools/call":
+        return options.callTool?.(String(toolName));
       case "initialize":
         return {
           protocolVersion: "2025-11-25",
@@ -73,25 +91,41 @@ export async function serveRawAppsFixture(
       const message = JSON.parse(body) as {
         id?: string | number;
         method?: string;
-        params?: { cursor?: string };
+        params?: { cursor?: string; name?: string; arguments?: unknown };
       };
       if (message.id === undefined) {
         res.writeHead(202).end();
         return;
       }
-      const result = resultFor(String(message.method), message.params?.cursor);
+      const method = String(message.method);
+      if (method === "tools/call") {
+        options.calls?.push({
+          name: message.params?.name,
+          arguments: message.params?.arguments,
+        });
+        if (options.callToolStatus !== undefined) {
+          res.writeHead(options.callToolStatus).end();
+          return;
+        }
+      }
+      const result = resultFor(
+        method,
+        message.params?.cursor,
+        message.params?.name
+      );
+      const error =
+        methodErrors[method] ??
+        (result === undefined
+          ? { code: -32601, message: "Method not found" }
+          : undefined);
       res.writeHead(200, {
         "content-type": "application/json",
         "mcp-protocol-version": "2025-11-25",
       });
       res.end(
         JSON.stringify(
-          result === undefined
-            ? {
-                jsonrpc: "2.0",
-                id: message.id,
-                error: { code: -32601, message: "Method not found" },
-              }
+          error !== undefined
+            ? { jsonrpc: "2.0", id: message.id, error }
             : { jsonrpc: "2.0", id: message.id, result }
         )
       );

@@ -150,6 +150,34 @@ describe("web servers/doctor", () => {
     );
   });
 
+  it("refuses a server whose shared token stays in MCPJam", async () => {
+    global.fetch = vi.fn(async () =>
+      Response.json({
+        authorized: true,
+        role: "member",
+        accessLevel: "project_member",
+        oauthDelivery: "hosted_proxy",
+        permissions: { chatOnly: false },
+        serverConfig: {
+          transportType: "http",
+          url: "https://server.example.com/mcp",
+          useOAuth: true,
+        },
+      }),
+    ) as typeof fetch;
+    const { status, data } = await expectJson<{ code: string }>(
+      await postJson(
+        createGuestDoctorApp(),
+        "/api/web/servers/doctor",
+        { projectId: "project-1", serverId: "srv-1", serverName: "Example" },
+        "test-token",
+      ),
+    );
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(data.code).toBe("FEATURE_NOT_SUPPORTED");
+    expect(runServerDoctorMock).not.toHaveBeenCalled();
+  });
+
   it("prefers the backend-issued oauthAccessToken when the request does not provide one", async () => {
     global.fetch = vi.fn(async (input) => {
       if (String(input).endsWith("/web/authorize")) {

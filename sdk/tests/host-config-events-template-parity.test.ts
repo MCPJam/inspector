@@ -21,8 +21,6 @@ describe("Events setting parity between SDK templates and the catalog", () => {
       "mcpjam",
       "chatgpt",
       "chatgpt-desktop",
-      "chatgpt-work",
-      "chatgpt-work-desktop",
     ]) {
       expect(shared).toContain(id);
     }

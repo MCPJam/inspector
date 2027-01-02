@@ -1,7 +1,7 @@
 // The one provider logo/monogram badge, shared by chat + evals.
 import { useEffect } from "react";
 import { getProviderColor, getProviderLogo } from "@/lib/provider-registry";
-import { track } from "@/lib/analytics";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { cn } from "@/lib/chat-utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
@@ -36,6 +36,7 @@ export function ProviderLogo({
   const scenarioHostTheme = useScenarioHostTheme();
   const resolvedThemeMode = scenarioHostTheme ?? themeMode;
   const logoSrc = getProviderLogo(provider, resolvedThemeMode);
+  const { telemetry } = useClientPageServices();
 
   // A hosted model whose provider has no logo → monogram. Report it once so a
   // brand-new vendor added by the hourly catalog is noticed between snapshot
@@ -46,7 +47,7 @@ export function ProviderLogo({
     if (missingHostedLogo && !reportedMissingLogos.has(provider)) {
       reportedMissingLogos.add(provider);
       try {
-        track("hosted_provider_logo_missing", {
+        telemetry.track("hosted_provider_logo_missing", {
           location: "provider_logo",
           provider,
         });
@@ -54,7 +55,7 @@ export function ProviderLogo({
         // Telemetry must never break rendering.
       }
     }
-  }, [missingHostedLogo, provider]);
+  }, [missingHostedLogo, provider, telemetry]);
 
   // No provider at all (e.g. a placeholder model while config loads):
   // render nothing rather than a misleading badge.

@@ -158,8 +158,8 @@ describe("skills/list", () => {
     const result = await listSkills();
     expect(result.skills.length).toBeGreaterThan(0);
     expect(result.ttlMs).toBe(SKILLS_LIST_TTL_MS);
-    expect(SKILLS_LIST_CACHE_SCOPE).toBe("public");
-    expect(result.cacheScope).toBe("public");
+    expect(SKILLS_LIST_CACHE_SCOPE).toBe("private");
+    expect(result.cacheScope).toBe("private");
   });
 
   it("gives every entry a complete manifest with digest AND size", async () => {

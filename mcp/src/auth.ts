@@ -97,6 +97,8 @@ type KeyResolver =
   | Uint8Array;
 
 export interface VerifyConfig {
+  /** Dedicated product connections accept only their registered OAuth resource. */
+  requireResourceAudience?: boolean;
   /**
    * WorkOS client id. One of two accepted token audiences — the other is this
    * server's resource identifier; see the `audience` array in
@@ -199,7 +201,10 @@ export async function verifyBearerToken(
   // from `authkitIssuerJwks`. The trust decision is still `jwtVerify` —
   // signature + issuer pin + RS256 + exp — plus an explicit `purpose`
   // rejection mirroring the backend's `verifyGuestBearerToken`.
-  if (config.guest && issuer === config.guest.issuer) {
+  if (config.requireResourceAudience && issuer !== normalizeIssuer(config.authkitDomain)) {
+    return { ok: false, response: invalidTokenResponse(origin) };
+  }
+  if (!config.requireResourceAudience && config.guest && issuer === config.guest.issuer) {
     return verifyGuestToken(token, issuer, config, origin);
   }
 
@@ -234,10 +239,18 @@ export async function verifyBearerToken(
     // resource, be replayed here (token substitution).
     const { payload } = await jwtVerify(token, getKey, {
       issuer,
-      audience: [config.clientId, resourceIdentifier(origin)],
+      audience: config.requireResourceAudience ? resourceIdentifier(origin) : [config.clientId, resourceIdentifier(origin)],
       algorithms: ["RS256"],
       clockTolerance: 5,
     });
+    const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (config.requireResourceAudience && (
+      audiences.length !== 1 || audiences[0] !== resourceIdentifier(origin) ||
+      typeof payload.sub !== "string" || !payload.sub.startsWith("user_") ||
+      typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()
+    )) {
+      return { ok: false, response: invalidTokenResponse(origin) };
+    }
     return { ok: true, verified: { token, payload } };
   } catch (error) {
     return rejected(origin, error);

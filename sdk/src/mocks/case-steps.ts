@@ -14,7 +14,8 @@ import type {
   MockSavedCase,
   MockStep,
 } from "./definition-types.js";
-import { fillInputs } from "./saved-answers.js";
+import { fillRefs } from "./saved-answers.js";
+import type { AnswerRefs } from "./saved-answers.js";
 
 type Obj = Record<string, unknown>;
 type InputStep = Extract<MockStep, { kind: "ask" | "askUrl" | "sample" }>;
@@ -57,9 +58,9 @@ export type CaseRun =
   | { kind: "result"; result: CallToolResult }
   | { kind: "ask"; requests: Record<string, InputRequest>; resume: CaseResume };
 
-/** The embedded request a question step sends, with `{{input.x}}` filled. */
-function requestOf(step: InputStep, input: Obj): InputRequest {
-  const fill = (text: string) => fillInputs(text, input);
+/** The embedded request a question step sends, with `{{input.x}}` and `{{auth.x}}` filled. */
+function requestOf(step: InputStep, refs: AnswerRefs): InputRequest {
+  const fill = (text: string) => fillRefs(text, refs);
   if (step.kind === "ask") {
     return inputRequired.elicit({
       message: fill(step.message),
@@ -122,7 +123,7 @@ export function replyOf(step: InputStep, response: unknown): Obj {
  */
 export async function runCase(
   chosen: MockSavedCase,
-  input: Obj,
+  refs: AnswerRefs,
   host: StepHost,
   finish: (replies: Obj) => CallToolResult,
   resume?: CaseResume & { responses: Obj }
@@ -149,7 +150,7 @@ export async function runCase(
         end += 1;
       }
       const requests = Object.fromEntries(
-        batch.map((s) => [s.id, requestOf(s, input)])
+        batch.map((s) => [s.id, requestOf(s, refs)])
       );
       if (!host.ask) {
         return {
@@ -171,15 +172,15 @@ export async function runCase(
         progress: step.progress,
         ...(step.total !== undefined && { total: step.total }),
         ...(step.message !== undefined && {
-          message: fillInputs(step.message, input),
+          message: fillRefs(step.message, refs),
         }),
       });
     } else if (step.kind === "log") {
-      await host.log(step.level, fillInputs(step.data, input), step.logger);
+      await host.log(step.level, fillRefs(step.data, refs), step.logger);
     } else if (step.kind === "listChanged") {
       await host.listChanged(step.list);
     } else {
-      await host.resourceUpdated(fillInputs(step.uri, input));
+      await host.resourceUpdated(fillRefs(step.uri, refs));
     }
     host.onStep?.(step);
     at += 1;
