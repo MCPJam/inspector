@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConvexError } from "convex/values";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import {
   fireEvent,
   render,
@@ -12,13 +13,23 @@ import {
   within,
 } from "@testing-library/react";
 
-const queryResults = new Map<unknown, unknown>();
+const queryResults = new Map<string, unknown>();
+const setQueryResult = (ref: FunctionReference<"query">, value: unknown) =>
+  queryResults.set(getFunctionName(ref), value);
 const mutations = new Map<unknown, ReturnType<typeof vi.fn>>();
 const mockTrack = vi.fn();
 
 vi.mock("convex/react", () => ({
-  useQuery: (ref: unknown, args: unknown) =>
-    args === "skip" ? undefined : queryResults.get(ref),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    const result = queryResults.get(getFunctionName(ref));
+    if (result instanceof Error) throw result;
+    return result;
+  },
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) =>
+    queries.result
+      ? { result: queryResults.get(getFunctionName(queries.result.query)) }
+      : {},
   useMutation: (ref: unknown) => {
     if (!mutations.has(ref)) mutations.set(ref, vi.fn());
     return mutations.get(ref);
@@ -106,8 +117,8 @@ describe("EventTriggersTab", () => {
     queryResults.clear();
     mutations.clear();
     mockRole = "member";
-    queryResults.set(CURRENT_USER_QUERY, { _id: "user_1" });
-    queryResults.set(EVENT_SUBSCRIPTIONS_API.list, [
+    setQueryResult(CURRENT_USER_QUERY, { _id: "user_1" });
+    setQueryResult(EVENT_SUBSCRIPTIONS_API.list, [
       subscription,
       // A local subscription is never delivered to the hosted runner.
       {
@@ -137,7 +148,7 @@ describe("EventTriggersTab", () => {
   });
 
   it("creates a trigger, converting the daily spend cap to micros", async () => {
-    queryResults.set(EVENT_TRIGGERS_API.list, []);
+    setQueryResult(EVENT_TRIGGERS_API.list, []);
     const create = vi.fn().mockResolvedValue("trg_new");
     mutations.set(EVENT_TRIGGERS_API.create, create);
     render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
@@ -182,7 +193,7 @@ describe("EventTriggersTab", () => {
   });
 
   it("shows the backend's reason when it refuses the trigger", async () => {
-    queryResults.set(EVENT_TRIGGERS_API.list, []);
+    setQueryResult(EVENT_TRIGGERS_API.list, []);
     const reason =
       "Only the subscription's owner can set up or change its triggers, because runs use the owner's credentials.";
     mutations.set(
@@ -211,7 +222,7 @@ describe("EventTriggersTab", () => {
   });
 
   it("refuses an out-of-range budget before calling the backend", async () => {
-    queryResults.set(EVENT_TRIGGERS_API.list, []);
+    setQueryResult(EVENT_TRIGGERS_API.list, []);
     render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
 
     fireEvent.click(screen.getAllByRole("button", { name: /New trigger/ })[0]!);
@@ -235,10 +246,46 @@ describe("EventTriggersTab", () => {
     expect(mutations.get(EVENT_TRIGGERS_API.create)).not.toHaveBeenCalled();
   });
 
+  it.each([EVENT_TRIGGERS_API.list, EVENT_SUBSCRIPTIONS_API.list])(
+    "shows an unavailable state when a required Events list is refused (%s)",
+    (ref) => {
+      setQueryResult(EVENT_TRIGGERS_API.list, [trigger]);
+      setQueryResult(ref, new Error("Project access denied"));
+
+      render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
+
+      expect(screen.getByText(/could not load background triggers/i)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "New trigger" })).toBeNull();
+    },
+  );
+
+  it("keeps the selected trigger open when its run history is refused", () => {
+    setQueryResult(EVENT_TRIGGERS_API.list, [trigger]);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, new Error("Project access denied"));
+    render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
+    fireEvent.click(screen.getByRole("button", { name: /Triage new issues/ }));
+
+    expect(screen.getByText(/could not load runs/i)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Triage new issues" })).toBeVisible();
+  });
+
+  it("keeps run history open when the selected run is refused", () => {
+    setQueryResult(EVENT_TRIGGERS_API.list, [trigger]);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, [parkedRun]);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.get, new Error("Project access denied"));
+    render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
+    fireEvent.click(screen.getByRole("button", { name: /Triage new issues/ }));
+    const history = screen.getByTestId("run-history");
+    fireEvent.click(within(history).getByRole("button"));
+
+    expect(screen.getByText(/could not load this run/i)).toBeVisible();
+    expect(history).toBeVisible();
+  });
+
   it("shows run history with the parked reason, and the run's frozen input", async () => {
-    queryResults.set(EVENT_TRIGGERS_API.list, [trigger]);
-    queryResults.set(EVENT_TRIGGER_RUNS_API.listForTrigger, [parkedRun]);
-    queryResults.set(EVENT_TRIGGER_RUNS_API.get, {
+    setQueryResult(EVENT_TRIGGERS_API.list, [trigger]);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, [parkedRun]);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.get, {
       run: parkedRun,
       input: {
         trigger: { id: "trg_1", revision: 1, instructions: "Label the issue." },
@@ -288,10 +335,10 @@ describe("EventTriggersTab", () => {
 
   it("shows a teammate's trigger read-only to an admin, but lets them turn it off", async () => {
     mockRole = "admin";
-    queryResults.set(EVENT_TRIGGERS_API.list, [
+    setQueryResult(EVENT_TRIGGERS_API.list, [
       { ...trigger, subscriptionId: "sub_teammate" },
     ]);
-    queryResults.set(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
     render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
 
     fireEvent.click(screen.getByRole("button", { name: /Triage new issues/ }));
@@ -313,10 +360,10 @@ describe("EventTriggersTab", () => {
   });
 
   it("gives a regular member no controls on a teammate's trigger", async () => {
-    queryResults.set(EVENT_TRIGGERS_API.list, [
+    setQueryResult(EVENT_TRIGGERS_API.list, [
       { ...trigger, subscriptionId: "sub_teammate" },
     ]);
-    queryResults.set(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
     render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
 
     fireEvent.click(screen.getByRole("button", { name: /Triage new issues/ }));
@@ -332,10 +379,10 @@ describe("EventTriggersTab", () => {
 
   it("does not offer turning on a teammate's disabled trigger", async () => {
     mockRole = "admin";
-    queryResults.set(EVENT_TRIGGERS_API.list, [
+    setQueryResult(EVENT_TRIGGERS_API.list, [
       { ...trigger, subscriptionId: "sub_teammate", enabled: false },
     ]);
-    queryResults.set(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
     render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
 
     fireEvent.click(screen.getByRole("button", { name: /Triage new issues/ }));
@@ -343,8 +390,8 @@ describe("EventTriggersTab", () => {
   });
 
   it("toggles a trigger off through setEnabled", async () => {
-    queryResults.set(EVENT_TRIGGERS_API.list, [trigger]);
-    queryResults.set(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
+    setQueryResult(EVENT_TRIGGERS_API.list, [trigger]);
+    setQueryResult(EVENT_TRIGGER_RUNS_API.listForTrigger, []);
     render(<EventTriggersTab projectId="proj_1" isSignedInMember />);
 
     fireEvent.click(screen.getByRole("button", { name: /Triage new issues/ }));

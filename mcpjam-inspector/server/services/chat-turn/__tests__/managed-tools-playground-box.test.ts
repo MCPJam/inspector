@@ -91,8 +91,7 @@ async function prepareTurn(
   app.post("/", async (c) => {
     if (m.guestId) c.set("guestId", m.guestId);
     const resources = new TurnResources(() => {});
-    // As the route books it with MCPJAM_HARNESS_BOX_FIRST=1: right after
-    // setup, by the same plan.
+    // As the managed turn books it: right after setup, by the same plan.
     const plan = playgroundBoxPlan({
       c,
       bearerToken: "bearer",
@@ -179,7 +178,12 @@ describe("the Playground box and the secrets read", () => {
     m.secrets.mockResolvedValue({ ok: true, secrets: [] });
     m.acquire.mockResolvedValue({
       ok: false,
-      refusal: { status: 429, error: "busy", retryAfterMs: 2500 },
+      refusal: {
+        status: 429,
+        error: "busy",
+        code: "user_terminal_cap",
+        retryAfterMs: 2500,
+      },
     });
     const { failure } = await (await prepareTurn("codex")).done;
     expect(failure).toMatchObject({ status: 429 });

@@ -38,6 +38,7 @@ export function ClientsPill({
   inModal = false,
   budget,
   actionLabel,
+  showSelection = false,
 }: {
   projectId: string;
   value: string[];
@@ -50,6 +51,8 @@ export function ClientsPill({
   budget?: TargetBudgetContext;
   /** Table surfaces use the same picker as an explicit add-row action. */
   actionLabel?: string;
+  /** Give each picked client its own visible name and icon. */
+  showSelection?: boolean;
   /**
    * Render the popover INLINE rather than portalled, for callers inside a Radix
    * Dialog — a portalled popover lands outside the dialog, where the modal
@@ -126,17 +129,21 @@ export function ClientsPill({
           data-testid={testId}
           aria-label="Clients"
           className={cn(
-            "flex h-8 max-w-[260px] shrink-0 items-center gap-1 rounded-full border px-2 text-foreground",
+            "flex items-center gap-1 border text-foreground",
             "outline-none transition-colors",
-            selected.length === 0
-              ? "border-dashed border-border/60 bg-muted/30 hover:bg-muted/45"
-              : "border-border/60 bg-muted/40 hover:bg-muted/60",
+            showSelection
+              ? "min-h-9 w-full rounded-md border-input bg-transparent px-3 py-1.5 text-left shadow-xs hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              : "h-8 max-w-[260px] shrink-0 rounded-full px-2",
+            !showSelection &&
+              (selected.length === 0
+                ? "border-dashed border-border/60 bg-muted/30 hover:bg-muted/45"
+                : "border-border/60 bg-muted/40 hover:bg-muted/60"),
             disabled && "cursor-not-allowed opacity-60",
           )}
         >
           {actionLabel ? (
             <UserPlus className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : selectedHosts.length > 0 ? (
+          ) : selectedHosts.length > 0 && !showSelection ? (
             <span className="flex shrink-0 items-center -space-x-1">
               {selectedHosts.map(({ hostId, host }) => (
                 <HostChipLogo
@@ -148,12 +155,35 @@ export function ClientsPill({
                 />
               ))}
             </span>
-          ) : (
+          ) : selectedHosts.length === 0 ? (
             <Users className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : null}
+          {showSelection && selectedHosts.length > 0 ? (
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium">
+              {selectedHosts.map(({ hostId, host }) => {
+                const name = host
+                  ? clientDisplayName(host)
+                  : hostId.slice(0, 8);
+                return (
+                  <span
+                    key={hostId}
+                    className="inline-flex min-w-0 items-center gap-1"
+                  >
+                    <HostChipLogo
+                      logoSrc={resolveHostLogo(host ?? { name: hostId })}
+                      name={name}
+                      size="sm"
+                    />
+                    <span className="[overflow-wrap:anywhere]">{name}</span>
+                  </span>
+                );
+              })}
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate text-xs font-medium">
+              {triggerLabel}
+            </span>
           )}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">
-            {triggerLabel}
-          </span>
           <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>

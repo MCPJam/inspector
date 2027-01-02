@@ -218,6 +218,9 @@ export async function resolveTurnRuntime(
     accessVersion: args.accessVersion,
     serverIds: args.serverIds,
     modelWorkload: modelWorkloadFor(args),
+    ...(args.sourceType === "direct" && args.harness
+      ? { harness: args.harness }
+      : {}),
     // The WHOLE selection: it decides the source, and the resolver forwards
     // only an `org` one to `/stream/org/resolve`.
     ...(args.modelSelection ? { modelSelection: args.modelSelection } : {}),

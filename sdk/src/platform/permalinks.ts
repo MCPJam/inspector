@@ -315,6 +315,11 @@ export const PLATFORM_PERMALINK_ROUTES = {
     label: "View conformance run",
     segments: ["conformance", "runs", ":id"],
   },
+  /** One evaluation report's page, at whatever step the report is. */
+  evaluation_report: {
+    label: "Open report",
+    segments: ["reports", ":id"],
+  },
   /**
    * One launched swarm run.
    *

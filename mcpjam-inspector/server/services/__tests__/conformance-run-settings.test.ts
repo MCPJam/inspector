@@ -32,6 +32,13 @@ const SAVED_ROW = {
   defaultAdvice: { protocolAdvice: [] },
   defaultInputs: {
     toolCallProbe: { toolName: "echo", arguments: '{"message":"hi"}' },
+    tasksOverrides: {
+      "tasks-partial-update-keeps-unanswered": {
+        toolName: "long-job",
+        arguments: '{"seconds":2}',
+        inputResponses: '{"confirm":{"action":"accept"}}',
+      },
+    },
   },
   runTimeoutSeconds: 45,
   updatedAt: 1,
@@ -83,6 +90,13 @@ describe("readConformanceRunSettings", () => {
       },
       probes: {
         toolCallProbe: { toolName: "echo", arguments: { message: "hi" } },
+        tasksOverrides: {
+          "tasks-partial-update-keeps-unanswered": {
+            toolName: "long-job",
+            arguments: { seconds: 2 },
+            inputResponses: { confirm: { action: "accept" } },
+          },
+        },
       },
       runTimeoutSeconds: 45,
     });
@@ -187,6 +201,30 @@ describe("suiteConfigsForRun", () => {
     });
   });
 
+  it("sends each Tasks check's saved tool and answers to the run", async () => {
+    checkConformanceConnectionMock.mockResolvedValue({
+      status: "ready",
+      protocolVersion: "2026-07-28",
+    });
+    const settings = await readConformanceRunSettings(
+      convexReturning(SAVED_ROW),
+      { ...IDS, mode: "saved" },
+    );
+    const configs = await suiteConfigsForRun(
+      settings,
+      SERVER,
+      "2026-07-28",
+      new AbortController().signal,
+    );
+    expect(configs.tasks).toHaveProperty("checkOverrides", {
+      "tasks-partial-update-keeps-unanswered": {
+        toolName: "long-job",
+        toolArguments: { seconds: 2 },
+        inputResponses: { confirm: { action: "accept" } },
+      },
+    });
+  });
+
   it("keeps the requested version when the connection does not resolve one", async () => {
     checkConformanceConnectionMock.mockResolvedValue({
       status: "failed",
@@ -199,7 +237,12 @@ describe("suiteConfigsForRun", () => {
       new AbortController().signal,
     );
     expect(configs.protocolVersion).toBeUndefined();
-    // Unpinned, the 2026-07-28 output-schema check never calls its tool.
-    expect(configs.protocol).not.toHaveProperty("fixtures");
+    // Unpinned, the run negotiates a 2025 revision. The output-schema check
+    // runs there too, so its tool is still sent.
+    expect(configs.protocol).toMatchObject({
+      fixtures: {
+        toolCalls: [{ toolName: "echo", arguments: { message: "hi" } }],
+      },
+    });
   });
 });

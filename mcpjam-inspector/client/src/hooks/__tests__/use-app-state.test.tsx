@@ -30,7 +30,6 @@ const {
     effectiveProjects: {},
     setConvexActiveProjectId: vi.fn(),
     clearConvexActiveProjectSelection: vi.fn(),
-    useLocalFallback: false,
     remoteProjects: [],
     isLoadingRemoteProjects: false,
     effectiveActiveProjectId: "none",
@@ -187,7 +186,6 @@ describe("useAppState active organization recovery", () => {
     convexAuthState.isLoading = false;
     Object.assign(projectStateValue, {
       effectiveProjects: {},
-      useLocalFallback: false,
       remoteProjects: [],
       isLoadingRemoteProjects: false,
       isLoadingProjects: false,
@@ -373,7 +371,6 @@ describe("useAppState active organization recovery", () => {
     });
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
-      useLocalFallback: false,
     });
 
     const hookProps = {
@@ -455,7 +452,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     rerender({
       ...hookProps,
@@ -487,7 +483,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     const hookProps = {
       currentUserId: "user-1",

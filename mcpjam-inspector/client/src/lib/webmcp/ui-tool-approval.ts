@@ -114,9 +114,13 @@ export interface UiAwareApprovalHandlerDeps {
   telemetryScope?: string;
 }
 
+/**
+ * An approved UI or page tool returns whether its call was taken; every other
+ * response goes through `deps.addToolApprovalResponse` and returns nothing.
+ */
 export function createUiAwareApprovalResponseHandler(
   deps: UiAwareApprovalHandlerDeps,
-): (response: { id: string; approved: boolean; reason?: string }) => void {
+): (response: { id: string; approved: boolean; reason?: string }) => Promise<boolean> | undefined {
   return ({ id, approved, reason }) => {
     const located = findPartByApprovalId(deps.getMessages(), id);
     const isPageTool = located ? ownsPageToolAlias(located.toolName) : false;
@@ -126,7 +130,7 @@ export function createUiAwareApprovalResponseHandler(
         approved,
         ...(reason ? { reason } : {}),
       });
-      return;
+      return undefined;
     }
     if (!approved) {
       if (isPageTool) {
@@ -149,10 +153,10 @@ export function createUiAwareApprovalResponseHandler(
         approved: false,
         ...(reason ? { reason } : {}),
       });
-      return;
+      return undefined;
     }
     if (isPageTool) {
-      void fulfillApprovedPageToolCall({
+      return fulfillApprovedPageToolCall({
         toolCallId: located.toolCallId,
         alias: located.toolName,
         input: located.input,
@@ -160,9 +164,8 @@ export function createUiAwareApprovalResponseHandler(
           typeof fulfillApprovedPageToolCall
         >[0]["addToolOutput"],
       });
-      return;
     }
-    void fulfillApprovedUiToolCall({
+    return fulfillApprovedUiToolCall({
       toolCallId: located.toolCallId,
       toolName: located.toolName,
       // Reload case: the deferred stash is gone; the part's own input is

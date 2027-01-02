@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const INTEGRATIONS_TAB_FEATURE_FLAG = "integrations-tab";
 

@@ -29,7 +29,10 @@ const harnessState = vi.hoisted(() => ({
   createSessionError: null as Error | null,
   session: {
     sessionId: "session-1",
+    hasUnfinishedTurn: vi.fn(() => false),
+    suspendTurn: vi.fn(async () => ({ type: "suspended-turn" })),
     stop: vi.fn(async () => ({})),
+    detach: vi.fn(async () => ({ type: "resume-session" })),
     destroy: vi.fn(async () => {}),
     // The file-capable sandbox session the turn's `onSandboxSession` receives.
     writeTextFile: vi.fn(async () => {}),
@@ -196,6 +199,7 @@ import {
   reserveHarnessBox,
 } from "../harness-box-reservation.js";
 import { resolveHarnessSandbox } from "../resolve-sandbox.js";
+import { claimHarnessSessionState, commitHarnessSessionState } from "../harness-session-state.js";
 import { getHarnessCredentialReadiness } from "../../computers/control-plane-client.js";
 import { EXTERNAL_ACCOUNT_PLAN_WALL_TEXTS } from "../external-account-plan-wall";
 
@@ -229,7 +233,12 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     mcpClientManager: { getServerConfig: vi.fn() },
     selectedServers: [],
     requireToolApproval: false,
-    sourceType: "eval",
+    ...(overrides.sourceType ? {} : {
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+    }),
     harness: "cursor",
     environmentId: "env-1",
     harnessSandboxBinding: { sandboxRowId: "sandbox-1", sandboxId: "box-1" },
@@ -242,6 +251,11 @@ beforeEach(() => {
   loginState.install.mockReset().mockResolvedValue(undefined);
   loginState.clear.mockReset().mockResolvedValue(undefined);
   harnessState.session.destroy.mockClear();
+  harnessState.session.detach.mockClear();
+  harnessState.session.suspendTurn.mockClear();
+  harnessState.session.hasUnfinishedTurn.mockReset().mockReturnValue(false);
+  vi.mocked(claimHarnessSessionState).mockClear();
+  vi.mocked(commitHarnessSessionState).mockClear();
   harnessState.finalText = "done";
   harnessState.createSessionError = null;
   providerState.lastArgs = undefined;
@@ -464,14 +478,26 @@ describe("runHarnessTurn — the CLI's vendor tokens leave the box", () => {
 });
 
 describe("credential cleanup failure", () => {
-  it("destroys the session and releases its reservation when clearing fails", async () => {
+  it.each([false, true])("destroys the hosted Eval session when clearing fails (unfinished: %s)", async (unfinished) => {
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(unfinished);
     loginState.clear.mockRejectedValueOnce(
       new Error("Cursor login cleanup could not be confirmed."),
     );
     const onEngineError = vi.fn();
-    await runHarnessTurn(baseOptions({ onEngineError }) as never, "none");
+    await runHarnessTurn(baseOptions({
+      onEngineError,
+      harnessMcpProxy: {
+        plane: "web-authorized",
+        mode: "direct",
+        publicBaseUrl: "https://inspector.test",
+      },
+    }) as never, "none");
+    expect(claimHarnessSessionState).toHaveBeenCalledTimes(1);
     expect(harnessState.session.destroy).toHaveBeenCalledTimes(1);
     expect(releaseHarnessBoxReservation).toHaveBeenCalledTimes(1);
+    expect(harnessState.session.detach).not.toHaveBeenCalled();
+    expect(harnessState.session.suspendTurn).not.toHaveBeenCalled();
+    expect(commitHarnessSessionState).not.toHaveBeenCalled();
     expect(onEngineError).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("cleanup") }),
     );

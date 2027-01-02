@@ -50,6 +50,9 @@
     "vite-plugin-singlefile": "^2.3.0"
   },
   "overrides": {
+    "convex": {
+      "ws": "^8.23.0"
+    },
     "shell-quote": "^1.11.0",
     "source-map-js": "^1.2.2"
   }

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
@@ -24,6 +24,8 @@ import { updateOAuthConnection } from "@/lib/apis/web/oauth-connections";
 import { useSignInSharing } from "@/hooks/use-sign-in-sharing";
 import {
   connectionLabel,
+  MAX_ACCOUNT_ROWS_PER_SERVER,
+  MAX_LIVE_ACCOUNTS_PER_SERVER,
   type ConnectionIntent,
   type OAuthConnection,
 } from "@/shared/oauth-connections";
@@ -96,6 +98,29 @@ export const SERVER_ACCOUNT_TERMS: AccountListTerms = {
   needsReauth: "Needs reconnect",
   reauthenticate: "Reconnect",
   removeBody: "MCPJam will remove this connection and its stored credentials.",
+};
+
+/** When a list stops taking accounts, and what it says then. */
+export interface AccountListLimit {
+  /** Accounts that hold a token. */
+  live: number;
+  /** Every row, counting the ones that need reconnecting. */
+  rows: number;
+  /**
+   * Why adding is off, by the limit the list hit. At the live limit, removing
+   * an account that needs reconnecting frees no room, so its note says which
+   * to remove. Without it, no note shows.
+   */
+  full?: { live: string; rows: string };
+}
+
+export const SERVER_ACCOUNT_LIMIT: AccountListLimit = {
+  live: MAX_LIVE_ACCOUNTS_PER_SERVER,
+  rows: MAX_ACCOUNT_ROWS_PER_SERVER,
+  full: {
+    live: `A server holds up to ${MAX_LIVE_ACCOUNTS_PER_SERVER} connected accounts, not counting ones that need reconnecting. Remove a connected account to connect another.`,
+    rows: `A server holds up to ${MAX_ACCOUNT_ROWS_PER_SERVER} accounts, counting ones that need reconnecting. Remove one to connect another.`,
+  },
 };
 
 export function ConnectionAccountsSection({
@@ -184,11 +209,6 @@ export function ConnectionAccountsSection({
  * project's accounts: admins manage them and connect more, and everyone else
  * sees them read-only, since the backend refuses their writes.
  */
-// The backend's caps (`lib/connectionProfile.ts`): 8 live accounts per
-// server, and 16 rows counting the ones that need reconnecting.
-const MAX_LIVE_ACCOUNTS = 8;
-const MAX_ACCOUNT_ROWS = 16;
-
 export function ConnectionAccountsList({
   connections,
   shared,
@@ -200,6 +220,7 @@ export function ConnectionAccountsList({
   onAuthenticate,
   onUpdate,
   terms = SERVER_ACCOUNT_TERMS,
+  limit = SERVER_ACCOUNT_LIMIT,
 }: {
   connections: OAuthConnection[];
   /** Undefined until the server's list answers. */
@@ -219,12 +240,20 @@ export function ConnectionAccountsList({
     label?: string,
   ) => Promise<void>;
   terms?: AccountListTerms;
+  limit?: AccountListLimit;
 }) {
   const canManage = shared !== true || isAdmin;
-  // An account that needs reconnecting holds no token, so it doesn't count.
-  const atAccountLimit =
+  // An account that needs reconnecting holds no token, so it counts only
+  // toward the row limit.
+  const atLiveLimit =
     connections.filter((connection) => !connection.needsReauth).length >=
-      MAX_LIVE_ACCOUNTS || connections.length >= MAX_ACCOUNT_ROWS;
+    limit.live;
+  const atAccountLimit = atLiveLimit || connections.length >= limit.rows;
+  const fullNote =
+    atAccountLimit && limit.full
+      ? limit.full[atLiveLimit ? "live" : "rows"]
+      : undefined;
+  const limitNoteId = useId();
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string>();
   const renameRef = useRef<HTMLInputElement>(null);
@@ -423,24 +452,32 @@ export function ConnectionAccountsList({
 
       {/* Hidden until the list answers: adding depends on the server's mode. */}
       {shared !== undefined && canManage && onAuthenticate && (
-        <button
-          type="button"
-          disabled={busy || atAccountLimit}
-          onClick={() => void onAuthenticate({ kind: "add" })}
-          className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
-        >
-          <span
-            aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground"
+        <>
+          <button
+            type="button"
+            disabled={busy || atAccountLimit}
+            aria-describedby={fullNote ? limitNoteId : undefined}
+            onClick={() => void onAuthenticate({ kind: "add" })}
+            className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
           >
-            <Plus className="size-4" />
-          </span>
-          <span className="text-sm text-foreground">
-            {connections.length
-              ? "Connect another account"
-              : "Connect an account"}
-          </span>
-        </button>
+            <span
+              aria-hidden
+              className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground"
+            >
+              <Plus className="size-4" />
+            </span>
+            <span className="text-sm text-foreground">
+              {connections.length
+                ? "Connect another account"
+                : "Connect an account"}
+            </span>
+          </button>
+          {fullNote ? (
+            <p id={limitNoteId} className="text-xs text-muted-foreground">
+              {fullNote}
+            </p>
+          ) : null}
+        </>
       )}
 
       <AlertDialog

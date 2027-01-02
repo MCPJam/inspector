@@ -48,6 +48,44 @@ beforeEach(() => {
   });
 });
 describe("shared server settings view", () => {
+  it("retains a matching draft and discards it when the setup changes", async () => {
+    const isCurrent = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const fresh = new NativeSettingsController(settingsFixture(), {
+      read: async () => settingsFixture(),
+      update: save,
+    });
+    f.open
+      .mockResolvedValueOnce({ controller, close, actions: [], isCurrent })
+      .mockResolvedValue({
+        controller: fresh,
+        close: vi.fn(async () => {}),
+        actions: [],
+        isCurrent,
+      });
+    const panel = (reopenKey: string) => (
+      <ServerSettingsView
+        scope={scope}
+        serverId="server"
+        serverName="Bits"
+        approve={approve}
+        reopenKey={reopenKey}
+      />
+    );
+    const view = render(panel("one"));
+    const field = await screen.findByLabelText("Count");
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(controller.getSnapshot().dirty).toBe(true);
+    view.rerender(panel("two"));
+    await waitFor(() => expect(isCurrent).toHaveBeenCalledOnce());
+    expect(close).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().dirty).toBe(true);
+    view.rerender(panel("three"));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await waitFor(() => expect(f.open).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("Count")).toHaveValue(2);
+    expect(fresh.getSnapshot().dirty).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
   it("uses the catalog action title instead of a deprecated layout title", async () => {
     f.open.mockResolvedValue({
       controller,

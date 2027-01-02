@@ -4,8 +4,8 @@ import {
   HarnessToolNameCollisionError,
   identifyHarnessTool,
   registerHostToolNames,
-  runtimeToolNameSegment,
 } from "../harness-tool-names";
+import { runtimeToolNameSegment } from "../mcp-config";
 
 const BITS = [
   "cad.tray",

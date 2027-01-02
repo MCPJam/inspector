@@ -25,15 +25,18 @@ import {
   Layers,
   Cable,
   MessagesSquare,
+  Mountain,
   Globe,
   Radio,
   ClipboardCheck,
+  FileText,
 } from "lucide-react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import {
   EVENTS_FEATURE_FLAG,
   useEventsEnabledState,
 } from "@/hooks/useEventsEnabled";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
@@ -61,6 +64,8 @@ import { SidebarContextSwitcher } from "@/components/sidebar/sidebar-context-swi
 import { SidebarTrialCountdown } from "@/components/sidebar/sidebar-trial-countdown";
 import { SidebarCredits } from "@/components/sidebar/sidebar-credits";
 import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-prompt";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
 import { useUpdateNotification } from "@/hooks/useUpdateNotification";
 import { Button } from "@mcpjam/design-system/button";
@@ -135,6 +140,8 @@ export const SIDEBAR_RESOLVED_FLAG_KEYS = [
   "home-page-enabled",
   "project-environments-enabled",
   "unified-sessions-enabled",
+  "climbs-enabled",
+  "evaluation-reports",
   WEBMCP_INSPECTOR_FEATURE_FLAG,
   EVENTS_FEATURE_FLAG,
 ] as const;
@@ -290,6 +297,21 @@ export const navigationSections: NavSection[] = [
         url: "/sessions",
         icon: MessagesSquare,
         featureFlag: "unified-sessions-enabled",
+      },
+      {
+        // Evaluation reports for a project's servers. Route-guarded on the
+        // same flag (`ReportsRoute`).
+        title: "Reports",
+        url: "/reports",
+        icon: FileText,
+        badge: "Beta",
+        featureFlag: "evaluation-reports",
+      },
+      {
+        title: "Climb",
+        url: "/climbs",
+        icon: Mountain,
+        featureFlag: "climbs-enabled",
       },
     ],
   },
@@ -525,7 +547,15 @@ export function MCPSidebar({
   const unifiedSessionsEnabled = useFeatureFlagEnabled(
     "unified-sessions-enabled",
   );
-  const eventsEnabled = useEventsEnabledState();
+  const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
+  const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
+  const eventsFlag = useEventsEnabledState();
+  const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
+    eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
+  );
+  const eventsEnabled =
+    eventsFlag === true &&
+    (!HOSTED_MODE || !!eventsAccess || !!eventsAccessError);
   const webmcpInspectorEnabled = useWebmcpInspectorEnabledState();
   const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
   const projectEnvironmentsEnabled = useProjectEnvironmentsVisible(useIsMemberActor());
@@ -594,7 +624,14 @@ export function MCPSidebar({
     trialBilling?.trialStatus === "active" && !!trialBilling.trialEndsAt;
   const handleTrialUpgradeClick = () => {
     if (!activeProject?.organizationId) return;
-    appNavigate(`/organizations/${activeProject.organizationId}/billing`);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: trialBilling?.trialPlan === "team" ? "team" : "pro",
+        source: "sidebar_trial_countdown",
+        organizationId: activeProject.organizationId,
+        returnTo: `${window.location.pathname}${window.location.search}`,
+      }),
+    );
   };
 
   const handleNavClick = (url: string) => {
@@ -625,6 +662,9 @@ export function MCPSidebar({
       // `SessionsRoute` renders a "needs a project" empty state without one.
       "unified-sessions-enabled":
         unifiedSessionsEnabled === true && isAuthenticated,
+      "climbs-enabled": climbsEnabled === true && isAuthenticated,
+      // Reports belong to a project, like the rows above.
+      "evaluation-reports": reportsEnabled === true && isAuthenticated,
       // Hosted: the backend's availability answer, flag and readiness both.
       // Local: the local Browser rollout, which local guests may be in too.
       [WEBMCP_INSPECTOR_FEATURE_FLAG]: webmcpInspectorEnabled === true,
@@ -637,6 +677,8 @@ export function MCPSidebar({
       readinessEnabled,
       projectEnvironmentsEnabled,
       unifiedSessionsEnabled,
+      climbsEnabled,
+      reportsEnabled,
       webmcpInspectorEnabled,
       eventsEnabled,
       isAuthenticated,
@@ -888,6 +930,11 @@ export function MCPSidebar({
               onExplorePlans={() =>
                 appNavigate(
                   buildOrganizationPath(activeOrganizationId, "plans"),
+                )
+              }
+              onBuyCredits={() =>
+                appNavigate(
+                  `${buildOrganizationPath(activeOrganizationId, "billing")}?topup=open`,
                 )
               }
             />

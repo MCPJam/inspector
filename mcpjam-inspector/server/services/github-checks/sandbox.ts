@@ -399,9 +399,13 @@ export async function provisionCheckSandbox(args: {
         repoFullName: args.repoFullName,
         prNumber: String(args.prNumber),
       },
+    }).catch((error: unknown) => {
+      logger.warn("[github-checks] E2B sandbox create rejected");
+      throw error;
     });
     logger.info("[github-checks] sandbox provisioned", {
       ...policyContext,
+      outcome: "success",
       sandboxId: sandbox.sandboxId,
     });
     try {

@@ -67,12 +67,22 @@ export function setupFailureMessage(
     return "Setup ran out of time before this target's test data was ready, so its conversations didn't run. Run it again.";
   if (setup.reason === "transport_failed")
     return "Setup couldn't reach the MCP server, so this target's conversations didn't run. Check the server's connection, then run it again.";
+  // The server is not implicated, so the sentence does not send anyone to it.
+  if (setup.reason === "model_failed")
+    return "Setup couldn't get a reply from the model, so this target's conversations didn't run. Run it again later.";
   // No re-run advice: another run would create another batch.
   if (setup.reason === "entity_record_limit")
     return "Setup created more test data than it can track, so this target's conversations didn't run.";
   if (setup.reason === "call_record_limit")
     return "Setup made more tool calls than it can track, so this target's conversations didn't run.";
   return "Setup couldn't create this target's test data, so its conversations didn't run. Run it again.";
+}
+/**
+ * The model turn itself failed. Matched by name, as `spendRefusalOf` does,
+ * because the runner keeps the class private.
+ */
+function isModelTurnFailure(error: unknown): boolean {
+  return error instanceof Error && error.name === "RecordedAssistantTurnError";
 }
 export function swarmSetupChatSessionId(
   runId: string,
@@ -315,14 +325,17 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     setup.readiness = "unavailable";
     // A record-limit overflow would have stopped the target anyway, and its
     // sentence leaves out the "Run it again" a timeout or lost connection
-    // gives: another run creates another batch.
+    // gives: another run creates another batch. A failed model turn is the
+    // engine's own error (`RecordedAssistantTurnError`), not the server's.
     setup.reason = setup.createdEntitiesTruncated
       ? "entity_record_limit"
       : setup.toolCallsTruncated
         ? "call_record_limit"
         : deadline.signal.aborted
           ? "timeout"
-          : "transport_failed";
+          : isModelTurnFailure(error)
+            ? "model_failed"
+            : "transport_failed";
     const platformFailure = args.sponsored
       ? sponsoredPlatformFailure({
           code:

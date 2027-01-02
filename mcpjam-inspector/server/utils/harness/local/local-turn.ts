@@ -124,6 +124,7 @@ export interface LocalHarnessExecutionTarget {
 
 export interface PreparedLocalHarnessTurn {
   plan: LocalHarnessLaunchPlan;
+  firstGeneration?: NonNullable<LocalHarnessSessionRecord["gateway"]>["firstGeneration"];
   bindMcpPlane: (args: LocalHarnessMcpPlaneArgs) => Promise<Awaited<ReturnType<typeof startLocalHarnessMcpPlane>>>;
   /** The AI SDK sandbox provider the turn assembles its harness over. */
   sandbox: ReturnType<typeof createSupervisedLocalHarnessProvider>;
@@ -633,6 +634,7 @@ async function prepareWithReservedRuntime(outer: {
       sessionId: args.sessionId,
       runtimeId: plan.runtime.runtimeId,
       workspaceGrantId: plan.target.workspaceGrantId,
+      grantId: plan.grantId,
       brokerRunId: credential.brokerRunId,
       // The MCP relay closes with the gateway, or on its own without one.
       gateway: started
@@ -726,7 +728,11 @@ async function prepareWithReservedRuntime(outer: {
       workspaceGrantId: plan.target.workspaceGrantId,
       credentialKind: credential.kind,
       runtimeDigest: runtimeStatus.digest,
+      bindGrant: (grantId) => {
+        sessionRecord.grantId = grantId;
+      },
       restartWallClock: () => supervisor.restartWallClock(args.sessionId),
+      resetFirstGeneration: started?.resetFirstGeneration,
       rebindLease: (next) => {
         credential.rebind(next);
         sessionRecord.brokerRunId = next.runId;
@@ -762,7 +768,12 @@ async function prepareWithReservedRuntime(outer: {
       sandbox,
       // Named the way this runtime's CLI reads it. Neither a lease nor a
       // runtime login reaches the adapter.
-      auth: listening.auth,
+      auth: {
+        ...listening.auth,
+        ...(args.scope !== "unattended"
+          ? localRuntime(harnessId).attendedBridgeEnv
+          : {}),
+      },
       sandboxWorkDir: "project",
       homeDir: toAdapterPath(join(sessionStateDir, "home")),
       attachmentsDir: {
@@ -773,6 +784,7 @@ async function prepareWithReservedRuntime(outer: {
       permissionMode,
       brokerRunId: credential.brokerRunId,
       ...(credential.orgUpstream ? { orgUpstream: credential.orgUpstream } : {}),
+      ...(started?.firstGeneration ? { firstGeneration: started.firstGeneration } : {}),
       timings: { localRuntimeVerifyMs, localGatewayReadyMs },
       teardown: teardownOnce,
       discardState: onceAsync(async () => {

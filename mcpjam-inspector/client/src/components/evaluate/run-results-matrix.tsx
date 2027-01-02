@@ -44,12 +44,13 @@ import { runHistoryFilterClass } from "../evals/run-history-table";
 import {
   buildRunResultsMatrix,
   resultCounts,
-  cellResult,
   type RunResultsMatrixData,
 } from "./run-results-matrix-model";
+import { cellStatus, type CellStatus } from "./run-queue-model";
+import { CellResults } from "./run-results-cell";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationReport } from "./run-result-pages/iteration-report";
-import { outcomeLabel, outcomeTextTone } from "./run-result-pages/outcome";
+import { outcomeLabel } from "./run-result-pages/outcome";
 import {
   trackCaseResultViewed,
   trackIterationViewed,
@@ -63,84 +64,25 @@ import {
   rememberRunView,
 } from "./run-result-pages/run-view-memory";
 
-type StatusFilter = "failed" | "passed" | "pending" | "cancelled";
-const STATUS_LABEL: Record<StatusFilter, string> = {
+const STATUS_LABEL: Record<CellStatus, string> = {
   failed: "Failures",
   passed: "Passed",
-  pending: "Pending",
+  running: "Running",
+  queued: "Queued",
   cancelled: "Cancelled",
+  // Shown on the cell, not offered as a filter: a recording that ended is a
+  // finished result, the way the grid treated it before the cell moved out.
+  left_recording: "Left the recording",
 };
+const STATUS_ORDER = [
+  "failed",
+  "passed",
+  "running",
+  "queued",
+  "cancelled",
+] as const satisfies readonly CellStatus[];
 
 type MatrixView = "results" | "metrics";
-
-function CellResults({ items }: { items: EvalIteration[] }) {
-  const counts = resultCounts(items);
-  const result = cellResult(items);
-  const status =
-    result === "pending"
-      ? "Running"
-      : result === "failed"
-        ? "Fail"
-        : result === "cancelled"
-          ? "Cancelled"
-          : "Pass";
-  const statusTone = outcomeTextTone(result ?? "passed");
-  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} in progress, ${counts.cancelled} cancelled`;
-  return (
-    <span className="w-full space-y-2">
-      <span className="flex items-center justify-between gap-3 tabular-nums">
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              "flex items-center gap-1.5 text-[12px] font-semibold",
-              statusTone,
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full bg-current"
-            />
-            {status}
-          </span>
-        </span>
-        <span
-          className="shrink-0 text-lg font-semibold leading-6 text-card-foreground"
-          aria-label={`${counts.passed} of ${items.length} iterations passed`}
-        >
-          {counts.passed}/{items.length}
-        </span>
-      </span>
-      <span
-        role="img"
-        aria-label={breakdown}
-        title={breakdown}
-        className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted"
-      >
-        {(["passed", "failed", "pending", "cancelled"] as const).map(
-          (outcome) =>
-            counts[outcome] > 0 && (
-              <span
-                key={outcome}
-                aria-hidden="true"
-                className={cn(
-                  outcome === "passed"
-                    ? "bg-success"
-                    : outcome === "failed"
-                      ? "bg-destructive"
-                      : outcome === "pending"
-                        ? "bg-pending"
-                        : "bg-muted-foreground/40",
-                )}
-                style={{
-                  width: `${(counts[outcome] / items.length) * 100}%`,
-                }}
-              />
-            ),
-        )}
-      </span>
-    </span>
-  );
-}
 
 function CellMetricValues({ items }: { items: EvalIteration[] }) {
   const tokenAverage = average(
@@ -225,6 +167,7 @@ export function RunResultsMatrix({
   onFilterChange,
   onEditCase,
   onEditEvaluator,
+  onEditJudge,
   caseResultHref,
   onOpenCaseResult,
   viewMemoryRunId,
@@ -244,6 +187,7 @@ export function RunResultsMatrix({
   onFilterChange?: (filters: { search: string; status: string }) => void;
   onEditCase?: (testCaseId: string) => void;
   onEditEvaluator?: (testCaseId: string) => void;
+  onEditJudge?: () => void;
   /** When set, each cell is a link to its test case page instead of a drawer. */
   caseResultHref?: (caseKey: string, target: MatrixTarget | null) => string;
   onOpenCaseResult?: (caseKey: string, target: MatrixTarget | null) => void;
@@ -272,31 +216,30 @@ export function RunResultsMatrix({
     remembered.status ?? ALL_EVAL_FILTER_VALUES,
   );
   const [view, setView] = useState<MatrixView>(remembered.view ?? "results");
-  const showPending = [run, ...runs].some(
+  // Running and Queued only while a run of this launch is still going.
+  const showInFlight = [run, ...runs].some(
     (item) => !isEvalRunTerminalStatus(item.status),
   );
   const counts = resultCounts(
     data.targets.flatMap((target) => target.iterations),
   );
   const query = search.trim().toLowerCase();
-  const statusOptions = (["failed", "passed", "pending", "cancelled"] as const)
-    .filter((value) =>
-      value === "pending"
-        ? showPending
-        : value === "cancelled"
-          ? counts.cancelled > 0
-          : true,
-    )
-    .filter((value) =>
-      data.rows.some(
-        (row) =>
-          row.title.toLowerCase().includes(query) &&
-          data.targets.some(
-            (target) => cellResult(target.cells.get(row.key) ?? []) === value,
-          ),
-      ),
-    );
-  const activeStatus = statusOptions.includes(status as StatusFilter)
+  const statusOptions = STATUS_ORDER.filter((value) =>
+    value === "running" || value === "queued"
+      ? showInFlight
+      : value === "cancelled"
+        ? counts.cancelled > 0
+        : true,
+  ).filter((value) =>
+    data.rows.some(
+      (row) =>
+        row.title.toLowerCase().includes(query) &&
+        data.targets.some(
+          (target) => cellStatus(target.cells.get(row.key) ?? []) === value,
+        ),
+    ),
+  );
+  const activeStatus = statusOptions.some((option) => option === status)
     ? status
     : ALL_EVAL_FILTER_VALUES;
   useEffect(() => {
@@ -321,7 +264,7 @@ export function RunResultsMatrix({
       (activeStatus === ALL_EVAL_FILTER_VALUES ||
         data.targets.some(
           (target) =>
-            cellResult(target.cells.get(row.key) ?? []) === activeStatus,
+            cellStatus(target.cells.get(row.key) ?? []) === activeStatus,
         )),
   );
   const hasActiveFilters =
@@ -420,9 +363,10 @@ export function RunResultsMatrix({
             className="w-32"
             value={activeStatus}
             options={[...statusOptions]}
-            formatOption={(value) =>
-              STATUS_LABEL[value as StatusFilter] ?? value
-            }
+            formatOption={(value) => {
+              const known = STATUS_ORDER.find((option) => option === value);
+              return known ? STATUS_LABEL[known] : value;
+            }}
             onChange={setStatus}
           />
           {toolbarExtra}
@@ -635,6 +579,7 @@ export function RunResultsMatrix({
               )}
               chain={chains?.get(selectedIteration._id)}
               onBack={() => setSelectedIterationId(null)}
+              onEditJudge={onEditJudge}
               onEditEvaluator={
                 onEditEvaluator && selectedRow.testCaseId
                   ? () => {
@@ -728,6 +673,7 @@ function IterationDrawer({
   chain,
   onBack,
   onEditEvaluator,
+  onEditJudge,
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
@@ -738,6 +684,7 @@ function IterationDrawer({
   chain?: EvalRunDecisionChain;
   onBack: () => void;
   onEditEvaluator?: () => void;
+  onEditJudge?: () => void;
 }) {
   const result = computeIterationResult(iteration);
 
@@ -787,6 +734,7 @@ function IterationDrawer({
           diagnostic={diagnostic}
           chain={chain}
           onEditEvaluator={onEditEvaluator}
+          onEditJudge={onEditJudge}
         />
       </EvalInspectBody>
     </>

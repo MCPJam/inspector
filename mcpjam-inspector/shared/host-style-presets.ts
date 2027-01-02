@@ -218,12 +218,28 @@ export const HOST_STYLE_CAPABILITIES = {
   "claude-code-web": {
     mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
   },
+  // The Claude phone apps render through claude.ai's widget host too.
+  "claude-ios": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
+  "claude-android": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
   chatgpt: {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   // ChatGPT's desktop app and work mode run the same OpenAI app runtime.
   "chatgpt-desktop": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  // The ChatGPT phone apps run it too, in the phone's webview.
+  "chatgpt-ios": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  "chatgpt-android": {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
@@ -277,6 +293,43 @@ export const HOST_STYLE_CAPABILITIES = {
     hostCapabilitiesAugment: {
       serverTools: { listChanged: false },
       serverResources: { listChanged: false },
+    },
+  },
+  "github-copilot": {
+    mcpAppsCapabilities: {
+      ...MCP_APPS_NO_CLAIMS_SURFACE,
+      ...{
+        hostContextChanged: true,
+        resourceTeardown: true,
+        toolInfo: true,
+        openLinks: true,
+        serverTools: true,
+        serverResources: true,
+        logging: true,
+        updateModelContext: true,
+        message: true,
+        sandboxPermissions: true,
+        cspFrameDomains: true,
+        cspBaseUriDomains: true,
+        downloadFile: true,
+        requestTeardown: true,
+        safeAreaInsets: true,
+        availableDisplayModes: ["inline", "fullscreen"],
+        widgetDisplayModeRequests: "accept",
+        toolResult: {
+          structuredContent: true,
+          content: {
+            text: true,
+            image: true,
+            audio: true,
+            resource: true,
+            resourceLink: true,
+          },
+        },
+      },
+    },
+    hostCapabilitiesReplacement: {
+      updateModelContext: { text: {}, structuredContent: {} },
     },
   },
   "copilot-cli": { mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE },

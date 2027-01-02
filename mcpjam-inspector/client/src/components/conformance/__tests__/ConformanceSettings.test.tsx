@@ -169,11 +169,12 @@ describe("Settings inputs", () => {
         screen.getByRole("combobox", { name: "Log level to request" }),
       );
       await user.click(screen.getByRole("option", { name: "debug" }));
+      // The level belongs to the log level advice, which has its own tool.
       await waitFor(() =>
         expect(onSave).toHaveBeenLastCalledWith(
           expect.anything(),
           expect.objectContaining({
-            logProbe: { toolName: "echo", level: "debug" },
+            logLevelOverride: { toolName: "echo", level: "debug" },
           }),
         ),
       );
@@ -323,10 +324,13 @@ describe("Settings inputs", () => {
       />,
     );
     const logFields = () =>
-      screen.queryAllByRole("combobox", { name: "Tool that emits logs" });
-    // The advice is picked and the logging check is off, so the advice
-    // holds the log tool field.
+      screen.queryAllByRole("combobox", { name: /^Tool that emits logs/ });
+    // The advice is picked and the logging check is off, so only the advice
+    // has a log tool field. Its row starts closed, so open it first.
     expect(logFields()).toHaveLength(1);
+    await user.click(
+      screen.getByRole("button", { name: /^Log Level Filtering/ }),
+    );
     const field = logFields()[0].parentElement!.closest("div.space-y-2")!;
     fireEvent.click(within(field).getByRole("switch"));
     fireEvent.change(within(field).getByRole("textbox", { name: "Arguments" }), {
@@ -417,8 +421,14 @@ describe("Settings inputs", () => {
         onConnectServer={connect}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    // Look inside the connect box only: the page holds a closed field for
+    // every check, and a page-wide button search is too slow.
+    const box = within(
+      screen.getByText("Connect this server to list its tools.")
+        .parentElement as HTMLElement,
+    );
+    fireEvent.click(box.getByRole("button", { name: "Connect" }));
+    fireEvent.click(await box.findByRole("button", { name: "Sign in" }));
     await waitFor(() =>
       expect(connect).toHaveBeenLastCalledWith("alpha", { signIn: true }),
     );

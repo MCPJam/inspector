@@ -8,6 +8,22 @@ const mockRunProtocol = vi.fn();
 const mockRunApps = vi.fn();
 const mockRunTasks = vi.fn();
 const mockStartOAuth = vi.fn();
+const { runtimeConfig, getHostedOAuthLoginStatus } = vi.hoisted(() => ({
+  runtimeConfig: { hosted: false },
+  getHostedOAuthLoginStatus: vi.fn(),
+}));
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  get HOSTED_MODE() {
+    return runtimeConfig.hosted;
+  },
+}));
+
+vi.mock("@/lib/apis/web/oauth-connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/web/oauth-connections")>()),
+  getHostedOAuthLoginStatus,
+}));
 
 const { startRun, finalizeRun, cancelRun, upsertReport } = vi.hoisted(() => ({
   upsertReport: vi.fn().mockResolvedValue(undefined),
@@ -146,6 +162,8 @@ function mockPassingSuites() {
 
 describe("ConformanceTab persist", () => {
   beforeEach(() => {
+    runtimeConfig.hosted = false;
+    getHostedOAuthLoginStatus.mockReset();
     startRun.mockClear();
     upsertReport.mockClear();
     finalizeRun.mockClear();
@@ -192,6 +210,28 @@ describe("ConformanceTab persist", () => {
     await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
 
     await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not reuse a hosted Auto server status from before the run", async () => {
+    runtimeConfig.hosted = true;
+    getHostedOAuthLoginStatus.mockResolvedValue(false);
+    mockPassingSuites();
+    const user = userEvent.setup();
+    render(
+      <ConformanceTab
+        server={{ ...createHttpServer(), authMethod: "auto", useOAuth: true }}
+        persist={{ projectId: "proj_1", serverId: "srv_1" }}
+      />,
+    );
+
+    expect(getHostedOAuthLoginStatus).not.toHaveBeenCalled();
+    getHostedOAuthLoginStatus.mockResolvedValue(true);
+    await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+
+    await waitFor(() =>
+      expect(getHostedOAuthLoginStatus).toHaveBeenCalledWith("proj_1", "srv_1"),
+    );
+    expect(screen.queryByRole("button", { name: "Run in CI/CD" })).toBeNull();
   });
 
   it("cancels a run the page leaves before it finalizes", async () => {

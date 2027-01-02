@@ -28,6 +28,15 @@ describe("generic app sign-in return path", () => {
       "/access-requests/req_1?decision=decline",
     );
   });
+  it("restores an upgrade link with only its own query", () => {
+    writeAppSignInReturnPath(
+      "/upgrade?plan=team&interval=monthly&org=org_1&source=plans&return=%2Fevals&x=1",
+      NOW,
+    );
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/upgrade?plan=team&interval=monthly&source=plans&org=org_1&return=%2Fevals",
+    );
+  });
   it("keeps only a valid decision on an access request page", () => {
     writeAppSignInReturnPath(
       "/access-requests/req_1?decision=approve&x=1",

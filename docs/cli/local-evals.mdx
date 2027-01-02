@@ -179,6 +179,7 @@ mcpjam test .mcpjam/evals/imported.yaml \
 | An enabled gating or required judge | Refused before anything runs |
 | An advisory judge (including the hosted default) | Not run; the report says so |
 | `suppressedSuiteStandardCheckIds` | Refused: a local run has no suite-standard registry |
+| `toolApprovals`, and `serverAsked` or `approvalDecided` assertions | Refused before anything runs: a local run has no client to apply approval rules or record the questions and approvals these read, so a call a rule denies would still run |
 
 Every selected case is checked before any model or tool call, so an unsupported later case costs nothing. Hosted-only capabilities run with `mcpjam cloud eval run --file <file>`.
 

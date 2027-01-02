@@ -22,14 +22,18 @@ vi.mock("../thread/use-forwarded-widget-calls", () => ({
   useForwardedWidgetCalls: () => ({ approvals: [], call: vi.fn() }),
 }));
 vi.mock("../thread/widget-replay", () => ({ WidgetReplay: () => null }));
-vi.mock("@/state/app-state-context", () => ({
-  useSharedAppState: () => ({
+vi.mock("@/state/app-state-context", () => {
+  const appState = {
     projects: { default: { sharedProjectId: "project-1" } },
     activeProjectId: "default",
     selectedServer: "local-alias",
     servers: { "local-alias": {} },
-  }),
-}));
+  };
+  return {
+    useSharedAppState: () => appState,
+    useOptionalSharedAppState: () => appState,
+  };
+});
 vi.mock("@/stores/preferences/preferences-provider", () => ({
   usePreferencesStore: (selector: (state: { themeMode: string }) => unknown) =>
     selector({ themeMode: "light" }),

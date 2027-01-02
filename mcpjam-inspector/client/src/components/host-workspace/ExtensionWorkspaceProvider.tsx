@@ -13,7 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { useStore } from "zustand";
-import type { PluginMessageIntent } from "@/shared/plugin-message";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import { X } from "lucide-react";
 import {
   RetainedAppsView,
@@ -51,10 +51,6 @@ import {
   type ExtensionOwnerIdentity,
 } from "./extension-owners";
 
-type AppMessageSender = (
-  intent: PluginMessageIntent,
-  isLive: () => boolean,
-) => Promise<boolean>;
 
 /** What the center registers: who is looking, at which chat, with which servers. */
 export interface ExtensionRegistration {
@@ -387,7 +383,7 @@ export function ExtensionWorkspaceProvider({
     [store],
   );
   const sendMessage = useCallback<AppMessageSender>(
-    (intent, isLive) => portsRef.current.sendMessage(intent, isLive),
+    (...args) => portsRef.current.sendMessage(...args),
     [],
   );
   const runOnboarding = useCallback<RunPluginOnboarding>(
@@ -641,7 +637,9 @@ const ChatOwner = memo(function ChatOwner({
     () => chatOwnerScope(identity, chatId),
     [identity, chatId],
   );
+  const shown = useStore(store, (state) => state.currentChatId === chatId);
   const workspace = useThreadAppWorkspace(scope, servers, {
+    ownerVisible: shown,
     discovery,
     capabilities,
     displayBehavior,
@@ -670,7 +668,6 @@ const ChatOwner = memo(function ChatOwner({
   });
   useOwnerPublication(store, "chat", chatId, workspace);
   const railSlot = useStore(store, (state) => state.railSlot);
-  const shown = useStore(store, (state) => state.currentChatId === chatId);
   const active = workspace.apps.some((row) => row.key === workspace.active);
   return (
     <>

@@ -256,7 +256,7 @@ describe("RunDetailView", () => {
       ).toBeInTheDocument();
     });
 
-    it('describes incomplete evidence as "not gateable", not as a failure', () => {
+    it("says incomplete evidence cannot gate changes, not that a test failed", () => {
       vi.mocked(useRunImportEligibility).mockReturnValue({
         eligibility: {
           status: "incomplete",
@@ -277,7 +277,7 @@ describe("RunDetailView", () => {
 
       renderRun();
       const card = screen.getByTestId("import-evidence-card");
-      expect(within(card).getByText(/not gateable/i)).toBeInTheDocument();
+      expect(within(card).getByText(/cannot gate changes/i)).toBeInTheDocument();
       expect(
         within(card).getByText(/not a test failure/i),
       ).toBeInTheDocument();
@@ -689,7 +689,7 @@ describe("RunDetailView", () => {
 
     expect(
       screen.getByRole("button", {
-        name: /Overview — show in main panel — 86%/,
+        name: /Overview: show in main panel, 86%/,
       })
     ).toBeInTheDocument();
     expect(screen.getByText("86%")).toBeInTheDocument();
@@ -756,7 +756,7 @@ describe("RunDetailView", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: /Overview — show in main panel/,
+        name: /Overview: show in main panel/,
       })
     ).not.toBeInTheDocument();
     expect(

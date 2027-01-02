@@ -20,8 +20,12 @@ const ALL_IDS: HostTemplateId[] = [
   "claude-code",
   "claude-code-desktop",
   "claude-code-web",
+  "claude-ios",
+  "claude-android",
   "chatgpt",
   "chatgpt-desktop",
+  "chatgpt-ios",
+  "chatgpt-android",
   "chatgpt-work",
   "chatgpt-work-desktop",
   "mistral",
@@ -29,6 +33,7 @@ const ALL_IDS: HostTemplateId[] = [
   "slack",
   "cursor",
   "cursor-cli",
+  "github-copilot",
   "copilot-cli",
   "codex",
   "codex-cli",
@@ -117,7 +122,11 @@ describe("seedHostTemplate", () => {
       // and the ChatGPT variants through ChatGPT's, so the same docs apply.
       "claude-code-desktop": { unauthorizedChallengeTrigger: "bearer-header" },
       "claude-code-web": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-ios": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-android": { unauthorizedChallengeTrigger: "bearer-header" },
       "chatgpt-desktop": { toolResultAuthChallenge: "prompt" },
+      "chatgpt-ios": { toolResultAuthChallenge: "prompt" },
+      "chatgpt-android": { toolResultAuthChallenge: "prompt" },
       "chatgpt-work": { toolResultAuthChallenge: "prompt" },
       "chatgpt-work-desktop": { toolResultAuthChallenge: "prompt" },
     };
@@ -154,18 +163,29 @@ describe("seedHostTemplate", () => {
     const autoHosts = new Set<HostTemplateId>([
       "claude",
       "claude-desktop",
+      "claude-ios",
+      "claude-android",
       "copilot-cli",
     ]);
     const onHosts = new Set<HostTemplateId>([
       "claude-code",
       "claude-code-desktop",
       "claude-code-web",
+      "chatgpt",
+      "chatgpt-desktop",
+      "chatgpt-ios",
+      "chatgpt-android",
+      "chatgpt-work",
+      "chatgpt-work-desktop",
       "codex-cli",
       "opencode",
       "cursor",
+      "cursor-cli",
       "codex",
       "vscode",
       "goose",
+      "grokbot",
+      "notion",
     ]);
 
     for (const id of ALL_IDS) {
@@ -184,6 +204,55 @@ describe("seedHostTemplate", () => {
           );
         }
       }
+    }
+  });
+
+  // The SDK templates are hand-written copies of the backend rows; the bundled
+  // catalog is generated from those rows. Comparing the two keeps them in
+  // lockstep without relying on the golden snapshot.
+  it.each(["chatgpt-ios", "chatgpt-android"] as const)(
+    "keeps the %s template in lockstep with its bundled catalog row",
+    (id) => {
+      const seeded = seedHostTemplate(id);
+      const bundled = getCatalogTemplate(BUNDLED_HOST_COMPAT_CATALOG, id);
+      if (!bundled) throw new Error(`Missing catalog row: ${id}`);
+      expect(seeded.mcpProfile?.apps).toEqual(bundled.mcpProfile?.apps);
+      expect(seeded.hostContext?.containerDimensions).toEqual(
+        bundled.hostContext?.containerDimensions
+      );
+    }
+  );
+
+  it("records each ChatGPT phone's own measured facts", () => {
+    const ios = seedHostTemplate("chatgpt-ios").mcpProfile?.apps;
+    const android = seedHostTemplate("chatgpt-android").mcpProfile?.apps;
+    expect(
+      seedHostTemplate("chatgpt-ios").hostContext?.containerDimensions
+    ).toEqual({ maxWidth: 354 });
+    expect(
+      seedHostTemplate("chatgpt-android").hostContext?.containerDimensions
+    ).toEqual({ maxWidth: 371 });
+    expect(ios?.sandbox?.permissions?.allow).toEqual({ microphone: true });
+    expect(android?.sandbox?.permissions?.allow).toEqual({
+      clipboardWrite: true,
+    });
+    expect(ios?.mcpAppsOverrides).not.toHaveProperty("hostContextChanged");
+    expect(android?.mcpAppsOverrides?.hostContextChanged).toBe(true);
+    expect(ios?.mcpAppsOverrides?.cspConnectDomains).toEqual({
+      fetch: true,
+      xhr: true,
+    });
+    expect(android?.mcpAppsOverrides?.cspConnectDomains).toEqual({
+      fetch: true,
+      xhr: true,
+      websocket: true,
+    });
+    for (const apps of [ios, android]) {
+      expect(apps?.compatRuntime?.openaiAppsOverrides).toEqual({
+        selectFiles: false,
+        setOpenInAppUrl: false,
+        notifyIntrinsicHeight: false,
+      });
     }
   });
 
@@ -481,7 +550,7 @@ describe("seedHostTemplate", () => {
   it("keeps Cursor CSP subtype findings in the SDK seed", () => {
     const config = seedHostTemplate("cursor", { theme: "dark" });
     expect(config.mcpProfile?.apps?.uiInitialize?.hostInfo.version).toBe(
-      "3.29.9"
+      "3.32.24"
     );
     expect(config.mcpProfile?.apps?.mcpAppsOverrides).toMatchObject({
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },
@@ -655,7 +724,7 @@ describe("seedHostTemplate", () => {
     });
     expect(config.hostContext).toMatchObject({
       theme: "dark",
-      availableDisplayModes: ["inline"],
+      availableDisplayModes: ["inline", "fullscreen"],
       containerDimensions: { width: 494, maxHeight: 720 },
       locale: "en-us",
       deviceCapabilities: { touch: false, hover: true },
@@ -681,11 +750,11 @@ describe("seedHostTemplate", () => {
     // what VS Code's own MCP client sends.
     expect(profile?.apps?.uiInitialize?.hostInfo).toEqual({
       name: "Visual Studio Code",
-      version: "1.143.1",
+      version: "1.148.0",
     });
     expect(profile?.apps?.compatRuntime).toEqual({ openaiApps: false });
     expect(profile?.apps?.mcpAppsOverrides).toMatchObject({
-      availableDisplayModes: ["inline"],
+      availableDisplayModes: ["inline", "fullscreen"],
       toolInputPartial: true,
       toolCancelled: true,
       hostContextChanged: true,

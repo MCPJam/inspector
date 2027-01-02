@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  combineRecorders,
   computeWidgetRecordMode,
   isRecorderStale,
   shouldSaveRecorderStep,
@@ -177,5 +178,39 @@ describe("isRecorderStale", () => {
         currentDraftFingerprint: "fp-2",
       }),
     ).toBe(false);
+  });
+});
+
+describe("combineRecorders", () => {
+  it("hands each step and ready event to both recorders, with the caller's settings", () => {
+    const own = { recordCapable: true, onRecorderStep: vi.fn(), onRecorderReady: vi.fn() };
+    const outer = { recordCapable: false, savePersonSteps: true, onRecorderStep: vi.fn() };
+    const combined = combineRecorders(outer, own)!;
+    const step = { toolCallId: "call-1", toolName: "search_flights", promptIndex: 0, step: { kind: "click" } };
+    combined.onRecorderStep?.(step as never);
+    combined.onRecorderReady?.({ toolCallId: "call-1" } as never);
+    expect(own.onRecorderStep).toHaveBeenCalledWith(step);
+    expect(outer.onRecorderStep).toHaveBeenCalledWith(step);
+    expect(own.onRecorderReady).toHaveBeenCalledOnce();
+    expect(combined).toMatchObject({ recordCapable: true, savePersonSteps: true });
+  });
+
+  it("keeps a step the caller claims, such as a click picked as a check, from the Playground's recorder", () => {
+    const own = { onRecorderStep: vi.fn() };
+    const outer = { onRecorderStep: vi.fn(), claimsStep: (event: RecorderStepEvent) => event.promptIndex === 1 };
+    const combined = combineRecorders(outer, own)!;
+    const picked = { toolCallId: "call-1", toolName: "search_flights", promptIndex: 1, step: { kind: "click" } };
+    const clicked = { ...picked, promptIndex: 0 };
+    combined.onRecorderStep?.(picked);
+    combined.onRecorderStep?.(clicked);
+    expect(own.onRecorderStep).toHaveBeenCalledExactlyOnceWith(clicked);
+    expect(outer.onRecorderStep).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns whichever recorder there is when there is one", () => {
+    const own = { recordCapable: true };
+    expect(combineRecorders(undefined, own)).toBe(own);
+    expect(combineRecorders(own, undefined)).toBe(own);
+    expect(combineRecorders(undefined, undefined)).toBeUndefined();
   });
 });

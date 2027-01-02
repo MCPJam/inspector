@@ -42,6 +42,7 @@ export function CaseOutcome({
   caseOverrides = true,
   onEdit,
   onOpenSuiteSettings,
+  suiteSettingsDisabled,
 }: {
   ordinal: number;
   draft: CaseStepsDraft;
@@ -51,6 +52,7 @@ export function CaseOutcome({
   caseOverrides?: boolean;
   onEdit: (edit: DraftEdit) => void;
   onOpenSuiteSettings: () => void;
+  suiteSettingsDisabled?: boolean;
 }) {
   const facts = card.judge.judge;
   const judgeOff = facts?.suiteMode === "off";
@@ -105,6 +107,7 @@ export function CaseOutcome({
             variant="ghost"
             size="sm"
             className="h-7 px-2 text-xs"
+            disabled={suiteSettingsDisabled}
             onClick={onOpenSuiteSettings}
           >
             Edit in suite settings

@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version-file: mcpjam-inspector/.nvmrc
           cache: npm
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
@@ -56,7 +56,7 @@ jobs:
             const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
             const decision = dailyReleaseDecision({
               activeRun,
-              unpublished: unpublishedVersions((path) => readJson(`${workspace}/${path}`)),
+              unpublished: unpublishedVersions((path) => readJson(`${workspace}/${path}`), undefined, { python: true }),
               releases: readJson(`${process.env.RUNNER_TEMP}/daily-release-plan.json`).releases,
             });
             core.info(decision.reason);

@@ -196,3 +196,23 @@ it.each(["CONNECT", "upgrade"])(
     }
   },
 );
+
+it("stops a probe at its aggregate transfer budget", async () => {
+  const server = createServer((_req, res) => res.end(Buffer.alloc(64 * 1024)));
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+  const proxy = await startLocalBrowserProxy(createLocalBrowserSecurityPolicy({ controllerUrls: [] }), { maxTransferBytes: 1024 });
+  try {
+    await new Promise<void>(resolve => {
+      const req = request(proxy.proxy.server, { path: `http://127.0.0.1:${port}/`, headers: {
+        "Proxy-Authorization": `Basic ${Buffer.from(`${proxy.proxy.username}:${proxy.proxy.password}`).toString("base64")}`,
+      }}, res => { res.resume(); res.once("close", resolve); });
+      req.once("error", () => resolve());
+      req.end();
+    });
+    expect(proxy.exhausted()).toBe(true);
+  } finally {
+    await proxy.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

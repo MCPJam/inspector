@@ -14,6 +14,10 @@
 
 import type { ReceiverChoice } from "@mcpjam/sdk/browser";
 
+export type EventsAccess =
+  | { scope: "project" }
+  | { scope: "own"; logicalSubscriptionIds: string[] };
+
 export type EventsProfileIdView =
   | "beta@c77b843"
   | "draft@28ec35e"

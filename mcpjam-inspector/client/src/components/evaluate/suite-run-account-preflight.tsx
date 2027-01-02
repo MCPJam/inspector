@@ -1,6 +1,14 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 import { Button } from "@mcpjam/design-system/button";
-import { buildProjectServerPath, navigateApp } from "@/lib/app-navigation";
+import {
+  buildProjectServerPath,
+  navigateApp,
+  routePaths,
+} from "@/lib/app-navigation";
+import { useServerActionsOptional } from "@/state/server-actions-context";
+import type { MockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
+import { PreflightNotice } from "./preflight-notice";
 import type { RemoteServer } from "@/hooks/useProjects";
 import {
   serverNameFrom,
@@ -8,27 +16,39 @@ import {
 } from "@/hooks/use-suite-accounts";
 import {
   chosenAccountProblems,
+  hasAccountChoice,
   runsAsEntries,
   serverIdsForRefs,
   type AccountProblem,
   type RunsAsEntry,
+  type SuiteAccountsServer,
 } from "@/lib/evals/eval-accounts";
 import {
   buildSuiteHostRunPlans,
   getEffectiveSuiteServers,
 } from "../evals/helpers";
 import type { EvalSuite } from "../evals/types";
+import {
+  getMcpServerDisplayName,
+  isUnresolvableMcpServerRef,
+} from "@/lib/mcp-server-display-name";
 
 /** The account half of the Set up run preflight. Each field is absent until there is something to say. */
 export type AccountPreflight = {
+  sharedServers?: SuiteAccountsServer[];
+  sharedServerName?: (serverId: string) => string;
   /** Chosen accounts the launch would refuse: removed, or needing reconnect. */
   accountProblems?: AccountProblem[];
   /** The accounts the run will use for the person, on servers they choose for. */
   runsAs?: RunsAsEntry[];
+  /** Every server the run connects, by name, for the sheet's subheading. */
+  serverNames?: string[];
   /** Both, for only the servers these refs (ids or names) name. */
   accountsFor?: (
     refs: readonly string[],
-  ) => Pick<AccountPreflight, "accountProblems" | "runsAs">;
+  ) => Pick<AccountPreflight, "accountProblems" | "runsAs" | "serverNames" | "sharedServers" | "sharedServerName">;
+  /** The real server a mock of the project was made from. */
+  realServerOf?: (mockId: string) => string | undefined;
 };
 
 /**
@@ -53,30 +73,67 @@ export function useSuiteAccountPreflight({
     serverRefs?: readonly string[];
   };
 }): AccountPreflight {
+  const plannedRefs = planned &&
+    (planned.serverRefs ?? environmentServerRefs(suite, planned.environmentIds));
   const serverIds = useMemo(
-    () => serverIdsForRefs(getEffectiveSuiteServers(suite), projectServers),
-    [suite, projectServers],
+    () => serverIdsForRefs(plannedRefs ?? getEffectiveSuiteServers(suite), projectServers),
+    [suite, plannedRefs, projectServers],
   );
   const { view } = useSuiteAccountsView({ suiteId: suite._id, serverIds });
-  if (!view) return {};
+  const canChooseAccounts = useEvalAccountSelectionEnabled();
+  const runRefs = plannedRefs ?? getEffectiveSuiteServers(suite);
+  const namesFor = (refs: readonly string[]) =>
+    runServerNames(refs, projectServers);
+  const realServerOf = (mockId: string) =>
+    projectServers?.find((server) => server._id === mockId)?.mock
+      ?.baseServerId ?? undefined;
+  if (!view) {
+    const serverNames = namesFor(runRefs);
+    return serverNames.length
+      ? {
+          serverNames,
+          accountsFor: (refs) => ({ serverNames: namesFor(refs) }),
+          realServerOf,
+        }
+      : { realServerOf };
+  }
   const serverName = serverNameFrom(projectServers);
   const accountsFor = (refs: readonly string[]) => {
     const ids = new Set(serverIdsForRefs(refs, projectServers));
     const kept = {
       ...view,
-      servers: view.servers.filter((s) => ids.has(s.serverId)),
+      servers: view.servers.filter((s) => ids.has(s.serverId) && !s.managed),
     };
     const accountProblems = chosenAccountProblems(kept, serverName);
     return {
       ...(accountProblems.length ? { accountProblems } : {}),
-      runsAs: runsAsEntries(kept, serverName),
+      runsAs: runsAsEntries({ ...view, servers: view.servers.filter((s) => ids.has(s.serverId)) }, serverName),
+      serverNames: namesFor(refs),
+      sharedServers: canChooseAccounts
+        ? view.servers.filter((s) => ids.has(s.serverId) && s.managed && hasAccountChoice(s))
+        : [],
+      sharedServerName: serverName,
     };
   };
-  const plannedRefs =
-    planned &&
-    (planned.serverRefs ??
-      environmentServerRefs(suite, planned.environmentIds));
-  return { ...accountsFor(plannedRefs ?? serverIds), accountsFor };
+  return { ...accountsFor(runRefs), accountsFor, realServerOf };
+}
+
+/**
+ * The names of the servers these refs (ids or names) connect. A name no saved
+ * server matches, like one an SDK run reported, is shown as given.
+ */
+export function runServerNames(
+  refs: readonly string[],
+  projectServers: RemoteServer[] | undefined,
+): string[] {
+  const options = { remoteServers: projectServers };
+  return [
+    ...new Set(
+      refs
+        .filter((ref) => !isUnresolvableMcpServerRef(ref, options))
+        .map((ref) => getMcpServerDisplayName(ref, options)),
+    ),
+  ];
 }
 
 /**
@@ -118,12 +175,11 @@ export function scopeAccountPreflight<T extends AccountPreflight>(
           .flatMap((plan) => plan.serverIds)
       : undefined;
   if (!refs || !preflight.accountsFor) return preflight;
-  const { accountProblems, runsAs } = preflight.accountsFor(refs);
-  return { ...preflight, accountProblems, runsAs };
+  return { ...preflight, accountProblems: undefined, ...preflight.accountsFor(refs) };
 }
 
 /**
- * One line per chosen account the launch would refuse. Start stays off while
+ * One notice per chosen account the launch would refuse. Start stays off while
  * any is listed (`hasBlockingPreflight`): a run never swaps in an account
  * nobody chose.
  */
@@ -143,45 +199,136 @@ export function AccountPreflightNotices({
     <div className="space-y-2" data-testid="preflight-account-problems">
       {problems.map((problem) =>
         problem.kind === "needs_reconnect" ? (
-          <div
+          <PreflightNotice
             key={`reconnect:${problem.connectionId}`}
-            className="flex items-center gap-2"
+            tone="error"
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={disabled}
+                aria-label={`Reconnect ${problem.serverName} ${problem.accountName}`}
+                // The server's own page, where its Authorization tab lists the
+                // account and reconnects it.
+                onClick={() =>
+                  navigateApp(buildProjectServerPath(problem.serverId))
+                }
+              >
+                Reconnect
+              </Button>
+            }
           >
-            <p className="min-w-0 flex-1 text-destructive">
+            <p>
               {problem.serverName} {problem.accountName} needs reconnect.
             </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={disabled}
-              aria-label={`Reconnect ${problem.serverName} ${problem.accountName}`}
-              // The server's own page, where its Authorization tab lists the
-              // account and reconnects it.
-              onClick={() =>
-                navigateApp(buildProjectServerPath(problem.serverId))
-              }
-            >
-              Reconnect
-            </Button>
-          </div>
+          </PreflightNotice>
         ) : (
-          <p key={`removed:${problem.serverId}`} className="text-destructive">
-            An account chosen for {problem.serverName} was removed. Choose again
-            in the suite's settings.{" "}
-            {onEditSettings ? (
-              <Button
-                variant="link"
-                size="sm"
-                className="h-auto p-0 text-xs"
-                disabled={disabled}
-                onClick={onEditSettings}
-              >
-                Open suite settings
-              </Button>
-            ) : null}
-          </p>
+          <PreflightNotice key={`removed:${problem.serverId}`} tone="error">
+            <p>
+              An account chosen for {problem.serverName} was removed. Choose
+              again in the suite's settings.{" "}
+              {onEditSettings ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-sm text-foreground underline"
+                  disabled={disabled}
+                  onClick={onEditSettings}
+                >
+                  Open suite settings
+                </Button>
+              ) : null}
+            </p>
+          </PreflightNotice>
         ),
       )}
     </div>
+  );
+}
+
+/**
+ * A launch refused because the person's sign-in to a mock is missing, lacks a
+ * scope, or uses a real-server account that can't be used. The backend's
+ * sentence says which; the action fixes it: Sign in, Sign in again, or the
+ * real server's page to reconnect or connect its account. Start again after.
+ */
+export function MockSignInPreflightNotice({
+  refusal,
+  message,
+  realServerId,
+  disabled = false,
+}: {
+  refusal: MockRunSignInRefusal;
+  message: string;
+  /** The real server the mock was made from, where its account is fixed. */
+  realServerId?: string;
+  disabled?: boolean;
+}) {
+  const signInToMock = useServerActionsOptional()?.signInToMock;
+  const [signingIn, setSigningIn] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const server = refusal.serverName ?? "the real server";
+  const fixesAccount =
+    refusal.code === "MOCK_REAL_ACCOUNT_UNAVAILABLE" &&
+    refusal.account !== "removed";
+  const signIn = async () => {
+    if (!signInToMock) return;
+    setSigningIn(true);
+    setFailure(null);
+    try {
+      const result = await signInToMock(refusal.mockId);
+      if (result.kind === "error" || result.kind === "reauth_required")
+        setFailure(result.error);
+    } catch (error) {
+      console.warn("[Set up run] Mock sign-in failed.", error);
+      setFailure(
+        `Couldn't start the sign-in to ${refusal.mockName}. Try again.`,
+      );
+    } finally {
+      setSigningIn(false);
+    }
+  };
+  const action = fixesAccount ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={disabled}
+      aria-label={
+        refusal.account === "none" ? undefined : `Reconnect ${server}`
+      }
+      // The real server's page, where its Authorization tab connects or
+      // reconnects the account.
+      onClick={() =>
+        navigateApp(
+          realServerId
+            ? buildProjectServerPath(realServerId)
+            : routePaths.servers,
+        )
+      }
+    >
+      {refusal.account === "none" ? `Connect ${server}` : "Reconnect"}
+    </Button>
+  ) : signInToMock ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={disabled || signingIn}
+      aria-label={`Sign in to ${refusal.mockName}${refusal.code === "MOCK_SIGN_IN_REQUIRED" ? "" : " again"}`}
+      onClick={() => void signIn()}
+    >
+      {refusal.code === "MOCK_SIGN_IN_REQUIRED" ? "Sign in" : "Sign in again"}
+    </Button>
+  ) : undefined;
+  return (
+    <PreflightNotice action={action}>
+      <p className="text-destructive" data-testid="preflight-mock-sign-in">
+        {message}
+      </p>
+      {failure ? (
+        <p role="alert" className="text-destructive">
+          {failure}
+        </p>
+      ) : null}
+    </PreflightNotice>
   );
 }

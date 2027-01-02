@@ -106,6 +106,7 @@ const stores = vi.hoisted(() => ({
     displayMode: "inline",
     capabilities: { hover: true, touch: false },
     safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+    safeAreaPreset: "none",
     deviceType: "desktop",
   },
   debug: {
@@ -604,7 +605,8 @@ describe("an open App when the client's binding or switch changes", () => {
     // A fresh activation, in a fresh guest: never the old one hidden.
     await waitFor(() => expect(f.bridges).toHaveLength(2));
     expect(f.bridges[0].close).toHaveBeenCalled();
-    expect(host.close).toHaveBeenCalledTimes(1);
+    expect(f.bridges[0].teardownResource).toHaveBeenCalledBefore(f.bridges[0].close);
+    expect(host.close).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(f.bridges[1].oninitialized).toBeTypeOf("function"),
     );

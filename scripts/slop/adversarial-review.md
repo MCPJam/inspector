@@ -42,6 +42,13 @@ generated regions (DESIGN.md front matter, token blocks in `docs/style.css` and
 Small nits (typos, naming, a stale comment, a missing test expectation) are
 welcome as `note` findings: a later step fixes them automatically.
 
+When the diff changes a user-facing failure path, use the supplied Storybook
+guide to review the placement. If the trigger and affected screen support a
+different surface, add an advisory entry to `notes` naming the file, the
+suggested surface, where to show it, and why. If the placement cannot be
+determined from the supplied context, name the missing context and link the
+guide. Placement advice belongs only in `notes` and leaves the verdict unchanged.
+
 Deduplicate findings. Record which personas found each issue; promote note to
 warning or warning to critical when two or more independently find the same
 substantiated issue.

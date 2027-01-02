@@ -19,6 +19,7 @@ import { listSurfaceGroupToolNames } from "../index";
 const SWARMS_TOOL_NAMES = [
   "ui_create_persona",
   "ui_open_journey_form",
+  "ui_launch_goal_run",
   "ui_launch_swarm_run",
 ];
 
@@ -36,7 +37,7 @@ describe("swarms group through useSurfaceAgentBridge", () => {
     expect(listSurfaceGroupToolNames("swarms")).toEqual(SWARMS_TOOL_NAMES);
   });
 
-  it("mount registers all three tools surface-scoped; unmount removes them", () => {
+  it("mount registers every tool surface-scoped; unmount removes them", () => {
     const { unmount } = renderHook(() =>
       useSurfaceAgentBridge({
         surfaceId: "swarms",

@@ -5,6 +5,7 @@ import {
   suitePassCriteriaCompactBadgeClassNames,
 } from "../iteration-result-presentation";
 import type { EvalIteration } from "../types";
+import { computeIterationResult } from "../pass-criteria";
 
 function baseIteration(overrides: Partial<EvalIteration> = {}): EvalIteration {
   return {
@@ -47,6 +48,17 @@ describe("getIterationResultDisplayLabel", () => {
         }),
       ),
     ).toBe("Failed");
+  });
+
+  it("says an iteration left the recording, ahead of its reported failure", () => {
+    const iteration = baseIteration({
+      result: "failed",
+      resultSource: "reported",
+      status: "left_recording",
+    });
+    expect(getIterationResultDisplayLabel(iteration)).toBe("Left the recording");
+    expect(computeIterationResult(iteration)).toBe("left_recording");
+    expect(getIterationResultBadgeClass(iteration)).not.toContain("bg-destructive");
   });
 });
 

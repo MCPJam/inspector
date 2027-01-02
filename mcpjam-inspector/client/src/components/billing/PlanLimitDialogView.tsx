@@ -42,7 +42,6 @@ export interface PlanLimitDialogViewProps {
   monthlySupported: boolean;
   teamName: string;
   priceUnit?: string;
-  isStarting: boolean;
   isLoadingPrices?: boolean;
   onUpgrade: () => void;
   onRequestEnterprise: () => void;
@@ -81,7 +80,6 @@ export function PlanLimitDialogView({
   monthlySupported,
   teamName,
   priceUnit = "per seat/month",
-  isStarting,
   isLoadingPrices = false,
   onUpgrade,
   onRequestEnterprise,
@@ -123,7 +121,6 @@ export function PlanLimitDialogView({
               annualSupported={annualSupported}
               monthlySupported={monthlySupported}
               teamName={teamName}
-              isStarting={isStarting}
               isLoadingPrices={isLoadingPrices}
               onUpgrade={onUpgrade}
             />

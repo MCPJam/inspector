@@ -38,7 +38,7 @@ const bakedMarker = JSON.stringify({
   harnessId: "claude-code",
   identity: ID,
   bakeId: "abc123def456",
-  versions: { "claude-code": "2.1.245", node: "24.22.1", pnpm: "12.8.1" },
+  versions: { "claude-code": "2.1.245", node: "24.22.3", pnpm: "12.8.1" },
 });
 
 function fakeProvider(opts: { cwd?: string; files: Record<string, string> }) {
@@ -122,7 +122,7 @@ describe("observeHarnessBootstrap", () => {
       bootstrapDir: ".harness-bootstrap/claude-code",
       identity: ID,
       bakeId: "abc123def456",
-      bakedVersions: "claude-code@2.1.245,node@24.22.1,pnpm@12.8.1",
+      bakedVersions: "claude-code@2.1.245,node@24.22.3,pnpm@12.8.1",
     });
     // A hit costs nothing extra: no manifest probe.
     expect(fake.reads).not.toContain(HARNESS_BAKE_MANIFEST_PATH);

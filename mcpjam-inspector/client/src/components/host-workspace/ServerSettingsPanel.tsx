@@ -1,4 +1,4 @@
-import type { ExtensionLaunchProfile, ExtensionLaunchObservation } from "@/lib/extension-launch-health";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import {
   useCallback,
   useEffect,
@@ -29,14 +29,14 @@ export function ServerSettingsPanel({
   scope,
   serverId,
   serverName,
+  reopenKey,
   launchProfile,
-  launchObservation,
 }: {
   scope: ThreadAppScope;
   serverId: string;
   serverName: string;
+  reopenKey?: string;
   launchProfile?: ExtensionLaunchProfile;
-  launchObservation?: ExtensionLaunchObservation;
 }) {
   const host = useWidgetHost();
   const dialog = useSettingsDialogPresentation();
@@ -132,8 +132,9 @@ export function ServerSettingsPanel({
         projectId={panelScope.projectId}
         workspaceId={panelScope.pluginWorkspace.workspaceId}
         retainWhileLoading
+        hostProfile={launchProfile}
       />
-      <HostedMrtrHost />
+      <HostedMrtrHost hostProfile={launchProfile} />
       <div
         hidden={forms.length > 0 && (!!dialog || !appActive)}
         className={appActive ? "min-h-0 flex-1" : undefined}
@@ -167,12 +168,12 @@ export function ServerSettingsPanel({
         <ServerSettingsView
           onAppActiveChange={setAppActive}
           scope={panelScope}
+          reopenKey={reopenKey}
           serverId={serverId}
           serverName={serverName}
           approve={approve}
           host={host}
           launchProfile={launchProfile}
-          launchObservation={launchObservation}
         />
       </div>
     </div>

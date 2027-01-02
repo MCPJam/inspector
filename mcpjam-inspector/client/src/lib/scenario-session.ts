@@ -8,6 +8,7 @@ import type {
   ModelVisibleMcpToolResults,
 } from "@/lib/client-config-v2";
 import { DEFAULT_HOST_STYLE, type ChatUiOverride } from "@/lib/client-styles";
+import { MCPJAM_HOSTED_APP_ORIGIN } from "@/lib/oauth/constants";
 import {
   extractTesterLinkToken,
   TESTER_LINK_PATH_SEGMENT,
@@ -16,8 +17,6 @@ import type {
   ScenarioPerTurnFeedbackStyle,
   ScenarioTaskItem,
 } from "@/types/chatUi";
-
-const MCPJAM_APP_ORIGIN = "https://app.mcpjam.com";
 
 export function slugify(name: string): string {
   const slug = name
@@ -31,14 +30,15 @@ export function slugify(name: string): string {
 }
 
 export function getShareableAppOrigin(): string {
-  if (typeof window === "undefined") {
-    return MCPJAM_APP_ORIGIN;
+  // Electron serves the app over HTTP on a port only this machine can reach.
+  if (typeof window === "undefined" || window.isElectron) {
+    return MCPJAM_HOSTED_APP_ORIGIN;
   }
 
   return window.location.protocol === "http:" ||
     window.location.protocol === "https:"
     ? window.location.origin
-    : MCPJAM_APP_ORIGIN;
+    : MCPJAM_HOSTED_APP_ORIGIN;
 }
 
 /**

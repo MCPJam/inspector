@@ -1,12 +1,14 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { McpAppBrowserHarness } from "../utils/mcp-app-browser-harness.js";
+import { NATIVE_APP_HANDOFF } from "../utils/harness/shared/app-handoff.js";
 
 export const WIDGET_TOOL_VERBS = ["widget_tools", "widget_call_tool"];
 
 /** Fixed verbs let every engine discover a view rendered during its turn. */
 export function buildWidgetToolVerbs(
   harness: () => McpAppBrowserHarness,
+  trackAppFollowUps?: boolean,
 ): ToolSet {
   return {
     widget_tools: Object.assign(
@@ -31,13 +33,37 @@ export function buildWidgetToolVerbs(
           name: z.string(),
           arguments: z.record(z.string(), z.unknown()).default({}),
         }),
-        execute: async (input, { abortSignal }) =>
-          harness().viewTools.call(
-            input.viewId,
-            input.name,
-            input.arguments,
-            abortSignal,
-          ),
+        execute: async (input, { abortSignal }) => {
+          let queued = false;
+          const result = await harness().viewTools
+            .call(
+              input.viewId,
+              input.name,
+              input.arguments,
+              abortSignal,
+              trackAppFollowUps ? () => { queued = true; } : undefined,
+            )
+            .catch((error: unknown) => {
+              if (!queued || abortSignal?.aborted) throw error;
+              // Report the error through the tool result so the native bridge
+              // also receives the receipt for the message already admitted.
+              return {
+                isError: true,
+                content: [{
+                  type: "text",
+                  text: error instanceof Error ? error.message : String(error),
+                }],
+              };
+            });
+          if (!trackAppFollowUps) return result;
+          // Wrap the App-owned result so its own fields cannot signal a yield.
+          return {
+            [NATIVE_APP_HANDOFF]: {
+              result,
+              queued,
+            },
+          };
+        },
       }),
       { _toolOrigin: "builtin", needsApproval: false },
     ),

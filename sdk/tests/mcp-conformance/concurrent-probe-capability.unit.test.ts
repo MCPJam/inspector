@@ -111,7 +111,8 @@ describe.each(LEGACY_VERSIONS)("the concurrent probes on %s", (version) => {
     const { byId, sent } = await run({ capabilities: { tools: {} } }, version);
 
     expect(sent("tools/list")).toBe(3);
-    expect(byId(SSE).status).toBe("passed");
+    // The fixture answers JSON, so there is no stream to grade (16.S1).
+    expect(byId(SSE).skipReason).toBe("not-applicable");
     expect(byId(SSE).details).toMatchObject({ probeMethod: "tools/list" });
   });
 
@@ -126,9 +127,9 @@ describe.each(LEGACY_VERSIONS)("the concurrent probes on %s", (version) => {
     // stream could be validated".
     expect(sent("tools/list")).toBe(0);
     expect(sent("prompts/list")).toBe(3);
-    expect([byId(SSE).status, byId(SSE).error?.message]).toEqual([
-      "passed",
-      undefined,
+    expect([byId(SSE).skipReason, byId(SSE).error?.message]).toEqual([
+      "not-applicable",
+      "No concurrent prompts/list request came back as an SSE stream: every answer was JSON, which the spec allows, so there was no stream to check.",
     ]);
     expect(byId(SSE).details).toMatchObject({ probeMethod: "prompts/list" });
   });
@@ -176,14 +177,22 @@ describe("Functional SSE Streams and the ping fallback", () => {
     });
   });
 
-  it("still passes JSON answers to a declared listing, as before", async () => {
+  it("is not applicable when a declared listing comes back as JSON (16.S1)", async () => {
     const { byId } = await run({ capabilities: { tools: {} } });
 
-    expect(byId(SSE).status).toBe("passed");
+    // A JSON answer is allowed, so it is no failure, but no stream was opened:
+    // a pass would claim SSE works without having seen one.
+    expect([byId(SSE).status, byId(SSE).skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(byId(SSE).error?.message).toBe(
+      "No concurrent tools/list request came back as an SSE stream: every answer was JSON, which the spec allows, so there was no stream to check."
+    );
     expect(byId(SSE).details).toMatchObject({ probeMethod: "tools/list" });
   });
 
-  it("still catches a broken stream on a declared listing", async () => {
+  it("warns about a cut-off stream on a declared listing", async () => {
     // A server that answers ping as plain JSON but streams its listings, and
     // streams them badly. A ping-only probe would never see the stream.
     const { byId, sent } = await run({
@@ -194,9 +203,10 @@ describe("Functional SSE Streams and the ping fallback", () => {
 
     expect(sent("tools/list")).toBe(3);
     expect(sent("ping")).toBe(0);
-    expect(byId(SSE).status).toBe("failed");
-    expect(byId(SSE).error?.message).toContain(
-      "ended without the JSON-RPC response to its request"
-    );
+    expect(byId(SSE)).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining("An SSE stream was cut off") },
+    });
   });
 });

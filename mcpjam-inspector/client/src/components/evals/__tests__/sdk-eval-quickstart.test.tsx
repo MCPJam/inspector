@@ -180,7 +180,7 @@ describe("SdkEvalQuickstart", () => {
     });
     const secretBlock = document.querySelector("[data-ph-no-capture]");
     expect(secretBlock).toHaveClass("ph-no-capture", "rr-block");
-    expect(document.body.textContent).toContain("shown once");
+    expect(secretBlock).toHaveTextContent("Shown once. Copy it now.");
     expect(screen.getByText("API key available")).toBeTruthy();
   });
 

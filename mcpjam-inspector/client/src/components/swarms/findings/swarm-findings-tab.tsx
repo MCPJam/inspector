@@ -26,6 +26,7 @@
 import { useQuery } from "convex/react";
 import { useEffect, useCallback } from "react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import { notAnalyzedLine } from "@/lib/org-keys-refusal";
 import type { ChatSessionStageFunnel } from "@/components/shared/user-value-chain/user-value-chain-types";
 import type {
@@ -33,7 +34,7 @@ import type {
   SwarmJourneyFindingsJob,
 } from "@mcpjam/sdk/contract";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   SWARM_QUERIES,
   type RunLaunchFailures,
@@ -42,6 +43,7 @@ import {
 import { describeLaunchFailures } from "@/components/swarms/swarm-session-not-run";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { reportCaught } from "@/lib/error-reporting";
+import { cn } from "@/lib/utils";
 import type { SwarmWave } from "@/components/swarms/swarm-overview-panel";
 import {
   deriveSwarmFindingsModel,
@@ -59,23 +61,16 @@ import {
 } from "./findings-headline";
 import type { JourneyStageId } from "./journey-stages";
 import { SectionLabel } from "@/components/shared/section-label";
-import { FindingsSummaryCard } from "./findings-summary-card";
+import {
+  FindingsLaunchReason,
+  FindingsSummaryCard,
+} from "./findings-summary-card";
 import { FindingsPersonaTabs } from "./findings-persona-tabs";
 import { FindingsPersonaCard } from "./findings-persona-card";
 import { SentimentPill } from "./findings-sentiment-pill";
 import { PersonaPixelAvatar } from "../persona-pixel-avatar";
 
-export function SwarmFindingsTab({
-  wave,
-  waveSignals,
-  personas,
-  onOpenSession,
-  projectId,
-  generatedSummary,
-  journeyFindings,
-  journeyFindingsJob,
-  overview = false,
-}: {
+type SwarmFindingsTabProps = {
   wave: SwarmWave;
   waveSignals: SwarmWaveSignals | null | undefined;
   personas: ReadonlyArray<FindingsPersonaDoc>;
@@ -87,7 +82,14 @@ export function SwarmFindingsTab({
   journeyFindingsJob?: SwarmJourneyFindingsJob | null;
   narration?: SwarmNarration;
   overview?: boolean;
-}) {
+};
+
+/**
+ * Reads each run's stage funnel and the wave's launch failures, and renders
+ * {@link SwarmFindingsView} with them.
+ */
+export function SwarmFindingsTab(props: SwarmFindingsTabProps) {
+  const { wave } = props;
   const [funnels, setFunnels] = useState<
     Record<string, ChatSessionStageFunnel | null>
   >({});
@@ -99,6 +101,99 @@ export function SwarmFindingsTab({
     },
     [],
   );
+  const runIds = useMemo(() => wave.runs.map((run) => run.runId), [wave.runs]);
+  // Keyed to the runs it was read for, so a reason read for one wave is never
+  // shown on the next while that one's read is still in flight.
+  const runKey = runIds.join("\0");
+  const [launchFailures, setLaunchFailures] = useState<{
+    runKey: string;
+    value: RunLaunchFailures[];
+  } | null>(null);
+  const receiveLaunchFailures = useCallback(
+    (value: RunLaunchFailures[]) =>
+      // Bails out on an equal answer. The effect that calls this keys on the
+      // query result, so a source that re-allocates an unchanged answer would
+      // otherwise loop: set state, render, new object, set state.
+      setLaunchFailures((prev) =>
+        prev?.runKey === runKey &&
+        JSON.stringify(prev.value) === JSON.stringify(value)
+          ? prev
+          : { runKey, value },
+      ),
+    [runKey],
+  );
+  return (
+    <SwarmFindingsView
+      {...props}
+      funnels={funnels}
+      launchFailures={
+        launchFailures?.runKey === runKey ? launchFailures.value : null
+      }
+      reads={{
+        funnels: (
+          <ErrorBoundary fallback={null}>
+            {wave.runs.map((run) => (
+              <RunFunnelRead
+                key={run.runId}
+                runId={run.runId}
+                onRead={receiveFunnel}
+              />
+            ))}
+          </ErrorBoundary>
+        ),
+        // A backend that predates the query throws on subscribe; the boundary
+        // turns that into no reason line rather than a broken tab, without
+        // filing the expected dark ship as an error. Keyed to the wave, so one
+        // failed read does not leave the line off every later wave this tab
+        // shows.
+        launchFailures: (
+          <ErrorBoundary
+            key={runKey}
+            fallback={null}
+            isExpectedError={isLaunchFailuresUnavailable}
+            onError={reportAmbiguousLaunchFailuresError}
+          >
+            <LaunchFailuresRead
+              runIds={runIds}
+              onRead={receiveLaunchFailures}
+            />
+          </ErrorBoundary>
+        ),
+      }}
+    />
+  );
+}
+
+/**
+ * The tab drawn from data already in hand. {@link SwarmFindingsTab} reads the
+ * funnels and launch failures and mounts those reads through `reads`; a saved
+ * report passes the copies it froze and no reads, so it issues no query.
+ */
+export function SwarmFindingsView({
+  wave,
+  waveSignals,
+  personas,
+  onOpenSession,
+  projectId,
+  generatedSummary,
+  journeyFindings,
+  journeyFindingsJob,
+  overview = false,
+  funnels,
+  launchFailures,
+  reads,
+}: SwarmFindingsTabProps & {
+  /** Each run's stage funnel by run id, for a wave without shared findings. */
+  funnels: Readonly<Record<string, ChatSessionStageFunnel | null>>;
+  /** Why this wave's sessions did not start, else null. */
+  launchFailures: RunLaunchFailures[] | null;
+  /**
+   * Live reads, mounted only where their data is used: the funnels on a
+   * wave without shared findings, the launch failures when a session did
+   * not start.
+   */
+  reads?: { funnels?: ReactNode; launchFailures?: ReactNode };
+}) {
   const model = useMemo(
     () =>
       journeyFindings
@@ -155,45 +250,13 @@ export function SwarmFindingsTab({
   // session did not start, so an ordinary wave issues no extra query.
   const someSessionsDidNotStart =
     model.launch.failed + model.launch.rateLimited > 0;
-  const runIds = useMemo(() => wave.runs.map((run) => run.runId), [wave.runs]);
-  // Keyed to the runs it was read for, so a reason read for one wave is never
-  // shown on the next while that one's read is still in flight.
-  const runKey = runIds.join("\0");
-  const [launchFailures, setLaunchFailures] = useState<{
-    runKey: string;
-    value: RunLaunchFailures[];
-  } | null>(null);
-  const receiveLaunchFailures = useCallback(
-    (value: RunLaunchFailures[]) =>
-      // Bails out on an equal answer. The effect that calls this keys on the
-      // query result, so a source that re-allocates an unchanged answer would
-      // otherwise loop: set state, render, new object, set state.
-      setLaunchFailures((prev) =>
-        prev?.runKey === runKey &&
-        JSON.stringify(prev.value) === JSON.stringify(value)
-          ? prev
-          : { runKey, value },
-      ),
-    [runKey],
-  );
   const launchReason =
-    someSessionsDidNotStart && launchFailures?.runKey === runKey
-      ? describeLaunchFailures(launchFailures.value)
+    someSessionsDidNotStart && launchFailures
+      ? describeLaunchFailures(launchFailures)
       : null;
-  // A backend that predates the query throws on subscribe; the boundary turns
-  // that into no reason line rather than a broken tab, without filing the
-  // expected dark ship as an error. Keyed to the wave, so one failed read does
-  // not leave the line off every later wave this tab shows.
-  const launchFailuresRead = someSessionsDidNotStart ? (
-    <ErrorBoundary
-      key={runKey}
-      fallback={null}
-      isExpectedError={isLaunchFailuresUnavailable}
-      onError={reportAmbiguousLaunchFailuresError}
-    >
-      <LaunchFailuresRead runIds={runIds} onRead={receiveLaunchFailures} />
-    </ErrorBoundary>
-  ) : null;
+  const launchFailuresRead = someSessionsDidNotStart
+    ? reads?.launchFailures
+    : null;
 
   // Keyed by name, not index: `deriveSwarmFindingsModel` sorts personas
   // alphabetically, so a live wave adding a persona would shift indices under
@@ -245,10 +308,34 @@ export function SwarmFindingsTab({
       </p>
     );
 
+  const summaryCard = SHOW_RUN_REPORT_FINDINGS ? (
+    <FindingsSummaryCard
+      sessionCount={model.sessionCount}
+      summary={summary.lines}
+      recommendation={recommendation}
+      narration={waveProse}
+      launchReason={launchReason}
+      footnotes={journeyFindings ? wireFindingsFootnotes(journeyFindings) : []}
+    />
+  ) : null;
+
+  // Launch diagnostics come from recorded attempts and still help readers
+  // understand why the run has no evidence while the summary card is hidden.
+  const launchNotice =
+    summary.kind === "not_launched"
+      ? journeyFindings
+        ? "No sessions launched."
+        : summary.lines.join(" ")
+      : null;
+  const launchStatus =
+    !SHOW_RUN_REPORT_FINDINGS && (launchNotice || launchReason) ? (
+      <div className="mb-4 space-y-2 text-sm text-muted-foreground">
+        {launchNotice && <p>{launchNotice}</p>}
+        <FindingsLaunchReason reason={launchReason} />
+      </div>
+    ) : null;
+
   if (!persona) {
-    // No persona to show. With a wire payload the summary card still has
-    // something true to say (e.g. "No sessions launched."); without one there
-    // is genuinely nothing here, and an empty card would read as a finding.
     if (!journeyFindings) {
       return (
         <div
@@ -264,44 +351,29 @@ export function SwarmFindingsTab({
       <div data-testid="swarm-findings-tab">
         {launchFailuresRead}
         {jobStatus}
-        <FindingsSummaryCard
-          sessionCount={model.sessionCount}
-          summary={summary.lines}
-          recommendation={recommendation}
-          narration={waveProse}
-          launchReason={launchReason}
-          footnotes={wireFindingsFootnotes(journeyFindings)}
-        />
+        {summaryCard ?? launchStatus ?? (
+          <p className="text-sm text-muted-foreground">
+            No session evidence available.
+          </p>
+        )}
       </div>
     );
   }
 
   return (
     <div className="w-full" data-testid="swarm-findings-tab">
-      <ErrorBoundary fallback={null}>
-        {!journeyFindings &&
-          wave.runs.map((run) => (
-            <RunFunnelRead
-              key={run.runId}
-              runId={run.runId}
-              onRead={receiveFunnel}
-            />
-          ))}
-      </ErrorBoundary>
+      {journeyFindings ? null : reads?.funnels}
       {launchFailuresRead}
       {jobStatus}
-      <FindingsSummaryCard
-        sessionCount={model.sessionCount}
-        summary={summary.lines}
-        recommendation={recommendation}
-        narration={waveProse}
-        launchReason={launchReason}
-        footnotes={
-          journeyFindings ? wireFindingsFootnotes(journeyFindings) : []
-        }
-      />
+      {summaryCard ?? launchStatus}
       {overview ? (
-        <ul aria-label="Persona sentiment" className="mt-3 grid gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
+        <ul
+          aria-label="Persona sentiment"
+          className={cn(
+            "grid gap-2 @lg:grid-cols-2 @3xl:grid-cols-3",
+            summaryCard && "mt-3",
+          )}
+        >
           {model.personas.map((persona) => (
             <li
               key={persona.name}
@@ -322,7 +394,11 @@ export function SwarmFindingsTab({
         </ul>
       ) : (
         <>
-          <SectionLabel className="mb-2.5 mt-7">Choose a persona</SectionLabel>
+          <SectionLabel
+            className={SHOW_RUN_REPORT_FINDINGS ? "mb-2.5 mt-7" : "mb-2.5"}
+          >
+            Choose a persona
+          </SectionLabel>
           <div className="mb-3">
             <FindingsPersonaTabs
               personas={model.personas}

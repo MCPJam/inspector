@@ -41,6 +41,8 @@ import { CreateHostDialog } from "@/components/hosts/CreateHostDialog";
 import { navigateToPromotedTestCase } from "@/components/chat-v2/shared/promote-to-eval-navigation";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { buildServerBasedSuiteName } from "@/components/evals/suite-environment-utils";
+import { useOpenSessionDraft } from "@/components/chat-v2/shared/use-open-session-draft";
+import { seedTitleFromPrompt } from "@/components/chat-v2/shared/case-title";
 
 type SaveAsTestCaseActionProps = {
   /**
@@ -79,7 +81,10 @@ type DestinationMode = "existing" | "new";
 /**
  * Per-user-message overflow action that promotes a single chat turn into a
  * test case. The backend rejects turns with no observed tool calls; create
- * a negative test directly from the Evals suite when one is needed.
+ * a negative test directly from the Evals suite when one is needed. Behind
+ * `eval-recorded-cases`, it opens the proposed case in the steps editor
+ * instead. This dialog is then only for a project with no suite to open it
+ * in, and it ends in the same draft, in the suite picked or created here.
  */
 export function SaveAsTestCaseAction({
   chatSessionId,
@@ -107,6 +112,17 @@ export function SaveAsTestCaseAction({
     onOpenChange?.(next);
   };
   const [submitting, setSubmitting] = useState(false);
+  const sessionDraft = useOpenSessionDraft(projectId);
+  const saveFromSession = async () => {
+    if (!projectId) return;
+    const outcome = await sessionDraft.open({
+      projectId,
+      session: { chatSessionId },
+      promptIndex,
+      serverNames,
+    });
+    if (outcome === "no-suite") setOpen(true);
+  };
   const [caseTitle, setCaseTitle] = useState(() =>
     seedTitleFromPrompt(promptPreview),
   );
@@ -231,10 +247,44 @@ export function SaveAsTestCaseAction({
     }
   };
 
+  // The backend save keeps only the prompt and its checks, not the recorded
+  // replies and approvals, so with recorded cases on the dialog opens the
+  // draft instead. Its proposed checks stand in for the tool-call switch.
+  const submitDraft = async () => {
+    if (!canSubmit || !projectId) return;
+    setSubmitting(true);
+    try {
+      const outcome = await sessionDraft.open({
+        projectId,
+        session: { chatSessionId },
+        promptIndex,
+        title: caseTitle.trim(),
+        serverNames,
+        ...(destinationMode === "existing"
+          ? { suiteId: selectedSuiteId }
+          : {
+              newSuite: {
+                name: newSuiteName.trim(),
+                ...(attachmentPickersEnabled && serverAttachmentId
+                  ? { serverAttachmentId }
+                  : {}),
+                ...(attachmentPickersEnabled && hostAttachments.length > 0
+                  ? { hostAttachments }
+                  : {}),
+              },
+            }),
+      });
+      if (outcome === "opened") setOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!canSubmit || !projectId) {
       return;
     }
+    if (sessionDraft.enabled) return submitDraft();
     setSubmitting(true);
     try {
       const result = (await saveAsTestCase({
@@ -316,10 +366,18 @@ export function SaveAsTestCaseAction({
               <button
                 type="button"
                 aria-label="Save this prompt as a test case"
+                aria-busy={sessionDraft.opening}
+                disabled={sessionDraft.opening}
                 className="flex size-6 shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
-                onClick={() => setOpen(true)}
+                onClick={() =>
+                  sessionDraft.enabled ? void saveFromSession() : setOpen(true)
+                }
               >
-                <Save className="h-3.5 w-3.5" aria-hidden />
+                {sessionDraft.opening ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="h-3.5 w-3.5" aria-hidden />
+                )}
               </button>
             </span>
           </TooltipTrigger>
@@ -332,8 +390,14 @@ export function SaveAsTestCaseAction({
             <DialogHeader className="space-y-1.5 pr-10">
               <DialogTitle>Save as test case</DialogTitle>
               <DialogDescription className="text-sm text-muted-foreground">
-                Saves this prompt, with its reply as the expected outcome. Turns
-                with no tool calls can&apos;t be saved here.
+                {sessionDraft.enabled ? (
+                  "Opens this prompt as a draft test case, with its recorded replies and approvals, for you to review and save."
+                ) : (
+                  <>
+                    Saves this prompt, with its reply as the expected outcome.
+                    Turns with no tool calls can&apos;t be saved here.
+                  </>
+                )}
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -473,17 +537,19 @@ export function SaveAsTestCaseAction({
                 </DestinationCard>
               </RadioGroup>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="save-as-test-case-assert-tools">
-                Also save each tool call
-              </Label>
-              <Switch
-                id="save-as-test-case-assert-tools"
-                checked={assertToolCalls}
-                onCheckedChange={setAssertToolCalls}
-                disabled={submitting}
-              />
-            </div>
+            {sessionDraft.enabled ? null : (
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="save-as-test-case-assert-tools">
+                  Also save each tool call
+                </Label>
+                <Switch
+                  id="save-as-test-case-assert-tools"
+                  checked={assertToolCalls}
+                  onCheckedChange={setAssertToolCalls}
+                  disabled={submitting}
+                />
+              </div>
+            )}
           </div>
           <DialogFooter className="border-t border-border/50 px-6 py-4">
             <Button
@@ -503,7 +569,7 @@ export function SaveAsTestCaseAction({
               {submitting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
               ) : null}
-              Save as test case
+              {sessionDraft.enabled ? "Review and save" : "Save as test case"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -526,10 +592,4 @@ export function SaveAsTestCaseAction({
       />
     </>
   );
-}
-
-function seedTitleFromPrompt(prompt: string | undefined): string {
-  if (!prompt) return "";
-  const trimmed = prompt.replace(/\s+/g, " ").trim();
-  return trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed;
 }

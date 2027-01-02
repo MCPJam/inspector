@@ -2,6 +2,10 @@ import { Loader2, Settings, Share2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
 import { ConformanceRunShareButton } from "./ConformanceRunActions";
+import {
+  ConformanceRunInCi,
+  type ConformanceCiTarget,
+} from "@/components/ci-cd/conformance-run-in-ci";
 import { detailDateFormat } from "./ConformanceHistory";
 
 /**
@@ -23,6 +27,7 @@ export function ConformanceRunHeader({
   shareServerName,
   onRunAgain,
   runDisabled,
+  ciTarget,
 }: {
   serverName: string;
   startedAt: number | null;
@@ -45,6 +50,8 @@ export function ConformanceRunHeader({
   shareServerName?: string;
   onRunAgain: () => void;
   runDisabled: boolean;
+  /** Set once a saved server's run finishes and CI can repeat it. */
+  ciTarget?: ConformanceCiTarget | null;
 }) {
   return (
     <DetailPageHeader
@@ -89,6 +96,7 @@ export function ConformanceRunHeader({
               </Button>
             )
           ) : null}
+          {ciTarget ? <ConformanceRunInCi target={ciTarget} /> : null}
           <Button
             size="sm"
             onClick={onRunAgain}

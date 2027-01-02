@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HARNESS_IDS } from "../host-config/types.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
 import type { SeededHostConfigInput } from "../host-config/templates/index.js";
+import { extensionProbeResultSchema } from "./extension-probe-result.js";
 
 /**
  * Zod schema for the host-compat catalog document + the envelope the backend
@@ -195,6 +196,9 @@ const hostCatalogMetadataSchema = z.object({
       dark: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
+  // MCP extension probe results (Kestral KES-1314), at most one per extension.
+  // Declared for the same reason as above: an undeclared key is stripped.
+  extensionProbeResults: z.array(extensionProbeResultSchema).optional(),
 });
 
 const hostConfigMcpProfileSchema = z

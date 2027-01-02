@@ -92,6 +92,69 @@ describe("extension operation outcomes", () => {
     ]);
   });
 
+  it("waits until a sent answer is applied before recording it", async () => {
+    let apply!: () => void;
+    const applied = new Promise<undefined>((resolve) => {
+      apply = () => resolve(undefined);
+    });
+    await observeExtensionOperation(
+      {
+        operation: "form_response",
+        profile: "chatgpt",
+        choice: "submit",
+        applied: () => applied,
+      },
+      async () => "sent",
+    );
+    expect(outcomes()).toEqual([]);
+    apply();
+    await vi.waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()).toEqual([
+      expect.objectContaining({
+        host_profile: "chatgpt",
+        outcome: "success",
+        error_code: "none",
+      }),
+    ]);
+  });
+
+  it("counts a sent decline the server failed to apply as a failure", async () => {
+    await expect(
+      observeExtensionOperation(
+        {
+          operation: "form_response",
+          choice: "decline",
+          applied: () =>
+            Promise.resolve(
+              Object.assign(new Error(secret), { code: "CONTINUATION_DENIED" }),
+            ),
+        },
+        async () => "sent",
+      ),
+    ).resolves.toBe("sent");
+    await vi.waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()).toEqual([
+      expect.objectContaining({
+        outcome: "failure",
+        error_code: "CONTINUATION_DENIED",
+      }),
+    ]);
+    expect(JSON.stringify(track.mock.calls)).not.toContain("SECRET");
+  });
+
+  it("records nothing when the turn applying the answer is stopped", async () => {
+    await observeExtensionOperation(
+      {
+        operation: "form_response",
+        applied: () =>
+          Promise.resolve(new DOMException("stopped", "AbortError")),
+      },
+      async () => "sent",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(outcomes()).toEqual([]);
+  });
+
   it("counts a refused result as a failure", async () => {
     await expect(
       observeExtensionOperation(

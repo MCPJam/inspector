@@ -658,10 +658,17 @@ environments.get(
       // is not merely unhelpful but wrong, and sends them to upgrade something
       // that is already current instead of fixing their access.
       if (!isMissingConvexFunctionError(error)) {
-        throw translateConvexError(
-          error,
-          "Environment capabilities could not be read",
-        );
+        // `getCapabilities` checks membership and no role, and refuses a
+        // missing project and a non-member with the same `opaqueRefusal`
+        // (`kind: 'forbidden'`). Both answer 404, so this route never says
+        // whether a project id exists.
+        throw translateConvexWriteError(error, {
+          resource: "Environment",
+          fallbackMessage: "Environment capabilities could not be read",
+          notFoundMessage:
+            "Environment or project not found, or you do not have access to it.",
+          adminFailureIsForbidden: false,
+        });
       }
       capabilities = {};
     }

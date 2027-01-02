@@ -156,6 +156,7 @@ const boxSpies = vi.hoisted(() => ({
   buildEvalBashTool: vi.fn(),
   peekPageTools: vi.fn(async () => undefined),
   buildHostedStepHandlers: vi.fn(),
+  buildLocalStepHandlers: vi.fn(),
 }));
 vi.mock("../step-handlers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../step-handlers")>();
@@ -166,6 +167,12 @@ vi.mock("../step-handlers", async (importOriginal) => {
     ) => {
       boxSpies.buildHostedStepHandlers(...args);
       return actual.buildHostedStepHandlers(...args);
+    },
+    buildLocalStepHandlers: (
+      ...args: Parameters<typeof actual.buildLocalStepHandlers>
+    ) => {
+      boxSpies.buildLocalStepHandlers(...args);
+      return actual.buildLocalStepHandlers(...args);
     },
   };
 });
@@ -231,6 +238,7 @@ import { defaultEvalExecutionBudgets } from "../../evals-runner.js";
 import { EVAL_SANDBOX_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { PLAYGROUND_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { provisionEvalSandbox } from "../../../utils/computers/control-plane-client.js";
+import { evalIterationChatSessionId } from "../../../utils/snapshot-upload-target.js";
 
 /**
  * The eval runner's end of the execution-budget contract.
@@ -494,6 +502,11 @@ describe.each(["local", "hosted"] as const)(
         capacity?: boolean;
         capacityAbort?: boolean;
         modelFree?: boolean;
+        attemptId?: string;
+        attemptIdForIteration?: (iterationId: string) => string | undefined;
+        activeAttemptId?: string;
+        replacementVerdictOnStaleWrite?: boolean;
+        cancel?: boolean;
       } = {},
     ) {
       vi.useFakeTimers();
@@ -526,7 +539,12 @@ describe.each(["local", "hosted"] as const)(
         status: "pending",
         result: "pending",
       })) as Array<Record<string, any>>;
+      const abortController = new AbortController();
       const recorder = {
+        executionAttemptIdFor: vi.fn(
+          (iterationId: string) =>
+            options.attemptIdForIteration?.(iterationId) ?? options.attemptId,
+        ),
         startIteration: vi.fn(
           async ({ iterationNumber }) => rows[iterationNumber - 1]._id,
         ),
@@ -547,11 +565,28 @@ describe.each(["local", "hosted"] as const)(
         ),
         mutation: vi.fn(async () => ({})),
         action: vi.fn(async (name, args) => {
+          const lifecycleWrite =
+            name === "testSuites:updateTestIteration" &&
+            (args.status === "timed_out" || args.status === "cancelled");
+          const row = rows.find((candidate) => candidate._id === args.iterationId)!;
+          if (
+            options.replacementVerdictOnStaleWrite &&
+            options.activeAttemptId &&
+            lifecycleWrite &&
+            args.attemptId !== options.activeAttemptId
+          ) {
+            Object.assign(row, { status: "completed", result: "passed" });
+          }
+          if (
+            options.activeAttemptId &&
+            lifecycleWrite &&
+            args.attemptId &&
+            args.attemptId !== options.activeAttemptId
+          ) {
+            throw new Error("stale execution attempt");
+          }
           if (name === "testSuites:updateTestIteration")
-            Object.assign(
-              rows.find((row) => row._id === args.iterationId)!,
-              args,
-            );
+            Object.assign(row, args);
         }),
       };
       const manager = {
@@ -567,6 +602,10 @@ describe.each(["local", "hosted"] as const)(
       let calls = 0;
       executeStepsMock.mockImplementation(async ({ isAborted }) => {
         calls += 1;
+        if (options.cancel) {
+          abortController.abort(new Error("cancelled by test"));
+          return { cancelled: true };
+        }
         if (calls === 2) {
           // The engine cooperates by returning cancellation, not by throwing.
           await new Promise<void>((resolve) => {
@@ -675,6 +714,7 @@ describe.each(["local", "hosted"] as const)(
         convexClient,
         convexHttpUrl: "https://example.convex.site",
         convexAuthToken: "token",
+        abortSignal: options.cancel ? abortController.signal : undefined,
         mcpClientManager: manager,
         executionBudgets: {
           ...defaultEvalExecutionBudgets(),
@@ -687,6 +727,41 @@ describe.each(["local", "hosted"] as const)(
       await pending;
       return { rows, recorder, convexClient };
     }
+
+    // Each iteration's plan, keyed by its own row, reaches the handlers that
+    // drive its turns; with the switch off there is none. Here a prompted case
+    // runs on the hosted runner whatever its model, and a case with no prompt
+    // on the local one.
+    it.each([true, false])(
+      "hands each iteration's trace context plan to its step handlers (switch on: %s)",
+      async (enabled) => {
+        if (enabled) vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "1");
+        await startRun({ modelFree: runner === "local" });
+        const build =
+          runner === "local"
+            ? boxSpies.buildLocalStepHandlers
+            : boxSpies.buildHostedStepHandlers;
+        // Iterations run concurrently, so compare in a stable order.
+        const sorted = (plans: unknown[]) =>
+          plans.map((plan) => JSON.stringify(plan ?? null)).sort();
+        const plans = build.mock.calls.map(
+          ([options]) =>
+            (options as { toolTraceContext?: unknown }).toolTraceContext,
+        );
+        expect(sorted(plans)).toEqual(
+          sorted(
+            ["iter-1", "iter-2", "iter-3"].map((id) =>
+              enabled
+                ? {
+                    chatSessionId: evalIterationChatSessionId(id),
+                    scheme: "position",
+                  }
+                : undefined,
+            ),
+          ),
+        );
+      },
+    );
 
     it("persists the turn clock before the iteration budget expires", async () => {
       const { rows } = await startRun({ turnTimeout: true });
@@ -717,6 +792,105 @@ describe.each(["local", "hosted"] as const)(
       }
     });
 
+    it("forwards the admitted attempt after resolving a delayed timeout row", async () => {
+      const attemptIdForIteration = vi.fn((iterationId: string) =>
+        iterationId === "iter-2" ? "attempt-current" : undefined,
+      );
+      const { convexClient } = await startRun({
+        capacityAbort: true,
+        attemptIdForIteration,
+      });
+      const timeoutWrites = convexClient.action.mock.calls.filter(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "timed_out",
+      );
+      expect(timeoutWrites).toEqual(
+        expect.arrayContaining([
+          expect.arrayContaining([
+            "testSuites:updateTestIteration",
+            expect.objectContaining({
+              iterationId: "iter-2",
+              attemptId: "attempt-current",
+            }),
+          ]),
+        ]),
+      );
+      expect(attemptIdForIteration).toHaveBeenCalledWith("iter-2");
+    });
+
+    it("keeps an old deadline callback from replacing the new verdict", async () => {
+      const attemptIdForIteration = vi.fn((iterationId: string) =>
+        iterationId === "iter-2" ? "attempt-old" : "attempt-current",
+      );
+      const { convexClient, rows } = await startRun({
+        capacityAbort: true,
+        attemptIdForIteration,
+        activeAttemptId: "attempt-current",
+        replacementVerdictOnStaleWrite: true,
+      });
+      const timeoutWrite = convexClient.action.mock.calls.find(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "timed_out" &&
+          (call[1] as Record<string, unknown>).iterationId === "iter-2",
+      );
+      expect(rows[1]).toMatchObject({ status: "completed", result: "passed" });
+      expect(timeoutWrite?.[1]).toMatchObject({ attemptId: "attempt-old" });
+      expect(attemptIdForIteration).toHaveBeenCalledWith("iter-2");
+    });
+
+    it("rejects a stale cancellation without replacing the new verdict", async () => {
+      const attemptIdForIteration = vi.fn(() => "attempt-old");
+      const { convexClient, rows } = await startRun({
+        cancel: true,
+        attemptIdForIteration,
+        activeAttemptId: "attempt-current",
+        replacementVerdictOnStaleWrite: true,
+      });
+      const cancelWrites = convexClient.action.mock.calls.filter(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "cancelled",
+      );
+
+      expect(rows[0]).toMatchObject({ status: "completed", result: "passed" });
+      expect(cancelWrites).toEqual(
+        expect.arrayContaining([
+          expect.arrayContaining([
+            "testSuites:updateTestIteration",
+            expect.objectContaining({ attemptId: "attempt-old" }),
+          ]),
+        ]),
+      );
+      expect(attemptIdForIteration).toHaveBeenCalledWith("iter-1");
+    });
+
+    it("fences cancellation writes and leaves unversioned rows unversioned", async () => {
+      const attemptIdForIteration = vi.fn(() => "attempt-current");
+      const { convexClient } = await startRun({
+        cancel: true,
+        attemptIdForIteration,
+      });
+      const cancelWrite = convexClient.action.mock.calls.find(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "cancelled",
+      );
+      expect(cancelWrite?.[1]).toMatchObject({
+        attemptId: "attempt-current",
+        status: "cancelled",
+      });
+
+      const legacyRun = await startRun({ capacityAbort: true });
+      const legacyTimeout = legacyRun.convexClient.action.mock.calls.find(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "timed_out",
+      );
+      expect(legacyTimeout?.[1]).not.toHaveProperty("attemptId");
+    });
+
     it("isolates iteration 2 and completes iterations 1 and 3", async () => {
       const { rows, recorder } = await startRun();
       expect(rows.map((row) => row.status)).toEqual([
@@ -744,13 +918,25 @@ describe.each(["local", "hosted"] as const)(
     });
 
     it("restores abort-the-run behavior under the compatibility switch", async () => {
-      const { recorder } = await startRun({ killSwitch: true });
+      const { recorder, convexClient } = await startRun({
+        killSwitch: true,
+        attemptId: "attempt-compat",
+      });
       expect(recorder.finalize).toHaveBeenCalledWith(
         expect.objectContaining({
           status: "timed_out",
           stopReason: "iteration_timeout",
         }),
       );
+      expect(
+        convexClient.action.mock.calls.some(
+          (call) =>
+            call[0] === "testSuites:updateTestIteration" &&
+            (call[1] as Record<string, unknown>).status === "timed_out" &&
+            (call[1] as Record<string, unknown>).attemptId ===
+              "attempt-compat",
+        ),
+      ).toBe(true);
     });
 
     it("keeps completed evidence and finalizes the run deadline for the backend sweep", async () => {
@@ -981,6 +1167,8 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
       recorder: {
         startIteration: vi.fn(async () => row._id),
         beginExecutionAttempt: vi.fn(async () => {}),
+        executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+        hostConfigIdFor: () => "host-1",
         finishIteration: vi.fn(async (args) => Object.assign(row, args)),
         finalize: vi.fn(async () => {}),
       },
@@ -1494,5 +1682,367 @@ describe("cancellation checker: deleted run", () => {
         new ConvexError({ code: "NOT_FOUND", message: "Project not found" }),
       ),
     ).toBe(true);
+  });
+});
+
+describe("a hosted write that finishes after Cancel", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("records the stopped row with the write as uncertain, not a finished run", async () => {
+    const write = { toolCallId: "c1", toolName: "create_item", serverId: "srv-1" };
+    // The turn's write returns and the turn finishes before the worker's next
+    // poll: only the read before the verdict can learn the run was cancelled.
+    executeStepsMock.mockImplementation(async () => {
+      const { acc } = boxSpies.buildHostedStepHandlers.mock.calls.at(-1)![0];
+      const turn = acc.iterationCalls.turn();
+      turn.call({ ...write, input: {}, stepIndex: 0, promptIndex: 0 });
+      turn.result({ toolCallId: "c1", isError: false });
+      acc.toolsCalledByPrompt[0] = [
+        { toolName: "create_item", arguments: {}, toolCallId: "c1" },
+      ];
+      runStatus = "cancelled";
+      return {};
+    });
+    let runStatus = "running";
+    const snapshot = { title: "Case", query: "Hello", model: "gpt-5-mini", provider: "openai" };
+    const row: Record<string, any> = {
+      _id: "iter-1",
+      testCaseId: "case-1",
+      iterationNumber: 1,
+      testCaseSnapshot: snapshot,
+      status: "pending",
+      result: "pending",
+    };
+    const updates: Array<Record<string, any>> = [];
+    await runEvalSuiteWithAiSdk({
+      suiteId: "suite-1",
+      runId: "run-1",
+      recorder: {
+        startIteration: vi.fn(async () => row._id),
+        beginExecutionAttempt: vi.fn(async () => {}),
+        executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+        finishIteration: vi.fn(async (args) => Object.assign(row, args)),
+        finalize: vi.fn(async () => {}),
+      },
+      config: {
+        tests: [
+          {
+            ...snapshot,
+            runs: 1,
+            testCaseId: "case-1",
+            expectedToolCalls: [],
+            promptTurns: [{ id: "turn-1", prompt: "Hello", expectedToolCalls: [] }],
+          },
+        ],
+        environment: { servers: ["srv-1"] },
+      },
+      orgModelConfigTarget: { projectId: "project-1" },
+      modelApiKeys: { openai: "sk-test" },
+      convexClient: {
+        query: vi.fn(async (name) =>
+          name === "testSuites:getTestSuiteRunDetails"
+            ? { iterations: [row] }
+            : { status: runStatus },
+        ),
+        mutation: vi.fn(async () => ({})),
+        action: vi.fn(async (name, args) => {
+          if (name === "testSuites:updateTestIteration") updates.push(args);
+        }),
+      },
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: {
+        getToolsForAiSdk: vi.fn(async () => ({})),
+        listTools: vi.fn(async () => ({ tools: [] })),
+        getAllToolAnnotations: vi.fn(() => ({})),
+        hasCachedToolAnnotations: vi.fn(() => true),
+        getConnectionStatus: vi.fn(() => "connected"),
+        listServers: vi.fn(() => ["srv-1"]),
+        getAllToolsMetadata: vi.fn(() => ({})),
+        executeTool: vi.fn(),
+      },
+      executionBudgets: defaultEvalExecutionBudgets(),
+    } as any);
+
+    expect(row.status).not.toBe("completed");
+    expect(updates).toContainEqual(
+      expect.objectContaining({
+        status: "cancelled",
+        actualToolCalls: [
+          { toolName: "create_item", arguments: {}, toolCallId: "c1" },
+        ],
+        metadata: expect.objectContaining({
+          uncertainWrites: [write],
+        }),
+      }),
+    );
+  });
+});
+
+describe("max concurrent cases across one launch", () => {
+  afterEach(() => {
+    harnessBoxOptionsOverride.current = undefined;
+    seedAttachmentsOverride.current = undefined;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  /** Runs one suite per target at once, as a Run all does, sharing a job key. */
+  async function runLaunch(args: {
+    targets: number;
+    cases: number;
+    holdMs: number;
+    maxConcurrentCases?: number;
+    runTimeoutMs?: number;
+    jobKey?: (target: number) => string;
+    /** Cancel one target's run this long after launch. */
+    cancel?: { target: number; afterMs: number };
+    /** Iterations per case; one by default. */
+    runs?: number;
+    /** A suite that boots no box: a plain model run. */
+    noBox?: boolean;
+  }) {
+    vi.useFakeTimers();
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
+    vi.stubEnv("MCPJAM_EVAL_ISOLATED_ITERATION_TIMEOUT", "1");
+    vi.stubEnv("E2B_API_KEY", "test-key");
+    vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "test-secret");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
+    let nextBox = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const json = (body: unknown) =>
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        if (!String(url).endsWith("/evals/sandbox/provision")) return json({});
+        nextBox++;
+        return json({
+          sandboxId: `sbx-${nextBox}`,
+          sandboxRowId: `row-${nextBox}`,
+          runtimeKind: "desktop-browser",
+          workdir: "/home/user",
+        });
+      }),
+    );
+    harnessBoxOptionsOverride.current = (options) => ({
+      ...options,
+      release: async () => {},
+      touch: vi.fn(async () => "touched" as const),
+    });
+    seedAttachmentsOverride.current = async () => ({ note: null });
+    const active = { now: 0, peak: 0 };
+    const started: string[] = [];
+    executeStepsMock.mockImplementation((options: any) => {
+      active.now++;
+      active.peak = Math.max(active.peak, active.now);
+      started.push(String(options?.test?.title ?? options?.testCase?.title ?? ""));
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          active.now--;
+          resolve({});
+        }, args.holdMs),
+      );
+    });
+    const finalized: Array<Record<string, unknown>> = [];
+    const launchedAt = Date.now();
+    const rowsByRun: Array<Map<string, Record<string, any>>> = [];
+    const runs = Array.from({ length: args.targets }, (_, target) => {
+      const rows = new Map<string, Record<string, any>>();
+      rowsByRun.push(rows);
+      const tests = Array.from({ length: args.cases }, (_, index) => ({
+        title: `Target ${target + 1} case ${index + 1}`,
+        query: "Open the page",
+        model: "gpt-5-mini",
+        provider: "openai",
+        runs: args.runs ?? 1,
+        testCaseId: `case-${index + 1}`,
+        expectedToolCalls: [],
+        promptTurns: [
+          { id: "turn-1", prompt: "Open the page", expectedToolCalls: [] },
+        ],
+      }));
+      return runEvalSuiteWithAiSdk({
+        suiteId: "suite-1",
+        runId: `run-${target + 1}`,
+        caseJobKey: args.jobKey?.(target) ?? "project-1:suite-1:group-1",
+        recorder: {
+          startIteration: vi.fn(async () => {
+            const id = `iter-${target}-${rows.size + 1}`;
+            rows.set(id, { _id: id, status: "pending", result: "pending" });
+            return id;
+          }),
+          beginExecutionAttempt: vi.fn(async () => {}),
+          finishIteration: vi.fn(async (update) =>
+            Object.assign(rows.get(update.iterationId) ?? {}, update),
+          ),
+          finalize: vi.fn(async (update) => {
+            finalized.push({ run: target + 1, ...update });
+          }),
+        },
+        config: { tests, environment: { servers: ["srv-1"] } },
+        suiteHostConfig: args.noBox
+          ? {}
+          : {
+              builtInToolIds: ["browser"],
+              browserToolPolicy: { mode: "allow_all" },
+            },
+        orgModelConfigTarget: { projectId: "project-1" },
+        modelApiKeys: { openai: "sk-test" },
+        convexClient: {
+          query: vi.fn(async (name) =>
+            name === "testSuites:getTestSuiteRunDetails"
+              ? { iterations: [...rows.values()] }
+              : {
+                  status:
+                    args.cancel?.target === target &&
+                    Date.now() - launchedAt >= args.cancel.afterMs
+                      ? "cancelled"
+                      : "running",
+                },
+          ),
+          mutation: vi.fn(async () => ({})),
+          action: vi.fn(async (name, update) => {
+            if (name === "testSuites:updateTestIteration")
+              Object.assign(rows.get(update.iterationId) ?? {}, update);
+          }),
+        },
+        convexHttpUrl: "https://example.convex.site",
+        convexAuthToken: "token",
+        mcpClientManager: {
+          getToolsForAiSdk: vi.fn(async () => ({})),
+          listTools: vi.fn(async () => ({ tools: [] })),
+          getAllToolAnnotations: vi.fn(() => ({})),
+          hasCachedToolAnnotations: vi.fn(() => true),
+          getConnectionStatus: vi.fn(() => "connected"),
+          listServers: vi.fn(() => ["srv-1"]),
+          getAllToolsMetadata: vi.fn(() => ({})),
+          executeTool: vi.fn(),
+        },
+        executionBudgets: {
+          ...defaultEvalExecutionBudgets(),
+          ...(args.runTimeoutMs ? { runTimeoutMs: args.runTimeoutMs } : {}),
+          ...(args.maxConcurrentCases
+            ? { maxConcurrentCases: args.maxConcurrentCases }
+            : {}),
+        },
+      } as any);
+    });
+    let settled = false;
+    void Promise.allSettled(runs).finally(() => {
+      settled = true;
+    });
+    while (!settled) await vi.advanceTimersByTimeAsync(1_000);
+    await Promise.all(runs);
+    return {
+      active,
+      started,
+      finalized,
+      startedPerRun: rowsByRun.map((rows) => rows.size),
+    };
+  }
+
+  it("runs one case at a time across every run of the launch", async () => {
+    const { active, started, finalized } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+    });
+    expect(active.peak).toBe(1);
+    expect(started).toHaveLength(6);
+    expect(finalized.map((update) => update.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+  });
+
+  it("runs a case's iterations one at a time by default", async () => {
+    const { active, started } = await runLaunch({ targets: 1, cases: 1, runs: 4, holdMs: 60_000, noBox: true });
+    expect(active.peak).toBe(1);
+    expect(started).toHaveLength(4);
+  });
+
+  it("runs a local case's iterations side by side up to the set limit", async () => {
+    vi.stubEnv("MCPJAM_EVAL_ITERATION_CONCURRENCY", "2");
+    const { active, started, finalized } = await runLaunch({ targets: 1, cases: 1, runs: 4, holdMs: 60_000, noBox: true });
+    expect(active.peak).toBe(2);
+    expect(started).toHaveLength(4);
+    expect(finalized.map((update) => update.status)).toEqual(["completed"]);
+  });
+
+  it("keeps a case that boots a box to one iteration at a time", async () => {
+    vi.stubEnv("MCPJAM_EVAL_ITERATION_CONCURRENCY", "2");
+    const { active } = await runLaunch({ targets: 1, cases: 1, runs: 3, holdMs: 60_000 });
+    expect(active.peak).toBe(1);
+  });
+
+  it("keeps separate launches on separate limits", async () => {
+    const { active } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      jobKey: (target) => `project-1:suite-1:run-${target + 1}`,
+    });
+    expect(active.peak).toBe(2);
+  });
+
+  it("starts every case at once without a limit", async () => {
+    const { active } = await runLaunch({ targets: 2, cases: 3, holdMs: 60_000 });
+    expect(active.peak).toBe(6);
+  });
+
+  it("never starts a cancelled run's queued cases, and the other run carries on", async () => {
+    // Turns go 1, 2, 1, 2...: run 2 is cancelled 90s in, while its first
+    // case runs and its other two wait in line.
+    const { finalized, startedPerRun } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      cancel: { target: 1, afterMs: 90_000 },
+    });
+    expect(startedPerRun[1]).toBeLessThan(3);
+    expect(startedPerRun[0]).toBe(3);
+    const byRun = Object.fromEntries(
+      finalized.map((update) => [update.run, update.status]),
+    );
+    expect(byRun).toEqual({ 1: "completed", 2: "cancelled" });
+  });
+
+  it("still times a capped run out while it runs its own cases", async () => {
+    // One run, one case at a time: three 60s cases need 3 minutes of its
+    // own running time against a 2-minute limit.
+    const { finalized } = await runLaunch({
+      targets: 1,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      runTimeoutMs: 2 * 60_000,
+    });
+    expect(finalized.map((update) => update.status)).toEqual(["timed_out"]);
+  });
+
+  it("does not count time waiting behind the other run toward a run's time limit", async () => {
+    // Six 60s cases one at a time take 6 minutes; each run spends only 3 of
+    // them running its own cases, inside a 4-minute run time limit.
+    const { finalized } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      runTimeoutMs: 4 * 60_000,
+    });
+    expect(finalized.map((update) => update.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
   });
 });

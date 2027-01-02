@@ -2,6 +2,11 @@ import type {
   SuiteJudgeSettings,
   CaseJudgeSettings,
 } from "./contract/judge-settings.js";
+import type {
+  CodeEvaluatorInput,
+  SuiteGradingInput,
+  SuiteScriptsInput,
+} from "./contract/code-evaluators.js";
 /**
  * Read and write eval **suite files** — the loader the contract module says is
  * a separate concern (`./contract/suite-file.ts:7-9`).
@@ -67,6 +72,8 @@ import {
   resolveEvalGradingValidityPolicy,
 } from "./contract/grading-policy.js";
 import type { EvalValidityCoverage } from "./contract/verdict-policy.js";
+import type { InputAnswer } from "./contract/input-answers.js";
+import type { ToolApproval } from "./contract/tool-approvals.js";
 
 // ── the input cap ────────────────────────────────────────────────────────────
 
@@ -175,6 +182,10 @@ export type ResolvedEvalSuiteFileCase = {
   suppressedSuiteStandardCheckIds?: string[];
   expectedOutput?: string;
   isNegativeTest: boolean;
+  /** What the run answers when a server asks a question. */
+  inputAnswers?: InputAnswer[];
+  /** What the run decides when the model calls a tool that needs approval. */
+  toolApprovals?: ToolApproval[];
   /** Resolved from `cases[].model`, else `defaults.model`. */
   model: string;
   /** Resolved from `defaults.provider`; cases cannot override it. */
@@ -265,6 +276,9 @@ export type ResolvedEvalSuiteFile = {
   target: EvalSuiteFileTarget;
   defaults: {
     judge?: SuiteJudgeSettings;
+    codeEvaluators?: CodeEvaluatorInput[];
+    scripts?: SuiteScriptsInput;
+    grading?: SuiteGradingInput;
     model: string;
     provider?: string;
     systemPrompt?: string;
@@ -611,6 +625,11 @@ export function resolveEvalSuiteFile(
     target: authored.target,
     defaults: {
       ...(defaults.judge === undefined ? {} : { judge: defaults.judge }),
+      ...(defaults.codeEvaluators === undefined
+        ? {}
+        : { codeEvaluators: defaults.codeEvaluators }),
+      ...(defaults.scripts === undefined ? {} : { scripts: defaults.scripts }),
+      ...(defaults.grading === undefined ? {} : { grading: defaults.grading }),
       model: defaults.model,
       ...(defaults.provider === undefined
         ? {}
@@ -680,6 +699,12 @@ function resolveCase(
       ? {}
       : { expectedOutput: authoredCase.expectedOutput }),
     isNegativeTest: authoredCase.isNegativeTest ?? false,
+    ...(authoredCase.inputAnswers === undefined
+      ? {}
+      : { inputAnswers: authoredCase.inputAnswers }),
+    ...(authoredCase.toolApprovals === undefined
+      ? {}
+      : { toolApprovals: authoredCase.toolApprovals }),
     model: authoredCase.model ?? defaults.model,
     ...(defaults.provider === undefined ? {} : { provider: defaults.provider }),
     iterations: authoredCase.iterations ?? defaults.iterations,
@@ -723,6 +748,9 @@ const SERVER_KEY_ORDER = ["name", "id"] as const;
  */
 const DEFAULTS_KEY_ORDER = [
   "judge",
+  "codeEvaluators",
+  "scripts",
+  "grading",
   "model",
   "provider",
   "repetitions",
@@ -733,6 +761,9 @@ const DEFAULTS_KEY_ORDER = [
 ] as const;
 const DEFAULTS_KEY_ORDER_V2 = [
   "judge",
+  "codeEvaluators",
+  "scripts",
+  "grading",
   "model",
   "provider",
   "iterations",
@@ -769,6 +800,8 @@ const CASE_KEY_ORDER = [
   "repetitions",
   "passThreshold",
   "isNegativeTest",
+  "inputAnswers",
+  "toolApprovals",
   "expectedOutput",
   "steps",
   "checks",
@@ -790,6 +823,8 @@ const CASE_KEY_ORDER_V2 = [
   "iterations",
   "passThreshold",
   "isNegativeTest",
+  "inputAnswers",
+  "toolApprovals",
   "expectedOutput",
   "steps",
   "assertions",

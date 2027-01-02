@@ -82,7 +82,7 @@ Handled for you, but worth knowing about if you see one in a log:
 
 - Leases last 30 minutes and are renewed automatically.
 - Each lease has its own spend and call ceiling; the SDK mints a fresh one when it is used up.
-- Your organization's credit balance and spend budget are checked on every call. "Spending limit reached" means add credits; it is not retried.
+- Your organization's credit balance and spend budget are checked on every call. The SDK does **not** automatically retry credit or spend-budget refusals (including `wait` refusals); it throws `McpjamLeaseError` (`code`, `status`, `details`, and `retryAfterSeconds` when `Retry-After` is sent — only on `wait` refusals with a known reset window, such as `holds_committed`, not top-level `recovery` or `isRetryable`). See [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) for the underlying HTTP `recovery` contract.
 - A suite revokes its leases when it finishes. If you build runs by hand, call `releaseMcpjamModelLeases()` in an `afterAll`.
 
 ```typescript

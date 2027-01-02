@@ -1,0 +1,221 @@
+/**
+ * Where a local sign-in with a project's saved client secret redeems its
+ * code, end to end through initiateOAuth and handleOAuthCallback: the backend
+ * when it can use the token endpoint (see mcp-oauth.test.ts), the browser for
+ * a creator whose OAuth server is local, and nowhere for anyone else.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockDiscoverOAuthServerInfo, mockRunOAuthStateMachine } = vi.hoisted(
+  () => ({
+    mockDiscoverOAuthServerInfo: vi.fn(),
+    mockRunOAuthStateMachine: vi.fn(),
+  })
+);
+
+vi.mock("@mcpjam/sdk/browser", async () => ({
+  ...(await vi.importActual<typeof import("@mcpjam/sdk/browser")>(
+    "@mcpjam/sdk/browser"
+  )),
+  discoverOAuthServerInfo: mockDiscoverOAuthServerInfo,
+  runOAuthStateMachine: mockRunOAuthStateMachine,
+}));
+vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
+vi.mock("@/lib/convex-site-url", () => ({
+  getConvexSiteUrl: () => "https://test.convex.site",
+}));
+
+const SECRET = "saved-project-secret";
+const marker = {
+  surface: "project" as const,
+  projectId: "proj_local",
+  serverId: "srv_keycloak",
+  serverName: "keycloak",
+  serverUrl: "http://localhost:3000/mcp",
+  accessScope: "project_member" as const,
+  initiatingUserId: "user_1",
+};
+
+function discovery(tokenEndpoint: string) {
+  const issuer = new URL(tokenEndpoint).origin;
+  return {
+    authorizationServerUrl: issuer,
+    resourceMetadataUrl: `${issuer}/.well-known/oauth-protected-resource`,
+    resourceMetadata: {
+      resource: marker.serverUrl,
+      authorization_servers: [issuer],
+    },
+    authorizationServerMetadata: {
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: tokenEndpoint,
+      response_types_supported: ["code"],
+    },
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("saved-secret token exchange route (local Inspector)", () => {
+  let authFetch: ReturnType<typeof vi.fn>;
+  let revealStatus: number;
+  let exchangedWith: Array<string | undefined>;
+
+  async function signIn(tokenEndpoint: string) {
+    mockDiscoverOAuthServerInfo.mockResolvedValue(discovery(tokenEndpoint));
+    const { writeHostedOAuthPendingMarker } = await import(
+      "@/lib/hosted-oauth-callback"
+    );
+    writeHostedOAuthPendingMarker(marker);
+    const { initiateOAuth } = await import("../mcp-oauth");
+    return initiateOAuth({
+      serverName: marker.serverName,
+      serverUrl: marker.serverUrl,
+      clientId: "keycloak-client",
+      hasClientSecret: true,
+      protocolVersion: "2025-11-25",
+    });
+  }
+
+  const calls = (path: string) =>
+    authFetch.mock.calls.filter(([url]) => String(url) === path).length;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.unstubAllEnvs();
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "false");
+    revealStatus = 200;
+    exchangedWith = [];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
+
+    authFetch = (await import("@/lib/session-token")).authFetch as ReturnType<
+      typeof vi.fn
+    >;
+    authFetch.mockReset();
+    authFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/web/oauth/client-secret") {
+        return revealStatus === 200
+          ? json({ success: true, clientSecret: SECRET })
+          : json(
+              {
+                error:
+                  "Only the user who added this server can reveal its client secret.",
+              },
+              revealStatus
+            );
+      }
+      if (url === "/api/web/oauth/session") {
+        return json({ success: true, sessionId: "session-1" });
+      }
+      return json({ success: true, kind: "generic", expiresAt: null });
+    });
+    (await import("@/lib/apis/web/context")).setApiContext({
+      projectId: marker.projectId,
+      serverIdsByName: { [marker.serverName]: marker.serverId },
+      getAccessToken: async () => null,
+    });
+
+    mockRunOAuthStateMachine.mockImplementation(async (config: any) => {
+      const getState = config.getState ?? (() => config.state);
+      const credentials = await config.loadPreregisteredCredentials();
+      if (!config.onAuthorizationRequest) {
+        exchangedWith.push(credentials.clientSecret);
+        config.updateState({ accessToken: "access", currentStep: "complete" });
+        return { completed: true, redirected: false, state: getState() };
+      }
+      const discovered = await mockDiscoverOAuthServerInfo();
+      config.updateState({
+        ...discovered,
+        clientId: credentials.clientId,
+        codeVerifier: "verifier",
+        state: "flow-state",
+        authorizationUrl: `${discovered.authorizationServerUrl}/authorize`,
+      });
+      try {
+        await config.onAuthorizationRequest({
+          authorizationUrl: getState().authorizationUrl,
+        });
+      } catch (error) {
+        return {
+          completed: false,
+          redirected: false,
+          state: getState(),
+          error: { message: (error as Error).message },
+        };
+      }
+      return { completed: false, redirected: true, state: getState() };
+    });
+
+    const { MCPOAuthProvider } = await import("../mcp-oauth");
+    vi.spyOn(MCPOAuthProvider.prototype, "redirectToAuthorization")
+      .mockResolvedValue(undefined);
+  });
+
+  it("lets the creator sign in through the browser when the OAuth server is local", async () => {
+    const result = await signIn("http://localhost:8080/realms/dev/token");
+
+    expect(result.success).toBe(true);
+    expect(calls("/api/web/oauth/session")).toBe(0);
+    expect(calls("/api/web/oauth/client-secret")).toBe(1);
+    const storedFlow = localStorage.getItem("mcp-oauth-flow-state-keycloak");
+    expect(storedFlow).not.toContain(SECRET);
+    expect(JSON.parse(String(storedFlow)).tokenExchange).toEqual({
+      route: "browser",
+      savedSecretTarget: { projectId: marker.projectId, serverId: marker.serverId },
+    });
+
+    const { handleOAuthCallback } = await import("../mcp-oauth");
+    const callback = await handleOAuthCallback("code", {
+      callbackState: "flow-state",
+    });
+
+    expect(callback.success).toBe(true);
+    expect(exchangedWith).toEqual([SECRET]);
+    expect(calls("/api/web/oauth/client-secret")).toBe(2);
+  });
+
+  it("stops before the redirect when a teammate can't use the secret", async () => {
+    revealStatus = 403;
+    const { MCPOAuthProvider } = await import("../mcp-oauth");
+    const { SAVED_SECRET_UNREACHABLE_ERROR } = await import(
+      "../token-exchange-route"
+    );
+
+    const result = await signIn("https://keycloak:8443/token");
+
+    expect(result).toMatchObject({
+      success: false,
+      error: SAVED_SECRET_UNREACHABLE_ERROR,
+    });
+    expect(MCPOAuthProvider.prototype.redirectToAuthorization).not.toHaveBeenCalled();
+    expect(calls("/api/web/oauth/session")).toBe(0);
+  });
+
+  it("uses the backend for a public OAuth server without reading the secret", async () => {
+    const result = await signIn("https://auth.example.com/token");
+
+    expect(result.success).toBe(true);
+    expect(calls("/api/web/oauth/session")).toBe(1);
+    expect(calls("/api/web/oauth/client-secret")).toBe(0);
+  });
+
+  it("surfaces a failed secret read instead of treating it as no access", async () => {
+    revealStatus = 500;
+    const { SAVED_SECRET_UNREACHABLE_ERROR } = await import(
+      "../token-exchange-route"
+    );
+
+    const result = await signIn("http://127.0.0.1:8080/token");
+
+    expect(result.success).toBe(false);
+    expect(result.error).not.toBe(SAVED_SECRET_UNREACHABLE_ERROR);
+    expect(calls("/api/web/oauth/session")).toBe(0);
+  });
+});

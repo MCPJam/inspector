@@ -47,6 +47,18 @@ describe("completed-turn persistence ownership", () => {
     expect(persist).toHaveBeenCalledOnce();
   });
 
+  it.each(["committed", "unknown"] as const)("preserves %s evidence when an interrupted retry is refused", async (commitDisposition) => {
+    const store = new CompletedTurnPersistence();
+    const retryHandle = store.register(owner, "immutable", "chat", "turn")!;
+    await store.rememberInterrupted(owner, {
+      outcome: "failed", failureKind: "timeout", commitDisposition, retryHandle,
+    });
+    const refusal = { outcome: "failed", failureKind: "http_error", status: 403, commitDisposition: "not-committed" } as const;
+    const expected = { ...refusal, commitDisposition };
+    expect(await store.retry(retryHandle, owner, async () => refusal)).toEqual(expected);
+    expect(await store.findInterrupted(owner)).toEqual(expected);
+  });
+
   it("expires, aborts in-flight retry, and bounds retained payloads per actor and globally", async () => {
     vi.useFakeTimers();
     const store = new CompletedTurnPersistence();

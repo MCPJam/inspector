@@ -1,3 +1,4 @@
+import { harnessToolApprovalRefusalReason } from "../harness-tool-approval";
 import { harnessToolOrigin } from "@/shared/tool-origin";
 import { qualifiedForwardingRuntime } from "../forwarding/runtime-contract.js";
 import { describe, expect, it, vi } from "vitest";
@@ -20,6 +21,8 @@ import { PINNED_CODEX_VERSION } from "../codex-appserver/bridge/app-server-proto
 import {
   buildBrokerDummyAuth,
   getHarnessAdapter,
+  supportsDurableApiApprovals,
+  supportsDurableManagedToolResults,
   harnessUsesExternalAccount,
   isHarnessId,
   patchClaudeCodeHarnessBootstrap,
@@ -47,6 +50,34 @@ const lastClaudeCodeSettings = () =>
 import { LOCAL_UNATTENDED_SANDBOX_POLICY } from "../codex-appserver/shared/sandbox-policy.js";
 
 describe("harness registry", () => {
+  it("requires host tools for durable Codex MCP approvals", () => {
+    const adapter = getHarnessAdapter("codex");
+    const required = { adapter, requireToolApproval: true, hasSelectedMcpServers: true };
+    expect(harnessToolApprovalRefusalReason({ ...required, mcpClient: "mcpjam" })).toBeUndefined();
+    expect(harnessToolApprovalRefusalReason({ ...required, mcpClient: "harness" })).toMatch(/cannot wait for approval/);
+  });
+
+  it("admits only the tested client pins after a public API worker restart", () => {
+    const allowed = HARNESS_IDS.filter(id => supportsDurableApiApprovals(getHarnessAdapter(id)));
+    expect(allowed.toSorted()).toEqual(["claude-code", "codex", "copilot-cli", "opencode"]);
+    for (const id of allowed) {
+      const adapter = getHarnessAdapter(id);
+      expect(supportsDurableApiApprovals({ ...adapter, pinnedRuntimeVersion: "unqualified" })).toBe(false);
+    }
+  });
+
+  it("admits durable form results only on host tools with a qualified pending-result pin", () => {
+    const qualified = HARNESS_IDS.filter((id) =>
+      supportsDurableManagedToolResults(getHarnessAdapter(id), "host-tools"),
+    );
+    expect(qualified.toSorted()).toEqual(["codex", "opencode"]);
+    for (const id of qualified) {
+      const adapter = getHarnessAdapter(id);
+      expect(supportsDurableManagedToolResults(adapter, "mcp-endpoint")).toBe(false);
+      expect(supportsDurableManagedToolResults({ ...adapter, pinnedRuntimeVersion: "unqualified" }, "host-tools")).toBe(false);
+    }
+  });
+
   it("authenticates the registered Cursor adapter through its restricted sandbox", async () => {
     const spawn = vi.fn(async () => ({} as never));
     const real = await vi.importActual<typeof import("@ai-sdk/harness-cursor")>("@ai-sdk/harness-cursor");
@@ -234,11 +265,13 @@ describe("harness registry", () => {
     expect(toNativeModel?.("openai/gpt-5")).toBeUndefined();
   });
 
-  it("maps Codex models via an allowlist (gpt-5 family only)", () => {
+  it("maps Codex models via an allowlist", () => {
     const { toNativeModel } = getHarnessAdapter("codex");
     expect(toNativeModel?.("openai/gpt-5-nano")).toBe("gpt-5-nano");
     expect(toNativeModel?.("openai/gpt-5.5")).toBe("gpt-5.5");
-    // Not a blanket strip: non-gpt-5 OpenAI ids ⇒ undefined (Codex default).
+    expect(toNativeModel?.("openai/gpt-6-astra")).toBe("gpt-6-astra");
+    expect(toNativeModel?.("openai/gpt-6-astral")).toBeUndefined();
+    // Not a blanket strip: unlisted OpenAI ids return undefined (Codex default).
     expect(toNativeModel?.("openai/o1")).toBeUndefined();
     // Non-OpenAI ids never map.
     expect(toNativeModel?.("anthropic/claude-haiku-4.5")).toBeUndefined();
@@ -1142,7 +1175,7 @@ function addUsage(total, usage) {
       }));
     });
 
-    it("enables threshold-based native search for forwarding or a qualified request", () => {
+    it("enables threshold-based native search for attached servers or a qualified request", () => {
       const adapter = getHarnessAdapter("claude-code");
       adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson, forwardingMcpJson: mcpJson });
       expect(createClaudeCodeHarness).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -1150,6 +1183,10 @@ function addUsage(total, usage) {
       }));
       expect(adapter.forwardingRuntime?.configurationVersion).toBe("tool-search-auto-v1");
       adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson });
+      expect(createClaudeCodeHarness).toHaveBeenLastCalledWith(expect.objectContaining({
+        env: expect.objectContaining({ ENABLE_TOOL_SEARCH: "auto" }),
+      }));
+      adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson: { mcpServers: {} } });
       expect(createClaudeCodeHarness).not.toHaveBeenLastCalledWith(expect.objectContaining({
         env: expect.objectContaining({ ENABLE_TOOL_SEARCH: expect.anything() }),
       }));
@@ -1322,18 +1359,19 @@ describe("cursor adapter (Cursor CLI / ACP)", () => {
     );
   });
 
-  it("sets Auto and explicit Cursor native model IDs", () => {
+  it("uses the negotiated Cursor default for Auto and sets explicit catalog IDs", () => {
     expect(
       cursor.toNativeModel?.("anthropic/claude-sonnet-4.5"),
     ).toBeUndefined();
-    expect(cursor.toNativeModel?.("cursor/auto")).toBe("default");
-    expect(cursor.toNativeModel?.("cursor/mini")).toBe("mini");
+    expect(cursor.toNativeModel?.("cursor/auto")).toBeUndefined();
+    expect(cursor.toNativeModel?.("cursor/composer-2.5")).toBe("composer-2.5");
   });
 
   it("declares the approval posture it can actually keep", () => {
     // Verified against a live cursor-agent: the ACP bridge pauses on its own
     // built-ins under "allow-reads".
     expect(cursor.supportsNativeToolApproval).toBe(true);
+    expect(cursor.liveApprovalRuntime).toBe(true);
     expect(cursor.approvalPermissionMode).toBe("allow-reads");
     expect(cursor.supportsMcpToolApproval).toBe(true);
     expect(cursor.forwardingRuntime?.boundApprovals).toBe(true);

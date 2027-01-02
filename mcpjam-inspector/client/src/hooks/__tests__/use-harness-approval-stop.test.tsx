@@ -16,10 +16,10 @@ const pending: UIMessage[] = [{ id: "assistant", role: "assistant", parts: [
 ] }];
 const owner = { projectId: "project", harnessId: "opencode" as const, chatSessionId: "chat" };
 
-function useTestChat() {
+function useTestChat(localConsentRevoked = false, consentRevokedError = false, initialMessages = pending) {
   const dispatchBlocked = useRef(false);
-  const [messages, setMessages] = useState(pending);
-  return { messages, dispatchBlocked, ...useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked }) };
+  const [messages, setMessages] = useState(initialMessages);
+  return { messages, dispatchBlocked, ...useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked, consentRevokedError }) };
 }
 
 beforeEach(() => {
@@ -28,6 +28,22 @@ beforeEach(() => {
 });
 
 describe("hosted harness approval Stop", () => {
+  it("closes the local approval and cancels its checkpoint without submitting a decision after revocation", () => {
+    const { result, rerender } = renderHook(({ revoked }) => useTestChat(revoked), {
+      initialProps: { revoked: false },
+    });
+    expect(result.current.messages[0].parts[1]).toMatchObject({ state: "approval-requested" });
+    rerender({ revoked: true });
+    expect(result.current.messages[0].parts[1]).toMatchObject({
+      state: "output-denied",
+      approval: { approved: false, reason: "Local folder consent was revoked." },
+    });
+    expect(lastAssistantMessageIsCompleteWithApprovalResponses({ messages: result.current.messages })).toBe(false);
+    expect(db.mutation).toHaveBeenCalledWith(expect.anything(), { ...owner, approvalIds: ["approval"] });
+    rerender({ revoked: false });
+    expect(result.current.messages[0].parts[1]).toMatchObject({ state: "output-denied" });
+  });
+
   it("waits for durable cancellation and does not synthesize a Deny continuation", async () => {
     const { result } = renderHook(useTestChat);
     expect(result.current.canStopApproval).toBe(true);
@@ -36,6 +52,27 @@ describe("hosted harness approval Stop", () => {
     expect(result.current.canStopApproval).toBe(false);
     expect(lastAssistantMessageIsCompleteWithApprovalResponses({ messages: result.current.messages })).toBe(false);
     expect(result.current.messages[0].parts[1]).toMatchObject({ state: "output-denied" });
+  });
+
+  it("closes the optimistic decision when the approval continuation refuses revoked consent", () => {
+    const optimistic: UIMessage[] = [{ ...pending[0], parts: [
+      { type: "dynamic-tool", toolName: "earlier", toolCallId: "earlier", state: "approval-responded",
+        input: {}, approval: { id: "earlier", approved: true } },
+      { type: "step-start" },
+      { type: "dynamic-tool", toolName: "qa_write", toolCallId: "call", state: "approval-responded",
+        input: {}, approval: { id: "approval", approved: true } },
+    ] }];
+    const { result, rerender } = renderHook(({ refused }) => useTestChat(false, refused, optimistic), {
+      initialProps: { refused: false },
+    });
+    expect(db.mutation).not.toHaveBeenCalled();
+    rerender({ refused: true });
+    expect(result.current.messages[0].parts[0]).toMatchObject({ state: "approval-responded" });
+    expect(result.current.messages[0].parts[2]).toMatchObject({
+      state: "output-denied",
+      approval: { approved: false, reason: "Local folder consent was revoked." },
+    });
+    expect(db.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), { ...owner, approvalIds: ["approval"] });
   });
 
   it("coalesces simultaneous Stop triggers", async () => {
@@ -59,6 +96,18 @@ describe("hosted harness approval Stop", () => {
     await waitFor(() => expect(result.current.canStopApproval).toBe(false));
     expect(result.current.messages[0].parts[1]).toMatchObject({ state: "output-denied" });
     expect(db.mutation).not.toHaveBeenCalled();
+  });
+
+  it("does not recheck cancelled approvals when unrelated messages change", async () => {
+    const { rerender } = renderHook(({ messages }: { messages: UIMessage[] }) => {
+      const dispatchBlocked = useRef(false);
+      const [, setMessages] = useState<UIMessage[]>(pending);
+      return useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked });
+    }, { initialProps: { messages: pending } });
+    await waitFor(() => expect(db.query).toHaveBeenCalledTimes(1));
+
+    rerender({ messages: [{ ...pending[0], parts: [...pending[0].parts, { type: "text", text: "unrelated" }] }] });
+    await waitFor(() => expect(db.query).toHaveBeenCalledTimes(1));
   });
 });
 

@@ -338,12 +338,14 @@ function reportCaseFromOAuthStep(
   unscoredIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   const output = summarizeHttpAttempts(step);
+  const pending = unscoredIds?.has(step.step);
   return {
     id: step.step,
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
-    ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+    ...(pending ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -726,7 +728,7 @@ function createOAuthReport(
 ): ConformanceReport {
   const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
   const unscoredIds = new Set(unscoredCheckIds);
-  const filtered = unscoredIds.size > 0;
+  const filtered = unscoredCheckIds.length > 0;
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>

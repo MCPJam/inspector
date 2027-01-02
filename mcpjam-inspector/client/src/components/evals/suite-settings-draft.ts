@@ -24,17 +24,27 @@
  */
 
 import type { EvalMatchOptions } from "@/shared/eval-matching";
+import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 import type { Predicate } from "@mcpjam/sdk/predicates";
 import {
   EVAL_ITERATION_RULE_LABELS,
   EVAL_PASS_CRITERION_SCOPE_LABELS,
   describeEvalPassCriterion,
   normalizeSuiteGatePolicy,
+  type CodeEvaluatorInput,
   type SuiteGatePolicyV1,
   evalExecutionBudgetsSchema,
 } from "@mcpjam/sdk/contract";
 import { ORDER_OPTIONS, ARGS_OPTIONS } from "./validators-section";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
+import {
+  describeCodeEvaluatorsChange,
+  describeCodeGradingChange,
+  normalizeCodeEvaluators,
+  readCodeGradingValues,
+  type SuiteGrading,
+  type SuiteScripts,
+} from "./code-grading/code-grading-values";
 import {
   describeGatePolicy,
   describeJudge,
@@ -63,6 +73,7 @@ export {
  */
 export type SuiteSettingsValues = {
   name: string;
+  accounts?: SharedEvalAccountSelection[];
   defaultPassCriteria: { minimumPassRate: number } | undefined;
   minIterations: number | undefined;
   computerEnvironmentId: string | undefined;
@@ -94,10 +105,10 @@ export type SuiteSettingsValues = {
    */
   gatePolicy: SuiteGatePolicyV1 | undefined;
   /**
-   * AUTHORED execution budgets, one draft key per clock.
+   * AUTHORED execution budgets, one draft key per budget.
    *
-   * Five keys rather than one object so a dirty badge names the clock that is
-   * actually dirty — the same reason `policy` and `iterations` were split. They
+   * One key each rather than one object so a dirty badge names the budget
+   * that is actually dirty — the same reason `policy` and `iterations` were split. They
    * are nonetheless SAVED as one object (see `toUpdateArgs`), because that is
    * the shape the mutation takes.
    *
@@ -111,6 +122,12 @@ export type SuiteSettingsValues = {
   iterationTimeoutMs: number | undefined;
   runTimeoutMs: number | undefined;
   turnRetries: number | undefined;
+  /** Not a clock: `undefined` is no limit, since there is no default. */
+  maxConcurrentCases: number | undefined;
+  /** EFTW-90, each saved whole; `undefined` is none, and a clear sends `null`. */
+  scripts?: SuiteScripts;
+  grading?: SuiteGrading;
+  codeEvaluators?: CodeEvaluatorInput[];
 };
 
 /** The v2 defaults a case inherits. Fractions in [0,1], never percents. */
@@ -128,6 +145,7 @@ export type SuiteSettingsKey = keyof SuiteSettingsValues;
 
 export const SUITE_SETTINGS_KEYS: readonly SuiteSettingsKey[] = [
   "name",
+  "accounts",
   "defaultPassCriteria",
   "minIterations",
   "computerEnvironmentId",
@@ -143,6 +161,10 @@ export const SUITE_SETTINGS_KEYS: readonly SuiteSettingsKey[] = [
   "iterationTimeoutMs",
   "runTimeoutMs",
   "turnRetries",
+  "maxConcurrentCases",
+  "scripts",
+  "grading",
+  "codeEvaluators",
 ];
 
 export type SuiteSettingsDraft = {
@@ -236,6 +258,7 @@ export function suiteImageSetting(suite: {
 /** Read a suite document into the draft's value shape. */
 export function readSuiteSettingsValues(suite: {
   name?: string;
+  accounts?: SharedEvalAccountSelection[];
   defaultPassCriteria?: { minimumPassRate?: number };
   minIterations?: number;
   environment?: { computerEnvironmentId?: string };
@@ -257,10 +280,15 @@ export function readSuiteSettingsValues(suite: {
     iterationTimeoutMs?: number;
     runTimeoutMs?: number;
     turnRetries?: number;
+    maxConcurrentCases?: number;
   };
+  scripts?: SuiteScripts | null;
+  grading?: SuiteGrading | null;
+  codeEvaluators?: CodeEvaluatorInput[] | null;
 }): SuiteSettingsValues {
   return {
     name: suite.name ?? "",
+    accounts: suite.accounts,
     defaultPassCriteria:
       suite.defaultPassCriteria?.minimumPassRate === undefined
         ? undefined
@@ -285,6 +313,9 @@ export function readSuiteSettingsValues(suite: {
     iterationTimeoutMs: suite.executionBudgets?.iterationTimeoutMs,
     runTimeoutMs: suite.executionBudgets?.runTimeoutMs,
     turnRetries: suite.executionBudgets?.turnRetries,
+    maxConcurrentCases: suite.executionBudgets?.maxConcurrentCases,
+    ...readCodeGradingValues(suite),
+    codeEvaluators: normalizeCodeEvaluators(suite.codeEvaluators),
   };
 }
 
@@ -450,7 +481,8 @@ export type ExecutionBudgetDraftKey =
   | "toolCallTimeoutMs"
   | "iterationTimeoutMs"
   | "runTimeoutMs"
-  | "turnRetries";
+  | "turnRetries"
+  | "maxConcurrentCases";
 
 /**
  * Every clock the authored schema carries, taken from the schema rather than
@@ -511,9 +543,10 @@ export function outOfRangeBudgetKeys(
   return EXECUTION_BUDGET_DRAFT_KEYS.filter((key) => {
     const value = values[key];
     if (value === undefined) return false;
-    // Not a number at all is out of range too: a control that parsed junk into
-    // NaN must not reach a save that would send it.
-    if (!Number.isFinite(value)) return true;
+    // Not a whole number is out of range too: a control that parsed junk into
+    // NaN, or a count typed as 1.5, must not reach a save that would send it.
+    // Clocks are stored in whole milliseconds, so this never trips them.
+    if (!Number.isInteger(value)) return true;
     const bounds = EXECUTION_BUDGET_DRAFT_BOUNDS[key];
     return value < bounds.min || value > bounds.max;
   });
@@ -531,7 +564,13 @@ export function outOfRangeBudgetKeys(
 export function normalizeSuiteSettingsValues(
   values: SuiteSettingsValues,
 ): SuiteSettingsValues {
-  return { ...values, name: values.name.trim() };
+  return {
+    ...values,
+    name: values.name.trim(),
+    // Blank scripts and paths drop away, as the platform drops them.
+    ...readCodeGradingValues(values),
+    codeEvaluators: normalizeCodeEvaluators(values.codeEvaluators),
+  };
 }
 
 /**
@@ -555,7 +594,9 @@ export function committedSuiteSettingsValues(
 }
 
 /**
- * The mutation arguments for exactly the keys that changed.
+ * The mutation arguments for dirty keys, plus the v2 policy pair when the
+ * first Code evaluator is added so the backend can initialize a missing
+ * suite rollout mode.
  *
  * NULL SEMANTICS ARE PRESERVED EXACTLY as the per-control writers had them:
  * the backend distinguishes an omitted field (leave it) from `null` (clear
@@ -582,11 +623,15 @@ export function toUpdateArgs(
 ): Record<string, unknown> {
   const args: Record<string, unknown> = { suiteId };
   const normalized = normalizeSuiteSettingsValues(draft.current);
-  for (const key of dirtyKeys(draft)) {
+  const dirty = dirtyKeys(draft);
+  for (const key of dirty) {
     const value = draft.current[key];
     switch (key) {
       case "name":
         args.name = normalized.name;
+        break;
+      case "accounts":
+        args.accounts = value ?? [];
         break;
       case "defaultPassCriteria":
         // OMITTED when absent, never `null`: the mutation's validator is
@@ -648,13 +693,14 @@ export function toUpdateArgs(
       case "iterationTimeoutMs":
       case "runTimeoutMs":
       case "turnRetries":
-        // WHOLE-OBJECT, however few of the five are dirty. The mutation takes
-        // `executionBudgets` as one value, so sending only the edited clock
-        // would clear the other four — the stored object is replaced, not
+      case "maxConcurrentCases":
+        // WHOLE-OBJECT, however few of them are dirty. The mutation takes
+        // `executionBudgets` as one value, so sending only the edited budget
+        // would clear the others — the stored object is replaced, not
         // merged. Assembling from `draft.current` sends every authored clock
         // whether or not it was touched this session.
         //
-        // All five arms share this, and assigning the same object five times
+        // Every arm shares this, and assigning the same object once per arm
         // is deliberate rather than guarded: it is idempotent, and a guard
         // would be one more thing to keep true.
         //
@@ -663,13 +709,30 @@ export function toUpdateArgs(
         // Omitting it would silently keep the budgets they just deleted.
         args.executionBudgets = authoredExecutionBudgets(draft.current);
         break;
+      case "scripts":
+      case "grading":
+      case "codeEvaluators":
+        // The whole value, which replaces the stored one; `null` clears it.
+        args[key] = normalized[key] ?? null;
+        break;
     }
+  }
+  const hadCodeEvaluators = (draft.base.codeEvaluators?.length ?? 0) > 0;
+  if (
+    !hadCodeEvaluators &&
+    dirty.includes("codeEvaluators") &&
+    (normalized.codeEvaluators?.length ?? 0) > 0 &&
+    normalized.verdictPolicyVersion === 2 &&
+    normalized.verdictPolicyDefaults !== undefined
+  ) {
+    args.verdictPolicyVersion = 2;
+    args.verdictPolicyDefaults = normalized.verdictPolicyDefaults;
   }
   return args;
 }
 
 /**
- * The five draft clocks as the object the mutation stores, or `null` when the
+ * The draft budgets as the object the mutation stores, or `null` when the
  * author has left every one of them empty.
  */
 function authoredExecutionBudgets(
@@ -686,6 +749,8 @@ function authoredExecutionBudgets(
     authored.runTimeoutMs = values.runTimeoutMs;
   if (values.turnRetries !== undefined)
     authored.turnRetries = values.turnRetries;
+  if (values.maxConcurrentCases !== undefined)
+    authored.maxConcurrentCases = values.maxConcurrentCases;
   return Object.keys(authored).length > 0 ? authored : null;
 }
 
@@ -709,6 +774,7 @@ const EXECUTION_BUDGET_CHANGE_LABELS = {
   iterationTimeoutMs: "Per-iteration timeout",
   runTimeoutMs: "Whole-run timeout",
   turnRetries: "Model call retries",
+  maxConcurrentCases: "Max concurrent cases",
 } as const;
 
 /**
@@ -724,6 +790,8 @@ function describeBudgetValue(
   key: keyof typeof EXECUTION_BUDGET_CHANGE_LABELS,
   value: number | undefined,
 ): string {
+  if (key === "maxConcurrentCases")
+    return value === undefined ? "No limit" : String(value);
   if (value === undefined) return "Platform default";
   if (key === "turnRetries")
     return `${value} ${value === 1 ? "retry" : "retries"}`;
@@ -802,6 +870,13 @@ export function describeChange(
         before: before.computerEnvironmentId ?? "None",
         after: after.computerEnvironmentId ?? "None",
       };
+    case "accounts":
+      return {
+        key,
+        label: "MCP server account defaults",
+        before: `${before.accounts?.length ?? 0} configured`,
+        after: `${after.accounts?.length ?? 0} configured`,
+      };
     case "defaultMatchOptions":
       return {
         key,
@@ -857,6 +932,7 @@ export function describeChange(
     case "iterationTimeoutMs":
     case "runTimeoutMs":
     case "turnRetries":
+    case "maxConcurrentCases":
       return {
         key,
         label: EXECUTION_BUDGET_CHANGE_LABELS[key],
@@ -870,6 +946,17 @@ export function describeChange(
         label: "Quality gate",
         before: describeGatePolicy(before.gatePolicy),
         after: describeGatePolicy(after.gatePolicy),
+      };
+    case "scripts":
+    case "grading":
+      return { key, ...describeCodeGradingChange(key, before, after) };
+    case "codeEvaluators":
+      return {
+        key,
+        ...describeCodeEvaluatorsChange(
+          before.codeEvaluators,
+          after.codeEvaluators,
+        ),
       };
   }
 }

@@ -1,6 +1,7 @@
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { logger } from "../../../utils/logger";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelMessage } from "ai";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
 const streamTextMock = vi.hoisted(() => vi.fn());
@@ -163,11 +164,13 @@ vi.mock("../needs-ephemeral-sandbox", async (importOriginal) => {
 import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
+import type { SuiteRunRecorder } from "../recorder";
 import {
   createConcurrencyLimiter,
   defaultEvalExecutionBudgets,
   runEvalSuiteWithAiSdk,
   runIterationUnderBudget,
+  summarizeGradeableEvalIterations,
   streamTestCase,
 } from "../../evals-runner";
 
@@ -289,13 +292,16 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       );
       infoSpy.mockRestore();
       expect(streamTextMock).toHaveBeenCalledTimes(2);
-      expect(result?.quickRunIterationOutcomes).toHaveLength(2);
+      expect(result?.quickRunIterationOutcomes).toHaveLength(4);
       expect(result?.quickRunIterationOutcomes?.[0].evaluation.passed).toBe(
         true,
       );
       expect(result?.quickRunIterationOutcomes?.[1].creditsExhausted).toBe(
         true,
       );
+      expect(
+        result?.quickRunIterationOutcomes?.slice(2).map((outcome) => outcome.skipped),
+      ).toEqual([true, true]);
       const skipped = convexClient.action.mock.calls.filter(
         ([name, args]) =>
           name === "testSuites:updateTestIteration" &&
@@ -313,6 +319,43 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       ]);
     },
   );
+
+  it("retains credit-skipped outcomes without persisted iteration IDs", async () => {
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw new Error("Credits exhausted");
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 4;
+    let nextId = 0;
+    convexClient.action.mockImplementation(async (name) => {
+      if (name !== "testSuites:startQuickRunIteration") {
+        return { iterationId: "iteration" };
+      }
+      const iterationNumber = ++nextId;
+      return {
+        iterationId:
+          iterationNumber <= 2 ? `iteration-${iterationNumber}` : undefined,
+      };
+    });
+
+    const result = await runEvalSuiteWithAiSdk(config as any);
+
+    expect(result?.quickRunIterationOutcomes).toHaveLength(4);
+    expect(result?.quickRunIterationOutcomes?.slice(2).map((outcome) => outcome.skipped))
+      .toEqual([true, true]);
+    expect(
+      result?.quickRunIterationOutcomes?.slice(2).map((outcome) => outcome.iterationId),
+    ).toEqual([undefined, undefined]);
+    const skipped = convexClient.action.mock.calls.filter(
+      ([name, args]) =>
+        name === "testSuites:updateTestIteration" &&
+        args.status === "skipped",
+    );
+    expect(skipped).toHaveLength(0);
+  });
 
   // OpenRouter answers a BYOK key with no balance with a 402 whose message
   // matches the MCPJam exhaustion phrases.
@@ -500,6 +543,16 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     );
   });
 
+  it("counts timeouts as failed suite trials and excludes skipped iterations", () => {
+    expect(
+      summarizeGradeableEvalIterations([
+        { evaluation: { passed: true } },
+        { evaluation: { passed: false }, timedOut: true },
+        { evaluation: { passed: false }, skipped: true },
+      ]),
+    ).toEqual({ total: 2, passed: 1, failed: 1 });
+  });
+
   it("skips the untouched row of a case that starts with a tool call once credits run out", async () => {
     const success = streamTextMock.getMockImplementation()!;
     streamTextMock
@@ -571,6 +624,11 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         name === "testSuites:updateTestIteration" && args.status === "skipped",
     );
     expect(skipped.map(([, args]) => args.iterationId)).toEqual(["row-3"]);
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.objectContaining({ total: 2, passed: 1, failed: 1 }),
+      }),
+    );
   });
 
   it("hands the run's bearer to finalize so evidence uploads as the launching user", async () => {
@@ -676,6 +734,56 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     };
   }
 
+  it("retains the started row ID when a legacy Quick attempt times out", async () => {
+    vi.useFakeTimers();
+    try {
+      let notifyStreamStarted: () => void = () => {};
+      const streamStarted = new Promise<void>((resolve) => {
+        notifyStreamStarted = resolve;
+      });
+      const rowStatuses = new Map<string, string>();
+      const iterationId = "legacy-quick-row";
+      convexClient.action.mockImplementation(async (name: string, args: any) => {
+        if (name === "testSuites:startQuickRunIteration") {
+          rowStatuses.set(iterationId, "running");
+          return { iterationId };
+        }
+        if (name === "testSuites:updateTestIteration") {
+          rowStatuses.set(args.iterationId, args.status);
+        }
+        return undefined;
+      });
+      streamTextMock.mockImplementationOnce(() => {
+        notifyStreamStarted();
+        return {
+          consumeStream: () => new Promise(() => {}),
+          response: new Promise(() => {}),
+          responseMessages: new Promise(() => {}),
+          steps: new Promise(() => {}),
+          totalUsage: new Promise(() => {}),
+          finishReason: new Promise(() => {}),
+        };
+      });
+
+      const run = runEvalSuiteWithAiSdk({
+        ...buildQuickRunConfig(),
+        executionBudgets: {
+          ...defaultEvalExecutionBudgets(),
+          unitTimeoutMs: 1,
+        },
+      } as any);
+      await streamStarted;
+      await vi.advanceTimersByTimeAsync(31_000);
+      const result = await run;
+
+      const returnedId = result?.quickRunIterationOutcomes?.[0]?.iterationId;
+      expect(returnedId).toBe(iterationId);
+      expect(rowStatuses.get(returnedId!)).toBe("timed_out");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails a pinned local run without cloud fallback when authorization disappears", async () => {
     const config = buildQuickRunConfig();
     config.config.tests[0].model = "claude-haiku-4.5";
@@ -692,6 +800,49 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     expect(localVenueMocks.prepare).toHaveBeenCalledTimes(1);
     expect(localVenueMocks.select).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(streamTextMock).not.toHaveBeenCalled();
+  });
+
+  it("stops local native work after the iteration start is refused", async () => {
+    const config = buildQuickRunConfig();
+    const refusal = new Error("Native iteration start was refused");
+    const recorder = {
+      runId: "quick-run",
+      suiteId: "suite-1",
+      startIteration: vi.fn(async () => "iter-native-local"),
+      finishIteration: vi.fn(async () => {}),
+      finalize: vi.fn(async () => {}),
+      nativeStartRefusalFor: vi.fn(() => refusal),
+    } satisfies SuiteRunRecorder;
+    const args = {
+      test: config.config.tests[0],
+      tools: {},
+      selectedServers: ["srv-1"],
+      mcpClientManager: config.mcpClientManager,
+      recorder,
+      modelApiKeys: config.modelApiKeys,
+      orgModelConfigTarget: { projectId: "project-1" },
+      convexHttpUrl: config.convexHttpUrl,
+      convexAuthToken: config.convexAuthToken,
+      convexClient: config.convexClient,
+      testCaseId: config.testCaseId,
+      suiteId: config.suiteId,
+      runId: null,
+      budgets: defaultEvalExecutionBudgets(),
+      harnessRuntimeVenue: "local" as const,
+      suiteHostConfig: { harness: "claude-code" },
+      emit: () => {},
+    } satisfies Parameters<typeof streamTestCase>[0];
+
+    await streamTestCase(args);
+
+    expect(recorder.startIteration).toHaveBeenCalledOnce();
+    expect(recorder.nativeStartRefusalFor).toHaveBeenCalledWith("iter-native-local");
+    expect(recorder.finishIteration).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", error: refusal.message }),
+    );
+    expect(localVenueMocks.prepare).not.toHaveBeenCalled();
     expect(generateTextMock).not.toHaveBeenCalled();
     expect(streamTextMock).not.toHaveBeenCalled();
   });
@@ -745,6 +896,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
 
     it("fails the iteration before its first turn when no box was booted", async () => {
       // A gap in the sandbox rule must not become a personal-computer run.
+      convexClient.query.mockResolvedValue({ status: "running", hostConfigId: "host-1" });
       sandboxNeedOverride.current = { needed: false, runtimeKind: "terminal" };
       await runEvalSuiteWithAiSdk(hostedHarnessQuickRun());
       const update = convexClient.action.mock.calls.find(
@@ -798,46 +950,50 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     mcpClientManager.getAllToolAnnotations.mockReturnValue({
       [toolName]: annotations,
     });
+    let resolveToolResult: ((messages: ModelMessage[]) => void) | undefined;
+    const responseMessages: Promise<ModelMessage[]> = expectedToolCall
+      ? new Promise<ModelMessage[]>((resolve) => {
+          resolveToolResult = resolve;
+        })
+      : Promise.resolve<ModelMessage[]>([
+          { role: "assistant", content: "Done" },
+        ]);
     streamTextMock.mockImplementationOnce((options: any) => ({
       consumeStream: async () => {
-        await options.tools[toolName].execute(
+        const output = await options.tools[toolName].execute(
           {},
           { toolCallId: "policy-call" },
         );
-      },
-      response: Promise.resolve({
-        modelId: "gpt-4-turbo",
-        messages: [
+        resolveToolResult?.([
           {
             role: "assistant",
-            content: expectedToolCall
-              ? [
-                  {
-                    type: "tool-call",
-                    toolName,
-                    toolCallId: "policy-call",
-                    input: {},
-                  },
-                ]
-              : "Done",
+            content: [
+              {
+                type: "tool-call",
+                toolName,
+                toolCallId: "policy-call",
+                input: {},
+              },
+            ],
           },
-        ],
-      }),
-      responseMessages: Promise.resolve([
-        {
-          role: "assistant",
-          content: expectedToolCall
-            ? [
-                {
-                  type: "tool-call",
-                  toolName,
-                  toolCallId: "policy-call",
-                  input: {},
-                },
-              ]
-            : "Done",
-        },
-      ]),
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "policy-call",
+                toolName,
+                output,
+              },
+            ],
+          },
+        ]);
+      },
+      response: responseMessages.then((messages) => ({
+        modelId: "gpt-4-turbo",
+        messages,
+      })),
+      responseMessages,
       steps: Promise.resolve([]),
       totalUsage: Promise.resolve({
         inputTokens: 1,
@@ -950,6 +1106,17 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
             toolName: "delete_task",
             toolCallId: "account-call",
             input: { id: "task-1", link_id: PERSONAL.connectionId },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "account-call",
+            toolName: "delete_task",
+            output: { content: [] },
           },
         ],
       },
@@ -4957,6 +5124,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         result: "cancelled",
         metadata: { stopReason: "user_cancelled" },
       });
+      expect(cancelWrite?.[1]).not.toHaveProperty("attemptId");
       // The reason the person will read, carried from the abort itself.
       expect((cancelWrite?.[1] as any).error).toBe(
         "Eval stream aborted by the client",

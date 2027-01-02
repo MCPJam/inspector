@@ -15,6 +15,12 @@ import { render, screen } from "@testing-library/react";
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Search: s,
+    Wrench: s,
     Box: s,
     Check: s,
     ChevronDown: s,

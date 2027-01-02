@@ -1,4 +1,5 @@
 import type { DesktopActivity } from "../../../shared/desktop-diagnostics";
+import type { LocalHarnessId } from "../../../shared/harness-descriptors";
 import type { SentryActor } from "../../../shared/sentry-identity";
 import type {
   UpdateStatus,
@@ -87,7 +88,7 @@ export interface ElectronAPI {
    * older than this preload would not carry the namespace either.
    */
   localHarness?: {
-    pickWorkspace: () => Promise<{
+    pickWorkspace: (authorization: string, harnessId: LocalHarnessId) => Promise<{
       workspaceGrantId: string;
       displayRoot: string;
     } | null>;

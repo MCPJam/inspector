@@ -1,3 +1,4 @@
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import { computeMeasuredIterationResult } from "./pass-criteria";
 import {
   iterationLatencyP50,
@@ -44,14 +45,6 @@ export function runNeedsIterationFold(run: EvalSuiteRunListItem): boolean {
   return run.metrics.results.unscored > 0;
 }
 
-function durationMs(iteration: EvalIteration): number | null {
-  const start = iteration.startedAt;
-  const end = iteration.updatedAt;
-  if (typeof start !== "number" || typeof end !== "number") return null;
-  if (end < start) return null;
-  return end - start;
-}
-
 /**
  * The effort an iteration ran at, read loosely off its execution record
  * (`execution.effectiveSettings.reasoningEffort`) exactly as the backend fold
@@ -91,6 +84,7 @@ export function runMetricsFromIterations(
     skipped: 0,
     unscored: 0,
     infraError: 0,
+    leftRecording: 0,
   };
   const durationsMs: number[] = [];
   let tokensTotal = 0;
@@ -113,11 +107,13 @@ export function runMetricsFromIterations(
           ? "setupFailed"
           : result === "infra_error"
             ? "infraError"
-            : result;
+            : result === "left_recording"
+              ? "leftRecording"
+              : result;
     results[bucket] += 1;
 
     if (iteration.status === "completed") {
-      const duration = durationMs(iteration);
+      const duration = iterationDurationMs(iteration);
       if (duration !== null) durationsMs.push(duration);
     }
     if (
@@ -172,10 +168,12 @@ export function runMetricsFromIterations(
 
   const latencyP50Ms = iterationLatencyP50([...iterations]);
   const latencyP95Ms = iterationLatencyP95([...iterations]);
+  // Like the backend fold: the bucket appears only when an iteration left.
+  const { leftRecording, ...counts } = results;
   return {
     version: 1,
     iterationCount: iterations.length,
-    results,
+    results: leftRecording > 0 ? results : counts,
     completedCount: durationsMs.length,
     ...(latencyP50Ms !== null ? { latencyP50Ms } : {}),
     ...(latencyP95Ms !== null ? { latencyP95Ms } : {}),

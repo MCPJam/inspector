@@ -21,6 +21,8 @@ import {
   type SuiteSkillsSource,
 } from "./suite-skills";
 import {
+  evalServerChange,
+  evalServerSkillState,
   leftOutChange,
   libraryChange,
   scopeChange,
@@ -37,6 +39,7 @@ export function SuiteSkillsField({
   disabled,
   editable,
   scopeOffered,
+  allowEvalServerSkills = false,
   labelAbove = false,
   onEdit,
 }: {
@@ -51,6 +54,7 @@ export function SuiteSkillsField({
    * MCP-server section's "pick an older version" needs, so that waits for it.
    */
   scopeOffered: boolean;
+  allowEvalServerSkills?: boolean;
   /** For a form whose labels sit over their fields. */
   labelAbove?: boolean;
   onEdit: (skills: SuiteSkillsEdit) => void;
@@ -59,6 +63,7 @@ export function SuiteSkillsField({
   if (!skillsEnabled) return null;
   const { value, across } = suiteSkillState(environments);
   const server = serverSkillState(environments);
+  const evalServer = evalServerSkillState(environments);
   const pill = (
     <SkillsPill
       variant="field"
@@ -92,6 +97,13 @@ export function SuiteSkillsField({
                 (row) => row.serverAttachmentId ?? null,
               ),
               onChange: (edit) => onEdit((row) => serverChange(row, edit)),
+              ...(allowEvalServerSkills || evalServer.value || evalServer.across.partialIds.size
+                ? { evalSkills: {
+                    ...evalServer,
+                    offerNew: allowEvalServerSkills && editable && !disabled,
+                    onChange: (edit) => onEdit((row) => evalServerChange(row, edit)),
+                  } }
+                : {}),
             }
           : undefined
       }

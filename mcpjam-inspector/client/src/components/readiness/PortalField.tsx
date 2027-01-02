@@ -27,10 +27,9 @@ import {
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { McpjamChecks } from "./McpjamChecks";
 
-/** The portal's error red: `destructive` keeps MCPJam's for MCPJam's results. */
-const PORTAL_ERROR = "text-[var(--portal-destructive)]";
+const PORTAL_ERROR = "text-destructive";
 const INPUT =
-  "rounded-lg border-transparent bg-muted text-sm placeholder:text-muted-foreground/70 aria-invalid:border-[var(--portal-destructive)]";
+  "rounded-lg border-transparent bg-muted text-sm placeholder:text-muted-foreground/70 aria-invalid:border-destructive";
 /** Controls a `<label for>` can name; the rest are groups it labels by id. */
 const LABELLED = ["text", "textarea", "select", "secret"];
 

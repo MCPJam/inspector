@@ -39,6 +39,8 @@ export interface HostedMrtrRound {
   /** Trusted owned-plugin driver only; ordinary rounds keep their existing editor. */
   pluginFormServiceScope?: { projectId: string; workspaceId: string };
   pluginFormProfile?: import("@/shared/plugin-extensions/form-plan").PluginFormProfile;
+  /** The client runtime the round's operation runs under (feature health). */
+  hostProfile?: "chatgpt" | "codex";
   /** `${continuationId}:${round}` — the dedupe/collection key. */
   key: string;
   continuationId: string;
@@ -60,10 +62,17 @@ export interface HostedMrtrRound {
  * spliced into the transcript, while a direct op resumes over
  * `/api/web/mrtr/resume`.
  */
+/**
+ * A sent answer. `applied` settles once the server used it, when that happens
+ * after the submit returns (a chat resume re-drives a turn nobody waits for):
+ * with nothing when it was applied, else with the error that stopped it.
+ */
+export type HostedMrtrSubmitted = { applied?: Promise<unknown> } | void;
+
 export interface HostedMrtrRoundHandlers {
   submit: (
     responses: Record<string, MrtrElicitationResponse>,
-  ) => Promise<void> | void;
+  ) => Promise<HostedMrtrSubmitted> | HostedMrtrSubmitted;
   /** Withdraw the durable continuation (user dismissed / unresumable). */
   cancel?: () => Promise<void> | void;
 }
@@ -90,7 +99,7 @@ interface HostedMrtrState {
   submit: (
     key: string,
     responses: Record<string, MrtrElicitationResponse>,
-  ) => Promise<void>;
+  ) => Promise<HostedMrtrSubmitted>;
   /** User withdrew the round: drop it and withdraw the durable continuation. */
   cancel: (key: string) => Promise<void>;
   /** A continuation reached a terminal state server-side — drop its rounds. */
@@ -156,7 +165,7 @@ export const useHostedMrtrStore = create<HostedMrtrState>((set, get) => ({
     }
     set({ responding: true });
     try {
-      await handlers.submit(responses);
+      const submitted = await handlers.submit(responses);
       // Only a settled submit drops the round: a throw means the continuation
       // is still pending server-side, so the dialog (and its collected
       // answers) must survive for a retry rather than vanish into a dead end.
@@ -165,6 +174,7 @@ export const useHostedMrtrStore = create<HostedMrtrState>((set, get) => ({
         rounds: s.rounds.filter((r) => r.key !== key),
         collection: s.collection?.key === key ? null : s.collection,
       }));
+      return submitted;
     } finally {
       set({ responding: false });
     }
