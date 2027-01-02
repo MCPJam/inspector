@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DriverErrorCode } from "../../src/driver/errors.js";
 import { DRIVER_PROTOCOL_VERSION } from "../../src/driver/protocol/index.js";
+import { RpcConnection } from "../../src/driver/rpc.js";
+import { startFakeMcpjam } from "./fixtures/fake-mcpjam.js";
 import { startMrtrServer } from "./fixtures/mrtr-server.js";
 import {
   scriptedProviderConfig,
@@ -395,5 +397,92 @@ describe("driver process", () => {
     child.stdin.end();
     const [code] = (await once(child, "exit")) as [number];
     expect(code).toBe(0);
+  }, 30_000);
+
+  it("flushes queued Python eval events and pending completions when stdin closes", async () => {
+    const backend = await startFakeMcpjam();
+    const main = fileURLToPath(new URL("../../src/driver/main.ts", import.meta.url));
+    const mockTransport = `data:text/javascript,${encodeURIComponent(`
+      globalThis.__MCPJAM_SDK_VERSION__ = "0.0.0-test";
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async (url, options) => {
+        if (String(url).startsWith(${JSON.stringify(backend.baseUrl)} + "/")) {
+          return originalFetch(url, options);
+        }
+        if (url !== "https://us.i.posthog.com/batch/") throw new Error("Unexpected request");
+        const events = JSON.parse(options.body).batch;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        for (const event of events) {
+          process.stderr.write(JSON.stringify({
+            event: event.event,
+            language: event.properties.sdk_language,
+            outcome: event.properties.outcome,
+            entryPoint: event.properties.entry_point,
+          }) + "\\n");
+        }
+        return new Response("{}");
+      };
+    `)}`;
+    const child = spawn(
+      process.execPath,
+      ["--import", mockTransport, "--import", "tsx", main],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          DO_NOT_TRACK: "0",
+          MCPJAM_TELEMETRY_DISABLED: "0",
+          MCPJAM_BASE_URL: backend.baseUrl,
+          MCPJAM_API_KEY: "sk_fixture",
+        },
+      }
+    );
+    const closed = once(child, "close");
+    const client = new RpcConnection(child.stdout, child.stdin);
+    client.handle("callback.invoke", () => null);
+    let received = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      received += text;
+    });
+    try {
+      await expect(client.request("driver.hello", {
+        protocolVersion: DRIVER_PROTOCOL_VERSION,
+        client: { name: "python", version: "1.0.0" },
+      })).resolves.toMatchObject({ protocolVersion: DRIVER_PROTOCOL_VERSION });
+      const manager = (await client.request("MCPClientManager.new", {})) as HandleResult;
+      const self = { $handle: manager.handle };
+      const tools = (await client.request("MCPClientManager.getTools", { self })) as HandleResult;
+      const runner = (await client.request("HostRunner.new", {
+        config: {
+          ...scriptedProviderConfig("http://127.0.0.1:1"),
+          tools: { $handle: tools.handle },
+          mcpClientManager: self,
+        },
+      })) as HandleResult;
+      const test = (await client.request("EvalTest.new", {
+        config: { id: "close-eval", name: "close-eval", execute: { $callback: "noop" } },
+      })) as HandleResult;
+      await client.request("EvalTest.run", {
+        self: { $handle: test.handle },
+        executor: { $handle: runner.handle },
+        options: { iterations: 1, mcpjam: { enabled: false } },
+      });
+      await expect(client.request("functions.runSuiteFile", {
+        sourceText: "unsupported input",
+        options: { servers: {}, inference: {} },
+      })).rejects.toBeDefined();
+      child.stdin.end();
+      await expect(closed).resolves.toEqual([0, null]);
+      const events = received.trim().split("\n").map((line) => JSON.parse(line));
+      expect(events).toHaveLength(3);
+      expect(events).toEqual(expect.arrayContaining([
+        { event: "eval_test_run_triggered", language: "python" },
+        { event: "sdk_run_completed", language: "python", entryPoint: "eval_test", outcome: expect.any(String) },
+        { event: "sdk_run_completed", language: "python", entryPoint: "suite_file", outcome: "errored" },
+      ]));
+    } finally {
+      child.kill();
+      await backend.close();
+    }
   }, 30_000);
 });
