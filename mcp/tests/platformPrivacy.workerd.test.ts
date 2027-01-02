@@ -1,86 +1,69 @@
 // @vitest-environment node
 // Node's fetch accepts redirect modes that the Workers runtime rejects, so the
 // options have to run inside workerd to be tested at all.
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { checkProperty } from "@mcpjam/testing/property";
-import { build } from "esbuild";
-import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { unstable_dev, type Unstable_DevWorker } from "wrangler";
 
-const API_ORIGIN = "https://platform.test";
-const ELSEWHERE = "https://elsewhere.test/";
+type Seen = { path: string; dnt: string | undefined };
 
-const WORKER = `
-import { PlatformApiClient } from "@mcpjam/sdk/platform";
-import { platformPrivacyOptions } from "./src/platformPrivacy.js";
-
-export default {
-  async fetch(request) {
-    const { optedOut, status } = await request.json();
-    const client = new PlatformApiClient({
-      baseUrl: "${API_ORIGIN}/api/v1/" + status,
-      getAuth: () => "sk_synthetic",
-      rateLimitRetries: 0,
-      ...platformPrivacyOptions(optedOut),
-    });
-    try {
-      await client.listProjects({});
-      return Response.json({ ok: true });
-    } catch (error) {
-      return Response.json({ ok: false, code: error.code, status: error.status });
-    }
-  },
-};
-`;
-
-type Seen = { url: string; dnt: string | null };
-
-let miniflare: Miniflare;
 let seen: Seen[] = [];
+let origin: string;
+let worker: Unstable_DevWorker;
+
+// A stand-in Platform API on loopback. The path names the status it answers.
+const api = createServer((request, response) => {
+  const path = request.url ?? "";
+  seen.push({ path, dnt: request.headers.dnt as string | undefined });
+  const status = Number(/^\/(\d+)\//.exec(path)?.[1] ?? 200);
+  if (status >= 300 && status < 400) {
+    response.writeHead(status, { location: `${origin}/elsewhere` }).end();
+    return;
+  }
+  response
+    .writeHead(status, { "content-type": "application/json" })
+    .end(JSON.stringify({ items: [] }));
+});
 
 beforeAll(async () => {
-  const bundle = await build({
-    stdin: {
-      contents: WORKER,
-      resolveDir: fileURLToPath(new URL("..", import.meta.url)),
-      loader: "ts",
-    },
-    bundle: true,
-    format: "esm",
-    platform: "neutral",
-    conditions: ["workerd", "worker", "import"],
-    mainFields: ["module", "main"],
-    external: ["node:*"],
-    write: false,
-  });
-  miniflare = new Miniflare(convertV4MiniflareOptions({
-    modules: true,
-    script: bundle.outputFiles[0].text,
-    compatibilityDate: "2025-03-10",
-    compatibilityFlags: ["nodejs_compat"],
-    // Every outbound request from the worker lands here, never on a network.
-    // The path names the status the Platform API answers with.
-    outboundService: (request) => {
-      seen.push({ url: request.url, dnt: request.headers.get("dnt") });
-      const status = Number(/\/api\/v1\/(\d+)\//.exec(request.url)?.[1]);
-      return status >= 300 && status < 400
-        ? new Response(null, { status, headers: { location: ELSEWHERE } })
-        : Response.json({ items: [] });
-    },
-  }));
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+  worker = await unstable_dev(
+    fileURLToPath(
+      new URL("./fixtures/platformPrivacy.worker.ts", import.meta.url)
+    ),
+    {
+      // Keep the deployed worker's config out of it: no bindings are needed.
+      config: fileURLToPath(
+        new URL("./fixtures/platformPrivacy.wrangler.jsonc", import.meta.url)
+      ),
+      ip: "127.0.0.1",
+      logLevel: "error",
+      experimental: { disableExperimentalWarning: true, watch: false },
+    }
+  );
 }, 60_000);
 
 afterAll(async () => {
-  await miniflare?.dispose();
+  await worker?.stop();
+  api.close();
 });
 
 async function call(optedOut: boolean, status: number) {
   seen = [];
-  const response = await miniflare.dispatchFetch("https://worker.test/", {
+  const response = await worker.fetch("/", {
     method: "POST",
-    body: JSON.stringify({ optedOut, status }),
+    body: JSON.stringify({ optedOut, baseUrl: `${origin}/${status}/api/v1` }),
   });
-  return { result: await response.json(), seen };
+  return {
+    result: (await response.json()) as { ok: boolean; status?: number },
+    seen,
+  };
 }
 
 describe("platform privacy options in workerd", () => {
@@ -89,7 +72,7 @@ describe("platform privacy options in workerd", () => {
       const { result, seen } = await call(optedOut, 200);
       expect(result).toEqual({ ok: true });
       expect(seen.map((request) => request.dnt)).toEqual([
-        optedOut ? "1" : null,
+        optedOut ? "1" : undefined,
       ]);
     }
   });
@@ -100,11 +83,11 @@ describe("platform privacy options in workerd", () => {
       async (draw) => {
         const status = draw.pick(statuses);
         const { result, seen } = await call(true, status);
-        if ((result as { ok: boolean }).ok) return "the redirect succeeded";
-        if ((result as { status: number }).status !== status) {
+        if (result.ok) return "the redirect succeeded";
+        if (result.status !== status) {
           return `expected the ${status} itself, got ${JSON.stringify(result)}`;
         }
-        if (seen.length !== 1 || seen[0].url === ELSEWHERE) {
+        if (seen.length !== 1 || seen[0].path === "/elsewhere") {
           return `followed: ${JSON.stringify(seen)}`;
         }
       },
