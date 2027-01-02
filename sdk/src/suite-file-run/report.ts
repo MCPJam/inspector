@@ -223,6 +223,17 @@ export const localEvalRunMetadataSchema = z
         host: z
           .object({
             templateId: z.string().nullable(),
+            /** The project's client the cases ran on (the file's, else its default). */
+            client: z
+              .object({
+                id: z.string(),
+                name: z.string(),
+                source: z.enum(["file", "default"]),
+                configId: z.string().optional(),
+                versionNumber: z.number().int().optional(),
+              })
+              .strict()
+              .optional(),
             clientInfo: z
               .object({ name: z.string(), version: z.string().optional() })
               .strict()
@@ -238,7 +249,8 @@ export const localEvalRunMetadataSchema = z
               name: z.string(),
               id: z.string().optional(),
               servers: z.array(z.string()).optional(),
-              executed: z.literal(false),
+              /** Whether the cases ran on this client (the file's first, on the app's engine). */
+              executed: z.boolean(),
             })
             .strict()
         ),
@@ -342,9 +354,18 @@ export const localEvalRunMetadataSchema = z
       .strict(),
     upload: z
       .object({
-        requested: z.literal(false),
+        requested: z.boolean(),
+        status: z.enum(["off", "uploaded", "keptLocal"]).optional(),
         declaredReportingMode: z.string(),
         note: z.string(),
+        runId: z.string().optional(),
+        suiteId: z.string().optional(),
+        projectId: z.string().optional(),
+        url: z.string().optional(),
+        iterationsCommand: z.string().optional(),
+        traceCommand: z.string().optional(),
+        reason: z.string().optional(),
+        fixCommand: z.string().optional(),
       })
       .strict(),
     warnings: z.array(z.string()),
@@ -376,8 +397,8 @@ export function isLocalEvalRunReport(
 // ── building ─────────────────────────────────────────────────────────────────
 
 export const LOCAL_UPLOAD_NOTE =
-  "Local runs never upload eval results or artifacts; the suite file's reporting " +
-  "preference is overridden for this invocation without modifying the file. " +
+  "Local runs stay on this machine by default unless --upload is passed; the suite file's reporting " +
+  "preference is ignored unless upload is explicitly requested. " +
   "MCPJam-hosted inference, when used, still makes inference and billing requests.";
 
 export class LocalEvalRunReportError extends Error {
@@ -690,12 +711,20 @@ function defaultsOf(meta: LocalEvalRunMetadata): "app" | "SDK" {
   return meta.execution.runner === "mcpjam-app" ? "app" : "SDK";
 }
 
+/** The project client a run used, as the summary and the HTML report name it. */
+function describeClient(meta: LocalEvalRunMetadata): string | undefined {
+  const client = meta.execution.host.client;
+  return client
+    ? `client "${client.name}"${client.source === "default" ? " (the project's default)" : ""}`
+    : undefined;
+}
+
 export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   const meta = report.metadata;
   const lines: string[] = [];
   const host = meta.execution.host.templateId
     ? `emulated host "${meta.execution.host.templateId}"`
-    : `no host template (${defaultsOf(meta)} defaults)`;
+    : (describeClient(meta) ?? `no host template (${defaultsOf(meta)} defaults)`);
   lines.push(
     `Local run — ${VERDICT_WORD[meta.verdict]} (${meta.verdictAuthority}; local execution, ${host})`
   );
@@ -780,9 +809,10 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
       `  LLM judge: configured but not run locally for ${unrunJudges} case(s) (advisory; not part of the verdict).`
     );
   }
-  if (meta.execution.declaredHosts.length > 0) {
+  const unexecuted = meta.execution.declaredHosts.filter((entry) => !entry.executed);
+  if (unexecuted.length > 0) {
     lines.push(
-      `  Declared hosts not executed: ${meta.execution.declaredHosts.map((entry) => entry.name).join(", ")}`
+      `  Declared hosts not executed: ${unexecuted.map((entry) => entry.name).join(", ")}`
     );
   }
   if (meta.execution.declaredEnvironment) {
@@ -798,7 +828,22 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   for (const warning of meta.warnings) {
     lines.push(`  warning: ${warning}`);
   }
-  lines.push("  Upload: off — local runs never upload results.");
+  if (meta.upload.status === "uploaded" && meta.upload.runId) {
+    lines.push(`  Upload: uploaded (run ${meta.upload.runId})`);
+    if (meta.upload.url) lines.push(`  View run: ${meta.upload.url}`);
+    if (meta.upload.iterationsCommand) {
+      lines.push(`  List iterations: ${meta.upload.iterationsCommand}`);
+    }
+    if (meta.upload.traceCommand) {
+      lines.push(`  Inspect trace: ${meta.upload.traceCommand}`);
+    }
+  } else if (meta.upload.status === "keptLocal") {
+    lines.push(`  Upload: kept local — ${meta.upload.note}`);
+  } else {
+    lines.push(
+      "  Upload: off — run stays local unless --upload is passed."
+    );
+  }
   return lines.join("\n");
 }
 
@@ -823,7 +868,14 @@ export function localRunJUnitProperties(
       "mcpjam.judge",
       `configured-not-run:${meta.cases.filter((entry) => entry.judge.skipReason === "localJudgeUnsupported").length}`,
     ],
-    ["mcpjam.upload", "off"],
+    [
+      "mcpjam.upload",
+      meta.upload.status === "uploaded"
+        ? `uploaded:${meta.upload.runId ?? ""}`
+        : meta.upload.status === "keptLocal"
+          ? "kept-local"
+          : "off",
+    ],
   ];
 }
 
@@ -864,8 +916,8 @@ export function renderLocalRunHtmlSection(
     meta.toolPolicy.blocks.length > 0
       ? `<p>Tool policy blocked ${meta.toolPolicy.blocks.length} call(s): ${escapeHtml(blockSummary(meta.toolPolicy.blocks))}</p>`
       : "",
-    meta.execution.declaredHosts.length > 0
-      ? `<p class="note">Declared hosts not executed: ${escapeHtml(meta.execution.declaredHosts.map((entry) => entry.name).join(", "))}</p>`
+    meta.execution.declaredHosts.some((entry) => !entry.executed)
+      ? `<p class="note">Declared hosts not executed: ${escapeHtml(meta.execution.declaredHosts.filter((entry) => !entry.executed).map((entry) => entry.name).join(", "))}</p>`
       : "",
     meta.execution.declaredEnvironment
       ? `<p class="note">Declared environment not resolved: ${escapeHtml(meta.execution.declaredEnvironment.name)}</p>`
@@ -882,11 +934,19 @@ export function renderLocalRunHtmlSection(
     .join("\n  ");
   const host = meta.execution.host.templateId
     ? `emulated host template "${meta.execution.host.templateId}"`
-    : `no host template (${defaultsOf(meta)} defaults)`;
+    : (describeClient(meta) ?? `no host template (${defaultsOf(meta)} defaults)`);
+  const uploadMeta =
+    meta.upload.status === "uploaded" && meta.upload.runId
+      ? meta.upload.url
+        ? `uploaded (<a href="${escapeHtml(meta.upload.url)}">run ${escapeHtml(meta.upload.runId)}</a>)`
+        : `uploaded (run ${escapeHtml(meta.upload.runId)})`
+      : meta.upload.status === "keptLocal"
+        ? "kept local"
+        : "local only";
   return `<section class="local-run">
   <h2>Local run</h2>
-  <p>Execution: <strong>local</strong>, ${escapeHtml(host)}. Verdict authority: ${escapeHtml(meta.verdictAuthority)} (policy v${meta.verdictPolicyVersion}). SDK ${escapeHtml(meta.execution.sdkVersion)}.</p>
-  <p class="meta">Suite ${escapeHtml(meta.suite.id)} · source sha256 ${escapeHtml(meta.suite.sourceHash)} · upload off</p>
+  <p>Execution: <strong>local</strong>, ${escapeHtml(host)}. Graded locally (policy v${meta.verdictPolicyVersion}). SDK ${escapeHtml(meta.execution.sdkVersion)}.</p>
+  <p class="meta">Suite ${escapeHtml(meta.suite.name || meta.suite.id)} · source sha256 ${escapeHtml(meta.suite.sourceHash)} · ${uploadMeta}</p>
   ${partial}
   <p class="totals">${meta.cases.filter((entry) => entry.verdict === "passed").length}/${meta.cases.length} cases passed · ${meta.population.executedIterations}/${meta.population.configuredIterations} configured iterations executed</p>
   ${reasons}

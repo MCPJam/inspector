@@ -153,9 +153,8 @@ describe("CaniuseCapabilityPage", () => {
 
   it.each([
     ["skills-over-mcp", "Skills over MCP"],
-    ["mcp-events", "Events"],
     ["client-credentials", "Client Credentials"],
-  ])("lists the %s extension with every client untested", (slug, title) => {
+  ])("lists the %s extension without inventing a probe result", (slug, title) => {
     renderCapability(slug);
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     expect(
@@ -168,6 +167,23 @@ describe("CaniuseCapabilityPage", () => {
     expect(
       screen.queryByRole("heading", { name: "Probe runs" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryAllByLabelText(/Last checked/)).toHaveLength(0);
+    expect(screen.getAllByLabelText(/No probe run yet/).length).toBeGreaterThan(0);
+  });
+
+  it("filters Events by delivery method", () => {
+    renderCapability("mcp-events");
+    for (const name of ["Push", "Poll", "Webhooks", "Any mode"]) {
+      const button = screen.getByRole("button", { name });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      if (name === "Any mode") continue;
+      const supported = within(screen.getByRole("region", { name: "Supported" }));
+      const chatgpt = supported.queryByRole("img", { name: /^ChatGPT\./ });
+      expect(Boolean(chatgpt)).toBe(name === "Webhooks");
+      const claudeCode = supported.queryAllByRole("img", { name: /^Claude Code/ });
+      expect(claudeCode.length > 0).toBe(name !== "Webhooks");
+    }
   });
 
   it("shows GitHub Copilot Desktop in the supported Tasks group", () => {
@@ -212,6 +228,25 @@ describe("CaniuseCapabilityPage", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/Last checked/);
     tap();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("distinguishes CLI support from a Skills probe and leaves other capabilities alone", () => {
+    const { unmount } = renderCapability("skills-over-mcp");
+    const partial = screen.getByRole("region", { name: "Partial" });
+    expect(
+      within(partial).getByRole("img", {
+        name: /^Claude Code\. Beta in interactive terminal sessions on v2\.1\.331 and later with supported models\. No probe run yet/,
+      }),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderCapability("sampling");
+    expect(
+      screen.getByRole("img", { name: /^Claude Code\. Last checked/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryAllByLabelText(/Beta in interactive terminal sessions/),
+    ).toHaveLength(0);
   });
 
   it("opens Capabilities on the first capability in the sidebar", () => {

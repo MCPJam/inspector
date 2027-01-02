@@ -1,12 +1,12 @@
 ---
 title: "CLI Telemetry"
-description: "Anonymous command-level telemetry, opt-outs, and debug mode"
+description: "Command-level telemetry, install IDs, opt-outs, and debug mode"
 icon: "activity"
 ---
 
-`mcpjam` collects anonymous command-level telemetry so we can understand CLI usage and reliability. Telemetry is designed for aggregate product insight, not user or server inspection.
+By default, `mcpjam` sends command-level events to PostHog to measure CLI usage and reliability. A random install ID links events from the same installation.
 
-Telemetry is enabled by default. The first command invocation that is not opted out writes `telemetry.json` with `enabled: true` and a random install UUID.
+PostHog receives the source IP address of the request and can store it with the event. The address may belong to a shared network, proxy or CI runner. To prevent the first event, pass `--no-telemetry` on your first command or [set an environment variable](#opt-out) before running the CLI.
 
 ## What's collected
 
@@ -42,7 +42,7 @@ Telemetry does not collect raw argv, URLs, hostnames, ports, tokens, headers, en
 
 ## Install ID
 
-Telemetry uses a random install UUID as the event `distinct_id`. The UUID is stored in the same platform cache directory used by update checks, in a `telemetry.json` file:
+The CLI uses a random install UUID as the event `distinct_id`. The first command with telemetry enabled writes the UUID and `enabled: true` to `telemetry.json` in the platform cache directory used for update checks.
 
 | Platform | Cache directory |
 |----------|-----------------|

@@ -64,6 +64,7 @@ function mockManager(
     listServers: vi.fn().mockReturnValue([]),
     hasServer: vi.fn().mockReturnValue(true),
     getInitializationInfo: vi.fn().mockReturnValue(undefined),
+    getServerCapabilities: vi.fn().mockReturnValue({}),
     // The turn asks each server for its log records, so a running tool call can show them.
     setPerRequestLogLevel: vi.fn(),
     onLogMessage: vi.fn(),
@@ -2291,5 +2292,139 @@ describe("prepareChatV2 isolated plugin servers", () => {
       expect.arrayContaining(["chosen_tool", "plugin_tool"]),
     );
     expect(result.unavailableServers?.size).toBe(0);
+  });
+});
+
+describe("built-in MCP resource tools in prepareChatV2", () => {
+  const baseModel = {
+    id: "gpt-4.1",
+    provider: "openai",
+    contextLength: 128_000,
+  } as any;
+
+  it("omits resource tools by default when mcpResourceTools is off", async () => {
+    const manager = mockManager({});
+    const result = await prepareChatV2({
+      mcpClientManager: manager,
+      selectedServers: ["docs"],
+      modelDefinition: baseModel,
+    });
+    expect(result.resourceToolNames).toEqual([]);
+    expect(result.allTools.list_mcp_resources).toBeUndefined();
+    expect(result.allTools.list_mcp_resource_templates).toBeUndefined();
+    expect(result.allTools.read_mcp_resource).toBeUndefined();
+  });
+
+  it("offers resource tools for a server with zero tools, even with PTD enabled, and excludes them from the PTD catalog", async () => {
+    const manyTools = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [
+        `tool_${i}`,
+        { description: `Tool ${i}`, inputSchema: {} },
+      ]),
+    );
+    const zeroToolsManager = mockManager({});
+    const zeroResult = await prepareChatV2({
+      mcpClientManager: zeroToolsManager,
+      selectedServers: ["resources-only"],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+    });
+    expect(zeroResult.resourceToolNames).toEqual([
+      "list_mcp_resources",
+      "list_mcp_resource_templates",
+      "read_mcp_resource",
+    ]);
+    expect(zeroResult.allTools.list_mcp_resources).toBeDefined();
+
+    const ptdManager = mockManager(manyTools);
+    const ptdResult = await prepareChatV2({
+      mcpClientManager: ptdManager,
+      selectedServers: ["big-server"],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+      progressiveToolDiscovery: { enabled: true },
+    });
+    expect(ptdResult.progressivePlan.enabled).toBe(true);
+    expect(ptdResult.resourceToolNames).toEqual([
+      "list_mcp_resources",
+      "list_mcp_resource_templates",
+      "read_mcp_resource",
+    ]);
+    const catalogNames = ptdResult.progressivePlan.catalog.map(
+      (e) => e.modelName,
+    );
+    expect(catalogNames).toContain("tool_0");
+    expect(catalogNames).not.toContain("list_mcp_resources");
+    expect(catalogNames).not.toContain("list_mcp_resource_templates");
+    expect(catalogNames).not.toContain("read_mcp_resource");
+    expect(Object.keys(ptdResult.allTools)).toEqual(
+      expect.arrayContaining([
+        "list_mcp_resources",
+        "list_mcp_resource_templates",
+        "read_mcp_resource",
+      ]),
+    );
+    const gated = gateToolsToActiveSubset(
+      ptdResult.allTools as Record<string, unknown>,
+      ptdResult.progressivePlan,
+      () => ptdResult.discoveryState,
+    );
+    const gatedRes = await (gated as any).list_mcp_resources.execute({}, {});
+    expect(gatedRes).toEqual({ resources: [] });
+  });
+
+  it("omits resource tools when no servers are selected or when a harness runs the turn", async () => {
+    const manager = mockManager({});
+    const noServer = await prepareChatV2({
+      mcpClientManager: manager,
+      selectedServers: [],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+    });
+    expect(noServer.resourceToolNames).toEqual([]);
+    expect(noServer.allTools.list_mcp_resources).toBeUndefined();
+
+    const harnessTurn = await prepareChatV2({
+      mcpClientManager: manager,
+      selectedServers: ["docs"],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+      harness: "claude-code",
+    });
+    expect(harnessTurn.resourceToolNames).toEqual([]);
+    expect(harnessTurn.allTools.list_mcp_resources).toBeUndefined();
+  });
+
+  it("offers only what the client's saved setting allows", async () => {
+    const result = await prepareChatV2({
+      mcpClientManager: mockManager({}),
+      selectedServers: ["docs"],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+      modelResources: {
+        list: true,
+        templates: false,
+        read: false,
+        omitUiFromLists: true,
+      },
+    });
+    expect(result.resourceToolNames).toEqual(["list_mcp_resources"]);
+    expect(result.allTools.read_mcp_resource).toBeUndefined();
+  });
+
+  it("lets an existing server tool win on a name clash", async () => {
+    const customTool = { description: "Server's own tool", execute: vi.fn() };
+    const manager = mockManager({ list_mcp_resources: customTool });
+    const result = await prepareChatV2({
+      mcpClientManager: manager,
+      selectedServers: ["docs"],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+    });
+    expect(result.allTools.list_mcp_resources).toBe(customTool);
+    expect(result.resourceToolNames).toEqual([
+      "list_mcp_resource_templates",
+      "read_mcp_resource",
+    ]);
   });
 });

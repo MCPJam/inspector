@@ -1,8 +1,11 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { gunzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { afterEach, expect, it, vi } from "vitest";
 import { POSTHOG_PROJECT_KEY as token } from "../../../shared/posthog-project";
 import relayRoutes, { relayBodyLimit } from "../relay";
+
+enableMockTelemetry();
 
 vi.mock("../../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config.js")>()),

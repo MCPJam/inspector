@@ -716,6 +716,15 @@ describe("UserTestingScenarioCreateFlow — a setup with no servers", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("never defaults to a newer app client without a driver", () => {
+    hostListState.hosts = [
+      { hostId: "app", name: "Native", runtime: "claude-ios-app", serverCount: 2, updatedAt: 99 },
+      { hostId: "host-2", name: "Loaded", serverCount: 2, updatedAt: 1 },
+    ];
+    renderFlow();
+    expect(screen.getByTestId("user-testing-create-clients-picker")).toHaveTextContent("Loaded");
+  });
+
   it("never lands the default on the broken client when a runnable one exists", () => {
     // The end-to-end shape of the fix: in a mixed project the creator never
     // sees the problem, because the default skips the client that cannot run.

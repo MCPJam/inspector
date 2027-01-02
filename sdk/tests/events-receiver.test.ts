@@ -6,19 +6,19 @@ describe("webhook callback URLs", () => {
   it.each([
     [
       "https://name:secret@proxy.example/hooks",
-      "Remove the credentials from the callback URL.",
+      "Remove the credentials from the webhook URL.",
     ],
     [
       "https://proxy.example/hooks?",
-      "Remove the query string or fragment from the callback URL.",
+      "Remove the query string or fragment from the webhook URL.",
     ],
     [
       "https://proxy.example/hooks#x",
-      "Remove the query string or fragment from the callback URL.",
+      "Remove the query string or fragment from the webhook URL.",
     ],
     [
       "ftp://proxy.example/hooks",
-      "Use https:// or http:// for the callback URL.",
+      "Use https:// or http:// for the webhook URL.",
     ],
   ])("refuses %s", (url, reason) => {
     expect(checkCallbackUrl(url)).toEqual({ ok: false, reason });

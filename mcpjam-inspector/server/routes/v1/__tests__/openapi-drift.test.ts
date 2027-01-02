@@ -107,6 +107,13 @@ type UndocumentedGroup = { routes: readonly string[] } & (
 );
 
 const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
+  {
+    features: ["web-clients"],
+    routes: [
+      "get /projects/{projectId}/held-connectors",
+      "post /projects/{projectId}/held-connectors/settle",
+    ],
+  },
   // Plumbing: the MCP server, the CLI and the chat tools read it to decide
   // what to list. Its values are the names of per-organization betas, which
   // `docs/README.md` keeps out of the reference until each flag comes off.

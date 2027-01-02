@@ -2,6 +2,8 @@ import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
 import { createReportsConnection } from "@mcpjam/sdk/internal/report-plugin";
+import type { McpCaller } from "../analytics.js";
+import { platformPrivacyOptions } from "../platformPrivacy.js";
 import { REPORT_APP_HTML } from "../generated/ReportAppHtml.bundled.js";
 
 const REPORTS_ORIGINS = new Set([
@@ -14,7 +16,7 @@ export function reportHost(origin: string, configured: string | undefined): "rep
   return REPORTS_ORIGINS.has(origin) ? "disabled" : "general";
 }
 
-export async function handleHostedReports(request: Request, env: Env, auth: AuthInfo, caller?: string) {
+export async function handleHostedReports(request: Request, env: Env, auth: AuthInfo, caller: McpCaller) {
   const baseUrl = env.PLATFORM_API_URL;
   if (!baseUrl) return new Response("Reports service is missing its platform endpoint.", { status: 503 });
   const token = auth.token;
@@ -26,8 +28,9 @@ export async function handleHostedReports(request: Request, env: Env, auth: Auth
     viewHtml: () => REPORT_APP_HTML,
     resolveClient: name => new PlatformApiClient({
       baseUrl,
+      ...platformPrivacyOptions(caller.telemetryOptedOut),
       getAuth: () => token,
-      launcher: { kind: "mcp", ...(name || caller ? { client: name || caller } : {}) },
+      launcher: { kind: "mcp", ...(name || caller.clientName ? { client: name || caller.clientName } : {}) },
     }),
   }), { legacy: "stateless" });
   return handler.fetch(request, { authInfo: auth });

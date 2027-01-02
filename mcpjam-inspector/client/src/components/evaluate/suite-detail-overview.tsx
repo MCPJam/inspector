@@ -1,4 +1,5 @@
 import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import { useRunGroupSummaries } from "../evals/use-run-group-summaries";
 import type { EvalSuiteRunListItem } from "@/components/evals/types";
 import {
@@ -429,6 +430,8 @@ export function SuiteDetailOverview({
       result: run.result,
       summary: run.summary ?? null,
       source: run.source ?? null,
+      launcher: run.launcher ?? null,
+      attribution: run.attribution ?? null,
       ciMetadata: run.ciMetadata ?? null,
       createdBy: run.createdBy,
       createdByName: null,
@@ -520,7 +523,13 @@ export function SuiteDetailOverview({
       ? state.suites[evalSuiteKey({ projectId, suiteId: suite._id })]
       : undefined,
   );
-  const runBlockedReason = suiteRunBlockedReason({
+  const creditBlockedReason = evalRunsDisabledReason?.startsWith(
+    OUT_OF_CREDITS_LABEL,
+  )
+    ? evalRunsDisabledReason
+    : null;
+  // The sheet offers credit recovery even when a launch cannot start.
+  const runReviewBlockedReason = suiteRunBlockedReason({
     caseCount: cases.length,
     draftCount: generation?.drafts.length ?? 0,
     hasServersConfigured,
@@ -531,10 +540,10 @@ export function SuiteDetailOverview({
     isRerunning,
     isReplaying: replayingRunId != null,
     runningTestCase: runningTestCaseId != null,
-    evalRunsDisabledReason,
+    evalRunsDisabledReason: creditBlockedReason ? null : evalRunsDisabledReason,
     deletedServerReason: suiteRunDeletedServerReason(suite),
   });
-  const runDisabled = Boolean(runBlockedReason);
+  const runBlockedReason = runReviewBlockedReason ?? creditBlockedReason;
   const hasCases = cases.length > 0;
   const canDeleteCases = Boolean(
     onDeleteTestCasesBatch && !readOnlyConfig && !configLocked,
@@ -752,7 +761,7 @@ export function SuiteDetailOverview({
       type="button"
       size="sm"
       className="h-8 gap-1.5"
-      disabled={runDisabled}
+      disabled={Boolean(runReviewBlockedReason)}
       aria-label="Run"
       aria-busy={isRerunning}
       onClick={() => setReviewRun(true)}
@@ -873,7 +882,7 @@ export function SuiteDetailOverview({
           onDuplicate={onDuplicateSuite}
           cancel={cancelButton}
           share={share}
-          runBlockedReason={runBlockedReason}
+          runBlockedReason={runReviewBlockedReason}
           runBusy={isRerunning}
           onRun={() => setReviewRun(true)}
           runsAs={
@@ -950,7 +959,7 @@ export function SuiteDetailOverview({
             {projectId && !runBlockedReason ? (
               <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
             ) : null}
-            {runDisabled && runBlockedReason ? (
+            {runReviewBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex">{runButton}</span>
@@ -960,7 +969,7 @@ export function SuiteDetailOverview({
                   side="bottom"
                   className="max-w-[16rem]"
                 >
-                  {runBlockedReason}
+                  {runReviewBlockedReason}
                 </TooltipContent>
               </Tooltip>
             ) : (
@@ -1164,7 +1173,7 @@ export function SuiteDetailOverview({
         showRunHistory ? null : (
           <SuiteNoRunsEmpty
             caseCount={cases.length}
-            runBlockedReason={runBlockedReason}
+            runBlockedReason={runReviewBlockedReason}
             runBusy={isRerunning}
             onRun={() => setReviewRun(true)}
             onViewCases={() => onViewChange?.("test-cases")}

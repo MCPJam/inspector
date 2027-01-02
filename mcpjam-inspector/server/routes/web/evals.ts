@@ -1,5 +1,6 @@
 import { manualSkillsSchema } from "../../services/evals/experiment-skill-evidence.js";
 import { inputAnswerResolverFor } from "../../services/evals/input-answers.js";
+import { evalPluginForms } from "../../services/evals/eval-plugin-forms.js";
 import { anyUnattendedLocalHarness } from "../../utils/harness/local/run-resources.js";
 import {
   assertEvalAccountConnections,
@@ -571,11 +572,14 @@ evals.post("/stream-test-case", async (c) => {
   // run owns its own session and keeps sending the body's pins.
   // An environment runs as its own client, whatever host the browser had
   // active.
+  // Use the delegated identity for Convex and rollout checks. The manager
+  // authorizes the original request bearer separately.
+  const convexAuthToken = await getConvexBearerForRequest(c);
   const caseHostId = preflightEnvironment?.hostId ?? body.namedHostId;
   const caseHostConfig = caseHostId
     ? await loadSuiteHostConfig(
         // Delegated JWT — see the run-test-case route above.
-        createConvexClient(await getConvexBearerForRequest(c)),
+        createConvexClient(convexAuthToken),
         undefined,
         caseHostId,
       )
@@ -607,11 +611,11 @@ evals.post("/stream-test-case", async (c) => {
     : mergedCasePins.initializePins;
 
   const accounts = await loadQuickRunAccounts(
-    createConvexClient(await getConvexBearerForRequest(c)),
+    createConvexClient(convexAuthToken),
     { testCaseId: body.testCaseId, serverIds, runAccounts: body.runAccounts },
   );
   const caseInputAnswers = await inputAnswerResolverFor(
-    createConvexClient(await getConvexBearerForRequest(c)),
+    createConvexClient(convexAuthToken),
     { suiteId: rawBody.suiteId, testCaseId: rawBody.testCaseId, testCaseOverrides: rawBody.testCaseOverrides },
   );
   const { manager } = await createAuthorizedManager(
@@ -628,6 +632,7 @@ evals.post("/stream-test-case", async (c) => {
       pluginComputerRuntime: false,
       ...(accounts.connectionIdSets ? { connectionIdSets: accounts.connectionIdSets } : {}),
       inputAnswers: caseInputAnswers,
+      pluginForms: await evalPluginForms(convexAuthToken, caseHostConfig, body.hostConfigOverride),
       accessScope: body.accessScope as "project_member" | "chat_v2" | undefined,
       scenarioId: evalScenarioId,
       accessVersion: body.accessVersion as number | undefined,
@@ -642,10 +647,6 @@ evals.post("/stream-test-case", async (c) => {
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
     },
   );
-
-  // The DELEGATED JWT for the run's own Convex calls (see run-test-case); the
-  // manager above authorizes the raw bearer itself.
-  const convexAuthToken = await getConvexBearerForRequest(c);
 
   // A shutdown drains the run until its stream completes.
   let streamSettled!: () => void;

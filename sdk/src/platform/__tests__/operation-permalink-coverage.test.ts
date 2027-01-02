@@ -27,6 +27,7 @@ import {
  * to say which route would fix that.
  */
 const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
+  list_held_connectors: "held-connectors/:leaseId",
   // Sandbox images: selected inside /computer as component state.
   list_sandbox_images: "computer/images/:imageId",
   get_sandbox_image: "computer/images/:imageId",

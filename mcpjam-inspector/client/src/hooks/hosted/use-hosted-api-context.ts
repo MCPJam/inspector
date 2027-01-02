@@ -1,12 +1,38 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { HOSTED_MODE } from "@/lib/config";
+import {
+  getCachedGuestId,
+  hasCachedGuestSession,
+  subscribeGuestSessionChanges,
+} from "@/lib/guest-session";
+import { invalidateHostedValidations } from "@/lib/hosted-validation-scope";
 import isEqual from "fast-deep-equal";
-import { setApiContext, type ApiContext } from "@/lib/apis/web/context";
+import { resetTokenCache, setApiContext, type ApiContext } from "@/lib/apis/web/context";
 import type {
   McpProtocolVersion,
   XaaEnterprisePolicy,
 } from "@mcpjam/sdk/browser";
 
+function watchGuestAccess() {
+  // Undefined means no bearer has been issued yet. Null means a session
+  // exists without an ID, so its replacement cannot prove continuity.
+  let guest = hasCachedGuestSession() ? getCachedGuestId() : undefined;
+  return subscribeGuestSessionChanges(() => {
+    // Like useActorKey, keep the previous identity through an empty cache
+    // while the cookie-backed guest renews its token.
+    if (!hasCachedGuestSession()) return;
+    const next = getCachedGuestId();
+    const changed = guest !== undefined && (!guest || guest !== next);
+    guest = next;
+    if (changed) {
+      resetTokenCache();
+      invalidateHostedValidations();
+    }
+  });
+}
+
 interface UseApiContextOptions {
+  sessionUserId?: string;
   taskOwnerId?: string | null;
   projectId: string | null;
   serverIdsByName: Record<string, string>;
@@ -38,6 +64,7 @@ interface UseApiContextOptions {
 }
 
 export function useApiContext({
+  sessionUserId,
   taskOwnerId,
   projectId,
   serverIdsByName,
@@ -64,6 +91,12 @@ export function useApiContext({
   // publish bumps the revision every all-server tools/list fan-out refetches
   // on, so publishing on identity alone loops (PLB-145).
   const publishedRef = useRef<ApiContext | null>(null);
+  const validationActor = useMemo(
+    () => (sessionUserId ? Symbol() : undefined),
+    [sessionUserId]
+  );
+
+  const stopGuestWatch = useRef<(() => void) | undefined>(undefined);
 
   // useLayoutEffect so the global hosted context is set synchronously before
   // any child useEffect hooks fire (e.g. fetchToolsMetadata in useChatSession).
@@ -76,6 +109,7 @@ export function useApiContext({
     }
 
     const next: ApiContext = {
+      validationActor,
       taskOwnerId,
       projectId,
       serverIdsByName,
@@ -100,10 +134,19 @@ export function useApiContext({
     if (publishedRef.current && isEqual(publishedRef.current, next)) {
       return;
     }
+    // Keep one subscription for this guest across context refreshes. An
+    // unrelated render must not lose the last identity while a token renews.
+    if (HOSTED_MODE && !isAuthenticated && !hasSession) {
+      stopGuestWatch.current ??= watchGuestAccess();
+    } else {
+      stopGuestWatch.current?.();
+      stopGuestWatch.current = undefined;
+    }
     publishedRef.current = next;
     setApiContext(next);
   }, [
     enabled,
+    validationActor,
     taskOwnerId,
     projectId,
     serverIdsByName,
@@ -132,6 +175,8 @@ export function useApiContext({
       return;
     }
     return () => {
+      stopGuestWatch.current?.();
+      stopGuestWatch.current = undefined;
       publishedRef.current = null;
       setApiContext(null);
     };

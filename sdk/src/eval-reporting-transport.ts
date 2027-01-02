@@ -1,5 +1,5 @@
 import { awaitWithSignal } from "./abort-signal.js";
-import { backendFetch } from "./deployment/address.js";
+import { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
 import {
   extractNodeErrno,
   RETRYABLE_NODE_ERROR_CODES,
@@ -11,7 +11,7 @@ import { waitUnlessAborted } from "./platform/rate-limit-retry.js";
  * Every caller of this transport sends to MCPJam's own API, so a redirect is
  * refused rather than followed with the credential and headers.
  */
-const sendToMcpjam = backendFetch();
+const sendToMcpjam = nodeBackendFetch();
 
 /** Shared bounded transport for ingestion and artifact uploads. */
 export interface ReportingTransportOptions {

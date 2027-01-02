@@ -136,6 +136,34 @@ afterEach(() => {
 describe("FirstRunOnboardingOverlay", () => {
   const serverChoiceLabel = HOSTED_MODE ? "Server URL" : "Server URL or command";
 
+  it.each([
+    ["example.com/mcp", "https://example.com/mcp", "http"],
+    ["mcp.example.sh", "https://mcp.example.sh", "http"],
+    ["npx -y example.com", "npx -y example.com", "stdio"],
+    ["mcp-server.exe", "mcp-server.exe", "stdio"],
+    ["my-server", "my-server", "stdio"],
+  ])("handles %s without connecting on blur", (input, expected, transport) => {
+    const { onConnectOwnServer } = renderOverlay({ status: "idle" }, true);
+    const field = screen.getByLabelText(serverChoiceLabel);
+    fireEvent.change(field, { target: { value: input } });
+    fireEvent.blur(field);
+    expect(field).toHaveValue(expected);
+    expect(onConnectOwnServer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onConnectOwnServer).toHaveBeenCalledWith(
+      expect.objectContaining({ transport, urlOrCommand: expected }),
+    );
+  });
+
+  it("does not run an unsupported URL as a command", () => {
+    const { onConnectOwnServer } = renderOverlay({ status: "idle" }, true);
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
+      target: { value: "ftp://example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onConnectOwnServer).not.toHaveBeenCalled();
+  });
+
   it("surfaces a refused guest session inside server choice", async () => {
     const { onConnectDemo, onConnectOwnServer, onSignIn } = renderOverlay(
       { status: "idle" },

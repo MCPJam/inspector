@@ -58,6 +58,8 @@ interface HostConfigComparisonMatrixProps {
   supportFilter?: SupportFilterMode;
   /** Free-text query; matches field label / description / subsection. */
   searchQuery?: string;
+  /** The row a `?capability=` link restored; see `computeVisibleFieldIds`. */
+  capabilityFieldId?: string | null;
   /**
    * When true, render each field's description inline beneath its label.
    * When false (default), the description moves into a hover `i` affordance
@@ -95,6 +97,7 @@ export function HostConfigComparisonMatrix({
   divergingOnly = false,
   supportFilter = "all",
   searchQuery = "",
+  capabilityFieldId = null,
   showDescriptions = false,
   onRemoveHost,
   themeMode = "light",
@@ -126,6 +129,7 @@ export function HostConfigComparisonMatrix({
         divergingOnly,
         supportFilter: useCellSupportFilter ? "all" : supportFilter,
         searchQuery,
+        capabilityFieldId,
       }),
     [
       fields,
@@ -133,6 +137,7 @@ export function HostConfigComparisonMatrix({
       divergingOnly,
       supportFilter,
       searchQuery,
+      capabilityFieldId,
       useCellSupportFilter,
     ],
   );
@@ -721,12 +726,21 @@ function FieldCell({
         typeof value === "object"
           ? Object.keys(value as Record<string, unknown>)
           : [];
+      // The catalog's interactive-CLI fact is not a wire capability, so its
+      // caveat line describes it instead of the raw value.
+      const catalogOnly =
+        field.id === "capabilities.skillsExtension" &&
+        keys.includes("interactiveSince");
+      const label =
+        level === "partial" && (compact || catalogOnly) ? "Partial" : "Supported";
       return (
         <span className="inline-flex items-center justify-center gap-2">
-          <SupportChip level={level} label={compact && level === "partial" ? "Partial" : "Supported"} />
+          <SupportChip level={level} label={label} />
           <CapabilityInfoTooltip
             caveats={caveats}
-            value={!compact && keys.length > 0 ? value : undefined}
+            value={
+              !compact && keys.length > 0 && !catalogOnly ? value : undefined
+            }
           />
         </span>
       );

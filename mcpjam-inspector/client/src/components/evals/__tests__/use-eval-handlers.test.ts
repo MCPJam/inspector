@@ -18,7 +18,8 @@ import {
 } from "../use-eval-handlers";
 import { API_ENDPOINTS } from "../constants";
 import type { EvalSuite } from "../types";
-import { createFetchResponse, createDeferred } from "@/test";
+import { createFetchResponse } from "@/test";
+import { deferred as createDeferred } from "@mcpjam/testing/unit";
 import { setApiContext } from "@/lib/apis/web/context";
 import { launchReasonOf } from "@/lib/eval-launch-reason";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";

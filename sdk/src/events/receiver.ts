@@ -11,33 +11,33 @@ export function checkCallbackUrl(
   if (!URL.canParse(input)) {
     return {
       ok: false,
-      reason: "Enter a full callback URL beginning with https:// or http://.",
+      reason: "Enter a full webhook URL beginning with https:// or http://.",
     };
   }
   const url = new URL(input);
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     return {
       ok: false,
-      reason: "Use https:// or http:// for the callback URL.",
+      reason: "Use https:// or http:// for the webhook URL.",
     };
   }
   const authority = /^https?:\/\/([^/\\?#]+)/i.exec(input)?.[1];
   if (!authority) {
     return {
       ok: false,
-      reason: "Enter a full callback URL beginning with https:// or http://.",
+      reason: "Enter a full webhook URL beginning with https:// or http://.",
     };
   }
   if (url.username || url.password || authority.includes("@")) {
     return {
       ok: false,
-      reason: "Remove the credentials from the callback URL.",
+      reason: "Remove the credentials from the webhook URL.",
     };
   }
   if (url.href.includes("?") || url.href.includes("#")) {
     return {
       ok: false,
-      reason: "Remove the query string or fragment from the callback URL.",
+      reason: "Remove the query string or fragment from the webhook URL.",
     };
   }
   return { ok: true, url, insecure: url.protocol === "http:" };

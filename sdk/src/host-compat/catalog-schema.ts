@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { HARNESS_IDS } from "../host-config/types.js";
+import { HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "../host-config/types.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
 import type { SeededHostConfigInput } from "../host-config/templates/index.js";
-import { extensionProbeResultSchema } from "./extension-probe-result.js";
+import { extensionProbeResultsSchema } from "./extension-probe-result.js";
 
 /**
  * Zod schema for the host-compat catalog document + the envelope the backend
@@ -14,7 +14,9 @@ import { extensionProbeResultSchema } from "./extension-probe-result.js";
  *    fields within the current schema version without breaking older SDKs.
  *  - Enum widening is absorbed rather than fatal: unknown display modes are
  *    filtered out; an unknown `provenance` falls back to `assumed` (weakest
- *    trust); an unknown `widgetDisplayModeRequests` reads as unset.
+ *    trust); an unknown `widgetDisplayModeRequests` reads as unset; an
+ *    extension probe row with an unknown level reads as untested, and one
+ *    that is otherwise malformed is dropped.
  *  - Skip hosts requiring a newer harness rather than running a default one.
  *  - Anything else unparseable fails the WHOLE parse — callers fall back to
  *    the bundled catalog, never partially apply a fetched one.
@@ -193,7 +195,11 @@ const hostCatalogMetadataSchema = z.object({
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
   doubleIframed: z.boolean().optional(),
+  unconfirmedTools: z
+    .array(z.enum(["webmcp", "apps.appTools.mcpApps", "apps.appTools.webmcp"]))
+    .optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
+  mcpSkillsInteractiveSince: z.string().min(1).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),
   compatibilityEvidence: hostCompatibilityEvidenceSchema.optional(),
@@ -210,8 +216,9 @@ const hostCatalogMetadataSchema = z.object({
     })
     .optional(),
   // MCP extension probe results (Kestral KES-1314), at most one per extension.
-  // Declared for the same reason as above: an undeclared key is stripped.
-  extensionProbeResults: z.array(extensionProbeResultSchema).optional(),
+  // Declared for the same reason as above: an undeclared key is stripped. A
+  // malformed row is dropped, not fatal (see `extensionProbeResultsSchema`).
+  extensionProbeResults: extensionProbeResultsSchema.optional(),
 });
 
 const hostConfigMcpProfileSchema = z
@@ -274,7 +281,8 @@ const hostCatalogHostSchema = z.intersection(
   hostConfigTemplateSchema
 );
 
-const knownHarnesses = new Set<string>(HARNESS_IDS);
+// A pinned config can name a runtime before the catalog can offer it.
+const knownHarnesses = new Set<string>(RUNNABLE_HARNESS_IDS);
 
 function requiresUnknownHarness(host: unknown): boolean {
   return (

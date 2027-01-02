@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import {
   HARNESS_MODEL_SUPPORT_ROWS,
   HARNESS_PINNED_VERSIONS,
@@ -285,7 +285,7 @@ describe("evidence table", () => {
   it("every row is well-formed", () => {
     expect(HARNESS_MODEL_SUPPORT_ROWS.length).toBeGreaterThan(0);
     for (const row of HARNESS_MODEL_SUPPORT_ROWS) {
-      expect(HARNESS_IDS as readonly string[]).toContain(row.harness);
+      expect(RUNNABLE_HARNESS_IDS as readonly string[]).toContain(row.harness);
       expect(isValidHarnessVersionRange(row.versionRange)).toBe(true);
       expect(() => new RegExp(row.familyPattern)).not.toThrow();
       expect(["supported", "unsupported", "unknown"]).toContain(row.status);
@@ -295,7 +295,7 @@ describe("evidence table", () => {
   });
 
   it("every harness has a catch-all row, so no model falls off the table", () => {
-    for (const harness of HARNESS_IDS) {
+    for (const harness of RUNNABLE_HARNESS_IDS) {
       expect(
         HARNESS_MODEL_SUPPORT_ROWS.some(
           (row) =>

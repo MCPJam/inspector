@@ -425,6 +425,16 @@ describe("classifyEvalInfraError — harness producers", () => {
     ).toMatchObject({ class: "sandbox", layer: "sandbox", retryable: false });
   });
 
+  it("excludes a sleeping sandbox even when setup returns 409", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "sandbox_setup",
+        code: "sandbox_asleep",
+        httpStatus: 409,
+      }),
+    ).toMatchObject({ class: "sandbox", layer: "sandbox", retryable: false });
+  });
+
   it("a setup refusal of THIS request (400/403/404/409/422) is never infra", () => {
     for (const httpStatus of [400, 403, 404, 409, 422]) {
       expect(

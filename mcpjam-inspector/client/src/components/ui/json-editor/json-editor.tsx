@@ -103,6 +103,7 @@ function EditableJsonEditor({
   onChange,
   rawContent,
   ariaLabel,
+  errorId,
   onRawChange,
   mode: controlledMode,
   onModeChange,
@@ -370,6 +371,7 @@ function EditableJsonEditor({
         ) : editSurface === "codemirror" ? (
           <CodeMirrorJsonEditor
             ariaLabel={ariaLabel}
+            errorId={errorId}
             content={editor.content}
             onChange={editor.setContent}
             onCursorChange={editor.setCursorPosition}
@@ -377,7 +379,8 @@ function EditableJsonEditor({
             onRedo={editor.redo}
             onEscape={fullscreen ? undefined : handleEscape}
             isValid={editor.isValid}
-            height={editorHeight}
+            // Only the space the toolbar and status bar leave, not the whole box.
+            height="100%"
             maxHeight={editorMaxHeight}
             showLineNumbers={showLineNumbers}
             wrapLongLines={wrapLongLinesInEdit}

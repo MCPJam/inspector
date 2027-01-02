@@ -1,4 +1,8 @@
 import { HOSTED_MODE } from "@/lib/config";
+import {
+  hostedValidationScope,
+  invalidateHostedValidations,
+} from "@/lib/hosted-validation-scope";
 import { CLIENT_CONFIG_SYNC_PENDING_ERROR_MESSAGE } from "@/lib/client-config";
 import { BootstrapNotReadyError } from "@/lib/app-ready";
 import {
@@ -17,6 +21,8 @@ type GetAccessTokenFn = (options?: {
 }) => Promise<string | undefined | null>;
 
 export interface ApiContext {
+  /** Opaque WorkOS actor marker while the Convex owner is resolving. */
+  validationActor?: symbol;
   /** User id resolved by Convex for the active bearer, including guests. */
   taskOwnerId?: string | null;
   projectId: string | null;
@@ -113,11 +119,13 @@ const SESSION_BEARER_WAIT_MS = 3_000;
 const SESSION_BEARER_POLL_MS = 100;
 
 /**
- * The single in-flight wait, shared by every caller that lands in the same
- * window. Three requests racing one bootstrap should poll once, not three
- * times.
+ * Concurrent requests share the bootstrap wait only within one API context.
+ * A replacement actor must never join the previous actor's pending token read.
  */
-let pendingSessionBearer: Promise<string | null> | null = null;
+let pendingSessionBearer: {
+  revision: number;
+  promise: Promise<string | null>;
+} | null = null;
 
 export function resetTokenCache() {
   cachedBearerToken = null;
@@ -127,29 +135,44 @@ export function resetTokenCache() {
 const SESSION_BEARER_RENEW_TIMEOUT_MS = 10_000;
 
 /**
+ * AuthKit's token for the signed-in person. Null for a guest, when nothing
+ * answers in time, or when the actor changed while it was asked.
+ */
+async function sessionTokenWithin(
+  timeoutMs: number,
+  options?: { forceRefresh: boolean },
+): Promise<string | null> {
+  const getAccessToken = apiContext.getAccessToken;
+  if (shouldPreferGuestBearer() || !getAccessToken) return null;
+  const revision = apiContextRevision;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const token = await Promise.race([
+      getAccessToken(options),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+    // A different actor now: never hand its predecessor a token.
+    return token && revision === apiContextRevision ? token : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * A signed-in actor's bearer was refused as expired: drop the cached one and
  * ask AuthKit for a freshly refreshed token. Null for guests (their own retry
  * lives in `authFetch`), on failure, or when nothing answers in time.
  */
 export async function renewSessionBearer(): Promise<string | null> {
-  if (shouldPreferGuestBearer()) return null;
-  const getAccessToken = apiContext.getAccessToken;
-  if (!getAccessToken) return null;
-  const revision = apiContextRevision;
+  if (shouldPreferGuestBearer() || !apiContext.getAccessToken) return null;
   resetTokenCache();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const token = await Promise.race([
-      getAccessToken({ forceRefresh: true }),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(
-          () => resolve(null),
-          SESSION_BEARER_RENEW_TIMEOUT_MS,
-        );
-      }),
-    ]);
-    // A different actor now: never hand its predecessor a token.
-    if (!token || revision !== apiContextRevision) return null;
+    const token = await sessionTokenWithin(SESSION_BEARER_RENEW_TIMEOUT_MS, {
+      forceRefresh: true,
+    });
+    if (!token) return null;
     cachedBearerToken = {
       token,
       expiresAt: Date.now() + TOKEN_CACHE_TTL_MS,
@@ -158,9 +181,15 @@ export async function renewSessionBearer(): Promise<string | null> {
     return token;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/**
+ * The signed-in person's bearer when AuthKit can give one soon, for a request
+ * that works without it. Null for a guest.
+ */
+export function currentSessionBearer(): Promise<string | null> {
+  return sessionTokenWithin(SESSION_BEARER_WAIT_MS);
 }
 
 function notifyApiContextChanged() {
@@ -266,6 +295,13 @@ function shouldPreferGuestBearer(): boolean {
 }
 
 export function setApiContext(next: ApiContext | null): void {
+  const actorChanged =
+    !next ||
+    apiContext.validationActor !== next.validationActor ||
+    hasHostedGuestAccess() !== (!next.isAuthenticated && !next.hasSession) ||
+    (apiContext.taskOwnerId &&
+      next.taskOwnerId &&
+      apiContext.taskOwnerId !== next.taskOwnerId);
   // Task handles are bearer-ish and scoped to the actor that created them:
   // rescope the tracker on every context change, and drop the previous
   // actor's handles when the project/org actually changes (logout, switch).
@@ -296,6 +332,7 @@ export function setApiContext(next: ApiContext | null): void {
       }
     : EMPTY_CONTEXT;
   resetTokenCache();
+  if (HOSTED_MODE && actorChanged) invalidateHostedValidations();
   notifyApiContextChanged();
 }
 
@@ -799,26 +836,33 @@ export function buildHostedEvalServerBatchRequest(serverNamesOrIds: string[]): {
 }
 
 function awaitSessionBearerToken(): Promise<string | null> {
-  pendingSessionBearer ??= pollForSessionBearerToken().finally(() => {
-    pendingSessionBearer = null;
+  const revision = apiContextRevision;
+  if (pendingSessionBearer?.revision === revision)
+    return pendingSessionBearer.promise;
+  const promise = pollForSessionBearerToken(revision).finally(() => {
+    if (pendingSessionBearer?.promise === promise) pendingSessionBearer = null;
   });
-  return pendingSessionBearer;
+  pendingSessionBearer = { revision, promise };
+  return promise;
 }
 
-async function pollForSessionBearerToken(): Promise<string | null> {
+async function pollForSessionBearerToken(
+  revision: number
+): Promise<string | null> {
   const deadline = Date.now() + SESSION_BEARER_WAIT_MS;
-  while (Date.now() < deadline) {
+  while (revision === apiContextRevision && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, SESSION_BEARER_POLL_MS));
 
     // The actor can resolve to a guest while we wait — AuthKit deciding there
     // was no session after all, or a sign-out. Hand back to the guest path
     // instead of waiting out a token that is never coming.
-    if (hasHostedGuestAccess()) return null;
+    if (revision !== apiContextRevision || hasHostedGuestAccess()) return null;
 
     const getAccessToken = apiContext.getAccessToken;
     if (!getAccessToken) continue;
     try {
       const token = await getAccessToken();
+      if (revision !== apiContextRevision) return null;
       if (token) return token;
     } catch {
       // Still resolving (LoginRequiredError) — keep asking until the deadline.
@@ -829,7 +873,7 @@ async function pollForSessionBearerToken(): Promise<string | null> {
 }
 
 export async function getApiAuthorizationHeader(
-  guest: () => Promise<string | null>, // This tab's guest bearer.
+  guest: (() => Promise<string | null>) & { getGeneration?: () => number },
   /** Guards the re-resolution below from looping on a flapping actor. */
   retriesLeft = 1
 ): Promise<string | null> {
@@ -845,8 +889,14 @@ export async function getApiAuthorizationHeader(
   // and a write landing here after that reset is exactly the stale token this
   // guard exists to catch.
   const contextRevisionAtStart = apiContextRevision;
+  // Guest renewal can replace the cookie-backed actor before a React render
+  // publishes a new API context. Discard late reads from that guest too.
+  const actor = hostedValidationScope();
   const guestModeAtStart = shouldPreferGuestBearer();
+  const guestGeneration = guestModeAtStart ? guest.getGeneration?.() : undefined;
   const authChanged = () =>
+    actor.aborted ||
+    (guestModeAtStart && guest.getGeneration?.() !== guestGeneration) ||
     apiContextRevision !== contextRevisionAtStart ||
     shouldPreferGuestBearer() !== guestModeAtStart;
   const reresolve = () =>

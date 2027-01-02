@@ -68,6 +68,16 @@ describe("PosthogUtils", () => {
     vi.resetModules();
   });
 
+  it.each([
+    ["docker", "false", "docker"],
+    ["docker", "true", "web"],
+    ["local", "false", "npm"],
+  ])("reports build %s with hosted=%s as %s", (surface, hosted, expected) => {
+    vi.stubGlobal("__BUILD_SURFACE__", surface);
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", hosted);
+    expect(standardEventProps("servers_tab").platform).toBe(expected);
+  });
+
   it("registers static telemetry properties on PostHog load", () => {
     const posthog = {
       register: vi.fn(),

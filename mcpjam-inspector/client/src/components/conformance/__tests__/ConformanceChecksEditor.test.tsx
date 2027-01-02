@@ -68,7 +68,28 @@ vi.mock("../ConformanceProbeField", () => ({
 vi.mock("@/lib/apis/mcp-prompts-api", () => ({
   listPrompts: vi
     .fn()
-    .mockResolvedValue([{ name: "hello-prompt" }]),
+    .mockResolvedValue([
+      { name: "hello-prompt", arguments: [{ name: "name" }] },
+    ]),
+}));
+
+// The Raw JSON box is a code editor, which jsdom cannot type in.
+vi.mock("@/components/events/SubscribeForm", () => ({
+  EventJsonEditor: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
 }));
 
 function Editor({
@@ -135,7 +156,8 @@ it("clears invalid prompt drafts when reconnecting remounts the row", async () =
   render(<Editor />);
 
   const row = within(screen.getByRole("region", { name: URI_CHECK }));
-  const argumentsField = row.getByRole("textbox", { name: "Arguments (JSON)" });
+  await user.click(await row.findByRole("button", { name: "Raw JSON" }));
+  const argumentsField = row.getByRole("textbox", { name: "Prompt arguments" });
   fireEvent.change(argumentsField, { target: { value: "not-json" } });
   await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeDisabled());
 
@@ -150,8 +172,9 @@ it("blocks Run on invalid prompt arguments until they are fixed or the check is 
   render(<Editor />);
 
   const row = within(screen.getByRole("region", { name: URI_CHECK }));
-  const args = { name: "Arguments (JSON)" };
+  const args = { name: "Prompt arguments" };
   expect(row.getByRole("combobox")).toHaveTextContent("hello-prompt");
+  await user.click(await row.findByRole("button", { name: "Raw JSON" }));
 
   fireEvent.change(row.getByRole("textbox", args), {
     target: { value: "not-json" },

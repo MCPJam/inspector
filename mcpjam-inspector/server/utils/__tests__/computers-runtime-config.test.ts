@@ -79,26 +79,35 @@ afterEach(() => {
 });
 
 describe("initComputersRuntimeConfigBootstrap", () => {
-  it("fetches with the service token and populates env atomically", async () => {
+  it("bootstraps readiness without creating operator overrides", async () => {
     const outcome = await initComputersRuntimeConfigBootstrap({
       sleep: instantSleep,
     });
     expect(outcome).toBe("applied");
     expect(fetchCalls).toHaveLength(1);
     expect(fetchCalls[0]!.url).toBe(
-      "https://convex.example.test/internal/v1/computers/runtime-config"
+      "https://convex.example.test/internal/v1/computers/runtime-config",
     );
     expect(fetchCalls[0]!.headers["x-inspector-service-token"]).toBe("svc-tok");
-    expect(process.env.E2B_API_KEY).toBe("boot-e2b-key");
-    expect(process.env.E2B_TEMPLATE_ID).toBe("tmpl-boot");
+    expect(process.env.E2B_API_KEY).toBeUndefined();
+    expect(process.env.E2B_TEMPLATE_ID).toBeUndefined();
     expect(process.env.COMPUTERS_TERMINAL_TOKEN_SECRET).toBe(
-      "boot-terminal-secret"
+      "boot-terminal-secret",
     );
     // Nulls in the payload set nothing.
     expect(process.env.E2B_API_URL).toBeUndefined();
     // The server now reports configured via the service token.
     expect(isComputersDataPlaneConfigured()).toBe(true);
   });
+
+  it.each(["E2B_API_URL", "E2B_DOMAIN"])(
+    "disables local attachment at boot when %s has no operator key",
+    async (key) => {
+      process.env[key] = "operator.example.test";
+      await initComputersRuntimeConfigBootstrap({ sleep: instantSleep });
+      expect(isComputersDataPlaneConfigured()).toBe(false);
+    },
+  );
 
   it("never overwrites env vars that are already set", async () => {
     process.env.E2B_API_KEY = "operator-key";

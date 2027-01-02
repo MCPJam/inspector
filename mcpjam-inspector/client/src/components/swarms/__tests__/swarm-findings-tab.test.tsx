@@ -1161,6 +1161,31 @@ describe("SwarmFindingsTab on shared findings", () => {
     },
   );
 
+  it("renders the automatic analysis daily-cap LimitNotice when skipped for auto_limit_reached", () => {
+    render(
+      <SwarmFindingsTab
+        wave={wave()}
+        waveSignals={waveSignals}
+        personas={personas}
+        journeyFindingsJob={{
+          status: "skipped",
+          errorCode: "auto_limit_reached",
+          updatedAt: 0,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Daily AI analysis limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/12\/day on Free, 50\/day on Pro/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Manual analysis is still available/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/25 free|unlimited/i)).not.toBeInTheDocument();
+  });
+
   it("says nothing about a completed analysis job", () => {
     render(
       <SwarmFindingsTab

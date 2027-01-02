@@ -4,7 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PartSwitch } from "../thread/part-switch";
 import { withPageServices } from "@/test/page-services";
-import { withDevtools } from "@/test/devtools";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import type { ClientPageServerRequests } from "@/components/client-workspace/client-page-services";
 
@@ -54,7 +54,9 @@ const props: ComponentProps<typeof PartSwitch> = {
   onExitFullscreen: vi.fn(),
 };
 
-const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+const PlaygroundTools = withDevtools(
+  createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+);
 
 /** The card as the Playground shows it; `executeToolApi` answers its Runs. */
 function renderToolCard(

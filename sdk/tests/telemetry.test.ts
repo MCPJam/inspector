@@ -31,6 +31,25 @@ afterEach(async () => {
 });
 
 describe("SDK analytics boundary", () => {
+  it("checks the command preference at delivery and keeps unrelated SDK activity", async () => {
+    const { withCliTelemetryPolicy } =
+      await import("../src/internal/sentry-boundary.js");
+    let allowed = true;
+    await withCliTelemetryPolicy(
+      () => allowed,
+      async () => {
+        const run = telemetry.startSdkRunTelemetry("suite_file");
+        allowed = false;
+        await run.finish("errored");
+        await telemetry.captureConformanceRun("sdk", RUN);
+      }
+    );
+    expect(network).not.toHaveBeenCalled();
+    await telemetry.startSdkRunTelemetry("server_doctor").finish("passed");
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(sentBatch()[0].properties.entry_point).toBe("server_doctor");
+  });
+
   it("reconstructs actual posthog-node output and exposes no raw client", async () => {
     expect(telemetry).not.toHaveProperty("posthog");
     telemetry.captureSdkRun(12, 3);

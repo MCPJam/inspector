@@ -79,6 +79,46 @@ describe("resolveMrtrChatResume", () => {
     }
   });
 
+  it.each([
+    ["keeps a small read whole", "short", false],
+    ["cuts the middle out of a large read", "x".repeat(60_000), true],
+  ])("%s, in the shape read_mcp_resource returns", async (_label, text, cut) => {
+    const manager = makeManager();
+    const contents = [{ uri: "manual://setup", text }];
+    const resume = async (): Promise<ResumeMrtrOutcome> => ({
+      outcome: "completed",
+      result: { resultType: "complete", contents },
+    });
+
+    const res = await resolveMrtrChatResume({
+      ...baseDeps(resume, manager),
+      call: {
+        toolName: "read_mcp_resource",
+        input: { server: "Docs", uri: "manual://setup" },
+      },
+    });
+
+    if (res.kind !== "complete") throw new Error(`got ${res.kind}`);
+    const [part] = (res.toolResultMessage as any).content;
+    expect(part).toMatchObject({
+      toolCallId: "call-9",
+      toolName: "read_mcp_resource",
+    });
+    if (cut) {
+      expect(part.output.value).toMatchObject({ truncated: true });
+      // Neither copy may carry the full text into the chat.
+      expect(JSON.stringify(part).length).toBeLessThan(60_000);
+    } else {
+      expect(part.output.value).toEqual({
+        server: "Docs",
+        uri: "manual://setup",
+        contents,
+      });
+    }
+    // A read has no tool output schema to check.
+    expect(manager.assertMrtrToolOutputSchema).not.toHaveBeenCalled();
+  });
+
   it("classifies a schema-validation failure as a RECOVERABLE tool error, not indeterminate", async () => {
     const manager = makeManager({
       assertMrtrToolOutputSchema: vi

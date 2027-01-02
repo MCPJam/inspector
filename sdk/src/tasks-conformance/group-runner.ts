@@ -71,6 +71,11 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import {
+  serverConfigForToolCallAnswers,
+  toolCallAnswersFor,
+  toolCallAnswersGap,
+} from "./tool-call-answers.js";
 import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
@@ -90,6 +95,12 @@ export class TaskGroupRunner extends TaskOperations {
     const selected = new Set<MCPTasksCheckId>(
       this.config.checkIds ?? MCP_TASKS_CHECK_IDS
     );
+    const resumed = this.step?.resume;
+    if (resumed) {
+      // These observations belong to creation. Keep the first verdict.
+      selected.delete("tasks-result-type-discipline");
+      selected.delete(CREATED_TASK_READABLE_ID);
+    }
     const checks: MCPTasksCheckResult[] = [];
     // The extension's SHOULDs, reported beside the verdict rather than as a
     // check's warnings.
@@ -130,18 +141,34 @@ export class TaskGroupRunner extends TaskOperations {
     // requestor SHOULD (tasks.mdx:449).
     const legacyAnswersUsed = selected.has("tasks-inline-result");
     const inputAnswers = legacyAnswersUsed
-      ? taskInputAnswersFor(this.config)
+      ? taskInputAnswersFor(
+          resumed?.wire === "legacy"
+            ? {
+                ...this.config,
+                inputResponses: Object.fromEntries(
+                  Object.entries(this.config.inputResponses ?? {}).filter(
+                    ([key]) => !resumed.answered.includes(key)
+                  )
+                ),
+              }
+            : this.config
+        )
       : undefined;
     const resultLeg = new InputRequiredResultLeg(
       inputAnswers,
       legacyAnswersUsed && answersNeedPin(this.config)
     );
+    // 2026-07-28: a run that answers MUST declare `elicitation` on every
+    // request, and then the server may also ask at the tool call itself.
+    const answerToolCall = toolCallAnswersFor(this.config);
     // `captureRpc` must be the connection's logger. The client uses a logger
     // on the config instead of its default one (CLI `--rpc` sets one), and
     // then the checks would see no frame. `captureRpc` passes each frame on
     // to the host's logger, so the host still gets every one.
     const serverConfig = {
-      ...serverConfigForAnswers(this.config.serverConfig, inputAnswers),
+      ...(answerToolCall
+        ? serverConfigForToolCallAnswers(this.config.serverConfig)
+        : serverConfigForAnswers(this.config.serverConfig, inputAnswers)),
       rpcLogger: captureRpc,
     };
     try {
@@ -273,7 +300,19 @@ export class TaskGroupRunner extends TaskOperations {
                 )
               : undefined;
 
-          let createdTaskId: string | undefined;
+          /** Likewise when the saved answers did not get the call through. */
+          const answersGap = (
+            id: MCPTasksCheckId
+          ): MCPTasksCheckResult | undefined => {
+            const gap = toolCallAnswersGap(creationResult);
+            return gap
+              ? couldNotRun(id, gap, needsSetupDetails("tasksProbe", gap))
+              : undefined;
+          };
+
+          if (resumed && wire !== resumed.wire)
+            throw new Error("Task protocol changed while polling.");
+          let createdTaskId = resumed?.taskId;
           let creationResult: unknown;
           /** The creation response as it arrived, before decoding. */
           let rawCreation: RawTaskResponse | undefined;
@@ -285,7 +324,7 @@ export class TaskGroupRunner extends TaskOperations {
               (id !== "tasks-listen-no-progress-or-log" ||
                 listenCheckApplies(wire))
           );
-          if (needsTask && wire !== "none" && probeTool) {
+          if (!resumed && needsTask && wire !== "none" && probeTool) {
             const sentBefore = sent.length;
             const receivedBefore = received.length;
             try {
@@ -350,6 +389,8 @@ export class TaskGroupRunner extends TaskOperations {
                 )
               : undefined;
           this.config.signal?.throwIfAborted();
+          if (createdTaskRead?.outcome === "resolved" && this.step)
+            this.firstObservation = createdTaskRead.task;
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
             if (!probeTool) {
@@ -378,6 +419,7 @@ export class TaskGroupRunner extends TaskOperations {
             } else if (creationResult instanceof Error) {
               checks.push(
                 loginGap("tasks-result-type-discipline") ??
+                  answersGap("tasks-result-type-discipline") ??
                   badArgs("tasks-result-type-discipline") ??
                   failed(
                     "tasks-result-type-discipline",
@@ -662,9 +704,22 @@ export class TaskGroupRunner extends TaskOperations {
           const partialUpdate = selected.has(
             "tasks-partial-update-keeps-unanswered"
           );
-          let inputRequiredTask: Record<string, unknown> | undefined;
+          let inputRequiredTask: Record<string, unknown> | undefined =
+            resumed?.inputKeys
+              ? {
+                  inputRequests: Object.fromEntries(
+                    resumed.inputKeys.map((key) => [key, true])
+                  ),
+                }
+              : undefined;
           let inputLeg: InputRequiredLeg | undefined;
-          const answered = new Set<string>();
+          const answered = new Set<string>(resumed?.answered);
+          if (resumed?.inputKeys && answered.size)
+            inputLeg = {
+              outcome: "updated",
+              requested: resumed.inputKeys,
+              answered: [...answered],
+            };
           /** Each answered key, with the request it held when the answer went in. */
           const answeredRequests = new Map<string, unknown>();
           let changedInputKeys: string[] | undefined;
@@ -787,6 +842,7 @@ export class TaskGroupRunner extends TaskOperations {
             if (!createdTaskId && creationResult instanceof Error) {
               return (
                 loginGap(id) ??
+                answersGap(id) ??
                 badArgs(id) ??
                 couldNotRun(
                   id,
@@ -893,7 +949,17 @@ export class TaskGroupRunner extends TaskOperations {
           // task, and a cancelled task no longer shows its input requests.
           await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
-          await runMutationChecks(context);
+          if (this.step?.next) {
+            for (const entry of inputAnswers?.log ?? [])
+              if (entry.key) answered.add(entry.key);
+            this.step.next.answered = [...answered];
+            if (isRecord(inputRequiredTask?.inputRequests))
+              this.step.next.inputKeys = Object.keys(
+                inputRequiredTask.inputRequests
+              );
+          } else {
+            await runMutationChecks(context);
+          }
           this.config.signal?.throwIfAborted();
 
           // Which of these the `mcp-tasks` profile scores. A check outside the
@@ -938,6 +1004,7 @@ export class TaskGroupRunner extends TaskOperations {
           }
           return {
             passed: verdict.outcome === "passed",
+            ...(this.step?.next ? { nextPoll: this.step.next } : {}),
             outcome: verdict.outcome,
             ...(verdict.incompleteReason
               ? { incompleteReason: verdict.incompleteReason }
@@ -982,12 +1049,12 @@ export class TaskGroupRunner extends TaskOperations {
           signal: this.config.signal,
           onRequest: this.requestHeaders.observe,
           onResponse: this.responseStatuses.observe,
-          ...(inputAnswers
-            ? {
-                beforeConnect: (manager, serverId) =>
-                  manager.setElicitationHandler(serverId, inputAnswers.handler),
-              }
-            : {}),
+          beforeConnect: (manager, serverId) => {
+            if (inputAnswers)
+              manager.setElicitationHandler(serverId, inputAnswers.handler);
+            if (answerToolCall)
+              manager.setMrtrInputCollector(serverId, answerToolCall);
+          },
         }
       );
     } catch (error) {

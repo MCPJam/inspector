@@ -16,6 +16,7 @@ export const CONFORMANCE_SUITE_KINDS = [
   "apps",
   "tasks",
   "oauth",
+  "events",
 ] as const;
 export type ConformanceSuiteKind = (typeof CONFORMANCE_SUITE_KINDS)[number];
 
@@ -47,7 +48,8 @@ export function normalizeConformanceSuites(
       suite === "protocol" ||
       suite === "apps" ||
       suite === "tasks" ||
-      suite === "oauth"
+      suite === "oauth" ||
+      suite === "events"
     ) {
       if (!seen.has(suite)) {
         seen.add(suite);

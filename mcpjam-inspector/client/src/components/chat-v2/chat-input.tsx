@@ -37,7 +37,20 @@ import type {
   SetStateAction,
 } from "react";
 import { cn } from "@/lib/chat-utils";
+import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
+import { SearchInput } from "@/components/ui/search-input";
+import { CooldownRetryButton } from "@/components/billing/CooldownRetryButton";
+import {
+  buildVoiceBudgetRefusal,
+  buildVoiceConcurrencyRefusal,
+  buildVoiceRateLimitRefusal,
+  extractLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
+import {
+  resolveLimitPresentation,
+  type LimitRefusal,
+} from "@/shared/limit-refusal";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { PromptsPopover } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import {
@@ -100,6 +113,7 @@ import {
   useScenarioHostStyle,
   useScenarioHostTheme,
 } from "@/contexts/scenario-client-style-context";
+import { usePlaygroundTerminalPresentation } from "@/contexts/playground-terminal-presentation";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import {
   Popover,
@@ -328,6 +342,8 @@ interface ChatInputProps {
   enableMultiModel?: boolean;
   /** Playground-only: renders a client chip beside the model chip. */
   clientSelector?: ClientSelectorData;
+  /** The compare composer sends to multiple clients with their own styles. */
+  sharedClientComposer?: boolean;
   /**
    * Where this turn's Claude Code agent runs, as a chip in the toolbar.
    *
@@ -482,6 +498,10 @@ interface ChatInputProps {
    * reachable from only some of them.
    */
   notice?: ReactNode;
+  renderVoiceLimitNotice?: (args: {
+    refusal: LimitRefusal;
+    onRetry: () => void;
+  }) => ReactNode;
 }
 
 export function ChatInput({
@@ -510,6 +530,7 @@ export function ChatInput({
   onMultiModelEnabledChange,
   enableMultiModel = false,
   clientSelector,
+  sharedClientComposer = false,
   executionTarget,
   systemPrompt,
   onSystemPromptChange,
@@ -562,6 +583,7 @@ export function ChatInput({
   environmentServersOverridden = false,
   onResetEnvironmentServers,
   notice,
+  renderVoiceLimitNotice,
   mentions,
   formWorkspaceId: formWorkspaceIdProp,
   contextAttachments = [],
@@ -625,6 +647,7 @@ export function ChatInput({
     [clientSelector?.cloudProjectId, skillsEnabled],
   );
   const scenarioHostStyle = useScenarioHostStyle();
+  const terminalPresentation = usePlaygroundTerminalPresentation();
   const scenarioHostTheme = useScenarioHostTheme();
   const globalThemeMode = usePreferencesStore((s) => s.themeMode);
   const resolvedThemeMode = scenarioHostTheme ?? globalThemeMode;
@@ -643,6 +666,7 @@ export function ChatInput({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const recordedAudioChunksRef = useRef<Blob[]>([]);
+  const lastRecordedAudioRef = useRef<Blob | null>(null);
   const recordingMimeTypeRef = useRef("audio/webm");
   const recordingFinalizedRef = useRef(false);
   const stopFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -748,6 +772,8 @@ export function ChatInput({
   const [voiceInputState, setVoiceInputState] =
     useState<VoiceInputState>("idle");
   const [voiceInputError, setVoiceInputError] = useState<string | null>(null);
+  const [voiceLimitRefusal, setVoiceLimitRefusal] =
+    useState<LimitRefusal | null>(null);
   const creditBalance = useCreditBalance();
   const voiceSecondsRemaining = creditBalance?.voiceSecondsRemaining;
   const voiceRecordingCapSeconds =
@@ -772,9 +798,13 @@ export function ChatInput({
   const voiceBudgetExhausted =
     voiceSecondsRemaining != null && voiceSecondsRemaining <= 0;
   const [plusPopoverOpen, setPlusPopoverOpen] = useState(false);
+  const [serverSearchQuery, setServerSearchQuery] = useState("");
   const handlePlusPopoverOpenChange = (nextOpen: boolean) => {
     if (nextOpen && !plusPopoverOpen) {
       track("chat_options_plus_clicked", { location: "chat_input" });
+    }
+    if (!nextOpen) {
+      setServerSearchQuery("");
     }
     setPlusPopoverOpen(nextOpen);
   };
@@ -807,6 +837,52 @@ export function ChatInput({
           hasServerRows ||
           pluginServerRows.length > 0,
       );
+  const normalizedServerSearch = serverSearchQuery.trim().toLowerCase();
+  const hasSearchableServers = isEnvironmentServerMode
+    ? environmentServers.length > 0
+    : hasServerRows || pluginServerRows.length > 0;
+  const filteredEnvironmentServers = isEnvironmentServerMode
+    ? normalizedServerSearch
+      ? environmentServers.filter((server) =>
+          server.name.toLowerCase().includes(normalizedServerSearch),
+        )
+      : environmentServers
+    : [];
+  const filteredServerEntries =
+    !isEnvironmentServerMode && allServerConfigs && onDisconnectServer
+      ? Object.entries(allServerConfigs)
+          .filter(
+            ([name]) =>
+              !normalizedServerSearch ||
+              name.toLowerCase().includes(normalizedServerSearch),
+          )
+          .sort(([aName, a], [bName, b]) => {
+            const statusOrder: Record<string, number> = {
+              connected: 0,
+              connecting: 1,
+              failed: 2,
+            };
+            const aOrder = statusOrder[a.connectionStatus] ?? 3;
+            const bOrder = statusOrder[b.connectionStatus] ?? 3;
+            if (aOrder !== bOrder) return aOrder - bOrder;
+            return aName.localeCompare(bName);
+          })
+      : [];
+  const filteredPluginServerRows = !isEnvironmentServerMode
+    ? normalizedServerSearch
+      ? pluginServerRows.filter(
+          (server) =>
+            server.name.toLowerCase().includes(normalizedServerSearch) ||
+            server.pluginLabel.toLowerCase().includes(normalizedServerSearch),
+        )
+      : pluginServerRows
+    : [];
+  const hasNoMatchingServers =
+    Boolean(normalizedServerSearch) &&
+    (isEnvironmentServerMode
+      ? filteredEnvironmentServers.length === 0
+      : filteredServerEntries.length === 0 &&
+        filteredPluginServerRows.length === 0);
   const showHostStyleSelectorControl =
     showHostStyleSelector &&
     Boolean(selectorHostStyle) &&
@@ -1137,6 +1213,10 @@ export function ChatInput({
           error?: unknown;
           message?: unknown;
           code?: unknown;
+          retryAfter?: unknown;
+          retryAfterMs?: unknown;
+          refusal?: unknown;
+          details?: unknown;
         } | null;
 
         if (!response.ok) {
@@ -1148,6 +1228,51 @@ export function ChatInput({
               : typeof result?.message === "string"
               ? result.message
               : "Voice transcription failed";
+          const extracted = extractLimitRefusal(result);
+          const retryAfterHeader = response.headers.get("Retry-After");
+          const headerSeconds = retryAfterHeader
+            ? Number.parseFloat(retryAfterHeader)
+            : Number.NaN;
+          const retryMs =
+            typeof result?.retryAfterMs === "number" &&
+            Number.isFinite(result.retryAfterMs) &&
+            result.retryAfterMs > 0
+              ? result.retryAfterMs
+              : typeof result?.retryAfter === "number" &&
+                  Number.isFinite(result.retryAfter) &&
+                  result.retryAfter > 0
+                ? result.retryAfter
+                : Number.isFinite(headerSeconds) && headerSeconds > 0
+                  ? Math.ceil(headerSeconds * 1000)
+                  : undefined;
+          if (extracted) {
+            setVoiceLimitRefusal(extracted);
+          } else if (result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE) {
+            setVoiceLimitRefusal(
+              buildVoiceConcurrencyRefusal({ retryAfterMs: retryMs }),
+            );
+          } else if (result?.code === "user_rate_limit") {
+            const detailText =
+              typeof result.details === "string" && result.details.trim()
+                ? `${message} ${result.details.trim()}`
+                : message;
+            setVoiceLimitRefusal(
+              buildVoiceBudgetRefusal({
+                summary: detailText,
+                retryAfterMs: retryMs,
+              }),
+            );
+          } else if (
+            response.status === 429 ||
+            result?.code === "RATE_LIMITED"
+          ) {
+            setVoiceLimitRefusal(
+              buildVoiceRateLimitRefusal({
+                summary: message,
+                retryAfterMs: retryMs ?? 30_000,
+              }),
+            );
+          }
           throw new Error(message);
         }
 
@@ -1199,6 +1324,65 @@ export function ChatInput({
     [transcribeAudio],
   );
 
+  const submitAudioForTranscription = useCallback(
+    (audioBlob: Blob) => {
+      setVoiceLimitRefusal(null);
+      setVoiceInputError(null);
+      setVoiceInputState("transcribing");
+      const runId = transcriptionRunRef.current + 1;
+      transcriptionRunRef.current = runId;
+      const guardTimer = window.setTimeout(() => {
+        if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+          return;
+        }
+        transcriptionRunRef.current += 1;
+        transcriptionAbortRef.current?.controller.abort();
+        transcriptionAbortRef.current = null;
+        mediaRecorderRef.current = null;
+        setVoiceInputError(VOICE_TRANSCRIPTION_TIMEOUT_MESSAGE);
+        setVoiceInputState("idle");
+      }, VOICE_TRANSCRIPTION_GUARD_MS);
+
+      handleRecordedAudio(audioBlob)
+        .then((transcript) => {
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          lastRecordedAudioRef.current = null;
+          commitTranscriptToDraft(transcript);
+        })
+        .catch((error) => {
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          setVoiceInputError(
+            error instanceof Error
+              ? error.message
+              : "Voice transcription failed.",
+          );
+        })
+        .finally(() => {
+          window.clearTimeout(guardTimer);
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          mediaRecorderRef.current = null;
+          setVoiceInputState("idle");
+        });
+    },
+    [commitTranscriptToDraft, handleRecordedAudio],
+  );
+
+  const handleRetryVoiceTranscription = useCallback(() => {
+    const audioBlob = lastRecordedAudioRef.current;
+    if (audioBlob && voiceInputState === "idle") {
+      submitAudioForTranscription(audioBlob);
+      return;
+    }
+    setVoiceLimitRefusal(null);
+    setVoiceInputError(null);
+  }, [submitAudioForTranscription, voiceInputState]);
+
   const finalizeRecordedAudio = useCallback(
     (recorder?: MediaRecorder | null) => {
       if (recordingFinalizedRef.current) return;
@@ -1223,54 +1407,10 @@ export function ChatInput({
         type:
           recorder?.mimeType || recordingMimeTypeRef.current || "audio/webm",
       });
-
-      setVoiceInputState("transcribing");
-      const runId = transcriptionRunRef.current + 1;
-      transcriptionRunRef.current = runId;
-      const guardTimer = window.setTimeout(() => {
-        if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-          return;
-        }
-        transcriptionRunRef.current += 1;
-        transcriptionAbortRef.current?.controller.abort();
-        transcriptionAbortRef.current = null;
-        mediaRecorderRef.current = null;
-        setVoiceInputError(VOICE_TRANSCRIPTION_TIMEOUT_MESSAGE);
-        setVoiceInputState("idle");
-      }, VOICE_TRANSCRIPTION_GUARD_MS);
-
-      handleRecordedAudio(audioBlob)
-        .then((transcript) => {
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          commitTranscriptToDraft(transcript);
-        })
-        .catch((error) => {
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          setVoiceInputError(
-            error instanceof Error
-              ? error.message
-              : "Voice transcription failed.",
-          );
-        })
-        .finally(() => {
-          window.clearTimeout(guardTimer);
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          mediaRecorderRef.current = null;
-          setVoiceInputState("idle");
-        });
+      lastRecordedAudioRef.current = audioBlob;
+      submitAudioForTranscription(audioBlob);
     },
-    [
-      clearStopFallbackTimer,
-      commitTranscriptToDraft,
-      handleRecordedAudio,
-      stopAudioStream,
-    ],
+    [clearStopFallbackTimer, stopAudioStream, submitAudioForTranscription],
   );
 
   const startVoiceInput = useCallback(async () => {
@@ -1284,12 +1424,15 @@ export function ChatInput({
     }
 
     if (voiceBudgetExhausted) {
+      setVoiceLimitRefusal(buildVoiceBudgetRefusal());
       setVoiceInputError("You've used today's voice budget.");
       return;
     }
 
     try {
       setVoiceInputError(null);
+      setVoiceLimitRefusal(null);
+      lastRecordedAudioRef.current = null;
       recordedAudioChunksRef.current = [];
       recordingFinalizedRef.current = false;
       clearStopFallbackTimer();
@@ -1653,10 +1796,14 @@ export function ChatInput({
     );
   };
 
-  const scenarioHostFamily = getScenarioHostFamily(scenarioHostStyle);
+  const composerHostStyle =
+    sharedClientComposer && terminalPresentation ? null : scenarioHostStyle;
+  const scenarioHostFamily = getScenarioHostFamily(composerHostStyle);
+  const terminal = sharedClientComposer ? undefined : terminalPresentation;
   const composerClasses = hostComposerClasses(
-    scenarioHostStyle,
+    composerHostStyle,
     isDarkScenarioTheme,
+    terminal?.variant,
   );
   const activeSubmitButtonClasses =
     scenarioHostFamily === "chatgpt"
@@ -1878,11 +2025,52 @@ export function ChatInput({
             </div>
           )}
 
-          {voiceInputError && (
+          {voiceLimitRefusal ? (
+            <div className="px-4 py-1" role="status" aria-live="polite">
+              {renderVoiceLimitNotice
+                ? renderVoiceLimitNotice({
+                    refusal: voiceLimitRefusal,
+                    onRetry: handleRetryVoiceTranscription,
+                  })
+                : (() => {
+                    const presentation = resolveLimitPresentation(
+                      voiceLimitRefusal,
+                      {
+                        plan: "free",
+                        role: "owner",
+                        activity: "playground",
+                      },
+                    );
+                    return (
+                      <Alert variant="warning" className="p-3">
+                        <div className="space-y-1">
+                          <p className="text-sm font-medium">
+                            {presentation.title}
+                          </p>
+                          {presentation.whatHappened ? (
+                            <p className="text-xs text-muted-foreground">
+                              {presentation.whatHappened}
+                            </p>
+                          ) : null}
+                          {presentation.primaryMove?.action ===
+                          "retry_after_wait" ? (
+                            <CooldownRetryButton
+                              retryAfterMs={
+                                voiceLimitRefusal.facts?.retryAfterMs ?? 0
+                              }
+                              onRetry={handleRetryVoiceTranscription}
+                            />
+                          ) : null}
+                        </div>
+                      </Alert>
+                    );
+                  })()}
+            </div>
+          ) : voiceInputError ? (
             <div className="px-4 py-1" role="status" aria-live="polite">
               <p className="text-xs text-destructive">{voiceInputError}</p>
             </div>
-          )}
+          ) : null}
 
           {!voiceInputError &&
             voiceInputState === "recording" &&
@@ -1894,32 +2082,45 @@ export function ChatInput({
               </div>
             )}
 
-          <TextareaAutosize
-            ref={textareaRef}
-            data-chat-composer-input=""
-            value={textareaDisplayValue}
-            onChange={(e) => {
-              if (voiceInputState !== "idle") return;
-              change(e.target.value);
-              setCaretIndex(e.target.selectionStart);
-            }}
-            onPaste={handlePaste}
-            onKeyDown={handleKeyDown}
-            onKeyUp={(e) => setCaretIndex(e.currentTarget.selectionStart)}
-            placeholder={placeholder}
-            disabled={disabled && voiceInputState === "idle"}
-            readOnly={disabled || voiceInputState !== "idle"}
-            minRows={2}
-            maxRows={4}
-            className={cn(
-              "min-h-[64px] w-full resize-none overflow-y-auto overscroll-contain border-none bg-transparent dark:bg-transparent px-4",
-              "pt-2 pb-3 text-base text-foreground placeholder:text-muted-foreground/70",
-              "outline-none focus-visible:outline-none focus-visible:ring-0 shadow-none focus-visible:shadow-none",
-              voiceInputState === "recording" && "italic text-muted-foreground",
-              disabled ? "cursor-not-allowed text-muted-foreground" : "",
+          <div className={terminal ? "relative" : "contents"}>
+            {terminal && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2 top-2 font-mono text-[13px] leading-5 text-muted-foreground"
+              >
+                {terminal.prompt}
+              </span>
             )}
-            autoFocus={!disabled}
-          />
+            <TextareaAutosize
+              ref={textareaRef}
+              data-chat-composer-input=""
+              value={textareaDisplayValue}
+              onChange={(e) => {
+                if (voiceInputState !== "idle") return;
+                change(e.target.value);
+                setCaretIndex(e.target.selectionStart);
+              }}
+              onPaste={handlePaste}
+              onKeyDown={handleKeyDown}
+              onKeyUp={(e) => setCaretIndex(e.currentTarget.selectionStart)}
+              placeholder={placeholder}
+              disabled={disabled && voiceInputState === "idle"}
+              readOnly={disabled || voiceInputState !== "idle"}
+              minRows={terminal ? 1 : 2}
+              maxRows={4}
+              className={cn(
+                "w-full resize-none overflow-y-auto overscroll-contain border-none bg-transparent dark:bg-transparent",
+                "pt-2 text-foreground placeholder:text-muted-foreground/70",
+                terminal
+                  ? "min-h-0 pb-2 pl-7 pr-2 font-mono text-[13px] leading-5 md:text-[13px]"
+                  : "min-h-[64px] px-4 pb-3 text-base",
+                "outline-none focus-visible:outline-none focus-visible:ring-0 shadow-none focus-visible:shadow-none",
+                voiceInputState === "recording" && "italic text-muted-foreground",
+                disabled ? "cursor-not-allowed text-muted-foreground" : "",
+              )}
+              autoFocus={!disabled}
+            />
+          </div>
 
           <div className="@container/toolbar flex items-center justify-between gap-2 px-2 min-w-0">
             <div className="flex items-center gap-1 min-w-0 flex-shrink overflow-hidden">
@@ -1959,6 +2160,15 @@ export function ChatInput({
                             ? "Environment servers"
                             : "Servers"}
                         </p>
+                        {hasSearchableServers && (
+                          <div className="px-2 pb-1.5">
+                            <SearchInput
+                              value={serverSearchQuery}
+                              onValueChange={setServerSearchQuery}
+                              placeholder="Search servers…"
+                            />
+                          </div>
+                        )}
                         {isEnvironmentServerMode && (
                           <>
                             <p className="px-2 pb-1.5 text-[11px] text-muted-foreground">
@@ -1983,7 +2193,7 @@ export function ChatInput({
                               </div>
                             )}
                             <div className="max-h-48 overflow-y-auto">
-                              {environmentServers.map((server) => (
+                              {filteredEnvironmentServers.map((server) => (
                                 <div
                                   key={server.serverId}
                                   className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-muted/60"
@@ -2038,25 +2248,9 @@ export function ChatInput({
                           </>
                         )}
                         {!isEnvironmentServerMode &&
-                          allServerConfigs &&
-                          onDisconnectServer &&
-                          Object.keys(allServerConfigs).length > 0 && (
+                          filteredServerEntries.length > 0 && (
                             <div className="max-h-48 overflow-y-auto">
-                              {Object.entries(allServerConfigs)
-                                .sort(([aName, a], [bName, b]) => {
-                                  const statusOrder: Record<string, number> = {
-                                    connected: 0,
-                                    connecting: 1,
-                                    failed: 2,
-                                  };
-                                  const aOrder =
-                                    statusOrder[a.connectionStatus] ?? 3;
-                                  const bOrder =
-                                    statusOrder[b.connectionStatus] ?? 3;
-                                  if (aOrder !== bOrder) return aOrder - bOrder;
-                                  return aName.localeCompare(bName);
-                                })
-                                .map(([name, server]) => {
+                              {filteredServerEntries.map(([name, server]) => {
                                   const isConnected =
                                     server.connectionStatus === "connected";
                                   const isConnecting =
@@ -2132,9 +2326,9 @@ export function ChatInput({
                             </div>
                           )}
                         {!isEnvironmentServerMode &&
-                          pluginServerRows.length > 0 && (
+                          filteredPluginServerRows.length > 0 && (
                             <div data-testid="composer-plugin-servers">
-                              {pluginServerRows.map((server) => (
+                              {filteredPluginServerRows.map((server) => (
                                 <div
                                   key={server.serverId}
                                   className="flex items-center justify-between gap-2 rounded-md px-2 py-2"
@@ -2163,12 +2357,17 @@ export function ChatInput({
                               ))}
                             </div>
                           )}
+                        {hasNoMatchingServers && (
+                          <p className="px-2 py-2 text-xs text-muted-foreground">
+                            No servers match your search.
+                          </p>
+                        )}
                         {!isEnvironmentServerMode && onAddServer && AddServer && (
                           <button
                             type="button"
                             className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
                             onClick={() => {
-                              setPlusPopoverOpen(false);
+                              handlePlusPopoverOpenChange(false);
                               setAddServerModalOpen(true);
                             }}
                           >
@@ -2198,7 +2397,7 @@ export function ChatInput({
                             track("chat_attachment_button_clicked", {
                               location: "chat_input",
                             });
-                            setPlusPopoverOpen(false);
+                            handlePlusPopoverOpenChange(false);
                             openFilePicker();
                           }}
                         >
@@ -2211,7 +2410,7 @@ export function ChatInput({
                         type="button"
                         className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/60 cursor-pointer"
                         onClick={() => {
-                          setPlusPopoverOpen(false);
+                          handlePlusPopoverOpenChange(false);
                           setSystemPromptOpen(true);
                         }}
                       >
@@ -2284,7 +2483,9 @@ export function ChatInput({
                   onOpenChange={onModelSelectorOpenChange}
                   isLoading={isLoading}
                   hasMessages={hasMessages}
-                  enableMultiModel={enableMultiModel}
+                  enableMultiModel={
+                    enableMultiModel && devtools?.has("compare")
+                  }
                   multiModelEnabled={multiModelEnabled}
                   selectedModels={effectiveSelectedModels}
                   onSelectedModelsChange={onSelectedModelsChange}

@@ -7,6 +7,7 @@
  * The revoked-session list is a real `RevokedSessionCache` reading the
  * in-memory feed in `test/support/revoked-session-feed.ts`.
  */
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -65,6 +66,8 @@ import {
   setRevokedSessionCacheForTests,
 } from "../../../services/revoked-session-cache.js";
 import { createRevokedSessionFeed } from "../../../test/support/revoked-session-feed.js";
+
+enableMockTelemetry();
 
 let feed: ReturnType<typeof createRevokedSessionFeed>;
 

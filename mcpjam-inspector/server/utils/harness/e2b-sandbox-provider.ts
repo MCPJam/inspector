@@ -2,6 +2,7 @@ import { resolveE2BPortEndpoint } from "./e2b-port-endpoint.js";
 import {
   attachRunningSandbox,
   attachBrokerPreparedSandbox,
+  SandboxAttachmentError,
 } from "../computers/attach-sandbox.js";
 /**
  * E2B-backed `HarnessV1SandboxProvider` for running the AI SDK **Claude Code
@@ -83,9 +84,6 @@ export interface E2BHarnessSandboxProviderOptions {
    *  `resolve-sandbox.ts`). The box must already be AWAKE: `ensureComputerReady`
    *  wakes it; attachment cannot wake a hibernated box. */
   sandboxId: string;
-  /** E2B API key. Defaults to the `E2B_API_KEY` env the data plane already
-   *  holds (same as `server/utils/computers/run-command.ts`). */
-  apiKey?: string;
   /** Working dir inside the sandbox. E2B's default home for the computer
    *  template. */
   defaultWorkingDirectory?: string;
@@ -343,10 +341,19 @@ export function createE2BHarnessSandboxProvider(
       ? attachBrokerPreparedSandbox
       : attachRunningSandbox;
     const sandbox = await attach(opts.sandboxId, {
-      apiKey: opts.apiKey,
       requestTimeoutMs: opts.connectTimeoutMs,
       ...(connectSignal ? { signal: connectSignal } : {}),
     }).catch((error: unknown) => {
+      if (
+        error instanceof SandboxAttachmentError &&
+        (error.code === "sandbox_asleep" || error.httpStatus !== undefined)
+      ) {
+        throw new HarnessInfraSetupError(error.message, {
+          source: "sandbox_setup",
+          code: error.code,
+          httpStatus: error.httpStatus,
+        });
+      }
       // TYPED by the vendor SDK: the box is gone (killed on its timeout, or
       // reaped). Our sandbox layer failed — never the model, never the server
       // under test — so the eval infra classifier can exclude the trial.

@@ -17,13 +17,14 @@ import type {
   ConformanceRunReportV1,
   ConformanceSuiteKind,
 } from "./conformance-run-types.js";
-import { backendFetch, isMcpjamDeploymentError } from "./deployment/address.js";
+import { isMcpjamDeploymentError } from "./deployment/address.js";
+import { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
 import { resolveDeployment } from "./deployment/resolve.js";
 
 export const DEFAULT_MCPJAM_PROJECT = "default";
 
 /** Ingest is MCPJam's own API: a redirect is refused, never followed. */
-const sendToMcpjam = backendFetch();
+const sendToMcpjam = nodeBackendFetch();
 
 export type ConformanceRunSource =
   | "ui"

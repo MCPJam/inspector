@@ -33,6 +33,7 @@ import {
   GOOSE_HOST_STYLE_VARIABLES,
   GOOSE_PLATFORM,
 } from "./goose-style.js";
+import { BUNDLED_HOST_COMPAT_CATALOG } from "../../host-compat/catalog.generated.js";
 import { MCP_APPS_NO_CLAIMS } from "../../host-compat/capabilities.js";
 import { SLACK_FONT_CSS, getSlackStyleVariables } from "./slack-style.js";
 import { CHATGPT_MODEL_CONTEXT_POLICY } from "./chatgpt-model-context-policy.js";
@@ -181,55 +182,6 @@ const CLAUDE_HOST_STYLE_VARIABLES: Record<string, string> = {
     "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)",
   "--shadow-lg":
     "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
-};
-
-// Claude web and Claude Code Desktop (runs 8ARR-KAM0 and
-// TNWX-C66B): 21 neutral greys in place of the warm ones above. Only those
-// two templates use them; the rest keep the older greys until re-probed.
-const CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES: Record<string, string> = {
-  ...CLAUDE_HOST_STYLE_VARIABLES,
-  "--color-background-primary":
-    "light-dark(rgba(255, 255, 255, 1), rgba(48, 48, 48, 1))",
-  "--color-background-secondary":
-    "light-dark(rgba(243, 243, 243, 1), rgba(38, 38, 38, 1))",
-  "--color-background-tertiary":
-    "light-dark(rgba(249, 249, 249, 1), rgba(21, 21, 21, 1))",
-  "--color-background-inverse":
-    "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
-  "--color-background-ghost":
-    "light-dark(rgba(255, 255, 255, 0), rgba(48, 48, 48, 0))",
-  "--color-background-disabled":
-    "light-dark(rgba(255, 255, 255, 0.5), rgba(48, 48, 48, 0.5))",
-  "--color-text-primary":
-    "light-dark(rgba(21, 21, 21, 1), rgba(249, 249, 249, 1))",
-  "--color-text-secondary":
-    "light-dark(rgba(56, 56, 56, 1), rgba(194, 194, 194, 1))",
-  "--color-text-tertiary":
-    "light-dark(rgba(107, 107, 107, 1), rgba(164, 164, 164, 1))",
-  "--color-text-inverse":
-    "light-dark(rgba(255, 255, 255, 1), rgba(21, 21, 21, 1))",
-  "--color-text-ghost":
-    "light-dark(rgba(107, 107, 107, 0.5), rgba(164, 164, 164, 0.5))",
-  "--color-text-disabled":
-    "light-dark(rgba(21, 21, 21, 0.5), rgba(249, 249, 249, 0.5))",
-  "--color-border-primary":
-    "light-dark(rgba(30, 30, 30, 0.4), rgba(224, 224, 224, 0.4))",
-  "--color-border-secondary":
-    "light-dark(rgba(30, 30, 30, 0.3), rgba(224, 224, 224, 0.3))",
-  "--color-border-tertiary":
-    "light-dark(rgba(30, 30, 30, 0.15), rgba(224, 224, 224, 0.15))",
-  "--color-border-inverse":
-    "light-dark(rgba(255, 255, 255, 0.3), rgba(21, 21, 21, 0.15))",
-  "--color-border-ghost":
-    "light-dark(rgba(30, 30, 30, 0), rgba(224, 224, 224, 0))",
-  "--color-border-disabled":
-    "light-dark(rgba(30, 30, 30, 0.1), rgba(224, 224, 224, 0.1))",
-  "--color-ring-primary":
-    "light-dark(rgba(21, 21, 21, 0.7), rgba(249, 249, 249, 0.7))",
-  "--color-ring-secondary":
-    "light-dark(rgba(56, 56, 56, 0.7), rgba(194, 194, 194, 0.7))",
-  "--color-ring-inverse":
-    "light-dark(rgba(255, 255, 255, 0.7), rgba(21, 21, 21, 0.7))",
 };
 
 // @font-face block claude.ai injects via hostContext.styles.css.fonts.
@@ -651,6 +603,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // Claude's default Tool access mode is Auto, represented by omission.
       delete base.progressiveToolDiscovery;
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
+      const catalog = BUNDLED_HOST_COMPAT_CATALOG.hostsById.claude;
       // clientCapabilities: Real claude.ai publishes only the SDK-default
       // MCP UI extension (no `experimental` flag). emptyHostConfigInputV2
       // already seeds that, so no override needed here — distinct from
@@ -689,8 +642,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         containerDimensions: { width: 720, maxHeight: 5000 },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+        userAgent: catalog.hostContext.userAgent,
         platform: "web",
         deviceCapabilities: { touch: false, hover: true },
         // The 2026-09-02 capture reports a uniform 12px inset on every edge;
@@ -702,12 +654,14 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // right side based on the iframe's `color-scheme` — no JS-side
         // theme threading required here.
         styles: {
-          variables: CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES,
-          css: { fonts: CLAUDE_FONTS_CSS },
+          variables: { ...catalog.hostContext.styles.variables },
+          css: { ...catalog.hostContext.styles.css },
         },
       };
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
+        modelResources: { ...catalog.mcpProfile.modelResources },
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
@@ -820,9 +774,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
-          // Run 8ARR-KAM0: a widget call to a model-only tool
-          // was refused (-32600).
-          blockModelOnlyCalls: true,
+          appTools: { ...catalog.mcpProfile.apps.appTools },
+          blockModelOnlyCalls: catalog.mcpProfile.apps.blockModelOnlyCalls,
           mcpAppsOverrides: {
             // The 2026-09-02 capture reports a uniform 12px inset on every edge.
             safeAreaInsets: true,
@@ -834,7 +787,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
-            // The widget listed all 17 server resources.
             serverResourcesList: true,
             logging: true,
             updateModelContext: true,
@@ -888,10 +840,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
-  // Claude Desktop — the Electron app. Distinct from the `claude` entry above,
-  // which is claude.ai in a browser. Probed 2026-09-03; everything matched the
-  // web app except display modes, toolInfo, safe-area insets, platform, width
-  // and user agent. Style variables and fonts are shared verbatim.
   {
     id: "claude-desktop",
     label: "Claude Desktop",
@@ -911,6 +859,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // Claude Desktop shares Claude's default Auto tool access mode.
       delete base.progressiveToolDiscovery;
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
+      const catalog = BUNDLED_HOST_COMPAT_CATALOG.hostsById["claude-desktop"];
       // clientCapabilities: Real claude.ai publishes only the SDK-default
       // MCP UI extension (no `experimental` flag). emptyHostConfigInputV2
       // already seeds that, so no override needed here — distinct from
@@ -925,9 +874,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // host-styles/built-ins.ts:33–37) — kept faithful to real Claude
       // so apps that gate on it can detect the host. Resolving the
       // renderer gap is a separate enforcement-side fix.
-      // Desktop 6.28899.6 does not advertise `downloadFile`.
       base.hostCapabilitiesOverride = {
         openLinks: {},
+        downloadFile: {},
         serverTools: { listChanged: true },
         serverResources: { listChanged: true },
         logging: {},
@@ -951,8 +900,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         containerDimensions: { width: 768, maxHeight: 5000 },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/5.1231.2 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36",
+        userAgent: catalog.hostContext.userAgent,
         platform: "desktop",
         deviceCapabilities: { touch: false, hover: true },
         // A uniform 12px inset on every edge, same as the web app.
@@ -963,12 +911,14 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // right side based on the iframe's `color-scheme` — no JS-side
         // theme threading required here.
         styles: {
-          variables: CLAUDE_HOST_STYLE_VARIABLES,
-          css: { fonts: CLAUDE_FONTS_CSS },
+          variables: { ...catalog.hostContext.styles.variables },
+          css: { ...catalog.hostContext.styles.css },
         },
       };
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
+        modelResources: { ...catalog.mcpProfile.modelResources },
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
@@ -1048,9 +998,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
                 "form-action": ["'self'"],
               },
             },
-            // 6.28899.6 (Windows): microphone and clipboardWrite
-            // are advertised but read `denied` in the View, and a real
-            // `writeText` failed.
             permissions: { mode: "deny-all" },
             // sandboxAttrs — from live capture of real claude.ai's outer
             // and inner iframes (both carry `allow-scripts allow-same-origin
@@ -1079,6 +1026,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
+          appTools: { ...catalog.mcpProfile.apps.appTools },
+          blockModelOnlyCalls: catalog.mcpProfile.apps.blockModelOnlyCalls,
           mcpAppsOverrides: {
             // Desktop sends `hostContext.safeAreaInsets`.
             safeAreaInsets: true,
@@ -1094,10 +1043,12 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
+            serverResourcesList: true,
             logging: true,
             updateModelContext: true,
+            contextDelivery: false,
             message: true,
-            sandboxPermissions: true,
+            sandboxPermissions: false,
             // From Claude's embedded-sites doc, not a probe: the origins a
             // view declares in `_meta.ui.csp.frameDomains` load once a
             // Verified listing or the user allows them
@@ -1132,10 +1083,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               },
             },
             resourcePrefersBorder: true,
-            // 6.28899.6 does not advertise `downloadFile`.
-            downloadFile: false,
+            downloadFile: true,
             requestTeardown: false,
-            widgetDisplayModeRequests: "accept",
+            widgetDisplayModeRequests: "decline",
           },
         },
       };
@@ -1206,6 +1156,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // documented catalogue of what that runtime exposes.
       base.mcpProfile = {
         profileVersion: 1,
+        extensions: {
+          [MCPJAM_EVENTS_EXTENSION_ID]: { poll: true, push: true },
+        },
         // The 2026-09-03 capture, on the 2026-07-28 `server/discover` lane:
         // followed `nextCursor` to page two of tools/list, and opened
         // `subscriptions/listen` — which is how a client listens on that lane,
@@ -1254,6 +1207,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         progressiveToolDiscovery: true,
       });
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
+      const catalog =
+        BUNDLED_HOST_COMPAT_CATALOG.hostsById["claude-code-desktop"];
       // Its connectors use Claude Desktop's stack, not the Claude Code CLI:
       // the handshake is `claude-ai` 0.1.0 with form and URL elicitation and
       // the MCP UI extension.
@@ -1280,23 +1235,27 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         containerDimensions: { width: 768, maxHeight: 5000 },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/3.6556.2 Chrome/152.0.7977.167 Electron/44.9.3 Safari/537.36",
+        userAgent: catalog.hostContext.userAgent,
         platform: "desktop",
         deviceCapabilities: { touch: false, hover: true },
-        // Sent, all four 0; Claude Desktop sends 12.
-        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+        safeAreaInsets: { top: 12, right: 12, bottom: 12, left: 12 },
         styles: {
-          variables: CLAUDE_NEUTRAL_HOST_STYLE_VARIABLES,
-          css: { fonts: CLAUDE_FONTS_CSS },
+          variables: { ...catalog.hostContext.styles.variables },
+          css: { ...catalog.hostContext.styles.css },
         },
       };
       base.mcpProfile = {
         profileVersion: 1,
+        extensions: {
+          [MCPJAM_EVENTS_EXTENSION_ID]: { poll: true, push: true },
+        },
+        webmcp: catalog.mcpProfile.webmcp,
+        modelResources: { ...catalog.mcpProfile.modelResources },
         // Same connector stack as Claude Desktop, so the same documented
         // rule: only a 401 with `WWW-Authenticate: Bearer` starts sign-in.
         unauthorizedChallengeTrigger: "bearer-header",
         mcpProtocolVersion: "auto",
+        paginationTraversal: "full",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: { name: "claude-ai", version: "0.1.0" },
@@ -1338,9 +1297,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
-          // Run TNWX-C66B: a widget call to a model-only tool
-          // was refused (-32600).
-          blockModelOnlyCalls: true,
+          appTools: { ...catalog.mcpProfile.apps.appTools },
+          blockModelOnlyCalls: catalog.mcpProfile.apps.blockModelOnlyCalls,
           mcpAppsOverrides: {
             safeAreaInsets: true,
             availableDisplayModes: ["inline", "fullscreen"],
@@ -1349,7 +1307,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             openLinks: true,
             serverTools: true,
             serverResources: true,
-            // The widget listed all 17 server resources.
             serverResourcesList: true,
             logging: true,
             updateModelContext: true,
@@ -1358,9 +1315,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             message: true,
             // Declared permissions are denied; see sandbox.permissions.
             sandboxPermissions: false,
-            // From Claude's embedded-sites doc, as on the claude-desktop
-            // template. The probe's declared origin was blocked because nobody
-            // allowed it.
             cspFrameDomains: true,
             cspBaseUriDomains: false,
             cspConnectDomains: {
@@ -1386,7 +1340,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
                 resourceLink: true,
               },
             },
-            // Correction: advertised in `hostCapabilities`.
+            resourcePrefersBorder: true,
             downloadFile: true,
             // Asked for fullscreen, the widget got inline.
             widgetDisplayModeRequests: "decline",
@@ -1553,6 +1507,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         progressiveToolDiscovery: true,
       });
       const theme = opts?.theme ?? DEFAULT_SEED_THEME;
+      const catalog = BUNDLED_HOST_COMPAT_CATALOG.hostsById.chatgpt;
       base.clientCapabilities = chatgptCapabilities();
       // Override the preset advertise to match what real ChatGPT publishes in
       // ui/initialize. `sandbox` is intentionally omitted — host-config-v2's
@@ -1560,6 +1515,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // resource at runtime per SEP-1865; see mcpProfile.apps.sandbox below).
       base.hostCapabilitiesOverride = {
         openLinks: {},
+        downloadFile: {},
         serverTools: {},
         serverResources: {},
         logging: {},
@@ -1581,6 +1537,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent: "chatgpt",
+        styles: { variables: { ...catalog.styleVariablesByTheme[theme] } },
         platform: "web",
         deviceCapabilities: {
           touch: false,
@@ -1594,6 +1551,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // an MCP app can never reach a domain ChatGPT itself wouldn't allow.
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
+        modelResources: { ...catalog.mcpProfile.modelResources },
         // MCPJam's default delivery policy, independent of the server handshake.
         extensions: {
           [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
@@ -1640,7 +1599,14 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           uiInitialize: {
             hostInfo: { name: "chatgpt", version: "unknown" },
           },
+          appTools: { ...catalog.mcpProfile.apps.appTools },
+          blockModelOnlyCalls: catalog.mcpProfile.apps.blockModelOnlyCalls,
           mcpAppsOverrides: {
+            serverResourcesList: false,
+            contextDelivery: true,
+            downloadFile: true,
+            sandboxPermissions: true,
+            widgetDisplayModeRequests: "accept",
             toolInfo: false,
             // 2026-09-29 capture (ChatGPT web): insets sent (all 0), and
             // only inline + fullscreen offered — no pip.

@@ -5,8 +5,10 @@
  * grader because the case owns both.
  */
 
+import { canonicalJson } from "@/lib/apis/mcp-events-api";
 import {
   resolveCasePredicates,
+  resolveMatchOptions,
   type CasePredicates,
   type EvalMatchOptions,
   type Predicate,
@@ -34,10 +36,12 @@ function resolvedPredicates(
 }
 
 export function caseSnapshotSignature(input: CaseSnapshotFields): string {
-  return JSON.stringify({
+  // A saved trial comes back with its fields in the database's order, and with
+  // every match option filled in.
+  return canonicalJson({
     steps: stripStepIds(input.steps ?? []),
     predicates: resolvedPredicates(input.predicates),
-    matchOptions: input.matchOptions ?? null,
+    matchOptions: resolveMatchOptions(input.matchOptions ?? undefined),
     expectedOutput: input.expectedOutput ?? "",
     isNegativeTest: input.isNegativeTest === true,
   });

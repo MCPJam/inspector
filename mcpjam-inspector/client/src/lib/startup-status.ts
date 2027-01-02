@@ -1,7 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { useAppLoadStallReport } from "./app-load-stall";
-import { useStartupTracking } from "./startup-tracking";
+import {
+  desktopStartupMilestone,
+  useStartupTracking,
+} from "./startup-tracking";
 import { recordDesktopActivity } from "./desktop-diagnostics";
 import { useConvexAuth } from "convex/react";
 import { create } from "zustand";
@@ -83,7 +86,8 @@ export function reportUserReadiness(
  * record is ready, so a Retry in progress keeps the recovery card on screen.
  */
 export function StartupStatusTracker(): null {
-  const { isAuthenticated } = useConvexAuth();
+  const { isAuthenticated, isLoading: convexLoading } = useConvexAuth();
+  const { user, isLoading: workOsLoading } = useInspectorAuth();
   const userReady = useStartupStore((s) => s.userReady);
   const deadlinePassed = useStartupStore((s) => s.deadlinePassed);
   const failed = useSessionRefreshStore((s) => s.status !== "idle");
@@ -94,12 +98,22 @@ export function StartupStatusTracker(): null {
   // there never gets a user record. That is not a stalled startup.
   const publicPage = !isAuthenticated && shouldSkipGuestSession();
   useAppLoadStallReport(userReady || publicPage, status.stage);
-  useStartupTracking(status, userReady);
+  // Convex also reports loading while its upstream provider initializes.
+  // Neither flag proves that a particular network request is stalled.
+  useStartupTracking(
+    status,
+    userReady,
+    workOsLoading
+      ? "provider_loading"
+      : convexLoading
+        ? "convex_loading"
+        : "unresolved",
+    publicPage,
+  );
 
   // The desktop Help menu reads this from the main process, which still works
   // when this window is stuck. It is the only renderer heartbeat, and it runs
   // while startup is blocked and App has not mounted.
-  const { user, isLoading: workOsLoading } = useInspectorAuth();
   const signedIn = Boolean(user);
   useEffect(() => {
     if (!window.electronAPI?.diagnostics) return;
@@ -107,6 +121,7 @@ export function StartupStatusTracker(): null {
       recordDesktopActivity({
         kind: "startup",
         phase: "state",
+        milestone: publicPage ? undefined : desktopStartupMilestone(userReady),
         stage: userReady ? "ready" : status.stage,
         auth: workOsLoading ? "loading" : signedIn ? "signed_in" : "guest",
         version: __APP_VERSION__,
@@ -114,7 +129,14 @@ export function StartupStatusTracker(): null {
     report();
     const timer = setInterval(report, 15_000);
     return () => clearInterval(timer);
-  }, [userReady, status.stage, signedIn, workOsLoading]);
+  }, [
+    userReady,
+    status.stage,
+    status.escalated,
+    publicPage,
+    signedIn,
+    workOsLoading,
+  ]);
 
   useEffect(() => {
     if (startupSettled) return;

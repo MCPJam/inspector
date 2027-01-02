@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   saveDefaults: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: () => undefined,
+}));
 vi.mock("@/hooks/useViews", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useViews")>()),
   useProjectServers: mocks.servers,
@@ -38,6 +41,7 @@ vi.mock("@/hooks/use-conformance-run", async (importOriginal) => ({
     protocol: { status: "idle" },
     apps: { status: "idle" },
     tasks: { status: "idle" },
+    events: { status: "idle" },
     oauth: { status: "idle" },
     versionPin: "auto",
     setVersionPin: vi.fn(),

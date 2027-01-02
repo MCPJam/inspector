@@ -483,9 +483,9 @@ describe("tool visibility helpers", () => {
  * produced pre-refactor for matching inputs (plan verification step 1).
  * ------------------------------------------------------------------ */
 describe("resolveIframeSandboxPolicy — outer attribute construction", () => {
-  it("falls back to the permissive baseline when sandboxAttrs is undefined", () => {
+  it("falls back to the default baseline without allow-popups-to-escape-sandbox when sandboxAttrs is undefined", () => {
     expect(buildOuterSandboxAttribute({})).toBe(
-      "allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts",
+      "allow-forms allow-popups allow-same-origin allow-scripts",
     );
   });
 

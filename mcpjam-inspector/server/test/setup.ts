@@ -21,9 +21,15 @@ process.env.MCPJAM_GUEST_AUTHORITY_ORIGIN ??= "https://guest-authority.invalid";
 process.env.MCPJAM_LOCAL_HARNESS_REVOCATIONS_URL ??= "http://127.0.0.1:9/revocations.json";
 
 // Tests run the real SDK conformance runners, which send a usage ping to the
-// production PostHog project. Only the SDK reads this switch, so the server's
-// own analytics tests are unaffected.
-process.env.MCPJAM_TELEMETRY_DISABLED ??= "1";
+// production PostHog project. Keep both SDK and Inspector opted out by
+// default. Mocked positive controls explicitly clear their own switches.
+process.env.MCPJAM_TELEMETRY_DISABLED = "1";
+// A test can enable a mocked transport while another sender is real.
+// Unit tests provide their own fixture configuration after setup.
+delete process.env.AXIOM_TOKEN;
+delete process.env.JAMOS_INSPECTOR_KEY;
+delete process.env.SENTRY_DSN;
+delete process.env.POSTHOG_KEY;
 
 // Never create or read the developer's local replay key in unit tests.
 process.env.MCPJAM_LOCAL_APP_REPLAY_SECRET = "test-model-app-replay".repeat(2);

@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
-import { ErrorCode } from "../routes/web/errors.js";
 import { getClientIp } from "../utils/client-ip.js";
 import { HOSTED_MODE } from "../config.js";
+import { createFixedWindow, rateLimited } from "./fixed-window.js";
 
 /**
  * Per-IP ceilings for the handoff route family.
@@ -38,15 +38,6 @@ import { HOSTED_MODE } from "../config.js";
  * started the process.
  */
 
-/**
- * Bounded, and fails closed when full. The key comes from a client-supplied
- * forwarding header, so sustained IP churn would otherwise grow this map until
- * the replica died — long before any single bucket hit its limit. Evicting the
- * oldest entry instead would hand a churner a way to reset their own exhausted
- * bucket, which defeats the ceiling exactly where it matters.
- */
-const IP_WINDOW_MAX_ENTRIES = 10_000;
-
 interface IpFixedWindowLimiter {
   middleware: (c: Context, next: Next) => Promise<Response | void>;
   resetForTests: () => void;
@@ -63,29 +54,7 @@ function createIpFixedWindowLimiter(options: {
    * it. */
   method: "POST" | "GET";
 }): IpFixedWindowLimiter {
-  const windows = new Map<string, { count: number; windowStart: number }>();
-
-  setInterval(
-    () => {
-      const now = Date.now();
-      for (const [ip, entry] of windows) {
-        if (now - entry.windowStart > options.windowMs * 2) {
-          windows.delete(ip);
-        }
-      }
-    },
-    5 * 60_000
-  ).unref();
-
-  const tooMany = (c: Context, retryAfterMs: number) =>
-    c.json(
-      {
-        code: ErrorCode.RATE_LIMITED,
-        message: options.message,
-      },
-      429,
-      { "Retry-After": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) }
-    );
+  const window = createFixedWindow(options.windowMs);
 
   const middleware = async (
     c: Context,
@@ -102,30 +71,11 @@ function createIpFixedWindowLimiter(options: {
     // rest.
     if (!ip) return next();
 
-    const now = Date.now();
-    const entry = windows.get(ip);
-
-    if (entry) {
-      if (now - entry.windowStart < options.windowMs) {
-        if (entry.count >= options.limit) {
-          return tooMany(c, entry.windowStart + options.windowMs - now);
-        }
-        entry.count++;
-      } else {
-        entry.count = 1;
-        entry.windowStart = now;
-      }
-    } else {
-      if (windows.size >= IP_WINDOW_MAX_ENTRIES) {
-        return tooMany(c, options.windowMs);
-      }
-      windows.set(ip, { count: 1, windowStart: now });
-    }
-
-    return next();
+    const wait = window.charge(ip, options.limit);
+    return wait === null ? next() : rateLimited(c, options.message, wait);
   };
 
-  return { middleware, resetForTests: () => windows.clear() };
+  return { middleware, resetForTests: window.reset };
 }
 
 const CLAIM_RATE_LIMIT = 20;

@@ -23,6 +23,7 @@ import type { CursorPosition } from "./types";
 interface CodeMirrorJsonEditorProps {
   content: string;
   ariaLabel?: string;
+  errorId?: string;
   onChange?: (content: string) => void;
   onCursorChange?: (position: CursorPosition) => void;
   onUndo?: () => void;
@@ -69,7 +70,6 @@ const editorTheme = EditorView.theme({
     fontFamily: "var(--font-code)",
     fontSize: "12px",
     lineHeight: "20px",
-    paddingTop: "12px",
   },
   ".cm-lineNumbers .cm-gutterElement": {
     minWidth: "2.5rem",
@@ -126,6 +126,7 @@ function formatSize(value: string | number | undefined, fallback: string) {
 export function CodeMirrorJsonEditor({
   content,
   ariaLabel,
+  errorId,
   onChange,
   onCursorChange,
   onUndo,
@@ -152,6 +153,15 @@ export function CodeMirrorJsonEditor({
   contentRef.current = content;
   handlersRef.current = { onChange, onCursorChange, onUndo, onRedo, onEscape };
 
+  const invalid =
+    errorId !== undefined || (!isValid && content.trim().length > 0);
+  const ariaRef = useRef<Record<string, string>>({});
+  ariaRef.current = {
+    ...(ariaLabel && { "aria-label": ariaLabel }),
+    ...(invalid && { "aria-invalid": "true" }),
+    ...(errorId && { "aria-describedby": errorId }),
+  };
+
   const extensions = useMemo(() => {
     const nextExtensions: Extension[] = [
       editorTheme,
@@ -161,6 +171,7 @@ export function CodeMirrorJsonEditor({
       indentOnInput(),
       bracketMatching(),
       highlightActiveLine(),
+      EditorView.contentAttributes.of(() => ariaRef.current),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           handlersRef.current.onChange?.(update.state.doc.toString());
@@ -204,12 +215,6 @@ export function CodeMirrorJsonEditor({
       ]),
     ];
 
-    if (ariaLabel) {
-      nextExtensions.push(
-        EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
-      );
-    }
-
     if (showLineNumbers) {
       nextExtensions.push(lineNumbers(), highlightActiveLineGutter());
     }
@@ -219,7 +224,7 @@ export function CodeMirrorJsonEditor({
     }
 
     return nextExtensions;
-  }, [ariaLabel, showLineNumbers, wrapLongLines]);
+  }, [showLineNumbers, wrapLongLines]);
 
   useEffect(() => {
     if (!hostRef.current) {
@@ -242,6 +247,12 @@ export function CodeMirrorJsonEditor({
       viewRef.current = null;
     };
   }, [extensions]);
+
+  // The editor reads its attributes again on an update, even an empty one.
+  // A new editor would read them too, but lose the focus mid-typing.
+  useEffect(() => {
+    viewRef.current?.dispatch({});
+  }, [ariaLabel, errorId, invalid]);
 
   useEffect(() => {
     const view = viewRef.current;

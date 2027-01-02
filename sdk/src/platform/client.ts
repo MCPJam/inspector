@@ -1,3 +1,8 @@
+import type {
+  HeldConnectorList,
+  HeldSendResult,
+  SettleHeldSendBody,
+} from "./held-connectors.js";
 import type { z } from "zod";
 import {
   exploreEvalGoalsSchema,
@@ -976,6 +981,30 @@ export class PlatformApiClient extends ReportClient {
    */
   getMyFeatures(options?: RequestOptions): Promise<PlatformFeatureReport> {
     return this.request("GET", "/me/features", {}, options);
+  }
+
+  listHeldConnectors(
+    { projectId }: { projectId: string },
+    options?: RequestOptions
+  ): Promise<HeldConnectorList> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors`,
+      {},
+      options
+    );
+  }
+
+  settleHeldSend(
+    { projectId, body }: { projectId: string; body: SettleHeldSendBody },
+    options?: RequestOptions
+  ): Promise<HeldSendResult> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors/settle`,
+      { body },
+      options
+    );
   }
 
   listProjects(
@@ -4384,6 +4413,8 @@ export class PlatformApiClient extends ReportClient {
   callServerTool(
     params: ServerScope & {
       body: {
+        /** Saved account ID or name for this call. Defaults to the server's default account. */
+        account?: string;
         toolName: string;
         parameters?: Record<string, unknown>;
         /** Makes a write to a mock's records safe to retry; sent as `_meta["mcpjam.com/operationKey"]`. */
@@ -4392,7 +4423,12 @@ export class PlatformApiClient extends ReportClient {
     },
     options?: RequestOptions
   ): Promise<Record<string, unknown>> {
-    return this.serverOp(params, "tools/call", options);
+    // Legacy servers strip unknown fields on tools/call and would use the default.
+    const path =
+      params.body.account === undefined
+        ? "tools/call"
+        : "tools/call-with-account";
+    return this.serverOp(params, path, options);
   }
 
   /**

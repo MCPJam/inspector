@@ -36,6 +36,7 @@ import { clearPendingQuickConnect } from "@/lib/quick-connect-pending";
 import { hasPendingOAuthCallback } from "@/lib/oauth-callback-inbox";
 import { useProjectQueries, shouldQueryProjectId } from "./useProjects";
 import { HOSTED_MODE } from "@/lib/config";
+import { abandonSignIns } from "@/lib/oauth/sign-in-claims";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
 import { connectOutcomeTracker } from "@/lib/connect-outcome-telemetry";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
@@ -188,6 +189,11 @@ function isHistoryRestore(event: PageTransitionEvent): boolean {
     PerformanceNavigationTiming | undefined;
   return navigationEntry?.type === "back_forward";
 }
+
+/** A connect that is still running would finish in the next project. */
+const isConnectedOrConnecting = (server: ServerWithName | undefined) =>
+  server?.connectionStatus === "connected" ||
+  server?.connectionStatus === "connecting";
 
 export function buildDisconnectedRuntimeServers(
   servers: Record<string, ServerWithName> | undefined,
@@ -452,6 +458,21 @@ export function useAppState({
   // selection state (selectedServer, multi-select) is intentionally
   // ephemeral.
 
+  const clearPendingAfter = useCallback(
+    (pending: PendingDashboardOAuthState, delayMs: number) => {
+      const timeoutId = window.setTimeout(() => {
+        setPendingDashboardOAuth((current) =>
+          current?.serverName === pending.serverName &&
+          current.startedAt === pending.startedAt
+            ? null
+            : current,
+        );
+      }, delayMs);
+      return () => window.clearTimeout(timeoutId);
+    },
+    [],
+  );
+
   const pendingDashboardOAuthConnectionStatus = pendingDashboardOAuth
     ? appState.servers[pendingDashboardOAuth.serverName]?.connectionStatus
     : undefined;
@@ -494,17 +515,12 @@ export function useAppState({
     // expose the pre-authorization 401 for one commit. Give the callback's
     // CONNECT_SUCCESS a brief chance to land; if failure remains stable, drop
     // the resume marker so onboarding can show its authorization recovery UI.
-    const timeoutId = window.setTimeout(() => {
-      setPendingDashboardOAuth((current) =>
-        current?.serverName === pendingDashboardOAuth.serverName &&
-        current.startedAt === pendingDashboardOAuth.startedAt
-          ? null
-          : current,
-      );
-    }, PENDING_DASHBOARD_OAUTH_FAILURE_SETTLE_MS);
-
-    return () => window.clearTimeout(timeoutId);
+    return clearPendingAfter(
+      pendingDashboardOAuth,
+      PENDING_DASHBOARD_OAUTH_FAILURE_SETTLE_MS,
+    );
   }, [
+    clearPendingAfter,
     oauthCallbackLocation,
     pendingDashboardOAuth,
     pendingDashboardOAuthConnectionStatus,
@@ -527,25 +543,16 @@ export function useAppState({
       return;
     }
 
-    const timeoutId = window.setTimeout(() => {
-      setPendingDashboardOAuth((current) =>
-        current?.serverName === pendingDashboardOAuth.serverName &&
-        current.startedAt === pendingDashboardOAuth.startedAt
-          ? null
-          : current,
-      );
-    }, remainingMs);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [oauthCallbackLocation, pendingDashboardOAuth]);
+    return clearPendingAfter(pendingDashboardOAuth, remainingMs);
+  }, [clearPendingAfter, oauthCallbackLocation, pendingDashboardOAuth]);
 
   useEffect(() => {
-    if (!HOSTED_MODE) return;
-
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!isHistoryRestore(event) || hasHostedOAuthCallbackParams()) {
         return;
       }
+      abandonSignIns();
+      if (!HOSTED_MODE) return;
 
       const pendingOAuth = readPendingDashboardOAuthFromStorage();
       if (!pendingOAuth) {
@@ -684,7 +691,9 @@ export function useAppState({
 
       void Promise.allSettled([
         Promise.allSettled(
-          serverNames.map((serverName) => handleDisconnect(serverName)),
+          serverNames.map((serverName) =>
+            handleDisconnect(serverName, { projectClosed: true }),
+          ),
         ),
         disconnectAllRuntimeServers(),
       ]);
@@ -752,7 +761,12 @@ export function useAppState({
       appState.servers,
       "authenticated-scope-changed",
     );
-    dispatch({ type: "CLEAR_RUNTIME_STATE" });
+    dispatch({
+      type: "CLEAR_RUNTIME_STATE",
+      projectClosed:
+        previousScope.projectId !== nextScope.projectId &&
+        previousScope.projectId !== "none",
+    });
   }, [
     activeOrganizationId,
     appState.servers,
@@ -791,7 +805,7 @@ export function useAppState({
       const currentServers = Object.keys(appState.servers);
       for (const serverName of currentServers) {
         const server = appState.servers[serverName];
-        if (server.connectionStatus === "connected") {
+        if (isConnectedOrConnecting(server)) {
           logger.info("Disconnecting server before project switch", {
             serverName,
           });
@@ -843,7 +857,7 @@ export function useAppState({
       const projectServers = Object.keys(project.servers || {});
       for (const serverName of projectServers) {
         const runtimeServer = appState.servers[serverName];
-        if (runtimeServer?.connectionStatus === "connected") {
+        if (isConnectedOrConnecting(runtimeServer)) {
           await handleDisconnect(serverName);
         }
       }

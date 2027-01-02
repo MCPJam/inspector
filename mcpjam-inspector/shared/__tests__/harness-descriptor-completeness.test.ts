@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { APP_HARNESS_IDS, HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import {
   HARNESS_DESCRIPTORS,
   HARNESS_SURFACES,
@@ -32,7 +32,7 @@ const LOOP_CONTROLS = [
 it("names each runtime as the harness choice shows it", () => {
   expect(
     Object.fromEntries(
-      HARNESS_IDS.map((id) => [id, HARNESS_DESCRIPTORS[id].runtimeName]),
+      RUNNABLE_HARNESS_IDS.map((id) => [id, HARNESS_DESCRIPTORS[id].runtimeName]),
     ),
   ).toEqual({
     "claude-code": "Claude Agent SDK",
@@ -51,7 +51,20 @@ it("describes every SDK harness and nothing else", () => {
   );
 });
 
-describe.each(HARNESS_IDS)("%s descriptor", (id) => {
+it.each(APP_HARNESS_IDS)("%s has no driver or admitted surface", (id) => {
+  const descriptor = HARNESS_DESCRIPTORS[id];
+  expect(descriptor.runtimeVersion).toBeNull();
+  expect(descriptor.mcpClient).toBeNull();
+  expect(descriptor.modelAccess).toBeNull();
+  expect(descriptor.credential).toBeNull();
+  expect(descriptor.orgKeys).toBe(false);
+  expect(descriptor.protocol).toBeNull();
+  for (const surface of HARNESS_SURFACES) {
+    expect(harnessSurfaceRefusal(id, surface)).toContain(descriptor.displayName);
+  }
+});
+
+describe.each(RUNNABLE_HARNESS_IDS)("%s descriptor", (id) => {
   const descriptor = HARNESS_DESCRIPTORS[id];
 
   it("carries exactly the agreed fields", () => {

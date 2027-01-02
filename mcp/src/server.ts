@@ -65,6 +65,7 @@ const SERVER_INSTRUCTIONS = [
 export interface PlatformToolContext {
   /** The bearer to authenticate Platform API calls with (see `getBearerToken`). */
   getBearerToken(): Promise<BearerResult>;
+  telemetryOptedOut?: boolean;
   runtimeEnv: { PLATFORM_API_URL: string; MCPJAM_APP_ORIGIN: string };
   /**
    * WHICH AGENT IS CALLING, as its inbound `user-agent` names it.
@@ -251,12 +252,14 @@ async function buildServer(
       ? await hostedFeatures(
           platformApiUrl,
           verifiedToken,
-          ctx.requestInfo?.headers.get("McpJam-Organization-Id") ?? undefined
+          ctx.requestInfo?.headers.get("McpJam-Organization-Id") ?? undefined,
+          caller?.telemetryOptedOut
         )
       : { features: {} };
 
   const toolContext: PlatformToolContext = {
     getBearerToken: () => getBearerToken(env, verifiedToken, clientIp),
+    telemetryOptedOut: caller?.telemetryOptedOut,
     runtimeEnv: {
       PLATFORM_API_URL: platformApiUrl,
       MCPJAM_APP_ORIGIN: resolveAppOrigin(env),

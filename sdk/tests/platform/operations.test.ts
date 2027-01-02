@@ -710,7 +710,9 @@ function makeClient(overrides: FixtureOverrides = {}): {
       });
     }
     if (
-      /^\/api\/v1\/projects\/[^/]+\/servers\/[^/]+\/tools\/call$/.test(path)
+      /^\/api\/v1\/projects\/[^/]+\/servers\/[^/]+\/tools\/call(?:-with-account)?$/.test(
+        path
+      )
     ) {
       const requestBody = JSON.parse(String(init?.body)) as Record<
         string,
@@ -2703,6 +2705,15 @@ describe("operation catalog consistency", () => {
     list_reports: {},
     continue_report: { report: "r", step: "coverage", action: "cancel" },
     export_report: { report: "r" },
+    list_held_connectors: { project: "p" },
+    settle_held_send: {
+      project: "p",
+      leaseId: "lease",
+      generation: 1,
+      sendKey: "send",
+      state: "sent",
+      reason: "Checked chat",
+    },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -3398,6 +3409,7 @@ describe("operation catalog consistency", () => {
       "upload_server_account_tokens",
       "update_server_account",
       "delete_server_account",
+      "settle_held_send",
       // Trace-destination writes. `create` and `update` carry vendor
       // credentials in their INPUT and decide whether customer content leaves
       // the platform (risk: exposure); `resume` is exposure too, because it
@@ -3620,6 +3632,50 @@ describe("server live operations", () => {
 
     expect(result.nextCursor).toBe("");
     expect("nextCursor" in result).toBe(true);
+  });
+
+  it("never retries a selected call on a legacy endpoint that ignores accounts", async () => {
+    const { client, fetchMock } = makeClient();
+    fetchMock.mockImplementation(async (target: unknown) =>
+      String(target).endsWith("/tools/call")
+        ? Response.json({ content: [] })
+        : Response.json(
+            { code: "NOT_FOUND", message: "Unknown route" },
+            { status: 404 }
+          )
+    );
+    await expect(
+      client.callServerTool({
+        projectId: "p",
+        serverId: "s",
+        body: { toolName: "echo", account: "Support" },
+      })
+    ).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(
+      /tools\/call-with-account$/
+    );
+  });
+
+  it("call_server_tool forwards a selected account outside tool arguments", async () => {
+    const { client } = makeClient({ servers: HTTP_SERVERS });
+    const input = {
+      project: "new",
+      server: "Echo",
+      toolName: "echo",
+      account: "Support",
+    };
+    const schema = callServerToolOperation.inputSchema;
+    expect(schema.safeParse({ ...input, account: " " }).success).toBe(false);
+    const { result } = await callServerToolOperation.execute(
+      schema.parse(input),
+      { client }
+    );
+    expect(result.requestBody).toEqual({
+      toolName: "echo",
+      parameters: {},
+      account: "Support",
+    });
   });
 
   it("call_server_tool defaults parameters and posts the call body", async () => {

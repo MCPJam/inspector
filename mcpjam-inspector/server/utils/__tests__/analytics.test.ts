@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "hono";
 
@@ -39,6 +40,8 @@ import {
   shutdownAnalytics,
 } from "../analytics.js";
 
+enableMockTelemetry();
+
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;
   guestId?: string;
@@ -63,6 +66,21 @@ describe("captureServerEvent", () => {
 
   afterEach(async () => {
     await shutdownAnalytics();
+  });
+
+  it("labels events from the self-hosted container as Docker", () => {
+    vi.stubEnv("DOCKER_CONTAINER", "true");
+    try {
+      captureServerEvent(
+        fakeContext({
+          requestLogContext: { userExternalId: "user_01H00000000000000000000000" },
+        }),
+        "send_message_server",
+      );
+      expect(captureMock.mock.calls[0][0].properties.platform).toBe("docker");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("uses the WorkOS external id (client actorKey), never the Convex userId", () => {

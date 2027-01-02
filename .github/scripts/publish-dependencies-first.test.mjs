@@ -199,7 +199,18 @@ test("3.31: canceled before assignment, skipped, then one publish across two att
     }),
     false
   );
+  // Run 52638803340: canceled with no runner, completed before it started.
+  const backwards = {
+    ...canceled,
+    started_at: "2026-12-30T00:03:36Z",
+    completed_at: "2026-12-30T00:03:35Z",
+  };
+  assert.equal(eligible({ ...history, jobsFor: () => [backwards] }), true);
   for (const uncertain of [
+    { ...backwards, completed_at: "2026-12-30T00:03:37Z" },
+    { ...backwards, completed_at: null },
+    { ...backwards, runner_id: 7 },
+    { ...backwards, runner_name: "runner" },
     { ...canceled, runner_id: 7 },
     { ...canceled, steps: undefined },
     { ...skipped, steps: [{}] },

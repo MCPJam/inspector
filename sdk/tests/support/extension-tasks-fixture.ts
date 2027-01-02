@@ -135,6 +135,12 @@ export interface TaskPhase {
   omit?: string[];
 }
 
+/** One `input_required` answer to a `tools/call` (basic/patterns/mrtr.mdx). */
+export interface InputRound {
+  inputRequests: Record<string, unknown>;
+  requestState: string;
+}
+
 export interface ToolBehavior {
   /**
    * `"sync"` — always a plain `CallToolResult`.
@@ -142,11 +148,20 @@ export interface ToolBehavior {
    * the extension; a plain result otherwise (tasks.md:61).
    */
   mode: "sync" | "task";
-  /** Require one ordinary MRTR round before creating the task. */
-  beforeTask?: {
-    inputRequests: Record<string, unknown>;
-    requestState: string;
-  };
+  /**
+   * Ask at the `tools/call`, before creating the task. An object is one
+   * ordinary MRTR round. A function sees every `tools/call` and asks for as
+   * long as it returns a round.
+   */
+  beforeTask?:
+    | InputRound
+    | ((params: Record<string, unknown> | undefined) => InputRound | undefined);
+  /**
+   * Ask nothing of a caller that declared no `elicitation`: neither before the
+   * task nor in it, as a server MUST NOT (basic/patterns/mrtr.mdx:246). Off by
+   * default, so the other tests can ask without declaring it.
+   */
+  asksOnlyWhenDeclared?: boolean;
   /** The plain result for `"sync"` mode (and for undeclared `"task"` calls). */
   result?: Record<string, unknown>;
   /** The lifecycle served for `"task"` mode. Must be non-empty. */
@@ -621,6 +636,16 @@ export function declaresTasksExtension(
   return isRecord(extensions) && TASKS_EXTENSION_ID in extensions;
 }
 
+/** What THIS request declared under `elicitation`, or `undefined` for nothing. */
+export function declaredElicitation(
+  params: Record<string, unknown> | undefined
+): unknown {
+  const meta = params?._meta;
+  if (!isRecord(meta)) return undefined;
+  const capabilities = meta[CLIENT_CAPABILITIES_META_KEY];
+  return isRecord(capabilities) ? capabilities.elicitation : undefined;
+}
+
 export async function serveExtensionTasksFixture(
   options: ExtensionTasksFixtureOptions = {}
 ): Promise<ServedExtensionTasksFixture> {
@@ -833,6 +858,17 @@ export async function serveExtensionTasksFixture(
     );
   }
 
+  /** What to ask at this `tools/call`, when the tool still asks. */
+  function nextRound(
+    { beforeTask }: ToolBehavior,
+    params: Record<string, unknown> | undefined
+  ): InputRound | undefined {
+    if (typeof beforeTask === "function") return beforeTask(params);
+    return params?.requestState === beforeTask?.requestState
+      ? undefined
+      : beforeTask;
+  }
+
   function handle(
     method: string,
     params: Record<string, unknown> | undefined
@@ -921,13 +957,22 @@ export async function serveExtensionTasksFixture(
             }),
           };
         }
-        if (
-          behavior.beforeTask &&
-          params?.requestState !== behavior.beforeTask.requestState
-        ) {
-          return { resultType: "input_required", ...behavior.beforeTask };
-        }
-        const entry = createTask(name as string, behavior);
+        const mayAsk =
+          !behavior.asksOnlyWhenDeclared ||
+          declaredElicitation(params) !== undefined;
+        const round = mayAsk ? nextRound(behavior, params) : undefined;
+        if (round) return { resultType: "input_required", ...round };
+        const entry = createTask(
+          name as string,
+          mayAsk
+            ? behavior
+            : {
+                ...behavior,
+                phases: behavior.phases?.filter(
+                  (phase) => phase.status !== "input_required"
+                ),
+              }
+        );
         // `CreateTaskResult = Result & Task` — flat, and bare `Task` fields
         // only (no inputRequests/result/error).
         return {
