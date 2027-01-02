@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { HostThemeMode } from "@/lib/client-styles";
-import { resolveHostLogo } from "@/lib/host-logo";
+import { resolveHostLogo, UNKNOWN_HOST_LOGO } from "@/lib/host-logo";
 import {
   APPS_HUB_NODE_ID,
   HOST_GROUP_NODE_ID,
@@ -98,6 +98,12 @@ export const HostMatrixCard = memo(function HostMatrixCard({
   const protocolVersionLeaf = protocolBand.find(
     (l) => l.leafKey === "protocolVersion",
   );
+  // The client list's own lookup, so the two cannot disagree and a new template
+  // needs no separate keyword map here.
+  const logo = resolveHostLogo(
+    { name: hostName, hostStyle: agent?.hostStyle },
+    themeMode,
+  );
 
   return (
     <article className="host-paper-card w-full">
@@ -112,16 +118,15 @@ export const HostMatrixCard = memo(function HostMatrixCard({
           onSelectNode={onSelectNode}
           className="hp-identity"
         >
-          {/* The host style's own logo, as in the client list, so a new
-              template needs no separate keyword map here. */}
           <span className="hp-glyph" aria-hidden>
             <img
-              src={resolveHostLogo(
-                { name: hostName, hostStyle: agent?.hostStyle },
-                themeMode,
-              )}
+              src={logo}
               alt=""
-              className="hp-glyph-img"
+              // The generic MCP mark is black only.
+              className={cn(
+                "hp-glyph-img",
+                logo === UNKNOWN_HOST_LOGO && "dark:invert",
+              )}
             />
           </span>
           <span className="hp-identity-meta">
