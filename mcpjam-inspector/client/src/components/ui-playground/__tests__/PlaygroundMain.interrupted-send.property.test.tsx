@@ -3,6 +3,11 @@
  * project or disconnect while it does. Drives the real PlaygroundMain, chat
  * session hook and app reducer, holds every server reply until the case releases
  * it, and reads the request the chat transport would post.
+ *
+ * An order is one send (composer or starter chip, on either of two connections)
+ * among: a switch to the other project and one back, before or after the send,
+ * one disconnect of either connection, and each reply landing or failing. It
+ * ends once the send is made and no reply is held.
  */
 import { useEffect, useReducer } from "react";
 import {
@@ -492,7 +497,13 @@ it("lands an interrupted send only where it was sent from, in every order", asyn
           if (composer !== PROMPTS[send.entry])
             return "a prompt dropped while the user stayed is in the composer";
         }
-        // The starter chip breaks this one: see the failing rules below.
+        // How far the two known bugs reach. Counted here, judged below.
+        if (late.some((l) => l.composerChanged))
+          draw.saw(`bug: late reply wrote the ${send.entry} prompt`);
+        if (late.some((l) => l.noticed))
+          draw.saw("bug: late reply raised a notice");
+        // The starter chip breaks this one: see the failing rules below. Its
+        // fix drops the `entry` condition and judges notices here too.
         if (send.entry === "composer" && late.some((l) => l.composerChanged))
           return "a late completion leaves the composer as it was";
       }),
@@ -504,6 +515,15 @@ it("lands an interrupted send only where it was sent from, in every order", asyn
   expect(report.skipped).toBe(0);
   expect(report.cases).toBe(368);
   expect(report.saw["completion after a switch"]).toBeGreaterThan(0);
+  for (const entry of ["composer", "starter"]) {
+    const label = `dropped while the user stayed, ${entry}`;
+    expect(report.saw[label]).toBeGreaterThan(0);
+  }
+  for (const project of PROJECTS)
+    for (const name of CONNECTIONS) {
+      const label = `arrived through ${name} in ${project}`;
+      expect(report.saw[label]).toBeGreaterThan(0);
+    }
 }, 300_000);
 
 // Known bugs, reported on Q-22329 and awaiting a decision. Each rule is right and
