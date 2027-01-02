@@ -182,20 +182,27 @@ export function PaneControlBar({
           {...(onTier ? { onTier } : {})}
           {...(tiers ? { tiers } : {})}
         />
-        {onHandBack ? (
-          <Button size="sm" variant="outline" onClick={onHandBack}>
-            <Hand className="mr-1.5 h-3.5 w-3.5" />
-            Hand back
-          </Button>
-        ) : onTakeControl ? (
-          <Button size="sm" onClick={onTakeControl}>
-            <MousePointer2 className="mr-1.5 h-3.5 w-3.5" />
-            Take control
-          </Button>
-        ) : null}
+        <PaneHandoff onHandBack={onHandBack} onTakeControl={onTakeControl} />
       </div>
     </div>
   );
+}
+
+export function PaneHandoff({ onHandBack, onTakeControl }: {
+  onHandBack?: () => void;
+  onTakeControl?: () => void;
+}) {
+  return onHandBack ? (
+    <Button size="sm" variant="outline" onClick={onHandBack}>
+      <Hand className="mr-1.5 h-3.5 w-3.5" />
+      Hand back
+    </Button>
+  ) : onTakeControl ? (
+    <Button size="sm" onClick={onTakeControl}>
+      <MousePointer2 className="mr-1.5 h-3.5 w-3.5" />
+      Take control
+    </Button>
+  ) : null;
 }
 
 /**

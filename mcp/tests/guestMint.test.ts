@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   describeGuestMintFailure,
@@ -62,10 +63,57 @@ describe("mintGuestToken", () => {
     await mintGuestToken(env(), undefined);
 
     const logged = String(errors.mock.calls[0]?.[0]);
-    expect(logged).toContain(MINT_URL);
+    expect(logged).not.toContain(MINT_URL);
+    expect(logged).toContain("MCPJAM_GUEST_MINT_URL");
+    expect(logged).toContain("MCPJAM_INSPECTOR_SERVICE_TOKEN");
     expect(logged).toContain("INSPECTOR_SERVICE_TOKEN");
     expect(logged).toContain("ALLOW_LOCAL_DEV_SERVICE_TOKEN");
-    expect(logged).not.toContain("service-token\"");
+    expect(logged).not.toContain("service-token");
+  });
+
+  it("logs the mint reason and HTTP status without the endpoint, payload or exception", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const [mode, status, reason] = draw.pick([
+          ["fetch", undefined, "unavailable"],
+          ["non_json", 200, "invalid_response"],
+          ["missing_token", 201, "invalid_response"],
+          ["refused", 401, "rejected"],
+          ["refused", 403, "rejected"],
+          ["refused", 429, "rate_limited"],
+          ["refused", 503, "unavailable"],
+        ] as const);
+        const marker = draw.pick(["private.invalid", "PRIVATE_TOKEN"]);
+        const config = env();
+        Object.assign(config, {
+          MCPJAM_GUEST_MINT_URL: `https://private.invalid/mint?secret=${marker}`,
+          MCPJAM_INSPECTOR_SERVICE_TOKEN: "PRIVATE_TOKEN",
+        });
+        stubMint(() => {
+          if (mode === "fetch") throw new Error(marker);
+          if (mode === "non_json") return new Response(marker, { status });
+          return Response.json({ message: marker }, { status });
+        });
+        errors.mockClear();
+        const result = await mintGuestToken(config, "203.0.113.7");
+        expect(result).toEqual({ ok: false, failure: { reason, status } });
+        expect(errors).toHaveBeenCalledTimes(1);
+        const logged = JSON.stringify(errors.mock.calls);
+        expect(logged).not.toMatch(/private\.invalid|PRIVATE_TOKEN|203\.0\.113\.7/);
+        expect(logged).toContain(reason);
+        if (status) expect(logged).toContain(String(status));
+        draw.saw(reason);
+      },
+      { everyCase: true, maxCases: 14, maxMs: 1000 }
+    );
+    expect(cases).toBe(14);
+    expect(saw).toEqual({
+      unavailable: 4,
+      invalid_response: 4,
+      rejected: 4,
+      rate_limited: 2,
+    });
   });
 
   it("reports an unreachable mint route as unavailable", async () => {

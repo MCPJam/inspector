@@ -1,3 +1,4 @@
+import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 import { useMemo } from "react";
 import { useConvexAuth } from "convex/react";
 import { TableCell } from "@mcpjam/design-system/table";
@@ -10,9 +11,19 @@ import {
 import { runAccountCredentialFacts } from "@/lib/evals/run-account-credentials";
 import type { EvalRunAccount, EvalSuiteRunListItem } from "../evals/types";
 import { AccountName } from "./suite-runs-as";
-import { Fact } from "./run-launch-context";
+import { Button } from "@mcpjam/design-system/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
+import { RunFact } from "./run-fact";
+import { Server } from "lucide-react";
 
-type RunAccountsRecord = Pick<EvalSuiteRunListItem, "projectId" | "accountsAtRun">;
+type RunAccountsRecord = Pick<
+  EvalSuiteRunListItem,
+  "projectId" | "accountsAtRun"
+>;
 
 type LaunchAccounts = {
   projectId?: string;
@@ -36,7 +47,7 @@ export function launchAccounts(
   };
 }
 
-function useServerName(projectId: string | undefined) {
+export function useServerName(projectId: string | undefined) {
   const { isAuthenticated } = useConvexAuth();
   const { servers } = useProjectServers({
     projectId: projectId ?? null,
@@ -95,35 +106,64 @@ function AccountList({
   );
 }
 
-/**
- * The run header's "Ran as" fact: the accounts the run used. The page names
- * the servers after it. Nothing for a run that recorded no accounts, so older
- * runs keep the header they had.
- */
-export function RunAccountFacts({
-  runs,
+export function CaseAccounts({
+  run,
+  testCaseId,
 }: {
-  runs: readonly RunAccountsRecord[];
+  run: RunAccountsRecord;
+  testCaseId?: string;
 }) {
-  const launch = launchAccounts(runs);
-  return launch ? <LoadedRunAccountFacts launch={launch} /> : null;
+  const enabled = useEvalAccountSelectionEnabled();
+  if (!enabled || !testCaseId) return null;
+  const accounts = run.accountsAtRun?.filter((account) =>
+    account.cases?.some((record) => record.testCaseId === testCaseId),
+  );
+  return accounts?.length ? <AccountList accounts={accounts} /> : null;
 }
 
-function LoadedRunAccountFacts({ launch }: { launch: LaunchAccounts }) {
+export function RunAccountFacts({ launch }: { launch: LaunchAccounts }) {
   const serverName = useServerName(launch.projectId);
-  const severalServers = runAccountsByServer(launch.accounts).length > 1;
+  const groups = runAccountsByServer(launch.accounts);
   return (
-    <dl
-      className="flex min-w-0 items-baseline"
+    <div
+      className="grid min-w-0 gap-1 text-sm"
       data-testid="evaluate-run-account-facts"
     >
-      <Fact label="Ran as">
-        <AccountList
-          accounts={launch.accounts}
-          serverName={severalServers ? serverName : undefined}
-        />
-      </Fact>
-    </dl>
+      {groups.map(({ serverId, names }) => {
+        const accounts = launch.accounts.filter(
+          (account) => account.serverId === serverId,
+        );
+        const visible = new Set(names.slice(0, 2));
+        return (
+          <div
+            key={serverId}
+            className="flex min-w-0 flex-wrap items-center gap-1.5"
+          >
+            <span className="text-muted-foreground">Ran as</span>
+            <AccountList
+              accounts={accounts.filter((account) =>
+                visible.has(runAccountName(account)),
+              )}
+              serverName={groups.length > 1 ? serverName : undefined}
+            />
+            {names.length > 2 && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button size="sm" variant="ghost">
+                    +{names.length - 2} more
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="max-h-64 overflow-y-auto">
+                  <AccountList accounts={accounts} />
+                </PopoverContent>
+              </Popover>
+            )}
+            <span className="text-muted-foreground">on</span>
+            <RunFact icon={Server}>{serverName(serverId)}</RunFact>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

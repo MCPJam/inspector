@@ -8,6 +8,7 @@ const checkIds: MCPCheckId[] = [
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
 ];
 
 describe("checks that need authenticated discovery", () => {

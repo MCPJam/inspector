@@ -12,7 +12,8 @@
       "a per-case config that did NOT change while the run-level one did (ck_stable)",
       "not_applicable excluded from a pass-rate denominator (tone on ck_stable)",
       "_storage blob ids present in the internal diff and dropped by the public DTO",
-      "an authored skill edited across the runs (refunds v3 -> v4), an MCP-served skill added, and one unchanged"
+      "an authored skill edited across the runs (refunds v3 -> v4), an MCP-served skill added, and one unchanged",
+      "the optional environment summary describes saved skill changes and missing legacy evidence"
     ]
   },
   "suite": {
@@ -1230,6 +1231,13 @@
         }
       }
     ]
+  },
+  "expectedEnvironmentSummary": {
+    "client": "unknown",
+    "model": "unknown",
+    "serverVersions": "unknown",
+    "skillPins": "changed",
+    "accounts": "unknown"
   },
   "expectedBaselineNotFound": {
     "status": "baseline_not_found",

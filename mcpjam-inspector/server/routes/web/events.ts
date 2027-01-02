@@ -17,29 +17,20 @@
  * (authorize → connect → request → disconnect), exactly like tasks.
  *
  * The other three talk to the inbox Worker with the ADMIN token, so each
- * first proves the caller is a member of the project NOW (C7), through
- * `eventSubscriptions:authorizeFeed` read with the caller's own bearer — the
- * backend's events gate, so the inspector never takes a project id's word for
- * it and never keeps a second copy of the rule. `simulate` and `slot-state`
- * additionally check that the subscription belongs to that project, and
- * `simulate` that the
- * caller OWNS it: a simulated event runs the subscription's triggers, which
- * act with the owner's credentials. A viewer token is the only credential
- * that ever leaves here, and it is scoped to one inbox, read-only, and valid
- * for at most ten minutes.
+ * first checks the caller's Events access through Convex (C7). Slot state
+ * requires a visible subscription and simulation requires ownership.
  */
 
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { makeFunctionReference } from "convex/server";
 import { z } from "zod";
 import type {
-  EventsListResponse,
+  EventsAccess,
   EventsPollResponse,
-  EventsSlotStateResponse,
-  EventsSupportView,
   EventsViewerTokenResponse,
 } from "@/shared/events-api";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import { readEventCatalog } from "./event-catalog.js";
 import { InboxBackpressureError } from "@mcpjam/sdk/events";
 import {
   createManualHostedConnection,
@@ -67,23 +58,57 @@ import {
   issueViewerToken,
   MIN_VIEWER_KEY_LENGTH,
 } from "../../services/events/viewer-token.js";
+import { slotStateView } from "../../services/events/views.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import { translateConvexReadError } from "../v1/convex-read-errors.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
+import {
+  classifyConvexReadError,
+  translateConvexReadError,
+} from "../v1/convex-read-errors.js";
 
 // ---------------------------------------------------------------------------
 // Seams (tests replace these)
 // ---------------------------------------------------------------------------
+
+const eventsAccessResult = z
+  .discriminatedUnion("scope", [
+    z.object({ scope: z.literal("project") }),
+    z.object({
+      scope: z.literal("own"),
+      logicalSubscriptionIds: z.array(z.string()),
+    }),
+  ])
+  .nullable();
+const eventsAccessQuery = makeFunctionReference<
+  "query",
+  { projectId: string },
+  EventsAccess | null
+>("eventSubscriptions:access");
+
+type SlotSubscription = Pick<
+  EventSubscriptionRow,
+  "projectId" | "inboxId" | "slotId"
+>;
+const slotSubscriptionQuery = makeFunctionReference<
+  "query",
+  { subscriptionId: string },
+  SlotSubscription | null
+>("eventSubscriptions:get");
+const authorizeSimulationQuery = makeFunctionReference<
+  "query",
+  { subscriptionId: string }
+>("eventSubscriptions:authorizeSimulation");
 
 export interface WebEventsDeps {
   backend: () => Pick<EventsBackendClient, "ensureInbox" | "getSubscription">;
   inbox: (
     inboxId: string,
   ) => Pick<HttpInboxClient, "getViewerEpoch" | "simulate" | "slotState">;
-  /**
-   * `eventSubscriptions:authorizeFeed` with the caller's bearer: throws unless
-   * the caller passes the backend's own events gate (C7) for the project.
-   */
-  authorizeFeed: (c: Context, projectId: string) => Promise<void>;
+  eventsAccess: (c: Context, projectId: string) => Promise<EventsAccess | null>;
+  slotSubscription: (
+    c: Context,
+    subscriptionId: string,
+  ) => Promise<SlotSubscription | null>;
   /**
    * `eventSubscriptions:authorizeSimulation` with the caller's bearer: throws
    * unless the caller owns the subscription. Convex resolves the caller, so
@@ -96,24 +121,20 @@ export interface WebEventsDeps {
 const defaultDeps: WebEventsDeps = {
   backend: () => new EventsBackendClient(),
   inbox: (inboxId) => new HttpInboxClient({ inboxId }),
-  authorizeFeed: async (c, projectId) => {
+  eventsAccess: async (c, projectId) => {
     const client = createConvexClient(await getConvexBearerForRequest(c));
-    try {
-      await client.query(
-        "eventSubscriptions:authorizeFeed" as never,
-        { projectId } as never,
-      );
-    } catch (error) {
-      throw feedRefusal(error);
-    }
+    return eventsAccessResult.parse(
+      await client.query(eventsAccessQuery, { projectId }),
+    );
+  },
+  slotSubscription: async (c, subscriptionId) => {
+    const client = createConvexClient(await getConvexBearerForRequest(c));
+    return await client.query(slotSubscriptionQuery, { subscriptionId });
   },
   authorizeSimulation: async (c, subscriptionId) => {
     const client = createConvexClient(await getConvexBearerForRequest(c));
     try {
-      await client.query(
-        "eventSubscriptions:authorizeSimulation" as never,
-        { subscriptionId } as never,
-      );
+      await client.query(authorizeSimulationQuery, { subscriptionId });
     } catch (error) {
       throw simulationRefusal(error);
     }
@@ -122,27 +143,14 @@ const defaultDeps: WebEventsDeps = {
 };
 
 /**
- * How `authorizeFeed` refusing becomes an answer: a neutral 404, whichever
- * rule refused (not a member, a guest, a scoped bearer), matching the
- * 404-never-403 rule for a project the caller may not read.
- */
-export function feedRefusal(error: unknown): WebRouteError {
-  return translateConvexReadError(error, {
-    scope: "web.events.membership",
-    notFoundMessage: "Project not found",
-    redactedIsRefusal: true,
-  });
-}
-
-/**
  * How `authorizeSimulation` refusing becomes an answer. The owner refusal is a
  * 403 with the backend's reason, not the neutral 404 the shared translator
- * gives a coded `FORBIDDEN`: the caller has already proved membership and can
- * see this subscription, so "not found" would only mislead.
+ * gives a coded `FORBIDDEN`: a project member can see the subscription.
  */
 export function simulationRefusal(error: unknown): WebRouteError {
   const data = (error as { data?: unknown } | null)?.data as
     { code?: unknown; message?: unknown } | undefined;
+  if (data?.code === "NOT_FOUND") return subscriptionNotFound();
   if (data && typeof data === "object" && data.code === "FORBIDDEN") {
     return new WebRouteError(
       403,
@@ -172,17 +180,22 @@ export function setWebEventsDepsForTests(
 // Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * C7 "member now", decided by the backend's `requireEventsProjectMember`, the
- * gate every other events function uses. It is asked, never re-derived here:
- * a second copy of the rule is how the feed came to admit guests and scoped
- * bearers that `eventSubscriptions:list` refuses.
- */
-async function assertProjectMember(
+export async function requireEventsAccess(
   c: Context,
   projectId: string,
-): Promise<void> {
-  await deps.authorizeFeed(c, projectId);
+): Promise<EventsAccess> {
+  try {
+    const access = await deps.eventsAccess(c, projectId);
+    if (access) return access;
+  } catch (error) {
+    if (classifyConvexReadError(error).kind === "upstream") {
+      reportRouteFailure("[web.events.access] access query failed", error, {
+        source: "web.events.access",
+        hop: "mcpjam_internal",
+      });
+    }
+  }
+  throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Project not found");
 }
 
 function requireEventsPlane(): void {
@@ -202,12 +215,38 @@ async function projectSubscription(
 ): Promise<EventSubscriptionRow> {
   const row = await deps.backend().getSubscription(subscriptionId);
   if (!row || String(row.projectId) !== projectId) {
-    throw new WebRouteError(
-      404,
-      ErrorCode.EVENTS_NOT_FOUND,
-      "Subscription not found",
-    );
+    throw subscriptionNotFound();
   }
+  return row;
+}
+
+function subscriptionNotFound(): WebRouteError {
+  return new WebRouteError(
+    404,
+    ErrorCode.EVENTS_NOT_FOUND,
+    "Subscription not found",
+  );
+}
+
+async function visibleSlotSubscription(
+  c: Context,
+  projectId: string,
+  subscriptionId: string,
+) {
+  let row: SlotSubscription | null;
+  try {
+    row = await deps.slotSubscription(c, subscriptionId);
+  } catch (error) {
+    const refusal = translateConvexReadError(error, {
+      scope: "web.events.slot-state",
+      redactedIsRefusal: true,
+    });
+    if ([401, 403, 404].includes(refusal.status)) {
+      throw subscriptionNotFound();
+    }
+    throw refusal;
+  }
+  if (!row || String(row.projectId) !== projectId) throw subscriptionNotFound();
   return row;
 }
 
@@ -230,10 +269,10 @@ function decodeJwtSub(bearer: string): string | undefined {
 
 /**
  * Who the viewer token is for (the inbox keys consumer checkpoints on it).
- * Always a VERIFIED identity: the gateway's, or — once the membership read
+ * Always a VERIFIED identity: the gateway's, or — once the Events access read
  * above has accepted the bearer — the bearer's own subject.
  */
-async function viewerUserId(c: Context): Promise<string> {
+export async function viewerUserId(c: Context): Promise<string> {
   const known =
     (c.get("mcpjamUserId") as string | undefined) ??
     (c.get("workosUserId") as string | undefined);
@@ -249,30 +288,41 @@ async function viewerUserId(c: Context): Promise<string> {
   );
 }
 
-function supportView(
-  manager: MCPClientManager,
-  serverId: string,
-): {
-  support: EventsSupportView;
-  rawCapabilities?: Record<string, unknown>;
-  protocolVersion?: string;
-} {
-  const support = manager.getEventsSupport(serverId);
-  const captured = manager.getCapturedEventsCapability(serverId);
-  const protocolVersion = manager.getNegotiatedProtocolVersion?.(serverId) ?? captured?.protocolVersion;
+/**
+ * The key this server signs feed tokens with. A short one would make signing
+ * throw a config error (a 500); it is the same configuration gap as a missing
+ * one.
+ */
+export function requireViewerKey(): string {
+  const viewerKey = getEventsInboxViewerKey();
+  if (!viewerKey || viewerKey.length < MIN_VIEWER_KEY_LENGTH) {
+    throw new WebRouteError(
+      503,
+      ErrorCode.EVENTS_UNAVAILABLE,
+      "The events feed is not configured on this deployment.",
+    );
+  }
+  return viewerKey;
+}
+
+/** A short-lived token for one inbox's feed, and where to read it. */
+export async function feedAccess(args: {
+  inboxId: string;
+  projectId: string;
+  userId: string;
+  access: EventsAccess;
+}): Promise<EventsViewerTokenResponse> {
+  // The token must carry the inbox's CURRENT epoch; a bumped epoch revokes
+  // every older token, so it is read, never assumed.
+  const epoch = await deps.inbox(args.inboxId).getViewerEpoch();
+  const issued = issueViewerToken({ ...args, epoch, nowMs: deps.now() });
+  const origin = getEventsInboxUrl();
   return {
-    support: {
-      handshakeObserved: support.handshakeObserved,
-      declared: support.declared,
-      ...(support.beta ? { beta: true } : {}),
-      listChanged: support.listChanged,
-      ...(support.capability ? { capability: support.capability } : {}),
-      ...(support.source ? { source: support.source } : {}),
-    },
-    ...(captured?.rawCapabilities
-      ? { rawCapabilities: captured.rawCapabilities }
-      : {}),
-    ...(protocolVersion ? { protocolVersion } : {}),
+    inboxId: args.inboxId,
+    token: issued.token,
+    expiresAt: issued.expiresAt,
+    feedUrl: `${origin}/i/${args.inboxId}/deliveries`,
+    streamUrl: `${origin}/i/${args.inboxId}/stream`,
   };
 }
 
@@ -366,26 +416,7 @@ events.post("/catalog-changes", async (c) => {
 events.post("/list", async (c) =>
   withEphemeralConnection(c, eventsListSchema, async (manager, body) =>
     mapEventsErrors("events/list", async () => {
-      const support = await manager.ensureEventsSupport(body.serverId);
-      if (!support.declared) {
-        // Nothing is sent to a server that did not declare events; the tab
-        // still shows what the handshake DID carry.
-        const undeclared: EventsListResponse = {
-          events: [],
-          ...supportView(manager, body.serverId),
-        };
-        return undeclared;
-      }
-      const result = await manager.listServerEvents(
-        body.serverId,
-        body.cursor ? { cursor: body.cursor } : undefined,
-      );
-      const response: EventsListResponse = {
-        events: result.events as EventsListResponse["events"],
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-        ...supportView(manager, body.serverId),
-      };
-      return response;
+      return readEventCatalog(manager, body.serverId, body.cursor);
     }),
     { observeFeatures: true },
   ),
@@ -423,37 +454,16 @@ events.post("/viewer-token", async (c) =>
   handleRoute(c, async () => {
     const body = parseWithSchema(viewerTokenSchema, await readJsonBody(c));
     requireEventsPlane();
-    // A short key would make signing throw a config error (a 500); it is the
-    // same configuration gap as a missing one.
-    const viewerKey = getEventsInboxViewerKey();
-    if (!viewerKey || viewerKey.length < MIN_VIEWER_KEY_LENGTH) {
-      throw new WebRouteError(
-        503,
-        ErrorCode.EVENTS_UNAVAILABLE,
-        "The events feed is not configured on this deployment.",
-      );
-    }
-    await assertProjectMember(c, body.projectId);
+    requireViewerKey();
+    const access = await requireEventsAccess(c, body.projectId);
     const userId = await viewerUserId(c);
     const { inboxId } = await deps.backend().ensureInbox(body.projectId);
-    // The token must carry the inbox's CURRENT epoch; a bumped epoch revokes
-    // every older token, so it is read, never assumed.
-    const epoch = await deps.inbox(inboxId).getViewerEpoch();
-    const issued = issueViewerToken({
+    const response = await feedAccess({
       inboxId,
       projectId: body.projectId,
       userId,
-      epoch,
-      nowMs: deps.now(),
+      access,
     });
-    const origin = getEventsInboxUrl();
-    const response: EventsViewerTokenResponse = {
-      inboxId,
-      token: issued.token,
-      expiresAt: issued.expiresAt,
-      feedUrl: `${origin}/i/${inboxId}/deliveries`,
-      streamUrl: `${origin}/i/${inboxId}/stream`,
-    };
     c.header("Cache-Control", "no-store");
     return response;
   }),
@@ -463,7 +473,7 @@ events.post("/simulate", async (c) =>
   handleRoute(c, async () => {
     const body = parseWithSchema(simulateSchema, await readJsonBody(c));
     requireEventsPlane();
-    await assertProjectMember(c, body.projectId);
+    await requireEventsAccess(c, body.projectId);
     const row = await projectSubscription(body.projectId, body.subscriptionId);
     await deps.authorizeSimulation(c, String(row._id));
     if (row.desiredState === "removed") {
@@ -502,8 +512,12 @@ events.post("/slot-state", async (c) =>
   handleRoute(c, async () => {
     const body = parseWithSchema(slotStateSchema, await readJsonBody(c));
     requireEventsPlane();
-    await assertProjectMember(c, body.projectId);
-    const row = await projectSubscription(body.projectId, body.subscriptionId);
+    await requireEventsAccess(c, body.projectId);
+    const row = await visibleSlotSubscription(
+      c,
+      body.projectId,
+      body.subscriptionId,
+    );
     if (!row.inboxId || !row.slotId) {
       throw new WebRouteError(
         404,
@@ -512,26 +526,7 @@ events.post("/slot-state", async (c) =>
       );
     }
     const state = await deps.inbox(row.inboxId).slotState(row.slotId);
-    const response: EventsSlotStateResponse = {
-      state: String(state.state),
-      ...(typeof state.serverSubscriptionId === "string"
-        ? { serverSubscriptionId: state.serverSubscriptionId }
-        : {}),
-      ...(Array.isArray(state.observedSubscriptionIds)
-        ? { observedSubscriptionIds: state.observedSubscriptionIds }
-        : {}),
-      ...(state.counts ? { counts: state.counts } : {}),
-      rejections: (state.rejections ?? []).map((rejection) => ({
-        reason: rejection.reason,
-        ...(rejection.slotId ? { slotId: rejection.slotId } : {}),
-        at: rejection.at,
-        headerNames: Array.isArray(rejection.headerNames)
-          ? rejection.headerNames
-          : [],
-        bodyBytes: rejection.bodyBytes,
-      })),
-    };
-    return response;
+    return slotStateView(state);
   }),
 );
 

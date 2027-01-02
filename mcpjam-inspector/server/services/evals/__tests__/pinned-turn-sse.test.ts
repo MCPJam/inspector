@@ -5,12 +5,16 @@ import {
   type PinnedTurnSsePayload,
 } from "../pinned-turn-sse";
 import type { EvalStreamEvent } from "@/shared/eval-stream-events";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
+import { pinnedTraceMessages } from "../pinned-turn";
 
 function makeDeps() {
   const events: EvalStreamEvent[] = [];
   const deps: PinnedTurnSseDeps = {
     emit: (event) => events.push(event),
     withSystemPrefix: (msgs) => msgs,
+    extractToolCalls: (messages) =>
+      extractToolCallsFromConversation({ messages }) as never,
     buildTraceSnapshotEvent: ({ turnIndex, snapshotKind, actualToolCalls }) =>
       ({
         type: "trace_snapshot",
@@ -62,6 +66,29 @@ describe("emitPinnedTurnSse", () => {
     expect(events[3]).not.toHaveProperty("isError");
     expect(events[4]).toMatchObject({ snapshotKind: "turn_finish" });
     expect(events[6]).toMatchObject({ kind: "toolCall", status: "ok" });
+  });
+
+  it("a snapshot lists the calls made before the pinned one", () => {
+    const { events, deps } = makeDeps();
+    const call = (toolName: string) => ({ toolName, arguments: {} });
+    const result = { summary: "", toolResult: "ok" } as never;
+    emitPinnedTurnSse(deps, {
+      ...basePayload,
+      messages: [
+        ...pinnedTraceMessages(call("search"), "earlier", result),
+        ...pinnedTraceMessages(call("show_map"), "pinned-2-1", result),
+      ],
+      toolCall: call("show_map"),
+      toolCallId: "pinned-2-1",
+      toolResult: "ok",
+    });
+    expect(
+      events.flatMap((e) =>
+        e.type === "trace_snapshot"
+          ? e.actualToolCalls.map(({ toolName }) => toolName)
+          : [],
+      ),
+    ).toEqual(["search", "show_map"]);
   });
 
   it("emits failure snapshot + error for a tool error", () => {

@@ -162,6 +162,7 @@ Dispatch: the alarm POSTs batches (≤ 25) to `POST {INSPECTOR_INTERNAL_ORIGIN}/
 - Any non-200 leaves the batch pending. Retries use exponential backoff from 5 s to 10 min.
 - A pending row older than `pendingWorkTtlMs` (72 h, MCPJam policy) gets a terminal `dispatch_expired` and an inbox gap entry.
 - Viewer feed: `GET /i/{inboxId}/deliveries?after=<seq>&limit=` returns `{entries, nextAfter, gap?}`. `GET /i/{inboxId}/stream?after=<seq>` is SSE: the DO writes the backlog and registers the live listener in one synchronous step, so no entry falls between them. Both require `Authorization: Bearer <viewer token>` (C7).
+- The project viewer scope reads the whole inbox. The own viewer scope filters deliveries, SSE entries and dispatch updates to the token's logical subscription IDs, with no project-wide gap notices.
 - Poll ingestion: `POST /admin/i/{inboxId}/append` with `{slotId?, logicalSubscriptionId, batchId, origin, entries: EventOccurrence[] | control[]}`. It is idempotent on `batchId` and dedupes per entry on `deliveryKey`. The coordinator advances its upstream cursor only after this returns 200.
 - Capacity (MCPJam policy, open question 1): 1 000 undispatched entries per inbox, beyond which webhooks get `503` with `Retry-After` and appends get `503`. UI history is the last 5 000 entries or 7 days. The dedupe window is 7 days. A pruned range that a viewer asks for is answered with an explicit `gap`.
 - `GET /.well-known/mcp-webhook-receiver.json` returns `{"receivers":["/i/"]}` (draft consent method d).
@@ -180,6 +181,28 @@ Admin API (header `x-events-inbox-admin-token: EVENTS_INBOX_ADMIN_TOKEN`, used o
 | `GET  …/state` | → slot state, counts, recent rejections |
 | `POST /admin/i/{inboxId}/append` | see above |
 | `POST /admin/i/{inboxId}/viewer-epoch` | → `{epoch}` (bumps: revokes every viewer token) |
+| `POST …/conformance-probe` | see below |
+| `GET  …/conformance-observations` | → `{observations, redirectHits, rejections, probe?}` |
+
+**Wrong answers for conformance runs.** Some Events checks need a callback URL that answers with an error or a redirect. Only a slot allocated with `conformance: true` takes a probe. For any other slot the Worker answers `409 not_a_conformance_slot` and saves nothing.
+
+```ts
+// POST …/conformance-probe. An unknown field or value gets 400.
+{ refuseChallenge?: boolean, redirect?: boolean }   // the two older switches, or:
+{ answerEvents?: Answer & { scope: "first-attempt" | "first-event" | "every-event" },
+  answerChallenge?: Answer,
+  trap?: true }                                     // count the visits to `trapUrl`
+type Answer = { status: 410 | 413 | 500 | 503 | 302 | 307, headers?: Record<string, string>, body?: unknown }
+// response 200
+{ refuseChallenge, redirect, answerEvents?, answerChallenge?, trapUrl?, endsAt? }
+// `probe` of the GET: the same, with
+{ ended: boolean, tooManyPosts: boolean }
+```
+
+- `headers` holds `x-…` markers, and for `302` and `307` a `location` that must be the slot's own `trapUrl`. There is no status text.
+- The reply repeats what is stored. A Worker that is too old answers `200` without it, so the inspector compares the reply, and `probe` on each read, with what it asked. A check whose answer is missing says "could not run".
+- `observations` has one entry for each POST to such a slot, with the status that was sent, also when its signature is wrong. The first 500 are kept, and `tooManyPosts` says there were more.
+- A wrong answer ends with `remove`, or 15 minutes after the first probe call. From then on the URL answers `410` to everything, and `ended` is `true`.
 
 ## C6. Jobs and the event-job executor
 
@@ -199,19 +222,19 @@ Convex `eventTriggers` rows (`projectId, environmentId, subscriptionId, name, in
 
 | Point | Check |
 |---|---|
-| Register receiver (allocate slot) | inspector: project `member` for the subscription's project; admin token to the inbox |
-| Issue viewer token | inspector: `eventSubscriptions:authorizeFeed` (read with the caller's bearer, so the backend's `requireEventsProjectMember` decides: org `member` or higher, never a guest or a benchmark or scoped GitHub bearer); token `{inboxId, projectId, userId, epoch, exp ≤ 10 min, scope: "feed:read"}` HMAC-signed with `EVENTS_INBOX_VIEWER_KEY` |
-| Read slot state | inspector: `eventSubscriptions:authorizeFeed`, and the subscription is in the project |
-| Refresh | keeper: Convex re-checks the owner is still a project member and the binding's server is still in the project before leasing; the keeper connects with the subscription's pinned OAuth connection (`connectionIds`), and a refusal parks it `paused_auth` |
-| Author a trigger (create, edit, enable) | Convex: the caller is the subscription's **owner**. A run acts with the owner's credentials, so no one else (a project admin included) decides what it does |
+| Register receiver (allocate slot) | Convex: owner has Events access to the subscription's project; admin token to the inbox |
+| Issue viewer token | Inspector calls `eventSubscriptions:access` with the caller's bearer; no access returns 404. It HMAC-signs `{inboxId, projectId, userId, epoch, exp ≤ 10 min}` with `EVENTS_INBOX_VIEWER_KEY` and either `scope: "feed:read"` (project) or `scope: "feed:read:own"` plus the backend's `logicalSubscriptionIds` (guest) |
+| Read slot state | Inspector checks Events access and reads `eventSubscriptions:get` with the caller's bearer. A hidden or missing row, or one outside the requested project, returns 404 |
+| Refresh | keeper: Convex re-checks the owner still has Events access and the binding's server is still in the project before leasing; the keeper uses the subscription's pinned OAuth connection (`connectionIds`), and a refusal parks it `paused_auth` |
+| Author a trigger (create, edit, enable) | Convex: the caller is a project member and the subscription's **owner**. A run acts with the owner's credentials, so no one else decides what it does |
 | Stop a trigger (disable, remove) | Convex: the owner or a project admin; stopping runs nothing, and a run already in flight stops at its next checkpoint or tool call |
-| Simulate an event | inspector: `eventSubscriptions:authorizeFeed`, the subscription is in the project, and `eventSubscriptions:authorizeSimulation` (read with the caller's bearer) confirms the caller owns it; a simulated event runs the triggers with the owner's credentials |
-| Dispatch a run | enqueue mutation: subscription not removed, trigger enabled, owner still a member |
-| Start a run | claim mutation: trigger enabled, subscription neither removed, paused nor terminated, owner still authorized (a refusal parks the subscription `paused_auth`), then the rate limit and spend cap |
+| Simulate an event | Inspector checks Events access and project match. `eventSubscriptions:authorizeSimulation` with the caller's bearer confirms ownership; another owner's row is a 404 for guests. Eligible triggers run with the owner's credentials |
+| Dispatch a run | enqueue mutation: subscription not removed, owner still has Events access, trigger enabled, owner still a member. An owner with guest access keeps receiving events without scheduling a run |
+| Start a run | claim mutation: trigger enabled, subscription neither removed, paused nor terminated, owner still has Events access, owner still a member, then the rate limit and spend cap. Loss of member status alone does not park the subscription |
 | Keep a run acting | `runs/checkpoint` and `runs/begin-call`: the claim's authority checks and the spend cap run again, before the step or tool call. A refusal ends the run `failed` with the reason and takes back its lease, so the executor gets `409 lease_lost` and stops |
 | Execute tools | executor: delegated bearer for the owner, `createAuthorizedManager` re-authorizes each server, the subscription's own with its pinned OAuth connection from the frozen input; a refusal ends the run `authorization_lost`, which parks the subscription |
 
-The feed connection closes at token expiry; the client reconnects with a fresh token, which re-runs the membership check.
+The feed connection closes at token expiry; the client reconnects with a fresh access check and token. Hosted subscription creation also refreshes the token so a guest can read events for the new subscription.
 
 ## C8. Redaction
 
@@ -282,6 +305,7 @@ Types: `mcpjam-inspector/shared/events-api.ts`.
 | `POST subscriptions` | `EventsCreateSubscriptionRequest` → `{subscription}` |
 | `POST subscriptions/:id/state` | `{desiredState}` → `{subscription}` |
 | `POST subscriptions/:id/rotate` | → `{subscription}` |
+| `GET subscriptions/:id/slot-state` | → `EventsSlotStateResponse`, for a subscription on an MCPJam URL |
 | `POST simulate` | `EventsSimulateRequest` → `{entry}` (namespace `simulation`) |
 | `GET feed?after=` | → `{entries, nextAfter}` |
 | `GET stream?after=` | SSE of `EventsStreamFrame` |
@@ -296,6 +320,8 @@ Types: `mcpjam-inspector/shared/events-api.ts`.
 | `POST viewer-token` | `{projectId}` → `EventsViewerTokenResponse` (checks membership) |
 | `POST simulate` | `{projectId} & EventsSimulateRequest` → `{accepted}` |
 | `POST slot-state` | `{projectId, subscriptionId}` → `EventsSlotStateResponse` |
+
+**Relay (`/api/web/events-relay/{feed,run}/:projectId/:sessionId/*`, bearer auth).** How the local app gets an MCPJam URL (`receiver: {kind: "hosted"}`): it holds no admin token, so the hosted app makes the C5 slot calls for it. `feed` serves the Events tab and Playground, `run` one conformance run. The caller never names an inbox: its id is an HMAC of the verified user, project, scope and `sessionId`, a random id the local app picks. So nobody reaches another person's inbox, and local deliveries never enter the project's hosted feed. Each call checks Events access. Slots are always `dispatch: false`, wait at most 15 minutes to be bound, and are limited to 600 new ones per person every 10 minutes, counted by each server replica. `append`, `dispatch` and `viewer-epoch` are not relayed. The local app reads the inbox's own stream with a viewer token and copies each entry into its journal.
 
 **Internal.**
 - `POST /api/internal/events/enqueue`: inbox dispatch (header `x-events-inbox-token`). It validates payloads against the subscription's descriptor, quarantines malformed ones, forwards to Convex `enqueue`, and rings the executor.

@@ -8,6 +8,7 @@ import { CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/server";
 import { inputRequiredFor, readState, runCase } from "./case-steps.js";
 import type { StepHost } from "./case-steps.js";
 import type { MockSavedCase } from "./definition-types.js";
+import type { AnswerRefs } from "./saved-answers.js";
 import type { TaskCreated } from "./mock-server.js";
 import { startTask, taskHandle, TASKS_EXTENSION_ID } from "./mock-tasks.js";
 import type { MockTasks, TaskRun } from "./mock-tasks.js";
@@ -82,17 +83,17 @@ export interface CaseCall {
  */
 export async function answerCase(
   chosen: MockSavedCase,
-  input: Obj,
+  refs: AnswerRefs,
   call: CaseCall,
   finish: (replies: Obj) => CallToolResult
 ): Promise<CallToolResult | InputRequiredResult | TaskCreated> {
   if (chosen.task && call.startTask) {
-    return call.startTask({ chosen, input, finish });
+    return call.startTask({ chosen, refs, finish });
   }
   const resume = readState(call.requestState, chosen);
   const run = await runCase(
     chosen,
-    input,
+    refs,
     call.host,
     finish,
     resume && { ...resume, responses: call.responses ?? {} }

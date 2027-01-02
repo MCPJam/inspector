@@ -6,7 +6,7 @@ import {
   resolveDirective,
   compareCspPolicies,
 } from "@/components/chat-v2/thread/csp-workbench/csp-header";
-import { captureSentryMessage } from "./sentry";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 
 const MAX_POLICY_LENGTH = 16_000;
 const CONNECT_SUBTYPES = ["fetch", "xhr", "websocket"] as const;
@@ -360,6 +360,8 @@ export function reportCspViolationToSentry(args: {
   appliedMode?: "permissive" | "widget-declared";
   intent?: CspApplicationIntent;
   comparison: CspPolicyComparison;
+  /** The page's telemetry sink files the report. */
+  reportMessage: TelemetrySink["reportMessage"];
 }): void {
   const { toolCallId, serverId, violation, comparison } = args;
   const directive = violation.effectiveDirective || violation.directive;
@@ -378,7 +380,7 @@ export function reportCspViolationToSentry(args: {
     : undefined;
 
   try {
-    captureSentryMessage(
+    args.reportMessage(
       applyFailed ? "Failed to apply CSP" : "MCP App CSP violation",
       {
         // Ordinary violations are support evidence: keep them searchable, but

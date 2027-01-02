@@ -1,8 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 import { TrialHeader } from "../case-workspace/trial-header";
 import type { EvalIteration } from "../../evals/types";
+
+const goalJudge = vi.hoisted(() =>
+  vi.fn(
+    (_iterationId: string | null): GoalJudgeResult | undefined => undefined,
+  ),
+);
+vi.mock("../case-scorecard/use-iteration-goal-judge", () => ({
+  useIterationGoalJudge: goalJudge,
+}));
+
+beforeEach(() => {
+  goalJudge.mockReset();
+});
 
 function iteration(id: string, result: EvalIteration["result"]): EvalIteration {
   return {
@@ -21,6 +35,10 @@ function iteration(id: string, result: EvalIteration["result"]): EvalIteration {
 
 describe("TrialHeader", () => {
   it("renders the deterministic verdict and never invents Grading on a quick run", () => {
+    goalJudge.mockReturnValue({
+      status: "not_applicable",
+      reason: "quick_run",
+    });
     render(
       <TrialHeader
         trial={{
@@ -40,7 +58,8 @@ describe("TrialHeader", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows Grading only with run context", () => {
+  it("shows Grading while the selected iteration waits on the judge", () => {
+    goalJudge.mockReturnValue({ status: "running", reason: null });
     render(
       <TrialHeader
         trial={{
@@ -48,11 +67,11 @@ describe("TrialHeader", () => {
           iteration: iteration("it-1", "passed"),
           source: "history",
         }}
-        run={{ status: "grading" }}
         iterations={[iteration("it-1", "passed")]}
         onSelectIteration={vi.fn()}
       />,
     );
+    expect(goalJudge).toHaveBeenCalledWith("it-1");
     expect(
       screen.getByTestId("case-workspace-trial-activity"),
     ).toHaveTextContent("Grading");

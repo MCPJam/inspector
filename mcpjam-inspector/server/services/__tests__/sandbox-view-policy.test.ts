@@ -173,6 +173,21 @@ it("reports an oversized declared policy as an actionable validation refusal", (
   }
 });
 
+it("refuses a declared CSP the schema rejects as an actionable validation error", () => {
+  try {
+    issueSandboxSourceReceipt(owner, source, html, {
+      resourceDomains: Array.from(
+        { length: 129 },
+        () => "https://asset.example",
+      ),
+    });
+    throw new Error("Expected refusal");
+  } catch (error) {
+    expect(error).toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
+    expect(String(error)).toContain("(resourceDomains: ");
+  }
+});
+
 it.each([
   ["https://bücher.example:65535/assets:*", "https://xn--bcher-kva.example:65535/assets:*"],
   ["bücher.example:443/部品", "xn--bcher-kva.example:443/%E9%83%A8%E5%93%81"],

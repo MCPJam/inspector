@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock("@/lib/artifact-urls", () => ({
+vi.mock("@/lib/artifact-query", () => ({
   useArtifactQuery: () => mocks.run,
 }));
 vi.mock("@/hooks/useShares", () => ({

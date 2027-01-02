@@ -1,21 +1,39 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { track } from "@/lib/analytics";
+import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
+import { AutoOAuthAuthorizationDialog, PendingSignInDialog } from "@/components/connection/AutoOAuthAuthorizationDialog";
 import type { ServerFormData } from "@/shared/types";
 import { PlaygroundLeftRail } from "../PlaygroundLeftRail";
 import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { createServer } from "@/test/factories";
 import type { ServerWithName } from "@/state/app-types";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+import {
+  resetSignInsForTests,
+  withSignIn,
+} from "@/lib/oauth/sign-in-claims";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
+import { withDevtools } from "@/test/devtools";
+
+/** The rail as PlaygroundTab mounts it: inside the Playground's handle. */
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withDevtools(
+      createPlaygroundTools("playground", PLAYGROUND_TOOL_VIEWS),
+    ),
+  });
 
 /**
  * Zero-server Tools rail: connecting a server must happen in place. The empty
@@ -32,9 +50,52 @@ const playgroundState = vi.hoisted(() => ({
   servers: {} as Record<string, ServerWithName>,
   areServersHydrated: true,
   ensureServersReady: vi.fn(),
+  eventsUnavailable: false,
+  accessScope: undefined as "project" | "own" | undefined,
+  triggerQueries: vi.fn(),
+  triggerListError: undefined as Error | undefined,
 }));
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+vi.mock("../events/PlaygroundEventsProvider", () => ({
+  usePlaygroundEvents: () =>
+    playgroundState.eventsUnavailable || playgroundState.accessScope
+      ? {
+          bindings: [],
+          feed: { error: null },
+          enabled: !playgroundState.eventsUnavailable,
+          hosted: true,
+          accessScope: playgroundState.accessScope,
+          projectId: "project",
+          subscriptionStatusUnavailable: playgroundState.eventsUnavailable,
+        }
+      : null,
+}));
+
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { email: "guest@example.com" } }),
+}));
+
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (
+      args !== "skip" &&
+      getFunctionName(ref) === "eventTriggers:list" &&
+      playgroundState.triggerListError
+    ) {
+      throw playgroundState.triggerListError;
+    }
+  },
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) => {
+    if (!queries.result || getFunctionName(queries.result.query) !== "eventTriggers:list")
+      return {};
+    playgroundState.triggerQueries();
+    return { result: playgroundState.triggerListError ?? [{ _id: "trigger" }] };
+  },
+}));
 
 vi.mock("@/components/chat-v2/history/ChatHistoryRail", () => ({
   ChatHistoryRail: () => <div data-testid="chat-history-rail" />,
@@ -170,8 +231,46 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     playgroundState.servers = {};
     playgroundState.areServersHydrated = true;
     playgroundState.ensureServersReady.mockReset();
+    playgroundState.eventsUnavailable = false;
+    playgroundState.accessScope = undefined;
+    playgroundState.triggerQueries.mockClear();
+    playgroundState.triggerListError = undefined;
     useComparePaneStore.setState({ panes: [], selectedPaneId: null });
     vi.mocked(track).mockClear();
+  });
+  afterEach(resetSignInsForTests);
+
+  it("keeps the Events pane open when a member's triggers read fails", () => {
+    playgroundState.eventsUnavailable = true;
+    playgroundState.accessScope = "project";
+    playgroundState.triggerListError = new Error("Project access denied");
+    render(<PlaygroundLeftRail />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
+
+    expect(screen.getByRole("button", { name: "Connect event" })).toBeDisabled();
+    expect(screen.getByText(/couldn't load event subscriptions/i)).toBeVisible();
+    expect(playgroundState.triggerQueries).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /background triggers/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(screen.getByRole("button", { name: "Tools" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it.each([
+    ["own", false],
+    ["project", true],
+  ] as const)("only reads and shows background triggers with project scope (%s)", (scope, visible) => {
+    playgroundState.accessScope = scope;
+    render(<PlaygroundLeftRail />);
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
+    expect(screen.getByRole("button", { name: "Connect event" })).toBeEnabled();
+    expect(!!screen.queryByRole("button", { name: /background triggers/i })).toBe(visible);
+    expect(playgroundState.triggerQueries.mock.calls.length > 0).toBe(visible);
   });
 
   it("connects from the empty state without leaving the Playground", () => {
@@ -328,6 +427,220 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     expect(screen.getByTestId("multi-server-pane")).toBeInTheDocument();
   });
 
+  it("reopens the pending sign-in, and restarts it only from Restart sign-in", async () => {
+    playgroundState.onConnect = vi.fn();
+    const openBrowser = vi.fn();
+    const signIn = (serverName: string) =>
+      withSignIn(
+        { serverName, restart: () => void signIn(serverName) },
+        () => ready(serverName),
+        ({ control }) => {
+          control.onStart?.(vi.fn());
+          control.onAuthorizationState?.(`state-${openBrowser.mock.calls.length}`);
+          openBrowser(serverName);
+          control.onBrowserOpened?.();
+          playgroundState.servers = {
+            ...playgroundState.servers,
+            [serverName]: createServer({
+              name: serverName,
+              connectionStatus: "oauth-flow",
+            }),
+          };
+          // The connection stays unanswered until the browser is approved.
+          return new Promise<EnsureServersReadyResult>(() => {});
+        },
+      );
+    playgroundState.servers = {
+      "stateless-mcp": createServer({ name: "stateless-mcp" }),
+      "other-mcp": createServer({ name: "other-mcp" }),
+    };
+    playgroundState.ensureServersReady.mockImplementation(
+      ([name]: string[]) => signIn(name),
+    );
+    render(
+      <>
+        <PlaygroundLeftRail />
+        <PendingSignInDialog />
+      </>,
+    );
+    const trigger = () => screen.getByRole("button", { name: "Connect a server" });
+    fireEvent.click(trigger());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+
+    const dismiss = () => {
+      expect(screen.getByRole("alertdialog")).toHaveTextContent(
+        "stateless-mcp",
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    };
+    const tryAgain = () => {
+      const connect = screen.getByRole("button", {
+        name: "Connect stateless-mcp",
+      });
+      const row = within(connect.parentElement!).getByText(
+        "stateless-mcp",
+      ).closest("button")!;
+      for (const control of [connect, row]) {
+        fireEvent.click(control);
+        dismiss();
+      }
+      expect(screen.queryByText(/click connect/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByText(/authorizing/i)).toBeNull();
+      expect(playgroundState.ensureServersReady).toHaveBeenCalledTimes(1);
+      expect(openBrowser).toHaveBeenCalledTimes(1);
+    };
+    await waitFor(() => expect(openBrowser).toHaveBeenCalled());
+    dismiss();
+    tryAgain();
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Connect stateless-mcp" }),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(trigger());
+    tryAgain();
+    expect(
+      screen.getByRole("button", { name: "Connect other-mcp" }),
+    ).toBeEnabled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Restart sign-in/ }));
+    await waitFor(() => expect(openBrowser).toHaveBeenCalledTimes(2));
+    dismiss();
+  });
+
+  it("keeps the picker open while a retried sign-in connects", async () => {
+    playgroundState.onConnect = vi.fn();
+    const signIn = () =>
+      void withSignIn(
+        { serverName: "stateless-mcp", restart: signIn },
+        () => undefined,
+        ({ control, restarted }) => {
+          if (!restarted) control.onBrowserOpened?.();
+          return new Promise<undefined>(() => {});
+        },
+      );
+    const show = (connectionStatus: ServerWithName["connectionStatus"]) => {
+      playgroundState.servers = {
+        "stateless-mcp": createServer({
+          name: "stateless-mcp",
+          connectionStatus,
+        }),
+      };
+      playgroundState.activeServerNames =
+        connectionStatus === "connecting" ? ["stateless-mcp"] : [];
+    };
+    signIn();
+    show("oauth-flow");
+    const { rerender } = render(<PlaygroundLeftRail />);
+    fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
+
+    show("connecting");
+    render(<PendingSignInDialog />);
+    fireEvent.click(screen.getByRole("button", { name: /Restart sign-in/ }));
+    rerender(<PlaygroundLeftRail />);
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Connecting to stateless-mcp…",
+    );
+    expect(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    ).toBeDisabled();
+    expect(screen.queryByTestId("multi-server-pane")).not.toBeInTheDocument();
+  });
+
+  it("shows the other-tab modal in Playground before starting OAuth, and handles Finish in other tab and Switch to this tab", async () => {
+    playgroundState.onConnect = vi.fn();
+    playgroundState.servers = {
+      "stateless-mcp": createServer({ name: "stateless-mcp" }),
+      "other-mcp": createServer({ name: "other-mcp" }),
+    };
+    const now = Date.now();
+    localStorage.setItem(
+      "mcp-active-sign-ins",
+      JSON.stringify([
+        {
+          claimId: "tab1-claim",
+          tabId: "other-tab",
+          projectId: null,
+          serverId: null,
+          serverName: "stateless-mcp",
+          phase: "browser",
+          keepsConnection: false,
+          state: "tab1-state",
+          startedAt: now,
+          expiresAt: now + 10 * 60 * 1000,
+        },
+      ]),
+    );
+    playgroundState.ensureServersReady.mockResolvedValue(ready("other-mcp"));
+
+    render(
+      <>
+        <PlaygroundLeftRail />
+        <PendingSignInDialog />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
+
+    // Clicking the server already signing in on tab 1 opens the modal before any OAuth call.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Sign-in already in progress in another tab.",
+    );
+    expect(playgroundState.ensureServersReady).not.toHaveBeenCalled();
+
+    // Finish in other tab closes the modal without starting OAuth or canceling tab 1.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Finish in other tab" }),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(playgroundState.ensureServersReady).not.toHaveBeenCalled();
+
+    // Other servers still connect normally.
+    fireEvent.click(screen.getByRole("button", { name: "Connect other-mcp" }));
+    await waitFor(() =>
+      expect(playgroundState.ensureServersReady).toHaveBeenCalledWith(
+        ["other-mcp"],
+        { allowInteractiveOAuthFlow: true },
+      ),
+    );
+
+    // Reopen picker, click stateless-mcp again, and choose Switch to this tab.
+    playgroundState.ensureServersReady.mockClear();
+    playgroundState.ensureServersReady.mockResolvedValue(
+      ready("stateless-mcp"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Sign-in already in progress in another tab.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Switch to this tab/ }));
+    await waitFor(() =>
+      expect(playgroundState.ensureServersReady).toHaveBeenCalledWith(
+        ["stateless-mcp"],
+        { allowInteractiveOAuthFlow: true },
+      ),
+    );
+  });
+
   it.each([
     ["failedServerNames", /check that the server is running and try again/i],
     ["reauthServerNames", /click connect to sign in/i],
@@ -369,6 +682,46 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /check that the server is running and try again/i,
+    );
+    expect(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    ).toBeEnabled();
+  });
+
+  it("keeps the server search, focus, and connection result when OAuth is declined", async () => {
+    const user = userEvent.setup();
+    withSavedServer();
+    playgroundState.ensureServersReady.mockImplementationOnce(async () => {
+      await confirmAutoOAuthEscalation("stateless-mcp");
+      return {
+        readyServerNames: [],
+        failedServerNames: ["stateless-mcp"],
+        missingServerNames: [],
+        reauthServerNames: [],
+      };
+    });
+    render(
+      <>
+        <PlaygroundLeftRail />
+        <AutoOAuthAuthorizationDialog />
+      </>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Connect a server" }));
+    await user.type(screen.getByRole("searchbox"), "stateless");
+    await user.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      'Authorize "stateless-mcp"?',
+    );
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveValue("stateless");
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not connect to stateless-mcp.",
     );
     expect(
       screen.getByRole("button", { name: "Connect stateless-mcp" }),
@@ -425,6 +778,22 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     expect(trigger).toHaveTextContent("Claude (2)");
     expect(trigger).not.toHaveTextContent("Haiku");
     expect(useComparePaneStore.getState().selectedPaneId).toBe("b");
+  });
+
+  it("shares the selected pane between Tools and Events", async () => {
+    const user = userEvent.setup();
+    playgroundState.accessScope = "own";
+    useComparePaneStore.getState().publishPanes(["a", "b"].map((paneId) => ({
+      paneId, label: "ChatGPT", hostId: "chatgpt", environmentId: null, serverNames: [],
+    })));
+    render(<PlaygroundLeftRail />);
+    await user.click(screen.getByRole("button", {name: "Events"}));
+    const picker = screen.getByRole("combobox", {name: "Pane"});
+    expect(picker).toHaveTextContent("ChatGPT (1)");
+    await user.click(picker);
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(screen.getByRole("button", {name: "Tools"}));
+    expect(screen.getByRole("combobox", {name: "Pane"})).toHaveTextContent("ChatGPT (2)");
   });
 
   it("adds the reconnected server only to the selected comparison pane", async () => {

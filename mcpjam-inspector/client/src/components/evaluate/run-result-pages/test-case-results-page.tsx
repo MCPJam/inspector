@@ -11,6 +11,8 @@ import {
   type RunRef,
 } from "./result-page-links";
 
+import type { ReactNode } from "react";
+
 export function TestCaseResultsPage({
   run,
   caseKey,
@@ -18,6 +20,7 @@ export function TestCaseResultsPage({
   target,
   targets,
   onEditCase,
+  share,
 }: {
   /** The run the link is under; sibling-run columns resolve through it. */
   run: RunRef;
@@ -26,6 +29,7 @@ export function TestCaseResultsPage({
   target: MatrixTarget;
   targets: readonly MatrixTarget[];
   onEditCase?: () => void;
+  share?: ReactNode;
 }) {
   const columnPage = (column: MatrixTarget) => ({
     caseKey,
@@ -40,9 +44,10 @@ export function TestCaseResultsPage({
       <ResultPageTitle
         title={title}
         actions={
-          onEditCase ? (
-            <Button onClick={onEditCase}>Edit test case</Button>
-          ) : null
+          <>
+            {share}
+            {onEditCase && <Button onClick={onEditCase}>Edit test case</Button>}
+          </>
         }
       />
       <div className="px-6 pb-8">

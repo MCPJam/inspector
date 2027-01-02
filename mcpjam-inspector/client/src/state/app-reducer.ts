@@ -121,6 +121,12 @@ const buildProjectServerProjection = (
   ...(server.oauthFlowProfile
     ? { oauthFlowProfile: server.oauthFlowProfile }
     : {}),
+  ...(server.oauthProtocolMode === undefined
+    ? {}
+    : { oauthProtocolMode: server.oauthProtocolMode }),
+  ...(server.publishedPluginId === undefined
+    ? {}
+    : { publishedPluginId: server.publishedPluginId }),
 });
 
 const redactionFlagsFromConfig = (
@@ -143,13 +149,23 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "HYDRATE_STATE":
       return action.payload;
 
-    case "CLEAR_RUNTIME_STATE":
+    case "CLEAR_RUNTIME_STATE": {
+      const project = state.projects[state.activeProjectId];
       return {
         ...state,
+        ...(action.projectClosed && project
+          ? {
+              projects: {
+                ...state.projects,
+                [state.activeProjectId]: { ...project, servers: {} },
+              },
+            }
+          : {}),
         servers: {},
         selectedServer: "none",
         selectedMultipleServers: [],
       };
+    }
 
     case "UPSERT_SERVER":
       return {
@@ -265,6 +281,18 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, servers: { ...state.servers, [action.name]: setStatus(server, action.wasConnected ? "connected" : "disconnected") } };
     }
 
+    case "PROTOCOL_PIN_UNSUPPORTED": {
+      const server = state.servers[action.name];
+      if (!server) return state;
+      return {
+        ...state,
+        servers: {
+          ...state.servers,
+          [action.name]: { ...server, unsupportedHostProtocolPin: action.pin },
+        },
+      };
+    }
+
     case "RECONNECT_REQUEST": {
       // Check state.servers first, then fallback to project servers (for cloud-synced servers)
       // If server doesn't exist anywhere, create it (for servers from Convex remote projects)
@@ -322,26 +350,30 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "REMOVE_SERVER": {
+      const projectId = action.projectId ?? state.activeProjectId;
+      const project = state.projects[projectId];
+      if (!project) return state;
+      const { [action.name]: __, ...restProjectServers } = project.servers;
+      const projects = {
+        ...state.projects,
+        [projectId]: {
+          ...project,
+          servers: restProjectServers,
+          updatedAt: new Date(),
+        },
+      };
+      // Another project's server of the same name may be the one running now.
+      if (projectId !== state.activeProjectId) return { ...state, projects };
       const { [action.name]: _, ...rest } = state.servers;
-      const activeProject = state.projects[state.activeProjectId];
-      const { [action.name]: __, ...restProjectServers } =
-        activeProject.servers;
       return {
         ...state,
+        projects,
         servers: rest,
         selectedServer:
           state.selectedServer === action.name ? "none" : state.selectedServer,
         selectedMultipleServers: state.selectedMultipleServers.filter(
           (n) => n !== action.name
         ),
-        projects: {
-          ...state.projects,
-          [state.activeProjectId]: {
-            ...activeProject,
-            servers: restProjectServers,
-            updatedAt: new Date(),
-          },
-        },
       };
     }
 
@@ -350,7 +382,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       const updated: AppState["servers"] = {};
       for (const [name, server] of Object.entries(state.servers)) {
         const inFlight = server.connectionStatus === "connecting";
-        if (inFlight) {
+        if (inFlight || action.keep?.includes(name)) {
           updated[name] = server;
           continue;
         }

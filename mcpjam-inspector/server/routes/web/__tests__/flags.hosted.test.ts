@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -25,6 +26,8 @@ import clientFlags, {
   resetClientFlagsRateLimitForTests,
 } from "../flags.js";
 import { shutdownAnalytics } from "../../../utils/analytics.js";
+
+enableMockTelemetry();
 
 const ANONYMOUS_ID = "0192a3f1-8c5e-7b3d-8f21-6a4c9e0d1b2f";
 

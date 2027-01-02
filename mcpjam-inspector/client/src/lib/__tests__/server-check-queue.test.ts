@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isServerCheckQueueError,
@@ -411,4 +412,48 @@ describe.each(["native", "fallback"])("server check scheduler (%s)", (support) =
     queue.cancelAutomatic("project");
     await expect(manual).resolves.toBe("ok");
   });
+});
+
+it("keeps only the last bounded queue refusal when retries run out", async () => {
+  const { cases, saw } = await checkProperty(
+    async (draw) => {
+      const status = draw.pick([429, 503]);
+      const reason = draw.pick([
+        "SERVER_CHECK_QUEUE_FULL",
+        "SERVER_CHECK_QUEUE_TIMEOUT",
+        "SERVER_CHECK_QUEUE_UNAVAILABLE",
+        "private.invalid",
+      ]);
+      const refused = {
+        status,
+        details: { reason, body: "private.invalid" },
+        retryAfterMs: 120_000,
+      };
+      const pending = new ServerCheckQueue().run(options("one"), async () => {
+        throw refused;
+      });
+      const recognized =
+        status === 429
+          ? reason === "SERVER_CHECK_QUEUE_FULL" ||
+            reason === "SERVER_CHECK_QUEUE_TIMEOUT"
+          : reason === "SERVER_CHECK_QUEUE_UNAVAILABLE";
+      if (!recognized) {
+        await expect(pending).rejects.toBe(refused);
+        draw.saw("other");
+        return;
+      }
+      const error = await pending.catch((error: unknown) => error);
+      expect(error).toMatchObject({
+        message: "Server checks are still busy. Click Connect to retry.",
+        status,
+        reason,
+      });
+      expect(isServerCheckQueueError(error)).toBe(false);
+      expect(JSON.stringify(error)).not.toContain("private.invalid");
+      draw.saw("exhausted");
+    },
+    { everyCase: true, maxCases: 8, maxMs: 1000 },
+  );
+  expect(cases).toBe(8);
+  expect(saw).toEqual({ exhausted: 3, other: 5 });
 });

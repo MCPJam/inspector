@@ -111,15 +111,18 @@ function renderRoute(initialPath: string) {
 }
 
 describe("SessionsRoute — a session permalink outruns the rollout flag", () => {
-  it("opens the permalinked session even when the flag is off", () => {
-    flagState = false;
-    renderRoute(`/p/${PROJECT_ID}/sessions?session=${SESSION_ID}`);
+  it.each([false, undefined])(
+    "opens the permalinked session when the rollout flag is %s",
+    (flag) => {
+      flagState = flag;
+      renderRoute(`/p/${PROJECT_ID}/sessions?session=${SESSION_ID}`);
 
-    expect(screen.queryByTestId("navigate")).not.toBeInTheDocument();
-    const panel = screen.getByTestId("sessions-panel");
-    expect(panel).toHaveAttribute("data-project-id", PROJECT_ID);
-    expect(panel).toHaveAttribute("data-selected-session", SESSION_ID);
-  });
+      expect(screen.queryByTestId("navigate")).not.toBeInTheDocument();
+      const panel = screen.getByTestId("sessions-panel");
+      expect(panel).toHaveAttribute("data-project-id", PROJECT_ID);
+      expect(panel).toHaveAttribute("data-selected-session", SESSION_ID);
+    },
+  );
 
   it("still bounces a bare /sessions visit when the flag is off", () => {
     // The gate itself is unchanged: without an id there is nothing the link

@@ -6,7 +6,9 @@ import {
   reduceEvalStreamEvent,
   type EvalStreamState,
 } from "@/components/evals/eval-stream-reducer";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { EvalStreamEvent } from "@/shared/eval-stream-events";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
   swarmEventToEvalPayload,
   type SwarmAttemptStreamStatus,
@@ -36,6 +38,8 @@ export type SwarmLiveSessionState = {
    * MCPJam's own wait or limit by its code reads it here until the row lands.
    */
   errorCode?: string;
+  /** The credit refusal's structured step, when a terminal event carried one. */
+  recovery?: CreditRecovery;
   /**
    * Run-visible setup notes for this session (today: a built-in tool the
    * resolver deliberately did not advertise). Not errors — the session is
@@ -44,6 +48,7 @@ export type SwarmLiveSessionState = {
    */
   notices: SwarmSessionNotice[];
   stream: EvalStreamState;
+  refusalSpans?: Record<string, EvalTraceSpan>;
 };
 
 export type SwarmSessionNotice = {
@@ -140,6 +145,9 @@ export function reduceSwarmStreamEvent(
         attemptStatus: status,
         ...(event.errorMessage ? { errorMessage: event.errorMessage } : {}),
         ...(event.errorCode ? { errorCode: event.errorCode } : {}),
+        ...(event.type === "attempt_status" && event.recovery
+          ? { recovery: event.recovery }
+          : {}),
       };
       break;
     }
@@ -170,8 +178,15 @@ export function reduceSwarmStreamEvent(
     default: {
       const payload = swarmEventToEvalPayload(event);
       if (payload) {
+        const refusalSpan = payload.type === "tool_result" &&
+          payload.refusalSpan?.toolCallId === payload.toolCallId
+          ? payload.refusalSpan
+          : undefined;
         nextSession = {
           ...session,
+          ...(refusalSpan?.toolCallId && {
+            refusalSpans: { ...session.refusalSpans, [refusalSpan.toolCallId]: refusalSpan },
+          }),
           stream: reduceEvalStreamEvent(
             session.stream,
             payload as EvalStreamEvent,
@@ -272,6 +287,9 @@ export function useJourneyRunStream(
               ...(wave ? { swarmRunGroupId: wave } : {}),
               ...(organization ? { organizationId: organization } : {}),
               message: event.errorMessage,
+              ...(event.type === "attempt_status" && event.recovery
+                ? { recovery: event.recovery }
+                : {}),
               surface: "swarm",
             });
           } else if (event.type === "error") {
@@ -339,13 +357,22 @@ export function liveSessionTrace(
   session: SwarmLiveSessionState | undefined,
 ): TraceEnvelope | null {
   if (!session) return null;
-  return mergeStreamingTrace(
+  const trace = mergeStreamingTrace(
     session.stream.trace,
     session.stream.draftMessages,
     // Live browser frames ride the envelope as `browserInteractionSteps`, so the
     // Replay tab's filmstrip fills in while the agent is still clicking.
     session.stream.liveBrowserSteps,
   );
+  if (!trace || !session.refusalSpans) return trace;
+  const recordedIds = new Set(trace.spans?.map((span) => span.id));
+  return {
+    ...trace,
+    spans: [
+      ...(trace.spans ?? []),
+      ...Object.values(session.refusalSpans).filter((span) => !recordedIds.has(span.id)),
+    ],
+  };
 }
 
 export function useLiveSessionView(

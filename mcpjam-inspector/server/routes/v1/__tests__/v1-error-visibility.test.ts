@@ -15,6 +15,7 @@
  * mostly about those two, because getting them wrong pages the on-call for
  * somebody else's MCP server, or for every 404.
  */
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@sentry/node", () => ({
@@ -31,6 +32,8 @@ import { translateConvexWriteError } from "../convex-errors.js";
 import { translateConvexReadError } from "../convex-read-errors.js";
 import { requireConvexIdShape } from "../convex-id-param.js";
 import { logger } from "../../../utils/logger.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 
@@ -318,6 +321,31 @@ describe("translateConvexWriteError — the unrecognized failure", () => {
       translateConvexWriteError(convexError, { resource: "Host" }).status
     ).toBe(status);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("preserves a structured NOT_FOUND message only when the route opts in", () => {
+    const convexError = Object.assign(new Error("x"), {
+      data: {
+        code: "NOT_FOUND",
+        message: "Environment nope was not found in this project.",
+      },
+    });
+    const optedIn = translateConvexWriteError(convexError, {
+      resource: "Swarm",
+      preserveNotFoundMessage: true,
+    });
+    expect(optedIn.status).toBe(404);
+    expect(optedIn.code).toBe(ErrorCode.NOT_FOUND);
+    expect(optedIn.message).toBe(
+      "Environment nope was not found in this project."
+    );
+
+    const defaultRoute = translateConvexWriteError(convexError, {
+      resource: "Server",
+    });
+    expect(defaultRoute.status).toBe(404);
+    expect(defaultRoute.code).toBe(ErrorCode.NOT_FOUND);
+    expect(defaultRoute.message).toBe("Server not found");
   });
 
   it.each([

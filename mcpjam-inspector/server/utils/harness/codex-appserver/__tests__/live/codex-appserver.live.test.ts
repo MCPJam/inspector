@@ -39,12 +39,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { NATIVE_APP_HANDOFF } from "../../../shared/app-handoff.js";
 
 const LIVE = process.env.MCPJAM_CODEX_APPSERVER_LIVE === "true";
 const CODEX_BIN = process.env.MCPJAM_CODEX_BIN;
 
 type Frame = Record<string, unknown> & { type: string };
-type FakeServer = { listen(): Promise<string>; close(): Promise<void> };
+type FakeServer = {
+  listen(): Promise<string>;
+  close(): Promise<void>;
+};
 
 /**
  * Lay out the directory the bridge expects, around whatever codex binary the
@@ -80,9 +84,10 @@ spawn(${JSON.stringify(codexBin)}, process.argv.slice(2), { stdio: "inherit" })
   // produced by `pretest`, while `describe.skipIf` runs only AFTER module
   // evaluation — so a static import would fail collection on a direct vitest
   // run even though this suite is meant to skip.
-  const { CODEX_APPSERVER_BRIDGE_SOURCE } =
+  const { CODEX_APPSERVER_BRIDGE_SOURCE, CODEX_APPSERVER_HOST_TOOLS_MCP_SOURCE } =
     await import("../../bootstrap/generated/codex-appserver-bridge.bundled.js");
   writeFileSync(join(dir, "bridge.mjs"), CODEX_APPSERVER_BRIDGE_SOURCE);
+  writeFileSync(join(dir, "host-tools-mcp.mjs"), CODEX_APPSERVER_HOST_TOOLS_MCP_SOURCE);
   return dir;
 }
 
@@ -109,6 +114,9 @@ type TurnOptions = {
   prompt: string;
   approve: boolean;
   permissionMode: string;
+  tools?: { name: string; description: string; inputSchema: object }[];
+  onTool?: (frame: Frame) => unknown;
+  model?: string;
 };
 
 type LiveSession = {
@@ -210,6 +218,7 @@ async function startLiveSession(script: unknown[]): Promise<LiveSession> {
             CODEX_API_KEY: "live-placeholder",
             OPENAI_BASE_URL: `${baseUrl}/v1`,
             MCPJAM_CODEX_APPSERVER_BRIDGE_AUTOSTART: "true",
+            MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1",
           },
           stdio: ["pipe", "pipe", "pipe"],
         },
@@ -249,10 +258,21 @@ async function startLiveSession(script: unknown[]): Promise<LiveSession> {
       cleanup,
       runTurn(options: TurnOptions) {
         const frames: Frame[] = [];
-        const settled = new Promise<Frame[]>((resolve) => {
+        const settled = new Promise<Frame[]>((resolve, reject) => {
+          const timer = options.onTool ? setTimeout(() => {
+            socket!.off("message", onMessage);
+            reject(new Error("Codex did not finish the mounted App handoff"));
+          }, 10_000) : undefined;
           const onMessage = (raw: unknown) => {
             const frame = JSON.parse(String(raw)) as Frame;
             frames.push(frame);
+            if (frame.type === "tool-call" && frame.providerExecuted === false && options.onTool) {
+              socket!.send(JSON.stringify({
+                type: "tool-result",
+                toolCallId: frame.toolCallId,
+                output: options.onTool(frame),
+              }));
+            }
             if (frame.type === "tool-approval-request") {
               socket!.send(
                 JSON.stringify({
@@ -266,6 +286,7 @@ async function startLiveSession(script: unknown[]): Promise<LiveSession> {
             // never reaches `finish`, and a test asserting recovery has to see
             // that rather than time out on it.
             if (frame.type === "finish" || frame.type === "error") {
+              clearTimeout(timer);
               socket!.off("message", onMessage);
               resolve(frames);
             }
@@ -276,7 +297,8 @@ async function startLiveSession(script: unknown[]): Promise<LiveSession> {
           JSON.stringify({
             type: "start",
             prompt: options.prompt,
-            tools: [],
+            tools: options.tools ?? [],
+            model: options.model,
             permissionMode: options.permissionMode,
           }),
         );
@@ -307,6 +329,35 @@ async function runLiveTurn(options: {
 }
 
 describe.skipIf(!LIVE || !CODEX_BIN)("codex app-server, end to end", () => {
+  it.each([false, true])("yields after the host action settles (tool error: %s) and keeps the thread", async (isError) => {
+    const appInput = "Mounted App input marker";
+    const tool = { name: "widget_call_tool", description: "Use the mounted App", inputSchema: { type: "object", properties: {} } };
+    const options = { approve: true, permissionMode: "allow-all", model: "gpt-5.4", tools: [tool] };
+    const session = await startLiveSession([
+      { functionCalls: [{ namespace: "mcp__mcpjam", name: "widget_call_tool", arguments: {} }] },
+      { holdUnlessUserInput: appInput, text: "App input received" },
+    ]);
+    const result = isError
+      ? { isError: true, content: [{ type: "text", text: "Mounted App returned an invalid tool result" }] }
+      : "App action acknowledged";
+    const onTool = vi.fn(() => ({
+      [NATIVE_APP_HANDOFF]: { queued: true, result },
+    }));
+    try {
+      const first = await session.runTurn({ ...options, prompt: "Use the App", onTool });
+      expect(onTool).toHaveBeenCalledTimes(1);
+      expect(first.find((frame) => frame.type === "tool-result")).toMatchObject(
+        isError ? { result, isError: true } : { result },
+      );
+      expect(first.at(-1)).toMatchObject({ type: "finish", finishReason: { raw: "interrupted" } });
+      const next = await session.runTurn({ ...options, prompt: appInput, onTool });
+      expect(next.find((frame) => frame.type === "bridge-thread")?.threadId).toEqual(first.find((frame) => frame.type === "bridge-thread")?.threadId);
+      expect(next).toContainEqual(expect.objectContaining({ type: "text-delta", delta: "App input received" }));
+      expect(onTool).toHaveBeenCalledTimes(1);
+    } finally {
+      await session.cleanup();
+    }
+  }, 20_000);
   it("runs a turn, pauses for approval, and reports the command", async () => {
     const turn = await runLiveTurn({
       script: [

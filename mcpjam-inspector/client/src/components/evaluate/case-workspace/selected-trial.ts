@@ -9,13 +9,12 @@
  * clears only inspect; typing touches neither; run start clears both.
  */
 
+import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 import { promptTurnsToSteps } from "@/shared/steps";
+import { goalJudgeAwaiting } from "@/components/shared/session-quality/goal-judge-display";
 import { computeIterationResult } from "../../evals/pass-criteria";
-import type {
-  CompareRunRecord,
-  EvalIteration,
-  EvalSuiteRun,
-} from "../../evals/types";
+import { summarizeQuickRunExecution } from "../../evals/quick-run-summary";
+import type { CompareRunRecord, EvalIteration } from "../../evals/types";
 import {
   signaturesMatch,
   type CaseSnapshotFields,
@@ -224,6 +223,24 @@ export function trialVerdict(trial: SelectedTrial): TrialVerdict {
   }
 
   const record = trial.record;
+  if (record.quickRunExecutionSummary) {
+    const aggregate = summarizeQuickRunExecution(
+      record.quickRunExecutionSummary,
+    );
+    if (aggregate.result === "passed") {
+      return { word: "Passed", tone: "success" };
+    }
+    if (aggregate.result === "failed") {
+      return { word: "Failed", tone: "destructive" };
+    }
+    if (aggregate.result === "left_recording") {
+      return { word: "Left the recording", tone: "muted" };
+    }
+    if (aggregate.status === "running") {
+      return { word: "Running", tone: "pending" };
+    }
+    return { word: "No verdict", tone: "muted" };
+  }
   if (record.status === "running") {
     return { word: "Running", tone: "pending" };
   }
@@ -250,13 +267,11 @@ export function trialVerdict(trial: SelectedTrial): TrialVerdict {
 
 export type TrialActivity = "Grading" | null;
 
-export function trialActivity(input: {
-  run?: Pick<EvalSuiteRun, "status" | "goalCompletionStatus"> | null;
-  judgeCase?: { status?: string } | null;
-}): TrialActivity {
-  if (input.run?.status === "grading") return "Grading";
-  if (input.run?.goalCompletionStatus === "pending") return "Grading";
-  return null;
+/** "Grading" while the selected trial still waits on the goal judge. */
+export function trialActivity(
+  goalJudge: GoalJudgeResult | undefined,
+): TrialActivity {
+  return goalJudgeAwaiting(goalJudge) ? "Grading" : null;
 }
 
 export function selectedTrialIteration(

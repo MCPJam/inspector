@@ -124,10 +124,10 @@ describe("refusals", () => {
           swarmLaunchRecord([{ goalId: "j-1", status: "not_started" }], "stopped"),
         ),
       ),
-    ).toMatch(/a run now has 1 of its 4 conversations sponsored/);
+    ).toMatch(/A run now has 1 of its 4 conversations sponsored/);
     expect(
       fundingRefusalNotice(refused(409, "swarm_funding_changed", {})),
-    ).toMatch(/couldn't confirm the sponsored conversations/);
+    ).toMatch(/couldn't confirm how many conversations MCPJam covers/);
     expect(fundingRefusalNotice(refused(409, "CONFLICT"))).toBeNull();
   });
 

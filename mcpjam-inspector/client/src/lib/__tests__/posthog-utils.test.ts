@@ -68,6 +68,16 @@ describe("PosthogUtils", () => {
     vi.resetModules();
   });
 
+  it.each([
+    ["docker", "false", "docker"],
+    ["docker", "true", "web"],
+    ["local", "false", "npm"],
+  ])("reports build %s with hosted=%s as %s", (surface, hosted, expected) => {
+    vi.stubGlobal("__BUILD_SURFACE__", surface);
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", hosted);
+    expect(standardEventProps("servers_tab").platform).toBe(expected);
+  });
+
   it("registers static telemetry properties on PostHog load", () => {
     const posthog = {
       register: vi.fn(),
@@ -298,7 +308,7 @@ describe("PosthogUtils", () => {
       expect(isCredentialBearingPath("/servers")).toBe(false);
     });
 
-    it("masks every input and every text node in the full profile", async () => {
+    it("masks every input, secret surfaces and credential URLs in the full profile", async () => {
       vi.resetModules();
       const { SESSION_RECORDING_OPTIONS } = await import("../PosthogUtils");
 
@@ -308,13 +318,20 @@ describe("PosthogUtils", () => {
       });
       expect(SESSION_RECORDING_OPTIONS.maskTextSelector).toBe("*");
       expect(SESSION_RECORDING_OPTIONS.maskTextFn("Hello there")).toBe(
-        "***** *****",
+        "Hello there",
+      );
+      const surface = document.createElement("div");
+      surface.setAttribute("data-ph-no-capture", "");
+      const inside = document.createElement("span");
+      surface.appendChild(inside);
+      expect(SESSION_RECORDING_OPTIONS.maskTextFn("sk-secret", inside)).toBe(
+        "*********",
       );
       expect(
         SESSION_RECORDING_OPTIONS.maskTextFn(
           "Share https://app.mcpjam.com/results/tok_123",
         ),
-      ).not.toMatch(/[^*\s]/);
+      ).not.toContain("tok_123");
     });
 
     it("does not read HOSTED_MODE at module import time", async () => {

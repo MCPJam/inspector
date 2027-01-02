@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,8 @@ import {
   resolveFeatureFlagSource,
   rolloutAnswerWithoutPostHog,
 } from "../feature-flag-source.js";
+
+enableMockTelemetry();
 
 let dir: string;
 let fileCount = 0;

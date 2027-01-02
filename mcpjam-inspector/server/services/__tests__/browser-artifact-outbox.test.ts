@@ -111,6 +111,46 @@ afterEach(() => {
 });
 
 describe("createBrowserArtifactOutbox", () => {
+  it("retains the latest cumulative approval snapshot across retries and in-flight updates", async () => {
+    const outbox = makeOutbox();
+    const clientActions = [
+      {
+        id: crypto.randomUUID(),
+        order: 0,
+        actor: "persona" as const,
+        surface: "client" as const,
+        kind: "approval" as const,
+        outcome: "approved" as const,
+        startedAt: 1,
+        elapsedMs: 1,
+      },
+    ];
+    const first = { clientActions, clientActionsOmitted: 2 };
+    const latest = { clientActions, clientActionsOmitted: 3 };
+    outbox.enqueueClientActions?.(0, first);
+    mutationMock
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        outbox.enqueueClientActions?.(0, latest);
+        return { steps: 0 };
+      });
+    expect(await outbox.flush()).toMatchObject({ pending: 1 });
+    expect(await outbox.flush()).toMatchObject({ pending: 0 });
+    expect(mutationMock.mock.calls.map(([, args]) => args)).toMatchObject([
+      first,
+      first,
+      latest,
+    ]);
+  });
+
+  it("sends omissions even when no record fits", async () => {
+    const outbox = makeOutbox();
+    const snapshot = { clientActions: [], clientActionsOmitted: 1 };
+    outbox.enqueueClientActions?.(0, snapshot);
+    await outbox.flush();
+    expect(mutationMock.mock.calls[0][1]).toMatchObject(snapshot);
+  });
+
   it("writes a taken batch without a scenario (the swarm auth branch)", async () => {
     const outbox = makeOutbox();
     outbox.take(

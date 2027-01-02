@@ -8,14 +8,13 @@ import {
   ActiveHostCapsResolverScope,
   useActiveHostCapsResolver,
 } from "../active-host-client-capabilities-context";
-import { AppStateProvider } from "@/state/app-state-context";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
 /**
- * End-to-end resolver tests: render the scope inside a minimal
- * AppStateProvider with a `servers` map, then read `resolveCaps(serverId)`
- * via a probe component. Verifies the gate uses the same effective-caps
- * function as `initialize`, so per-server overrides land in the renderer.
+ * End-to-end resolver tests: render the scope with the `servers` map its
+ * caller passes, then read `resolveCaps(serverId)` via a probe component.
+ * Verifies the gate uses the same effective-caps function as `initialize`,
+ * so per-server overrides land in the renderer.
  */
 
 function ProbeOutput({ serverId }: { serverId?: string }) {
@@ -26,27 +25,20 @@ function ProbeOutput({ serverId }: { serverId?: string }) {
   );
 }
 
-function mountWithState(args: {
+function mountWithServers(args: {
   activeHost?: HostConfigDtoV2 | null;
   hostStyle: string;
   servers: Record<string, { name: string; config: Record<string, unknown> }>;
   serverId?: string;
 }) {
-  const minimalAppState = {
-    servers: args.servers as never,
-    selectedServer: undefined,
-    selectedMultipleServers: [],
-  } as unknown as Parameters<typeof AppStateProvider>[0]["appState"];
-
   return render(
-    <AppStateProvider appState={minimalAppState}>
-      <ActiveHostCapsResolverScope
-        activeHost={args.activeHost ?? null}
-        hostStyle={args.hostStyle}
-      >
-        <ProbeOutput serverId={args.serverId} />
-      </ActiveHostCapsResolverScope>
-    </AppStateProvider>
+    <ActiveHostCapsResolverScope
+      activeHost={args.activeHost ?? null}
+      hostStyle={args.hostStyle}
+      servers={args.servers}
+    >
+      <ProbeOutput serverId={args.serverId} />
+    </ActiveHostCapsResolverScope>
   );
 }
 
@@ -64,7 +56,7 @@ const HOST_NO_UI: Pick<HostConfigDtoV2, "clientCapabilities"> = {
 
 describe("ActiveHostCapsResolverScope (resolver)", () => {
   it("uses host-level caps when no per-server override exists", () => {
-    const { getByTestId } = mountWithState({
+    const { getByTestId } = mountWithServers({
       activeHost: HOST_WITH_UI as HostConfigDtoV2,
       hostStyle: "chatgpt",
       servers: { srv: { name: "srv", config: {} } },
@@ -77,7 +69,7 @@ describe("ActiveHostCapsResolverScope (resolver)", () => {
   });
 
   it("per-server clientCapabilities override strips UI on a UI-capable host", () => {
-    const { getByTestId } = mountWithState({
+    const { getByTestId } = mountWithServers({
       activeHost: HOST_WITH_UI as HostConfigDtoV2,
       hostStyle: "chatgpt",
       servers: {
@@ -94,7 +86,7 @@ describe("ActiveHostCapsResolverScope (resolver)", () => {
     // Inspector contract: server-level override beats host identity. A
     // user modeling "I'm Codex but this one server pretends I can render"
     // gets widgets for that server's tools.
-    const { getByTestId } = mountWithState({
+    const { getByTestId } = mountWithServers({
       activeHost: HOST_NO_UI as HostConfigDtoV2,
       hostStyle: "codex",
       servers: {
@@ -124,7 +116,7 @@ describe("ActiveHostCapsResolverScope (resolver)", () => {
     // `resolveEffectiveClientCapabilities` merges it with host caps when
     // there is no `clientCapabilities` override. The merged blob should
     // include both the host's UI extension AND the server's addition.
-    const { getByTestId } = mountWithState({
+    const { getByTestId } = mountWithServers({
       activeHost: HOST_WITH_UI as HostConfigDtoV2,
       hostStyle: "chatgpt",
       servers: {
@@ -142,8 +134,8 @@ describe("ActiveHostCapsResolverScope (resolver)", () => {
     expect(caps.sampling).toBeDefined();
   });
 
-  it("falls back to host caps when serverId is unknown to appState", () => {
-    const { getByTestId } = mountWithState({
+  it("falls back to host caps when serverId is not among the servers", () => {
+    const { getByTestId } = mountWithServers({
       activeHost: HOST_WITH_UI as HostConfigDtoV2,
       hostStyle: "chatgpt",
       servers: {},
@@ -160,7 +152,7 @@ describe("ActiveHostCapsResolverScope (resolver)", () => {
     // yet (follow-up). Until then, the scope synthesizes them from the
     // host style. Codex now advertises MCP Apps, including the legacy
     // ChatGPT MIME type alongside the spec one.
-    const { getByTestId } = mountWithState({
+    const { getByTestId } = mountWithServers({
       activeHost: null,
       hostStyle: "codex",
       servers: { srv: { name: "srv", config: {} } },

@@ -33,7 +33,7 @@ export interface BaseUrls {
 
 export interface CustomProviderConfig {
   name: string;
-  protocol: string;
+  protocol?: string;
   baseUrl: string;
   modelIds: string[];
   apiKey?: string;

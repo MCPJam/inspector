@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV3 } from "ai/test";
 import { simulateReadableStream, streamText, type ModelMessage } from "ai";
-import { parseChallengeHeader } from "@mcpjam/sdk";
+import { parseChallengeHeader, toolCallMetadataOf } from "@mcpjam/sdk";
 import {
   AUTH_CHALLENGE_NOTICE_DATA_PART_TYPE,
   authChallengeCancelledText,
@@ -166,6 +166,60 @@ describe("local sign-in continuation builders", () => {
         data: expect.objectContaining({ outcome: "completed" }),
       }),
     );
+  });
+
+  // KES-1071 limit 10: with no trace wrapper lent, the replay runs the
+  // prepared tool as it is and sends no trace context.
+  it("replays the call after sign-in without trace context", async () => {
+    const { continuationId } = saveSignIn();
+    const tools = ordersTool(() => ({ content: [] }));
+    await buildLocalScopeStepUpResume({
+      request: { continuationId, toolCallId: "call-1" },
+      bindingKey: BINDING,
+      tools,
+    }).resolve(collectWrites().write);
+    const [, options] = vi.mocked(tools.get_my_orders.execute).mock.calls[0]!;
+    expect(toolCallMetadataOf(options)).toBeUndefined();
+  });
+
+  it("names its pause and replays through the trace wrapper it is lent (KES-1101)", async () => {
+    const before = Date.now();
+    const { continuationId } = saveSignIn();
+    const tools = ordersTool(() => ({ content: [] }));
+    const traced = vi.fn();
+    // A pass-through wrapper: the lent tool must run the original.
+    const traceTools = vi.fn((lent: Record<string, any>) =>
+      Object.fromEntries(
+        Object.entries(lent).map(([name, tool]) => [
+          name,
+          {
+            ...tool,
+            execute: (...args: unknown[]) => {
+              traced(...args);
+              return tool.execute(...args);
+            },
+          },
+        ]),
+      ),
+    );
+    const paused = vi.fn();
+    const resolution = await buildLocalScopeStepUpResume({
+      request: { continuationId, toolCallId: "call-1" },
+      bindingKey: BINDING,
+      tools,
+    }).resolve(collectWrites().write, { traceTools: traceTools as any, paused });
+
+    expect(resolution.kind).toBe("complete");
+    expect(paused).toHaveBeenCalledWith({
+      reason: "sign_in",
+      pausedAt: expect.any(Number),
+    });
+    expect(paused.mock.calls[0]![0].pausedAt).toBeGreaterThanOrEqual(before);
+    expect(traced).toHaveBeenCalledWith(
+      { since: "2026-01-01" },
+      expect.objectContaining({ toolCallId: "call-1" }),
+    );
+    expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
   });
 
   it("treats a 401 on the replay as permanent: repeat copy, notice, no new card", async () => {

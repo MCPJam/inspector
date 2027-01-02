@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { init, send, onUncaughtExceptionIntegration } = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ describe("initServerSentry", () => {
     // depend on the ambient CI shell.
     vi.stubEnv("ENVIRONMENT", "prod");
     vi.stubEnv("DO_NOT_TRACK", "");
+    vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", "");
     vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "");
     vi.stubEnv("SENTRY_ERROR_SAMPLE_RATE", "");
   });
@@ -37,10 +39,10 @@ describe("initServerSentry", () => {
     expect(lastConfig().enabled).toBe(true);
   });
 
-  it("drops an envelope when DNT changes after initialization", async () => {
+  it.each(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"])("drops an envelope when %s changes after initialization", async (name) => {
     initServerSentry();
     const transport = lastConfig().transport({});
-    vi.stubEnv("DO_NOT_TRACK", "true");
+    vi.stubEnv(name, "true");
     await transport.send([{}, [[{ type: "event" }, { message: "PRIVATE_SENTINEL" }]]]);
     expect(send).not.toHaveBeenCalled();
   });
@@ -85,13 +87,25 @@ describe("initServerSentry", () => {
     expect(lastConfig().tracesSampleRate).toBe(0);
   });
 
-  it("defaults sampleRate to 1 and honors the env override", () => {
-    initServerSentry();
-    expect(lastConfig().sampleRate).toBe(1);
-
-    vi.stubEnv("SENTRY_ERROR_SAMPLE_RATE", "0.25");
-    initServerSentry();
-    expect(lastConfig().sampleRate).toBe(0.25);
+  it("captures all eligible errors unless the server opts out", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const rate = draw.pick([undefined, "0", " 0.0 ", "0.001", "0.25", "1"]);
+        const dnt = draw.pick(["", "1", "true"]);
+        const alias = draw.pick(["", "1", "true"]);
+        vi.stubEnv("SENTRY_ERROR_SAMPLE_RATE", rate);
+        vi.stubEnv("DO_NOT_TRACK", dnt);
+        vi.stubEnv("MCPJAM_TELEMETRY_DISABLED", alias);
+        initServerSentry();
+        const disabled = rate === "0" || rate === " 0.0 ";
+        draw.saw(disabled || dnt || alias ? "off" : "full");
+        expect(lastConfig().enabled).toBe(!dnt && !alias);
+        expect(lastConfig().sampleRate).toBe(disabled ? 0 : 1);
+        expect(lastConfig().tracesSampleRate).toBe(0);
+      },
+      { everyCase: true, maxCases: 54, maxMs: 100 },
+    );
+    expect(saw).toEqual({ off: 50, full: 4 });
   });
 
   it("falls back to full sampling when the rate is unparseable or out of range", () => {
@@ -153,7 +167,12 @@ describe("initServerSentry", () => {
       [{ type: "attachment" }, "PRIVATE_SENTINEL"],
     ]]);
     expect(send).toHaveBeenCalledOnce();
-    await transport.send([{}, [[{ type: "transaction" }, { ...unsafe, spans: [{ description: "PRIVATE_SENTINEL" }] }]]]);
+    const trace_id = "c".repeat(32);
+    await transport.send([{}, [[{ type: "transaction" }, {
+      ...unsafe,
+      contexts: { trace: { trace_id, span_id: "a".repeat(16) } },
+      spans: [{ trace_id, span_id: "b".repeat(16), description: "PRIVATE_SENTINEL" }],
+    }]]]);
     expect(send).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(send.mock.calls)).not.toContain("PRIVATE_SENTINEL");
     expect(JSON.stringify(send.mock.calls)).toContain('"TypeError"');

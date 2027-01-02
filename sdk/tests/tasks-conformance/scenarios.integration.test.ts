@@ -194,9 +194,10 @@ describe("tasks-status-payload-shape", () => {
     //     in — `inspectedPayloads` is 3 here.
     // (2) The violating frame is one the client never surfaced AT ALL: without
     //     `inputRequests` the decoder cannot resolve the `input_required`
-    //     variant, so the update-ack check beside this one reports the task
-    //     "never reported input_required". A check reading the decoded task
-    //     would therefore see nothing wrong; the wire is the only witness.
+    //     variant and refuses the frame, so polling stops there and the
+    //     update-ack check beside this one could not run. A check reading the
+    //     decoded task would therefore see nothing wrong; the wire is the only
+    //     witness.
     const result = await run(
       await serve([
         { status: "working", ttlMs: 60_000, pollIntervalMs: 5 },
@@ -224,9 +225,11 @@ describe("tasks-status-payload-shape", () => {
     expect(Number(entry.details?.inspectedPayloads)).toBeGreaterThan(1);
 
     // The decoded view never saw the state the raw frame was rejected for.
-    expect(
-      check(result, "tasks-update-ack-shape").error?.message,
-    ).toContain("never reported input_required");
+    const ack = check(result, "tasks-update-ack-shape");
+    expect(ack.skipReason).toBe("could-not-run");
+    expect(ack.error?.message).toContain(
+      "is not a valid io.modelcontextprotocol/tasks payload",
+    );
   });
 
   it("reports a repeated bad snapshot once, not once per poll", async () => {
@@ -660,6 +663,23 @@ describe("tasks-update-ack-shape", () => {
     ]);
   });
 
+  it("could not run, and is no skip, when the first read of the task fails", async () => {
+    // A read that failed is not a task that never asked for input.
+    const fixture = await serve(defaultTaskPhases(), {
+      misbehave: { firstGetErrorCode: -32603 },
+    });
+    const entry = check(
+      await run(fixture, [ID], { inputResponses: RESPONSES }),
+      ID,
+    );
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(entry.error?.message).toContain("polling task");
+    expect(entry.error?.message).not.toContain("never reported");
+  });
+
   it("could not run when tasks/update is rejected", async () => {
     // The MUST is conditioned on success and the answers are the operator's,
     // so a rejection leaves nothing to grade rather than proving a defect.
@@ -868,7 +888,9 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     );
 
     expect(entry.status).toBe("passed");
-    expect(fixture.tasks()).toHaveLength(0);
+    // The undeclared call made none; the one task is T4's declared call,
+    // which shows the tool does make a task when asked (catalog T4.W1).
+    expect(fixture.tasks()).toHaveLength(1);
   });
 
   it("still fails a task payload labelled complete: it is not a valid tool result", async () => {

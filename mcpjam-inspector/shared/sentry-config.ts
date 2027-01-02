@@ -35,7 +35,7 @@ export type SentryDeployment = "hosted" | "self_hosted";
 /**
  * Which build produced the bundle, shipped as Sentry's `dist`.
  *
- * Six independent builds publish into `inspector-client` under one bare
+ * Seven independent builds publish into `inspector-client` under one bare
  * `release` (the app version), and `release` alone cannot tell their artifacts
  * apart — so Sentry resolves an event against whichever bundle it happens to
  * pick and symbolicates client frames onto files from a different build.
@@ -47,6 +47,7 @@ export type SentryDeployment = "hosted" | "self_hosted";
  * are separately compiled need separate names even when their sources match:
  *
  * - `web`          hosted Railway image, `dist/client`
+ * - `docker`       Docker Hub image, `dist/client`
  * - `npm`          published tarball, `dist/client`
  * - `desktop-mac`  mac installer's embedded-server UI, `dist/client`
  * - `desktop-win`  Windows installer's embedded-server UI, `dist/client`
@@ -60,13 +61,12 @@ export type SentryDeployment = "hosted" | "self_hosted";
  * where the same two-platform collision applies.
  *
  * `local` is the default for a build that names no surface (a contributor
- * checkout, or a self-hosted user building from source), and what the Docker
- * Hub image passes. Those have no uploaded artifacts, and saying so is better
- * than borrowing another build's.
+ * checkout, or a self-hosted user building from source).
  */
 export const SENTRY_BUILD_SURFACES = [
   "web",
   "npm",
+  "docker",
   "desktop-mac",
   "desktop-win",
   "electron-mac",
@@ -96,6 +96,7 @@ export function isSentryBuildSurface(
 export const CLIENT_BUILD_SURFACES = [
   "web",
   "npm",
+  "docker",
   "desktop-mac",
   "desktop-win",
   "local",
@@ -542,7 +543,7 @@ export function buildSentryConfig(ctx: SentryConfigContext): SentryConfig {
     ...(ctx.dist ? { dist: ctx.dist } : {}),
     enabled: ctx.enabled ?? true,
     sendDefaultPii: false,
-    tracesSampleRate: ctx.tracesSampleRate ?? 0.1,
+    tracesSampleRate: ctx.tracesSampleRate === 0 ? 0 : 1,
     tracePropagationTargets: TRACE_PROPAGATION_TARGETS,
     initialScope: { tags: { deployment: ctx.deployment } },
   };
@@ -559,7 +560,7 @@ export const SENTRY_DSN = {
 
 /** Replay sampling for the browser client. Kept here so tests can assert it. */
 export const CLIENT_REPLAY_SAMPLE_RATES = {
-  replaysSessionSampleRate: 0.1,
+  replaysSessionSampleRate: 1.0,
   replaysOnErrorSampleRate: 1.0,
 } as const;
 
@@ -576,11 +577,8 @@ export function buildClientSentryConfig(
   ctx: Omit<SentryConfigContext, "dsn"> & {
     dsn?: string;
     /**
-     * Whether this surface may record session replays. Same policy as PostHog
-     * (`isErrorCaptureSurface()`): hosted + packaged desktop only. Sentry
-     * Replay captures DOM and text just like rrweb does, so shipping it to
-     * every npx/Docker install would break the same boundary from the other
-     * side. Defaults to false — replay is opt-in, per surface.
+     * Allow hosted browser replay only when the caller explicitly opts in.
+     * The recorder still waits for full session permission.
      */
     replayEnabled?: boolean;
     /**
@@ -606,7 +604,7 @@ export function buildClientSentryConfig(
     // Console arguments are whatever a component logged — often a payload.
     beforeBreadcrumb: <T extends ScrubbableBreadcrumb>(breadcrumb: T) =>
       scrubClientSentryBreadcrumb(breadcrumb, ctx.documentOrigin),
-    ...(ctx.replayEnabled
+    ...(ctx.deployment === "hosted" && ctx.replayEnabled === true
       ? CLIENT_REPLAY_SAMPLE_RATES
       : REPLAY_DISABLED_SAMPLE_RATES),
   };
