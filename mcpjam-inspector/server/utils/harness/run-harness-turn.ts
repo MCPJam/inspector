@@ -66,7 +66,7 @@ import {
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
 import { APPROVE_NATIVE_REQUEST, DENIED_BY_PERSONA, DENY_UNANSWERED, nativeCaseApprovalAnswer, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
-import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
+import { nativeApprovalTimings, nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { evalCaseApprovalForTurn } from "../../services/evals/model-tool-approvals.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
@@ -3471,9 +3471,15 @@ export async function runHarnessTurn(
       const nobodyAnswers = approvalAnswerOf(approvalMode) === "deny";
       const savedApprovalDriver = nobodyAnswers ? nativeMcpApprovalDriver() : undefined;
       if (nobodyAnswers) {
+        const startTiming = nativeApprovalTimings();
         harnessRuntime = savedApprovalDriver || caseApproval
           ? withNativeRequestDecisions(harnessRuntime, async (call, request) => {
-              if (!call) return DENY_UNANSWERED;
+              const timing = startTiming?.();
+              timing?.("request");
+              if (!call) {
+                timing?.("missing_call");
+                return DENY_UNANSWERED;
+              }
               const hostToolName = (harnessAdapter.attributeToolCall && hostChannelToolName(call.input)) || call.name;
               const hosted = hostExecutedMcp.toolRegistry.get(hostToolName);
               if (harnessAdapter.hostToolApprovalAtRuntime && hosted &&
@@ -3492,7 +3498,10 @@ export async function runHarnessTurn(
                 hostToolRegistry: hostExecutedMcp.toolRegistry,
                 serverToolNames,
               });
-              if (!serverId || !selectedServers?.includes(serverId)) return DENY_UNANSWERED;
+              if (!serverId || !selectedServers?.includes(serverId)) {
+                timing?.("unmatched_server");
+                return DENY_UNANSWERED;
+              }
               if (caseApproval && (!nativeMcpDelivery || localMcpPlane) &&
                   caseApproval.applies(serverId, toolName)) return APPROVE_NATIVE_REQUEST;
               const input = harnessAdapter.attributeToolCall && call.input && typeof call.input === "object" &&
@@ -3504,11 +3513,19 @@ export async function runHarnessTurn(
                 if (proxyDecidesCaseTools && caseApproval.applies(serverId, toolName)) return APPROVE_NATIVE_REQUEST;
                 return nativeCaseApprovalAnswer(await caseApproval.decide(decision));
               }
-              const answer = await savedApprovalDriver?.(decision);
+              const answer = await savedApprovalDriver?.(timing ? { ...decision, timing } : decision);
+              timing?.(answer === true ? "approved" : answer === "denied" ? "denied" : "unanswered");
               if (answer === "denied") nativePersonaDenials.add(request.toolCallId);
               return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver"), onClientDenial: rememberClientDenial })
-          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson, onClientDenial: rememberClientDenial });
+          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, {
+              onAnswer: (id) => {
+                startTiming?.()("no_driver");
+                logNativeAnswer("policy-deny")(id);
+              },
+              pendingApprovalIds: answeredByPerson,
+              onClientDenial: rememberClientDenial,
+            });
       }
       // MCPJam's server-executed tools. The harness forwards each as a tool spec
       // to the runtime; when the runtime calls one it pauses, the agent runs the
