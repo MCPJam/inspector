@@ -1,9 +1,13 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useConvexAuth } from "convex/react";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
-import { shouldSkipGuestSession } from "@/lib/vanity-landing-hosts";
+import {
+  isCaniuseLandingHost,
+  shouldSkipGuestSession,
+} from "@/lib/vanity-landing-hosts";
 import { useStartupStatus, useStartupStore } from "@/lib/startup-status";
 import { StartupRecoveryCard, StartupScreen } from "./startup/StartupScreen";
+import CaniuseLoadingScreen from "./CaniuseLoadingScreen";
 import { SessionRefreshBanner } from "./session-refresh-banner";
 import { GuestSessionRefusedBanner } from "./guest-session-refused-banner";
 import {
@@ -39,6 +43,13 @@ export function AuthRecoveryBoundary({
     // end: the recovery card says why and offers Sign in.
     const settledRefusal = !isLoading && !paused && refusal;
     if (settledRefusal) return <StartupRecoveryCard status={status} />;
+    if (
+      !paused &&
+      !escalated &&
+      isCaniuseLandingHost(window.location.hostname)
+    ) {
+      return <CaniuseLoadingScreen />;
+    }
     return (
       <>
         <StartupScreen

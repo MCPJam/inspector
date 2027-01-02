@@ -1,3 +1,5 @@
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import { useRunGroupSummaries } from "../evals/use-run-group-summaries";
 import type { EvalSuiteRunListItem } from "@/components/evals/types";
 import {
@@ -29,6 +31,7 @@ import {
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
 import { SuiteRunsAsLine } from "./suite-runs-as";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
+import { runsUsedSeveralAccounts } from "@/lib/evals/eval-run-accounts";
 import { GenerateCasesDialog } from "./generate-cases-dialog";
 import type { GenerateCasesConfig } from "@/lib/evals/eval-generation-config";
 import { EvalGenerationWorkspace } from "./eval-generation-workspace";
@@ -38,6 +41,11 @@ import {
   reopenImportReview,
 } from "@/lib/mcpjam-agent/eval-workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  formatDeletedServerSummary,
+  suiteDeletedServerNames,
+  suiteRunDeletedServerReason,
+} from "../evals/deleted-server-helpers";
 import {
   Code2,
   FileUp,
@@ -98,6 +106,11 @@ import type { ProjectRunHistoryDetail } from "../evals/use-project-run-history";
 import { SuiteRunHistorySnapshot } from "./suite-run-history-snapshot";
 import { SUITE_COLUMN_HINTS } from "./nav-suite/suite-page-hints";
 import { SuitePageHeader } from "./nav-suite/suite-page-header";
+import {
+  ProjectLinkShareButton,
+  useCanShareProject,
+} from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { SuiteNoRunsEmpty } from "./nav-suite/suite-runs-health";
 import { SuitePageTabs, type SuitePageTab } from "./nav-suite/suite-page-tabs";
 import { useSuitePageViewed } from "./nav-suite/use-suite-page-viewed";
@@ -281,8 +294,9 @@ export function SuiteDetailOverview({
     listedRuns,
   );
   const projectEnvironmentsEnabled = useProjectEnvironmentsEnabled();
-  // Recent runs gain "Ran as" and "Accounts" once a listed run recorded them.
-  const showAccounts = useEvalAccountSelectionEnabled() && runs.some((run) => run.accountsAtRun?.length);
+  // Recent runs gain "Account" once the listed runs used more than one.
+  const showAccounts =
+    useEvalAccountSelectionEnabled() && runsUsedSeveralAccounts(runs);
   // The new Suite page's Runs card: health above the strip, ⓘ on the metrics.
   const resultsPageEnabled = useSuiteResultsPageEnabled() === true;
   useSuitePageViewed({
@@ -302,6 +316,18 @@ export function SuiteDetailOverview({
   const [modelFilter, setModelFilter] = useState(ALL_EVAL_FILTER_VALUES);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const showDeleteColumn = onDeleteRun != null;
+  const canShare = useCanShareProject(projectId);
+  const showActions = showDeleteColumn || canShare;
+  const share = (
+    <ProjectLinkShareButton
+      target={{
+        projectId,
+        resourceType: "eval suite",
+        resourceName: suite.name,
+        path: buildEvaluatePath({ type: "suite-overview", suiteId: suite._id }),
+      }}
+    />
+  );
   const deleteLaunch = useDeleteRunLaunch(
     onDeleteRun
       ? async (id) => {
@@ -404,6 +430,8 @@ export function SuiteDetailOverview({
       result: run.result,
       summary: run.summary ?? null,
       source: run.source ?? null,
+      launcher: run.launcher ?? null,
+      attribution: run.attribution ?? null,
       ciMetadata: run.ciMetadata ?? null,
       createdBy: run.createdBy,
       createdByName: null,
@@ -495,7 +523,13 @@ export function SuiteDetailOverview({
       ? state.suites[evalSuiteKey({ projectId, suiteId: suite._id })]
       : undefined,
   );
-  const runBlockedReason = suiteRunBlockedReason({
+  const creditBlockedReason = evalRunsDisabledReason?.startsWith(
+    OUT_OF_CREDITS_LABEL,
+  )
+    ? evalRunsDisabledReason
+    : null;
+  // The sheet offers credit recovery even when a launch cannot start.
+  const runReviewBlockedReason = suiteRunBlockedReason({
     caseCount: cases.length,
     draftCount: generation?.drafts.length ?? 0,
     hasServersConfigured,
@@ -506,9 +540,10 @@ export function SuiteDetailOverview({
     isRerunning,
     isReplaying: replayingRunId != null,
     runningTestCase: runningTestCaseId != null,
-    evalRunsDisabledReason,
+    evalRunsDisabledReason: creditBlockedReason ? null : evalRunsDisabledReason,
+    deletedServerReason: suiteRunDeletedServerReason(suite),
   });
-  const runDisabled = Boolean(runBlockedReason);
+  const runBlockedReason = runReviewBlockedReason ?? creditBlockedReason;
   const hasCases = cases.length > 0;
   const canDeleteCases = Boolean(
     onDeleteTestCasesBatch && !readOnlyConfig && !configLocked,
@@ -699,6 +734,14 @@ export function SuiteDetailOverview({
     ) : null;
   // Today's settings page until Suite settings (EFTW-18) takes over.
   const openSettings = readOnlyConfig || configLocked ? undefined : onEditSuite;
+  const deletedServerNames = useMemo(
+    () => suiteDeletedServerNames(suite),
+    [suite],
+  );
+  const deletedServerSummary =
+    deletedServerNames.length > 0
+      ? formatDeletedServerSummary(deletedServerNames)
+      : null;
   // Today's page has no tabs: both sections show, as before.
   const tab = resultsPageEnabled ? view : null;
   const emptyTab =
@@ -718,7 +761,7 @@ export function SuiteDetailOverview({
       type="button"
       size="sm"
       className="h-8 gap-1.5"
-      disabled={runDisabled}
+      disabled={Boolean(runReviewBlockedReason)}
       aria-label="Run"
       aria-busy={isRerunning}
       onClick={() => setReviewRun(true)}
@@ -745,6 +788,14 @@ export function SuiteDetailOverview({
         suiteId={suite._id}
         suiteName={suite.name}
         onChangeSettings={changeGenerationSettings}
+        onChangeServers={
+          openSettings
+            ? () => {
+                exitGeneration();
+                openSettings();
+              }
+            : undefined
+        }
         onDone={exitGeneration}
       />
     );
@@ -762,6 +813,14 @@ export function SuiteDetailOverview({
             projectId={projectId}
             suiteId={suite._id}
             suiteName={suite.name}
+            onChangeServers={
+              openSettings
+                ? () => {
+                    exitImportReview();
+                    openSettings();
+                  }
+                : undefined
+            }
           />
         </div>
       </div>
@@ -802,7 +861,8 @@ export function SuiteDetailOverview({
             onRunReviewClose?.();
           }}
           onStart={onRerun}
-          onEditSettings={readOnlyConfig ? undefined : onEditSuite}
+          onEditSettings={openSettings}
+          configLocked={configLocked}
           disabledReason={runBlockedReason}
         />
       )}
@@ -813,10 +873,16 @@ export function SuiteDetailOverview({
           review={resumeImportButton}
           onExportSdk={onSetupSdk}
           onOpenSettings={openSettings}
+          runInCi={
+            projectId && !runBlockedReason ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : undefined
+          }
           ciLocked={configLocked}
           onDuplicate={onDuplicateSuite}
           cancel={cancelButton}
-          runBlockedReason={runBlockedReason}
+          share={share}
+          runBlockedReason={runReviewBlockedReason}
           runBusy={isRerunning}
           onRun={() => setReviewRun(true)}
           runsAs={
@@ -889,7 +955,11 @@ export function SuiteDetailOverview({
               </Button>
             ) : null}
             {cancelButton}
-            {runDisabled && runBlockedReason ? (
+            {share}
+            {projectId && !runBlockedReason ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : null}
+            {runReviewBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex">{runButton}</span>
@@ -899,7 +969,7 @@ export function SuiteDetailOverview({
                   side="bottom"
                   className="max-w-[16rem]"
                 >
-                  {runBlockedReason}
+                  {runReviewBlockedReason}
                 </TooltipContent>
               </Tooltip>
             ) : (
@@ -908,6 +978,35 @@ export function SuiteDetailOverview({
           </div>
         </div>
       )}
+
+      {deletedServerSummary ? (
+        <div
+          role="alert"
+          data-testid="suite-deleted-server-banner"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <p>
+            {deletedServerSummary}{" "}
+            {openSettings ? (
+              <>
+                Pick another server or group in{" "}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-sm text-destructive underline"
+                  onClick={openSettings}
+                >
+                  suite settings
+                </Button>
+                .
+              </>
+            ) : (
+              "Pick another server or group in suite settings."
+            )}
+          </p>
+        </div>
+      ) : null}
 
       {tab ? (
         <SuitePageTabs value={tab} onChange={(next) => onViewChange?.(next)} />
@@ -964,7 +1063,7 @@ export function SuiteDetailOverview({
             <div className="@container/run-history overflow-x-auto bg-card">
               <RunHistoryTable aria-label="Suite run history">
                 <EvaluateHistoryHeader
-                  showActions={showDeleteColumn}
+                  showActions={showActions}
                   showAccounts={showAccounts}
                   hints={runsHealth && SUITE_COLUMN_HINTS}
                 />
@@ -977,12 +1076,13 @@ export function SuiteDetailOverview({
                     return (
                       <EvaluateHistoryRow
                         key={launch.key}
+                        projectId={projectId}
                         testId={`suite-run-row-${representative._id}`}
                         rows={launch.runs}
                         details={details}
                         historyRows={rowMap}
                         hostNamesById={hostNamesById}
-                        showActions={showDeleteColumn}
+                        showActions={showActions}
                         showAccounts={showAccounts}
                         onDelete={
                           showDeleteColumn &&
@@ -1073,7 +1173,7 @@ export function SuiteDetailOverview({
         showRunHistory ? null : (
           <SuiteNoRunsEmpty
             caseCount={cases.length}
-            runBlockedReason={runBlockedReason}
+            runBlockedReason={runReviewBlockedReason}
             runBusy={isRerunning}
             onRun={() => setReviewRun(true)}
             onViewCases={() => onViewChange?.("test-cases")}

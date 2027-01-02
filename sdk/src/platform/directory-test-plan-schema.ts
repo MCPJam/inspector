@@ -46,11 +46,13 @@ const testCase = z.strictObject({
   arguments: callArguments.optional(),
   expectedError: z.enum(["any", "invalid-arguments", "tool-error"]).optional(),
   expectation: z.string().optional(),
+  expectedVisibleValue: z.string().trim().min(1).max(512).optional(),
   creates: z.array(z.string()).optional(),
 });
 
 export const directoryTestPlanSchema = z.strictObject({
   schemaVersion: z.literal(DIRECTORY_TEST_PLAN_SCHEMA_VERSION),
+  rehearseInEmulator: z.boolean().optional(),
   fixtures: z.array(fixture),
   tools: z.array(toolPlan),
   cases: z.array(testCase),

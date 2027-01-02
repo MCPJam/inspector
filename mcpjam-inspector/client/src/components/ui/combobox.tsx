@@ -25,6 +25,10 @@ export interface ComboboxItem {
 }
 
 interface ComboboxProps {
+  "aria-label"?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+  disabled?: boolean;
   items: ComboboxItem[];
   placeholder?: string;
   searchPlaceholder?: string;
@@ -35,6 +39,10 @@ interface ComboboxProps {
 }
 
 export function Combobox({
+  "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
+  disabled,
   items,
   placeholder = "Select item...",
   searchPlaceholder = "Search...",
@@ -69,8 +77,16 @@ export function Combobox({
         <Button
           variant="outline"
           role="combobox"
+          aria-label={ariaLabel}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+          disabled={disabled}
           aria-expanded={open}
-          className={cn("w-[200px] justify-between bg-background", className)}
+          className={cn(
+            // In dark mode the outline button's own border hides the red one.
+            "w-[200px] justify-between bg-background dark:aria-invalid:border-destructive",
+            className,
+          )}
         >
           <span className="truncate">{getDisplayValue()}</span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  hostConfigInputsEqual,
-  type HostConfigInputV2,
-} from "@/lib/client-config-v2";
+import type { HostConfigInputV2 } from "@/lib/client-config-v2";
 import { toast } from "@/lib/toast";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
 import { getCatalogHost, getCatalogTemplate } from "@mcpjam/sdk/host-compat";
-import { addHostTemplateDefaults } from "./host-template-defaults";
+import {
+  addHostTemplateDefaults,
+  applyHostTemplate,
+  savesAsSameClient,
+} from "./host-template-defaults";
 
 interface UpdateHostToLatestButtonProps {
   hostId?: string;
@@ -59,7 +60,9 @@ export function UpdateHostToLatestButton({
   const latestDraft =
     catalogTemplate === undefined
       ? undefined
-      : addHostTemplateDefaults(catalogTemplate, draft);
+      : applyHostTemplate(catalogTemplate, draft);
+  // The toast only announces settings this client has never had. A saved value
+  // that differs may be a deliberate edit, and must not nag on every visit.
   const latestSavedDraft =
     savedCatalogTemplate === undefined
       ? undefined
@@ -70,11 +73,11 @@ export function UpdateHostToLatestButton({
   const alreadyCurrent =
     latestDraft !== undefined &&
     latestDisplayName !== undefined &&
-    hostConfigInputsEqual(draft, latestDraft);
+    savesAsSameClient(draft, latestDraft);
   const savedAlreadyCurrent =
     latestSavedDraft !== undefined &&
     latestSavedDisplayName !== undefined &&
-    hostConfigInputsEqual(savedDraft, latestSavedDraft);
+    savesAsSameClient(savedDraft, latestSavedDraft);
   const updateAvailable =
     catalogState.status === "live" &&
     draft.hostStyle === savedDraft.hostStyle &&
@@ -107,8 +110,8 @@ export function UpdateHostToLatestButton({
       : latestDraft === undefined
       ? "No update available for this host"
       : alreadyCurrent
-      ? "No new defaults to add"
-      : "Update to latest";
+      ? "You're up to date"
+      : `Match the latest ${latestDisplayName} settings. Your model, instructions and servers stay.`;
 
   const handleClick = async () => {
     if (
@@ -118,7 +121,7 @@ export function UpdateHostToLatestButton({
     ) {
       return;
     }
-    const nextDraft = addHostTemplateDefaults(catalogTemplate, draft);
+    const nextDraft = applyHostTemplate(catalogTemplate, draft);
     onDraftChange(() => nextDraft);
     setIsUpdating(true);
     let saved = false;
@@ -129,7 +132,7 @@ export function UpdateHostToLatestButton({
     }
     if (saved) {
       toast.dismiss(UPDATE_TOAST_ID);
-      toast.success("Client defaults updated");
+      toast.success("Updated to latest");
     }
   };
 
@@ -163,7 +166,7 @@ export function UpdateHostToLatestButton({
 
     toast.info("Client update available", {
       id: UPDATE_TOAST_ID,
-      description: `Add new ${latestDisplayName} defaults and keep your saved settings.`,
+      description: `Match the latest ${latestDisplayName} settings. Your model, instructions and servers stay.`,
       duration: 10_000,
       action: {
         label: "Update to latest",

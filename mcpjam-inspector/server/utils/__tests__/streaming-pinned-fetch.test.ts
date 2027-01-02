@@ -58,11 +58,33 @@ describe("createStreamingPinnedFetch", () => {
     );
   });
 
+  it("dials through `localFetch` outside hosted mode when given one", async () => {
+    const localFetch = vi.fn(async () => new Response("ok"));
+    const local = createStreamingPinnedFetch({ hosted: false, localFetch });
+
+    await local("http://127.0.0.1:1/mcp");
+
+    expect(localFetch).toHaveBeenCalledWith(
+      "http://127.0.0.1:1/mcp",
+      expect.objectContaining({ headers: expect.any(Headers) }),
+    );
+  });
+
   it("refuses a literal link-local target as a blocked egress target", async () => {
     const guarded = createStreamingPinnedFetch({ hosted: true });
     await expect(
       guarded("https://169.254.169.254/latest/meta-data/"),
     ).rejects.toBeInstanceOf(BlockedEgressTargetError);
+  });
+
+  it("supports a pinned local connection with private networking enabled", async () => {
+    const local = createStreamingPinnedFetch({
+      hosted: true,
+      allowPrivateNetwork: true,
+    });
+    await expect(local("http://127.0.0.1:9/mcp")).rejects.not.toBeInstanceOf(
+      BlockedEgressTargetError,
+    );
   });
 
   it("refuses loopback in hosted mode without the opt-in", async () => {

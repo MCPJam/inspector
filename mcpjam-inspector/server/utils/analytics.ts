@@ -1,5 +1,7 @@
 import { POSTHOG_PROJECT_KEY } from "../../shared/posthog-project.js";
 import { PostHog } from "posthog-node";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
+import { requestOptsOutOfAnalytics } from "./request-analytics.js";
 import { analyticsTransport } from "./analytics-transport.js";
 import type { Context } from "hono";
 import { randomUUID } from "crypto";
@@ -9,16 +11,14 @@ import {
   rolloutActorId,
   rolloutPersonProperties,
 } from "../../shared/strict-server-analytics.js";
-import {
-  CLIENT_FEATURE_FLAG_KEYS,
-  pickClientFeatureFlags,
-  type ClientFeatureFlagValues,
-} from "../../shared/client-feature-flags.js";
+import type { ClientFeatureFlagValues } from "../../shared/client-feature-flags.js";
 import type { RequestLogContext } from "./log-events.js";
 import { resolveEnvironment } from "./log-events.js";
 import { HOSTED_MODE } from "../config.js";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry.js";
 import {
+  ACTOR_CLIENT_FEATURE_FLAG_KEYS,
+  pickActorClientFeatureFlags,
   resolveFeatureFlagSource,
   rolloutAnswerWithoutPostHog,
 } from "./feature-flag-source.js";
@@ -51,14 +51,10 @@ import {
 export { POSTHOG_PROJECT_KEY } from "../../shared/posthog-project.js";
 const POSTHOG_HOST = "https://us.i.posthog.com";
 
-// Same opt-outs the client honors, plus the conventional DO_NOT_TRACK for
-// npm/local installs where the server runs on the user's machine.
 export function isAnalyticsDisabled(): boolean {
-  const dnt = process.env.DO_NOT_TRACK;
   return (
     process.env.VITE_DISABLE_POSTHOG_LOCAL === "true" ||
-    dnt === "1" ||
-    dnt === "true"
+    serverOptsOutOfTelemetry()
   );
 }
 
@@ -68,15 +64,16 @@ export function isAnalyticsDisabled(): boolean {
 function serverPlatform(): string {
   if (HOSTED_MODE) return "web";
   if (process.env.ELECTRON_APP === "true") return "electron";
+  if (process.env.DOCKER_CONTAINER === "true") return "docker";
   return "npm";
 }
 
 let client: PostHog | null = null;
 
 // Feature evaluation controls product availability, so it bypasses
-// `isAnalyticsDisabled()`. DO_NOT_TRACK still stops it: callers reach this
+// `isAnalyticsDisabled()`. An environment opt-out still stops it: callers reach this
 // client only when `resolveFeatureFlagSource` names PostHog, which it never
-// does under DO_NOT_TRACK or when a flag file answers instead. Callers must
+// does under either opt-out or when a flag file answers instead. Callers must
 // also suppress feature-flag exposure events.
 function getClient(forFeatureFlags = false): PostHog | null {
   if (!forFeatureFlags && isAnalyticsDisabled()) return null;
@@ -99,6 +96,46 @@ function getClient(forFeatureFlags = false): PostHog | null {
   return client;
 }
 
+let batchedClient: PostHog | null = null;
+
+/**
+ * For high-volume events, such as one per Platform API request, where an
+ * event lost at process exit costs a data point, not a decision. The default
+ * client flushes each event on its own POST.
+ */
+function getBatchedClient(): PostHog | null {
+  if (isAnalyticsDisabled()) return null;
+  if (!batchedClient) {
+    batchedClient = new PostHog(POSTHOG_PROJECT_KEY, {
+      host: POSTHOG_HOST,
+      disableCompression: true,
+      enableExceptionAutocapture: false,
+      fetch: analyticsTransport(
+        POSTHOG_HOST,
+        POSTHOG_PROJECT_KEY,
+        isAnalyticsDisabled,
+      ),
+      flushAt: 20,
+      flushInterval: 5000,
+    });
+  }
+  return batchedClient;
+}
+
+/**
+ * API-key and AuthKit bearer callers never pass the Convex authorize exchange
+ * that fills `userExternalId`; the WorkOS user id from bearer auth IS the
+ * actorKey the identity contract requires. Call before `captureServerEvent`
+ * on a `/v1` route.
+ */
+export function fillAnalyticsActorFromBearer(c: Context): void {
+  const ctx = c.var.requestLogContext as RequestLogContext | undefined;
+  const workosUserId = c.get("workosUserId");
+  if (ctx && !ctx.userExternalId && workosUserId) {
+    c.set("requestLogContext", { ...ctx, userExternalId: workosUserId });
+  }
+}
+
 /**
  * Capture a server-authoritative event for the actor behind a request.
  * Never throws; silently drops when analytics is disabled or the request
@@ -109,6 +146,7 @@ export function captureServerEvent(
   event: ServerAnalyticsEventName,
   properties: Record<string, unknown> = {},
 ): void {
+  if (requestOptsOutOfAnalytics(c)) return;
   const ctx = c.var.requestLogContext as RequestLogContext | undefined;
   const distinctId =
     ctx?.userExternalId ?? ctx?.guestExternalId ?? c.get("guestId") ?? null;
@@ -152,9 +190,11 @@ export function captureServerEventForActor(
   actor: ServerAnalyticsActor,
   event: ServerAnalyticsEventName,
   properties: Record<string, unknown> = {},
+  options: { batched?: boolean } = {},
 ): void {
   try {
-    const posthog = getClient();
+    if (requestOptsOutOfAnalytics()) return;
+    const posthog = options.batched ? getBatchedClient() : getClient();
     if (!posthog) return;
     posthog.capture({
       event,
@@ -202,18 +242,30 @@ export async function evaluateHostedBrowserRollout(
 }
 
 
+/**
+ * A local harness rollout's own answer: yes, no, or `undefined` when the
+ * request failed. Only a refusal's explanation needs the third state.
+ */
+export async function localHarnessRolloutAnswer(
+  distinctId: string,
+  trustedEmail?: string,
+  flagKey: LocalHarnessRolloutFlag = "local-harness-enabled",
+): Promise<boolean | undefined> {
+  return serverRolloutAnswer(
+    flagKey,
+    distinctId,
+    { deployment: "self_hosted" },
+    trustedEmail,
+  );
+}
+
 /** Same server-owned rollout decision for setup, launches and client visibility. */
 export async function evaluateLocalHarnessRollout(
   distinctId: string,
   trustedEmail?: string,
   flagKey: LocalHarnessRolloutFlag = "local-harness-enabled",
 ): Promise<boolean> {
-  return evaluateServerRollout(
-    flagKey,
-    distinctId,
-    { deployment: "self_hosted" },
-    trustedEmail,
-  );
+  return (await localHarnessRolloutAnswer(distinctId, trustedEmail, flagKey)) === true;
 }
 
 /**
@@ -266,7 +318,7 @@ export async function serverRolloutAnswer(
  * (MJ-015). Only allowlisted keys are evaluated or returned, no exposure
  * events are sent, and any failure yields `{}` so the client keeps its own
  * fallback instead of failing the page. A flag file's answers are the same for
- * every visitor; under DO_NOT_TRACK without one, every flag is off.
+ * every visitor; under a telemetry opt-out without one, every flag is off.
  */
 export async function evaluateClientFeatureFlags(
   distinctId: string,
@@ -275,25 +327,32 @@ export async function evaluateClientFeatureFlags(
 ): Promise<ClientFeatureFlagValues> {
   if (!rolloutActorId(distinctId)) return {};
   const source = resolveFeatureFlagSource();
-  if (source.kind === "file") return pickClientFeatureFlags(source.answers);
+  if (source.kind === "file") return pickActorClientFeatureFlags(source.answers);
   if (source.kind === "off") return {};
   try {
     const values = await getClient(true)?.getAllFlags(distinctId, {
-      flagKeys: [...CLIENT_FEATURE_FLAG_KEYS],
+      flagKeys: [...ACTOR_CLIENT_FEATURE_FLAG_KEYS],
       personProperties: rolloutPersonProperties(personProperties, trustedEmail),
     });
-    return pickClientFeatureFlags(values);
+    return pickActorClientFeatureFlags(values);
   } catch {
     return {};
   }
 }
 
 export async function shutdownAnalytics(): Promise<void> {
-  if (!client) return;
-  try {
-    await client.shutdown(2000);
-  } catch {
-    // Losing a final flush beats hanging shutdown.
-  }
+  const clients = [client, batchedClient].filter(
+    (c): c is PostHog => c !== null,
+  );
   client = null;
+  batchedClient = null;
+  await Promise.all(
+    clients.map(async (c) => {
+      try {
+        await c.shutdown(2000);
+      } catch {
+        // Losing a final flush beats hanging shutdown.
+      }
+    }),
+  );
 }

@@ -4,6 +4,7 @@ import {
   clearUpgradeReturnToken,
   markUpgradeReturnWaited,
   readUpgradeReturnToken,
+  resolveUpgradeInterval,
   UPGRADE_RETURN_ORG_PARAM,
   UPGRADE_RETURN_ORIGIN_PARAM,
   UPGRADE_RETURN_PARAM,
@@ -13,10 +14,16 @@ import {
 import { useAuth } from "@workos-inc/authkit-react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { track } from "@/lib/analytics";
+import {
+  trackBillingErrorAction,
+  trackBillingErrorShown,
+} from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction } from "@/shared/billing-error-event";
 import { toast } from "@/lib/toast";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import { PlanLimitDialogView } from "@/components/billing/PlanLimitDialogView";
+import { formatResetClock, formatResetDistance } from "@/lib/reset-time";
 
 /** Same destination as the pricing page's Enterprise CTA. */
 const ENTERPRISE_CONTACT_URL = "https://www.mcpjam.com/contact";
@@ -31,35 +38,12 @@ function formatCount(value: number): string {
   return new Intl.NumberFormat().format(value);
 }
 
-function formatResetClock(resetsAt: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(resetsAt));
-}
-
-/** "about 9 hours". The absolute timestamp alone makes the user do arithmetic
- * at exactly the wrong moment. */
-function formatResetDistance(resetsAt: number): string | null {
-  const diffMs = resetsAt - Date.now();
-  if (diffMs <= 0) return null;
-  const hours = Math.round(diffMs / (60 * 60 * 1000));
-  if (hours < 1) {
-    const minutes = Math.max(1, Math.round(diffMs / 60_000));
-    return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
-  }
-  if (hours < 36) {
-    return `about ${hours} hour${hours === 1 ? "" : "s"}`;
-  }
-  const days = Math.round(hours / 24);
-  return `about ${days} day${days === 1 ? "" : "s"}`;
-}
-
 /** What the confirmation adds once a return settles, by the wall it began at. */
 const UPGRADE_RETURN_NEXT_STEP: Record<UpgradeOrigin, string> = {
   credits: "Your credits are available now.",
   evals: "Run your suite again to pick up where you left off.",
   native_harness: "Native harnesses now run without a turn limit.",
+  sidebar: "Your daily credit limit is gone, and you can add credits anytime.",
 };
 
 interface UpgradeReturn {
@@ -67,6 +51,7 @@ interface UpgradeReturn {
   origin: UpgradeOrigin;
   /** The buyer, carried so the flow can re-read its own ticket. */
   userId: string;
+  fromPlan: string;
 }
 
 /**
@@ -125,7 +110,7 @@ function UpgradeReturnFlow({
     if (
       settledRef.current ||
       isLoadingBilling ||
-      billingStatus?.plan !== "free"
+      billingStatus?.plan !== upgradeReturn.fromPlan
     ) {
       return;
     }
@@ -134,13 +119,13 @@ function UpgradeReturnFlow({
       setSettlementGraceElapsed(true);
     }, UPGRADE_RETURN_SETTLEMENT_GRACE_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [billingStatus?.plan, isLoadingBilling]);
+  }, [billingStatus?.plan, isLoadingBilling, upgradeReturn.fromPlan]);
 
   useEffect(() => {
     if (settledRef.current) return;
     if (isLoadingBilling || !billingStatus) return;
 
-    const upgraded = billingStatus.plan !== "free";
+    const upgraded = billingStatus.plan !== upgradeReturn.fromPlan;
     if (!upgraded && !settlementGraceElapsed) return;
     // A webhook slower than the grace window is still a real purchase. Report
     // the wait once, then keep watching: the plan flip that lands late still
@@ -242,6 +227,7 @@ function UpgradeReturnFlowBoundary() {
             organizationId: ticket.organizationId,
             origin: ticket.origin,
             userId: ticket.userId,
+            fromPlan: ticket.fromPlan,
           }
         : null,
     );
@@ -296,6 +282,7 @@ function PlanLimitWall() {
   const limit = usePlanLimitDialogStore((s) => s.limit);
   const close = usePlanLimitDialogStore((s) => s.close);
   const impressionTrackedRef = useRef(false);
+  const intervalTrackedRef = useRef(false);
 
   const organizationId = limit?.organizationId ?? null;
   const upgrade = useUpgradeCheckout({
@@ -337,38 +324,71 @@ function PlanLimitWall() {
   useEffect(() => {
     if (!isOpen || !limit) {
       impressionTrackedRef.current = false;
+      intervalTrackedRef.current = false;
       return;
     }
-    if (upgrade.isLoadingBilling || isPricingV2 || impressionTrackedRef.current)
-      return;
-    if (showRequest && isLoadingRequestRecipients) return;
+    if (upgrade.isLoadingBilling || isPricingV2 || (showRequest && isLoadingRequestRecipients)) return;
 
-    impressionTrackedRef.current = true;
-    track("plan_limit_dialog_shown", {
-      location: "plan_limit_dialog",
-      organization_id: organizationId,
-      wall_kind: "eval_iterations",
-      limit_kind: limit.kind,
-      origin: limit.origin,
-      used: limit.used,
-      allowed: limit.allowed,
-      window_kind: limit.windowKind,
-      current_plan: upgrade.currentPlan,
-      effective_plan: upgrade.effectivePlan,
-      can_manage_billing: upgrade.canManageBilling,
-      audience: upgrade.canManageBilling ? "billing_manager" : "member",
-      primary_action: showUpgrade
-        ? "upgrade"
-        : showEnterprise
-          ? "enterprise"
-          : requestRecipients.length > 0
-            ? "request_owner"
-            : "none",
-      request_recipient_count: requestRecipients.length,
-      billing_interval: upgrade.interval,
-      annual_supported: upgrade.annualSupported,
-      monthly_supported: upgrade.monthlySupported,
-    });
+    const interval = showUpgrade && !upgrade.isLoadingPrices
+      ? resolveUpgradeInterval(
+          upgrade.interval,
+          upgrade.annualSupported,
+          upgrade.monthlySupported,
+        )
+      : null;
+    const pricing = {
+      billing_interval: interval,
+      annual_supported: upgrade.isLoadingPrices ? null : upgrade.annualSupported,
+      monthly_supported: upgrade.isLoadingPrices ? null : upgrade.monthlySupported,
+    };
+    if (!impressionTrackedRef.current) {
+      impressionTrackedRef.current = true;
+      track("plan_limit_dialog_shown", {
+        ...pricing,
+        location: "plan_limit_dialog",
+        organization_id: organizationId,
+        wall_kind: "eval_iterations",
+        entry_point: "evals",
+        limit_kind: limit.kind,
+        origin: limit.origin,
+        used: limit.used,
+        allowed: limit.allowed,
+        window_kind: limit.windowKind,
+        current_plan: upgrade.currentPlan,
+        effective_plan: upgrade.effectivePlan,
+        can_manage_billing: upgrade.canManageBilling,
+        audience: upgrade.canManageBilling ? "billing_manager" : "member",
+        primary_action: showUpgrade
+          ? "upgrade"
+          : showEnterprise
+            ? "enterprise"
+            : requestRecipients.length > 0
+              ? "request_owner"
+              : "none",
+        request_recipient_count: requestRecipients.length,
+      });
+      // Only the Run pre-check opens this wall, so every opening is a refusal.
+      trackBillingErrorShown({
+        errorCode: "billing_limit_reached",
+        limitKind: "eval_iterations",
+        display: "dialog",
+        activity: "eval_run",
+        organizationId,
+        plan: upgrade.effectivePlan,
+      });
+    }
+    if (interval && !intervalTrackedRef.current) {
+      intervalTrackedRef.current = true;
+      track("billing_interval_shown", {
+        ...pricing,
+        location: "plan_limit_dialog",
+        organization_id: organizationId,
+        entry_point: "evals",
+        current_plan: upgrade.currentPlan,
+        effective_plan: upgrade.effectivePlan,
+        can_manage_billing: upgrade.canManageBilling,
+      });
+    }
   }, [
     isOpen,
     isLoadingRequestRecipients,
@@ -385,13 +405,26 @@ function PlanLimitWall() {
     upgrade.effectivePlan,
     upgrade.interval,
     upgrade.isLoadingBilling,
+    upgrade.isLoadingPrices,
     upgrade.monthlySupported,
   ]);
 
   // New tab, not a same-tab navigation or a mailto. The user is mid-task with a
   // blocked eval run; sending them away from the app (or into a mail client
   // that may not be configured) loses their place for no reason.
+  const reportAction = useCallback(
+    (action: BillingErrorAction) =>
+      trackBillingErrorAction({
+        errorCode: "billing_limit_reached",
+        action,
+        activity: "eval_run",
+        organizationId,
+      }),
+    [organizationId],
+  );
+
   const handleRequestEnterprise = useCallback(() => {
+    reportAction("contact_sales");
     window.open(ENTERPRISE_CONTACT_URL, "_blank", "noopener,noreferrer");
     close();
     track("plan_limit_enterprise_cta_clicked", {
@@ -408,12 +441,14 @@ function PlanLimitWall() {
     close,
     limit,
     organizationId,
+    reportAction,
     upgrade.canManageBilling,
     upgrade.currentPlan,
     upgrade.effectivePlan,
   ]);
 
   const handleDismiss = useCallback(() => {
+    reportAction("dismissed");
     close();
     if (limit) {
       track("plan_limit_dialog_dismissed", {
@@ -433,13 +468,15 @@ function PlanLimitWall() {
     organizationId,
     upgrade.canManageBilling,
     upgrade.currentPlan,
+    reportAction,
     upgrade.effectivePlan,
   ]);
 
   const handleUpgrade = useCallback(async () => {
+    reportAction("upgrade");
     const result = await upgrade.start();
-    if (result?.shouldDismiss) close();
-  }, [close, upgrade]);
+    if (result.shouldDismiss) close();
+  }, [close, reportAction, upgrade]);
 
   if (
     !isOpen ||
@@ -523,10 +560,10 @@ function PlanLimitWall() {
       monthlySupported={upgrade.monthlySupported}
       priceUnit={upgrade.priceUnit}
       teamName={upgrade.teamName}
-      isStarting={upgrade.isStarting}
       isLoadingPrices={upgrade.isLoadingPrices}
       onUpgrade={() => void handleUpgrade()}
       onRequestEnterprise={handleRequestEnterprise}
+      onRequestUpgrade={() => reportAction("request_owner")}
       onDismiss={handleDismiss}
     />
   );

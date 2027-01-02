@@ -216,7 +216,7 @@ export function SuiteGroupCompare({
         ) : baseRun && compareRun ? (
           baseRun._id === compareRun._id ? (
             <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-              Base and compare resolve to the same run — pick different groups.
+              Base and compare resolve to the same run. Pick different groups.
             </div>
           ) : (
             <RunDiffView

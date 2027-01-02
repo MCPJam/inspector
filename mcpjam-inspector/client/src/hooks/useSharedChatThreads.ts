@@ -1,7 +1,8 @@
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import { useQuery } from "convex/react";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import type { HostSnapshot } from "@/lib/host-snapshot";
 import type {
   EvalTraceBrowserInteractionStepView,
@@ -14,6 +15,7 @@ import type { ChatSessionStageDerivation } from "@/components/shared/user-value-
 import type { SessionCriteria } from "@/lib/swarm-api";
 import type { SessionSentiment } from "@/hooks/scenario-usage-filters";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 
 export type SharedChatSourceType = "scenario" | "swarm";
 
@@ -21,6 +23,7 @@ export interface SharedChatThread {
   _id: string;
   sourceType: SharedChatSourceType | "direct" | "eval";
   projectId?: string;
+  journeyRunId?: string;
   surface?: "preview" | "share_link";
   shareId?: string;
   scenarioId?: string;
@@ -189,6 +192,7 @@ export interface SharedChatThread {
    */
   goalScore?: {
     status?: string;
+    generationId?: string;
     score?: number;
     passed?: boolean;
     threshold?: number;
@@ -222,6 +226,12 @@ export interface SharedChatThread {
    */
   runAttemptErrorCode?: string | null;
   runAttemptErrorMessage?: string | null;
+  /**
+   * A credit refusal's structured step, stored on the same row (detail query
+   * only). The message above has its URLs scrubbed, so the step's link comes
+   * from here. Absent when the attempt stored none or the backend predates it.
+   */
+  runAttemptRecovery?: CreditRecovery;
   /**
    * Swarm list rows only: the session's attempt ended without recording a
    * single message, so it never ran (`swarmSessionNeverRan`). Resolved from the
@@ -344,6 +354,8 @@ export function useSharedChatWidgetSnapshots({
 }
 
 export interface SharedChatTurnTrace {
+  runUnloadedToolCalls?: boolean;
+  engineVersion?: string;
   turnId: string;
   promptIndex: number;
   startedAt: number;
@@ -362,6 +374,8 @@ export interface SharedChatTurnTrace {
   pageToolsAtTurn?: MintedPageToolRecord[];
   /** Harness turns only: the MCP route the turn ran on; see `ChatHistoryTurnTrace`. */
   harnessMcpAtTurn?: HarnessMcpAtTurn;
+  /** The MCP event that started this turn; see `ChatHistoryTurnTrace`. */
+  eventAtTurn?: EventAtTurn;
 }
 
 export function useSharedChatTurnTraces({

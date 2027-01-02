@@ -1,7 +1,9 @@
 import { useState, useCallback, useEffect, Fragment, memo } from "react";
+import { jsonChildPath } from "./json-tree-path";
 import { ChevronRight, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
+import { PayloadString } from "./payload-string";
 import { TruncatableString } from "./truncatable-string";
 
 // Progressive rendering constants
@@ -71,6 +73,7 @@ function useProgressiveChildren<T>(items: T[], isExpanded: boolean): T[] {
 }
 
 interface CopyableValueProps {
+  path: string;
   children: React.ReactNode;
   /**
    * A thunk defers serializing until the copy is clicked. Object and array
@@ -88,6 +91,7 @@ interface CopyableValueProps {
 }
 
 const CopyableValue = memo(function CopyableValue({
+  path,
   children,
   value,
   onCopy,
@@ -126,11 +130,13 @@ const CopyableValue = memo(function CopyableValue({
     >
       {children}
       <button
+        type="button"
+        aria-label={`Copy ${path}`}
         onClick={handleCopy}
         className={cn(
           "inline-flex items-center justify-center ml-1 p-0.5 rounded",
           "transition-all duration-150",
-          "hover:bg-muted",
+          "hover:bg-muted focus-visible:opacity-100",
           alwaysVisible || isHovered || copied ? "opacity-100" : "opacity-0",
         )}
         style={{ verticalAlign: "middle" }}
@@ -193,7 +199,7 @@ function JsonArrayNode({
     if (keyName === undefined) return null;
     return (
       <>
-        <span className="json-key">"{keyName}"</span>
+        <span className="json-key">{JSON.stringify(keyName)}</span>
         <span className="json-punctuation">: </span>
       </>
     );
@@ -208,7 +214,7 @@ function JsonArrayNode({
     return (
       <div className="leading-5" style={{ paddingLeft: indent }}>
         {renderKeyPrefix()}
-        <CopyableValue value="[]" onCopy={onCopy} alwaysVisible>
+        <CopyableValue path={path} value="[]" onCopy={onCopy} alwaysVisible>
           <span className="json-punctuation">[]</span>
         </CopyableValue>
         {renderComma()}
@@ -225,6 +231,9 @@ function JsonArrayNode({
     return (
       <div className="leading-5" style={{ paddingLeft: indent }}>
         <button
+          type="button"
+          aria-label={`Toggle ${path}`}
+          aria-expanded={!collapsed}
           onClick={handleToggle}
           className="json-collapse-toggle inline-flex items-center justify-center w-4 h-4 -ml-4 hover:bg-muted rounded"
           data-state="closed"
@@ -232,7 +241,7 @@ function JsonArrayNode({
           <ChevronRight className="h-3 w-3" />
         </button>
         {renderKeyPrefix()}
-        <CopyableValue value={getCopyValue} onCopy={onCopy} alwaysVisible>
+        <CopyableValue path={path} value={getCopyValue} onCopy={onCopy} alwaysVisible>
           <span className="json-punctuation">[</span>
           <span className="text-muted-foreground text-xs px-1">
             {value.length} {value.length === 1 ? "item" : "items"}
@@ -248,6 +257,9 @@ function JsonArrayNode({
     <Fragment>
       <div className="leading-5" style={{ paddingLeft: indent }}>
         <button
+          type="button"
+          aria-label={`Toggle ${path}`}
+          aria-expanded={!collapsed}
           onClick={handleToggle}
           className="json-collapse-toggle inline-flex items-center justify-center w-4 h-4 -ml-4 hover:bg-muted rounded"
           data-state="open"
@@ -255,7 +267,7 @@ function JsonArrayNode({
           <ChevronRight className="h-3 w-3" />
         </button>
         {renderKeyPrefix()}
-        <CopyableValue value={getCopyValue} onCopy={onCopy} alwaysVisible>
+        <CopyableValue path={path} value={getCopyValue} onCopy={onCopy} alwaysVisible>
           <span className="json-punctuation">[</span>
         </CopyableValue>
       </div>
@@ -319,7 +331,7 @@ function JsonObjectNode({
     if (keyName === undefined) return null;
     return (
       <>
-        <span className="json-key">"{keyName}"</span>
+        <span className="json-key">{JSON.stringify(keyName)}</span>
         <span className="json-punctuation">: </span>
       </>
     );
@@ -334,7 +346,7 @@ function JsonObjectNode({
     return (
       <div className="leading-5" style={{ paddingLeft: indent }}>
         {renderKeyPrefix()}
-        <CopyableValue value="{}" onCopy={onCopy} alwaysVisible>
+        <CopyableValue path={path} value="{}" onCopy={onCopy} alwaysVisible>
           <span className="json-punctuation">{"{}"}</span>
         </CopyableValue>
         {renderComma()}
@@ -351,6 +363,9 @@ function JsonObjectNode({
     return (
       <div className="leading-5" style={{ paddingLeft: indent }}>
         <button
+          type="button"
+          aria-label={`Toggle ${path}`}
+          aria-expanded={!collapsed}
           onClick={handleToggle}
           className="json-collapse-toggle inline-flex items-center justify-center w-4 h-4 -ml-4 hover:bg-muted rounded"
           data-state="closed"
@@ -358,7 +373,7 @@ function JsonObjectNode({
           <ChevronRight className="h-3 w-3" />
         </button>
         {renderKeyPrefix()}
-        <CopyableValue value={getCopyValue} onCopy={onCopy} alwaysVisible>
+        <CopyableValue path={path} value={getCopyValue} onCopy={onCopy} alwaysVisible>
           <span className="json-punctuation">{"{"}</span>
           <span className="text-muted-foreground text-xs px-1">
             {entries.length} {entries.length === 1 ? "key" : "keys"}
@@ -374,6 +389,9 @@ function JsonObjectNode({
     <Fragment>
       <div className="leading-5" style={{ paddingLeft: indent }}>
         <button
+          type="button"
+          aria-label={`Toggle ${path}`}
+          aria-expanded={!collapsed}
           onClick={handleToggle}
           className="json-collapse-toggle inline-flex items-center justify-center w-4 h-4 -ml-4 hover:bg-muted rounded"
           data-state="open"
@@ -381,15 +399,15 @@ function JsonObjectNode({
           <ChevronRight className="h-3 w-3" />
         </button>
         {renderKeyPrefix()}
-        <CopyableValue value={getCopyValue} onCopy={onCopy} alwaysVisible>
+        <CopyableValue path={path} value={getCopyValue} onCopy={onCopy} alwaysVisible>
           <span className="json-punctuation">{"{"}</span>
         </CopyableValue>
       </div>
       {visibleEntries.map(([key, val], index) => (
         <JsonTreeNode
-          key={`${path}.${key}`}
+          key={key}
           value={val}
-          path={`${path}.${key}`}
+          path={jsonChildPath(path, key)}
           keyName={key}
           isLast={
             index === entries.length - 1 &&
@@ -434,7 +452,7 @@ function JsonTreeNodeInner({
   const renderValue = () => {
     if (value === null) {
       return (
-        <CopyableValue value="null" onCopy={onCopy}>
+        <CopyableValue path={path} value="null" onCopy={onCopy}>
           <span className="json-null">null</span>
         </CopyableValue>
       );
@@ -442,7 +460,7 @@ function JsonTreeNodeInner({
 
     if (typeof value === "boolean") {
       return (
-        <CopyableValue value={String(value)} onCopy={onCopy}>
+        <CopyableValue path={path} value={String(value)} onCopy={onCopy}>
           <span className={value ? "json-boolean" : "json-boolean-false"}>
             {String(value)}
           </span>
@@ -452,27 +470,26 @@ function JsonTreeNodeInner({
 
     if (typeof value === "number") {
       return (
-        <CopyableValue value={String(value)} onCopy={onCopy}>
+        <CopyableValue path={path} value={String(value)} onCopy={onCopy}>
           <span className="json-number">{String(value)}</span>
         </CopyableValue>
       );
     }
 
     if (typeof value === "string") {
-      const displayValue = JSON.stringify(value);
       if (collapseStringsAfterLength !== undefined) {
         return (
           <TruncatableString
             value={value}
-            displayValue={displayValue}
+            displayValue={JSON.stringify(value)}
             maxLength={collapseStringsAfterLength}
             onCopy={onCopy}
           />
         );
       }
       return (
-        <CopyableValue value={value} onCopy={onCopy}>
-          <span className="json-string">{displayValue}</span>
+        <CopyableValue path={path} value={value} onCopy={onCopy}>
+          <PayloadString value={value} path={path} keyName={keyName} />
         </CopyableValue>
       );
     }
@@ -484,7 +501,7 @@ function JsonTreeNodeInner({
     if (keyName === undefined) return null;
     return (
       <>
-        <span className="json-key">"{keyName}"</span>
+        <span className="json-key">{JSON.stringify(keyName)}</span>
         <span className="json-punctuation">: </span>
       </>
     );

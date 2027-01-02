@@ -13,14 +13,20 @@
  * handed to a Convex query.
  *
  * `record` is run-once-then-adopt (Quick Run, then use the observed route),
- * not the widget recorder.
+ * not the widget recorder. `session` is a case proposed from a recorded
+ * session, opened in the steps editor (`session-draft-store.ts`).
  */
 
-export type DraftCaseKind = "prompt" | "record" | "describe";
+export type DraftCaseKind = "prompt" | "record" | "describe" | "session";
 
 const DRAFT_TEST_CASE_PREFIX = "draft:";
 
-const DRAFT_KINDS = new Set<DraftCaseKind>(["prompt", "record", "describe"]);
+const DRAFT_KINDS = new Set<DraftCaseKind>([
+  "prompt",
+  "record",
+  "describe",
+  "session",
+]);
 
 /** Route `testId` sentinel for an unsaved case of the given kind. */
 export function draftTestCaseId(kind: DraftCaseKind): string {

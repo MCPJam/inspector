@@ -161,6 +161,26 @@ describe("MJ-012 — /api/web/* meters the unverified passthrough class", () => 
     expect(refused.status).toBe(429);
   });
 
+  // One conformance run in a local app makes about 100 relay calls a minute,
+  // and the rest of the app has to keep working next to it.
+  it.each([
+    ["a signed-in person", "relay-jwt", "203.0.113.25"],
+    ["a guest", "guest-relay", "203.0.113.26"],
+  ])("gives the events relay its own 240 a minute for %s", async (_who, bearer, ip) => {
+    const { app, reset } = await loadApp();
+    reset();
+
+    const path = "/api/web/events-relay/__mount_probe";
+    for (let i = 0; i < 240; i++) {
+      expect((await callProbe(app, path, bearer, ip)).status).toBe(404);
+    }
+
+    const refused = await callProbe(app, path, bearer, ip);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBeTruthy();
+    expect((await callToolsFamily(app, bearer, ip)).status).not.toBe(429);
+  });
+
   // These sub-routers run their own `bearerAuthMiddleware`, so the label is
   // set after the `/api/web` `*` limiter has already passed and each one has
   // to mount the limiter itself.

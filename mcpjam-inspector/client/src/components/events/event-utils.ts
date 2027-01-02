@@ -5,6 +5,7 @@ import type {
   EventsObservedStateView,
   EventsSubscriptionView,
 } from "@/shared/events-api";
+import { describeConvexFailure } from "@/lib/convex-error";
 
 /**
  * Tone for a subscription's observed state. Status tokens only (DESIGN.md:
@@ -31,8 +32,8 @@ export function observedStateTone(state: EventsObservedStateView): string {
 }
 
 export const OBSERVED_STATE_LABELS: Record<EventsObservedStateView, string> = {
-  pending: "Pending",
-  active: "Active",
+  pending: "Connecting",
+  active: "Subscribed",
   paused: "Paused",
   error: "Error",
   terminated: "Terminated",
@@ -41,8 +42,13 @@ export const OBSERVED_STATE_LABELS: Record<EventsObservedStateView, string> = {
   removed: "Removed",
 };
 
-export function observedStateLabel(state: EventsObservedStateView): string {
-  return OBSERVED_STATE_LABELS[state] ?? state;
+export function isPausing({ desiredState, observedState }: EventsSubscriptionView): boolean {
+  return desiredState === "paused" && (observedState === "active" || observedState === "pending");
+}
+
+export function subscriptionStateLabel(subscription: EventsSubscriptionView): string {
+  if (isPausing(subscription)) return "Pausing";
+  return OBSERVED_STATE_LABELS[subscription.observedState] ?? subscription.observedState;
 }
 
 /** "4m 12s" until `deadline`, or a word for the edge cases. */
@@ -64,7 +70,14 @@ export function formatCountdown(
 }
 
 /** A thrown error's message, or `fallback` when it carries none. */
+/**
+ * What a user reads for a failed Events call. A backend refusal (a
+ * `ConvexError`) carries its sentence on `data`; its `message` is only
+ * Convex's "[CONVEX M(…)] Server Error" wrapper, so read the sentence.
+ */
 export function errorMessage(error: unknown, fallback: string): string {
+  const failure = describeConvexFailure(error, fallback);
+  if (failure.refusal) return failure.message;
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
@@ -186,7 +199,8 @@ export function describeTermination(
   error: EventsFeedEntryView["error"] | undefined,
 ): TerminationReason {
   const classified = error
-    ? classifyEventsRpcError("events/stream", error)
+    ? classifyEventsRpcError("events/stream", error, "beta") ??
+      classifyEventsRpcError("events/stream", error, "legacy")
     : undefined;
   const raw = classified?.data;
   const data: JsonObject = isRecord(raw) ? raw : {};
@@ -252,4 +266,34 @@ export function replayUnsupported(
   subscription: EventsSubscriptionView,
 ): boolean {
   return subscription.lastCursor === null;
+}
+
+const webhookFailures = new Map<string, string>([
+  ["https_required", "This server only accepts HTTPS webhook URLs. Unsubscribe and choose MCPJam URL, or Custom URL with an HTTPS proxy."],
+  ["auth_required", "This server requires an authenticated connection. Reconnect the server with credentials, then resume the subscription."],
+  ["connection_refused", "The server couldn't connect to the webhook URL. Check that the receiver is running and reachable from the server."],
+  ["timeout", "The webhook URL timed out. Check the network and your proxy's forwarding rule."],
+  ["tls_error", "The server doesn't trust the proxy's certificate. Use a certificate the server trusts."],
+  ["challenge_failed", "The server couldn't verify the webhook URL. Check that the proxy preserves the request body, webhook headers, and response."],
+  ["http_4xx", "The receiver refused a delivery. Check the proxy's forwarding rule."],
+  ["http_5xx", "The receiver returned an error. Check that MCPJam and your proxy are running."],
+  ["mcpjam_sign_in", "Your MCPJam sign-in has expired. Sign in again to use an MCPJam URL."],
+  ["mcpjam_unavailable", "Couldn't reach MCPJam's inbox. Check your internet connection."],
+  ["inbox_backpressure", "MCPJam's inbox is busy, so events can arrive late."],
+]);
+
+export function localWebhookFailure(subscription: EventsSubscriptionView): string | null {
+  const status = readDeliveryStatus(subscription.deliveryStatus);
+  const lastError = subscription.lastError;
+  if (lastError || status?.lastError) {
+    const kind = lastError?.kind.replace(/^callback_/, "") ?? status?.lastError ?? "";
+    const message = webhookFailures.get(kind)
+      ?? "The server couldn't deliver webhook events. Check the server connection and the webhook URL.";
+    if (status?.suspended) return `${message} The server suspended delivery.`;
+    if (lastError?.retryable) return `${message} MCPJam will retry automatically.`;
+    return message;
+  }
+  if (status?.suspended) return "The server suspended webhook delivery. Check the webhook URL before resuming.";
+  if (status?.throttled) return "The server slowed webhook delivery. Check its delivery limits.";
+  return null;
 }

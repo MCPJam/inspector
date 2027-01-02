@@ -2,6 +2,7 @@ import { serverCheckQueue, useServerCheckQueueState } from "@/lib/server-check-q
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import type { ConnectionIntent } from "@/shared/oauth-connections";
 import {
+  useRef,
   useState,
   useEffect,
   useCallback,
@@ -41,6 +42,13 @@ import {
 import { ServerWithName } from "@/hooks/use-app-state";
 import { exportServerApi } from "@/lib/apis/mcp-export-api";
 import { ErrorCard } from "@/components/ui/error-card";
+import { MockMarker } from "./mock/MockMarker";
+import { PendingSignInNotice } from "./PendingSignInNotice";
+import {
+  canShowSignInDialog,
+  showSignInDialog,
+  usePendingSignIns,
+} from "@/lib/oauth/sign-in-claims";
 import {
   SERVER_CARD_CLASS_NAME,
   SERVER_CARD_INTERACTIVE_CLASS_NAME,
@@ -50,6 +58,7 @@ import {
   getServerCommandDisplay,
   getServerUrl,
 } from "./server-card-utils";
+import { TunnelAttempt } from "@mcpjam/sdk/internal/telemetry";
 import { track } from "@/lib/analytics";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
@@ -72,7 +81,7 @@ import {
 } from "@/lib/apis/mcp-tunnels-api";
 import { useAuth } from "@workos-inc/authkit-react";
 import { useConvexAuth } from "convex/react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { HOSTED_MODE } from "@/lib/config";
 import { useExploreCasesPrefetchOnConnect } from "@/hooks/use-explore-cases-prefetch-on-connect";
 import { getOAuthTraceFailureStep } from "@/lib/oauth/oauth-trace";
@@ -188,16 +197,17 @@ export function ServerConnectionCard({
     : undefined;
 
   /**
-   * A consent-required state is one click from resolved, so the card offers
-   * that click directly instead of telling the user to go find Reconnect in
-   * the overflow menu.
+   * A consent-required state, or a sign-in that expired or was rejected, is
+   * one click from resolved, so the card offers that click directly instead
+   * of telling the user to go find Reconnect in the overflow menu.
    *
    * `allowInteractiveOAuthFlow: true` is the exact inverse of the condition
    * that produced the state — the orchestrator returns `reauth_required`
    * only when a caller asked it NOT to open the consent window.
    */
   const needsConsent =
-    server.lastNormalizedError?.slug === "auth/consent_required";
+    server.lastNormalizedError?.slug === "auth/consent_required" ||
+    server.lastNormalizedError?.slug === "auth/oauth_refresh_failed";
 
   const { getAccessToken } = useAuth();
   const { isAuthenticated } = useConvexAuth();
@@ -209,6 +219,8 @@ export function ServerConnectionCard({
   const [tunnelUrl, setTunnelUrl] = useState<string | null>(
     serverTunnelUrl ?? null
   );
+  const pendingTunnel = useRef<TunnelAttempt | null>(null);
+  const liveTunnel = useRef<TunnelAttempt | null>(null);
   const [isCreatingTunnel, setIsCreatingTunnel] = useState(false);
   const [isClosingTunnel, setIsClosingTunnel] = useState(false);
   const [isRotatingTunnel, setIsRotatingTunnel] = useState(false);
@@ -251,14 +263,20 @@ export function ServerConnectionCard({
   const showTunnelActions = isConnected && isTunnelEnabled;
   const hasTunnel = Boolean(tunnelUrl);
   const hasError =
-    server.connectionStatus === "failed" && Boolean(server.lastError);
+    server.connectionStatus === "failed" &&
+    Boolean(server.lastError || server.lastNormalizedError);
   const oauthFailureStep = getOAuthTraceFailureStep(server.lastOAuthTrace);
   const isHostedHttpReconnectBlocked = isHostedInsecureHttpServer(server);
   const isPendingConnection =
     Boolean(checkQueueState) ||
     server.connectionStatus === "connecting" ||
     server.connectionStatus === "oauth-flow";
-  const isReconnectMenuDisabled = isReconnecting || isPendingConnection;
+  const pendingSignIn = usePendingSignIns()(server.name);
+  const signInInBrowser = canShowSignInDialog(pendingSignIn);
+  // While a sign-in waits in the browser, connecting again reopens its dialog.
+  const isReconnectMenuDisabled =
+    !signInInBrowser &&
+    (isReconnecting || isPendingConnection || Boolean(pendingSignIn));
   useEffect(() => {
     if (serverTunnelUrl !== undefined) {
       setTunnelUrl(serverTunnelUrl);
@@ -343,6 +361,8 @@ export function ServerConnectionCard({
         const accessToken = await getAccessToken();
         const existingTunnel = await getServerTunnel(server.name, accessToken);
         if (!isCancelled && existingTunnel === null) {
+          liveTunnel.current?.disconnected();
+          liveTunnel.current = null;
           setTunnelUrl(null);
           setShowTunnelRequests(false);
           toast.warning(
@@ -404,14 +424,6 @@ export function ServerConnectionCard({
     }
   };
 
-  const getSwitchReconnectOptions = () => {
-    if (server.useOAuth === true && !server.oauthTokens) {
-      return { allowInteractiveOAuthFlow: true };
-    }
-
-    return { allowInteractiveOAuthFlow: false };
-  };
-
   const handleExport = async () => {
     setIsExporting(true);
     try {
@@ -453,10 +465,13 @@ export function ServerConnectionCard({
     }
   };
 
+  const newAttempt = () =>
+    new TunnelAttempt("ui", (event) => track("tunnel_lifecycle", event));
+
   const handleCreateTunnel = () => {
+    pendingTunnel.current = newAttempt();
     track("create_tunnel_button_clicked", {
       location: "server_connection_card",
-      server_id: server.name,
     });
 
     const isDismissed =
@@ -469,18 +484,31 @@ export function ServerConnectionCard({
   };
 
   const handleConfirmCreateTunnel = async () => {
+    // After an error the modal stays open. Confirming again is a new
+    // attempt, while dismissing the error isn't a second cancellation.
+    const attempt = pendingTunnel.current ?? newAttempt();
+    pendingTunnel.current = null;
+    attempt.start();
     setIsCreatingTunnel(true);
+    let stage: "authorization" | "request" = "authorization";
     try {
       const accessToken = await getAccessToken();
-      const result = await createServerTunnel(server.name, accessToken);
+      stage = "request";
+      const result = await createServerTunnel(
+        server.name,
+        accessToken,
+        attempt,
+      );
+      attempt.finish(result.existed ? "reused" : "ready");
+      if (!result.existed) liveTunnel.current = attempt;
       setTunnelUrl(result.url);
       toast.success("Tunnel is ready to use!");
-      track("tunnel_created", {
-        location: "server_connection_card",
-        server_id: server.name,
-      });
+      if (!result.existed) {
+        track("tunnel_created", { location: "server_connection_card" });
+      }
       setShowTunnelExplanation(false);
     } catch (error) {
+      attempt.fail(stage);
       const errorMessage =
         error instanceof Error ? error.message : "Failed to create tunnel";
       if (errorMessage.includes("No access token available")) {
@@ -504,6 +532,7 @@ export function ServerConnectionCard({
     try {
       const accessToken = await getAccessToken();
       await closeServerTunnel(server.name, accessToken);
+      liveTunnel.current = null;
       setTunnelUrl(null);
       setShowTunnelRequests(false);
       setTunnelRequests([]);
@@ -527,6 +556,7 @@ export function ServerConnectionCard({
     try {
       const accessToken = await getAccessToken();
       const result = await rotateServerTunnel(server.name, accessToken);
+      liveTunnel.current = null;
       setTunnelUrl(result.url);
       toast.success("Tunnel secret rotated — the old URL no longer works");
       track("tunnel_rotated", {
@@ -635,6 +665,7 @@ export function ServerConnectionCard({
                   </span>
                 )}
               </div>
+              <MockMarker projectId={projectId} serverId={hostedServerId} />
 
               {/* The red "Error" pill that used to sit here was the fourth
                   red element announcing one failure — after the status dot,
@@ -671,23 +702,35 @@ export function ServerConnectionCard({
                   data-server-card-context-menu-exempt
                   checked={Boolean(checkQueueState) || server.connectionStatus === "connected"}
                   onCheckedChange={(checked) => {
-                    track("connection_switch_toggled", {
-                      location: "server_connection_card",
-                    });
-                    if (checked && isHostedHttpReconnectBlocked) {
-                      toast.error(
-                        "MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."
-                      );
+                    const runToggle = () => {
+                      track("connection_switch_toggled", {
+                        location: "server_connection_card",
+                      });
+                      if (checked && isHostedHttpReconnectBlocked) {
+                        toast.error(
+                          "MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."
+                        );
+                        return;
+                      }
+                      if (!checked) {
+                        serverCheckQueue.cancelServer(checkProjectId, server.name);
+                        onDisconnect(server.name);
+                      } else {
+                        serverCheckQueue.markManual(checkProjectId, server.name);
+                        void handleReconnect({
+                          allowInteractiveOAuthFlow: true,
+                        });
+                      }
+                    };
+                    if (!isConnected && showSignInDialog(server.name, runToggle))
                       return;
-                    }
-                    if (!checked) {
-                      serverCheckQueue.cancelServer(checkProjectId, server.name);
-                      onDisconnect(server.name);
-                    } else {
-                      serverCheckQueue.markManual(checkProjectId, server.name);
-                      void handleReconnect(getSwitchReconnectOptions());
-                    }
+                    runToggle();
                   }}
+                  // Turning a connected server off stays possible while an
+                  // account is being added to it.
+                  disabled={
+                    Boolean(pendingSignIn) && !signInInBrowser && !isConnected
+                  }
                   className="cursor-pointer scale-75"
                 />
 
@@ -708,34 +751,38 @@ export function ServerConnectionCard({
                   <DropdownMenuContent align="end" className="w-44">
                     <DropdownMenuItem
                       onClick={() => {
-                        if (isHostedHttpReconnectBlocked) {
-                          toast.error(
-                            "MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."
+                        const runReconnect = () => {
+                          if (isHostedHttpReconnectBlocked) {
+                            toast.error(
+                              "MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."
+                            );
+                            return;
+                          }
+                          track("reconnect_server_clicked", {
+                            location: "server_connection_card",
+                          });
+                          // A tokenless Auto server carries `useOAuth: true` as
+                          // a derived mirror even when it connected
+                          // unauthenticated, so that flag alone can't force the
+                          // flow — it would redirect an open server into an
+                          // OAuth it has no authorization server for. Mirror the
+                          // orchestrator's Auto guard and let the normal
+                          // reconnect escalate on a real 401 instead.
+                          const isTokenlessAutoServer =
+                            server.authMethod === "auto" &&
+                            server.oauthTokens == null;
+                          const shouldForceOAuth =
+                            !isTokenlessAutoServer &&
+                            (server.useOAuth === true ||
+                              server.oauthTokens != null);
+                          void handleReconnect(
+                            shouldForceOAuth
+                              ? { forceOAuthFlow: true }
+                              : undefined
                           );
-                          return;
-                        }
-                        track("reconnect_server_clicked", {
-                          location: "server_connection_card",
-                        });
-                        // A tokenless Auto server carries `useOAuth: true` as
-                        // a derived mirror even when it connected
-                        // unauthenticated, so that flag alone can't force the
-                        // flow — it would redirect an open server into an
-                        // OAuth it has no authorization server for. Mirror the
-                        // orchestrator's Auto guard and let the normal
-                        // reconnect escalate on a real 401 instead.
-                        const isTokenlessAutoServer =
-                          server.authMethod === "auto" &&
-                          server.oauthTokens == null;
-                        const shouldForceOAuth =
-                          !isTokenlessAutoServer &&
-                          (server.useOAuth === true ||
-                            server.oauthTokens != null);
-                        void handleReconnect(
-                          shouldForceOAuth
-                            ? { forceOAuthFlow: true }
-                            : undefined
-                        );
+                        };
+                        if (showSignInDialog(server.name, runReconnect)) return;
+                        runReconnect();
                       }}
                       disabled={isReconnectMenuDisabled}
                       className="text-xs cursor-pointer"
@@ -890,6 +937,15 @@ export function ServerConnectionCard({
               </div>
             </div>
           </div>
+
+          {pendingSignIn && server.connectionStatus !== "oauth-flow" && (
+            <div
+              className="mt-3 empty:hidden"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <PendingSignInNotice serverName={server.name} />
+            </div>
+          )}
 
           <div className="relative mt-2 rounded-md border border-border/50 bg-muted/30 p-2 pr-8 font-mono text-xs text-muted-foreground">
             <div className="break-all">{commandDisplay}</div>
@@ -1118,7 +1174,11 @@ export function ServerConnectionCard({
       </Card>
       <TunnelExplanationModal
         isOpen={showTunnelExplanation}
-        onClose={() => setShowTunnelExplanation(false)}
+        onClose={() => {
+          pendingTunnel.current?.finish("cancelled");
+          pendingTunnel.current = null;
+          setShowTunnelExplanation(false);
+        }}
         onConfirm={handleConfirmCreateTunnel}
         isCreating={isCreatingTunnel}
       />

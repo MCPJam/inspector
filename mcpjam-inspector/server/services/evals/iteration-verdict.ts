@@ -19,6 +19,7 @@
 // the caller passes; both paths now thread pinned tool errors
 // (`pinnedToolErrors` / `toolErrors`) since hosted runs pinned turns too.
 
+import { requiresToolReceipt, webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import {
   evaluateMultiTurnResults,
   type MultiTurnEvaluationResult,
@@ -27,16 +28,23 @@ import {
   buildIterationTranscript,
   evaluatePredicates,
   extractToolErrors,
+  type IterationTranscript,
   type PredicateResult,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
 import { finalizePassedForEval } from "@mcpjam/sdk";
 import {
+  annotateToolCallsWithInventoryKeys,
+  declarationsToToolInventory,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
+  withPinnedDeclarationInventory,
+  type PinnedCallServerLink,
   type SelectionToolLike,
 } from "./transcript-evidence";
 import type { AgentActivityAssessment } from "./agent-activity";
+import type { AccountRouting } from "./account-routing";
+import { evaluateWithPinnedResults, type PinnedCallRecord } from "./pinned-call-grading";
 
 type EvalArgs = Parameters<typeof evaluateMultiTurnResults>;
 type TranscriptArgs = Parameters<typeof buildIterationTranscript>[0];
@@ -56,6 +64,8 @@ export interface EvalIterationVerdictInput {
    * byte-identical matching (no exemption), so skill-free suites are unaffected.
    */
   skillToolsActive?: boolean;
+  /** MCPJam's own MCP resource tools on offer; their calls are exempt too. */
+  mcpResourceToolNames?: readonly string[];
 
   // ── per-turn check results (computed by the caller / step facts) ──
   /** Scope-tagged per-turn results, OR `[]` (hosted skips per-turn checks). */
@@ -90,6 +100,14 @@ export interface EvalIterationVerdictInput {
   selectionToolAnnotations?: Record<string, Record<string, unknown>>;
   toolDeclarations?: import("@mcpjam/sdk/predicates").TranscriptToolDeclaration[];
   declarationsCaptured?: "complete" | "partial" | "absent";
+  accountRouting?: AccountRouting;
+  connectionKeys?: ReadonlyMap<string, string>;
+  pinnedCalls?: readonly PinnedCallRecord[];
+  /**
+   * The questions servers asked and the calls the client decided. Absent
+   * where the runner could not see them, so the decision checks fail closed.
+   */
+  clientDecisions?: IterationTranscript["clientDecisions"];
 
   // ── gates ──
   iterationError: string | undefined;
@@ -123,7 +141,7 @@ export interface EvalIterationVerdict {
    * verdict is reflected back. The caller assigns `evaluation.passed = passed`
    * after building its summaries.
    */
-  evaluation: MultiTurnEvaluationResult;
+  evaluation: MultiTurnEvaluationResult & { receiptError?: string };
   /** The fully-gated pass/fail. */
   passed: boolean;
   /** `[…case-level, …per-turn]` — the persisted `metadata.predicates` ordering. */
@@ -145,6 +163,7 @@ export function buildEvalIterationVerdict(
     input.matchOptions,
     {
       skillToolsActive: input.skillToolsActive === true,
+      mcpResourceToolNames: input.mcpResourceToolNames,
       // The failures the `failOnToolError` gate reads: a failed call followed
       // by an identical one is then graded as a retry, not as an extra.
       toolErrors: extractToolErrors(input.trace),
@@ -154,14 +173,40 @@ export function buildEvalIterationVerdict(
   // Extracted once, outside the `effectivePredicates` guard's branch, so the
   // capture states describe THIS iteration rather than whether anybody
   // happened to author a check over it.
-  const evidence = extractTranscriptEvidence(input.trace);
+  const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
+  const caseToolInventory = input.selectionTools
+    ? withPinnedDeclarationInventory(
+        toTranscriptToolInventory(
+          input.selectionTools,
+          input.selectionToolAnnotations,
+          {
+            toolDeclarations: input.toolDeclarations,
+            connectionKeys: input.connectionKeys,
+          },
+        ),
+        input.toolDeclarations,
+        input.pinnedCalls,
+      )
+    : input.declarationsCaptured === "complete" && input.toolDeclarations
+      ? declarationsToToolInventory(input.toolDeclarations)
+      : undefined;
+  const casePinnedCalls = projectPinnedCallsToCaseIndices(
+    input.pinnedCalls,
+    evaluation.promptSummaries,
+  );
   const casePredicateResults = input.effectivePredicates?.length
-    ? evaluatePredicates(
-        buildIterationTranscript({
+    ? evaluateWithPinnedResults(
+        withClientDecisions(buildIterationTranscript({
           trace: input.trace as TranscriptArgs["trace"],
           // `evaluation.toolsCalled` already includes widget calls (merged into
           // the matcher input by the caller).
-          toolCalls: evaluation.toolsCalled,
+          toolCalls: annotateToolCallsWithInventoryKeys(
+            evaluation.toolsCalled,
+            input.trace,
+            input.accountRouting,
+            casePinnedCalls,
+            caseToolInventory,
+          ),
           usage: input.usage,
           renderObservations: input.renderObservations,
           // Pinned turns have no trace; thread their tool errors explicitly.
@@ -174,28 +219,37 @@ export function buildEvalIterationVerdict(
           timingsCaptured: evidence.timingsCaptured,
           toolDeclarations: input.toolDeclarations,
           declarationsCaptured: input.declarationsCaptured,
-          ...(input.selectionTools
-            ? {
-                toolInventory: toTranscriptToolInventory(
-                  input.selectionTools,
-                  input.selectionToolAnnotations,
-                ),
-              }
+          ...(caseToolInventory !== undefined
+            ? { toolInventory: caseToolInventory }
             : {}),
-        }),
+        }), input.clientDecisions),
         input.effectivePredicates,
+        input.pinnedCalls,
       )
     : [];
 
   // Case-level + per-turn (scope-tagged) results gate AND persist together, in
   // `[case, …per-turn]` order (NOT execution order).
-  const predicateResults = [...casePredicateResults, ...input.turnCheckResults];
+  const messages = Array.isArray(input.trace)
+    ? input.trace
+    : typeof input.trace === "object" ? input.trace?.messages : undefined;
+  const receiptError = webLedgerIncomplete(messages ?? [])
+    ? "The turn's tool call record is incomplete."
+    : undefined;
+  const predicateResults = casePredicateResults.map(
+    (result) => receiptError && requiresToolReceipt(result.predicate.type)
+      ? { ...result, passed: false, status: "error" as const, reason: receiptError }
+      : result,
+  );
+
+  // Step checks already used the evidence available in their own scope.
+  predicateResults.push(...input.turnCheckResults);
 
   // Advisory predicate results still persist on `predicateResults` (and
   // project as advisory score rows). `finalizePassedForEval` ignores them,
   // so a Warn/Report failure never fails the hosted trial.
   let passed = finalizePassedForEval({
-    matchPassed: evaluation.passed,
+    matchPassed: !receiptError && evaluation.passed,
     trace: input.trace,
     iterationError: input.iterationError,
     failOnToolError: input.failOnToolError,
@@ -231,7 +285,7 @@ export function buildEvalIterationVerdict(
   }
 
   return {
-    evaluation,
+    evaluation: receiptError ? { ...evaluation, passed: false, receiptError } : evaluation,
     passed,
     predicateResults,
     platformGates: {
@@ -242,4 +296,43 @@ export function buildEvalIterationVerdict(
       scriptedCheckFailures: input.scriptedCheckFailures,
     },
   };
+}
+
+function projectPinnedCallsToCaseIndices(
+  pinnedCalls: readonly PinnedCallRecord[] | undefined,
+  promptSummaries: readonly {
+    promptIndex: number;
+    actualToolCalls: readonly unknown[];
+  }[],
+): PinnedCallServerLink[] | undefined {
+  if (!pinnedCalls?.length) return undefined;
+  const turnOffsets = new Map<number, number>();
+  let offset = 0;
+  for (const summary of promptSummaries) {
+    turnOffsets.set(summary.promptIndex, offset);
+    offset += summary.actualToolCalls.length;
+  }
+  const projected: PinnedCallServerLink[] = [];
+  for (const pinned of pinnedCalls) {
+    if (pinned.turnOrdinal === undefined || pinned.callIndices.length === 0) {
+      continue;
+    }
+    const start = turnOffsets.get(pinned.turnOrdinal);
+    if (start === undefined) continue;
+    projected.push({
+      toolName: pinned.toolName,
+      declaredServerKey: pinned.declaredServerKey,
+      // `mergeToolCallsByPromptIndex` places a turn's base (pinned) calls
+      // before any widget calls merged into the same turn.
+      callIndices: pinned.callIndices.map((_, i) => start + i),
+    });
+  }
+  return projected.length > 0 ? projected : undefined;
+}
+
+function withClientDecisions(
+  transcript: IterationTranscript,
+  clientDecisions: IterationTranscript["clientDecisions"],
+): IterationTranscript {
+  return clientDecisions ? { ...transcript, clientDecisions } : transcript;
 }

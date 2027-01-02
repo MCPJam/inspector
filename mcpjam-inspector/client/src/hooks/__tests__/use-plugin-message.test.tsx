@@ -53,7 +53,16 @@ describe("owned app message dispatch", () => {
       f.disabled = state === "disabled";
       const input = intent();
       if (state === "foreign-thread") input.sourceThreadId = "foreign";
-      const view = renderHook(() => usePluginMessage(f));
+      const view = renderHook(() =>
+        usePluginMessage({
+          ...f,
+          queue: {
+            scope: f.scope,
+            readReply: () => state === "disabled" ? "ready" : "busy",
+            blocked: false,
+          },
+        }),
+      );
       await act(async () =>
         expect(
           await view.result.current.send(

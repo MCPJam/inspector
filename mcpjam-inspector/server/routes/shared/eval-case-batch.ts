@@ -1,4 +1,4 @@
-import type { CaseSource } from "@mcpjam/sdk/contract";
+import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 /**
  * The inspector-side half of the Wave-0 batch authoring contract.
  *
@@ -66,8 +66,11 @@ export type EvalCaseBatchItem = Record<string, unknown> & {
    * CLAIM-ONLY. Approval is a per-run decision the platform derives from the
    * authenticated launcher and freezes into the run snapshot; it never travels
    * with a case.
+   *
+   * `source` is a Markdown authoring source or the session the case was
+   * compiled from; the backend authorizes a session before it writes.
    */
-  source?: CaseSource;
+  source?: CaseCreateSource;
   import?: EvalCaseImportClaim;
 };
 

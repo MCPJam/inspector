@@ -7,10 +7,11 @@ import {
   type SandboxApiOpts,
 } from "e2b";
 import {
+  getSandboxConnection,
   getSandboxEgressStatus,
   prepareSandboxConnection,
 } from "./control-plane-client.js";
-import { attachInParallel } from "../harness/harness-flags.js";
+import { connectionSettings } from "./connection-settings.js";
 
 /** The control plane owns all wakes; attachment must not create a late wake. */
 export class SandboxAttachmentError extends Error {
@@ -20,6 +21,7 @@ export class SandboxAttachmentError extends Error {
       | "sandbox_asleep"
       | "sandbox_attach_failed",
     message: string,
+    public readonly httpStatus?: number,
   ) {
     super(message);
     this.name = "SandboxAttachmentError";
@@ -27,14 +29,14 @@ export class SandboxAttachmentError extends Error {
 }
 
 async function requireReadyPolicy(
-  sandboxId: string,
+  target: { providerComputerId: string; pool: string },
   signal: AbortSignal,
   deadline: number,
 ): Promise<void> {
   for (;;) {
     signal.throwIfAborted();
     const result = await getSandboxEgressStatus({
-      providerComputerId: sandboxId,
+      ...target,
       signal,
     });
     if (!result.ok)
@@ -63,6 +65,7 @@ async function readRunningSandboxConnection(
   sandboxId: string,
   options: SandboxApiOpts,
   preparedByBroker: boolean,
+  pool: string,
 ) {
   const deadline = Date.now() + 60_000;
   const timeout = AbortSignal.timeout(60_000);
@@ -70,10 +73,46 @@ async function readRunningSandboxConnection(
     ? AbortSignal.any([options.signal, timeout])
     : timeout;
   signal.throwIfAborted();
+  const target = { providerComputerId: sandboxId, pool };
+  const responseSettings = await getSandboxConnection(target, signal);
+  if (!responseSettings.ok) {
+    if (
+      responseSettings.status === 409 &&
+      responseSettings.code === "sandbox_asleep"
+    )
+      throw new SandboxAttachmentError(
+        "sandbox_asleep",
+        "This sandbox is paused. Wake it through MCPJam and try again.",
+      );
+    if (
+      responseSettings.status === 404 &&
+      responseSettings.code === "sandbox_not_found"
+    )
+      throw new SandboxNotFoundError("This sandbox no longer exists.");
+    throw new SandboxAttachmentError(
+      "sandbox_attach_failed",
+      "Could not load this Computer’s connection settings. Try again.",
+      responseSettings.status,
+    );
+  }
+  const settings = connectionSettings(responseSettings.value, target);
+  // The SDK reads E2B_SANDBOX_URL even when sandboxUrl is an empty string.
+  if (pool !== "e2b" && !/^[a-z0-9_-]+$/i.test(sandboxId))
+    throw new SandboxAttachmentError(
+      "sandbox_attach_failed",
+      "Invalid sandbox ID.",
+    );
+  const routing =
+    pool === "e2b"
+      ? {}
+      : {
+          debug: false,
+          sandboxUrl: `https://${ConnectionConfig.envdPort}-${sandboxId}.${settings.domain}`,
+        };
   if (!preparedByBroker) {
-    await requireReadyPolicy(sandboxId, signal, deadline);
+    await requireReadyPolicy(target, signal, deadline);
     const prepared = await prepareSandboxConnection({
-      providerComputerId: sandboxId,
+      ...target,
       signal,
     });
     if (
@@ -88,91 +127,70 @@ async function readRunningSandboxConnection(
         "Could not prepare this sandbox. Try again.",
       );
   }
-  const config = new ConnectionConfig(options);
-  // After the broker's acknowledgement the two reads are independent: start
-  // the policy barrier with the box read. Both must pass before anything runs.
-  // Settled into a value now and thrown after the box read's own checks, so a
-  // gone or paused box is still reported as that, as in the sequential order.
-  // Stopped when the attachment finishes, so a box read that fails first does
-  // not leave the barrier polling the policy service until its deadline.
-  const barrierStop = new AbortController();
-  const policyBarrier =
-    preparedByBroker && attachInParallel()
-      ? requireReadyPolicy(
-          sandboxId,
-          AbortSignal.any([signal, barrierStop.signal]),
-          deadline,
-        ).then(
-          () => ({ passed: true as const }),
-          (error: unknown) => ({ passed: false as const, error }),
-        )
-      : undefined;
-  try {
-    const response = await new ApiClient(config).api.GET(
-      "/sandboxes/{sandboxID}",
-      {
-        params: { path: { sandboxID: sandboxId } },
-        signal: config.getSignal(options.requestTimeoutMs, signal),
-      },
+  const config = new ConnectionConfig({ ...options, ...settings, ...routing });
+  const response = await new ApiClient(config).api.GET(
+    "/sandboxes/{sandboxID}",
+    {
+      params: { path: { sandboxID: sandboxId } },
+      signal: config.getSignal(options.requestTimeoutMs, signal),
+    },
+  );
+  if (response.response.status === 404)
+    throw new SandboxNotFoundError("This sandbox no longer exists.");
+  const data = response.data;
+  if (
+    !response.response.ok ||
+    !data ||
+    data.sandboxID !== sandboxId ||
+    !data.envdAccessToken
+  )
+    throw new SandboxAttachmentError(
+      "sandbox_attach_failed",
+      "Could not attach to this sandbox. Try again.",
     );
-    if (response.response.status === 404)
-      throw new SandboxNotFoundError("This sandbox no longer exists.");
-    const data = response.data;
-    if (
-      !response.response.ok ||
-      !data ||
-      data.sandboxID !== sandboxId ||
-      !data.envdAccessToken
-    )
-      throw new SandboxAttachmentError(
-        "sandbox_attach_failed",
-        "Could not attach to this sandbox. Try again.",
-      );
-    if (data.state !== "running")
-      throw new SandboxAttachmentError(
-        "sandbox_asleep",
-        "This sandbox is paused. Wake it through MCPJam and try again.",
-      );
-    if (data.lifecycle?.autoResume !== false)
-      throw new SandboxAttachmentError(
-        "sandbox_policy_unavailable",
-        "This sandbox cannot run safely. Start a new sandbox.",
-      );
-    if (policyBarrier) {
-      const barrier = await policyBarrier;
-      if (!barrier.passed) throw barrier.error;
-    } else {
-      await requireReadyPolicy(sandboxId, signal, deadline);
-    }
-    return {
-      ...options,
-      sandboxId,
-      sandboxDomain: data.domain ?? undefined,
-      envdVersion: data.envdVersion,
-      envdAccessToken: data.envdAccessToken,
-      privateAppPorts: data.network?.allowPublicTraffic === false,
-    };
-  } finally {
-    barrierStop.abort();
-  }
+  if (data.state !== "running")
+    throw new SandboxAttachmentError(
+      "sandbox_asleep",
+      "This sandbox is paused. Wake it through MCPJam and try again.",
+    );
+  if (data.lifecycle?.autoResume !== false)
+    throw new SandboxAttachmentError(
+      "sandbox_policy_unavailable",
+      "This sandbox cannot run safely. Start a new sandbox.",
+    );
+  await requireReadyPolicy(target, signal, deadline);
+  return {
+    ...options,
+    ...settings,
+    ...routing,
+    sandboxId,
+    sandboxDomain:
+      pool === "e2b" ? (data.domain ?? undefined) : settings.domain,
+    envdVersion: data.envdVersion,
+    envdAccessToken: data.envdAccessToken,
+    privateAppPorts: data.network?.allowPublicTraffic === false,
+  };
 }
 
 export function attachRunningSandbox(
   sandboxId: string,
-  options?: SandboxApiOpts,
+  options: SandboxApiOpts = {},
+  pool = "e2b",
 ) {
-  return attach(sandboxId, options ?? {}, false);
+  return attach(sandboxId, options, false, pool);
 }
 
 /** Desktop streaming uses stored origins that cannot authenticate private ports. */
 export async function runningSandboxConnection(
   sandboxId: string,
   options: SandboxApiOpts = {},
+  pool = "e2b",
 ): Promise<ConstructorParameters<typeof Sandbox>[0]> {
   const { privateAppPorts, ...connection } = await readRunningSandboxConnection(
     sandboxId,
     options,
     false,
+    pool,
   );
   if (privateAppPorts)
     throw new SandboxAttachmentError(
@@ -191,18 +209,20 @@ export function attachBrokerPreparedSandbox(
   sandboxId: string,
   options: SandboxApiOpts = {},
 ) {
-  return attach(sandboxId, options, true);
+  return attach(sandboxId, options, true, "e2b");
 }
 
 async function attach(
   sandboxId: string,
   options: SandboxApiOpts,
   brokerPrepared: boolean,
+  pool: string,
 ) {
   const { privateAppPorts, ...connection } = await readRunningSandboxConnection(
     sandboxId,
     options,
     brokerPrepared,
+    pool,
   );
   return Object.assign(new Sandbox(connection), { privateAppPorts });
 }

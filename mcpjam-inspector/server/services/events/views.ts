@@ -14,8 +14,10 @@ import type {
   EventsFeedEntryView,
   EventsRejectionView,
   EventsHostView,
+  EventsSlotStateResponse,
   EventsSubscriptionView,
 } from "@/shared/events-api";
+import type { InboxSlotStateResponse } from "./inbox-client.js";
 
 export type LocalOverride = "insecure-local-receiver";
 
@@ -25,6 +27,9 @@ export function subscriptionView(
     locality: "local" | "hosted";
     host?: EventsHostView;
     overrides?: LocalOverride[];
+    receiverKind?: EventsSubscriptionView["receiverKind"];
+    callbackVerifiedAt?: number;
+    lastWebhookAt?: number;
   },
 ): EventsSubscriptionView {
   return {
@@ -44,6 +49,9 @@ export function subscriptionView(
     ...(record.refreshBefore !== undefined ? { refreshBefore: record.refreshBefore } : {}),
     ...(record.lastCursor !== undefined ? { lastCursor: record.lastCursor } : {}),
     ...(record.callbackUrl ? { callbackUrl: record.callbackUrl } : {}),
+    ...(extras.receiverKind ? { receiverKind: extras.receiverKind } : {}),
+    ...(extras.callbackVerifiedAt !== undefined ? { callbackVerifiedAt: extras.callbackVerifiedAt } : {}),
+    ...(extras.lastWebhookAt !== undefined ? { lastWebhookAt: extras.lastWebhookAt } : {}),
     ...(record.serverSubscriptionId
       ? { serverSubscriptionId: record.serverSubscriptionId }
       : {}),
@@ -117,5 +125,28 @@ export function rejectionView(rejection: Rejection): EventsRejectionView {
     at: rejection.at,
     headerNames: [...rejection.headerNames],
     bodyBytes: rejection.bodyBytes,
+  };
+}
+
+/** An inbox slot's state and recent rejected deliveries. */
+export function slotStateView(state: InboxSlotStateResponse): EventsSlotStateResponse {
+  return {
+    state: String(state.state),
+    ...(typeof state.serverSubscriptionId === "string"
+      ? { serverSubscriptionId: state.serverSubscriptionId }
+      : {}),
+    ...(Array.isArray(state.observedSubscriptionIds)
+      ? { observedSubscriptionIds: state.observedSubscriptionIds }
+      : {}),
+    ...(state.counts ? { counts: state.counts } : {}),
+    rejections: (state.rejections ?? []).map((rejection) => ({
+      reason: rejection.reason,
+      ...(rejection.slotId ? { slotId: rejection.slotId } : {}),
+      at: rejection.at,
+      headerNames: Array.isArray(rejection.headerNames)
+        ? rejection.headerNames
+        : [],
+      bodyBytes: rejection.bodyBytes,
+    })),
   };
 }

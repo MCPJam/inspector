@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { HARNESS_IDS } from "../host-config/types.js";
+import { HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "../host-config/types.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
 import type { SeededHostConfigInput } from "../host-config/templates/index.js";
+import { extensionProbeResultsSchema } from "./extension-probe-result.js";
 
 /**
  * Zod schema for the host-compat catalog document + the envelope the backend
@@ -13,7 +14,10 @@ import type { SeededHostConfigInput } from "../host-config/templates/index.js";
  *    fields within the current schema version without breaking older SDKs.
  *  - Enum widening is absorbed rather than fatal: unknown display modes are
  *    filtered out; an unknown `provenance` falls back to `assumed` (weakest
- *    trust); an unknown `widgetDisplayModeRequests` reads as unset.
+ *    trust); an unknown `widgetDisplayModeRequests` reads as unset; an
+ *    extension probe row with an unknown level reads as untested, and one
+ *    that is otherwise malformed is dropped.
+ *  - Skip hosts requiring a newer harness rather than running a default one.
  *  - Anything else unparseable fails the WHOLE parse — callers fall back to
  *    the bundled catalog, never partially apply a fetched one.
  */
@@ -49,9 +53,18 @@ export const mcpAppsCapabilitiesSchema = z.object({
   openLinks: z.boolean().optional(),
   serverTools: z.boolean().optional(),
   serverResources: z.boolean().optional(),
+  serverResourcesList: z.boolean().optional(),
   logging: z.boolean().optional(),
   updateModelContext: z.boolean().optional(),
+  contextDelivery: z.boolean().optional(),
   message: z.boolean().optional(),
+  messageContent: z.object({
+    text: z.boolean().optional(),
+    image: z.boolean().optional(),
+    audio: z.boolean().optional(),
+    resource: z.boolean().optional(),
+    resourceLink: z.boolean().optional(),
+  }).optional(),
   sandboxPermissions: z.boolean().optional(),
   cspFrameDomains: z.boolean().optional(),
   cspBaseUriDomains: z.boolean().optional(),
@@ -179,7 +192,12 @@ const hostCatalogMetadataSchema = z.object({
     .enum(["observed", "probe", "vendor-doc", "assumed"])
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
+  doubleIframed: z.boolean().optional(),
+  unconfirmedTools: z
+    .array(z.enum(["webmcp", "apps.appTools.mcpApps", "apps.appTools.webmcp"]))
+    .optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
+  mcpSkillsInteractiveSince: z.string().min(1).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),
   compatibilityEvidence: hostCompatibilityEvidenceSchema.optional(),
@@ -195,6 +213,10 @@ const hostCatalogMetadataSchema = z.object({
       dark: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
+  // MCP extension probe results (Kestral KES-1314), at most one per extension.
+  // Declared for the same reason as above: an undeclared key is stripped. A
+  // malformed row is dropped, not fatal (see `extensionProbeResultsSchema`).
+  extensionProbeResults: extensionProbeResultsSchema.optional(),
 });
 
 const hostConfigMcpProfileSchema = z
@@ -202,6 +224,7 @@ const hostConfigMcpProfileSchema = z
     profileVersion: z.number().optional(),
     apps: z
       .object({
+        blockModelOnlyCalls: z.boolean().optional(),
         mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional(),
       })
       .passthrough()
@@ -217,6 +240,7 @@ const hostConfigTemplateSchema = z.object({
   requireToolApproval: z.boolean(),
   respectToolVisibility: z.boolean(),
   progressiveToolDiscovery: z.boolean().optional(),
+  runUnloadedToolCalls: z.boolean().optional(),
   serverIds: z.array(z.string()),
   optionalServerIds: z.array(z.string()),
   builtInToolIds: z.array(z.string()),
@@ -255,8 +279,27 @@ const hostCatalogHostSchema = z.intersection(
   hostConfigTemplateSchema
 );
 
+// A pinned config can name a runtime before the catalog can offer it.
+const knownHarnesses = new Set<string>(RUNNABLE_HARNESS_IDS);
+
+function requiresUnknownHarness(host: unknown): boolean {
+  return (
+    typeof host === "object" &&
+    host !== null &&
+    "harness" in host &&
+    typeof host.harness === "string" &&
+    host.harness.trim().length > 0 &&
+    !knownHarnesses.has(host.harness)
+  );
+}
+
 export const hostCompatCatalogSchema = z.object({
-  hostsById: z.record(z.string(), hostCatalogHostSchema),
+  hostsById: z.preprocess((hosts) => {
+    if (!hosts || typeof hosts !== "object" || Array.isArray(hosts)) return hosts;
+    return Object.fromEntries(
+      Object.entries(hosts).filter(([, host]) => !requiresUnknownHarness(host))
+    );
+  }, z.record(z.string(), hostCatalogHostSchema)),
 });
 
 /** The wire envelope around a catalog document. `source` is annotated by the

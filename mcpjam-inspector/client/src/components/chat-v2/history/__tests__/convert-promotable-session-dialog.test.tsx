@@ -102,6 +102,39 @@ describe("ConvertPromotableSessionDialog", () => {
     expect(core.getAttribute("data-default-host")).toBe("host-authoritative");
   });
 
+  it("ends a long transcript preview at a whole word, marked with an ellipsis", async () => {
+    getDetailAction.mockResolvedValue({
+      sessionId: "chat-session-id-9",
+      chatSessionId: "synth_run-1_host-1_0",
+      sourceType: "swarm",
+      projectId: "proj-1",
+      title: null,
+      firstMessagePreview:
+        "Use the echo tool to say hello, then ask me which colour I like and wait for my answer so call back",
+      messageCount: 2,
+      usedServerIds: [],
+      selectedServers: [],
+      hostId: "host-authoritative",
+    });
+
+    render(
+      <ConvertPromotableSessionDialog
+        open
+        sessionId={SESSION.id}
+        seedProjectId={SESSION.projectId}
+        onOpenChange={vi.fn()}
+        onImported={vi.fn()}
+      />
+    );
+
+    const core = screen.getByTestId("core");
+    await waitFor(() =>
+      expect(core.getAttribute("data-title")).toBe(
+        "Use the echo tool to say hello, then ask me which colour I like and wait for my…"
+      )
+    );
+  });
+
   it("marks the host default unresolved on the initial render", async () => {
     let resolveDetail!: (value: SwarmSessionPromoteDetail) => void;
     getDetailAction.mockImplementationOnce(

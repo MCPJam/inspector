@@ -1,10 +1,12 @@
-import { useCallback, useState } from "react";
-import { Hammer, History, PanelLeftClose } from "lucide-react";
+import { usePlaygroundEvents } from "./events/PlaygroundEventsProvider";
+import { useCurrentSearchParam } from "@/lib/app-navigation";
+import { useCallback, useEffect, useState } from "react";
+import { Hammer, History, PanelLeftClose, Radio } from "lucide-react";
 import { track } from "@/lib/analytics";
-import { ChatHistoryRail } from "@/components/chat-v2/history/ChatHistoryRail";
 import { PlaygroundServerConnectButton } from "./PlaygroundServerConnectButton";
+import { usePendingSignIns } from "@/lib/oauth/sign-in-claims";
+import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
-import { PlaygroundLeft } from "@/components/ui-playground/PlaygroundLeft";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
 import {
@@ -13,20 +15,16 @@ import {
 } from "@/hooks/useBrowserTools";
 import { usePreviewedEnvironmentId } from "@/hooks/use-previewed-environment-id";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
-import { EnvironmentToolsPane } from "./panes/EnvironmentToolsPane";
-import { MultiServerToolsPaneInner } from "./panes/MultiServerToolsPane";
 import { usePlaygroundChatHistoryBridge } from "./playground-chat-history-bridge";
-import { useLocalHarnessRunsHere } from "@/hooks/useLocalHarnessTarget";
 import { PlaygroundAppsSection } from "./PlaygroundAppsSection";
-import { IncludedPluginToolsSection } from "./IncludedPluginToolsSection";
-import { ComparePaneSelect } from "./ComparePaneSelect";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import {
   useSelectedComparePane,
   type ComparePaneOption,
 } from "@/stores/compare-pane-store";
 import { cn } from "@/lib/utils";
 
-type LeftRailTab = "sessions" | "tools";
+type LeftRailTab = "sessions" | "tools" | "events";
 
 /**
  * Playground left rail — Sessions (`ChatHistoryRail`) and Tools tabs in a
@@ -47,7 +45,18 @@ export function PlaygroundLeftRail({
   /** Shows a Collapse panel control, as the right rail has (phone layout). */
   onClose?: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<LeftRailTab>("tools");
+  const requestedPanel = useCurrentSearchParam("panel");
+  // The Playground's tools come only from its devtools handle.
+  const devtools = useClientPageDevtools();
+  const events = usePlaygroundEvents();
+  const EventsPane = events
+    ? devtools?.view("event-test-triggers")
+    : undefined;
+  const ComparePaneSelect = devtools?.view("compare")?.ComparePaneSelect;
+  const IncludedPluginToolsSection =
+    devtools?.view("tool-runs")?.IncludedPluginToolsSection;
+  const [activeTab, setActiveTab] = useState<LeftRailTab>(requestedPanel === "events" ? "events" : "tools");
+  useEffect(() => { if (requestedPanel === "events") setActiveTab("events"); }, [requestedPanel]);
   // While Compare runs clients, the tools are the selected pane's.
   const comparePane = useSelectedComparePane();
 
@@ -72,9 +81,19 @@ export function PlaygroundLeftRail({
         <TabButton
           icon={Hammer}
           label="Tools"
-          isActive={activeTab === "tools"}
+          isActive={
+            activeTab === "tools" || (activeTab === "events" && !EventsPane)
+          }
           onClick={() => handleTabClick("tools")}
         />
+        {EventsPane ? (
+          <TabButton
+            icon={Radio}
+            label="Events"
+            isActive={activeTab === "events"}
+            onClick={() => handleTabClick("events")}
+          />
+        ) : null}
         <TabButton
           icon={History}
           label="Sessions"
@@ -95,22 +114,32 @@ export function PlaygroundLeftRail({
         ) : null}
       </div>
       <div className="flex-1 min-h-0">
-        {activeTab === "sessions" ? (
+        {activeTab === "events" && events && EventsPane ? (
+          <div className="flex h-full min-h-0 flex-col">
+            {comparePane && ComparePaneSelect ? (
+              <ComparePaneSelect selected={comparePane} />
+            ) : null}
+            <div className="min-h-0 flex-1">
+              <EventsPane key={events.draftKey} />
+            </div>
+          </div>
+        ) : activeTab === "sessions" ? (
           <SessionsBody />
         ) : (
           <div className="flex h-full min-h-0 flex-col">
-            {comparePane ? <ComparePaneSelect selected={comparePane} /> : null}
+            {comparePane && ComparePaneSelect ? (
+              <ComparePaneSelect selected={comparePane} />
+            ) : null}
             <div className="min-h-0 flex-1">
               <ToolsBody
                 previewedHostId={
                   comparePane ? comparePane.hostId : (previewedHostId ?? null)
                 }
-                serverNames={comparePane?.serverNames ?? null}
                 comparePane={comparePane}
                 projectId={projectId ?? null}
               />
             </div>
-            <IncludedPluginToolsSection />
+            {IncludedPluginToolsSection ? <IncludedPluginToolsSection /> : null}
           </div>
         )}
       </div>
@@ -149,6 +178,7 @@ function TabButton({
 
 function SessionsBody() {
   const bridge = usePlaygroundChatHistoryBridge();
+  const ChatHistoryRail = useClientPageDevtools()?.view("sessions");
   if (!bridge) {
     return (
       <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
@@ -156,7 +186,7 @@ function SessionsBody() {
       </div>
     );
   }
-  return (
+  return ChatHistoryRail ? (
     <ChatHistoryRail
       activeSessionId={bridge.activeSessionId}
       hostStyle={bridge.hostStyle}
@@ -175,23 +205,21 @@ function SessionsBody() {
       onArchiveAllSettled={bridge.onArchiveAllSettled}
       onSessionAction={bridge.onSessionAction}
     />
-  );
+  ) : null;
 }
 
 function ToolsBody({
   previewedHostId,
-  serverNames,
   comparePane,
   projectId,
 }: {
   previewedHostId: string | null;
-  /** A Compare pane's own servers, or null for every active server. */
-  serverNames: string[] | null;
   /** The selected Compare pane, whose environment (or none) the rail shows. */
   comparePane: ComparePaneOption | null;
   projectId: string | null;
 }) {
   const state = usePlaygroundStateContext();
+  const toolRuns = useClientPageDevtools()?.view("tool-runs");
   const [pendingScope, setPendingScope] = useState<string | null>(null);
   const scope = `${projectId ?? state.activeProjectId}:${comparePane?.paneId}:${previewedHostId}`;
   const handlePendingChange = useCallback(
@@ -202,12 +230,30 @@ function ToolsBody({
     },
     [scope],
   );
-  const activeServerNames = serverNames
-    ? serverNames.filter((name) => {
-        const status = state.servers[name]?.connectionStatus;
-        return status === "connected" || status === "connecting";
-      })
-    : state.activeServerNames;
+  const paneServerNames = comparePane?.serverNames ?? null;
+  const pendingSignIn = usePendingSignIns();
+  const activeServerNames = (
+    paneServerNames
+      ? paneServerNames.filter((name) => {
+          const status = state.servers[name]?.connectionStatus;
+          return status === "connected" || status === "connecting";
+        })
+      : state.activeServerNames
+  ).filter(
+    // Switching panes for a retried sign-in would close the picker it runs in.
+    (name) =>
+      state.servers[name]?.connectionStatus !== "connecting" ||
+      !pendingSignIn(name)?.restarted,
+  );
+  const offlinePaneServers = Object.fromEntries(
+    (paneServerNames ?? []).flatMap((name) => {
+      const server = state.servers[name];
+      return server && server.connectionStatus !== "connected"
+        ? [[name, server] as const]
+        : [];
+    }),
+  );
+  const offlinePaneServerNames = Object.keys(offlinePaneServers);
   // The agent browser the previewed host attaches, if any: the six `browser_*`
   // tools plus whatever the page it has open offers. Resolved HERE, beside the
   // harness built-ins, and fed into both panes below for the same reason they
@@ -218,18 +264,8 @@ function ToolsBody({
     projectId,
     hostId: previewedHostId,
   });
-  // When the previewed host runs a harness (e.g. Claude Code), surface its
-  // native built-in tools so the panel isn't empty/tool-less. Resolved once
-  // here and fed into BOTH the multi-server pane and the zero-server fallback.
   const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
     useHarnessBuiltinTools(previewedHostId);
-  // Whether those built-ins execute on the USER'S machine rather than in a
-  // cloud sandbox — the label the panel puts on them, and the one claim about
-  // containment the product must never get wrong.
-  const builtinToolsRunLocally = useLocalHarnessRunsHere({
-    projectId,
-    harnessId: previewedHarnessId,
-  });
   // ENVIRONMENT MODE: the panes below read the browser's own connections,
   // which environment turns never create (the backend connects per message) —
   // so they'd report "No tools found" while tools execute fine in chat. Read
@@ -239,6 +275,8 @@ function ToolsBody({
   // tools instead.
   const environmentsEnabled = useProjectEnvironmentsEnabled();
   const [storedEnvironmentId] = usePreviewedEnvironmentId(projectId);
+  if (!toolRuns) return null;
+  const { EnvironmentToolsPane, MultiServerToolsPaneInner } = toolRuns;
   // While comparing, the selected pane's environment and its narrowing; the
   // page's own environment rests until single chat.
   const environmentId = !environmentsEnabled
@@ -255,21 +293,42 @@ function ToolsBody({
       />
     );
   }
-  // The Playground is multi-server by nature: its active set mirrors the
-  // connected servers. Aggregate tools across ALL active servers whenever
-  // there's at least one — not only when there's more than one. Using `> 1`
-  // meant disconnecting down to a single server fell back to the single-
-  // server pane (keyed on the stale `serverName` pointer), so the remaining
-  // server's tools vanished. Only the zero-server case falls back to
-  // PlaygroundLeft for its empty/onboarding state.
-  if (activeServerNames.length >= 1 && pendingScope !== scope) {
+  // An explicitly assigned Compare server stays in the rail when its
+  // connection closes, so it can be reconnected without changing the pane.
+  if (
+    (activeServerNames.length > 0 || offlinePaneServerNames.length > 0) &&
+    pendingScope !== scope
+  ) {
     return (
       <MultiServerToolsPaneInner
         previewedHarnessId={previewedHarnessId}
         activeServerNames={activeServerNames}
         builtinTools={harnessBuiltinTools}
-        builtinToolsRunLocally={builtinToolsRunLocally}
         browserTools={browserTools}
+        serverConnectionControl={
+          offlinePaneServerNames.length > 0 ? (
+            <div className="space-y-2 px-3 pb-2 text-xs text-muted-foreground">
+              {offlinePaneServerNames.map((name) => (
+                <p key={name}>
+                  {name} ·{" "}
+                  {
+                    getConnectionStatusMeta(
+                      offlinePaneServers[name].connectionStatus,
+                    ).label
+                  }
+                </p>
+              ))}
+              {state.ensureServersReady ? (
+                <PlaygroundServerConnectButton
+                  key={scope}
+                  servers={offlinePaneServers}
+                  catalogKnown={state.areServersHydrated}
+                  ensureServersReady={state.ensureServersReady}
+                />
+              ) : null}
+            </div>
+          ) : undefined
+        }
       />
     );
   }
@@ -281,7 +340,6 @@ function ToolsBody({
       key={scope}
       previewedHarnessId={previewedHarnessId}
       builtinTools={harnessBuiltinTools}
-      builtinToolsRunLocally={builtinToolsRunLocally}
       browserTools={browserTools}
       onChooseServer={comparePane?.onServerChosen}
       onPendingChange={handlePendingChange}
@@ -295,20 +353,21 @@ function ToolsBody({
 function ZeroServerToolsBody({
   previewedHarnessId,
   builtinTools,
-  builtinToolsRunLocally,
   browserTools,
   onChooseServer,
   onPendingChange,
 }: {
   previewedHarnessId?: string | null;
   builtinTools: HarnessBuiltinToolInfo[];
-  builtinToolsRunLocally: boolean;
   browserTools: BrowserToolsState;
   onChooseServer?: (name: string) => (() => void) | undefined;
   onPendingChange: (pending: boolean) => void;
 }) {
   const state = usePlaygroundStateContext();
   const { onConnect } = state;
+  const PlaygroundLeft =
+    useClientPageDevtools()?.view("tool-runs")?.PlaygroundLeft;
+  if (!PlaygroundLeft) return null;
 
   return (
     <>
@@ -333,7 +392,6 @@ function ZeroServerToolsBody({
         onDeleteRequest={state.savedRequestsHook.handleDeleteRequest}
         showLogger={false}
         builtinTools={builtinTools}
-        builtinToolsRunLocally={builtinToolsRunLocally}
         browserTools={browserTools}
         hasConnectedServer={false}
         connectServerControl={

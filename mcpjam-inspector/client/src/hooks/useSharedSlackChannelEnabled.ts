@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const SHARED_SLACK_CHANNEL_FEATURE_FLAG = "shared-slack-channel-enabled";
 

@@ -1,3 +1,5 @@
+import { checkProperty } from "@mcpjam/testing/property";
+import { STARTUP_RECOVERY_DEADLINE_MS } from "@/shared/app-load-stall";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
@@ -77,6 +79,94 @@ describe("transient guest bootstrap recovery", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("retries a stalled guest request before the deadline and reports persistent timeouts", async () => {
+    // Native AbortSignal.timeout runs outside Vitest's fake clock.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(
+        () => controller.abort(new DOMException("", "TimeoutError")),
+        ms,
+      );
+      return controller.signal;
+    });
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const phase = draw.pick(["headers", "body"]);
+        const callers = draw.pick([0, 1, 3]);
+        const persistent = draw.pick([false, true]);
+        draw.saw(phase);
+        draw.saw(persistent ? "outage" : "recovered");
+        draw.saw(`callers-${callers}`);
+        clearGuestSession();
+        reportCaught.mockClear();
+        useSessionRefreshStore.getState().clear();
+        let first = true;
+        const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => {
+          if (!first && !persistent) return Response.json(session());
+          first = false;
+          const stalled = new Promise<never>((_, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            );
+          });
+          if (phase === "headers") return stalled;
+          const response = new Response();
+          vi.spyOn(response, "json").mockReturnValue(stalled);
+          return response;
+        });
+        vi.stubGlobal("fetch", fetch);
+        const { result, unmount } = renderHook(() => useUnifiedConvexAuth());
+        try {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(10_000);
+          });
+          expect(result.current.isAuthenticated).toBe(false);
+          const joined = Array.from({ length: callers }, () =>
+            getGuestBearerToken(),
+          );
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(
+              STARTUP_RECOVERY_DEADLINE_MS - 10_001,
+            );
+          });
+          expect(fetch).toHaveBeenCalledTimes(2);
+          expect(await Promise.all(joined)).toEqual(Array(callers).fill(null));
+          if (persistent) {
+            await act(async () => {
+              await vi.advanceTimersByTimeAsync(40_000);
+            });
+            expect(fetch).toHaveBeenCalledTimes(4);
+            expect(result.current.isAuthenticated).toBe(false);
+            expect(useSessionRefreshStore.getState()).toMatchObject({
+              status: "failed",
+              kind: "transient",
+            });
+            expect(reportCaught).toHaveBeenCalledTimes(1);
+          } else {
+            expect(result.current.isAuthenticated).toBe(true);
+            expect(await result.current.fetchAccessToken()).toBe(
+              session().token,
+            );
+          }
+        } finally {
+          unmount();
+        }
+      },
+      { everyCase: true, maxCases: 12 },
+    );
+    expect(cases).toBe(12);
+    expect(saw).toEqual({
+      headers: 6,
+      body: 6,
+      outage: 6,
+      recovered: 6,
+      "callers-0": 4,
+      "callers-1": 4,
+      "callers-3": 4,
+    });
   });
 
   it("exposes Retry and recovers automatically without reloading", async () => {

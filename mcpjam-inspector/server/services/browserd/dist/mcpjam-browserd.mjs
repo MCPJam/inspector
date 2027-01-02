@@ -30,7 +30,21 @@ var BROWSERD_WEBMCP_FEATURES = [
    */
   "navigation-stop",
   /** A callback stop can remain armed between commands on the same tab. */
-  "navigation-stop-persistent"
+  "navigation-stop-persistent",
+  /**
+   * `observe {mode:"text"}` takes a `rootSelector` and reads that element's
+   * text, and a `rootSelector` may use Playwright's selector syntax. Without
+   * it the server must not send a scoped text read: an old daemon ignores
+   * `rootSelector` there and answers with the whole page's text.
+   */
+  "element-text",
+  /**
+   * `POST /v1/profile/export` takes `excludeOrigins` and clears each one's
+   * cookies and site storage before the archive is read. Without it the server
+   * must not save a profile that has to leave a site's session behind: an old
+   * daemon ignores the body and archives everything.
+   */
+  "profile-export-exclusions"
 ];
 var BROWSERD_PUBLIC_NETWORK_FEATURE = "network-public-only";
 var BROWSERD_OBSERVATION_VIEWPORT = {
@@ -1304,7 +1318,7 @@ function openTunnel(grant) {
     `x-mcpjam-preview-key: ${grant.key}`,
     ...Object.entries(grant.upstreamHeaders).map(([k, v]) => `${k}: ${v}`)
   ].join("\r\n");
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve3, reject) => {
     const socket = secure ? tls.connect({ host: url.hostname, servername: url.hostname, port }) : net.connect(port, url.hostname);
     socket.once(
       secure ? "secureConnect" : "connect",
@@ -1331,7 +1345,7 @@ function openTunnel(grant) {
       socket.off("close", onClose);
       const rest = buf.subarray(end + 4);
       if (rest.length) socket.unshift(rest);
-      resolve2(socket);
+      resolve3(socket);
     };
     const onClose = () => reject(new Error("tunnel_closed"));
     socket.on("data", onData);
@@ -1463,10 +1477,10 @@ var WorkspacePreviewRelay = class {
       socket.once("close", () => this.sockets.delete(socket));
     });
     server.on("upgrade", (req, client, head) => {
-      let gone = false;
+      let gone2 = false;
       client.on("error", () => client.destroy());
       client.once("close", () => {
-        gone = true;
+        gone2 = true;
       });
       if (previewRequestRefusal(req.headers, port, this.granted())) {
         client.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -1474,7 +1488,7 @@ var WorkspacePreviewRelay = class {
       }
       openTunnel(relay.grant).then(
         (tunnel) => {
-          if (gone) return void tunnel.destroy();
+          if (gone2) return void tunnel.destroy();
           const lines = [`${req.method} ${req.url} HTTP/1.1`];
           for (let i = 0; i < req.rawHeaders.length; i += 2)
             lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
@@ -1494,11 +1508,11 @@ var WorkspacePreviewRelay = class {
   }
 };
 function listen(server, port, host2) {
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve3, reject) => {
     server.once("error", reject);
     server.listen(port, host2, () => {
       server.off("error", reject);
-      resolve2();
+      resolve3();
     });
   });
 }
@@ -1638,8 +1652,8 @@ function createVideoRecorder(options) {
     }
     let settleExit = () => {
     };
-    const exited = new Promise((resolve2) => {
-      settleExit = resolve2;
+    const exited = new Promise((resolve3) => {
+      settleExit = resolve3;
     });
     const entry = {
       id: args.id,
@@ -1731,13 +1745,13 @@ function createVideoRecorder(options) {
       let timer;
       await Promise.race([
         entry.exited,
-        new Promise((resolve2) => {
+        new Promise((resolve3) => {
           timer = setTimer(() => {
             try {
               entry.child.kill("SIGKILL");
             } catch {
             }
-            resolve2();
+            resolve3();
           }, graceMs);
         })
       ]);
@@ -2013,6 +2027,7 @@ var BrowserdRequestHandler = class {
   captureTypedText;
   recorder;
   profileExport;
+  stopForSnapshot;
   preview;
   /**
    * How many frame streams are open, asked of the stream host.
@@ -2034,6 +2049,7 @@ var BrowserdRequestHandler = class {
    */
   lastActivityAt = null;
   retiring = false;
+  snapshotState;
   suspensionId = null;
   completedSuspensions = /* @__PURE__ */ new Set();
   activeOperations = 0;
@@ -2064,6 +2080,7 @@ var BrowserdRequestHandler = class {
     this.captureTypedText = deps.captureTypedText === true;
     this.recorder = deps.recorder;
     this.profileExport = deps.profileExport;
+    this.stopForSnapshot = deps.stopForSnapshot;
     this.preview = deps.preview;
   }
   /**
@@ -2101,8 +2118,10 @@ var BrowserdRequestHandler = class {
    * an Origin gets 401, not 403, so a caller learns nothing about the second
    * check from failing the first.
    */
-  authorize(req) {
-    if (!constantTimeEquals(presentedBearer(req.authorization), this.token)) {
+  authorize(req, onExpiry) {
+    const presented = req.authorization === void 0 ? req.browserdToken ?? "" : presentedBearer(req.authorization);
+    const valid = typeof this.token === "string" ? constantTimeEquals(presented, this.token) : this.token(presented, req.path);
+    if (!valid) {
       return { status: 401 };
     }
     if (req.origin !== void 0) {
@@ -2118,6 +2137,7 @@ var BrowserdRequestHandler = class {
         status: 503,
         body: { error: "browser_sleeping", bootId: this.bootId }
       };
+    if (typeof valid === "number") onExpiry?.(valid);
     return void 0;
   }
   async handle(req) {
@@ -2134,10 +2154,15 @@ var BrowserdRequestHandler = class {
       if (req.method !== "GET" && req.method !== "HEAD") {
         return { status: 405, headers: { allow: "GET, HEAD" } };
       }
+      if (this.snapshotState)
+        return { status: 200, body: { ok: true, state: this.snapshotState } };
       const health = await this.driver.health();
       return health.ok ? { status: 200, body: { ok: true } } : { status: 503, body: { ok: false, detail: health.detail } };
     }
-    const refusal = this.authorize(req);
+    let expiresAt;
+    const refusal = this.authorize(req, (expiry) => {
+      expiresAt = expiry;
+    });
     if (refusal) return refusal;
     if (req.path === "/v1/lifecycle" && req.method === "POST") {
       let body;
@@ -2158,6 +2183,19 @@ var BrowserdRequestHandler = class {
         this.suspensionId = null;
         this.completedSuspensions.add(body.operationId);
         return { status: 200, body: { ok: true, bootId: this.bootId } };
+      }
+      if (body.action === "stop_for_snapshot" && this.stopForSnapshot) {
+        if (this.suspensionId && this.suspensionId !== body.operationId || this.completedSuspensions.has(body.operationId) || !this.tryRetireIfIdle())
+          return { status: 409 };
+        this.snapshotState = "stopping_for_snapshot";
+        try {
+          await this.stopForSnapshot();
+          this.snapshotState = "stopped_for_snapshot";
+          return { status: 200, body: { ok: true, bootId: this.bootId } };
+        } catch {
+          this.snapshotState = void 0;
+          return { status: 503, body: { error: "snapshot_not_ready" } };
+        }
       }
       if (body.action !== "prepare_sleep") return { status: 400 };
       if (this.completedSuspensions.has(body.operationId) || this.completedSuspensions.size >= 4096)
@@ -2184,6 +2222,11 @@ var BrowserdRequestHandler = class {
         return { status: 405, headers: { allow: "POST" } };
       }
       return this.handleCommand(req);
+    }
+    if (req.path === "/v1/vnc" && typeof this.token !== "string") {
+      if (req.method !== "GET") return { status: 405 };
+      const { ok } = await this.driver.health();
+      return { status: ok ? 200 : 503, body: { ok, bootId: this.bootId, expiresAt } };
     }
     if (req.path === "/v1/status") {
       if (req.method !== "GET") {
@@ -2233,7 +2276,7 @@ var BrowserdRequestHandler = class {
       if (req.method !== "POST") {
         return { status: 405, headers: { allow: "POST" } };
       }
-      return this.handleProfileExport();
+      return this.handleProfileExport(req);
     }
     if (req.path === "/v1/input") {
       if (req.method !== "POST") {
@@ -2466,9 +2509,13 @@ var BrowserdRequestHandler = class {
     });
     return { status: 200, body: { viewport, bootId: this.bootId } };
   }
-  async handleProfileExport() {
+  async handleProfileExport(req) {
     if (!this.profileExport) {
       return { status: 501, body: { error: "profile_export_unavailable" } };
+    }
+    const excludeOrigins = parseExcludeOrigins(req.body);
+    if (!excludeOrigins) {
+      return { status: 400, body: { error: "invalid_exclude_origins", bootId: this.bootId } };
     }
     if (!this.queue.isIdle?.()) {
       return { status: 409, body: { error: "profile_busy" } };
@@ -2482,7 +2529,7 @@ var BrowserdRequestHandler = class {
       return { status: 423, body: { error: "lease_held" } };
     }
     try {
-      const archive = await this.profileExport();
+      const archive = await this.profileExport({ excludeOrigins });
       return {
         status: 200,
         body: archive,
@@ -3262,6 +3309,33 @@ function isValidCommand(value) {
   const candidate = value;
   return typeof candidate.commandId === "string" && candidate.commandId.length > 0 && typeof candidate.source === "string" && typeof candidate.action === "object" && candidate.action !== null && (candidate.tabId === void 0 || typeof candidate.tabId === "string") && (candidate.holder === void 0 || typeof candidate.holder === "string");
 }
+function parseExcludeOrigins(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(body || "{}");
+  } catch {
+    return void 0;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return void 0;
+  const raw = parsed.excludeOrigins;
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw) || raw.length > 16) return void 0;
+  const origins = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") return void 0;
+    let url;
+    try {
+      url = new URL(entry);
+    } catch {
+      return void 0;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:" || url.origin !== entry) {
+      return void 0;
+    }
+    origins.push(entry);
+  }
+  return origins;
+}
 
 // shared/browser-viewport-policy.ts
 var BROWSER_VIEWPORT_POLICY = {
@@ -3280,6 +3354,76 @@ var JPEG_RECOVERY_POLICY = {
   probeMs: 1e4,
   maxProbeMs: 6e4
 };
+
+// server/services/browserd/daemon/desktop-pass.ts
+import { createPublicKey, verify } from "node:crypto";
+function disconnectAtExpiry(res) {
+  return (expiresAt) => {
+    const timer = setTimeout(() => res.destroy(), Math.max(0, expiresAt - Date.now()));
+    res.once("close", () => clearTimeout(timer));
+  };
+}
+function scopeFor(path) {
+  switch (path) {
+    case "/v1/status":
+      return "status";
+    case "/v1/lifecycle":
+      return "lifecycle";
+    case "/v1/vnc":
+      return "vnc";
+    case "/v1/frames":
+      return "stream";
+    case "/v1/commands":
+    case "/v1/lease":
+    case "/v1/policy":
+    case "/v1/record":
+    case "/v1/profile/export":
+    case "/v1/input":
+    case "/v1/trace":
+    case "/v1/artifact":
+    case "/v1/state":
+    case "/v1/pane-command":
+    case "/v1/viewport":
+    case "/v1/preview":
+      return "cdp";
+    default:
+      return null;
+  }
+}
+function desktopVerifier(env) {
+  const pem = env.MCPJAM_BROWSERD_PUBLIC_KEY;
+  if (pem === void 0) return;
+  const name = env.MCPJAM_DESKTOP_NAME?.trim();
+  const uid = env.MCPJAM_DESKTOP_UID?.trim();
+  if (!name || !uid || !pem.trim().startsWith("-----BEGIN PUBLIC KEY-----"))
+    throw new Error("Expected a desktop identity and pinned public key");
+  const key = createPublicKey(pem);
+  if (key.asymmetricKeyType !== "rsa" || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048)
+    throw new Error("Expected an RSA public key of at least 2048 bits");
+  return (pass, path) => {
+    const scope = scopeFor(path);
+    if (!scope || pass.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(pass))
+      return false;
+    const [header, payload, signature] = pass.split(".");
+    try {
+      if (!verify(
+        "RSA-SHA256",
+        Buffer.from(header + "." + payload),
+        key,
+        Buffer.from(signature, "base64url")
+      ))
+        return false;
+      const h = JSON.parse(Buffer.from(header, "base64url").toString());
+      const p = JSON.parse(Buffer.from(payload, "base64url").toString());
+      const now = Math.floor(Date.now() / 1e3);
+      const skew = 5;
+      const valid = h.alg === "RS256" && h.kid === "desktop-access-1" && h.crit === void 0 && p.iss === "mcpjam:desktop-access" && p.aud === name + ":" + uid && p.scope === scope && typeof p.jti === "string" && p.jti.trim().length > 0 && Number.isSafeInteger(p.iat) && Number.isSafeInteger(p.exp) && p.iat <= now + skew && p.exp > now - skew && p.exp > p.iat && p.exp - p.iat <= 300 && (p.nbf === void 0 || Number.isSafeInteger(p.nbf) && p.nbf <= now + skew);
+      return valid ? p.exp * 1e3 : false;
+    } catch {
+      return false;
+    }
+  };
+}
 
 // shared/browserd-frame-stream.ts
 var FRAME_STREAM_VERSION = 1;
@@ -3412,7 +3556,7 @@ function createFrameStreamHost(handler, options = {}) {
   const open = /* @__PURE__ */ new Set();
   function handle(args) {
     const { req, res, daemonRequest } = args;
-    const refusal = handler.authorize(daemonRequest);
+    const refusal = handler.authorize(daemonRequest, disconnectAtExpiry(res));
     if (refusal) {
       writeJson(res, refusal.status, refusal.body);
       return true;
@@ -4036,7 +4180,7 @@ var DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
 var BodyTooLargeError = class extends Error {
 };
 function readRequestBody(req, limitBytes) {
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve3, reject) => {
     const chunks = [];
     let size = 0;
     let refused = false;
@@ -4051,7 +4195,7 @@ function readRequestBody(req, limitBytes) {
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve2(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve3(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
 }
@@ -4096,18 +4240,19 @@ function createDaemonServer(handler, options = {}) {
       writeResponse(res, { status: 404 });
       return;
     }
+    const request2 = {
+      method: req.method ?? "GET",
+      path,
+      origin: headerValue(req.headers.origin),
+      authorization: headerValue(req.headers.authorization),
+      browserdToken: headerValue(req.headers["x-mcpjam-browserd-token"]),
+      query
+    };
     if (path === "/v1/frames") {
       frames.handle({
         req,
         res,
-        daemonRequest: {
-          method: req.method ?? "GET",
-          path,
-          origin: headerValue(req.headers.origin),
-          authorization: headerValue(req.headers.authorization),
-          body: "",
-          query
-        }
+        daemonRequest: { ...request2, body: "" }
       });
       return;
     }
@@ -4123,14 +4268,7 @@ function createDaemonServer(handler, options = {}) {
           return;
         }
       }
-      const response = await handler.handle({
-        method: req.method ?? "GET",
-        path,
-        origin: headerValue(req.headers.origin),
-        authorization: headerValue(req.headers.authorization),
-        body,
-        query
-      });
+      const response = await handler.handle({ ...request2, body });
       writeResponse(res, response);
     })().catch(() => {
       if (!res.headersSent) writeResponse(res, { status: 500 });
@@ -4177,6 +4315,7 @@ function buildBrowserdStack(driver, config) {
     ...config.video ? { setVideoTier: (tier) => config.video?.setTier(tier) } : {},
     ...config.recorder ? { recorder: config.recorder } : {},
     ...config.profileExport ? { profileExport: config.profileExport } : {},
+    stopForSnapshot: config.stopForSnapshot,
     ...config.preview ? { preview: config.preview } : {}
   });
   const { server, frames } = createDaemonServer(handler, {
@@ -4880,15 +5019,21 @@ async function readScrollableNodes(cdp) {
   return found;
 }
 var DOCUMENT_SCROLLER_NAMES = /* @__PURE__ */ new Set(["HTML", "BODY"]);
-async function resolveBackendNodeId(cdp, selector) {
+async function resolveBackendNodeId(cdp, selector, otherwise) {
   try {
     const doc = await cdp.send("DOM.getDocument", { depth: 0 });
     const rootNodeId = doc?.root?.nodeId;
     if (rootNodeId === void 0) return null;
-    const found = await cdp.send("DOM.querySelector", {
-      nodeId: rootNodeId,
-      selector
-    });
+    let found;
+    try {
+      found = await cdp.send("DOM.querySelector", {
+        nodeId: rootNodeId,
+        selector
+      });
+    } catch (refused) {
+      if (!otherwise) throw refused;
+      return await otherwise(selector);
+    }
     if (!found?.nodeId) return null;
     const described = await cdp.send("DOM.describeNode", {
       nodeId: found.nodeId
@@ -5799,8 +5944,8 @@ var SessionBarrier = class {
   request(size) {
     this.pending = size;
     if (this.pendingSince === 0) this.pendingSince = this.now();
-    const settled = new Promise((resolve2) => {
-      this.requestWaiters.push(resolve2);
+    const settled = new Promise((resolve3) => {
+      this.requestWaiters.push(resolve3);
     });
     this.clearTimer(this.debounceHandle);
     this.debounceHandle = this.setTimer(() => {
@@ -5854,7 +5999,7 @@ var SessionBarrier = class {
     this.resizing = this.apply(size).catch(() => {
     }).then(() => {
       this.resizing = null;
-      for (const resolve2 of waiters) resolve2();
+      for (const resolve3 of waiters) resolve3();
       this.maybeResize();
     });
   }
@@ -7187,8 +7332,8 @@ var WebMcpBridge = class {
       }
       throw error;
     }
-    const output = await new Promise((resolve2, reject) => {
-      const waiter = { resolve: resolve2, reject, cdp: owner };
+    const output = await new Promise((resolve3, reject) => {
+      const waiter = { resolve: resolve3, reject, cdp: owner };
       const early = this.earlyResponses.get(invocationId);
       if (early) {
         this.earlyResponses.delete(invocationId);
@@ -7752,8 +7897,8 @@ function createTabViewport(cdp, options) {
       try {
         await Promise.race([
           stop(),
-          new Promise((resolve2) => {
-            timer = setTimeout(resolve2, 1e3);
+          new Promise((resolve3) => {
+            timer = setTimeout(resolve3, 1e3);
           })
         ]);
       } finally {
@@ -7906,6 +8051,12 @@ var ActError2 = class extends Error {
 };
 var LeaseTakenMidAct = class extends Error {
 };
+function nothingMatches(selector) {
+  return formatBrowserdError(
+    "unknown_selector",
+    `nothing on this page matches "${selector}"; re-observe the page and pick a selector from what it shows`
+  );
+}
 function withoutRefIndex(fields) {
   const { refs: _unstored, ...rest } = fields;
   return rest;
@@ -7962,8 +8113,8 @@ async function settleBridge(page) {
   try {
     await Promise.race([
       page.webmcp().catch(() => null),
-      new Promise((resolve2) => {
-        timer = setTimeout(() => resolve2(null), BRIDGE_SETTLE_MS);
+      new Promise((resolve3) => {
+        timer = setTimeout(() => resolve3(null), BRIDGE_SETTLE_MS);
       })
     ]);
   } finally {
@@ -9264,7 +9415,7 @@ var ChromiumDriver = class {
       case "screenshot":
         return this.observeScreenshot(tabId, entry, permit);
       case "text": {
-        return this.observeText(tabId, entry, permit);
+        return this.observeText(tabId, entry, permit, action.rootSelector);
       }
       case "a11y": {
         const rendered = await this.renderA11y(tabId, entry, action);
@@ -9393,11 +9544,19 @@ var ChromiumDriver = class {
    * because a tree has boundaries to drop at; running text has none, and a cut
    * string with a counted marker is honest about exactly that.
    */
-  async observeText(tabId, entry, permit) {
+  async observeText(tabId, entry, permit, rootSelector) {
+    const read = async () => {
+      const text2 = rootSelector === void 0 ? await entry.page.pageText() : await this.readElementText(entry, rootSelector);
+      if (typeof text2 === "string" || permit()) return text2;
+      return this.leaseBlockedResult(
+        "a person took control of this browser while this was running; the result was discarded and nothing was observed"
+      );
+    };
     const STABLE_ATTEMPTS = 2;
     let before = await this.snapshot(entry.page);
     for (let attempt = 0; attempt < STABLE_ATTEMPTS; attempt += 1) {
-      const text2 = await entry.page.pageText();
+      const text2 = await read();
+      if (typeof text2 !== "string") return text2;
       const after2 = await this.snapshot(entry.page);
       const output = this.cappedText(text2);
       if (before.url === after2.url && before.domSignal === after2.domSignal) {
@@ -9410,12 +9569,39 @@ var ChromiumDriver = class {
         "a person has taken control of this browser; nothing was observed"
       );
     }
-    const text = await entry.page.pageText();
+    const text = await read();
+    if (typeof text !== "string") return text;
     const after = await this.snapshot(entry.page);
     return {
       ...this.observation(tabId, entry, this.cappedText(text), after, permit),
       settled: false
     };
+  }
+  /**
+   * One element's text for a scoped text observation, found by Playwright's
+   * engine as an act's target is; otherwise the result that says why not.
+   */
+  async readElementText(entry, selector) {
+    if (!entry.page.elementText) {
+      return {
+        ok: false,
+        error: formatBrowserdError(
+          "unsupported_target",
+          `this browser reads only a whole page's text; observe {mode:"text"} without rootSelector`
+        )
+      };
+    }
+    let text;
+    try {
+      text = await entry.page.elementText(selector);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        error: formatBrowserdError("unsupported_target", message.split("\n")[0])
+      };
+    }
+    return text ?? { ok: false, error: nothingMatches(selector) };
   }
   /** The text observation's payload, cut to budget with the counted marker. */
   cappedText(text) {
@@ -9661,8 +9847,8 @@ var ChromiumDriver = class {
     this.stopPageCreated?.();
     await Promise.race([
       Promise.allSettled([...this.pendingTabs.values()]),
-      new Promise((resolve2) => {
-        const timer2 = setTimeout(resolve2, CLOSE_PENDING_TAB_GRACE_MS);
+      new Promise((resolve3) => {
+        const timer2 = setTimeout(resolve3, CLOSE_PENDING_TAB_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -9679,8 +9865,8 @@ var ChromiumDriver = class {
     try {
       await Promise.race([
         rendererCleanup,
-        new Promise((resolve2) => {
-          timer = setTimeout(resolve2, CLOSE_SURFACE_GRACE_MS);
+        new Promise((resolve3) => {
+          timer = setTimeout(resolve3, CLOSE_SURFACE_GRACE_MS);
         })
       ]);
     } finally {
@@ -10191,14 +10377,15 @@ var ChromiumDriver = class {
       }
       rootBackendNodeId = known.backendDOMNodeId;
     } else if (action.rootSelector !== void 0) {
-      const resolved = await resolveBackendNodeId(cdp, action.rootSelector);
+      const resolved = await resolveBackendNodeId(
+        cdp,
+        action.rootSelector,
+        entry.page.elementNodeId?.bind(entry.page)
+      );
       if (resolved === null) {
         return {
           ok: false,
-          error: {
-            ok: false,
-            error: `unknown_selector: nothing on this page matches "${action.rootSelector}"; re-observe the page and pick a selector from what it shows`
-          }
+          error: { ok: false, error: nothingMatches(action.rootSelector) }
         };
       }
       rootBackendNodeId = resolved;
@@ -10606,7 +10793,7 @@ function pinnedAddressOptions(addresses) {
     autoSelectFamilyAttemptTimeout: 250
   };
 }
-async function startLocalBrowserProxy(policy) {
+async function startLocalBrowserProxy(policy, options = {}) {
   const username = "browser";
   const password = randomBytes4(32).toString("hex");
   const expected = Buffer.from(
@@ -10614,9 +10801,10 @@ async function startLocalBrowserProxy(policy) {
   );
   const sockets = /* @__PURE__ */ new Set();
   let closed = false;
+  let remaining = options.maxTransferBytes ?? Infinity;
   const authorized = (req) => {
     const actual = Buffer.from(req.headers["proxy-authorization"] ?? "");
-    return !closed && policy.isActive() && actual.length === expected.length && timingSafeEqual2(actual, expected);
+    return !closed && remaining > 0 && policy.isActive() && actual.length === expected.length && timingSafeEqual2(actual, expected);
   };
   const server = createServer2(
     { maxHeaderSize: 64 * 1024, requestTimeout: 12e4 },
@@ -10673,11 +10861,19 @@ async function startLocalBrowserProxy(policy) {
     }
   );
   function track(socket) {
-    if (closed || sockets.size >= 256) {
+    if (closed || remaining <= 0 || sockets.size >= 256) {
       socket.destroy();
       return;
     }
     sockets.add(socket);
+    if (options.maxTransferBytes !== void 0) {
+      socket.on("data", (chunk) => {
+        remaining -= chunk.length;
+        if (remaining <= 0) {
+          for (const connection of sockets) connection.destroy();
+        }
+      });
+    }
     socket.once("close", () => sockets.delete(socket));
     socket.on("error", () => socket.destroy());
   }
@@ -10749,11 +10945,11 @@ ${headers.map(
   server.on("upgrade", (req, socket, head) => {
     void tunnel(req, socket, head, true);
   });
-  await new Promise((resolve2, reject) => {
+  await new Promise((resolve3, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       server.off("error", reject);
-      resolve2();
+      resolve3();
     });
   });
   const address = server.address();
@@ -10768,7 +10964,7 @@ ${headers.map(
     unsubscribe?.();
     unregister();
     for (const socket of sockets) socket.destroy();
-    await new Promise((resolve2) => server.close(() => resolve2()));
+    await new Promise((resolve3) => server.close(() => resolve3()));
   };
   server.on("error", () => {
     void close();
@@ -10776,6 +10972,7 @@ ${headers.map(
   unsubscribe = policy.onRevoked(close);
   return {
     proxy: { server: url, username, password, bypass: "<-loopback>" },
+    exhausted: () => remaining <= 0,
     close
   };
 }
@@ -10879,11 +11076,11 @@ async function bundledChromiumMajorVersion() {
   try {
     const { createRequire } = await import("node:module");
     const { readFileSync: readFileSync2 } = await import("node:fs");
-    const { dirname, join: join4 } = await import("node:path");
+    const { dirname, join: join6 } = await import("node:path");
     const require_ = createRequire(import.meta.url);
     const root = dirname(require_.resolve("playwright-core/package.json"));
     resolved = chromiumMajorFromManifest(
-      readFileSync2(join4(root, "browsers.json"), "utf8")
+      readFileSync2(join6(root, "browsers.json"), "utf8")
     );
   } catch {
   }
@@ -11003,6 +11200,91 @@ function defaultIsAlive(pid) {
     return true;
   } catch (err) {
     return err.code === "EPERM";
+  }
+}
+
+// server/services/browserd/daemon/engine-element.ts
+import { randomUUID as randomUUID4 } from "node:crypto";
+var READ_TIMEOUT_MS = 2e3;
+var VANISHED = /TimeoutError|Execution context was destroyed|frame was detached/;
+var MARK = "data-mcpjam-element";
+function vanished(error) {
+  return error instanceof Error && VANISHED.test(`${error.name} ${error.message}`);
+}
+async function elementText(locator, selector) {
+  const first = locator(selector).first();
+  if (await first.count() === 0) return null;
+  try {
+    return await first.innerText({ timeout: READ_TIMEOUT_MS });
+  } catch (error) {
+    if (vanished(error)) return null;
+    throw error;
+  }
+}
+async function elementNodeId(locator, cdp, selector) {
+  const first = locator(selector).first();
+  if (await first.count() === 0) return null;
+  let handle;
+  try {
+    handle = await first.elementHandle({ timeout: READ_TIMEOUT_MS });
+  } catch (error) {
+    if (vanished(error)) return null;
+    throw error;
+  }
+  const token = randomUUID4();
+  try {
+    await handle.evaluate(
+      (element, [name, value]) => element.setAttribute(name, value),
+      [MARK, token]
+    );
+    const marked = `[${MARK}="${token}"]`;
+    return await resolveBackendNodeId(cdp, marked) ?? await markedInShadowRoot(cdp, marked);
+  } finally {
+    await unmark(handle);
+  }
+}
+var FIND_THROUGH_SHADOW_ROOTS = `(selector) => {
+  const walk = (root) => {
+    const hit = root.querySelector(selector);
+    if (hit) return hit;
+    for (const host of root.querySelectorAll("*")) {
+      const inner = host.shadowRoot ? walk(host.shadowRoot) : null;
+      if (inner) return inner;
+    }
+    return null;
+  };
+  return walk(document);
+}`;
+async function markedInShadowRoot(cdp, selector) {
+  try {
+    const found = await cdp.send("Runtime.evaluate", {
+      expression: `(${FIND_THROUGH_SHADOW_ROOTS})(${JSON.stringify(selector)})`
+    });
+    const objectId = found?.result?.objectId;
+    if (!objectId) return null;
+    try {
+      const described = await cdp.send("DOM.describeNode", { objectId });
+      return described?.node?.backendNodeId ?? null;
+    } finally {
+      try {
+        await cdp.send("Runtime.releaseObject", { objectId });
+      } catch {
+      }
+    }
+  } catch {
+    return null;
+  }
+}
+async function unmark(handle) {
+  try {
+    await handle.evaluate(
+      (element, name) => element.removeAttribute(name),
+      MARK
+    );
+  } catch (error) {
+    if (!vanished(error)) throw error;
+  } finally {
+    await handle.dispose();
   }
 }
 
@@ -11140,6 +11422,7 @@ function wrapPage(page, localSecurity = false, localBudget) {
   let webmcpPromise = null;
   let attachedBridge = null;
   let cdpPromise = null;
+  const locate = page.locator?.bind(page);
   const adapted = {
     async goto(url) {
       await page.goto(url, {
@@ -11244,6 +11527,13 @@ function wrapPage(page, localSecurity = false, localBudget) {
         return "";
       }
     },
+    ...locate ? {
+      elementText: (selector) => elementText(locate, selector),
+      async elementNodeId(selector) {
+        const session = await adapted.cdp();
+        return session ? elementNodeId(locate, session, selector) : null;
+      }
+    } : {},
     networkEntries: () => network.entries(),
     dropNetworkSince: (since) => network.dropSince(since),
     networkCursor: () => network.count(),
@@ -11378,10 +11668,10 @@ async function launchBrowserdContext(options) {
     await policy.assertActive();
   }
   if (policy && options.contextMode !== "ephemeral" && options.userDataDir) {
-    const { rm: rm2 } = await import("node:fs/promises");
-    const { join: join4 } = await import("node:path");
+    const { rm: rm3 } = await import("node:fs/promises");
+    const { join: join6 } = await import("node:path");
     for (const cache of ["Service Worker", "Cache", "Code Cache"]) {
-      await rm2(join4(options.userDataDir, "Default", cache), {
+      await rm3(join6(options.userDataDir, "Default", cache), {
         recursive: true,
         force: true
       });
@@ -11433,6 +11723,7 @@ async function launchBrowserdContext(options) {
       customExecutable: Boolean(options.executablePath)
     }) : void 0;
     const launchArgs = {
+      ...options.daemonHandlesSignals ? { handleSIGINT: false, handleSIGTERM: false } : {},
       ...proxy ? { proxy: proxy.proxy } : {},
       headless: options.headless ?? false,
       ...options.channel ? { channel: options.channel } : {},
@@ -11500,10 +11791,17 @@ async function launchBrowserdContext(options) {
     throw error;
   }
 }
+function cookieDomainsFor(host2) {
+  const name = host2.toLowerCase();
+  const labels = name.split(".");
+  const domains = labels.length < 2 || /^[\d.]+$/.test(name) || name.includes(":") ? [name] : labels.slice(0, -1).map((_, start) => labels.slice(start).join("."));
+  const escaped = domains.map((domain) => domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^\\.?(?:${escaped.join("|")})$`, "i");
+}
 var CONTEXT_CLOSE_GRACE_MS = 1e4;
 function closeGrace(ms = CONTEXT_CLOSE_GRACE_MS) {
-  return new Promise((resolve2) => {
-    const timer = setTimeout(resolve2, ms);
+  return new Promise((resolve3) => {
+    const timer = setTimeout(resolve3, ms);
     timer.unref?.();
   });
 }
@@ -11550,6 +11848,23 @@ function adaptContext(context, options = {}) {
     },
     isConnected() {
       return context.browser()?.isConnected() ?? true;
+    },
+    async clearOriginData(origins) {
+      if (origins.length === 0) return;
+      if (!context.newCDPSession || !context.clearCookies) {
+        throw new Error("This browser can't clear a site's data.");
+      }
+      const closed = await Promise.race([
+        Promise.all(context.pages().map((open) => open.close())).then(() => true),
+        closeGrace().then(() => false)
+      ]);
+      if (!closed) throw new Error("profile_export_pages_did_not_close");
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      for (const origin of origins) {
+        await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" });
+        await context.clearCookies({ domain: cookieDomainsFor(new URL(origin).hostname) });
+      }
     },
     async close() {
       try {
@@ -11713,7 +12028,7 @@ function isPublicWebUrl(raw) {
   }
   return WEB_PROTOCOLS.has(url.protocol) && isPublicHost(url.hostname);
 }
-function createPublicNetworkPolicy(resolve2 = lookup) {
+function createPublicNetworkPolicy(resolve3 = lookup) {
   return {
     isActive: () => true,
     onRevoked: () => () => {
@@ -11724,7 +12039,7 @@ function createPublicNetworkPolicy(resolve2 = lookup) {
       if (!Number.isInteger(port) || port < 1 || port > 65535 || !isPublicHost(name)) {
         throw new BrowserPolicyError(REFUSED);
       }
-      const addresses = isIP(name) ? [{ address: name, family: isIP(name) }] : await resolve2(name, { all: true, verbatim: true });
+      const addresses = isIP(name) ? [{ address: name, family: isIP(name) }] : await resolve3(name, { all: true, verbatim: true });
       if (addresses.length === 0 || addresses.some(({ address }) => !isPublicHost(address))) {
         throw new BrowserPolicyError(REFUSED);
       }
@@ -11734,7 +12049,10 @@ function createPublicNetworkPolicy(resolve2 = lookup) {
 }
 
 // server/services/browserd/daemon/prepare-browser-profile.ts
-import { readFile as readFile2, rm } from "node:fs/promises";
+import { createHash as createHash2 } from "node:crypto";
+import { readFile as readFile2, readdir as readdir2, rm } from "node:fs/promises";
+import { createServer as createServer3 } from "node:net";
+import { isAbsolute, join as join4, relative as relative2, resolve as resolve2, sep as sep2 } from "node:path";
 
 // server/services/browserd/profile-archive.ts
 import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -12067,6 +12385,7 @@ async function importBrowserProfileArchive(profileDir, archive, options = {}) {
 
 // server/services/browserd/daemon/prepare-browser-profile.ts
 async function prepareBrowserProfile(config) {
+  if (config.freshProfile) await emptyProfileDir(config);
   if (!config.profileArchivePath) return false;
   try {
     try {
@@ -12085,6 +12404,67 @@ async function prepareBrowserProfile(config) {
     );
   }
   return true;
+}
+async function emptyProfileDir(config) {
+  const owner = await probeSingletonOwner(config.userDataDir);
+  if (owner.live) {
+    throw new Error(
+      `profile_in_use: another browser (pid ${owner.pid ?? "unknown"}${owner.host ? ` on ${owner.host}` : ""}) holds this profile; close it and try again`
+    );
+  }
+  const kept = config.recordDir ? relative2(config.userDataDir, config.recordDir) : "";
+  if (config.recordDir && !kept) {
+    throw new Error(
+      "MCPJAM_BROWSERD_RECORD_DIR is the profile directory itself. Set it to a folder inside or outside the profile."
+    );
+  }
+  const keep = kept && !kept.startsWith("..") && !isAbsolute(kept) ? kept.split(sep2) : [];
+  await emptyExcept(config.userDataDir, keep);
+}
+async function emptyExcept(dir, keep) {
+  let entries;
+  try {
+    entries = await readdir2(dir);
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (entry === keep[0]) {
+      if (keep.length > 1) await emptyExcept(join4(dir, entry), keep.slice(1));
+      continue;
+    }
+    await rm(join4(dir, entry), { recursive: true, force: true });
+  }
+}
+async function withProfileClaim(userDataDir, boot, holdUntilExit = false) {
+  const claim = await takeProfileClaim(userDataDir);
+  try {
+    const result = await boot();
+    if (!holdUntilExit) claim?.close();
+    return result;
+  } catch (error) {
+    claim?.close();
+    throw error;
+  }
+}
+async function takeProfileClaim(userDataDir) {
+  if (process.platform !== "linux") return void 0;
+  const id = createHash2("sha256").update(resolve2(userDataDir)).digest("hex");
+  const server = createServer3();
+  try {
+    await new Promise((listening, failed) => {
+      server.once("error", failed);
+      server.listen(`\0mcpjam-browserd-profile-${id}`, listening);
+    });
+  } catch (error) {
+    if (error.code !== "EADDRINUSE") throw error;
+    throw new Error(
+      "profile_in_use: another browser is starting on this profile; try again"
+    );
+  }
+  server.unref();
+  return server;
 }
 
 // server/services/browserd/daemon/main.ts
@@ -12187,7 +12567,7 @@ async function resizeHostedDisplay(deps, next, previous) {
 }
 
 // server/services/browserd/daemon/config.ts
-import { createHash as createHash2, randomBytes as randomBytes5 } from "node:crypto";
+import { createHash as createHash3, randomBytes as randomBytes5 } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 var DEFAULT_ON_FEATURES = [
   "a11yFrames",
@@ -12216,10 +12596,11 @@ var DEFAULT_BROWSERD_HOST = "0.0.0.0";
 var DEFAULT_BROWSERD_USER_DATA_DIR = "/home/user/.mcpjam-browserd";
 var DEFAULT_BROWSERD_RECORD_MAX_BYTES = 60 * 1024 * 1024;
 function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
-  const supplied = env.MCPJAM_BROWSERD_TOKEN ?? "";
-  const tokenFile = env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || void 0;
+  const verifier = desktopVerifier(env);
+  const supplied = verifier ? "" : env.MCPJAM_BROWSERD_TOKEN ?? "";
+  const tokenFile = verifier ? void 0 : env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || void 0;
   const token = supplied.length > 0 ? supplied : tokenFile ? mintToken(tokenFile) : "";
-  if (token.length === 0) {
+  if (!verifier && token.length === 0) {
     throw new Error(
       "MCPJAM_BROWSERD_TOKEN is required \u2014 refusing to start an unauthenticated browser daemon on a public host"
     );
@@ -12233,7 +12614,7 @@ function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
   }
   const headless = env.MCPJAM_BROWSERD_HEADLESS === "true";
   return {
-    token,
+    token: verifier ?? token,
     port,
     host: env.MCPJAM_BROWSERD_HOST || DEFAULT_BROWSERD_HOST,
     userDataDir: env.MCPJAM_BROWSERD_USER_DATA_DIR || DEFAULT_BROWSERD_USER_DATA_DIR,
@@ -12265,8 +12646,12 @@ function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
     recordingEnabled: env.MCPJAM_BROWSERD_RECORD !== "0",
     ...tokenFile ? { tokenFile } : {},
     ...env.MCPJAM_BROWSERD_PROFILE_ARCHIVE?.trim() ? { profileArchivePath: env.MCPJAM_BROWSERD_PROFILE_ARCHIVE.trim() } : {},
+    freshProfile: env.MCPJAM_BROWSERD_FRESH_PROFILE === "1",
+    // Requires ReadWriteOncePod, not ReadWriteOnce: the local claim cannot
+    // fence a second pod in another network namespace on the same node.
+    ...env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" && env.MCPJAM_BROWSERD_EPHEMERAL !== "true" ? { singleWriter: true } : {},
     // Only a daemon that had to mint its own token was started by the box.
-    startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector"
+    startedBy: verifier || supplied.length === 0 && tokenFile ? "prelaunch" : "inspector"
   };
 }
 function readDeviceScaleFactor(env) {
@@ -12330,7 +12715,136 @@ function readBundleHash(argv = process.argv, hashFile = defaultHashFile) {
   }
 }
 function defaultHashFile(path) {
-  return createHash2("sha256").update(readFileSync(path)).digest("hex");
+  return createHash3("sha256").update(readFileSync(path)).digest("hex");
+}
+
+// server/services/browserd/daemon/volume-profile.ts
+import { randomUUID as randomUUID5 } from "node:crypto";
+import {
+  lstat as lstat2,
+  readFile as readFile3,
+  readdir as readdir3,
+  readlink as readlink2,
+  realpath,
+  rename,
+  rm as rm2,
+  writeFile as writeFile2
+} from "node:fs/promises";
+import { isAbsolute as isAbsolute2, join as join5 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+async function lockPid(dir) {
+  try {
+    const target = await readlink2(join5(dir, "SingletonLock"));
+    const pid = Number(target.match(/-(\d+)$/)?.[1]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 2147483647)
+      throw new Error("profile_in_use");
+    return pid;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return void 0;
+    throw error;
+  }
+}
+function commandLine(pid) {
+  return readFile3(`/proc/${pid}/cmdline`, "utf8");
+}
+function gone(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ESRCH";
+  }
+}
+async function mayOwnProfile(dir, pid, read) {
+  if (gone(pid)) return false;
+  try {
+    const title = await read(pid);
+    if (!title.replaceAll("\0", "").trim()) return true;
+    const prefix = "--user-data-dir=";
+    const args = title.split("\0").filter(Boolean);
+    const joined = args.length === 1;
+    const flags = (joined ? args[0].split(/ (?=--)/) : args).filter(
+      (arg) => arg.startsWith(prefix)
+    );
+    if (!flags.length) {
+      if (title.includes("--user-data-dir") || looksLikeBrowser(args[0]))
+        return true;
+      const exe = await readlink2(`/proc/${pid}/exe`);
+      return looksLikeBrowser(exe);
+    }
+    if (flags.length !== 1) return true;
+    const path = flags[0].slice(prefix.length);
+    if (!isAbsolute2(path)) return true;
+    if (await realpath(path) === await realpath(dir)) return true;
+    return joined && path.includes(" ");
+  } catch {
+    return true;
+  }
+}
+async function reclaimVolumeProfile(dir, read = commandLine) {
+  if (process.platform !== "linux")
+    throw new Error("unsupported_profile_volume");
+  const result = await clearStaleSingletonLock(dir, async () => {
+    const pid = await lockPid(dir);
+    return {
+      pid,
+      live: pid !== void 0 && await mayOwnProfile(dir, pid, read)
+    };
+  });
+  if (result.heldBy) throw new Error("profile_in_use");
+  if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
+}
+async function resetStaleCrash(dir) {
+  const profile = join5(dir, "Default");
+  const path = join5(profile, "Preferences");
+  let contents;
+  try {
+    if (!(await lstat2(profile)).isDirectory() || !(await lstat2(path)).isFile())
+      throw new Error("invalid_profile_preferences");
+    contents = await readFile3(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return;
+    throw error;
+  }
+  let prefs;
+  try {
+    prefs = JSON.parse(contents);
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  if (prefs?.profile?.exit_type !== "Crashed") return;
+  prefs.profile.exit_type = "Normal";
+  const temporary = join5(profile, `Preferences.${randomUUID5()}`);
+  try {
+    await writeFile2(temporary, JSON.stringify(prefs), {
+      flag: "wx",
+      mode: 384
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm2(temporary, { force: true });
+  }
+}
+async function closeVolumeProfile(dir, context) {
+  const pid = await lockPid(dir);
+  if (!pid || !context.isConnected()) throw new Error("browser_not_running");
+  await context.close();
+  if (context.isConnected() || !gone(pid))
+    throw new Error("browser_not_stopped");
+  for (let attempt = 0; !gone(-pid); attempt++) {
+    if (attempt >= 100) throw new Error("browser_helpers_not_stopped");
+    await delay(50);
+  }
+  if ((await readdir3(dir)).some((name) => name.startsWith("Singleton")))
+    throw new Error("profile_still_locked");
+  const prefs = JSON.parse(
+    await readFile3(join5(dir, "Default", "Preferences"), "utf8")
+  );
+  if (prefs?.profile?.exit_type !== "Normal")
+    throw new Error("profile_unclean_exit");
 }
 
 // server/services/browserd/daemon/main.ts
@@ -12339,13 +12853,13 @@ function log(message) {
 `);
 }
 function runShell(command) {
-  return new Promise((resolve2) => {
+  return new Promise((resolve3) => {
     execFile(
       "/bin/sh",
       ["-c", command],
       { timeout: 1e4 },
       (error, _stdout, stderr) => {
-        resolve2({
+        resolve3({
           exitCode: error ? error.code ?? 1 : 0,
           stderr: typeof stderr === "string" ? stderr : void 0
         });
@@ -12366,16 +12880,25 @@ function displayHeight(config) {
 async function main() {
   const config = readBrowserdConfig();
   const bundleHash = readBundleHash();
-  const profileImported = await prepareBrowserProfile(config);
-  const context = await launchBrowserdContext({
-    userDataDir: config.userDataDir,
-    profileImported,
-    headless: config.headless,
-    extraArgs: extraArgsFor(config),
-    contextMode: config.contextMode,
-    deviceScaleFactor: config.deviceScaleFactor,
-    ...config.networkPolicy === "public" ? { egressPolicy: createPublicNetworkPolicy() } : {}
-  });
+  const context = await withProfileClaim(
+    config.userDataDir,
+    async () => {
+      if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      const profileImported = await prepareBrowserProfile(config);
+      if (config.singleWriter) await resetStaleCrash(config.userDataDir);
+      return launchBrowserdContext({
+        ...config.singleWriter ? { daemonHandlesSignals: true, channel: "chromium" } : {},
+        userDataDir: config.userDataDir,
+        profileImported,
+        headless: config.headless,
+        extraArgs: extraArgsFor(config),
+        contextMode: config.contextMode,
+        deviceScaleFactor: config.deviceScaleFactor,
+        ...config.networkPolicy === "public" ? { egressPolicy: createPublicNetworkPolicy() } : {}
+      });
+    },
+    config.singleWriter
+  );
   const lease = new HandoffLease();
   let encoder;
   const canResize = config.contextMode === "persistent" && config.kiosk && (await runShell(
@@ -12460,7 +12983,22 @@ async function main() {
     return { width, height };
   };
   const preview = new WorkspacePreviewRelay();
+  let stopping;
+  const stopBrowser = () => stopping ??= stop();
+  async function stop() {
+    stack.closeStreams();
+    try {
+      await recorder?.finalize({ graceMs: 2e3 });
+      video?.dispose();
+      await preview.close();
+      if (config.singleWriter)
+        await closeVolumeProfile(config.userDataDir, context);
+    } finally {
+      await driver.close();
+    }
+  }
   const stack = buildBrowserdStack(driver, {
+    ...config.singleWriter ? { stopForSnapshot: stopBrowser } : {},
     token: config.token,
     preview,
     lease,
@@ -12475,7 +13013,13 @@ async function main() {
     ...video ? { video } : {},
     ...recorder ? { recorder } : {},
     ...config.contextMode === "persistent" ? {
-      profileExport: async () => {
+      profileExport: async ({ excludeOrigins }) => {
+        if (excludeOrigins.length > 0) {
+          if (!context.clearOriginData) {
+            throw new Error("profile_exclusions_unavailable");
+          }
+          await context.clearOriginData(excludeOrigins);
+        }
         await context.close();
         await driver.close();
         return exportBrowserProfileArchive(config.userDataDir);
@@ -12503,14 +13047,13 @@ async function main() {
   const shutdown = async (signal) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    stack.closeStreams();
-    await recorder?.finalize({ graceMs: 2e3 }).catch(() => {
-    });
-    video?.dispose();
-    await preview.close();
     stack.server.close();
-    await driver.close().catch(() => {
-    });
+    try {
+      await stopBrowser();
+    } catch {
+      log("could not confirm clean browser shutdown");
+      process.exit(1);
+    }
     log(`shut down on ${signal}`);
     process.exit(0);
   };

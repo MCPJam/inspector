@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SWARM_ACTIONS, type SwarmSessionPromoteDetail } from "@/lib/swarm-api";
 import { getPromoteBlockedMessage } from "@/lib/promote-blocked-copy";
 import { reportCaught } from "@/lib/error-reporting";
+import { seedTitleFromPrompt } from "@/components/chat-v2/shared/case-title";
 import {
   ConvertSessionDialogCore,
   type PromoteSessionDetailState,
@@ -38,7 +39,7 @@ function buildTitle(
 ): string {
   return (
     detail?.title ||
-    detail?.firstMessagePreview?.slice(0, 60) ||
+    seedTitleFromPrompt(detail?.firstMessagePreview) ||
     seedTitle ||
     // Matches the sibling direct adapter and the core's placeholder — both
     // feed the same dialog, so the fallback should read the same.

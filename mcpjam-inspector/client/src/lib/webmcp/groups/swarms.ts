@@ -1,6 +1,6 @@
 /**
  * Swarms-screen tools: create a persona, open the new-journey form, and
- * launch a journey run.
+ * launch one goal's run.
  *
  * Mount-scoped like the evals/registry groups: `SwarmsTab` owns the command
  * handlers and the personas/journeys they resolve against, so the tools exist
@@ -12,12 +12,14 @@
  *   so `ui_open_journey_form` only opens the form for the human — the
  *   `ui_open_server_form` / `ui_open_eval_suite_form` precedent. The only
  *   prefill it may carry is the goal text.
- * - **Billing.** `ui_launch_swarm_run` fans out N sessions and SPENDS the
- *   org's quota through the SAME `launchJourneyRun` REST path the Run button
- *   uses (with the same per-launch idempotency key). It is `destructiveHint:
+ * - **Billing.** `ui_launch_goal_run` fans out N sessions and SPENDS the
+ *   org's quota through the `launchJourneyRun` REST path (with a per-launch
+ *   idempotency key), so the server's quota and billing checks apply. It is `destructiveHint:
  *   true` (confirmation pill) and `openWorldHint: true` (real model + MCP
  *   traffic). A 402/quota rejection comes back as an `execution_failed`
- *   command error naming the limit, never a bypass.
+ *   command error naming the limit, never a bypass. It launches ONE goal;
+ *   `ui_launch_swarm_run`, its name before a swarm run meant many goals, still
+ *   runs it.
  *
  * Out of v1 (see the module comment in SwarmsTab.tsx): promote-to-eval (the
  * promotable session is lazily paginated inside a per-run view with no
@@ -48,6 +50,48 @@ const JOURNEY_PROPERTY = {
   description:
     "Goal as its card shows it: the goal text (e.g. 'Book a flight to Tokyo') or the goal id. Must belong to the currently selected persona.",
 } as const;
+
+const LAUNCH_GOAL_RUN_DESCRIPTION =
+  "Launch a run of one existing goal: its sessions per host run on each of its hosts, making REAL model and MCP tool calls that SPEND the organization's quota (the server's quota and billing checks apply: a refusal comes back as an error and nothing runs). The goal must belong to the currently selected persona. The run continues in the background; ui_snapshot_app shows its progress.";
+
+/** Launch one goal's run, under its name or the name it had before. */
+function launchGoalRunTool(
+  name: string,
+  description: string,
+): UiToolDefinition {
+  return {
+    name,
+    description,
+    inputSchema: {
+      type: "object",
+      properties: { journey: JOURNEY_PROPERTY },
+      required: ["journey"],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    // Spends money and drives real third-party MCP traffic → destructive +
+    // open-world. A retry is a new launch intent (the launch key dedupes a
+    // network retry, not a deliberate re-invocation), so NOT idempotent.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    nativePublication: PUBLISH_NATIVE,
+    execute: async (args) => {
+      const journey = asOptionalString(args.journey);
+      if (!journey) {
+        return errorResult("Missing required 'journey' string.");
+      }
+      const response = await dispatchInspectorCommand({
+        type: "launchSwarmRun",
+        payload: { journey },
+      });
+      return fromActionResult(commandResponseToActionResult(response));
+    },
+  };
+}
 
 export function buildSwarmsUiTools(): UiToolDefinition[] {
   return [
@@ -106,7 +150,7 @@ export function buildSwarmsUiTools(): UiToolDefinition[] {
     {
       name: "ui_open_journey_form",
       description:
-        "Open the new-goal form on the Swarms screen for the user to fill in and submit. A goal picks which HOSTS it runs against and how many sessions per host — high-entropy choices, so this only prepares the form; it never creates the goal. Optionally selects a persona and prefills the goal text. To START a goal that already exists, use ui_launch_swarm_run instead.",
+        "Open the new-goal form on the Swarms screen for the user to fill in and submit. A goal picks which HOSTS it runs against and how many sessions per host — high-entropy choices, so this only prepares the form; it never creates the goal. Optionally selects a persona and prefills the goal text. To START a goal that already exists, use ui_launch_goal_run instead.",
       inputSchema: {
         type: "object",
         properties: {
@@ -149,38 +193,10 @@ export function buildSwarmsUiTools(): UiToolDefinition[] {
         return fromActionResult(commandResponseToActionResult(response));
       },
     },
-    {
-      name: "ui_launch_swarm_run",
-      description:
-        "Launch a run of an existing goal — fans out one simulated session per (host × sessions-per-host) that make REAL model and MCP tool calls and SPEND the organization's quota (same gate as the Run goal button; a quota/billing rejection is reported as an error and the run is refused). The goal must belong to the currently selected persona. The run continues in the background; observe progress with ui_snapshot_app.",
-      inputSchema: {
-        type: "object",
-        properties: { journey: JOURNEY_PROPERTY },
-        required: ["journey"],
-        additionalProperties: false,
-      },
-      readOnly: false,
-      // Spends money and drives real third-party MCP traffic → destructive +
-      // open-world. A retry is a new launch intent (the launch key dedupes a
-      // network retry, not a deliberate re-invocation), so NOT idempotent.
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
-      nativePublication: PUBLISH_NATIVE,
-      execute: async (args) => {
-        const journey = asOptionalString(args.journey);
-        if (!journey) {
-          return errorResult("Missing required 'journey' string.");
-        }
-        const response = await dispatchInspectorCommand({
-          type: "launchSwarmRun",
-          payload: { journey },
-        });
-        return fromActionResult(commandResponseToActionResult(response));
-      },
-    },
+    launchGoalRunTool("ui_launch_goal_run", LAUNCH_GOAL_RUN_DESCRIPTION),
+    launchGoalRunTool(
+      "ui_launch_swarm_run",
+      `Old name for ui_launch_goal_run, kept for agents that still call it. ${LAUNCH_GOAL_RUN_DESCRIPTION}`,
+    ),
   ];
 }

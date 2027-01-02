@@ -49,6 +49,14 @@ export function isVisibleToModelOnly(
   return visibility.length === 1 && visibility[0] === "model";
 }
 
+/** Only an explicit opt-out relaxes the widget-side visibility check. */
+export function isWidgetToolBlocked(
+  toolMeta: Record<string, unknown> | undefined,
+  blockModelOnlyCalls?: boolean,
+): boolean {
+  return blockModelOnlyCalls !== false && isVisibleToModelOnly(toolMeta);
+}
+
 /**
  * Check if tool is visible to app only (hidden from model).
  * True when visibility is exactly ["app"].

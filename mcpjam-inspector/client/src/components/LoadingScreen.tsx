@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 const SPINNER_ROTATION_MS = 1000;
 
-function getSpinnerAnimationDelay() {
+export function getSpinnerAnimationDelay() {
   const now =
     typeof performance !== "undefined" &&
     typeof performance.now === "function"

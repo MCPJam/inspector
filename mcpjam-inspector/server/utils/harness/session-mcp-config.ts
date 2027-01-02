@@ -14,11 +14,13 @@ import { createHash } from "node:crypto";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
+  supportsProxyPlaygroundForms,
   type HarnessConnectionProfile,
 } from "./harness-connection-profile.js";
 import { forwardingToolPolicy, nativePolicyDigest } from "./forwarding/native-policy.js";
 import { sealHarnessSessionEnvelope } from "./harness-proxy-policy-seal.js";
+import type { CaseToolScope } from "./case-tool-decision.js";
 import {
   resolveHarnessProxyUrl,
   type HarnessMcpProxyStrategy,
@@ -29,8 +31,10 @@ import {
   type HarnessSessionTurnServer,
 } from "./harness-session-state.js";
 import type { HarnessProxyServerInput } from "./mcp-config.js";
+import type { HarnessEvidenceDecision } from "./harness-proxy-token-client.js";
 import { toolCatalogFingerprint } from "./codex-appserver/shared/turn-fingerprint.js";
 import { logger } from "../logger.js";
+import { swarmMcpTrafficByManager, type SwarmMcpTrafficScope } from "../mcp-backpressure.js";
 
 import { HARNESS_TOOL_CATALOG_QUERY } from "./harness-proxy-limits.js";
 export { HARNESS_TOOL_CATALOG_QUERY };
@@ -83,13 +87,21 @@ export function sessionPolicyDigest(
   serverId: string,
   policy: ToolPolicySnapshot,
   profile?: HarnessConnectionProfile,
+  swarmMcpTraffic?: SwarmMcpTrafficScope,
+  caseToolScope?: CaseToolScope,
+  refuseUnattendedTools?: true,
+  toolCallTimeoutMs?: number,
+  playgroundForms?: true,
 ): string {
   // Over the profile as every instance reads it from an envelope: the
   // negotiation rides outside it, where instances that predate it never look.
   const { versionNegotiation: _outside, ...shared } = profile ?? {};
   return nativePolicyDigest(
     { [serverId]: policy },
-    { profile: profile && shared },
+    { profile: profile && shared, ...(swarmMcpTraffic ? { swarmMcpTraffic } : {}), ...(caseToolScope ? { caseToolScope } : {}),
+      ...(refuseUnattendedTools ? { refuseUnattendedTools } : {}),
+      ...(playgroundForms ? { playgroundForms } : {}),
+      ...(toolCallTimeoutMs !== undefined ? { toolCallTimeoutMs } : {}) },
   );
 }
 
@@ -98,18 +110,24 @@ export async function bindSessionTurnHandles(
   session: HarnessSessionTurn,
   servers: HarnessSessionTurnServer[],
   bearer: string,
-): Promise<Record<string, string>> {
+): Promise<{
+  handles: Record<string, string>;
+  harnessEvidence?: HarnessEvidenceDecision;
+}> {
   const bound = await bindHarnessSessionTurn({ ...session, servers, bearer });
   if (!bound.ok) {
     logger.warn("[harness] session turn binding failed", {
       status: bound.status,
       error: bound.error,
     });
-    throw new Error(
-      "Couldn't connect this turn to its chat session. Send your message again.",
-    );
+    throw new Error(session.owner.ownerType === "eval-case"
+      ? "The Eval session is unavailable. Send the run again."
+      : "Couldn't connect this turn to its chat session. Send your message again.");
   }
-  return bound.handles;
+  return {
+    handles: bound.handles,
+    ...(bound.harnessEvidence ? { harnessEvidence: bound.harnessEvidence } : {}),
+  };
 }
 
 /**
@@ -119,6 +137,8 @@ export async function bindSessionTurnHandles(
  * every connection, because its agent can outlive the turn (`closeConnection`).
  */
 export async function sessionProxyInputs(args: {
+  caseToolScope?: (serverId: string) => CaseToolScope | undefined;
+  refuseUnattendedTools?: true;
   manager: MCPClientManager;
   serverIds: string[];
   strategy: HarnessMcpProxyStrategy;
@@ -126,24 +146,38 @@ export async function sessionProxyInputs(args: {
   toolPolicy?: Record<string, ToolPolicySnapshot>;
   session: HarnessSessionTurn;
   fingerprinted?: boolean;
-}): Promise<HarnessProxyServerInput[]> {
+  chatSessionId?: string;
+  playgroundForms?: true;
+  toolCallTimeoutForServer?: (serverId: string) => number;
+}): Promise<{
+  servers: HarnessProxyServerInput[];
+  harnessEvidence?: HarnessEvidenceDecision;
+}> {
   const servers = args.serverIds.map((serverId) => {
     const policy = forwardingToolPolicy(args.toolPolicy?.[serverId]);
-    const profile = harnessConnectionProfile(args.manager, serverId);
+    const profile = harnessProxyConnectionProfile(args.manager, serverId, args.playgroundForms);
+    const playgroundForms = supportsProxyPlaygroundForms(profile) ? args.playgroundForms : undefined;
+    const toolCallTimeoutMs = args.toolCallTimeoutForServer?.(serverId);
+    const swarmMcpTraffic = swarmMcpTrafficByManager.get(args.manager)?.get(serverId);
+    const caseToolScope = args.caseToolScope?.(serverId);
     return {
       serverId,
       policy,
       profile,
-      policyDigest: sessionPolicyDigest(serverId, policy, profile),
+      swarmMcpTraffic,
+      caseToolScope,
+      toolCallTimeoutMs,
+      playgroundForms,
+      policyDigest: sessionPolicyDigest(serverId, policy, profile, swarmMcpTraffic, caseToolScope, args.refuseUnattendedTools, toolCallTimeoutMs, playgroundForms),
     };
   });
-  const handles = await bindSessionTurnHandles(
+  const { handles, harnessEvidence } = await bindSessionTurnHandles(
     args.session,
     servers.map(({ serverId, policyDigest }) => ({ serverId, policyDigest })),
     args.authHeader,
   );
-  return Promise.all(
-    servers.map(async ({ serverId, policy, profile }) => {
+  const proxyServers = await Promise.all(
+    servers.map(async ({ serverId, policy, profile, swarmMcpTraffic, caseToolScope, toolCallTimeoutMs, playgroundForms }) => {
       const proxyUrl = await resolveHarnessProxyUrl({
         strategy: args.strategy,
         serverId,
@@ -154,6 +188,13 @@ export async function sessionProxyInputs(args: {
         serverId,
         policy,
         profile,
+        toolCallTimeoutMs,
+        playgroundForms,
+        swarmMcpTraffic,
+        caseToolScope,
+        refuseUnattendedTools: args.refuseUnattendedTools,
+        ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
+        ...(harnessEvidence ? { harnessEvidence } : {}),
       });
       if (args.fingerprinted)
         return { name: serverId, proxyUrl, sealedProxyToken };
@@ -168,4 +209,8 @@ export async function sessionProxyInputs(args: {
       };
     }),
   );
+  return {
+    servers: proxyServers,
+    ...(harnessEvidence ? { harnessEvidence } : {}),
+  };
 }

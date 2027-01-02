@@ -88,12 +88,12 @@ const emptyPreflight: RunPreflightState = {
   serverName: (ref) => ref,
 };
 
-function renderSheet(preflight: RunPreflightState) {
+function renderSheet(preflight: RunPreflightState, runCases = cases) {
   // No project: the sheet renders its content with this preflight as given.
   return render(
     <SuiteRunReview
       suite={{ ...suite, projectId: undefined }}
-      cases={cases}
+      cases={runCases}
       hostNamesById={new Map()}
       preflight={preflight}
       onStart={vi.fn()}
@@ -109,7 +109,15 @@ beforeEach(() => {
   state.queried = [];
 });
 
-describe("the Runs as you line", () => {
+function expectRunsAs(...names: string[]) {
+  const line = screen.getByTestId("suite-runs-as");
+  expect(line).toHaveTextContent(/^Runs as/);
+  expect(line).not.toHaveTextContent("you");
+  for (const name of names) expect(within(line).getByText(name)).toBeVisible();
+  return line;
+}
+
+describe("the Runs as line", () => {
   it("names each server with the accounts its runs use", () => {
     render(
       <RunsAsLine
@@ -130,9 +138,7 @@ describe("the Runs as you line", () => {
         ]}
       />,
     );
-    expect(screen.getByTestId("suite-runs-as")).toHaveTextContent(
-      "Runs as you · Asana Dummy, Live · Linear Work",
-    );
+    expectRunsAs("Dummy", "Live", "Asana", "Work", "Linear");
   });
 
   it("flags an account that needs reconnecting, and says nothing with no entries", () => {
@@ -147,9 +153,7 @@ describe("the Runs as you line", () => {
         ]}
       />,
     );
-    expect(screen.getByTestId("suite-runs-as")).toHaveTextContent(
-      "Runs as you · Asana Dummy Needs reconnect",
-    );
+    expectRunsAs("Dummy", "Asana", "Needs reconnect");
     rerender(<RunsAsLine entries={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -167,22 +171,135 @@ describe("the Runs as you line", () => {
       scheduleOwners: [],
     } satisfies SuiteAccountsView;
     render(<SuiteRunsAsLine suite={suite} projectId="project" />);
-    expect(screen.getByTestId("suite-runs-as")).toHaveTextContent(
-      "Runs as you · Asana Dummy",
-    );
+    expectRunsAs("Dummy", "Asana");
   });
 
-  it("asks for nothing while the rollout flag is off", () => {
+  it("shows a saved shared choice while account editing is off", () => {
     state.flag = false;
+    state.view = {
+      servers: [{
+        serverId: "srv-asana", mode: "shared", managed: true,
+        accounts: [live, dummy], chosen: null, suiteConnectionId: "conn-dummy",
+      }],
+      scheduleOwners: [],
+    } satisfies SuiteAccountsView;
+    render(<SuiteRunsAsLine suite={suite} projectId="project" />);
+    expectRunsAs("Dummy", "Asana");
+  });
+
+  it("says nothing for a server with only one account", () => {
+    state.view = {
+      servers: [
+        { serverId: "srv-asana", mode: "accounts", accounts: [live], chosen: null },
+      ],
+      scheduleOwners: [],
+    } satisfies SuiteAccountsView;
     const { container } = render(
       <SuiteRunsAsLine suite={suite} projectId="project" />,
     );
     expect(container).toBeEmptyDOMElement();
-    expect(state.queried).toEqual([]);
   });
 });
 
 describe("the Set up run account checks", () => {
+  it("allows a run with the first shared account as Default even when listed second", () => {
+    state.view = {
+      servers: [{
+        serverId: "srv-asana",
+        mode: "shared",
+        managed: true,
+        accounts: [{ ...dummy, access: "shared" }, { ...live, access: "shared" }],
+        chosen: null,
+      }],
+      scheduleOwners: [],
+    } satisfies SuiteAccountsView;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite, projectServers }),
+    );
+    renderSheet({ ...emptyPreflight, ...result.current });
+    expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Asana account: Live/ }))
+      .toHaveTextContent("(Default)");
+  });
+
+  it("waits for a replacement if the saved default is unavailable", async () => {
+    state.view = {
+      servers: [{
+        serverId: "srv-asana",
+        mode: "shared",
+        managed: true,
+        accounts: [
+          { ...dummy, access: "shared" },
+          { ...live, access: "shared", isDefault: false },
+        ],
+        chosen: null,
+      }],
+      scheduleOwners: [],
+    } satisfies SuiteAccountsView;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite, projectServers }),
+    );
+    const user = userEvent.setup();
+    renderSheet({ ...emptyPreflight, ...result.current });
+    const start = screen.getByRole("button", { name: "Start run" });
+    expect(start).toBeDisabled();
+    const picker = screen.getByRole("button", { name: /Asana account: Choose an account/ });
+    expect(picker).toHaveAccessibleDescription("Choose an account for this run.");
+    await user.click(picker);
+    await user.click(screen.getByRole("menuitemradio", { name: /Dummy Shared with project/ }));
+    expect(picker).toHaveTextContent("Shared with project");
+    expect(start).toBeEnabled();
+  });
+
+  it("offers personal accounts for a run without treating a revoked suite choice as personal", async () => {
+    const user = userEvent.setup();
+    renderSheet({
+      ...emptyPreflight,
+      sharedServerName: () => "Asana",
+      sharedServers: [{
+        serverId: "srv-asana",
+        mode: "shared",
+        managed: true,
+        accounts: [{ ...live, access: "personal" }, { ...dummy, access: "shared" }],
+        chosen: null,
+        suiteConnectionId: live.connectionId,
+      }],
+    });
+    const start = screen.getByRole("button", { name: "Start run" });
+    expect(start).toBeDisabled();
+    const picker = screen.getByRole("button", { name: /Asana account: Suite account unavailable/ });
+    await user.click(picker);
+    expect(screen.getByRole("menuitemradio", { name: /Dummy Shared with project/ })).toBeVisible();
+    await user.click(screen.getByRole("menuitemradio", { name: /Live Personal/ }));
+    expect(picker).toHaveTextContent("Personal");
+    expect(start).toBeEnabled();
+  });
+
+  it("requires the owner to replace a revoked case choice, even when their own default still works", () => {
+    const serverId = "srv-asana";
+    const preflight = {
+      ...emptyPreflight,
+      sharedServerName: () => "Asana",
+      sharedServers: [{
+        serverId,
+        mode: "shared",
+        managed: true,
+        chosen: null,
+        accounts: [{ ...live, access: "personal" }, { ...dummy, access: "shared" }],
+      }],
+    } satisfies RunPreflightState;
+    const pinned = (connectionId: string) => ({
+      ...cases[0],
+      accounts: [{ serverId, connectionId }],
+    });
+    const sheet = renderSheet(preflight, [pinned(live.connectionId)]);
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose another account in that case.");
+    sheet.unmount();
+    renderSheet(preflight, [pinned(dummy.connectionId)]);
+    expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+  });
+
   it("names an account that needs reconnecting and keeps Start run off", async () => {
     renderSheet({
       ...emptyPreflight,
@@ -241,9 +358,7 @@ describe("the Set up run account checks", () => {
         },
       ],
     });
-    expect(screen.getByTestId("suite-runs-as")).toHaveTextContent(
-      "Runs as you · Asana Dummy",
-    );
+    expectRunsAs("Dummy", "Asana");
     expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
   });
 
@@ -288,13 +403,13 @@ describe("the Set up run account checks, kept to what the run connects", () => {
       {
         serverId: "srv-asana",
         mode: "accounts",
-        accounts: [live],
+        accounts: [live, dummy],
         chosen: null,
       },
       {
         serverId: "srv-linear",
         mode: "accounts",
-        accounts: [{ ...dummy, needsReauth: true }],
+        accounts: [live, { ...dummy, needsReauth: true }],
         chosen: ["conn-dummy"],
       },
     ],
@@ -394,5 +509,30 @@ describe("the Set up run account checks, kept to what the run connects", () => {
       }),
     );
     expect(unlisted.result.current.accountProblems).toHaveLength(1);
+  });
+});
+
+describe("run server names", () => {
+  it("names a server no saved one matches, as an SDK run reported it", () => {
+    const sdkSuite = {
+      ...suite,
+      environment: { servers: ["everything"] },
+    } as EvalSuite;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite: sdkSuite, projectServers }),
+    );
+    expect(result.current.serverNames).toEqual(["everything"]);
+  });
+
+  it("names saved and unsaved servers together", () => {
+    state.view = { servers: [], scheduleOwners: [] } satisfies SuiteAccountsView;
+    const mixed = {
+      ...suite,
+      environment: { servers: ["Asana", "everything"] },
+    } as EvalSuite;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite: mixed, projectServers }),
+    );
+    expect(result.current.serverNames).toEqual(["Asana", "everything"]);
   });
 });

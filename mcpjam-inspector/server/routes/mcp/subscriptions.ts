@@ -28,7 +28,7 @@ import { reportRouteFailure, readRequestJson } from "../../utils/route-error-rep
  * `SubscriptionCoordinator` owns the era-neutral state machine (desired
  * interests → requested filter → acknowledged filter → stream lifecycle). This
  * route is *only* an observation channel plus a way to state desire, modelled
- * on the elicitation/MRTR SSE bridges: one shared SSE fan-out, snapshot on
+ * on the elicitation/MRTR SSE bridges: one SSE fan-out per manager, snapshot on
  * connect, incremental events after.
  *
  * Two consequences the UI depends on:
@@ -47,18 +47,44 @@ import { reportRouteFailure, readRequestJson } from "../../utils/route-error-rep
 // SSE fan-out (one channel for every connected server)
 // ---------------------------------------------------------------------------
 
-type Subscriber = { send: (event: unknown) => void; close: () => void };
-const subscribers = new Set<Subscriber>();
+type Subscriber = {
+  send: (event: SubscriptionBridgeEvent) => void;
+  dispose: () => void;
+};
 
-function broadcast(event: SubscriptionBridgeEvent): void {
+export function subscribeToManager(
+  manager: MCPClientManager,
+  send: Subscriber["send"],
+  close: () => void,
+): () => void {
+  const { subscribers } = registryFor(manager);
+  const subscriber = {
+    send,
+    dispose() {
+      if (!subscribers.delete(subscriber)) return;
+      try {
+        close();
+      } catch (error) {
+        reportRouteFailure("[subscriptions] Failed to close listener", error, {
+          source: "mcp.subscriptions.close",
+          hop: "mcpjam_internal",
+        });
+      }
+    },
+  };
+  subscribers.add(subscriber);
+  return subscriber.dispose;
+}
+
+function broadcast(
+  subscribers: Set<Subscriber>,
+  event: SubscriptionBridgeEvent,
+): void {
   for (const sub of Array.from(subscribers)) {
     try {
       sub.send(event);
     } catch {
-      try {
-        sub.close();
-      } catch {}
-      subscribers.delete(sub);
+      sub.dispose();
     }
   }
 }
@@ -80,12 +106,16 @@ type ServerEntry = {
   rejectedNotifications: SubscriptionRejectedNotificationView[];
 };
 
-const registries = new WeakMap<MCPClientManager, Map<string, ServerEntry>>();
+type Registry = {
+  servers: Map<string, ServerEntry>;
+  subscribers: Set<Subscriber>;
+};
+const registries = new WeakMap<MCPClientManager, Registry>();
 
-function registryFor(manager: MCPClientManager): Map<string, ServerEntry> {
+function registryFor(manager: MCPClientManager): Registry {
   let registry = registries.get(manager);
   if (!registry) {
-    registry = new Map();
+    registry = { servers: new Map(), subscribers: new Set() };
     registries.set(manager, registry);
   }
   return registry;
@@ -217,8 +247,8 @@ export function getOrCreateEntry(
   manager: MCPClientManager,
   serverId: string,
 ): ServerEntry | undefined {
-  const registry = registryFor(manager);
-  const existing = registry.get(serverId);
+  const { servers, subscribers } = registryFor(manager);
+  const existing = servers.get(serverId);
   if (existing) return existing;
 
   const client = manager.getManagedClient(serverId);
@@ -248,7 +278,7 @@ export function getOrCreateEntry(
     onStreamChange: (stream) => {
       const view = toStreamView(stream);
       entry.streams.set(view.localId, view);
-      broadcast({
+      broadcast(subscribers, {
         type: "subscription_stream",
         serverId,
         era: view.era,
@@ -258,7 +288,7 @@ export function getOrCreateEntry(
     onNotification: (event) => {
       const view = toNotificationView(event);
       push(entry.notifications, view);
-      broadcast({
+      broadcast(subscribers, {
         type: "subscription_notification",
         serverId,
         notification: view,
@@ -267,11 +297,15 @@ export function getOrCreateEntry(
     onRejectedNotification: (event) => {
       const view = toRejectionView(event);
       push(entry.rejectedNotifications, view);
-      broadcast({ type: "subscription_rejected", serverId, rejection: view });
+      broadcast(subscribers, {
+        type: "subscription_rejected",
+        serverId,
+        rejection: view,
+      });
     },
   });
 
-  registry.set(serverId, entry);
+  servers.set(serverId, entry);
   return entry;
 }
 
@@ -279,11 +313,12 @@ export function getOrCreateEntry(
 export function snapshot(
   manager: MCPClientManager,
 ): SubscriptionServerStateView[] {
-  return [...registryFor(manager).values()].map(toServerStateView);
+  return [...registryFor(manager).servers.values()].map(toServerStateView);
 }
 
 /** Test seam: forget every coordinator this manager owns. */
 export function resetSubscriptionRegistry(manager: MCPClientManager): void {
+  registries.get(manager)?.subscribers.forEach((sub) => sub.dispose());
   registries.delete(manager);
 }
 
@@ -331,32 +366,17 @@ const subscriptions = new Hono();
 subscriptions.get("/stream", async (c) => {
   const encoder = new TextEncoder();
   const manager = c.mcpClientManager;
+  const signal = c.req.raw.signal;
+  let dispose: () => void;
+  let cancelled = false;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      let closed = false;
       const send = (event: unknown) => {
         controller.enqueue(
           encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
         );
       };
-      const keepAlive = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(`: keep-alive\n\n`));
-        } catch {}
-      }, 25000);
-      const close = () => {
-        if (closed) return;
-        closed = true;
-        clearInterval(keepAlive);
-        try {
-          controller.close();
-        } catch {}
-      };
-
       controller.enqueue(encoder.encode(`retry: 1500\n\n`));
-
-      const subscriber = { send, close };
-      subscribers.add(subscriber);
 
       // Snapshot first: a late subscriber must see streams that opened (and
       // closed) before it connected, or the History would start mid-story.
@@ -365,10 +385,25 @@ subscriptions.get("/stream", async (c) => {
         servers: snapshot(manager),
       } satisfies SubscriptionBridgeEvent);
 
-      c.req.raw.signal?.addEventListener?.("abort", () => {
-        subscribers.delete(subscriber);
-        close();
+      const keepAlive = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`: keep-alive\n\n`));
+        } catch {
+          dispose();
+        }
+      }, 25000);
+      dispose = subscribeToManager(manager, send, () => {
+        clearInterval(keepAlive);
+        signal.removeEventListener("abort", dispose);
+        if (!cancelled) controller.close();
       });
+
+      if (signal.aborted) dispose();
+      else signal.addEventListener("abort", dispose);
+    },
+    cancel() {
+      cancelled = true;
+      dispose();
     },
   });
 

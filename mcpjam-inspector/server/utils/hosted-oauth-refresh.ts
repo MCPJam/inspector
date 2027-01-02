@@ -36,6 +36,7 @@ import {
   type UploadedAccountRecovery,
   withUploadedAccountRecovery,
 } from "./uploaded-account-recovery.js";
+import { bearerAt, type BearerSource } from "./run-bearer.js";
 
 /**
  * The backend cannot refresh this credential — its authorization server is on
@@ -316,8 +317,8 @@ export async function forceRefreshHostedOAuthAccessToken(
     // reveal routes use, so the client names the policy (or opens the moved
     // server) instead of offering a reconnect that cannot help.
     if (body?.exportDenied === true || body?.secretOriginMismatch === true) {
-      // A shared or uploaded account's refusal names its own next step (a
-      // project admin allowing local runs, or none), so the backend's sentence
+      // A shared or uploaded account's refusal names its own next step (an
+      // update, or none), so the backend's sentence
       // is shown, whichever field carries it.
       const sentence =
         body.policy === "hostedOnlyAccount"
@@ -332,8 +333,7 @@ export async function forceRefreshHostedOAuthAccessToken(
                 typeof body.policy === "string"
                   ? body.policy
                   : "credentialExportPolicy",
-              // Which part of a shared or uploaded account's rule refused;
-              // `not_acknowledged` is the one an admin fixes.
+              // Which part of a shared or uploaded account's rule refused.
               ...(typeof body.cause === "string" ? { cause: body.cause } : {}),
             }
           : {
@@ -474,13 +474,20 @@ async function importRefreshedTokens(
     }),
   });
 
-  if (!response.ok) {
-    throw new Error(`import-tokens responded ${response.status}`);
+  let body: { code?: unknown; vaultObjectId?: unknown } | null = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
   }
-  const body = await response.json().catch(() => null);
-  return typeof body?.vaultObjectId === "string"
-    ? body.vaultObjectId
-    : undefined;
+  if (!response.ok) {
+    const code = typeof body?.code === "string" ? body.code : null;
+    throw Object.assign(new Error(`import-tokens responded ${response.status}`), {
+      status: response.status,
+      code,
+    });
+  }
+  return typeof body?.vaultObjectId === "string" ? body.vaultObjectId : undefined;
 }
 
 /**
@@ -504,10 +511,11 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
   )}:${projectId}:${serverId}${
     options?.connectionId ? `#${options.connectionId}` : ""
   }`;
-  let material: PrivateAuthorizationServerRefreshMaterial | null = null;
-  // Material read back from the cache is a GUESS about a credential this
-  // process does not own — see the failure handling below.
-  let cachedMaterialFallback: { backendError: unknown } | null = null;
+  for (let attempt = 0; ; attempt++) {
+    let material: PrivateAuthorizationServerRefreshMaterial | null = null;
+    // Material read back from the cache is a GUESS about a credential this
+    // process does not own — see the failure handling below.
+    let cachedMaterialFallback: { backendError: unknown } | null = null;
 
   try {
     return await forceRefreshHostedOAuthAccessToken(
@@ -649,6 +657,13 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
   } catch (importError) {
     if (material.expectedVaultObjectId || options?.connectionId) {
       privateAuthorizationServerMaterialCache.delete(cacheKey);
+      if (
+        attempt === 0 &&
+        (importError as { status?: unknown })?.status === 409 &&
+        (importError as { code?: unknown })?.code === "CONFLICT"
+      ) {
+        continue;
+      }
       throw importError;
     }
     // THIS connect succeeds — the token in hand is good. But if the
@@ -677,11 +692,13 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
     serverId,
     options,
   );
+  }
 }
 
 export type HostedOAuthUnauthorizedHandlerArgs = {
   connectionId?: string;
-  bearerToken: string;
+  /** Read when a 401 arrives, which can be long after the handler is built. */
+  bearerToken: BearerSource;
   projectId: string;
   serverId: string;
   serverName: string;
@@ -736,7 +753,7 @@ export function buildHostedOAuthUnauthorizedHandler(
     };
     try {
       const accessToken = await refresh(
-        args.bearerToken,
+        await bearerAt(args.bearerToken),
         args.projectId,
         args.serverId,
         {

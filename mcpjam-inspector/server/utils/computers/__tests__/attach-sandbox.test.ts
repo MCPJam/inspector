@@ -18,11 +18,13 @@ import {
 } from "../attach-sandbox.js";
 
 const control = vi.hoisted(() => ({
+  descriptor: vi.fn(),
   status: vi.fn(),
   prepare: vi.fn(),
   token: vi.fn(),
 }));
 vi.mock("../control-plane-client.js", () => ({
+  getSandboxConnection: control.descriptor,
   getSandboxEgressStatus: control.status,
   prepareSandboxConnection: control.prepare,
   getSandboxTrafficToken: control.token,
@@ -58,6 +60,16 @@ afterAll(async () => {
   );
 });
 beforeEach(() => {
+  control.descriptor.mockReset().mockResolvedValue({
+    ok: true,
+    value: {
+      ...opts,
+      pool: "e2b",
+      provider: "e2b",
+      providerComputerId: "box-1",
+      domain: null,
+    },
+  });
   requests.length = 0;
   responseBody = data;
   responseStatus = 200;
@@ -73,67 +85,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("broker-prepared attachment with MCPJAM_HARNESS_PARALLEL_ATTACH=1", () => {
-  beforeEach(() => {
-    vi.stubEnv("MCPJAM_HARNESS_PARALLEL_ATTACH", "1");
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("starts the policy barrier before the box read returns, and still needs both", async () => {
-    let vendorReadsAtBarrier = -1;
-    control.status.mockImplementation(async () => {
-      vendorReadsAtBarrier = requests.length;
-      return { ok: true, value: { ok: true } };
-    });
-    const box = await attachBrokerPreparedSandbox("box-1", opts);
-    expect(box.sandboxId).toBe("box-1");
-    expect(vendorReadsAtBarrier).toBe(0);
-    expect(requests).toEqual([{ method: "GET" }]);
-    expect(control.prepare).not.toHaveBeenCalled();
-  });
-
-  it("reports a deleted box as deleted even when the policy barrier fails", async () => {
-    responseStatus = 404;
-    control.status.mockResolvedValue({ ok: true, value: { ok: false, reason: "unavailable" } });
-    await expect(attachBrokerPreparedSandbox("box-1", opts)).rejects.toBeInstanceOf(SandboxNotFoundError);
-  });
-
-  it("refuses a box whose policy barrier fails after good metadata", async () => {
-    control.status.mockResolvedValue({ ok: true, value: { ok: false, reason: "unavailable" } });
-    await expect(attachBrokerPreparedSandbox("box-1", opts)).rejects.toMatchObject({ code: "sandbox_policy_unavailable" });
-  });
-
-  it("refuses stale metadata even when the policy barrier passes", async () => {
-    responseBody = { ...data, state: "paused" };
-    await expect(attachBrokerPreparedSandbox("box-1", opts)).rejects.toMatchObject({ code: "sandbox_asleep" });
-  });
-
-  it("stops polling the policy service once the box read has failed", async () => {
-    responseStatus = 404;
-    control.status.mockResolvedValue({
-      ok: true,
-      value: { ok: false, reason: "egress_busy", deadline: Date.now() + 5_000 },
-    });
-    await expect(attachBrokerPreparedSandbox("box-1", opts)).rejects.toBeInstanceOf(SandboxNotFoundError);
-    const polls = control.status.mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(control.status).toHaveBeenCalledTimes(polls);
-  });
-});
-
 describe("controlled sandbox attachment", () => {
   it("reuses acknowledged broker preparation while retaining the final policy barrier", async () => {
-    let vendorReadsAtBarrier = -1;
-    control.status.mockImplementation(async () => {
-      vendorReadsAtBarrier = requests.length;
-      return { ok: true, value: { ok: true } };
-    });
     const box = await attachBrokerPreparedSandbox("box-1", opts);
     expect(box.sandboxId).toBe("box-1");
-    // Without the switch the barrier runs after the box read.
-    expect(vendorReadsAtBarrier).toBe(1);
     expect(control.prepare).not.toHaveBeenCalled();
     expect(control.status).toHaveBeenCalledTimes(1);
     expect(requests).toEqual([{ method: "GET" }]);
@@ -192,6 +147,7 @@ describe("controlled sandbox attachment", () => {
     const connection = await runningSandboxConnection("box-1", opts);
     expect(connection).toEqual({
       ...opts,
+      domain: "e2b.app",
       sandboxId: "box-1",
       sandboxDomain: "e2b.test",
       envdVersion: "0.2.0",
@@ -323,5 +279,87 @@ it("preserves missing-sandbox classification from backend preparation", async ()
   await expect(attachRunningSandbox("box-1", opts)).rejects.toBeInstanceOf(
     SandboxNotFoundError,
   );
+  expect(requests).toHaveLength(0);
+});
+
+it("re-reads connection settings on desktop reconnect and scopes both policy barriers", async () => {
+  const first = await runningSandboxConnection("box-1");
+  expect(first.apiKey).toBe(opts.apiKey);
+  control.descriptor.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      ...opts,
+      apiKey: "next-key",
+      pool: "e2b",
+      provider: "e2b",
+      providerComputerId: "box-1",
+      domain: "next.test",
+    },
+  });
+  const next = await runningSandboxConnection("box-1");
+  expect(next.apiKey).toBe("next-key");
+  expect(next.domain).toBe("next.test");
+  expect(next.sandboxDomain).toBe(data.domain);
+  expect(control.descriptor).toHaveBeenCalledTimes(2);
+  expect(control.status).toHaveBeenCalledTimes(4);
+  for (const [args] of [
+    ...control.status.mock.calls,
+    ...control.prepare.mock.calls,
+  ])
+    expect(args).toMatchObject({ pool: "e2b", providerComputerId: "box-1" });
+});
+
+it("ignores E2B sandbox routing for other pools", async () => {
+  vi.stubEnv("E2B_SANDBOX_URL", "https://wrong.example.test");
+  vi.stubEnv("E2B_DEBUG", "true");
+  try {
+    control.descriptor.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...opts,
+        provider: "e2b",
+        pool: "other",
+        providerComputerId: "box-1",
+        domain: "pool.example.test",
+      },
+    });
+    const connection = await runningSandboxConnection("box-1", {}, "other");
+    expect(connection).toMatchObject({
+      debug: false,
+      sandboxDomain: "pool.example.test",
+      sandboxUrl: "https://49983-box-1.pool.example.test",
+    });
+    expect(new Sandbox(connection).getHost(80)).toBe(
+      "80-box-1.pool.example.test",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("preserves a settings outage status without forwarding the response", async () => {
+  control.descriptor.mockResolvedValueOnce({
+    ok: false,
+    status: 503,
+    error: "private response",
+  });
+  await expect(attachBrokerPreparedSandbox("box-1")).rejects.toMatchObject({
+    code: "sandbox_attach_failed",
+    httpStatus: 503,
+    message: expect.not.stringContaining("private response"),
+  });
+  expect(requests).toHaveLength(0);
+});
+
+it("does not wake a broker-prepared box that fell asleep", async () => {
+  control.descriptor.mockResolvedValueOnce({
+    ok: false,
+    status: 409,
+    code: "sandbox_asleep",
+  });
+  await expect(attachBrokerPreparedSandbox("box-1")).rejects.toMatchObject({
+    code: "sandbox_asleep",
+  });
+  expect(control.prepare).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
 });

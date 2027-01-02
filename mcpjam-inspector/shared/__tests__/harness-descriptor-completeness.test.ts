@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { APP_HARNESS_IDS, HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import {
   HARNESS_DESCRIPTORS,
   HARNESS_SURFACES,
@@ -32,7 +32,7 @@ const LOOP_CONTROLS = [
 it("names each runtime as the harness choice shows it", () => {
   expect(
     Object.fromEntries(
-      HARNESS_IDS.map((id) => [id, HARNESS_DESCRIPTORS[id].runtimeName]),
+      RUNNABLE_HARNESS_IDS.map((id) => [id, HARNESS_DESCRIPTORS[id].runtimeName]),
     ),
   ).toEqual({
     "claude-code": "Claude Agent SDK",
@@ -40,6 +40,8 @@ it("names each runtime as the harness choice shows it", () => {
     cursor: "Cursor CLI",
     "copilot-cli": "GitHub Copilot CLI",
     opencode: "OpenCode",
+    "claude-web": "claude.ai",
+    "chatgpt-web": "chatgpt.com",
   });
 });
 
@@ -49,7 +51,20 @@ it("describes every SDK harness and nothing else", () => {
   );
 });
 
-describe.each(HARNESS_IDS)("%s descriptor", (id) => {
+it.each(APP_HARNESS_IDS)("%s has no driver or admitted surface", (id) => {
+  const descriptor = HARNESS_DESCRIPTORS[id];
+  expect(descriptor.runtimeVersion).toBeNull();
+  expect(descriptor.mcpClient).toBeNull();
+  expect(descriptor.modelAccess).toBeNull();
+  expect(descriptor.credential).toBeNull();
+  expect(descriptor.orgKeys).toBe(false);
+  expect(descriptor.protocol).toBeNull();
+  for (const surface of HARNESS_SURFACES) {
+    expect(harnessSurfaceRefusal(id, surface)).toContain(descriptor.displayName);
+  }
+});
+
+describe.each(RUNNABLE_HARNESS_IDS)("%s descriptor", (id) => {
   const descriptor = HARNESS_DESCRIPTORS[id];
 
   it("carries exactly the agreed fields", () => {
@@ -79,6 +94,17 @@ describe.each(HARNESS_IDS)("%s descriptor", (id) => {
     if (descriptor.modelAccess === "broker") {
       expect(descriptor.credential).toBeNull();
       expect(descriptor.protocol).not.toBeNull();
+    } else if (descriptor.credential && "kind" in descriptor.credential) {
+      // A web account: the project's signed-in browser profile, no key.
+      expect(descriptor.credential.kind).toBe("web-account");
+      expect(descriptor.credential.sites.length).toBeGreaterThan(0);
+      expect(descriptor.orgKeys).toBe(false);
+      expect(descriptor.protocol).toBeNull();
+      expect(harnessSurfaceRefusal(id, "guests")).toBeDefined();
+      // Pinned by the backend's mirror, word for word.
+      expect(harnessSurfaceRefusal(id, "user-testing")).toBe(
+        `${descriptor.displayName} runs on a project web account, so studies cannot use it. Choose a different client for this study.`,
+      );
     } else {
       expect(descriptor.credential?.env.trim()).toBeTruthy();
       expect(descriptor.orgKeys).toBe(false);
@@ -96,6 +122,8 @@ describe.each(HARNESS_IDS)("%s descriptor", (id) => {
   });
 
   it("only admits an organization key when that path is qualified", () => {
-    expect(descriptor.orgKeys).toBe(id !== "cursor");
+    expect(descriptor.orgKeys).toBe(
+      id !== "cursor" && id !== "claude-web" && id !== "chatgpt-web",
+    );
   });
 });

@@ -57,6 +57,20 @@ import type { ObservedWireMessage } from "./wire-observations.js";
 
 /** `$id` under which a document is registered. Opaque; never dereferenced. */
 const CORE_SCHEMA_ID = "mcpjam:conformance/core";
+
+/**
+ * The requests that MAY answer with an `InputRequiredResult`: "Servers MAY
+ * send InputRequiredResult responses on the following client requests" —
+ * `prompts/get`, `resources/read`, `tools/call` — and "MUST NOT ... on any
+ * other client requests" (2026-07-28 basic/patterns/mrtr.mdx:182-190). Only
+ * revisions whose schema defines `InputRequiredResult` use it.
+ */
+const INPUT_REQUIRED_METHODS = new Set([
+  "prompts/get",
+  "resources/read",
+  "tools/call",
+]);
+const INPUT_REQUIRED_RESULT = "InputRequiredResult";
 const EXTENSION_SCHEMA_ID_PREFIX = "mcpjam:conformance/ext/";
 
 /**
@@ -259,6 +273,8 @@ export class WireSchemaValidator {
   private readonly defsKey: "definitions" | "$defs";
   private readonly resultDefinitions: Map<string, ResultTarget>;
   private readonly errorResponseDefinition?: string;
+  /** Present when the revision's schema defines `InputRequiredResult`. */
+  private readonly inputRequiredResultRef?: string;
   private readonly compiled = new Map<string, ValidateFn>();
   private readonly extensionResultOverrides: Map<string, string[]>;
 
@@ -277,6 +293,9 @@ export class WireSchemaValidator {
     this.defsKey = definitionsPointer(core).key;
     this.resultDefinitions = deriveResultDefinitions(core, CORE_SCHEMA_ID);
     this.errorResponseDefinition = errorResponseDefinition(core);
+    if (definitionsPointer(core).definitions[INPUT_REQUIRED_RESULT]) {
+      this.inputRequiredResultRef = `${CORE_SCHEMA_ID}#/${this.defsKey}/${INPUT_REQUIRED_RESULT}`;
+    }
     this.engine.addSchema({ ...core, $id: CORE_SCHEMA_ID });
 
     const digestParts: string[] = [
@@ -332,6 +351,16 @@ export class WireSchemaValidator {
     );
   }
 
+  /**
+   * Whether `value` conforms to one of the core revision's definitions, such
+   * as `ContentBlock` or `Error`: for a check that grades a member nested in
+   * a payload rather than a whole message.
+   */
+  conformsTo(definition: string, value: unknown): boolean {
+    const ref = `${CORE_SCHEMA_ID}#/${this.defsKey}/${definition}`;
+    return this.compileRef([ref], `definition:${definition}`)(value) === true;
+  }
+
   private compileRef(refs: string[], cacheKey: string): ValidateFn {
     const cached = this.compiled.get(cacheKey);
     if (cached) return cached;
@@ -358,6 +387,8 @@ export class WireSchemaValidator {
      * every other member are still graded in full.
      */
     dropId?: boolean;
+    /** Grade the `result` payload, as for a method's own result. */
+    payload?: boolean;
   } {
     const record =
       observation.message !== null && typeof observation.message === "object"
@@ -374,6 +405,27 @@ export class WireSchemaValidator {
     const resultDefinition = observation.requestMethod
       ? this.resultDefinitions.get(observation.requestMethod)
       : undefined;
+
+    // An `input_required` answer to a request that may send one is an
+    // `InputRequiredResult`, not the method's own result: graded as
+    // `GetPromptResult` it would fail for leaving out `messages` (44.P4). A
+    // method outside the list keeps its own result definition, which is how
+    // the MUST NOT shows up.
+    const result = isResultResponse
+      ? (record?.result as Record<string, unknown> | undefined)
+      : undefined;
+    if (
+      this.inputRequiredResultRef !== undefined &&
+      observation.requestMethod !== undefined &&
+      INPUT_REQUIRED_METHODS.has(observation.requestMethod) &&
+      result?.resultType === "input_required"
+    ) {
+      return {
+        definition: INPUT_REQUIRED_RESULT,
+        refs: [this.inputRequiredResultRef],
+        payload: true,
+      };
+    }
 
     if (isResultResponse && resultDefinition) {
       const method = observation.requestMethod as string;
@@ -460,6 +512,7 @@ export class WireSchemaValidator {
     for (const observation of observations) {
       const target = this.targetFor(observation);
       const isMethodSpecific =
+        target.payload === true ||
         this.resultDefinitions.get(observation.requestMethod ?? "")
           ?.definition === target.definition;
       if (isMethodSpecific) correlated += 1;

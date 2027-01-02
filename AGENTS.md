@@ -3,6 +3,22 @@
 Run commands from the repo root. Use the Node version in `mcpjam-inspector/.nvmrc`
 and install dependencies with `npm install --legacy-peer-deps`.
 
+## Engineering workflow
+
+Small changes and nits go directly to a PR, following this repository's checks and
+PR requirements. For medium or large changes, including work that needs extensive
+MCP knowledge or system design, use MCPJam's shared [engineering skill](https://github.com/MCPJam/mcpjam-backend/blob/main/.agents/skills/engineering/SKILL.md)
+to record product and engineering decisions; its source is
+`.agents/skills/engineering/SKILL.md` in the `MCPJam/mcpjam-backend` checkout.
+
+Use [frontend-design](.agents/skills/frontend-design/SKILL.md) for every UI change,
+regardless of size.
+
+For technical essays, technical blog posts, and leadership newsletters, use the
+[engineering-writing skill](.agents/skills/engineering-writing/SKILL.md).
+When asked to explain technical material visually, use the
+[visual-explainer skill](.agents/skills/visual-explainer/SKILL.md).
+
 ## Working here
 
 - Before editing `mcpjam-inspector/`, read `mcpjam-inspector/AGENTS.md`.
@@ -14,9 +30,10 @@ and install dependencies with `npm install --legacy-peer-deps`.
   (use this in place of `dev:app` in the run-inspector skill).
   Omit `--no-worker` when testing platform MCP tools. Open the printed access
   link and keep its token private. See CONTRIBUTING.md for environment setup.
-- To QA a PR or check signed-in behavior, MCPJam staff use Jamroom, MCPJam's
-  MCP server for agent environments, and follow `mcpjam-backend`'s
-  `.agents/skills/jamroom/SKILL.md`.
+- After implementing product behavior, verify it end to end on Jamroom, including
+  small changes. Documentation-only changes do not need Jamroom. The canonical
+  [Jamroom skill](https://github.com/MCPJam/mcpjam-backend/blob/main/.agents/skills/jamroom/SKILL.md)
+  has the disposable environment and cleanup steps.
 - For MCP protocol questions (the spec, an extension, the TypeScript SDK),
   MCPJam staff run `npm run specs` in the `mcpjam-backend` checkout and follow
   its `.agents/skills/mcp-spec-review/SKILL.md`. The copies land in its
@@ -26,6 +43,9 @@ and install dependencies with `npm install --legacy-peer-deps`.
 - Search for existing code before adding helpers: `sdk/` for shared runtime
   code, `mcpjam-inspector/shared/` for client/server utilities,
   `design-system/` for primitives, and `chat-ui/` for chat components.
+- Read a client's protocol behavior from its host config's `mcpProfile`
+  through that feature's resolver; `hostStyle` selects only the MCP Apps
+  rendering (see `mcpjam-inspector/docs/host-template-update-guide.md`).
 - Eval and public API names follow `docs/evals-vocabulary-consolidation.md` and
   `docs/public-api-vocabulary-consolidation.md`. Use their canonical terms in
   new code, and never rename the frozen or protected identifiers they list.
@@ -63,6 +83,12 @@ feature PRs.
   typecheck, and tests covering the changed behavior. Expand coverage for
   shared contracts or cross-package changes. Rerun passing checks only when
   relevant code or inputs change.
+- Prefer one rule checked over many inputs to a list of examples. "Property
+  tests first" in `mcpjam-inspector/AGENTS.md` says when, and which example
+  tests are still worth adding. Before changing behavior that involves money,
+  access, limits or state, and before replacing example tests, use
+  [discover-business-rules](.agents/skills/discover-business-rules/SKILL.md)
+  to find the rules and confirm them with a product reviewer.
 - Inspector: run `npm run typecheck:client -w @mcpjam/inspector` for client or
   `shared/` code and `npm run typecheck:server -w @mcpjam/inspector` for server
   code. Filter tests with `npm run test -w @mcpjam/inspector -- <path>`; this also
@@ -75,8 +101,10 @@ feature PRs.
 
 ## UI and generated files
 
-- Read DESIGN.md before UI work. Use `@mcpjam/design-system/*` primitives and
-  role tokens, except for the documented chat-ui trace palette.
+- Before editing or reviewing UI, read [DESIGN.md](DESIGN.md) and check the
+  matching Storybook pattern. Use `@mcpjam/design-system/*` primitives and role
+  tokens, except for the documented chat-ui trace palette. Put new surface
+  styles in a shared primitive or variant and use it from the feature.
 - Edit colors in `design-system/src/tokens.css`, then run `npm run design:sync`,
   `npm run design:check`, and `npm run design:lint`. Never edit generated mirrors.
 
@@ -86,6 +114,39 @@ Use `.github/pull_request_template.md`. User-visible changes to releasable
 packages need a changeset. Run `npm run slop:size` before opening a PR; base a
 stacked PR on the branch below it and add `-- --base <branch below>`.
 Read `.agents/skills/` workflows only when relevant to the task.
+
+When a PR adds a component, moves a boundary or changes a flow, draw it as a
+Mermaid diagram in the template's Architecture section and update it with the code.
+Make an explainer video only when the engineer asks. Keep it under 90 seconds,
+explain the idea rather than the diff, and make one per series of PRs.
+Never delay a review for it.
+
+### PR approvals
+
+When checks pass and only human approval remains, ask in
+`#pr-approvals`.
+Use **one thread per task** across both repos. Check the task for a thread
+link and search the channel by task key. If no thread exists, start one
+with the task key, what changed and why. Save the link on the task.
+When several agents share a task, designate one creator in Kestral before
+posting. Only that agent starts the thread.
+
+Reply there with full GitHub PR URLs in plain text. Skip PRs already
+awaiting review for the same commit. Keep drafts, progress reports, CI
+failures and merge notices out of the channel. Confirm the approval app's
+channel list shows a button for missing reviews. If it doesn't, report
+the blocker rather than sending reviewers outside the app.
+
+You may merge your own PR once all required checks pass and GitHub records
+all required approvals from independent human reviewers on the current
+commit. Slack replies and reactions don't count. Pin the merge to the
+reviewed SHA (`gh pr merge <pr> --squash --match-head-commit <sha>`).
+After any head or base change, recheck effective review IDs and their
+commit IDs, dismissals, feedback, checks and branch rules. Count an
+independent approval GitHub preserves and maps to the current head on
+stack retarget. Don't apply a timestamp cutoff or ask again for an
+approved head. Request only missing approvals in the same thread.
+Never self-approve or bypass branch protections.
 
 ## Releases and deploys
 
