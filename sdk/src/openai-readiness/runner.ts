@@ -81,7 +81,7 @@ import { runOpenAIDecisionChecks } from "./checks/decisions.js";
 import { runOpenAIMcpSkillChecks } from "./checks/mcp-skills.js";
 import { runOpenAIMigrationChecks } from "./checks/migration.js";
 import { runOpenAIOptionalFeatureChecks } from "./checks/optional-features.js";
-import { runOpenAIPolicyChecks } from "./checks/policy.js";
+import { runOpenAIPolicyChecks, type OpenAIPolicyEvidence } from "./checks/policy.js";
 import { runOpenAIReleaseContractChecks } from "./checks/release-contract.js";
 import { runOpenAIReviewerChecks } from "./checks/reviewer.js";
 import { runOpenAIDomainVerificationChecks } from "./checks/domain-verification.js";
@@ -179,6 +179,7 @@ export interface OpenAIReadinessEvidence extends DirectoryReviewerRunInput {
   appsUi?: OpenAIAppsUiEvidence;
   /** Whether the plugin sells anything, for the commerce rules. */
   hasCommerce?: boolean;
+  checkoutLinks?: OpenAIPolicyEvidence["checkoutLinks"];
   /** This version's metadata snapshot, for the release-contract comparison. */
   draftSnapshot?: OpenAIMetadataSnapshot;
   /** The published version's snapshot, captured whenever it was published. */
@@ -587,6 +588,7 @@ export function gradeOpenAIReadiness(
           listingMetadata: submissionAnswers ? listingCopy : undefined,
           packageMetadata: packageSelfDescription(evidence.package),
           hasCommerce: evidence.hasCommerce,
+          checkoutLinks: evidence.checkoutLinks,
         },
         stamp
       ),

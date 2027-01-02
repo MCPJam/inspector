@@ -538,6 +538,8 @@
         "openai.policy.originality",
         "openai.policy.no-advertising",
         "openai.policy.commerce",
+        "openai.policy.checkout-links",
+        "openai.policy.third-party-apis",
         "openai.feature.checkout"
       ]
     },

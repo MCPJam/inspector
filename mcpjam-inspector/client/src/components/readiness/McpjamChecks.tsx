@@ -8,7 +8,7 @@
  */
 import { ReadinessFixPrompt } from "./ReadinessFixPrompt";
 import type { ReactNode } from "react";
-import type { PlacedFinding } from "@mcpjam/sdk/browser";
+import { isDirectoryLikelyFlag, type PlacedFinding } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
 import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { cn } from "@mcpjam/design-system/cn";
@@ -38,16 +38,10 @@ export function severityOf({ finding }: PlacedFinding): {
   label?: string;
   tone: Tone;
 } {
-  const dispositive =
-    finding.class === "required" || finding.class === "runtime-blocker";
-  if (finding.status === "violated") {
-    return dispositive
-      ? { label: "Blocker", tone: "fail" }
-      : { label: "Likely flag", tone: "flag" };
-  }
-  if (finding.status === "informational" && finding.provenance === "llm") {
+  if (isDirectoryLikelyFlag(finding)) {
     return { label: "Likely flag", tone: "flag" };
   }
+  if (finding.status === "violated") return { label: "Blocker", tone: "fail" };
   if (finding.status === "satisfied") return { label: "Passed", tone: "pass" };
   if (finding.status === "not-applicable") {
     return { label: "Does not apply", tone: "pass" };

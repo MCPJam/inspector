@@ -30,6 +30,7 @@ import {
   type OpenAIReadinessFinding,
 } from "../types.js";
 import {
+  informational,
   missingInput,
   notApplicable,
   notEvaluated,
@@ -56,6 +57,8 @@ export interface OpenAIPolicyEvidence {
   packageMetadata?: { field: string; text: string }[];
   /** Whether the plugin sells anything, from the monetization surface. */
   hasCommerce?: boolean;
+  /** Counts from MCP tool responses. ChatGPT output is outside this evidence. */
+  checkoutLinks?: { inspectedResponses: number; responsesWithCandidate: number };
 }
 
 /**
@@ -122,6 +125,26 @@ const COMMERCE_RESTRICTIONS: OpenAICheckDefinition = {
     "§Requirements",
   ),
   provenance: "declared",
+  intrusiveness: "passive",
+};
+
+const CHECKOUT_LINKS: OpenAICheckDefinition = {
+  id: "openai.policy.checkout-links",
+  title: "Review checkout links",
+  lane: "experience-insights",
+  class: "manual-review",
+  source: openaiPolicySource("plugin-guidelines", "§5.1 Commerce and monetization"),
+  provenance: "wire",
+  intrusiveness: "passive",
+};
+
+const THIRD_PARTY_APIS: OpenAICheckDefinition = {
+  id: "openai.policy.third-party-apis",
+  title: "Review third-party API access",
+  lane: "experience-insights",
+  class: "manual-review",
+  source: openaiPolicySource("plugin-guidelines", "§3.5 Third-party content and integrations"),
+  provenance: "static",
   intrusiveness: "passive",
 };
 
@@ -300,23 +323,49 @@ export function runOpenAIPolicyChecks(
   );
 
   findings.push(
-    evidence.hasCommerce
-      ? notEvaluated(
+    evidence.hasCommerce === false
+      ? notApplicable(
           COMMERCE_RESTRICTIONS,
           stamp,
-          "this plugin sells something; conformance to the checkout conversion spec is beyond what this run inspects",
-          { hasCommerce: true },
+          "the submission declares that the plugin does not sell anything",
         )
-      : // No observed commerce surface and no declaration of one. Treated as
-        // inapplicable rather than unevaluable, on the same basis as the UI
-        // rules against a plugin with no UI: the rules attach to a surface, and
-        // this submission does not have it. A submission that DOES sell says so
-        // via `hasCommerce`, and then this becomes a gap rather than a pass.
-        notApplicable(
-          COMMERCE_RESTRICTIONS,
+      : notEvaluated(
+          evidence.hasCommerce
+            ? COMMERCE_RESTRICTIONS
+            : {
+                ...COMMERCE_RESTRICTIONS,
+                lane: "experience-insights",
+                class: "manual-review",
+              },
           stamp,
-          "this run observed no checkout surface and the submission declares none, so the commerce rules do not attach",
+          "this run did not verify conformance to the checkout conversion spec",
+          evidence.hasCommerce ? { hasCommerce: true } : undefined,
         ),
+  );
+
+  const links = evidence.checkoutLinks;
+  findings.push(
+    links && links.responsesWithCandidate > 0
+      ? informational(
+          CHECKOUT_LINKS,
+          stamp,
+          { ...links },
+          "MCP tool responses contained a possible checkout link. Review what ChatGPT shows when a user reaches a plan limit.",
+        )
+      : notEvaluated(
+          CHECKOUT_LINKS,
+          stamp,
+          links?.inspectedResponses
+            ? "the tested MCP responses had no obvious checkout link and this run did not inspect ChatGPT conversations"
+            : "this run collected no tool responses or ChatGPT conversations to inspect",
+          links && { ...links },
+        ),
+    informational(
+      THIRD_PARTY_APIS,
+      stamp,
+      { review: "manual" },
+      "If your tools expose third-party APIs, confirm you have permission and that your use complies with the provider’s terms.",
+    ),
   );
 
   // -------------------------------------------------------------- judgement
