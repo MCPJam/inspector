@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tsImport } from "tsx/esm/api";
 import {
   artifactSlug,
+  assertHttpUrl,
   classifyIssues,
   describeStep,
   displayPath,
@@ -297,6 +298,8 @@ test("credentials in URLs are redacted", () => {
     "http://x/cb?code=REDACTED&state=1&access_token=REDACTED",
   );
   assert.equal(redactUrl(`http://x/#token=${TOKEN}`), "http://x/#REDACTED");
+  assert.equal(redactUrl("http://x/cb#code=abc"), "http://x/cb#REDACTED");
+  assert.equal(redactUrl("http://x/a#code-section"), "http://x/a#code-section");
   assert.equal(
     redactUrl("https://alice:pw@x/tools?code=c"),
     "https://x/tools?code=REDACTED",
@@ -332,6 +335,27 @@ test("fill values and URL credentials stay out of steps and free text", () => {
     [],
   );
   assert.equal(classified.issues[0].text, "boom at http://x/?token=REDACTED");
+});
+
+test("a secret is redacted however a URL spells it", () => {
+  const secret = "http://h:9/mcp?token=a b&x=1";
+  const encoded = [
+    `GET http://app/api?u=${encodeURIComponent(secret)} net::ERR_FAILED`,
+    `GET ${redactUrl(secret)} net::ERR_FAILED`,
+    `typed ${secret}`,
+  ];
+  for (const text of encoded) {
+    const out = redactText(text, [secret, "d"]);
+    assert.doesNotMatch(out, /h:9|h%3A9/);
+    assert.match(out, /\[redacted\]/);
+  }
+});
+
+test("a base URL without http(s) is refused with a usable message", () => {
+  assert.doesNotThrow(() => assertHttpUrl("http://localhost:5173"));
+  for (const bad of ["localhost:6274", "file:///tmp/x", "http://"]) {
+    assert.throws(() => assertHttpUrl(bad), /must be a full URL/);
+  }
 });
 
 test("a page that lands off the requested route is named, a match is not", () => {
