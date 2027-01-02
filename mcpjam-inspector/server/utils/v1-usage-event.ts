@@ -11,7 +11,7 @@
  * Privacy: route PATTERNS, never paths; no bodies, query strings, error
  * messages or raw user agents. The agent is reduced to a known family
  * (`mcpClientFamily`). The transport's allowlist
- * (`shared/strict-server-analytics.ts`) drops anything else on the way out.
+ * (`server/utils/strict-server-analytics.ts`) drops anything else on the way out.
  */
 
 import type { Context } from "hono";

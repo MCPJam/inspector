@@ -79,3 +79,25 @@ test("same-layer, package, computed and test-file dynamic imports pass", async (
     assert.deepEqual(await ruleIds(file, code), [], `${file}: ${code}`);
   }
 });
+
+test("shared/ rejects Node built-ins and the raw MCP SDK under separate ids", async () => {
+  const cases = [
+    ['import fs from "fs";', ["layers/no-cross-layer-imports"]],
+    [
+      'import { readFile } from "fs/promises";',
+      ["layers/no-cross-layer-imports"],
+    ],
+    [
+      'import type { Tool } from "@modelcontextprotocol/sdk/types.js";',
+      ["layers/no-raw-mcp-sdk-imports"],
+    ],
+    ['import path from "path-browserify";', []],
+  ];
+  for (const [code, expected] of cases) {
+    assert.deepEqual(await ruleIds("shared/x.ts", code), expected, code);
+  }
+  assert.deepEqual(
+    await ruleIds("shared/vitest.config.ts", 'import fs from "node:fs";'),
+    [],
+  );
+});

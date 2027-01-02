@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import {
   sentryBuildChunks,
   sentryBuildMetadata,
-} from "../shared/sentry-build-metadata.js";
+} from "../server/utils/sentry-build-metadata.js";
 import { telemetryOptedOut } from "../shared/sentry-identity.js";
 import {
   buildElectronSentryConfig,
