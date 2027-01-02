@@ -13,7 +13,12 @@ type Message = {
   newVersion: number;
   requestId: number;
   udfPath: string;
-  modifications: { type: string; queryId: number; udfPath: string }[];
+  modifications: {
+    type: string;
+    queryId: number;
+    udfPath: string;
+    args?: unknown[];
+  }[];
 };
 
 export type AppFixture = {
@@ -33,8 +38,8 @@ export type AppFixture = {
   storage?: Record<string, string>;
 };
 
-function serveConvex(
-  socket: WebSocketRoute,
+export function serveConvex(
+  socket: Pick<WebSocketRoute, "send" | "close" | "onMessage">,
   failures: string[],
   fixture: AppFixture,
 ) {
@@ -61,10 +66,15 @@ function serveConvex(
           return { type: "QueryRemoved", queryId: query.queryId };
         if (!Object.hasOwn(fixture.queries, query.udfPath))
           failures.push(`Query: ${query.udfPath}`);
+        // A function answers by the query's own arguments, such as one
+        // project's servers and not another's.
+        const answer = fixture.queries[query.udfPath];
         return {
           type: "QueryUpdated",
           queryId: query.queryId,
-          value: fixture.queries[query.udfPath] ?? null,
+          value:
+            (typeof answer === "function" ? answer(query.args?.[0]) : answer) ??
+            null,
           logLines: [],
           journal: null,
         };
