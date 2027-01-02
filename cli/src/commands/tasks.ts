@@ -99,6 +99,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     "tasks-undeclared-capability-names-requirements",
     "tasks-partial-update-keeps-unanswered",
     "tasks-listen-no-progress-or-log",
+    "tasks-undeclared-unknown-task-rejected",
   ],
 };
 

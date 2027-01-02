@@ -9,6 +9,7 @@
  * Every assertion is on what the stubbed `fetch` was actually handed, decoded
  * the way PostHog would decode it.
  */
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -47,6 +48,8 @@ import {
   encodeCaptureContext,
   TELEMETRY_CONTEXT_PROPERTY,
 } from "../../../shared/telemetry-privacy.js";
+
+enableMockTelemetry();
 
 const ORIGINAL_FETCH = global.fetch;
 const KEY = POSTHOG_PROJECT_KEY;

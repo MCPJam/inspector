@@ -5,9 +5,10 @@ import {
   EXTENSION_SUPPORT_LEVELS,
   type ExtensionProbeResult,
 } from "@mcpjam/sdk/host-compat";
-import type {
-  HostComparisonSubject,
-  HostConfigDtoWithCatalogFacts,
+import {
+  fieldDiverges,
+  type HostComparisonSubject,
+  type HostConfigDtoWithCatalogFacts,
 } from "@/lib/host-config-field-schema";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 import {
@@ -20,6 +21,7 @@ import {
   CANIUSE_EXTENSION_FIELDS,
   extensionProbeEvidence,
   extensionSupportLevel,
+  PROBE_CLOCK_SKEW_MS,
   PROBE_RUN_TTL_MS,
   readExtensionProbe,
 } from "../caniuse-extension-probes";
@@ -47,7 +49,7 @@ function result(overrides: Partial<ExtensionProbeResult>): ExtensionProbeResult 
     deviations: [],
     betaFlag: null,
     testedAt: "2026-12-08T12:00:00.000Z",
-    runUrl: "https://prober.mcpjam.com/runs/abc",
+    runUrl: "https://prober.ignaciojimenezrocabado.workers.dev/runs/abc",
     ...overrides,
   };
 }
@@ -127,15 +129,16 @@ describe("extension probe level mapping", () => {
     expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
   });
 
-  it("labels every tested level with a support word, not a plain yes/no", () => {
-    for (const level of EXTENSION_SUPPORT_LEVELS) {
-      const label = getCaniuseSupportLabel(
-        extensionSupportLevel(result({ level })),
-        TASKS.id,
-      );
-      expect(["Yes", "No"]).not.toContain(label);
-    }
-    expect(getCaniuseSupportLabel("beta")).toBe("Beta");
+  it.each([
+    ["supported", "Supported"],
+    ["partial", "Partial"],
+    ["beta", "Supported"],
+    ["unsupported", "Not supported"],
+    ["untested", "Not yet tested"],
+  ] as const)("labels a %s extension result %s", (level, label) => {
+    expect(
+      getCaniuseSupportLabel(extensionSupportLevel(result({ level })), TASKS.id),
+    ).toBe(label);
   });
 
   it("uses the newest result when a client has two for one extension", () => {
@@ -144,6 +147,32 @@ describe("extension probe level mapping", () => {
       result({ level: "supported", testedAt: "2026-12-01T00:00:00.000Z" }),
     ]);
     expect(readExtensionProbe(subject.config, "tasks")?.level).toBe("supported");
+  });
+
+  it("ignores a result dated beyond the clock-skew allowance", () => {
+    const now = Date.parse("2026-12-09T00:00:00.000Z");
+    const future = new Date(now + PROBE_CLOCK_SKEW_MS + 1000).toISOString();
+    const skewed = new Date(now + PROBE_CLOCK_SKEW_MS - 1000).toISOString();
+    const subject = withResults(claude, [
+      result({ level: "supported", testedAt: "2026-12-01T00:00:00.000Z" }),
+      result({ level: "unsupported", testedAt: future }),
+    ]);
+    expect(readExtensionProbe(subject.config, "tasks", now)?.level).toBe("supported");
+    const onlyFuture = withResults(claude, [result({ testedAt: future })]);
+    expect(readExtensionProbe(onlyFuture.config, "tasks", now)).toBeUndefined();
+    const withinSkew = withResults(claude, [result({ testedAt: skewed })]);
+    expect(readExtensionProbe(withinSkew.config, "tasks", now)).toBeDefined();
+    expect(extensionProbeEvidence(result({ testedAt: future }), now)?.runUrl).toBeNull();
+  });
+
+  it("compares only the shown level when deciding a row diverges", () => {
+    const early = withResults(claude, [result({ testedAt: "2026-12-01T00:00:00.000Z" })]);
+    const late = withResults(presets.subjects["preset:chatgpt"], [
+      result({ client: { name: "chatgpt", version: "2" }, runUrl: null }),
+    ]);
+    expect(fieldDiverges(TASKS, [early.config, late.config])).toBe(false);
+    const unsupported = withResults(claude, [result({ level: "unsupported" })]);
+    expect(fieldDiverges(TASKS, [early.config, unsupported.config])).toBe(true);
   });
 });
 
@@ -161,10 +190,11 @@ describe("untested default", () => {
     expect(getCaniuseCapabilityBySlug("mcp-tasks")?.field.label).toBe("Tasks");
   });
 
-  it("counts only Copilot Desktop’s declared Tasks support in the bundled catalog", () => {
+  it("distinguishes Copilot Tasks and Claude Code CLI Skills from untested clients", () => {
     const subjects = Object.values(presets.subjects);
     expect(subjects.length).toBeGreaterThan(0);
     for (const field of CANIUSE_EXTENSION_FIELDS) {
+      if (field === EVENTS) continue;
       for (const subject of subjects) {
         expect(
           getCaniuseSupportLevel(field, subject.config),
@@ -172,7 +202,9 @@ describe("untested default", () => {
         ).toBe(
           field === TASKS && subject.hostId === "preset:github-copilot"
             ? "supported"
-            : "untested",
+            : field === SKILLS && subject.hostId === "preset:claude-code"
+              ? "partial"
+              : "untested",
         );
       }
       const configs = subjects.map(({ config }) => config);
@@ -180,6 +212,14 @@ describe("untested default", () => {
         expect(rowCoverage(field, configs)).toEqual({ supported: 1, total: 1 });
         expect(rowPassesSupportFilter(field, configs, "supported")).toBe(true);
         expect(capabilityCoverage(field, subjects).full).toBe(1);
+        continue;
+      }
+      if (field === SKILLS) {
+        expect(rowCoverage(field, configs)).toEqual({ supported: 0, total: 1 });
+        expect(rowPassesSupportFilter(field, configs, "partial")).toBe(true);
+        expect(rowPassesSupportFilter(field, configs, "supported")).toBe(false);
+        expect(rowPassesSupportFilter(field, configs, "missing")).toBe(false);
+        expect(capabilityCoverage(field, subjects).score).toBeNull();
         continue;
       }
       expect(rowCoverage(field, configs)).toBeNull();
@@ -239,6 +279,22 @@ describe("support derivations with probe results", () => {
     ]);
   });
 
+  it("counts a client with an extension result even when its profile is not probed", () => {
+    const copilot = presets.subjects["preset:copilot"];
+    expect((copilot.config as HostConfigDtoWithCatalogFacts).provenance).not.toBe("probe");
+    const without = capabilityCoverage(TASKS, [claude, copilot]);
+    const coverage = capabilityCoverage(TASKS, [
+      claude,
+      withResults(copilot, [result({ level: "supported" })]),
+    ]);
+    expect(coverage.probed).toBe(without.probed + 1);
+    expect(coverage.full).toBe(1);
+    expect(coverage.published).toBe(1);
+    expect(coverage.probedRows.map(({ subject }) => subject.hostId)).toContain(
+      copilot.hostId,
+    );
+  });
+
   it("keeps a result for one extension off the others", () => {
     expect(getCaniuseSupportLevel(SKILLS, configs[0])).toBe("untested");
   });
@@ -263,6 +319,30 @@ describe("ExtensionProbeCell", () => {
     expect(queries.searchCapabilities({ query: slug }).total).toBe(1);
   });
 
+  it("includes interactive CLI requirements in the public Skills query", () => {
+    const queries = createCaniuseQueries(bundledHostCompatCatalog());
+    const { clients } = queries.getSupport({ capability: "skills-over-mcp" });
+    expect(clients.find(({ name }) => name === "Claude Code")).toMatchObject({
+      status: "partial",
+      probe: null,
+      notes: ["Beta in interactive terminal sessions on v2.1.331 and later with supported models."],
+    });
+  });
+
+  it("shows partial CLI support until a Skills probe supplies a result", () => {
+    const cli = withResults(presets.subjects["preset:claude-code"], []);
+    const [row] = capabilityCoverage(SKILLS, [cli]).rows;
+    expect(row.status).toBe("partial");
+    expect(row.evidence).toBeNull();
+    render(<ExtensionProbeCell field={SKILLS} subject={cli} />);
+    expect(screen.queryByText("Advertised in profile")).toBeNull();
+    expect(screen.getByText(/Beta in interactive terminal sessions/)).toBeVisible();
+    for (const level of ["unsupported", "supported", "untested"] as const) {
+      const tested = withResults(cli, [result({ extension: "skills", level })]);
+      expect(getCaniuseSupportLevel(SKILLS, tested.config)).toBe(level);
+    }
+  });
+
   it("shows the Skills declaration separately from the measured verdict", () => {
     const subject = withResults(claude, [
       result({ extension: "skills", advertised: false, level: "unsupported" }),
@@ -272,15 +352,28 @@ describe("ExtensionProbeCell", () => {
     expect(screen.getByText("Not supported")).toBeVisible();
   });
 
+  it("shows each delivery method even after an inconclusive run", () => {
+    const subject = withResults(presets.subjects["preset:claude-code-desktop"], [
+      result({ extension: "events", level: "untested" }),
+    ]);
+    render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
+    expect(screen.getByText("Poll - Push")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
+    for (const mode of ["poll", "push", "webhook"]) {
+      expect(capabilityCoverage(EVENTS, [subject], mode).rows[0].status)
+        .toBe(mode === "webhook" ? "unsupported" : "supported");
+    }
+  });
+
   it("shows configured delivery even before an Events run", () => {
     const subject = presets.subjects["preset:chatgpt"];
     render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
-    expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
-    expect(screen.getByText("Not yet tested")).toBeVisible();
+    expect(screen.getByText("Webhooks")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("shows version and test date linked to the probe run", () => {
+  it("keeps a probe link without repeating version and date", () => {
     const subject = withResults(claude, [
       result({ level: "partial", deviations: ["No tasks/cancel."] }),
     ]);
@@ -288,20 +381,20 @@ describe("ExtensionProbeCell", () => {
     expect(screen.getByText("Partial")).toBeVisible();
     expect(screen.getByRole("link")).toHaveAttribute(
       "href",
-      "https://prober.mcpjam.com/runs/abc",
+      "https://prober.ignaciojimenezrocabado.workers.dev/runs/abc",
     );
-    expect(screen.getByRole("link")).toHaveTextContent("v0.1.0 · 2026-12-08");
+    expect(screen.queryByText(/2026-12-08/)).toBeNull();
     expect(
       screen.getByRole("button", { name: /differs from the spec/ }),
     ).toBeVisible();
   });
 
-  it("shows the date as text when no run is filed", () => {
+  it("omits metadata when no run is filed", () => {
     const subject = withResults(claude, [
       result({ level: "beta", betaFlag: "Labs", runUrl: null, client: null }),
     ]);
     render(<ExtensionProbeCell field={TASKS} subject={subject} />);
-    expect(screen.getByText("Version unknown · 2026-12-08")).toBeVisible();
+    expect(screen.queryByText(/Version unknown/)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
@@ -391,15 +484,24 @@ describe("ExtensionProbeCell", () => {
     const testedAt = Date.parse("2026-12-08T12:00:00.000Z");
     const live = extensionProbeEvidence(result({}), testedAt + PROBE_RUN_TTL_MS - 1);
     const expired = extensionProbeEvidence(result({}), testedAt + PROBE_RUN_TTL_MS);
-    expect(live?.runUrl).toBe("https://prober.mcpjam.com/runs/abc");
+    expect(live?.runUrl).toBe("https://prober.ignaciojimenezrocabado.workers.dev/runs/abc");
     expect(expired?.runUrl).toBeNull();
     expect(expired?.testedOn).toBe(live?.testedOn);
   });
 
-  it("shows an expired run's date as text", () => {
+  it("never links a run that is not on the prober", () => {
+    const subject = withResults(claude, [
+      result({ runUrl: "https://evil.example/runs/abc" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Supported")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("hides expired run links and dates", () => {
     vi.setSystemTime(new Date("2026-12-20T00:00:00.000Z"));
     render(<ExtensionProbeCell field={TASKS} subject={withResults(claude, [result({})])} />);
-    expect(screen.getByText("v0.1.0 · 2026-12-08")).toBeVisible();
+    expect(screen.queryByText(/2026-12-08/)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

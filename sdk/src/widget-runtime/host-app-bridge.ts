@@ -63,7 +63,7 @@ import {
   applyToolResultPolicy,
   type ToolResultPolicy,
 } from "./tool-result-policy.js";
-import { isVisibleToModelOnly } from "./tool-visibility.js";
+import { isWidgetToolBlocked } from "./tool-visibility.js";
 import type { AppToolInvocationUpdate } from "./app-tool-invocations.js";
 
 /**
@@ -296,6 +296,8 @@ export interface RegisterHostBridgeHandlersOptions {
   effectiveHostCapabilities: Omit<McpUiHostCapabilities, "sandbox">;
   /** Read the MCP Apps capabilities matrix at call/registration time. */
   getMatrix?: () => HostBridgeMatrix | null;
+  /** Local host policy, separate from the advertised capabilities. */
+  getBlockModelOnlyCalls?: () => boolean | undefined;
   /** Look up tool metadata by name for the model-only visibility check. */
   getToolMetadata?: (name: string) => Record<string, unknown> | undefined;
   /** Current parent tool-call id (correlates app-tool invocations + teardown). */
@@ -338,6 +340,7 @@ export function registerHostBridgeHandlers(
     effectiveHostCapabilities,
     getMatrix,
     getToolMetadata,
+    getBlockModelOnlyCalls,
     getToolCallId,
     callbacks,
     onWidgetDebug,
@@ -443,9 +446,8 @@ export function registerHostBridgeHandlers(
       );
     };
     bridge.oncalltool = async ({ name, arguments: args, _meta }, extra) => {
-      // Model-only tools (visibility: ["model"]) are not callable by apps.
       const calledToolMeta = getToolMetadata?.(name);
-      if (isVisibleToModelOnly(calledToolMeta)) {
+      if (isWidgetToolBlocked(calledToolMeta, getBlockModelOnlyCalls?.())) {
         const error = new Error(
           `Tool "${name}" is not callable by apps (visibility: model-only)`
         );

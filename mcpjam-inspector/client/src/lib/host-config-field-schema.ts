@@ -721,8 +721,20 @@ const SANDBOX_PERMISSION_FIELDS: ReadonlyArray<HostConfigFieldDef> =
       path: `mcpProfile.apps.sandbox.permissions.allow.${key}`,
       description: `Grant the app iframe ${key} access.`,
       kind: { kind: "boolean" },
-      read: (cfg) =>
-        Boolean(mcpProfile(cfg)?.apps?.sandbox?.permissions?.allow?.[key]),
+      read: (cfg) => {
+        const permissions = mcpProfile(cfg)?.apps?.sandbox?.permissions;
+        // `resource-declared`, which `resolveSandboxPermissions` also applies
+        // to a block with no `mode`, grants every permission the widget
+        // declares, so there is no allow list to read. With no block at all
+        // the row stays false: a catalog host without one was never probed.
+        if (
+          permissions &&
+          (permissions.mode ?? "resource-declared") === "resource-declared"
+        ) {
+          return true;
+        }
+        return Boolean(permissions?.allow?.[key]);
+      },
     })
   );
 
@@ -794,6 +806,48 @@ const SAME_ORIGIN_APP_IFRAME_FIELD: HostConfigFieldDef = {
   kind: { kind: "boolean" },
   read: (cfg) => mcpProfile(cfg)?.apps?.sandbox?.sameOriginAppIframe,
 };
+
+/**
+ * Whether the client lets the model use tools offered by a page or an app
+ * view. MCPJam supports all three; a client turns one off with an explicit
+ * `false`. `read` returns the stored value only, so a client nobody has
+ * measured reads `undefined` and the row stays hidden on public surfaces.
+ */
+const APP_TOOLS_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
+  {
+    id: "webmcp",
+    section: "agent",
+    subsection: "Agent tooling",
+    label: "WebMCP",
+    path: "mcpProfile.webmcp",
+    description:
+      "The model can use tools a web page registers through the WebMCP browser API.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.webmcp,
+  },
+  {
+    id: "appTools.mcpApps",
+    section: "apps",
+    subsection: "App-provided tools",
+    label: "App tools (MCP Apps)",
+    path: "mcpProfile.apps.appTools.mcpApps",
+    description:
+      "The model can call tools an MCP App's view offers over the MCP Apps bridge.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.mcpApps,
+  },
+  {
+    id: "appTools.webmcp",
+    section: "apps",
+    subsection: "App-provided tools",
+    label: "App tools (WebMCP)",
+    path: "mcpProfile.apps.appTools.webmcp",
+    description:
+      "The model can call tools an MCP App's view registers through WebMCP inside its iframe.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.webmcp,
+  },
+];
 
 /**
  * How the client handles `notifications/tools/list_changed`. Two
@@ -1009,14 +1063,26 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "respectToolVisibility",
     section: "agent",
     subsection: "Agent tooling",
-    label: "Respect tool visibility",
+    label: "Hide app-only tools from the model",
     path: "respectToolVisibility",
-    description: "SEP-1865 `_meta.ui.visibility` filter.",
+    description: "Hide tools marked for apps only from the model’s tool list.",
     kind: { kind: "boolean" },
     // Pre-feature rows omit the field; `hostConfigDtoToInput` coerces it
     // to `true`, but the raw DTO can still carry `undefined`. Coerce here
     // so the matrix shows the resolved value, not "—".
     read: (cfg) => cfg.respectToolVisibility ?? true,
+  },
+  {
+    id: "blockModelOnlyCalls",
+    section: "agent",
+    subsection: "Agent tooling",
+    label: "Block widgets from calling model-only tools",
+    path: "mcpProfile.apps.blockModelOnlyCalls",
+    description: "When off, widgets can run model-only tools.",
+    kind: { kind: "boolean" },
+    read: (cfg) =>
+      cfg.mcpProfile?.apps?.blockModelOnlyCalls ??
+      (isCatalogRow(cfg) ? undefined : true),
   },
   // The image rows below read `undefined` for a catalog row that stores no
   // image policy: its probe did not measure it, and the helpers' defaults
@@ -1295,12 +1361,21 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     description:
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
     kind: { kind: "capability" },
-    read: (cfg) =>
-      (
+    read: (cfg) => {
+      const wire = (
         cfg.clientCapabilities?.extensions as
           | Record<string, unknown>
           | undefined
-      )?.[MCP_SKILLS_EXTENSION_ID],
+      )?.[MCP_SKILLS_EXTENSION_ID];
+      if (wire !== undefined) return wire;
+      if (
+        "mcpSkillsInteractiveSince" in cfg &&
+        typeof cfg.mcpSkillsInteractiveSince === "string"
+      ) {
+        return { interactiveSince: cfg.mcpSkillsInteractiveSince };
+      }
+      return undefined;
+    },
   },
 
   // ============================================================
@@ -1444,6 +1519,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     kind: { kind: "boolean" },
     read: (cfg) => (cfg as HostConfigDtoWithCatalogFacts).doubleIframed,
   },
+  ...APP_TOOLS_FIELDS,
 
   // ============================================================
   // Apps · Widget tool results
@@ -1538,8 +1614,17 @@ export function fieldDiverges(
   hosts: ReadonlyArray<HostConfigDtoV2>
 ): boolean {
   if (hosts.length < 2) return false;
-  const read = (cfg: HostConfigDtoV2) =>
-    stableStringify(comparable(field.read(cfg)));
+  const read = (cfg: HostConfigDtoV2) => {
+    const value = field.read(cfg);
+    // An extension cell shows only its level; each client's run behind it
+    // (date, checks, link) always differs, so it is not part of the fact.
+    if (field.kind.kind === "extension-probe") {
+      return value !== null && typeof value === "object" && "level" in value
+        ? String(value.level)
+        : "untested";
+    }
+    return stableStringify(comparable(value));
+  };
   const first = read(hosts[0]);
   for (let i = 1; i < hosts.length; i += 1) {
     if (read(hosts[i]) !== first) return true;
@@ -1609,6 +1694,7 @@ export function groupHostConfigFields(
 export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
   /** Every era the client speaks; the profile's list is legacy-only. */
   supportedProtocolVersions?: string[];
+  mcpSkillsInteractiveSince?: string;
   /**
    * How the catalog knows this host's facts. Carried so a field can tell
    * "we ran a probe and the host sent nothing" apart from "nobody has

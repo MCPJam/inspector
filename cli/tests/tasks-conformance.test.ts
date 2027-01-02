@@ -134,6 +134,7 @@ test("buildTasksConformanceConfig maps the undeclared-capability checks to their
     "tasks-undeclared-capability-names-requirements",
     "tasks-partial-update-keeps-unanswered",
     "tasks-listen-no-progress-or-log",
+    "tasks-undeclared-unknown-task-rejected",
   ]);
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/cli",
-  "version": "7.3.0",
+  "version": "7.10.2",
   "description": "Test, debug, and validate MCP servers — health checks, OAuth conformance, tool-surface diffing, and structured triage from the terminal or CI",
   "repository": {
     "type": "git",
@@ -21,13 +21,14 @@
     "bundle:skills": "node scripts/generate-skills-bundle.mjs",
     "map:commands": "npm run build && node scripts/command-map.mjs",
     "test": "npm run build -w @mcpjam/sdk && npm run test:fast",
-    "pretest:fast": "npm run build",
+    "pretest:fast": "npm run build && npm run build:eval-engine -w @mcpjam/inspector",
     "test:fast": "node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@mcpjam/sdk": "^12.5.0",
+    "@mcpjam/inspector": "^3.40.1",
+    "@mcpjam/sdk": "^12.14.0",
     "@modelcontextprotocol/server": "2.3.1",
     "commander": "^14.0.3",
     "posthog-node": "^5.54.1",
@@ -36,6 +37,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@mcpjam/testing": "*",
     "esbuild": "0.27.0",
     "fflate": "0.4.9",
     "@modelcontextprotocol/client": "2.3.1",

@@ -12,13 +12,14 @@ import {
 } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
 import {
+  eventModes,
   extensionFieldId,
   fieldExtensionEvidence,
   readExtensionProbe,
   usesTasksDeclaration,
 } from "./caniuse-extension-probes";
-import { readEventsHostSetting } from "@mcpjam/sdk/browser";
-import { getSupportLevel } from "./support-level";
+import { sliceLabel } from "./caniuse-coverage";
+import { getCapabilityCaveats, getSupportLevel } from "./support-level";
 import { SupportChip } from "./support-chip";
 import { useTouchTooltip } from "./use-touch-tooltip";
 
@@ -31,23 +32,19 @@ function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
     if (advertised != null) {
       return advertised ? "Advertised" : "Not advertised";
     }
-    return hostConfigField("capabilities.skillsExtension").read(config)
-      ? "Advertised in profile"
-      : null;
+    const field = hostConfigField("capabilities.skillsExtension");
+    const [cliNote] = getCapabilityCaveats(field, config);
+    if (cliNote) return cliNote;
+    return field.read(config) ? "Advertised in profile" : null;
   }
   if (fieldId === extensionFieldId("events")) {
-    const setting = readEventsHostSetting(config);
-    if (setting.kind !== "valid") return null;
-    return setting.modes.length
-      ? `Configured for ${setting.modes.join(", ")} delivery`
-      : "No delivery configured";
+    return eventModes(config)?.map(sliceLabel).join(" - ") || null;
   }
   return null;
 }
 
 /**
- * One client's result for one MCP extension: the level chip, then the client
- * version and date when available. A run may have no extension verdict.
+ * Keep the run accessible without repeating version and date in each row.
  */
 export function ExtensionProbeCell({
   field,
@@ -110,9 +107,7 @@ export function ExtensionProbeCell({
             </TooltipContent>
           </Tooltip>
         )}
-      </span>
-      <span className="text-[11px] leading-tight text-muted-foreground tabular-nums">
-        {evidence?.runUrl ? (
+        {evidence?.runUrl && (
           <a
             href={evidence.runUrl}
             target="_blank"
@@ -120,14 +115,13 @@ export function ExtensionProbeCell({
             aria-label={`Probe run for ${subject.hostName}: ${measured}`}
             className="inline-flex items-center gap-0.5 rounded-sm underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
-            {measured}
             <ArrowUpRight aria-hidden className="size-3" />
           </a>
-        ) : (
-          measured
         )}
-        {detail && <span className="block">{detail}</span>}
       </span>
+      {detail && (
+        <span className="text-[11px] leading-tight text-muted-foreground">{detail}</span>
+      )}
     </span>
   );
 }

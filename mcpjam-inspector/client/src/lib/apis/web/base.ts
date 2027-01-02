@@ -1,3 +1,11 @@
+import {
+  excludeQueueRetry,
+  hasQueueReason,
+  isPreemptedCheck,
+  isRetryableQueueRefusal,
+  queueRetryExcluded,
+} from "@/lib/server-check-refusal";
+import { stampConnectionOrigin } from "@/lib/connection-origin";
 import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { authFetch } from "@/lib/session-token";
 import { reportServerOAuthRequired } from "@/lib/server-oauth-required";
@@ -143,10 +151,22 @@ function waitBeforeRetry(
   });
 }
 
+type WebPostOptions = {
+  signal?: AbortSignal;
+  /** Tool observers count the first send only. */
+  onDispatch?: () => void;
+  /** Validation needs the dispatch phase of each attempt, including retries. */
+  onAttemptDispatch?: (sent: boolean) => void;
+  retryInQueue?: (refusal: {
+    status: number;
+    details?: Record<string, unknown>;
+  }) => boolean;
+};
+
 export async function webPost<TRequest, TResponse>(
   path: string,
   payload: TRequest,
-  options?: { signal?: AbortSignal },
+  options?: WebPostOptions,
 ): Promise<TResponse> {
   return webPostAttempt<TRequest, TResponse>(
     path,
@@ -159,23 +179,33 @@ export async function webPost<TRequest, TResponse>(
 async function webPostAttempt<TRequest, TResponse>(
   path: string,
   payload: TRequest,
-  options: { signal?: AbortSignal } | undefined,
+  { signal, onDispatch, onAttemptDispatch, retryInQueue }: WebPostOptions = {},
   retriesLeft: number,
 ): Promise<TResponse> {
   const startedAt = Date.now();
+  onAttemptDispatch?.(false);
+  const markDispatched = onAttemptDispatch
+    ? () => {
+        onAttemptDispatch(true);
+        onDispatch?.();
+      }
+    : onDispatch;
   const response = await authFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: options?.signal,
+    signal,
+    ...(markDispatched && { onDispatch: markDispatched }),
   });
 
   let body: any = null;
   try {
     body = await response.json();
   } catch {
-    // ignored
+    // Malformed responses still use the HTTP status below.
   }
+  // Headers can arrive before the deadline but the body can be interrupted.
+  signal?.throwIfAborted();
 
   const {
     payload: sanitizedPayload,
@@ -207,13 +237,6 @@ async function webPostAttempt<TRequest, TResponse>(
       errBody && typeof errBody.details === "object" && errBody.details
         ? (errBody.details as Record<string, unknown>)
         : undefined;
-    const retryMs =
-      retriesLeft > 0 ? rateLimitRetryMs(response, code, details) : null;
-    if (retryMs !== null) {
-      await waitBeforeRetry(retryMs, options?.signal);
-      return webPostAttempt(path, payload, options, retriesLeft - 1);
-    }
-    reportServerOAuthRequired({ details, message, startedAt });
     const requestId = requestIdOfResponse(response);
     const error = new WebApiError(
       response.status,
@@ -223,6 +246,43 @@ async function webPostAttempt<TRequest, TResponse>(
       details,
       requestId,
     );
+    // The queue keeps the refusal and discards any normalized response body.
+    // Bind the verified decision to the value that survives that boundary.
+    const queueResponse = path === "/api/web/servers/validate" &&
+      hasQueueReason(details?.reason);
+    const refusal = isRetryableQueueRefusal(error);
+    // A malformed queue reason must not fall back to the ordinary 5xx
+    // attribution rule. A real preemption carries its own exact wire code.
+    const confirmed = (!queueResponse || refusal) && stampConnectionOrigin(
+      path,
+      response,
+      refusal ? error : normalized ?? error,
+      errBody?.code,
+    );
+    const preempted = isPreemptedCheck(error) && !response.redirected &&
+      errBody?.code === "SERVER_CHECK_PREEMPTED";
+    if (queueResponse && !confirmed && !preempted) {
+      // A check-queue envelope never carries upstream diagnostics. An
+      // unverified one cannot identify an upstream status or cause either.
+      error.normalized = undefined;
+      excludeQueueRetry(error);
+    }
+    const retryMs =
+      retriesLeft > 0 ? rateLimitRetryMs(response, code, details) : null;
+    if (
+      retryMs !== null &&
+      !queueRetryExcluded(error) &&
+      !retryInQueue?.({ status: response.status, details })
+    ) {
+      await waitBeforeRetry(retryMs, signal);
+      return webPostAttempt(
+        path,
+        payload,
+        { signal, onAttemptDispatch, retryInQueue },
+        retriesLeft - 1,
+      );
+    }
+    reportServerOAuthRequired({ details, message, startedAt });
     const retryAfter = response.headers?.get?.("Retry-After");
     if (retryAfter) {
       const seconds = Number(retryAfter);

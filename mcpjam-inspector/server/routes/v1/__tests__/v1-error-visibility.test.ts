@@ -15,6 +15,7 @@
  * mostly about those two, because getting them wrong pages the on-call for
  * somebody else's MCP server, or for every 404.
  */
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@sentry/node", () => ({
@@ -31,6 +32,8 @@ import { translateConvexWriteError } from "../convex-errors.js";
 import { translateConvexReadError } from "../convex-read-errors.js";
 import { requireConvexIdShape } from "../convex-id-param.js";
 import { logger } from "../../../utils/logger.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { indexProjectServersByName } from "@/lib/project-servers-by-name";
 import { shouldQueryProjectId, type RemoteServer } from "./useProjects";
 import { useConvexBlobUpload } from "./use-convex-blob-upload";

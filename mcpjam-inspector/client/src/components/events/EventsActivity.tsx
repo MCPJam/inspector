@@ -15,6 +15,7 @@ import type {
   EventsSlotStateResponse,
   EventsSubscriptionView,
 } from "@/shared/events-api";
+import { SubscriptionTimeline } from "./SubscriptionTimeline";
 import { EventDefinition } from "./EventDefinition";
 import { EventsHeader } from "./EventsTabSections";
 import {
@@ -23,7 +24,7 @@ import {
   RejectionsPanel,
 } from "./EventsFeedPanel";
 import {
-  SubscriptionsPanel,
+  SubscriptionCard,
   type SubscriptionAction,
 } from "./SubscriptionsPanel";
 import type { EventsFeedGap, EventsFeedStatus } from "./use-events-feed";
@@ -36,6 +37,7 @@ import {
 
 export function EventsActivity({
   activeTab,
+  serverName,
   event,
   subscription,
   occurrence,
@@ -57,6 +59,7 @@ export function EventsActivity({
   rejections,
 }: {
   activeTab: EventsBrowseTab;
+  serverName?: string;
   event?: EventDescriptorView;
   subscription?: EventsSubscriptionView;
   occurrence?: EventsFeedEntryView;
@@ -129,7 +132,7 @@ export function EventsActivity({
           action={subscribeAction}
         />
       ) : null}
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]>div]:block!">
         <div className="space-y-4 p-4">
           {notice ? (
             <p className="text-xs text-muted-foreground">{notice}</p>
@@ -180,16 +183,26 @@ export function EventsActivity({
               subscriptionsUnavailable ? null : subscriptionsLoading ? (
                 <p className="text-xs text-muted-foreground">Loading…</p>
               ) : subscription ? (
-                <SubscriptionsPanel
-                  subscriptions={[subscription]}
-                  hosted={hosted}
-                  busyId={busySubscriptionId}
-                  slotStates={slotStates}
-                  emptyText=""
-                  terminationFor={terminationFor}
-                  onAction={onSubscriptionAction}
-                  defaultOpen
-                />
+                <div key={subscription.id} className="@container space-y-6">
+                  <SubscriptionCard
+                    subscription={subscription}
+                    serverName={serverName}
+                    hosted={hosted}
+                    busy={busySubscriptionId === subscription.id}
+                    slotState={slotStates[subscription.id]}
+                    termination={terminationFor(subscription)}
+                    onAction={(action) =>
+                      onSubscriptionAction(subscription, action)
+                    }
+                  />
+                  <SubscriptionTimeline
+                    key={logicalIdOf(subscription)}
+                    subscription={subscription}
+                    entries={entries}
+                    status={feedStatus}
+                    hasGaps={gaps.length > 0}
+                  />
+                </div>
               ) : (
                 empty
               )

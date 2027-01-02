@@ -13,6 +13,9 @@ import {
   mintCaseId,
   evalAuthoringDraftSchema,
   authoringDraftCheckReason,
+  parseCreditRecovery,
+  creditRecoveryOfIterations,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import {
   suiteJudgeSettingsSchema,
@@ -45,6 +48,9 @@ import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
+import { resolveRoundTarget, verifyRoundTarget } from "./climb-target.js";
+import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
 import { gatedFeatureRefusal } from "./gated-feature-errors.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
@@ -70,6 +76,7 @@ import {
 } from "./eval-run-accounts.js";
 import {
   buildEvalRunDecisionSummaryResponse,
+  DECISION_SUMMARY_MAX_LIMIT,
   decisionSummaryPageIsComplete,
   parseDecisionSummaryLimit,
 } from "./eval-decision-summary-projection.js";
@@ -178,7 +185,20 @@ import { checkEvalHarnessStaticAdmission, harnessOfHostConfig } from "../../serv
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources.js";
+import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
+import {
+  readResumeSource,
+  resumeKeyStartedRunId,
+} from "../../services/evals/resume-source.js";
+import {
+  keyedResumeReceipt,
+  readRunResumeFields,
+  resumeTargetFor,
+} from "./eval-resume.js";
 import {
   applyHostConformanceKnobs,
   applyHostParamMirroring,
@@ -1116,95 +1136,6 @@ export function assertInlineTestModelsValid(
   }
 }
 
-// ── Concurrency gate ─────────────────────────────────────────────────
-
-// Per-org cap on detached runs in THIS process. Railway runs a single
-// Inspector instance today; if that changes this becomes per-instance,
-// which is acceptable (the backend run/iteration quotas remain global).
-//
-// Exported for tests. A malformed env value (`Number("bad")` → NaN) must
-// fall back to the default rather than disabling the gate: every `>=`
-// comparison against NaN is false, which would admit unlimited runs.
-export function parseMaxConcurrentRuns(raw: string | undefined): number {
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 2;
-}
-const MAX_CONCURRENT_RUNS = parseMaxConcurrentRuns(
-  process.env.V1_MAX_CONCURRENT_EVAL_RUNS,
-);
-const activeRunsByOrg = new Map<string, number>();
-
-function orgConcurrencyKey(c: any): string {
-  const orgOrUser = c.get("mcpjamOrganizationId") ?? c.get("workosUserId");
-  if (orgOrUser) {
-    return orgOrUser;
-  }
-  // Only the API-key middleware sets WorkOS/org context; JWT callers would
-  // otherwise all share one "anonymous" bucket. Key them by a digest of the
-  // bearer instead — per-caller, without holding the raw token in the map.
-  const authHeader = c.req.header("authorization");
-  return authHeader
-    ? createHash("sha256").update(authHeader).digest("hex")
-    : "anonymous";
-}
-
-function tryAcquireRunSlot(key: string): boolean {
-  const active = activeRunsByOrg.get(key) ?? 0;
-  if (active >= MAX_CONCURRENT_RUNS) {
-    return false;
-  }
-  activeRunsByOrg.set(key, active + 1);
-  return true;
-}
-
-function releaseRunSlot(key: string): void {
-  const active = activeRunsByOrg.get(key) ?? 0;
-  if (active <= 1) {
-    activeRunsByOrg.delete(key);
-  } else {
-    activeRunsByOrg.set(key, active - 1);
-  }
-}
-
-/**
- * ONE slot for a whole fan-out, refcounted across its sibling runs.
- *
- * A grouped launch is one intent, so it costs one slot. Charging N would make
- * a 3-target fan-out unlaunchable under the default cap of 2; charging ZERO
- * would let a caller run unbounded work by wrapping it in a group. The slot is
- * held until the LAST sibling settles, so a group can never release it while it
- * still has runs in flight.
- *
- * `remaining` starts at the target count and every target decrements it EXACTLY
- * ONCE, through one of two paths: a target that reaches background execution
- * decrements in its `.finally`; a target whose launch throws before that never
- * gets a `.finally`, so the launch loop's catch decrements for it. Missing the
- * second path is how an all-failed group leaks its slot and bricks the
- * organization's quota until the process restarts.
- */
-interface RunGroupSlot {
-  key: string;
-  remaining: number;
-  released: boolean;
-}
-
-function tryAcquireRunGroupSlot(
-  key: string,
-  targetCount: number,
-): RunGroupSlot | null {
-  if (!tryAcquireRunSlot(key)) return null;
-  return { key, remaining: targetCount, released: false };
-}
-
-/** Drop one reference; release the org slot when the last one goes. */
-function releaseRunGroupSlotRef(slot: RunGroupSlot): void {
-  if (slot.released) return;
-  slot.remaining -= 1;
-  if (slot.remaining > 0) return;
-  slot.released = true;
-  releaseRunSlot(slot.key);
-}
-
 /**
  * Upper bound on a single fan-out. Deliberately the same number as a suite's
  * environment cap: the attachments ARE the targets, so a larger bound could
@@ -1697,8 +1628,52 @@ export async function fetchSuiteRunServerSelection(
 
 // ── DTO mapping ──────────────────────────────────────────────────────
 
-type RunDoc = Record<string, any>;
+export type RunDoc = Record<string, any>;
 type IterationDoc = Record<string, any>;
+
+/** A run in the path's project, read with the caller's token. */
+async function readSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  runId: string,
+): Promise<RunDoc> {
+  let sourceRun: RunDoc | null;
+  try {
+    sourceRun = await createConvexClient(convexAuthToken).query(
+      "testSuites:getTestSuiteRun" as any,
+      { runId },
+    );
+  } catch (error) {
+    throw translateConvexReadError(
+      error,
+      scopedEvalReadOptions("Eval run not found"),
+    );
+  }
+  requireProjectMatch(sourceRun, projectId, "Eval run");
+  return sourceRun!;
+}
+
+/**
+ * The run a resume names, read like any source run but answered with the
+ * backend's non-disclosing `RESUME_SOURCE_NOT_FOUND` when it is missing, not
+ * the caller's, or from another suite.
+ */
+async function readResumeSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  suiteId: string,
+  runId: string,
+): Promise<RunDoc> {
+  const sourceRun = await readSourceRun(convexAuthToken, projectId, runId).catch(
+    (error: unknown) => {
+      throw error instanceof WebRouteError && error.status === 404
+        ? resumeSourceNotFoundError()
+        : error;
+    },
+  );
+  if (String(sourceRun.suiteId) !== suiteId) throw resumeSourceNotFoundError();
+  return sourceRun;
+}
 
 /**
  * Which project environment a run actually executed against, read from the
@@ -1859,6 +1834,12 @@ function toRunJudgesDto(run: RunDoc) {
   };
 }
 
+/** The validated `creditRecovery` field for a run DTO, or nothing. */
+function creditRecoveryProjection(value: unknown) {
+  const recovery = parseCreditRecovery(value);
+  return recovery ? { creditRecovery: recovery } : {};
+}
+
 /**
  * NO RUN-LEVEL `cost` BLOCK HERE, deliberately.
  *
@@ -1950,6 +1931,10 @@ function toRunDto(run: RunDoc) {
     ...(run.rerunScope === "failed_cases"
       ? { rerunScope: run.rerunScope as "failed_cases" }
       : {}),
+    // The recovery a credit stop recorded on the run, so a reader gets the step
+    // without walking iterations. Re-parsed, not forwarded raw: a stored value
+    // that is malformed or carries an off-origin URL is dropped, never emitted.
+    ...creditRecoveryProjection(run.creditRecovery),
     ...(typeof run.effectiveModelId === "string"
       ? { effectiveModelId: run.effectiveModelId }
       : {}),
@@ -2186,7 +2171,7 @@ function toIterationDto(
     // OUR infrastructure failed this trial (a provider outage, a sandbox, an
     // account limit). It measured nothing about the server, and every score
     // excludes it. OMITTED on every trial without one.
-    ...toInfraErrorProjection(iteration.infraError),
+    ...toInfraErrorProjection(iteration.infraError, iteration.metadata),
     ...toScoreProjection(iteration.metadata, vocabulary),
     ...toStageProjection(iteration.metadata),
     // Observable patterns in this trial's tool calls — a report beside the
@@ -2493,7 +2478,7 @@ function toCaseDto(
 
 // ── Suite-detail DTO ─────────────────────────────────────────────────
 
-type SuiteDoc = Record<string, any>;
+export type SuiteDoc = Record<string, any>;
 const suiteForCase = makeFunctionReference<
   "query",
   { suiteId: string },
@@ -4428,20 +4413,14 @@ interface LaunchedEvalRun {
  * exactly the kind of duplicate that drifts silently — one route gains a
  * cleanup path the other never learns about, and the symptom is a stranded
  * `running` row nobody can explain.
- *
- * `onSettled` fires EXACTLY ONCE, when the detached execution finishes. It does
- * NOT fire when this function throws: a synchronous launch failure never
- * reaches background execution, so its caller owns that accounting. That split
- * is the whole reason release is a callback here rather than done inline — a
- * group holds one slot across N siblings and must release it only after the
- * last of them settles, however each of them ended.
  */
 async function launchEvalRun(params: {
+  stopRenewal?: () => void;
   experiment?: RoundLaunch;
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
-  convexAuthToken: string;
+  convexAuthToken: RunBearer;
   /**
    * The vocabulary this request negotiated. Inline tests reach storage from
    * here, so they answer to the same refusal the case routes apply — without
@@ -4453,10 +4432,13 @@ async function launchEvalRun(params: {
     tests: PublicInlineTest[];
     suiteId?: string;
     caseIds?: string[];
+    resumeFromRunId?: string;
+    idempotencyKey?: string;
     accounts?: z.infer<typeof runAccountsSchema>;
     matchOptionsOverride?: MatchOptionsInput;
   };
   suiteRerun: boolean;
+  resumeServerOverride?: boolean;
   accountSource?: { runId?: string; caseIds?: string[] };
   environmentId: string | undefined;
   environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
@@ -4482,7 +4464,6 @@ async function launchEvalRun(params: {
    * `utils/launch-context.ts`.
    */
   launchContext?: LaunchContext;
-  onSettled: () => void;
 }): Promise<LaunchedEvalRun> {
   const {
     projectId,
@@ -4493,7 +4474,6 @@ async function launchEvalRun(params: {
     environmentLaunch,
     serverIds,
     serverNames,
-    onSettled,
   } = params;
 
   const reference = params.experiment?.journeyReference;
@@ -4530,12 +4510,21 @@ async function launchEvalRun(params: {
   if (body.accounts && !body.suiteId) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Save the suite before selecting run accounts.");
   }
-  const runAccounts = body.accounts?.map(({ serverId, accountId }) => ({
-    serverId,
-    connectionId: accountId,
-  }));
   const { convexClient } = createConvexClients(convexAuthToken);
-  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds;
+  const resume = body.resumeFromRunId && body.suiteId
+    ? await readResumeSource(convexClient, {
+        runId: body.resumeFromRunId,
+        suiteId: body.suiteId,
+        idempotencyKey: body.idempotencyKey,
+      })
+    : undefined;
+  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds ?? resume?.caseIds;
+  // Only inherited choices follow a changed target. Explicit choices must
+  // reach the planner unchanged so it can reject an out-of-scope server.
+  const inherited = resume?.runAccounts?.filter(({ serverId }) => serverIds.includes(serverId));
+  const runAccounts = body.accounts?.length
+    ? accountSelectionsForStorage(body.accounts) ?? undefined
+    : !params.accountSource?.runId && inherited?.length ? inherited : undefined;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
         suiteId: body.suiteId,
@@ -4545,7 +4534,9 @@ async function launchEvalRun(params: {
         ...(runAccounts ? { runAccounts } : {}),
       })
     : null;
-  const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
+  const round = params.experiment;
+  const mockPin = round && resolveRoundTarget(round.request).mockPin;
+  const connect = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
     params.callerContext,
     convexAuthToken,
     projectId,
@@ -4558,7 +4549,7 @@ async function launchEvalRun(params: {
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
-      ...(params.experiment ? { mockPin: params.experiment.request } : {}),
+      ...(mockPin && { mockPin }),
       ...(reference && { journeyReferenceBase: reference }),
       ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
@@ -4586,6 +4577,18 @@ async function launchEvalRun(params: {
     }
     return connection;
   });
+  const open = async (sets?: ConnectionIdSets) => {
+    const connection = await connect(sets);
+    if (round) {
+      try {
+        await verifyRoundTarget(round.request, connection.manager);
+      } catch (error) {
+        await connection.manager.disconnectAllServers();
+        throw error;
+      }
+    }
+    return connection;
+  };
   const connectionIdSets = await loadSuiteConnectionIdSets(convexClient, { suiteId: body.suiteId, serverIds });
   const groups = plan
     ? await openEvalAccountGroups(plan, async (sets) => (await open(sets)).manager, connectionIdSets)
@@ -4597,6 +4600,7 @@ async function launchEvalRun(params: {
   try {
     prepared = await prepareEvalRun(manager, {
       ...(body as any),
+      ...(params.resumeServerOverride ? { resumeServerOverride: true } : {}),
       // Public → internal match-option vocabulary, resolved at the boundary so
       // nothing downstream learns there were ever two.
       ...(body.matchOptionsOverride !== undefined
@@ -4640,22 +4644,32 @@ async function launchEvalRun(params: {
       // the shared path resolve again — the run must be pinned to the
       // revision whose servers the manager just connected.
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
-    }, params.experiment);
+    }, round && {
+      ...round,
+      verifyFresh: async (confirm) => {
+        // Confirmation verifies the fresh catalog and installs its own guard.
+        const fresh = await connect(connectionIdSets);
+        try {
+          await confirm(fresh.manager);
+        } finally {
+          await fresh.manager.disconnectAllServers();
+        }
+      },
+    });
   } catch (error) {
     await close();
     throw error;
   }
 
   // Detach: the runner owns terminal run status. A replay of a finished run
-  // executes nothing (see `detachPreparedEvalRun`), and the slot and the
-  // manager are settled either way.
+  // executes nothing, but still closes the manager.
   detachPreparedEvalRun({
     prepared,
     convexAuthToken,
     logPrefix: "[v1 evals]",
     logContext: { projectId },
     cleanup: () => {
-      onSettled();
+      params.stopRenewal?.();
       return close();
     },
   });
@@ -4815,11 +4829,23 @@ function describeRunGroupTarget(target: {
 function describeLaunchFailure(error: unknown): {
   code: string;
   message: string;
+  recovery?: CreditRecovery;
+  idempotentReplay?: boolean;
 } {
   if (error instanceof WebRouteError) {
+    // A credit refusal's one next step rides on the entry, re-parsed so only a
+    // well-formed, on-origin recovery is echoed. Without it a fan-out target
+    // refused for credits reads like any other failure, and the caller cannot
+    // tell it apart from a fault.
+    const recovery = parseCreditRecovery(error.details?.recovery);
+    const idempotentReplay = error.details?.idempotentReplay;
     return {
       code: String(error.code ?? ErrorCode.INTERNAL_ERROR),
       message: error.message.slice(0, 500),
+      ...(recovery ? { recovery } : {}),
+      // Whether this target's key was already refused, so the caller can
+      // tell its own replay apart from a first refusal.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
     };
   }
   return {
@@ -4843,17 +4869,17 @@ evals.post("/projects/:projectId/eval-runs", async (c) =>
 
 evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
-  const { launch, experiment, serverId, journeyReference } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  const { launch, experiment, serverId, journeyReference, reviewed } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
   return launchSingle(c, projectId, launch, {
     request: experiment,
+    reviewed,
     serverId,
     ...(journeyReference && { journeyReference }),
-    register: (runId) => registerRound(c, experiment, runId),
   });
 });
 
 async function launchSingle(
-  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: Omit<RoundLaunch, "register">,
 ) {
   if (Object.hasOwn(rawBody, "scenarioSelection")) {
     return v1Error(
@@ -4890,16 +4916,73 @@ async function launchSingle(
   // letting the detached run die later with an opaque stream error.
   assertInlineTestModelsValid(body.tests, body.modelApiKeys);
 
-  // Resolved once, synchronously: the background task captures this token
-  // in its closure (its TTL covers a capped run; see v1-convex-token.ts).
-  // It is ALSO the bearer handed to the manager: the manager's
-  // bearer-forwarding paths (hosted OAuth force-refresh, secret reveal)
-  // hit Convex's JWT-only surfaces, where an `sk_` API key is useless —
-  // same swap `runEphemeralConnection` does for the synchronous routes.
+  // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
+  // Capture caller intent before resumeTargetFor fills in omitted servers.
+  const resumeServerOverride = Boolean(
+    body.resumeFromRunId && body.serverIds?.length && !body.namedHostId,
+  );
+
+  // A resume that names no target runs where the stopped run ran. Picked from
+  // the source run so this route neither refuses a multi-environment suite nor
+  // connects, and sends, an attachment the stopped run never used.
+  if (
+    body.resumeFromRunId &&
+    body.suiteId &&
+    !body.environmentId &&
+    !body.namedHostId &&
+    !body.serverIds?.length &&
+    !body.hosts?.length &&
+    body.ephemeralEnvironment !== true
+  ) {
+    const suiteId = body.suiteId;
+    const suite = await readSuiteInProject(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      "preflight",
+    );
+    // A retry whose key already started a run gets that run. Looked up before
+    // the source and its target are checked: either may have changed since,
+    // and a refusal here would hide a run the caller is paying for.
+    const startedRunId = await resumeKeyStartedRunId(
+      createConvexClient(convexAuthToken),
+      body.idempotencyKey,
+      suiteId,
+    );
+    if (startedRunId) {
+      return v1Resource(
+        c,
+        keyedResumeReceipt(
+          await readSourceRun(convexAuthToken, projectId, startedRunId),
+        ),
+        202,
+      );
+    }
+    const sourceRun = await readResumeSourceRun(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      body.resumeFromRunId,
+    );
+    Object.assign(
+      body,
+      resumeTargetFor(suite, sourceRun, suiteEnvironmentIds(suite)),
+    );
+  }
+
+  const reviewed = experiment?.reviewed;
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
-    await resolveLaunchServers({
+    reviewed && experiment
+      ? {
+          suite: undefined,
+          environmentId: undefined,
+          environmentLaunch: undefined,
+          serverIds: [experiment.request.mockServerId],
+          serverNames: body.serverNames,
+        }
+      : await resolveLaunchServers({
       convexAuthToken,
       projectId,
       suiteId: body.suiteId,
@@ -4976,54 +5059,40 @@ async function launchSingle(
   // its dry run; this single-run path has no dry run, so it loads its own.
   // `loadSuiteHostConfig` is never hostless — a suite with no attachment and no
   // config resolves to the default MCPJam host.
-  const runHostConfig = await loadSuiteHostConfig(
+  const runHostConfig = reviewed?.hostConfig ?? await loadSuiteHostConfig(
     createConvexClient(convexAuthToken),
     body.suiteId,
     body.namedHostId ?? environmentLaunch?.hostId,
   );
 
-  const slotKey = orgConcurrencyKey(c);
-  if (!tryAcquireRunSlot(slotKey)) {
-    return v1Error(
-      c,
-      "RATE_LIMITED",
-      `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-      {
-        reason: "CONCURRENT_RUN_LIMIT",
-        maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-      },
-    );
-  }
-
-  // Manual connection lifecycle (mirrors the web stream-test-case route):
-  // the manager must outlive this request — it is the background task's MCP
-  // transport — so `withManager`'s request-scoped teardown can't be used.
-  let released = false;
-  const releaseSlotOnce = () => {
-    if (!released) {
-      released = true;
-      releaseRunSlot(slotKey);
-    }
-  };
-
+  let renewal: Awaited<ReturnType<typeof hostedRunBearer>>;
   try {
+    if (experiment?.request.pair) {
+      renewal = await hostedRunBearer(c, projectId, convexAuthToken);
+    }
+    const runBearer = renewal ?? convexAuthToken;
     const launched = await launchEvalRun({
-      experiment,
+      experiment: experiment && {
+        ...experiment,
+        ...(renewal && { admissionClient: createConvexClients(convexAuthToken).convexClient }),
+        register: (runId) => registerRound(c, experiment.request, runId, runBearer),
+      },
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
-      convexAuthToken,
+      convexAuthToken: runBearer,
+      stopRenewal: renewal?.stop,
       vocabulary: vocabularyOf(c),
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
-      body,
+      resumeServerOverride,
+      body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,
       environmentLaunch,
       serverIds,
       serverNames,
-      onSettled: releaseSlotOnce,
     });
 
     return v1Resource(
@@ -5041,19 +5110,13 @@ async function launchSingle(
         caseUpsert: launched.caseUpsert,
         servers: launched.servers,
         environment: launched.environment,
-        // Echoed as a LABEL, never as quota: a caller-supplied group id groups
-        // rows for display. Its one other effect only ever narrows: runs that
-        // share it share their suite's maxConcurrentCases (EFTW-105). Grouped-launch semantics —
-        // one org slot for a whole fan-out, validate-all-then-launch — live
-        // exclusively on POST /eval-run-groups, where the server mints the id
-        // itself. Honouring a client id here would let a caller claim group
-        // treatment for N independent single launches.
+        // Runs sharing this label also share their suite's maxConcurrentCases.
         ...(body.runGroupId ? { runGroupId: body.runGroupId } : {}),
       },
       202,
     );
   } catch (error) {
-    releaseSlotOnce();
+    renewal?.stop();
     // An import refusal is actionable BY THE CALLER — approve the case for this
     // run or exclude it — so it must not escape as a 500.
     throw (
@@ -5068,13 +5131,7 @@ async function launchSingle(
 //
 // Launch ONE run per target (attached environments, or attached named hosts)
 // under a single server-minted group id.
-//
-// THE ONLY SURFACE WITH GROUPED-LAUNCH QUOTA SEMANTICS. `POST /eval-runs`
-// accepts a `runGroupId` as a display label and gives it no quota treatment
-// whatsoever, because a caller-supplied id is a claim about intent and this
-// route is the only place the server can verify one: it mints the id, bounds
-// the fan-out, validates every target before launching any of them, and holds
-// exactly one concurrency slot for the whole group.
+// Validate every target before launching any of them.
 const evalRunGroupTargetSchema = z.union([
   z.object({ environmentId: z.string().min(1) }).strict(),
   z.object({ namedHostId: z.string().min(1) }).strict(),
@@ -5144,14 +5201,10 @@ const createEvalRunGroupSchema = z
  * target that already started dedupes at the run level instead of launching a
  * second paid run — and the rebuilt receipt names the original run ids.
  *
- * An UNKEYED launch gets a random id, which is the honest answer: a request
- * with no replay identity has no replay semantics to offer.
+ * An unkeyed launch is given a random key first, which the receipt returns,
+ * so its refused targets can be replayed the same way.
  */
-function deriveRunGroupId(
-  suiteId: string,
-  idempotencyKey: string | undefined,
-): string {
-  if (!idempotencyKey) return randomUUID();
+function deriveRunGroupId(suiteId: string, idempotencyKey: string): string {
   return createHash("sha256")
     .update(`eval-run-group:${suiteId}:${idempotencyKey}`)
     .digest("hex")
@@ -5352,6 +5405,15 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
       servers.environmentLaunch?.modelId?.trim() || undefined;
     // Judged in the venue this target's own launch will pick, so a harness
     // that runs on this machine isn't refused as if it needed the cloud.
+    const app = [hostConfig.agentLoop, hostConfig.harness].find(isAppHarness);
+    if (app) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `${describeRunGroupTarget(target)}: ${HARNESS_DESCRIPTORS[app].unavailableOn.evals}`,
+        { reason: "HARNESS_UNAVAILABLE", harness: app },
+      );
+    }
     const harness = harnessOfHostConfig(hostConfig);
     if (harness && !localVenues.has(harness)) {
       localVenues.set(harness, shouldUseLocalHarness(harness, convexAuthToken, projectId, { scope: "unattended" }));
@@ -5383,21 +5445,10 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     resolved.push({ target, servers, hostConfig });
   }
 
-  const slotKey = orgConcurrencyKey(c);
-  const slot = tryAcquireRunGroupSlot(slotKey, resolved.length);
-  if (!slot) {
-    return v1Error(
-      c,
-      "RATE_LIMITED",
-      `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-      {
-        reason: "CONCURRENT_RUN_LIMIT",
-        maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-      },
-    );
-  }
-
-  const runGroupId = deriveRunGroupId(body.suiteId, body.idempotencyKey);
+  // Keyed even when the caller sent no key, so replaying the launch with the
+  // receipt's key starts only the targets that did not start the first time.
+  const groupKey = body.idempotencyKey ?? randomUUID();
+  const runGroupId = deriveRunGroupId(body.suiteId, groupKey);
   const callerContext = callerContextFromHono(c);
   const xaaIssuer = resolveXaaIssuer(c, HOSTED_MODE);
   // Read ONCE for the whole group: every sibling of a fan-out was launched by
@@ -5455,14 +5506,10 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           // RUN level against the run the first attempt created, instead of
           // every sibling colliding on one key (which would return target 1's
           // run for every target) or sharing none (which would double-launch).
-          ...(body.idempotencyKey
-            ? {
-                idempotencyKey: deriveItemIdempotencyKey(
-                  `eval-run-group:${runGroupId}`,
-                  target.environmentId ?? target.namedHostId ?? "",
-                ),
-              }
-            : {}),
+          idempotencyKey: deriveItemIdempotencyKey(
+            `eval-run-group:${runGroupId}`,
+            target.environmentId ?? target.namedHostId ?? "",
+          ),
         },
         // A group launches persisted suites only — there are no inline tests to
         // upsert, so every target is a rerun.
@@ -5471,7 +5518,6 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
         environmentLaunch: servers.environmentLaunch,
         serverIds: servers.serverIds,
         serverNames: servers.serverNames,
-        onSettled: () => releaseRunGroupSlotRef(slot),
       });
       startedCount += 1;
       entries.push({
@@ -5491,9 +5537,6 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
         caseUpsert: launched.caseUpsert,
       });
     } catch (error) {
-      // This target never reached background execution, so its `.finally`
-      // will never run — decrement HERE or the group's slot outlives it.
-      releaseRunGroupSlotRef(slot);
       failedCount += 1;
       // Same translation as the single route: `describeLaunchFailure` keeps a
       // `WebRouteError`'s code and message and flattens everything else to
@@ -5522,6 +5565,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     {
       runGroupId,
       suiteId: body.suiteId,
+      idempotencyKey: groupKey,
       // DISCRIMINATED, not an optional-field soup: a caller decides severity
       // from one field instead of comparing counts and guessing.
       outcome:
@@ -5554,8 +5598,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
 // Author-only: CREATE a runnable eval suite (suite + test cases) WITHOUT
 // running it. Synchronous — validation/persistence errors surface here.
 // Responds 201 with the suiteId. Distinct from POST /eval-runs (which creates
-// AND detaches execution, responding 202 with a runId). No concurrency slot,
-// no recorder, no execution.
+// AND detaches execution, responding 202 with a runId).
 evals.post("/projects/:projectId/eval-suites", async (c) => {
   const projectId = c.req.param("projectId");
   const rawBody = await readJsonObjectBody(c);
@@ -5825,14 +5868,28 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
   // to load it — including an authorization refusal for a caller who can see
   // the run but not its insights — omits the field rather than failing the
   // read: the run itself is the resource here.
-  const insights = await loadInsightsEnvelope("v1.evals", () =>
-    convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
-      suiteRunId: runId,
-    }),
-  );
+  const [insights, resumeFields] = await Promise.all([
+    loadInsightsEnvelope("v1.evals", () =>
+      convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
+        suiteRunId: runId,
+      }),
+    ),
+    readRunResumeFields(convex, run!),
+  ]);
 
-  const pinned = run?.source === "api" && run.scriptedJourneyRequestKey
-    ? run.configSnapshot?.tests?.[0] : undefined;
+  const tests = run?.configSnapshot?.tests;
+  const test = tests?.[0];
+  const pin = run?.reviewedJourneyPin;
+  const reviewedCell =
+    run?.benchmarkLaunch &&
+    tests?.length === 1 &&
+    pin &&
+    pin.testCaseId === (test.testCaseId ?? test._id) &&
+    pin.evalScenarioRevisionId === test.evalScenarioRevisionId;
+  const pinned =
+    run?.source === "api" && (run.scriptedJourneyRequestKey || reviewedCell)
+      ? test
+      : undefined;
   const goal = pinned?.acceptancePolicy?.goalCompletion;
   return v1Resource(c, {
     ...toRunDto(run!),
@@ -5844,6 +5901,10 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
       },
     }),
     ...(insights ? { insights } : {}),
+    // DETAIL only. The exact cases a resume of this terminal run would launch,
+    // so a preview of "what the resume reruns" is the backend's own selection,
+    // or why that launch would be refused.
+    ...resumeFields,
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
     // first proving the field exists; `null` there means never requested.
@@ -5970,7 +6031,7 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
 
   const envelope = (result ?? {}) as Record<string, unknown>;
   if (envelope.status === "baseline_not_found") {
-    // 404 + a `details.reason`, following the CONCURRENT_RUN_LIMIT idiom.
+    // 404 with a machine-readable `details.reason`.
     //
     // NOT 422: the pinned error-status fixture maps 422 to
     // FEATURE_NOT_SUPPORTED, and minting a new error code is a cross-repo
@@ -6278,26 +6339,15 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
   const token = await getConvexBearerForRequest(c);
   const readClient = createConvexClient(token);
 
-  // Refused at the door, before a server is connected or a slot is taken. The
+  // Refuse before connecting to a server. The
   // launch mutation makes the same decision again; this only spares the
   // caller a connection cycle for an answer that is already known.
   const preview = await readRerunPreview(token, runId, projectId);
   const refusal = rerunPreviewRefusal(preview);
   if (refusal) throw refusal;
 
-  let sourceRun: RunDoc | null;
-  try {
-    sourceRun = await readClient.query("testSuites:getTestSuiteRun" as any, {
-      runId,
-    });
-  } catch (error) {
-    throw translateConvexReadError(
-      error,
-      scopedEvalReadOptions("Eval run not found"),
-    );
-  }
-  requireProjectMatch(sourceRun, projectId, "Eval run");
-  const suiteId = String(sourceRun!.suiteId);
+  const sourceRun = await readSourceRun(token, projectId, runId);
+  const suiteId = String(sourceRun.suiteId);
 
   // The servers the SOURCE run executed against — the same derivation the
   // description-experiment arms use for their snapshot replays.
@@ -6328,26 +6378,6 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
     namedHostId ?? servers.environmentLaunch?.hostId,
   );
 
-  const slotKey = orgConcurrencyKey(c);
-  if (!tryAcquireRunSlot(slotKey)) {
-    return v1Error(
-      c,
-      "RATE_LIMITED",
-      `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-      {
-        reason: "CONCURRENT_RUN_LIMIT",
-        maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-      },
-    );
-  }
-  let released = false;
-  const releaseSlotOnce = () => {
-    if (!released) {
-      released = true;
-      releaseRunSlot(slotKey);
-    }
-  };
-
   try {
     const launched = await launchEvalRun({
       callerContext: callerContextFromHono(c),
@@ -6376,7 +6406,6 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
       environmentLaunch: servers.environmentLaunch,
       serverIds: servers.serverIds,
       serverNames: servers.serverNames,
-      onSettled: releaseSlotOnce,
     });
 
     return v1Resource(
@@ -6394,7 +6423,6 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
       202,
     );
   } catch (error) {
-    releaseSlotOnce();
     // The rerun refusals are already route errors (`startSuiteRunWithRecorder`
     // translates them); an import refusal is the caller's to fix as well.
     throw translateImportIneligibleError(error) ?? error;
@@ -6701,18 +6729,48 @@ evals.get(
 
     let run: RunDoc | null;
     let page: { page: IterationDoc[]; isDone: boolean; continueCursor: string };
+    let creditRecovery: CreditRecovery | undefined;
     let scopeVerified = false;
     try {
       run = await convex.query("testSuites:getTestSuiteRun" as any, { runId });
       requireProjectMatch(run, projectId, "Eval run");
       scopeVerified = true;
-      page = await convex.query(
-        "testSuites:listTestSuiteRunIterations" as any,
-        {
+      const readPage = (numItems: number, pageCursor: string | null) =>
+        convex.query("testSuites:listTestSuiteRunIterations" as any, {
           runId,
-          paginationOpts: { numItems: limit, cursor },
-        },
-      );
+          paginationOpts: { numItems, cursor: pageCursor },
+        });
+      page = await readPage(limit, cursor);
+      // A credit stop records its step only on the refused trial, and the run
+      // record has no recovery field. A page of skipped trials without that
+      // trial reads the run's first page for it, as `readEvalRunCreditRecovery`
+      // does, so its next action does not depend on where the page split.
+      const recoveryOf = (docs: IterationDoc[]) =>
+        creditRecoveryOfIterations(
+          docs.map((doc) =>
+            toInfraErrorProjection(doc.infraError, doc.metadata),
+          ),
+        );
+      const pageDocs = page.page ?? [];
+      if (
+        pageDocs.some((doc) => doc.status === "skipped") &&
+        !recoveryOf(pageDocs)
+      ) {
+        // The requested page is already loaded and scoped, so a failed lookup
+        // costs only the credit step; the trial keeps its default next action.
+        try {
+          const firstPage: { page: IterationDoc[] } = await readPage(
+            DECISION_SUMMARY_MAX_LIMIT,
+            null,
+          );
+          creditRecovery = recoveryOf(firstPage.page ?? []);
+        } catch (error) {
+          logger.warn("[v1.evals] credit recovery lookup failed", {
+            scope: "v1.evals",
+            detail: redactForLog(error),
+          });
+        }
+      }
     } catch (error) {
       throw translateConvexReadError(error, {
         ...scopedEvalReadOptions("Eval run not found"),
@@ -6742,6 +6800,7 @@ evals.get(
           complete,
           ...(page.isDone ? {} : { nextCursor: page.continueCursor }),
         },
+        ...(creditRecovery ? { creditRecovery } : {}),
       }),
     );
   },
@@ -7867,12 +7926,6 @@ function toDescriptionExperimentDto(
   };
 }
 
-function releaseRemainingGroupSlot(slot: RunGroupSlot): void {
-  while (!slot.released) {
-    releaseRunGroupSlotRef(slot);
-  }
-}
-
 async function markDescriptionExperimentFailed(
   convexAuthToken: string,
   experimentId: string,
@@ -8271,10 +8324,7 @@ evals.post(
       );
     }
 
-    // The source run is read HERE, before the slot and before the experiment
-    // leaves `proposed`: a run that is not visible, or a tool two of its
-    // servers share (see propose), is a refusal at the door with nothing to
-    // release or mark. The same document serves the launch below.
+    // Validate visibility and tool ownership before leaving `proposed`.
     let sourceRun: RunDoc | null;
     try {
       sourceRun = await readClient.query("testSuites:getTestSuiteRun" as any, {
@@ -8295,24 +8345,6 @@ evals.post(
       String(experiment.toolName),
     );
 
-    // The concurrency slot is taken BEFORE the experiment leaves `proposed`:
-    // a rate-limited start is a retry, not a reason to make the developer
-    // pay for a second proposal. One org slot for the pair — the two arms
-    // are one intent, the same accounting a run group gets.
-    const slotKey = orgConcurrencyKey(c);
-    const slot = tryAcquireRunGroupSlot(slotKey, 2);
-    if (!slot) {
-      return v1Error(
-        c,
-        "RATE_LIMITED",
-        `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-        {
-          reason: "CONCURRENT_RUN_LIMIT",
-          maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-        },
-      );
-    }
-
     let launching: Record<string, unknown>;
     try {
       launching = await convexClient.mutation(
@@ -8331,9 +8363,6 @@ evals.post(
         },
       );
     } catch (error) {
-      // Nothing launched, so the slot goes back whole.
-      slot.remaining = 1;
-      releaseRunGroupSlotRef(slot);
       if (isConvexNotVisibleError(error)) {
         throw new WebRouteError(
           404,
@@ -8390,7 +8419,6 @@ evals.post(
         requestedServerNames: undefined,
       });
     } catch (error) {
-      releaseRemainingGroupSlot(slot);
       await markDescriptionExperimentFailed(
         token,
         experimentId,
@@ -8437,10 +8465,8 @@ evals.post(
         environmentLaunch: servers.environmentLaunch,
         serverIds: servers.serverIds,
         serverNames: servers.serverNames,
-        onSettled: () => releaseRunGroupSlotRef(slot),
       });
     } catch (error) {
-      releaseRemainingGroupSlot(slot);
       await markDescriptionExperimentFailed(
         token,
         experimentId,
@@ -8470,10 +8496,8 @@ evals.post(
         environmentLaunch: servers.environmentLaunch,
         serverIds: servers.serverIds,
         serverNames: servers.serverNames,
-        onSettled: () => releaseRunGroupSlotRef(slot),
       });
     } catch (error) {
-      releaseRunGroupSlotRef(slot);
       try {
         await convexClient.mutation("testSuites:cancelTestSuiteRun" as any, {
           runId: original.runId,
@@ -10113,6 +10137,7 @@ evals.post(
     // createAuthorizedManager only accepts Convex IDs.
     let serverIds = body.servers;
     let serverNames: string[] | undefined;
+    let hostId: string | undefined;
     if (environmentId) {
       let launch: ResolvedEnvironmentForLaunch;
       try {
@@ -10126,6 +10151,7 @@ evals.post(
       }
       serverIds = environmentServerIds(launch);
       serverNames = environmentServerNames(launch);
+      hostId = launch.hostId;
     } else if (!serverIds || serverIds.length === 0) {
       const selection = await fetchSuiteRunServerSelection(
         token,
@@ -10159,6 +10185,7 @@ evals.post(
       suiteId,
       serverIds: serverIds ?? [],
       serverNames,
+      hostId,
       startFailureMessage: "Could not start generation.",
       job: {
         source: "generation",
@@ -10228,6 +10255,7 @@ evals.post(
 
     let serverIds = body.servers;
     let serverNames: string[] | undefined;
+    let hostId: string | undefined;
     if (environmentId) {
       let launch: ResolvedEnvironmentForLaunch;
       try {
@@ -10245,6 +10273,7 @@ evals.post(
       }
       serverIds = environmentServerIds(launch);
       serverNames = environmentServerNames(launch);
+      hostId = launch.hostId;
     } else if (!serverIds || serverIds.length === 0) {
       const selection = await fetchSuiteRunServerSelection(
         token,
@@ -10280,6 +10309,7 @@ evals.post(
       suiteId,
       serverIds: serverIds ?? [],
       serverNames,
+      hostId,
       startFailureMessage: "Could not start the import.",
       job: {
         source: "import",
@@ -10435,6 +10465,8 @@ async function startAuthoringJobAndAwait(
     serverIds: string[];
     suiteId: string;
     serverNames: string[] | undefined;
+    /** The environment's client; the suite's own when there is none. */
+    hostId: string | undefined;
     requestKey: string;
     /** Source-specific fields: `source`, the document or instructions, options. */
     job: Record<string, unknown>;
@@ -10462,6 +10494,12 @@ async function startAuthoringJobAndAwait(
       manager,
       args.serverIds,
     ));
+    toolSnapshot = await addResourcesForGeneration(
+      toolSnapshot,
+      manager,
+      () => loadSuiteHostConfig(args.readClient, args.suiteId, args.hostId),
+      args.job.source === "import" ? "import" : "generate",
+    );
   } finally {
     await manager.disconnectAllServers();
   }

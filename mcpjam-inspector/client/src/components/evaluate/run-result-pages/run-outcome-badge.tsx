@@ -19,15 +19,24 @@ const appearance: Record<string, typeof inactive> = {
   running: inFlight,
   pending: inFlight,
   queued: { icon: Clock3, tone: neutral },
+  stopped: {
+    icon: CircleMinus,
+    tone: "border-warning/35 bg-warning/10 [&>svg]:text-warning",
+  },
   left_recording: {
     icon: LogOut,
     tone: "border-warning/35 bg-warning/10 [&>svg]:text-warning",
   },
 };
 
-export function RunOutcomeBadge({ result, failureCount }: {
+export function RunOutcomeBadge({
+  result,
+  failureCount,
+  stoppedCount,
+}: {
   result: string;
   failureCount?: number;
+  stoppedCount?: number;
 }) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
@@ -37,7 +46,11 @@ export function RunOutcomeBadge({ result, failureCount }: {
       data-result={result}
     >
       <Icon aria-hidden />
-      {result === "failed" && failureCount ? `${failureCount} failed` : outcomeLabel(result)}
+      {result === "failed" && failureCount
+        ? `${failureCount} failed`
+        : result === "stopped" && stoppedCount
+          ? `${stoppedCount} stopped`
+          : outcomeLabel(result)}
     </Badge>
   );
 }

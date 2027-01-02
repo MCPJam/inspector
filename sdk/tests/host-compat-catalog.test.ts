@@ -1,3 +1,4 @@
+import { APP_HARNESS_IDS } from "../src/host-config/internal.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildHostProfilesFromCatalog,
@@ -113,6 +114,13 @@ describe("bundledHostCompatCatalog", () => {
     });
   });
 
+  it("preserves interactive CLI skills support when parsing the live catalog", () => {
+    const catalog = hostCompatCatalogSchema.parse(clone(bundledHostCompatCatalog()));
+    expect(getCatalogHost(catalog, "claude-code")?.mcpSkillsInteractiveSince).toBe(
+      "2.1.331"
+    );
+  });
+
   it("preserves Copilot vendor-doc evidence without leaking it into host config", () => {
     const catalog = bundledHostCompatCatalog();
     const copilot = getCatalogHost(catalog, "copilot");
@@ -165,11 +173,13 @@ describe("bundledHostCompatCatalog", () => {
       "provenance",
       "rendersMcpApps",
       "supportedProtocolVersions",
+      "mcpSkillsInteractiveSince",
       "verifiedAt",
       "imageSupport",
       "compatibilityEvidence",
       "styleVariablesByTheme",
       "doubleIframed",
+      "unconfirmedTools",
     ] as const;
 
     for (const host of getCatalogHosts(catalog)) {
@@ -292,9 +302,13 @@ describe("buildHostProfilesFromCatalog", () => {
 
   it("carries each host's explicit sandbox permission allowlist", () => {
     const profiles = buildMarketHostProfiles();
+    // Claude denied both declared permissions.
     expect(
       profiles.find((p) => p.id === "claude")?.sandboxPermissionAllow
-    ).toEqual({ clipboardWrite: true });
+    ).toEqual({});
+    expect(
+      profiles.find((p) => p.id === "mistral")?.sandboxPermissionAllow
+    ).toEqual({ clipboardWrite: true, microphone: true });
     expect(
       profiles.find((p) => p.id === "goose")?.sandboxPermissionAllow
     ).toEqual({});
@@ -439,7 +453,12 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
           ...minimalHost("claude"),
           mcpProfile: {
             profileVersion: 1,
-            apps: { mcpAppsOverrides: { serverResources: false, serverResourcesList: true } },
+            apps: {
+              mcpAppsOverrides: {
+                serverResources: false,
+                serverResourcesList: true,
+              },
+            },
           },
         },
       },
@@ -472,6 +491,25 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
         xhr: false,
       });
     }
+  });
+
+  it("skips hosts requiring unknown or unavailable runtimes", () => {
+    const hosts = bundled().hostsById;
+    const future = { ...minimalHost("future"), harness: "future-runtime" };
+    const apps = Object.fromEntries(
+      APP_HARNESS_IDS.map((harness) => [harness, { ...minimalHost(harness), harness }])
+    );
+    const parsed = hostCompatCatalogSchema.parse({
+      hostsById: { ...hosts, ...apps, future },
+    });
+    expect(parsed).toEqual(hostCompatCatalogSchema.parse({ hostsById: hosts }));
+    expect(Object.keys(parsed.hostsById)).toEqual(Object.keys(hosts));
+  });
+
+  it.each([null, 42, "", " "])("rejects malformed harness %j", (harness) => {
+    const host = { ...minimalHost("broken"), harness };
+    expect(hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success)
+      .toBe(false);
   });
 
   it("strips unknown keys instead of failing", () => {

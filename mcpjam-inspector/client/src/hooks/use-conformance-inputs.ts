@@ -25,6 +25,9 @@ export function mergeConformanceInputs(
     local.logLevelOverride !== undefined
       ? { logLevelOverride: local.logLevelOverride }
       : {}),
+    ...(shared.eventsInput === undefined && local.eventsInput !== undefined
+      ? { eventsInput: local.eventsInput }
+      : {}),
   };
 }
 

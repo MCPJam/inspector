@@ -7,9 +7,10 @@ import type { ContentBlock } from "@modelcontextprotocol/client";
 
 import { Button } from "@mcpjam/design-system/button";
 import { CopyMessageAction } from "@/components/chat-v2/shared/copy-message-action";
-import { EditMessageAction } from "@/components/chat-v2/shared/edit-message-action";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { MessageTimestamp, getMessageTimestampMs } from "@mcpjam/chat-ui";
 import { UserMessageBubble } from "./user-message-bubble";
+import { usePlaygroundTerminalPresentation } from "@/contexts/playground-terminal-presentation";
 import { UserContextCard } from "./user-context-card";
 import { getUserContextBlocks } from "@/shared/user-context-message";
 import { PartSwitch } from "./part-switch";
@@ -94,6 +95,8 @@ interface MessageViewProps {
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;
+  /** Keeps tool input and output in a `minimalMode` chat (Ask MCPJam). */
+  showToolDetails?: boolean;
   interactive?: boolean;
   widgetPolicy?: "live" | "placeholder";
   reasoningDisplayMode?: ReasoningDisplayMode;
@@ -253,6 +256,7 @@ function areMessageViewPropsEqual(
     prev.toolRenderOverrides === next.toolRenderOverrides &&
     prev.showInlineEdit === next.showInlineEdit &&
     prev.minimalMode === next.minimalMode &&
+    prev.showToolDetails === next.showToolDetails &&
     prev.interactive === next.interactive &&
     prev.widgetPolicy === next.widgetPolicy &&
     prev.reasoningDisplayMode === next.reasoningDisplayMode &&
@@ -329,6 +333,7 @@ function UserMessageRow({
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState(originalText);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const EditMessageAction = useClientPageDevtools()?.view("message-edit");
 
   // Size the textarea to its content and drop the caret at the end on open,
   // so a long prompt is fully visible and ready to append to.
@@ -447,7 +452,7 @@ function UserMessageRow({
             <div className="flex max-w-[min(100%,48rem)] items-center justify-end gap-1 opacity-0 transition-opacity duration-150 group-hover/user-message:opacity-100 focus-within:opacity-100">
               <MessageTimestamp message={message} />
               <CopyMessageAction getText={() => originalText} />
-              {onEditUserMessage ? (
+              {onEditUserMessage && EditMessageAction ? (
                 <EditMessageAction
                   onClick={startEditing}
                   disabled={editDisabled}
@@ -487,6 +492,7 @@ function MessageViewImpl({
   toolRenderOverrides,
   showInlineEdit = true,
   minimalMode = false,
+  showToolDetails = false,
   interactive = true,
   widgetPolicy = "live",
   reasoningDisplayMode = "inline",
@@ -503,6 +509,7 @@ function MessageViewImpl({
 }: MessageViewProps) {
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostStyle = useScenarioHostStyle();
+  const terminal = usePlaygroundTerminalPresentation();
   const scenarioHostTheme = useScenarioHostTheme();
   const assistantAvatar = getAssistantAvatarDescriptor({
     model,
@@ -623,8 +630,8 @@ function MessageViewImpl({
   }
 
   const steps = groupAssistantPartsIntoSteps(message.parts ?? []);
-  // Ask MCPJam folds plain tool calls into one row; diagnostic surfaces keep
-  // the full card per call.
+  // Ask MCPJam and a study's tester page fold plain tool calls into one row;
+  // diagnostic surfaces keep the full card per call.
   const groupsTools = scenarioHostStyle === "mcpjam" && minimalMode;
   const showsMcpjamFooter =
     mcpjamFooterActive &&
@@ -681,14 +688,18 @@ function MessageViewImpl({
             <CopilotMessageHeader />
           </div>
         ) : null}
-        <div className="space-y-6 text-sm leading-6">
+        <div className={terminal ? "space-y-2" : "space-y-6 text-sm leading-6"}>
           {steps.map((stepParts, sIdx) => (
-            <div key={getStepKey(stepParts, sIdx)} className="space-y-3">
+            <div
+              key={getStepKey(stepParts, sIdx)}
+              className={terminal ? "space-y-2" : "space-y-3"}
+            >
               {(groupsTools
                 ? segmentStepParts(stepParts, {
                     toolsMetadata,
                     toolRenderOverrides,
                     imageRendering: mcpToolResultImageRendering,
+                    hidesDetails: !showToolDetails,
                   })
                 : stepParts.map((part, index) => ({
                     kind: "part" as const,

@@ -9,7 +9,7 @@ import {
   pluginModelContextParamsSchema,
   type PluginContextLimits,
 } from "../../../shared/plugin-model-context.js";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import type { PluginInstanceIdentity } from "../../services/plugin-host/instances.js";
 import type { PluginWorkspaceAdmission } from "../../services/plugin-host/admission.js";
 import { modelApps } from "../../services/plugin-host/model-apps.js";
@@ -414,7 +414,7 @@ export function pluginModelAppRoutes(ports: {
         assertOrigin: (resolved) => {
           if (
             !resolved.appToolsEnabled ||
-            !getToolVisibility(resolved.tool._meta).includes("app")
+            isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls)
           )
             throw denied();
         },

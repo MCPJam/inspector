@@ -1,3 +1,4 @@
+import { inventoryDecision, type Inventory } from "../../client-readiness.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod/v4";
 import type { NativeMcpRuntime } from "./native-mcp-refresh.js";
@@ -34,6 +35,7 @@ export async function waitForNativeMcpServers(args: {
   signal?: AbortSignal;
   timeoutMs?: number;
   reload?: boolean;
+  inventory?: Map<string, Inventory>;
 }) {
   const signal = AbortSignal.any([
     ...(args.signal ? [args.signal] : []),
@@ -78,9 +80,20 @@ export async function waitForNativeMcpServers(args: {
               }),
             );
             const server = result.data.find((row) => row.name === serverName);
-            if (server?.toolsError != null)
-              throw new Error("MCP inventory failed");
-            if (server?.runtimeStatus === "connected" && server.tools) break;
+            if (args.inventory) {
+              const row = {
+                name: serverName,
+                status: server?.toolsError != null ? "failed" : server?.runtimeStatus ?? "pending",
+                listed: !!server?.tools && !result.nextCursor,
+              };
+              args.inventory.set(serverName, row);
+              const decision = inventoryDecision([row]);
+              if (decision === "fail") throw new Error("MCP inventory failed");
+              if (decision === "ready") break;
+            } else {
+              if (server?.toolsError != null) throw new Error("MCP inventory failed");
+              if (server?.runtimeStatus === "connected" && server.tools) break;
+            }
             await delay(100, undefined, { signal });
           }
         }

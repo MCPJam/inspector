@@ -596,6 +596,15 @@ describe("Climb nav item", () => {
       .find((section) => section.id === "measure")
       ?.items.map((item) => item.title);
 
+  it("keeps Evaluate and hides only the duplicate Climb destination", () => {
+    const flags = { "climbs-enabled": true, "evals-preview": true };
+    expect(titlesUnder(flags)).toContain("Climb");
+    const titles = titlesUnder({ ...flags, "preview-experiments": true });
+    expect(titles).toContain("Evaluate");
+    expect(titles).toContain("Evals Preview");
+    expect(titles).not.toContain("Climb");
+  });
+
   it("sits right after Sessions under Measure, only with climbs-enabled", () => {
     const on = titlesUnder({
       "unified-sessions-enabled": true,

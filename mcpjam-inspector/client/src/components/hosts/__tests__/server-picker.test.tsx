@@ -88,7 +88,7 @@ vi.mock("@/lib/app-navigation", () => ({
 }));
 
 import { toast } from "@/lib/toast";
-import { createDeferred } from "@/test/utils";
+import { deferred as createDeferred } from "@mcpjam/testing/unit";
 import { ServerPicker } from "../server-picker";
 import { isServerStandIn } from "../server-picker-model";
 

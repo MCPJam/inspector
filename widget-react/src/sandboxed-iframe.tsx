@@ -350,7 +350,7 @@ export const SandboxedIframe = forwardRef<
     html,
     onRetryAdmission,
     viewAdmission,
-    sandbox = "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
+    sandbox = "allow-scripts allow-same-origin allow-forms allow-popups",
     csp,
     permissions,
     sandboxAttrs,
