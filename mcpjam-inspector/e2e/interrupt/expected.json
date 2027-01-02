@@ -1,167 +1,185 @@
 {
   "connect-back": {
     "project": "alpha",
+    "shownThere": null,
     "connected": true,
     "reply": "ok",
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "draft"
+      "draft: lost without a warning (\"\")"
     ]
   },
   "connect-reload": {
     "project": "alpha",
+    "shownThere": null,
     "connected": false,
     "reply": "none",
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "connection",
-      "draft"
+      "connection: Alpha's server did not stay connected",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "connect-double": {
     "project": "alpha",
+    "shownThere": null,
     "connected": true,
     "reply": "ok",
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "draft"
+      "draft: lost without a warning (\"\")"
     ]
   },
   "connect-switch": {
     "project": "beta",
+    "shownThere": null,
     "connected": false,
     "reply": "none",
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "connection",
-      "draft"
+      "connection: Alpha's server did not stay connected",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "tool-back": {
     "project": "alpha",
+    "shownThere": false,
     "connected": true,
     "reply": "ok",
     "answer": false,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "destination",
-      "draft"
+      "destination: the answer is missing on Alpha project",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "tool-reload": {
     "project": "alpha",
+    "shownThere": false,
     "connected": true,
     "reply": "none",
     "answer": false,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "destination",
-      "draft"
+      "destination: the answer is missing on Alpha project",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "tool-double": {
     "project": "alpha",
+    "shownThere": true,
     "connected": true,
     "reply": "ok",
     "answer": true,
-    "stored": null,
+    "stored": [],
     "broken": []
   },
   "tool-switch": {
     "project": "beta",
+    "shownThere": false,
     "connected": false,
     "reply": "failed 500",
     "answer": false,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "destination",
-      "draft",
-      "failed"
+      "destination: the answer is missing on Alpha project",
+      "draft: lost without a warning (\"\")",
+      "failed: the tool was answered failed 500"
     ]
   },
   "chat-back": {
     "project": "alpha",
+    "shownThere": false,
     "connected": true,
     "reply": "aborted",
     "answer": false,
-    "stored": false,
+    "stored": [],
     "broken": [
-      "destination",
-      "draft"
+      "destination: the answer is missing on Alpha project",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "chat-reload": {
     "project": "alpha",
+    "shownThere": false,
     "connected": true,
     "reply": "none",
     "answer": false,
-    "stored": false,
+    "stored": [],
     "broken": [
-      "destination",
-      "draft"
+      "destination: the answer is missing on Alpha project",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "chat-double": {
     "project": "alpha",
+    "shownThere": true,
     "connected": true,
     "reply": "ok",
     "answer": true,
-    "stored": true,
+    "stored": [
+      "alpha: with the answer"
+    ],
     "broken": []
   },
   "chat-switch": {
     "project": "beta",
+    "shownThere": false,
     "connected": false,
     "reply": "aborted",
     "answer": false,
-    "stored": false,
+    "stored": [],
     "broken": [
-      "destination",
-      "draft"
+      "destination: the answer is missing on Alpha project",
+      "draft: lost without a warning (\"\")"
     ]
   },
   "switch-back": {
     "project": "alpha",
+    "shownThere": null,
     "connected": false,
     "reply": null,
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "draft"
+      "draft: lost without a warning (\"\")"
     ]
   },
   "switch-reload": {
     "project": "beta",
+    "shownThere": null,
     "connected": false,
     "reply": null,
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "draft"
+      "draft: lost without a warning (\"\")"
     ]
   },
   "switch-double": {
     "project": "beta",
+    "shownThere": null,
     "connected": false,
     "reply": null,
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "draft"
+      "draft: lost without a warning (\"\")"
     ]
   },
   "switch-switch": {
     "project": "alpha",
+    "shownThere": null,
     "connected": false,
     "reply": null,
     "answer": null,
-    "stored": null,
+    "stored": [],
     "broken": [
-      "draft"
+      "draft: lost without a warning (\"\")"
     ]
   }
 }

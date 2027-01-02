@@ -75,6 +75,16 @@ export async function violations(
   return found;
 }
 
+/** Every chat turn handed to the backend: whose project, and with what. */
+export const keptTurns = (
+  stored: { projectId: string; turn: string }[],
+  answer: string | undefined,
+) =>
+  stored.map(({ projectId, turn }) => {
+    const slug = PROJECTS.find((p) => p.id === projectId)?.slug ?? projectId;
+    return `${slug}: ${answer && turn.includes(answer) ? "with" : "without"} the answer`;
+  });
+
 /** Requests that act for the person, as the page sends and finishes them. */
 export function countActions(page: Page, url: RegExp) {
   let sent = 0;

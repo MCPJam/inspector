@@ -10,7 +10,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { failure, openApp, startInspector, watchActions } from "./app";
 import { ALPHA, APP_ORIGIN, BACKEND_PORT, BACKEND_URL, BETA } from "./data";
-import { COMPOSER, countActions, DRAFT, violations } from "./invariants";
+import {
+  COMPOSER,
+  countActions,
+  DRAFT,
+  keptTurns,
+  violations,
+} from "./invariants";
 import { Journal, type Exchange } from "./journal";
 import { StandIn } from "./stand-in";
 
@@ -29,16 +35,15 @@ test("each screen check catches its planted fault", async ({
     await page.getByRole("button", { name: "Not now" }).click();
     const composer = page.getByPlaceholder(COMPOSER);
     await composer.fill(DRAFT);
+    const lines = (answer?: { from: typeof ALPHA; storedIn?: string[] }) =>
+      violations(page, {
+        project: ALPHA,
+        ...(answer ? { answer: { text: "planted answer", ...answer } } : {}),
+      });
     const check = async (answer?: {
       from: typeof ALPHA;
       storedIn?: string[];
-    }) =>
-      (
-        await violations(page, {
-          project: ALPHA,
-          ...(answer ? { answer: { text: "planted answer", ...answer } } : {}),
-        })
-      ).map((line) => line.split(":")[0]);
+    }) => (await lines(answer)).map((line) => line.split(":")[0]);
     const plant = (
       attributes: Record<string, string>,
       text: string,
@@ -69,15 +74,25 @@ test("each screen check catches its planted fault", async ({
     await unplant();
 
     await plant({}, "planted answer", "main");
-    expect(await check({ from: BETA })).toEqual(["destination"]);
+    // Each destination fault reads differently, so pinning one hides no other.
+    expect(await lines({ from: BETA })).toEqual([
+      "destination: Beta project's answer is on Alpha project",
+    ]);
     expect(await check({ from: ALPHA })).toEqual([]);
     await unplant();
-    expect(await check({ from: ALPHA })).toEqual(["destination"]);
+    expect(await lines({ from: ALPHA })).toEqual([
+      "destination: the answer is missing on Alpha project",
+    ]);
 
     await plant({}, "planted answer", "main");
-    expect(await check({ from: ALPHA, storedIn: [BETA.id] })).toEqual([
-      "destination",
+    expect(await lines({ from: ALPHA, storedIn: [BETA.id] })).toEqual([
+      "destination: the answer is stored in another project",
     ]);
+    // A reply also stored elsewhere changes the pinned list of stored turns.
+    const turn = { projectId: ALPHA.id, turn: "planted answer" };
+    expect(
+      keptTurns([turn, { ...turn, projectId: BETA.id }], "planted answer"),
+    ).toEqual(["alpha: with the answer", "beta: with the answer"]);
     await unplant();
 
     await composer.fill("");
@@ -144,6 +159,11 @@ test("replay catches an altered, unused or unexpected exchange", () => {
   const altered = structuredClone(recorded);
   altered[model].reply = [];
   expect(replay(altered)).toContain("Replay mismatch, backend reply");
+  // A copy of a read, altered, would otherwise never be compared.
+  const read = recorded.find((e) => e.request.startsWith("POST /mcp/"))!;
+  expect(replay([...recorded, { ...read, reply: "altered" }])).toContain(
+    "Replay mismatch, repeated read",
+  );
   expect(replay([...recorded, recorded[model]])).toContain("unused backend");
   expect(replay(recorded.filter((_, i) => i !== model))).toContain(
     "unexpected backend",

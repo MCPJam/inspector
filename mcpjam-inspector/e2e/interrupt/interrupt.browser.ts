@@ -12,6 +12,7 @@ import {
   COMPOSER,
   countActions,
   DRAFT,
+  keptTurns,
   otherThan,
   violations,
   type Project,
@@ -24,8 +25,8 @@ const INTERRUPTIONS = ["back", "reload", "double", "switch"] as const;
 type Step = (typeof STEPS)[number];
 
 /**
- * What each cell ends with today: the project on screen, whether the answer is
- * still shown, and the rules the product breaks. A broken rule listed here is
+ * What each cell ends with today: where the interruption left the screen, what
+ * was there and on the way back, what the backend was handed, and the rules the product breaks. A broken rule listed here is
  * a reported defect awaiting a decision, not an accepted behaviour: the cell
  * fails as soon as the product does anything else, fixed or newly broken.
  */
@@ -36,15 +37,18 @@ const EXPECTED: Record<string, Outcome> = JSON.parse(
   ),
 );
 type Outcome = {
+  /** The project on screen once the interruption is over. */
   project: string;
+  /** That screen shows the answer; null: none due. */
+  shownThere: boolean | null;
   /** Alpha's server is still connected once back on Alpha. */
   connected: boolean;
   /** How the interrupted action was answered; null: the step sends none. */
   reply: string | null;
   /** The answer is on Alpha's Playground once back there; null: none due. */
   answer: boolean | null;
-  /** The backend was handed the chat reply to keep; null: not a chat cell. */
-  stored: boolean | null;
+  /** Every chat turn the backend was handed to keep, by project, in order. */
+  stored: string[];
   broken: string[];
 };
 
@@ -201,6 +205,7 @@ for (const step of STEPS) {
           text
             ? (await page.getByRole("main").first().innerText()).includes(text)
             : null;
+        const shownThere = await shows();
         let broken = await violations(page, { project, warned, answer });
         // Whatever is on screen now, the result belongs to Alpha: go and look.
         if (project !== ALPHA) {
@@ -253,11 +258,13 @@ for (const step of STEPS) {
         }
         const outcome: Outcome = {
           project: project.slug,
+          shownThere,
           connected,
           reply,
           answer: shown,
-          stored: step === "chat" ? storedIn.includes(ALPHA.id) : null,
-          broken: [...new Set(broken.map((line) => line.split(":")[0]))].sort(),
+          stored: keptTurns(standIn.stored, text),
+          // The whole line: a second fault of a known kind must still show.
+          broken: [...broken].sort(),
         };
         console.log(cell, JSON.stringify(outcome), broken.join("; "));
         expect(exchanges.length, "actions the page sent").toBeGreaterThan(0);
@@ -267,6 +274,7 @@ for (const step of STEPS) {
         expect(app.blocked()).toEqual([]);
 
         if (recording) {
+          expect(journal.problems).toEqual([]);
           mkdirSync(recordings, { recursive: true });
           writeFileSync(file, JSON.stringify(journal.entries, null, 1) + "\n");
           console.log("OUTCOME", JSON.stringify({ [cell]: outcome }));

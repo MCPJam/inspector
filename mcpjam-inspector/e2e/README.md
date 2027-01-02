@@ -62,8 +62,11 @@ Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use a Chromium you already have.
 (1) The switcher is disabled while a project loads, so a second switch through
 it cannot happen. The cell asserts that, then opens Alpha's address.
 
-No cell is left out. `expected.json` holds what each cell ends with, including
-rules the product breaks today. **A `broken` entry is a reported defect that
+No cell is left out. `expected.json` holds what each cell ends with: the project
+the interruption left on screen and whether the answer showed there
+(`shownThere`), what Alpha showed on the way back (`answer`), every chat turn
+the backend was handed, by project (`stored`), and the full text of each rule
+the product breaks today. **A `broken` entry is a reported defect that
 awaits a decision, not accepted behaviour.**
 
 - `draft`: the Playground's unsent message is discarded, with no warning, on
@@ -72,7 +75,7 @@ awaits a decision, not accepted behaviour.**
 - `destination`: the result is not on the sending project once back there. A
   tool result is lost after back, reload or a switch. A chat turn is aborted by
   the page (back, reload, switch), and the server hands the backend no reply to
-  keep (`stored: false`).
+  keep.
 - `connection`: a reload or a switch during connect drops the request, and
   Alpha's server is not connected afterwards.
 - `failed`: switching project while a tool runs makes the server answer
@@ -83,9 +86,10 @@ belongs to a project, so it does not show that product dialogs are scoped.
 
 `recordings/` holds each cell's traffic, including the reply the page got from
 the real server. A run replays it and fails on a reply that differs, a request
-it does not hold, or one that never came. Reads (handshake, tool list,
-authorization) may repeat; the page's requests, model turns and tool calls are
-counted. Ids and clocks minted per run are ignored. Every action but the
+it does not hold, or one that never came. A read (handshake, tool
+list, authorization) is recorded once and may repeat; a recording that holds it
+twice fails. The page's requests, model turns and tool calls are counted. The
+order of different requests is not compared. Ids and clocks minted per run are ignored. Every action but the
 interrupted one must succeed; that one's outcome is pinned as `reply`.
 Re-record with `INTERRUPT_RECORD=1`, then review the diff.
 

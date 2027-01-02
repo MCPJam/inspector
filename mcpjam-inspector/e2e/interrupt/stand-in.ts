@@ -100,7 +100,9 @@ export class StandIn {
         return;
       }
       // The inspection snapshot is a fire-and-forget report with a clock in it.
-      if (!UNRECORDED.has(url.pathname)) this.lastAt = Date.now();
+      // A saved turn counts too: the cell reads them all once it is quiet.
+      if (!UNRECORDED.has(url.pathname) || url.pathname === "/ingest-chat")
+        this.lastAt = Date.now();
       const { status, reply } =
         UNRECORDED.has(url.pathname) ||
         body?.path === "serverInspections:recordFromConnect"
