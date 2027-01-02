@@ -42,8 +42,10 @@ vi.mock("convex/react", () => ({
 }));
 
 vi.mock("@/lib/artifact-urls", () => ({
-  useArtifactQuery: (...args: unknown[]) => useArtifactQueryMock(...args),
   fetchArtifact: (...args: unknown[]) => fetchArtifactMock(...args),
+}));
+vi.mock("@/lib/artifact-query", () => ({
+  useArtifactQuery: (...args: unknown[]) => useArtifactQueryMock(...args),
 }));
 
 vi.mock("@/lib/app-navigation", async (importOriginal) => {

@@ -107,8 +107,9 @@ export function webClientFailureMessage(name: string, failure: RealUiFailure): s
       return `${failure.message} Open the chat in ${name} to see whether it ran.`;
     case "turn_running":
       return `${failure.message} Wait for it to finish, then send again.`;
-    // The message already says what to run and when to send again.
+    // The message already says what to do and when to send again.
     case "browser_not_installed":
+    case "grant_refused":
       return failure.message;
     default:
       return `${name} stopped before the reply finished. ${failure.message} The server was not graded; retry the run.`;
@@ -202,6 +203,10 @@ export async function runWebClientHarnessTurn(
     throw new Error(`${name} runs on a project's web account. Open a project, then send again.`);
   }
   const runId = options.evalIterationId ?? options.chatSessionId ?? options.journeyRunId ?? "playground";
+  // The record the turn's tool calls are kept and deleted with, by its Convex
+  // id: the eval iteration, else the swarm's journey run. A chat session's id
+  // here is the client's, not its document's, so it names none.
+  const ownerId = options.evalIterationId ?? options.journeyRunId;
   const runContext = options.webClientRun;
   const environment = await webClientEnvironmentFor({
     runtimeId,
@@ -266,6 +271,7 @@ export async function runWebClientHarnessTurn(
       modelId: options.modelId,
       ...(reasoningEffort ? { reasoningEffort } : {}),
       runId,
+      ...(ownerId ? { ownerId } : {}),
       turnId,
       ...(options.evalIterationId ? { iterationId: options.evalIterationId } : {}),
       approval: {
@@ -283,6 +289,7 @@ export async function runWebClientHarnessTurn(
         : {}),
       environment,
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
+      ...(options.remainingTurnMs ? { remainingTurnMs: options.remainingTurnMs } : {}),
       // Only an eval asks for pictures of the vendor's page; the Playground never pays for them.
       evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
       // claude.ai can show the reply before the App's frame: a tool that declares an App means one is coming.
@@ -341,6 +348,7 @@ export async function runWebClientHarnessTurn(
         promptIndex,
         modelId,
         failed,
+        unread: result.ok && result.ledgerUnread === true,
       }),
       finishReason: failed ? "error" : "stop",
       modelId,
@@ -396,7 +404,7 @@ export async function runWebClientHarnessTurn(
     };
     const messageHistory = [
       ...messages,
-      ...webTurnMessages(result.page.conversation, calls, result.turnId),
+      ...webTurnMessages(result.page.conversation, calls, result.turnId, result.ledgerUnread),
     ];
     stream.calls(calls);
     stream.reply(result.page.conversation.replyText);

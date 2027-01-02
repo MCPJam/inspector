@@ -139,6 +139,12 @@ export interface TaskPhase {
   omit?: string[];
 }
 
+/** One `input_required` answer to a `tools/call` (basic/patterns/mrtr.mdx). */
+export interface InputRound {
+  inputRequests: Record<string, unknown>;
+  requestState: string;
+}
+
 export interface ToolBehavior {
   /**
    * `"sync"` — always a plain `CallToolResult`.
@@ -146,11 +152,20 @@ export interface ToolBehavior {
    * the extension; a plain result otherwise (tasks.md:61).
    */
   mode: "sync" | "task";
-  /** Require one ordinary MRTR round before creating the task. */
-  beforeTask?: {
-    inputRequests: Record<string, unknown>;
-    requestState: string;
-  };
+  /**
+   * Ask at the `tools/call`, before creating the task. An object is one
+   * ordinary MRTR round. A function sees every `tools/call` and asks for as
+   * long as it returns a round.
+   */
+  beforeTask?:
+    | InputRound
+    | ((params: Record<string, unknown> | undefined) => InputRound | undefined);
+  /**
+   * Ask nothing of a caller that declared no `elicitation`: neither before the
+   * task nor in it, as a server MUST NOT (basic/patterns/mrtr.mdx:246). Off by
+   * default, so the other tests can ask without declaring it.
+   */
+  asksOnlyWhenDeclared?: boolean;
   /** The plain result for `"sync"` mode (and for undeclared `"task"` calls). */
   result?: Record<string, unknown>;
   /** The lifecycle served for `"task"` mode. Must be non-empty. */
@@ -225,6 +240,16 @@ export interface ExtensionTasksMisbehavior {
    * else is the violation.
    */
   missingCapabilityStatus?: number;
+  /**
+   * Answer `tasks/get|update|cancel` as this when the request declared no
+   * extension AND names a task this server never issued, before the capability
+   * check runs: the answers ruling CQT-185-B grades. A JSON-RPC error
+   * (`httpStatus` defaults to 200), or `"served"` for a plain empty result. A
+   * method left out is answered as usual.
+   */
+  undeclaredUnknownTask?: Partial<
+    Record<UnknownTaskMethod, { code: number; httpStatus?: number } | "served">
+  >;
   /**
    * Refuse a `"task"` tool's `tools/call` that did not declare the extension
    * with `-32021`, instead of answering it synchronously (tasks.md:63 allows
@@ -568,6 +593,8 @@ interface TaskEntry {
   cancelRequested: boolean;
 }
 
+type UnknownTaskMethod = "tasks/get" | "tasks/update" | "tasks/cancel";
+
 class JsonRpcFailure extends Error {
   constructor(
     readonly code: number,
@@ -611,6 +638,16 @@ export function declaresTasksExtension(
   if (!isRecord(capabilities)) return false;
   const extensions = capabilities.extensions;
   return isRecord(extensions) && TASKS_EXTENSION_ID in extensions;
+}
+
+/** What THIS request declared under `elicitation`, or `undefined` for nothing. */
+export function declaredElicitation(
+  params: Record<string, unknown> | undefined
+): unknown {
+  const meta = params?._meta;
+  if (!isRecord(meta)) return undefined;
+  const capabilities = meta[CLIENT_CAPABILITIES_META_KEY];
+  return isRecord(capabilities) ? capabilities.elicitation : undefined;
 }
 
 export async function serveExtensionTasksFixture(
@@ -807,10 +844,41 @@ export async function serveExtensionTasksFixture(
     }
   }
 
+  function answerUndeclaredUnknownTask(
+    method: string,
+    params: Record<string, unknown> | undefined
+  ): Record<string, unknown> | undefined {
+    const answer =
+      misbehavior.undeclaredUnknownTask?.[method as UnknownTaskMethod];
+    const taskId = params?.taskId;
+    if (!answer || declaresTasksExtension(params)) return undefined;
+    if (typeof taskId === "string" && store.has(taskId)) return undefined;
+    if (answer === "served") return { resultType: "complete" };
+    throw new JsonRpcFailure(
+      answer.code,
+      `Refused before the capability check: ${method} ${String(taskId)}`,
+      undefined,
+      answer.httpStatus
+    );
+  }
+
+  /** What to ask at this `tools/call`, when the tool still asks. */
+  function nextRound(
+    { beforeTask }: ToolBehavior,
+    params: Record<string, unknown> | undefined
+  ): InputRound | undefined {
+    if (typeof beforeTask === "function") return beforeTask(params);
+    return params?.requestState === beforeTask?.requestState
+      ? undefined
+      : beforeTask;
+  }
+
   function handle(
     method: string,
     params: Record<string, unknown> | undefined
   ): Record<string, unknown> {
+    const unknownTaskAnswer = answerUndeclaredUnknownTask(method, params);
+    if (unknownTaskAnswer) return unknownTaskAnswer;
     switch (method) {
       case "server/discover":
         return {
@@ -893,10 +961,22 @@ export async function serveExtensionTasksFixture(
             }),
           };
         }
-        if (behavior.beforeTask && params?.requestState !== behavior.beforeTask.requestState) {
-          return { resultType: "input_required", ...behavior.beforeTask };
-        }
-        const entry = createTask(name as string, behavior);
+        const mayAsk =
+          !behavior.asksOnlyWhenDeclared ||
+          declaredElicitation(params) !== undefined;
+        const round = mayAsk ? nextRound(behavior, params) : undefined;
+        if (round) return { resultType: "input_required", ...round };
+        const entry = createTask(
+          name as string,
+          mayAsk
+            ? behavior
+            : {
+                ...behavior,
+                phases: behavior.phases?.filter(
+                  (phase) => phase.status !== "input_required"
+                ),
+              }
+        );
         // `CreateTaskResult = Result & Task` — flat, and bare `Task` fields
         // only (no inputRequests/result/error).
         return {

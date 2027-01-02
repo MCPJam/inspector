@@ -24,6 +24,7 @@ import type { TaskCheckContext } from "./check-context.js";
 import { blockedByDetails, blockedByMessage } from "../conformance-blocked.js";
 import { partialUpdateKeepsUnanswered } from "./partial-update-check.js";
 import { listenCarriesNoProgressOrLog } from "./listen-stream-check.js";
+import { undeclaredUnknownTaskRejected } from "./undeclared-unknown-task-check.js";
 export async function runMutationChecks(context: TaskCheckContext) {
   const {
     operations,
@@ -382,6 +383,11 @@ export async function runMutationChecks(context: TaskCheckContext) {
       );
     }
   }
+
+  // An id the server never issued: it touches no task of this run, so its
+  // place among these checks does not matter.
+  if (selected.has("tasks-undeclared-unknown-task-rejected"))
+    checks.push(await undeclaredUnknownTaskRejected(context));
 
   // ORDERING: cancellation MUTATES the task, so it runs AFTER the
   // undeclared probes, not before them. It used to sit above, and that

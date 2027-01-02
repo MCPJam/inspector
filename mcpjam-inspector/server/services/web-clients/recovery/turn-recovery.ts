@@ -9,7 +9,10 @@
  * the prompt to one send in this process, and after a restart the ledger
  * check marks it sent before the turn can send it twice.
  */
-import { webClientVendorForRuntime } from "../../../../shared/web-clients.js";
+import {
+  webClientVendorForRuntime,
+  type WebClientVendor,
+} from "../../../../shared/web-clients.js";
 import type { SendJournal } from "../../../utils/harness/real-ui/drive-turn.js";
 import {
   SENT_STEPS,
@@ -23,6 +26,11 @@ import {
   type WebClientTurnInput,
   type WebClientTurnResult,
 } from "../run-web-client-turn.js";
+import {
+  keptTurnLease,
+  turnLeaseDeadline,
+  type KeptLease,
+} from "../turn-lease.js";
 import type {
   WebClientEnvironment,
   WebRunActor,
@@ -187,6 +195,55 @@ export async function runRecoverableWebTurn(
         })
       : undefined;
   if (!setup || !vendor || !backend) return runWebClientTurn(input);
+  const desk = environment.turnGate?.frontDesk;
+  if (!desk) return retryWebTurn(input, setup, backend, vendor, onPaused);
+  // Every try goes on under one lease and its send journal, so a retry after
+  // a confirmed send resumes the chat; the lease goes after the last try.
+  const kept = keptTurnLease(desk, turnLeaseDeadline(Date.now()));
+  let result: RecoverableWebTurnResult;
+  try {
+    result = await retryWebTurn(
+      { ...input, keptLease: kept },
+      setup,
+      backend,
+      vendor,
+      onPaused,
+    );
+  } catch (error) {
+    await kept.release();
+    throw error;
+  }
+  return releaseAfter(kept, result);
+}
+
+/**
+ * Releases the turn's lease once its last try is done, or, for a turn an eval
+ * keeps open for its steps, once the eval releases the turn.
+ */
+async function releaseAfter(
+  kept: KeptLease,
+  result: RecoverableWebTurnResult,
+): Promise<RecoverableWebTurnResult> {
+  if (result.ok && result.held) {
+    const held = result.held;
+    const release = async () => {
+      await held.release();
+      await kept.release();
+    };
+    return { ...result, held: { ...held, release } };
+  }
+  const outcome = await kept.release();
+  return outcome === "released" ? result : { ...result, releasePending: outcome };
+}
+
+async function retryWebTurn(
+  input: WebClientTurnInput,
+  setup: WebRecoverySetup,
+  backend: WebReconnectBackend,
+  vendor: WebClientVendor,
+  onPaused: WebTurnPauseListener | undefined,
+): Promise<RecoverableWebTurnResult> {
+  const { projectId, runId, environment } = input;
   const coordinator = createWebRecoveryCoordinator({
     backend,
     ledger: setup.ledger,

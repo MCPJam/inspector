@@ -110,6 +110,11 @@ export interface SkillsMisbehavior {
 
 export interface SkillsFixtureOptions {
   skills?: SkillFixtureSkill[];
+  tools?: Array<{
+    name: string;
+    inputSchema: { type: "object" };
+    annotations: { readOnlyHint: true };
+  }>;
   /** Entries per `skills/list` page. Default: all in one page. */
   pageSize?: number;
   /** Declare `{ directoryRead: true }`. Default false. */
@@ -457,7 +462,9 @@ export async function startSkillsFixture(
           protocolVersion: supportedVersions[0],
           supportedVersions,
           capabilities: capabilities(),
-          serverInfo,
+          ...(method === "server/discover"
+            ? { _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } }
+            : { serverInfo }),
         };
 
       case "tools/list":
@@ -465,7 +472,7 @@ export async function startSkillsFixture(
           resultType: "complete",
           ttlMs: LIST_RESULT_TTL_MS,
           cacheScope: LIST_RESULT_CACHE_SCOPE,
-          tools: [],
+          tools: options.tools ?? [],
         };
 
       case "resources/list":

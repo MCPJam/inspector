@@ -362,6 +362,51 @@ export const NEXT_ACTION_BY_FAILURE_CATEGORY = Object.freeze({
 } satisfies Record<FailureCategory, string>);
 
 /**
+ * The operator action when MCPJam's own infrastructure failed a trial, keyed
+ * on the iteration's `infraError.class`.
+ *
+ * A model-call failure is filed under the `setup` category so the chain never
+ * blames the server under test, but `setup`'s action points at the server
+ * connection — which, on these trials, worked. The class says what actually
+ * broke, so it chooses the action instead. Keyed by string because the class
+ * list is owned by the platform: a class this build does not know falls back
+ * to the category's action.
+ */
+export const NEXT_ACTION_BY_INFRA_CLASS: Readonly<Record<string, string>> =
+  Object.freeze({
+    provider_unavailable:
+      "the model provider was unavailable for this run; re-run the case",
+    rate_limited:
+      "the model provider rate-limited this run; wait a few minutes, then re-run",
+    capacity: "MCPJam was at capacity when this ran; re-run in a few minutes",
+    auth: "the model provider rejected the API key for this run; replace the key if it is your organization's, otherwise contact MCPJam support",
+    configuration:
+      "the model or provider settings for this run were refused; check the model id and the organization's model settings",
+    sandbox:
+      "MCPJam's eval sandbox failed before the server was measured; re-run the case",
+    // Only for a refusal without a `recovery`: one that carries it gets the
+    // step it names (`formatCreditRecovery`) instead.
+    account_limit:
+      "the MCPJam usage limit stopped this run; see the run notes for how to continue",
+  });
+
+/**
+ * The action for an `auth` infra error on the `platform` layer: a hosted web
+ * client's browser session was signed out. The `auth` class's own action names
+ * a provider API key, which this failure never involved.
+ */
+export const DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION =
+  "the hosted client account was signed out for this run; sign that account in again, then re-run";
+
+/**
+ * The action for a hosted web client turn that stopped as `send_ambiguous`: the
+ * prompt may have been sent, so a plain re-run could send it twice. It shares
+ * the `provider_unavailable` class, whose own action is to re-run.
+ */
+export const DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION =
+  "the prompt may already have been sent; check the original chat in the hosted client before re-running, because a re-run could send it again";
+
+/**
  * The action when no failure category was established.
  *
  * Deliberately says to go and look rather than naming a system: with no

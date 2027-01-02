@@ -30,11 +30,14 @@ import { installRecorderNavigationGuard } from "./lib/recorder-navigation-guard.
 import { installTranslatedPageDomGuard } from "./lib/translated-page-dom-guard";
 import { installStaleChunkRecovery } from "./lib/stale-chunk-recovery";
 import { reportCaught } from "./lib/error-reporting";
+import { sendLoginToLocalServer } from "./lib/send-login-to-local-server";
 import {
   handleWorkosRefreshFailure,
   markWorkosSessionSeen,
 } from "./lib/auth/workos-refresh-failure";
 import { ErrorBoundary } from "./components/ui/error-boundary";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import { IframeRouterError } from "./components/IframeRouterError.jsx";
 import { initializeSessionToken } from "./lib/session-token.js";
 import { resolveBootstrapErrorScreen } from "./components/SessionBootstrapError";
@@ -410,10 +413,11 @@ if (isInIframe) {
       // Must stay ABOVE `authRefreshTokenLeewaySeconds` on the Convex client
       // above — see the invariant documented there.
       refreshBufferInterval={90}
-      onRefresh={() => {
+      onRefresh={({ accessToken }) => {
         clearLegacyWorkosRefreshTokenStorage();
         // Lets the failure handler tell a dead session from a guest.
         markWorkosSessionSeen();
+        void sendLoginToLocalServer(accessToken);
       }}
       // Redirect a genuinely dead session to sign-in rather than leaving
       // signed-in chrome over a de-authed connection. See the handler.
@@ -549,16 +553,18 @@ if (isInIframe) {
     root.render(
       <StrictMode>
         {/* OUTSIDE PostHogProvider on purpose: a crash while the provider
-            initializes must still be caught and reported, and Sentry capture
-            needs no React context. */}
-        <ErrorBoundary name="root">
-          <PostHogProvider
-            apiKey={getPostHogKey()}
-            options={getPostHogOptions(serverFeatureFlags)}
-          >
-            {Providers}
-          </PostHogProvider>
-        </ErrorBoundary>
+            initializes must still be caught and reported. The boundary
+            reports through the services above it, a constant value. */}
+        <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+          <ErrorBoundary name="root">
+            <PostHogProvider
+              apiKey={getPostHogKey()}
+              options={getPostHogOptions(serverFeatureFlags)}
+            >
+              {Providers}
+            </PostHogProvider>
+          </ErrorBoundary>
+        </ClientPageServicesProvider>
       </StrictMode>,
     );
   }

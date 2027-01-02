@@ -174,7 +174,17 @@ def _remotes(value: Any) -> Iterator[Remote]:
 async def call_function(name: str, params: dict[str, Any]) -> Any:
     """Calls a stateless engine function (``functions.<name>``) on the default driver."""
     driver = await default_driver()
-    return await driver.call(f"functions.{name}", await encode(_given(params), driver), timeout=_timeout.get())
+    encoded = await encode(_given(params), driver)
+    timeout = _timeout.get()
+    # The engine owns the run deadline, then closes listeners and returns the
+    # interrupted report. A second 300-second driver timer would lose that report.
+    config = encoded.get("config", {})
+    if timeout is ... and (
+        name == "runEventsConformance"
+        or (name == "runConformance" and ("events" in config.get("suites", []) or "runTimeoutSeconds" in config))
+    ):
+        timeout = None
+    return await driver.call(f"functions.{name}", encoded, timeout=timeout)
 
 
 class Remote:

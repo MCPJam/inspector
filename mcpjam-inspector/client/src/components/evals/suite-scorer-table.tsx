@@ -48,7 +48,12 @@ import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-librar
 import { EvaluatorStageRows } from "./evaluator-library/evaluator-stage-rows";
 import { CustomJudgesSection } from "./evaluator-library/custom-judges-section";
 import { CodeEvaluatorsSection } from "./evaluator-library/code-evaluators-section";
-import type { SuiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
+import {
+  goalCompletionRequiredRoleRefusal,
+  goalCompletionSavedRequiredNotice,
+  type SuiteCodeEvaluators,
+  type SuiteGradingMode,
+} from "./evaluator-library/suite-code-evaluators";
 import { DecisionQuestionsSection } from "./evaluator-library/decision-questions-section";
 import { customJudgeLimits } from "./evaluator-library/custom-judges-model";
 import {
@@ -126,6 +131,7 @@ export function SuiteScorerTable({
   headerDescription,
   headerActions,
   codeEvaluators,
+  gradingMode,
 }: {
   scope: ScorerTableScope;
   matchOptions?: EvalMatchOptions;
@@ -162,7 +168,11 @@ export function SuiteScorerTable({
   headerActions?: React.ReactNode;
   /** Suite scope: the suite settings draft's code evaluators. */
   codeEvaluators?: SuiteCodeEvaluators;
+  /** Suite scope: effective grading engine mode (falls back to `codeEvaluators.gradingMode`, then `"off"`). */
+  gradingMode?: SuiteGradingMode;
 }) {
+  const effectiveGradingMode: SuiteGradingMode =
+    gradingMode ?? codeEvaluators?.gradingMode ?? "off";
   const suitePredicates =
     scope.kind === "suite" ? scope.predicates : scope.suitePredicates;
   const draft = scope.kind === "case" ? scope.draft : undefined;
@@ -557,6 +567,7 @@ export function SuiteScorerTable({
                           openAllEditors();
                         }}
                         checkPolicy={checkPolicy}
+                        gradingMode={effectiveGradingMode}
                         judgeConfig={judgeConfig}
                         expanded={editMode}
                         editable={
@@ -722,6 +733,7 @@ function ScorerRow({
   onDisabledReason,
   onEnabledChange,
   checkPolicy,
+  gradingMode,
   judgeConfig,
   expanded,
   editable,
@@ -737,6 +749,7 @@ function ScorerRow({
   onDisabledReason: string | undefined;
   onEnabledChange: (enabled: boolean) => void;
   checkPolicy: boolean;
+  gradingMode: SuiteGradingMode;
   judgeConfig: EvalJudgeConfig | undefined;
   expanded: boolean;
   /** This page may change the row's threshold, role and body in place. */
@@ -766,6 +779,12 @@ function ScorerRow({
     row.kind === "judge" &&
     row.judgeSlot === "goalCompletion" &&
     scope === "suite";
+  const judgeRoleRefusal = judgeEditable
+    ? goalCompletionRequiredRoleRefusal(gradingMode)
+    : undefined;
+  const judgeSavedMustPassNote = judgeEditable
+    ? goalCompletionSavedRequiredNotice(gradingMode, row.role)
+    : undefined;
   const opensEditor = rowOpensEditor(row);
   // An off preset previews the catalog rule. A check this page owns can be
   // edited in place; everything else is shown read-only.
@@ -861,6 +880,14 @@ function ScorerRow({
               {onDisabledReason}
             </span>
           ) : null}
+          {judgeSavedMustPassNote ? (
+            <p
+              role="status"
+              className="mt-1 rounded-sm border border-warning/40 bg-warning/15 px-2 py-1 text-xs text-foreground"
+            >
+              {judgeSavedMustPassNote}
+            </p>
+          ) : null}
           {row.kind === "observed" && facts ? (
             <details className="mt-1">
               <summary className="cursor-pointer text-xs text-muted-foreground">
@@ -881,6 +908,7 @@ function ScorerRow({
             predicate={predicate}
             checkPolicy={checkPolicy}
             judgeEditable={judgeEditable}
+            judgeRoleRefusal={judgeRoleRefusal}
             editable={editable}
             onPredicateChange={onPredicateChange}
             onJudgeRoleChange={onJudgeRoleChange}
@@ -958,6 +986,7 @@ function RoleCell({
   predicate,
   checkPolicy,
   judgeEditable,
+  judgeRoleRefusal,
   editable,
   onPredicateChange,
   onJudgeRoleChange,
@@ -967,6 +996,7 @@ function RoleCell({
   checkPolicy: boolean;
   /** The suite page edits the judge's role; a case only reads it. */
   judgeEditable: boolean;
+  judgeRoleRefusal?: string;
   /** This page owns the assertion; an inherited one reads its role. */
   editable: boolean;
   onPredicateChange: (index: number, next: Predicate) => void;
@@ -983,17 +1013,22 @@ function RoleCell({
     if (row.judgeSlot === "groundedness" || !judgeEditable) {
       return <RoleChip role={row.role} />;
     }
-    // Two segments unconditionally, both always offered: Required is the
-    // author's choice. With Warn and Report collapsed into Advisory there is
-    // no third tier.
     const roles: ScorerUiRole[] = ["required", "advisory"];
     return (
-      <RoleSegmentGroup
-        value={row.role}
-        roles={roles}
-        ariaLabel="Judge role"
-        onChange={onJudgeRoleChange}
-      />
+      <div className="space-y-1">
+        <RoleSegmentGroup
+          value={row.role}
+          roles={roles}
+          disabledRoles={judgeRoleRefusal ? ["required"] : undefined}
+          ariaLabel="Judge role"
+          onChange={onJudgeRoleChange}
+        />
+        {judgeRoleRefusal && row.role !== "required" ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {judgeRoleRefusal}
+          </p>
+        ) : null}
+      </div>
     );
   }
   if (

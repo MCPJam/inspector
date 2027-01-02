@@ -16,10 +16,12 @@
  * Nothing that crosses this module carries a webhook secret. The viewer token
  * is the one credential, and it only ever goes to the inbox's feed URLs.
  */
+import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import { makeFunctionReference } from "convex/server";
 import { authFetch, addTokenToUrl } from "@/lib/session-token";
 import { runByMode } from "@/lib/apis/mode-client";
 import { parseSSEStream } from "@/lib/sse";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { webPost, WebApiError } from "@/lib/apis/web/base";
 import {
   buildServerRequest,
@@ -138,7 +140,9 @@ function routeError(
 /** A local `/api/mcp/events/*` call that keeps the route's error code. */
 async function localEventsRequest<T>(
   path: string,
-  init: { method: "GET" } | { method: "POST"; body?: unknown },
+  init:
+    | { method: "GET" }
+    | { method: "POST"; body?: unknown; authorization?: string | null },
   fallback: string,
 ): Promise<T> {
   const response = await authFetch(
@@ -147,7 +151,10 @@ async function localEventsRequest<T>(
       ? { method: "GET" }
       : {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(init.authorization ? { Authorization: init.authorization } : {}),
+          },
           body: JSON.stringify(init.body ?? {}),
         },
   );
@@ -173,6 +180,7 @@ const UNDECLARED_SUPPORT: EventsSupportView = {
 export async function loadEventsCatalog(
   serverName: string,
   cursor?: string,
+  protocolVersion?: McpProtocolVersion,
 ): Promise<EventsListResponse> {
   return runByMode({
     hosted: async () => {
@@ -181,6 +189,10 @@ export async function loadEventsCatalog(
           "/api/web/events/list",
           {
             ...buildServerRequest(serverName),
+            ...(protocolVersion ? {
+              mcpProtocolVersion: protocolVersion,
+              supportedProtocolVersions: [protocolVersion],
+            } : {}),
             ...(cursor !== undefined ? { cursor } : {}),
           },
         );
@@ -192,6 +204,22 @@ export async function loadEventsCatalog(
       }
     },
     local: async () => {
+      const listPage = () =>
+        localEventsRequest<EventsListResponse>(
+          "/api/mcp/events/list",
+          {
+            method: "POST",
+            body: {
+              serverId: serverName,
+              ...(protocolVersion ? { protocolVersion } : {}),
+              ...(cursor !== undefined ? { cursor } : {}),
+            },
+          },
+          "Could not load events. Try again.",
+        );
+      // A pinned list checks support on its own connection. The active
+      // connection may have negotiated a revision with no Events support.
+      if (protocolVersion) return listPage();
       const probe = await localEventsRequest<{
         support: EventsSupportView;
         rawCapabilities?: Record<string, unknown>;
@@ -213,17 +241,7 @@ export async function loadEventsCatalog(
       };
       if (!probe.support?.declared) return undeclared;
       try {
-        const list: EventsListResponse = await localEventsRequest(
-          "/api/mcp/events/list",
-          {
-            method: "POST",
-            body: {
-              serverId: serverName,
-              ...(cursor !== undefined ? { cursor } : {}),
-            },
-          },
-          "Could not load events. Try again.",
-        );
+        const list = await listPage();
         return {
           ...list,
           rawCapabilities: list.rawCapabilities ?? probe.rawCapabilities,
@@ -261,11 +279,14 @@ export async function listLocalEventSubscriptions(
 export async function createLocalEventSubscription(
   request: EventsCreateSubscriptionRequest,
 ): Promise<EventsSubscriptionView> {
+  // The hosted app makes an MCPJam URL only for a login it can check.
+  const authorization =
+    request.receiver?.kind === "hosted" ? await getApiAuthorizationHeader() : null;
   const body = await localEventsRequest<{
     subscription: EventsSubscriptionView;
   }>(
     "/api/mcp/events/subscriptions",
-    { method: "POST", body: request },
+    { method: "POST", body: request, authorization },
     "Could not subscribe. Try again.",
   );
   return body.subscription;
@@ -492,15 +513,25 @@ export function parseGap(
   return { fromSeq, toSeq };
 }
 
-/** Hosted: a webhook slot's state and its recent rejected deliveries. */
+/** An MCPJam URL's slot state and its recent rejected deliveries. */
 export async function fetchEventsSlotState(options: {
-  projectId: string;
+  projectId: string | null;
   subscriptionId: string;
 }): Promise<EventsSlotStateResponse> {
-  return webPost<Record<string, unknown>, EventsSlotStateResponse>(
-    "/api/web/events/slot-state",
-    { projectId: options.projectId, subscriptionId: options.subscriptionId },
-  );
+  const { projectId, subscriptionId } = options;
+  return runByMode({
+    local: () =>
+      localEventsRequest<EventsSlotStateResponse>(
+        `/api/mcp/events/subscriptions/${encodeURIComponent(subscriptionId)}/slot-state`,
+        { method: "GET" },
+        "Couldn't check the inbox. Try again.",
+      ),
+    hosted: () =>
+      webPost<Record<string, unknown>, EventsSlotStateResponse>(
+        "/api/web/events/slot-state",
+        { projectId, subscriptionId },
+      ),
+  });
 }
 
 export type { EventsRejectionView };
@@ -570,6 +601,11 @@ export type HostedCreateSubscriptionArgs = {
 };
 
 export const EVENT_SUBSCRIPTIONS_API = {
+  get: makeFunctionReference<
+    "query",
+    { subscriptionId: string; forDelivery: true },
+    HostedEventSubscriptionRow | null
+  >("eventSubscriptions:get"),
   access: makeFunctionReference<
     "query",
     { projectId: string },
@@ -583,7 +619,7 @@ export const EVENT_SUBSCRIPTIONS_API = {
   create: makeFunctionReference<
     "mutation",
     HostedCreateSubscriptionArgs,
-    HostedEventSubscriptionRow
+    HostedEventSubscriptionRow & { resumed?: boolean }
   >("eventSubscriptions:create"),
   setDesiredState: makeFunctionReference<
     "mutation",

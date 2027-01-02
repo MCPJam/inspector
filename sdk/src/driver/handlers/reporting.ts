@@ -92,12 +92,14 @@ const lastSuiteRun = (ctx: DriverContext, ref: HandleRef) => {
 export const reportingHandlers: MethodHandlers<keyof typeof reportingMethods> =
   {
     async "functions.reportEvalResults"({ input }, ctx) {
+      if (input.enabled === false) return null;
       return reportEvalResults({
         ...withSources(ctx, input),
         results: results(input.results),
       });
     },
     async "functions.reportEvalResultsSafely"({ input }, ctx) {
+      if (input.enabled === false) return null;
       return reportEvalResultsSafely({
         ...withSources(ctx, input),
         results: results(input.results),

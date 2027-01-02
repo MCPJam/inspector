@@ -38,7 +38,7 @@ import {
   type MetricStripData,
 } from "./metric-strip-data";
 import {
-  buildSuiteRunHistoryRows,
+  buildSuiteRunHistoryRowsFromMetrics,
   formatRunHistoryDate,
   formatRunHistoryMetric,
   type SuiteRunHistoryRow,
@@ -410,6 +410,8 @@ export function ProjectRunsTable({
             result: row.result,
             summary: row.summary ?? undefined,
             source: row.source ?? undefined,
+            launcher: row.launcher ?? undefined,
+            attribution: row.attribution ?? undefined,
             client: row.client ?? undefined,
             namedHostId: row.namedHostId ?? undefined,
             runGroupId: row.runGroupId ?? undefined,
@@ -544,13 +546,10 @@ export function ProjectRunsTable({
     const historyRuns = [...history.details.values()].map(
       (detail) => detail.run,
     );
-    const historyIterations = [...history.details.values()].flatMap(
-      (detail) => detail.iterations,
-    );
     const historyRows = new Map(
-      buildSuiteRunHistoryRows(
+      buildSuiteRunHistoryRowsFromMetrics(
         historyRuns,
-        historyIterations,
+        metrics.metricsByRun,
         {},
         hostNamesById,
         projectEnvironmentsEnabled,
@@ -795,6 +794,7 @@ export function ProjectRunsTable({
     sourceAndSuiteRows,
     platformFilters,
     history.details,
+    metrics.metricsByRun,
     rawRunServers,
     suiteServersById,
     hosts,
@@ -1136,7 +1136,7 @@ export function ProjectRunsTable({
             <RunHistoryStat
               value={
                 new Set(
-                  filtered.map((row) => row.source ?? row.suiteSource ?? "ui"),
+                  filtered.map((row) => resolveRunOrigin(row) ?? "ui"),
                 ).size
               }
               label="platforms"

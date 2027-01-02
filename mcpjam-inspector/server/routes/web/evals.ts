@@ -1,5 +1,6 @@
 import { manualSkillsSchema } from "../../services/evals/experiment-skill-evidence.js";
 import { inputAnswerResolverFor } from "../../services/evals/input-answers.js";
+import { evalPluginForms } from "../../services/evals/eval-plugin-forms.js";
 import { anyUnattendedLocalHarness } from "../../utils/harness/local/run-resources.js";
 import {
   assertEvalAccountConnections,
@@ -26,6 +27,7 @@ import {
 } from "../../services/environments/resolve.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import { verifyBenchmarkPreview, type BenchmarkLaunch } from "../../services/evals/benchmark-launch.js";
 import { resolveHostedSuiteEnvironment } from "./evals-suite-environment.js";
 import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
 import {
@@ -85,9 +87,7 @@ import {
   runEvalTestCaseWithManager,
   streamEvalTestCaseWithManager,
 } from "../shared/evals.js";
-
 const evals = new Hono();
-
 // The routes that start eval work, refused while this process drains.
 evals.on("POST", ["/run", "/replay-run"], refuseWhileDraining("eval_run"));
 evals.on(
@@ -178,14 +178,14 @@ evals.post("/run", async (c) =>
     202,
   ),
 );
-
 export async function startHostedEval(
   c: Context, rawBody: Record<string, unknown>, source: "api" | "ui",
+  benchmark?: BenchmarkLaunch,
 ) {
-      if (source === "api" && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
-      const journeyRequest = rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
+      if (source === "api" && !benchmark && !rawBody.scenarioSelection) throw unsupportedJourneyLaunch();
+      const journeyRequest = benchmark || rawBody.scenarioSelection === undefined ? undefined : hostedJourneySchema.safeParse(rawBody);
       let journey: HostedJourneyLaunch | undefined;
-      let mockPin: { mockServerId: string; mockVersion: number } | undefined;
+      let mockPin: { mockServerId: string; mockVersion: number } | undefined = benchmark?.mock;
       if (journeyRequest) {
         if (!journeyRequest.success) throw unsupportedJourneyLaunch();
         const bearer = await getConvexBearerForRequest(c);
@@ -205,36 +205,33 @@ export async function startHostedEval(
         }
         ({ journey, mockPin } = preflight);
       }
-      const sharedSkillBearer = journey ? undefined : evalSkillSessionBearer(c);
+      const sharedSkillBearer = journey || benchmark ? undefined : evalSkillSessionBearer(c);
       const preflightEnvironment = await resolveHostedSuiteEnvironment(c, rawBody, {
         suiteServerSkills: Boolean(sharedSkillBearer),
-        journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId,
+        journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId ?? benchmark?.preview?.serverId,
       });
-      const open = (sets?: ConnectionIdSets) => createManualHostedConnection(
+      const open = (sets?: ConnectionIdSets, runBearer?: RunBearer) => createManualHostedConnection(
         c,
         rawBody,
         hostedRunEvalsSchema,
         {
+          runBearer,
           pluginComputerRuntime: false,
-          ...(mockPin && { mockPin, journeyBinding: journey?.binding }),
+          ...(benchmark?.review.request.skillScope &&
+            { advertiseSkillsExtension: true, lazyConnect: !!benchmark.preview }),
+          ...(mockPin && { mockPin, journeyBinding: journey?.binding ?? benchmark?.binding }),
           ...(journey?.reference && { journeyReferencePin: journey.reference }),
-          // The host THIS run executes under, so the manager negotiates as that
-          // host. An environment pins its own, and the browser's pins come from
-          // whichever host it had ACTIVE — without this a run could take its
-          // tool visibility from one host and its protocol version from
-          // another. Resolved inside the connection rather than before it, so
-          // it stays one step with the rest of the connection work instead of a
-          // network hop that reorders this route's failures.
-          // `loadSuiteHostConfig` is never hostless: no named host and no suite
-          // config falls back to the default MCPJam host.
+          // Resolve inside the connection to preserve failure ordering.
+          // The run host (or MCPJam default), not the active browser host,
+          // controls both protocol negotiation and tool visibility.
           connectionIdSetsForBody: async (body) =>
             journey ? undefined : sets ?? await loadSuiteConnectionIdSets(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               { suiteId: body.suiteId },
             ),
           hostConfigForBody: async (body) =>
             await loadSuiteHostConfig(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              createConvexClient(runBearer ? bearerNow(runBearer) : await getConvexBearerForRequest(c)),
               typeof body.suiteId === "string" ? body.suiteId : undefined,
               preflightEnvironment?.hostId ??
                 (typeof body.namedHostId === "string"
@@ -244,7 +241,7 @@ export async function startHostedEval(
         },
       );
       const parsed = parseWithSchema(hostedRunEvalsSchema, rawBody);
-      const plan = !journey && parsed.suiteId && parsed.serverIds?.length
+      const plan = !journey && !benchmark && parsed.suiteId && parsed.serverIds?.length
         ? await loadEvalRunAccountPlan(
             createConvexClient(await getConvexBearerForRequest(c)),
             {
@@ -268,25 +265,28 @@ export async function startHostedEval(
         connection ??= current;
         return current.manager;
       }, personalAccounts) : undefined;
-      const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
+      const initial = connection ?? await open();
+      const { manager, body, convexAuthToken: requestBearer } = initial;
       const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
       const convexAuthToken: RunBearer = runBearer ?? requestBearer;
-      if (journey) journey.binding.bearer = () => bearerNow(convexAuthToken);
+      const binding = benchmark?.binding ?? journey?.binding;
+      if (binding) binding.bearer = () => bearerNow(convexAuthToken);
       const close = async () => {
         runBearer?.stop();
         await (groups ? groups.close() : manager.disconnectAllServers());
       };
       let prepared: PreparedEvalRun;
       try {
+        await verifyBenchmarkPreview(benchmark, initial, () => open(undefined, runBearer));
         prepared = await prepareEvalRun(manager, {
           ...body,
-          ...(journey && { journey }),
+          journey, benchmark,
           ...(source === "api" && { source, launchContext: readLaunchContext(c) }),
           sharedSkillBearer,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
-          ...(!journey && (await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
+          ...(!benchmark && !journey && (await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
           convexAuthToken,
           ...(preflightEnvironment
             ? { resolvedEnvironment: preflightEnvironment }
@@ -572,11 +572,14 @@ evals.post("/stream-test-case", async (c) => {
   // run owns its own session and keeps sending the body's pins.
   // An environment runs as its own client, whatever host the browser had
   // active.
+  // Use the delegated identity for Convex and rollout checks. The manager
+  // authorizes the original request bearer separately.
+  const convexAuthToken = await getConvexBearerForRequest(c);
   const caseHostId = preflightEnvironment?.hostId ?? body.namedHostId;
   const caseHostConfig = caseHostId
     ? await loadSuiteHostConfig(
         // Delegated JWT — see the run-test-case route above.
-        createConvexClient(await getConvexBearerForRequest(c)),
+        createConvexClient(convexAuthToken),
         undefined,
         caseHostId,
       )
@@ -608,11 +611,11 @@ evals.post("/stream-test-case", async (c) => {
     : mergedCasePins.initializePins;
 
   const accounts = await loadQuickRunAccounts(
-    createConvexClient(await getConvexBearerForRequest(c)),
+    createConvexClient(convexAuthToken),
     { testCaseId: body.testCaseId, serverIds, runAccounts: body.runAccounts },
   );
   const caseInputAnswers = await inputAnswerResolverFor(
-    createConvexClient(await getConvexBearerForRequest(c)),
+    createConvexClient(convexAuthToken),
     { suiteId: rawBody.suiteId, testCaseId: rawBody.testCaseId, testCaseOverrides: rawBody.testCaseOverrides },
   );
   const { manager } = await createAuthorizedManager(
@@ -629,6 +632,7 @@ evals.post("/stream-test-case", async (c) => {
       pluginComputerRuntime: false,
       ...(accounts.connectionIdSets ? { connectionIdSets: accounts.connectionIdSets } : {}),
       inputAnswers: caseInputAnswers,
+      pluginForms: await evalPluginForms(convexAuthToken, caseHostConfig, body.hostConfigOverride),
       accessScope: body.accessScope as "project_member" | "chat_v2" | undefined,
       scenarioId: evalScenarioId,
       accessVersion: body.accessVersion as number | undefined,
@@ -643,10 +647,6 @@ evals.post("/stream-test-case", async (c) => {
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
     },
   );
-
-  // The DELEGATED JWT for the run's own Convex calls (see run-test-case); the
-  // manager above authorizes the raw bearer itself.
-  const convexAuthToken = await getConvexBearerForRequest(c);
 
   // A shutdown drains the run until its stream completes.
   let streamSettled!: () => void;

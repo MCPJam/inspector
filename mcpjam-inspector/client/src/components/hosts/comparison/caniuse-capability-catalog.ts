@@ -80,6 +80,12 @@ function toKebab(input: string): string {
 }
 
 function slugForField(field: HostConfigFieldDef): string {
+  // Preserve links published before the two visibility directions had labels.
+  if (field.id === "respectToolVisibility") return "respect-tool-visibility";
+  // Keep links stable when the two directions get new display labels.
+  if (field.id === "appsCap.updateModelContext") return "mcp-apps-update-model-context";
+  if (field.id === "appsCap.contextDelivery") return "mcp-apps-context-delivery";
+  if (field.id === "appsCap.serverResourcesList") return "mcp-apps-widget-resource-listing";
   if (field.id.startsWith("capabilities.")) {
     return toKebab(field.id.replace(/^capabilities\./, ""));
   }
@@ -145,34 +151,35 @@ export const CLIENT_COMPARE_FIELDS: ReadonlyArray<HostConfigFieldDef> =
       isPublicCaniuseCapabilityField(field),
   );
 
-/**
- * Whether any published host actually carries a value for this field.
- *
- * A row whose every column reads "Not yet tested" answers nothing — it
- * advertises a question we have not asked yet. Fields added ahead of their
- * measurements therefore stay hidden until the first real host value lands,
- * and appear on their own the moment one does. No allowlist to maintain: the
- * data decides.
- *
- * Only public presets (Claude, ChatGPT, Copilot, Cursor, Slack, VS Code) reach
- * these surfaces, so "a host that is not MCPJam" holds by construction — the
- * emulator's own defaults can never light a row on their own.
- */
+// MCPJam enables these by default. Wait for a measurement from another
+// client before showing each row. An explicit false counts as a result.
+const needsExternalMeasurement = new Set([
+  "webmcp",
+  "appTools.mcpApps",
+  "appTools.webmcp",
+]);
+
 export function caniuseFieldHasPresetData(
   field: HostConfigFieldDef,
   subjects: Record<string, HostComparisonSubject>,
 ): boolean {
+  const skipMcpjam = needsExternalMeasurement.has(field.id);
   return Object.values(subjects).some(
-    (subject) => field.read(subject.config) !== undefined,
+    (subject) =>
+      (!skipMcpjam || subject.hostStyle !== "mcpjam") &&
+      field.read(subject.config) !== undefined,
   );
 }
 
-/** {@link PUBLIC_CAN_I_USE_FIELDS} minus the rows nobody has measured yet. */
+/** Keep both directions of visibility and context visible before measurements arrive. */
 export function publicCaniuseFieldsWithData(
   subjects: Record<string, HostComparisonSubject>,
 ): ReadonlyArray<HostConfigFieldDef> {
-  return PUBLIC_CAN_I_USE_FIELDS.filter((field) =>
-    caniuseFieldHasPresetData(field, subjects),
+  return PUBLIC_CAN_I_USE_FIELDS.filter(
+    (field) =>
+      field.id === "blockModelOnlyCalls" ||
+      field.id === "appsCap.contextDelivery" ||
+      caniuseFieldHasPresetData(field, subjects),
   );
 }
 
@@ -289,7 +296,12 @@ export function getCaniuseSupportLevel(
   if (
     (field.id.startsWith("toolResult.") ||
       field.id.startsWith("sandbox.browserStorage.") ||
+      field.id === "blockModelOnlyCalls" ||
       YES_NO_FIELD_IDS.has(field.id) ||
+      // MCPJam turns these on for every client; absent is that default, not
+      // a measurement of the host.
+      field.id === "webmcp" ||
+      field.id.startsWith("appTools.") ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than
       // undefined when unset — and "neutral" renders as "Not supported".

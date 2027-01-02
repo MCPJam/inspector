@@ -9,6 +9,7 @@ import {
   withXaaExtensionCapability,
   xaaConfigured,
   xaaPolicyRequiresConfiguration,
+  webmcpPolicyFromMcpProfile,
 } from "../effective-auth";
 
 const POLICY = { idp: "mcpjam" } as const;
@@ -387,5 +388,14 @@ describe("applyHostConformanceKnobs — toolCallCancellation", () => {
         conforming
       )
     ).toEqual({});
+  });
+});
+
+describe("webmcpPolicyFromMcpProfile", () => {
+  it("is off only for an explicit false", () => {
+    expect(webmcpPolicyFromMcpProfile(undefined)).toBe(true);
+    expect(webmcpPolicyFromMcpProfile({ profileVersion: 1 })).toBe(true);
+    expect(webmcpPolicyFromMcpProfile({ webmcp: true })).toBe(true);
+    expect(webmcpPolicyFromMcpProfile({ webmcp: false })).toBe(false);
   });
 });

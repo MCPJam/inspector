@@ -114,9 +114,19 @@ function bothIterationSpellings(value: {
   );
 }
 
+const SWARM_NAME_MAX_CHARS = 120;
+const swarmNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    SWARM_NAME_MAX_CHARS,
+    `name: must be at most ${SWARM_NAME_MAX_CHARS} characters`,
+  );
+
 const createSwarmSchema = z
   .strictObject({
-    name: z.string().trim().min(1).max(200),
+    name: swarmNameField,
     description: z.string().max(SWARM_DESCRIPTION_MAX_CHARS).optional(),
     environmentIds: z.array(z.string().min(1)).min(1).optional(),
     iterations: swarmConfigFields.iterations.optional(),
@@ -135,7 +145,7 @@ const createSwarmSchema = z
 
 const updateSwarmSchema = z
   .strictObject({
-    name: z.string().trim().min(1).max(200).optional(),
+    name: swarmNameField.optional(),
     /** `null` clears; absent leaves alone. Same tri-state as journeys. */
     description: z
       .union([z.string().max(SWARM_DESCRIPTION_MAX_CHARS), z.null()])

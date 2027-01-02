@@ -961,6 +961,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
@@ -995,6 +996,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 // Redaction for reports that leave the machine that produced them (a stored,
 // shareable run). Structural drop of raw HTTP evidence plus a credential-shaped
@@ -1409,6 +1426,7 @@ export type {
   MCPTasksToolCheckId,
   MCPTasksToolSetup,
   MCPTasksCheckOverrides,
+  TaskPollCursor,
   MCPTasksRunOptions,
 } from "./tasks-conformance/types.js";
 export {
@@ -1417,9 +1435,33 @@ export {
 } from "./tasks-conformance/plan.js";
 export type { MCPTasksRunGroup } from "./tasks-conformance/plan.js";
 export {
+  combineTaskSteps,
+  unfinishedTaskChecks,
   mergeTasksConformanceResults,
   taskGroupFailure,
 } from "./tasks-conformance/report.js";
 
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
+
+export { EVENTS_CHECK_CATALOG, planEventsChecks } from "./events-conformance/catalog.js";
+export {
+  EVENTS_RULE_CHECK_CATALOG,
+  type EventsRuleCheckId,
+} from "./events-conformance/rule-checks.js";
+export { interruptedEventsResult } from "./events-conformance/interrupted.js";
+export { BETA_PROFILE_ID, DRAFT_PROFILE_ID, CHATGPT_PROFILE_ID, type EventsProfileId } from "./events/profiles.js";
+export type { EventsConformanceResult } from "./events-conformance/types.js";
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
+// Pure Events conformance action preview & auto-selection (browser-safe).
+export {
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
+  type EventsCatalogEntryLike,
+} from "./events-conformance/triggers.js";
+export type {
+  EventsConformanceActionPreview,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTrigger,
+} from "./events-conformance/types.js";

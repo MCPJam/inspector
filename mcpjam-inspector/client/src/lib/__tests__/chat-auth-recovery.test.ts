@@ -22,7 +22,7 @@ import {
 import type { AuthRequiredEvent } from "@/shared/auth-challenge";
 
 const { capture } = vi.hoisted(() => ({ capture: vi.fn() }));
-vi.mock("../sentry", () => ({ captureSentryMessage: capture }));
+vi.mock("../sentry-message", () => ({ captureSentryMessage: capture }));
 const KEY = "mcp-scope-step-up-chat-v2";
 function input(id = "a", serverName = "same", projectId = "p1") {
   return {

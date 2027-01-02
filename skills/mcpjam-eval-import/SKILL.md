@@ -208,11 +208,12 @@ did, and `sourceFormatVersion` when the source declares its own version.
 ## The validator loop
 
 ```bash
-npx mcpjam cloud eval validate --file .mcpjam/evals/<suite>.yaml --format human
+npx @mcpjam/cli cloud eval validate --file .mcpjam/evals/<suite>.yaml --format human
 ```
 
-Offline by default: no auth, no network, and nothing leaves the machine. Exit
-codes:
+`npx` may download the CLI from npm. By default, the validator checks the
+suite locally without signing in or uploading the file. If you already have
+the CLI installed, use `mcpjam` in place of `npx @mcpjam/cli`.
 
 | Exit | Meaning | What to do |
 | --- | --- | --- |
@@ -235,7 +236,7 @@ resolve every deterministic `toolCall` step against that project's live tool
 inventory, per target rather than over a union of them:
 
 ```bash
-npx mcpjam cloud eval validate --file .mcpjam/evals/<suite>.yaml --project <project>
+npx @mcpjam/cli cloud eval validate --file .mcpjam/evals/<suite>.yaml --project <project>
 ```
 
 This authenticates and makes network calls — which is exactly why it is opt-in

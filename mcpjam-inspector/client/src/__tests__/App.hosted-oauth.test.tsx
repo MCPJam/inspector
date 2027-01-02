@@ -317,6 +317,9 @@ vi.mock("convex/react", async () =>
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   listTools: (...args: unknown[]) => mockListTools(...args),
+  // Read by the services the app's pages get from the router.
+  callTool: vi.fn(),
+  executeToolApi: vi.fn(),
 }));
 
 vi.mock("@workos-inc/authkit-react", () => ({
@@ -3044,6 +3047,7 @@ describe("App hosted OAuth callback handling", () => {
       expect(mockOrganizationsTab).toHaveBeenCalled();
     });
     expect(window.location.pathname).toBe("/organizations/org-1/plans");
+    expect(window.location.search).toBe("?billing_from=pricing_deep_link");
 
     expect(
       mockOrganizationsTab.mock.calls.some(

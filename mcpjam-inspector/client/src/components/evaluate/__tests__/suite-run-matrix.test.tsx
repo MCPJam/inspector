@@ -16,6 +16,7 @@ import type { EvalSuite, EvalCase } from "../../evals/types";
 import { replaceRunModelSelection } from "../suite-run-inherited-model";
 import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
+import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 const {
   ensure,
   query,
@@ -100,6 +101,7 @@ vi.mock("@/hooks/use-available-models", () => ({
     pending: availableModels.pending,
     requireOrgKeys: availableModels.strict,
     modelSelectionsSupported: availableModels.strict,
+    creditOrganizationId: "org-eval",
   }),
 }));
 vi.mock("@/hooks/use-hosted-org-model-config", async (original) => ({
@@ -185,6 +187,16 @@ vi.mock("../eval-target-matrix", () => ({
         onClick={() => onHostsChange([...Object.keys(modelSelectionsByHost), "mcpjam"])}
       >
         Add second client
+      </button>
+      <button
+        disabled={disabled}
+        onClick={() =>
+          onHostsChange(
+            Object.keys(modelSelectionsByHost).filter((id) => id !== "mcpjam"),
+          )
+        }
+      >
+        Remove second client
       </button>
       <button disabled={disabled} onClick={() => onModelSelectionChange("mcpjam", {
         includeClientDefaults: false, explicitTargets: [{ modelId: "sonnet" }],
@@ -689,6 +701,38 @@ it("stops preflighting a saved pairing once it is deselected", () => {
   // The matrix stub keeps only "opus" on this client.
   fireEvent.click(screen.getByRole("button", { name: "Change model" }));
   expect(asked()).toEqual(["env-opus"]);
+});
+
+it("allows a replacement model to run when the saved model is out of credits", () => {
+  const savedModelId = "anthropic/claude-haiku-5.5";
+  availableModels.value = [
+    {
+      id: savedModelId,
+      name: "Haiku",
+      provider: "anthropic",
+      hosted: true,
+      disabledReason: OUT_OF_CREDITS_MODEL_REASON,
+    },
+    { id: "opus", name: "Opus", provider: "ollama", hosted: false },
+  ];
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={[{ ...environments[0], modelId: savedModelId }]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+      disabledReason="Out of MCPJam credits · resets in 1h"
+    />,
+  );
+  const start = screen.getByRole("button", { name: "Start run" });
+  expect(start).toBeDisabled();
+  expect(screen.getByRole("button", { name: "See credit options" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Change model" }));
+  expect(start).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
 });
 
 it("resolves changed combinations only at launch without modifying the suite", async () => {
@@ -1601,6 +1645,11 @@ describe("seeding a suite without environments", () => {
       ]),
     ).toBeNull();
     expect(
+      seedSuiteRunGroup({ serverAttachmentId: "g" }, [
+        { _id: "g", resolvedServerNames: ["billing", "[deleted server]"] },
+      ]),
+    ).toBeNull();
+    expect(
       seedSuiteRunGroup({ serverAttachmentId: "other" }, [group]),
     ).toBeNull();
     expect(seedSuiteRunGroup({}, [group])).toBeNull();
@@ -1704,5 +1753,71 @@ it("saves the case before deriving the environments it runs in", async () => {
   );
   expect(saveBeforeRun.mock.invocationCallOrder[0]).toBeLessThan(
     mutation.mock.invocationCallOrder[0],
+  );
+});
+
+it("refuses Start while a broken environment is selected and allows running the healthy one once unticked", async () => {
+  capabilities.value = { environmentDerivation: true };
+  const onStart = vi.fn();
+  const mixedSuite = {
+    ...suite,
+    environmentIds: ["env-healthy", "env-broken"],
+    environmentTargets: [
+      {
+        environmentId: "env-healthy",
+        hostName: "Claude",
+        serverNames: ["search"],
+        pluginVersionCount: 0,
+      },
+      {
+        environmentId: "env-broken",
+        hostName: "MCPJam",
+        serverNames: [],
+        deletedServerNames: ["billing"],
+        pluginVersionCount: 0,
+      },
+    ],
+  } as EvalSuite;
+  const mixedEnvironments = [
+    {
+      ...environments[0],
+      environmentId: "env-healthy",
+      hostId: "claude",
+      modelId: "sonnet",
+      serverAttachmentId: "servers-healthy",
+    },
+    {
+      ...environments[0],
+      environmentId: "env-broken",
+      hostId: "mcpjam",
+      modelId: "sonnet",
+      serverAttachmentId: "servers-broken",
+    },
+  ];
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={mixedSuite}
+      cases={cases}
+      environments={mixedEnvironments}
+      hostNamesById={new Map()}
+      onStart={onStart}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  expect(screen.getByRole("alert").textContent).toContain('Server "billing"');
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove second client" }),
+  );
+  const start = screen.getByRole("button", { name: "Start run" });
+  expect(start).not.toBeDisabled();
+  fireEvent.click(start);
+  await waitFor(() =>
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentIds: ["env-healthy"] }),
+      expect.objectContaining({ throwOnFailure: true }),
+    ),
   );
 });

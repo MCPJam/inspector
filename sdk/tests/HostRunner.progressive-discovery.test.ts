@@ -24,13 +24,14 @@ import type { Tool } from "../src/mcp-client-manager/types.js";
 type Call = { call: string; input: Record<string, unknown>; id?: string };
 type Step = Call | { calls: Call[] } | { text: string };
 
-type SeenCall = { tools: string[]; toolChoice: unknown };
+type SeenCall = { tools: string[]; toolChoice: unknown; history: string };
 
 function scriptedModel(steps: Step[]) {
   const seen: SeenCall[] = [];
   const model = new MockLanguageModelV3({
     doGenerate: async (options) => {
       seen.push({
+        history: JSON.stringify(options.prompt),
         tools: (options.tools ?? []).map((tool) => tool.name).sort(),
         toolChoice: options.toolChoice,
       });
@@ -286,6 +287,49 @@ describe("HostRunner progressive tool discovery", () => {
       { originalName: "files/read", modelName: "files_read", reasons: ["slashes", "rule-anthropic"] },
     ]);
   });
+
+  it.each(["openai-compatible", "anthropic-compatible"] as const)(
+    "executes the original tool through a registered %s model",
+    async (protocol) => {
+      const ran: string[] = [];
+      const handlers = makeTools(2, ran);
+      const { model, seen } = scriptedModel([
+        { call: "item_search_2", input: {} },
+        { text: "done" },
+      ]);
+      const proxy = {
+        name: "proxy",
+        protocol,
+        baseUrl: "https://proxy.example",
+        modelIds: ["test"],
+      };
+      const result = await new HostRunner({
+        model: "proxy/test",
+        apiKey: "test-key",
+        customProviders:
+          protocol === "openai-compatible"
+            ? new Map([["proxy", proxy]])
+            : { proxy },
+        createLanguageModel: () => model,
+        tools: {
+          "item.search": handlers.ctrl_tool_0,
+          item_search: handlers.ctrl_tool_1,
+        },
+      }).run("Find it");
+      expect(seen[0].tools).toEqual(["item_search", "item_search_2"]);
+      expect(seen[1].history).toContain('"toolName":"item_search_2"');
+      expect(seen[1].history).not.toContain("item.search");
+      expect(ran).toEqual(["ctrl_tool_0"]);
+      expect(result.toolsCalled()).toEqual(["item.search"]);
+      expect(
+        result.getSpans().find((span) => span.category === "llm")
+          ?.toolRenames?.[0]
+      ).toMatchObject({
+        originalName: "item.search",
+        modelName: "item_search_2",
+      });
+    }
+  );
 
   it("restores a deferred provider alias even when a safe tool owns the unsuffixed name", async () => {
     const ran: string[] = [];

@@ -20,6 +20,21 @@ describe("Preview result URL origin", () => {
     );
     expect(previewResultOrigin(review.split("?")[1], "suite1")).toEqual(origin);
   });
+  it("keeps only the linked decision when switching tabs on the same run", () => {
+    const path = previewRunPath("suite1", "run1").split("?")[0];
+    const search = "?previewTab=benchmarks&benchmark=suite1&findingId=f1&decidedAt=42&extra=drop";
+    const origin = previewResultOrigin(search, "suite1")!;
+    const results = withPreviewResultOrigin(path, origin, search);
+    const review = withPreviewResultOrigin(
+      path + "?view=review",
+      origin,
+      results.split("?")[1],
+    );
+    expect(review).toBe(
+      path + "?view=review&previewTab=benchmarks&benchmark=suite1&findingId=f1&decidedAt=42",
+    );
+    expect(withPreviewResultOrigin("/other", origin)).not.toContain("findingId");
+  });
   it("accepts the agreed Experiments origin without trusting a return URL", () => {
     expect(
       previewResultOrigin(

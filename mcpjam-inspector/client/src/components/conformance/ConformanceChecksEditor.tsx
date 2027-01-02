@@ -44,6 +44,7 @@ const OAUTH_CHECK_TITLE = oauthCatalog().find(
 
 /** One editor for setup drafts and server defaults. */
 export function ConformanceChecksEditor({
+  children,
   server,
   versionPin,
   selection,
@@ -53,6 +54,7 @@ export function ConformanceChecksEditor({
   onValidChange,
   defaultsMode = false,
 }: {
+  children?: React.ReactNode;
   server?: ServerWithName | null;
   versionPin: ProtocolVersionPin;
   selection: ConformanceSelection;
@@ -263,9 +265,10 @@ export function ConformanceChecksEditor({
                 // The Protocol suite runs only over HTTP, so a stdio pick
                 // would never be used.
                 <PromptCheckOverride
-                  key={`${promptValidationContext}${checkId}:${probes.promptOverrides?.[checkId]?.promptName ?? ""}`}
+                  key={`${promptValidationContext}${checkId}`}
                   server={probeServer}
                   picked={shown(checkId)}
+                  opened={opened}
                   override={probes.promptOverrides?.[checkId]}
                   onChange={(override) => {
                     const promptOverrides = { ...(probes.promptOverrides ?? {}) };
@@ -387,6 +390,8 @@ export function ConformanceChecksEditor({
       }}
       inputsSettling={inputsSettling}
       checkNotApplicable={checkNotApplicable}
-    />
+    >
+      {children}
+    </ConformanceCheckPicker>
   );
 }

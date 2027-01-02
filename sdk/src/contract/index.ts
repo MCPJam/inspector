@@ -743,6 +743,8 @@ export {
   DECISION_LABEL_VOCABULARIES,
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
   DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
+  DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION,
+  DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   EVAL_VERDICT_DECISION_REASON_LABELS,
@@ -753,6 +755,7 @@ export {
   SUSPECTED_CONDITION_CONFIDENCE_LABELS,
   SUSPECTED_CONDITION_LABELS,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
+  NEXT_ACTION_BY_INFRA_CLASS,
   STAGE_REASONS_WITHOUT_REMEDY,
   STAGE_REASON_LABELS,
   STAGE_REASON_REMEDIES,
@@ -763,6 +766,22 @@ export {
   describeExcludedTrialDetail,
 } from "./decision-labels.js";
 export type { EvalStageCoverageDetailKey } from "./decision-labels.js";
+
+// ── the next step on a credit refusal ───────────────────────────────────────
+export {
+  CREDIT_RECOVERY_ACTIONS,
+  CREDIT_RECOVERY_ACTORS,
+  creditRecoveryOfIterations,
+  creditRecoveryOfRefusal,
+  creditRecoverySchema,
+  formatCreditRecovery,
+  parseCreditRecovery,
+} from "./credit-recovery.js";
+export type {
+  CreditRecovery,
+  CreditRecoveryAction,
+  CreditRecoveryActor,
+} from "./credit-recovery.js";
 
 // ── the words for ONE grading policy ─────────────────────────────────────────
 /**

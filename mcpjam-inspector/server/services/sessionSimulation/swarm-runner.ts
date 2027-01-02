@@ -5,10 +5,12 @@ import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
 import {
   DEFAULT_BROWSER_HOST_CAPABILITIES,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
+import { modelResourcesPolicyFromMcpProfile } from "@/shared/mcp-resource-tools";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import {
   createSwarmWebAccounts,
@@ -34,7 +36,10 @@ import { isCreditExhaustion } from "../../../shared/credit-exhaustion.js";
 import { composeAbortSignals } from "@mcpjam/sdk";
 import { logger } from "../../utils/logger.js";
 import { withDeadline } from "../../utils/run-supervisor/deadline.js";
-import type { ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import type {
+  CreditRecovery,
+  ResolvedExecutionBudgets,
+} from "@mcpjam/sdk/contract";
 import { swarmRunBudgets } from "./swarm-run-budgets.js";
 import {
   buildSyntheticModelDefinition,
@@ -53,6 +58,7 @@ import {
 } from "../../utils/model-selection-settings.js";
 import type { ModelSelection } from "@mcpjam/sdk";
 import type { ModelDefinition } from "@/shared/types";
+import { swarmPreferenceBinding } from "./swarm-preferences.js";
 import {
   captureAndPersistWidgetSnapshotsForSession,
   runSyntheticHostSession,
@@ -352,7 +358,7 @@ export type JourneyManagerFactory = (
   host: PinnedHostExecutionSpec,
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
-    onConnecting?: () => void;
+    onConnecting?: (labels: string[]) => void;
     clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
@@ -539,7 +545,12 @@ function terminalForOutcome(
   errorMessage: string | undefined,
   errorReason?: string,
   errorRefusal?: SpendRefusal,
-): { status: SwarmAttemptStatus; errorCode?: string; errorMessage?: string } {
+): {
+  status: SwarmAttemptStatus;
+  errorCode?: string;
+  errorMessage?: string;
+  recovery?: CreditRecovery;
+} {
   if (outcome === "succeeded") {
     return { status: "succeeded" };
   }
@@ -551,6 +562,9 @@ function terminalForOutcome(
     ? humanizeSwarmAttemptError(errorMessage)
     : undefined;
   const safeMessage = info?.message;
+  // The humanized sentence keeps only the recovery's step, so the structured
+  // step travels beside it and the run screen can card the refusal by it.
+  const recovery = info?.recovery ? { recovery: info.recovery } : {};
   if (outcome === "rate_limited") {
     return {
       status: "rate_limited",
@@ -566,6 +580,7 @@ function terminalForOutcome(
           ? "spending_reservation_busy"
           : "rate_limited"),
       ...(safeMessage ? { errorMessage: safeMessage } : {}),
+      ...recovery,
     };
   }
   // A `failed` attempt legitimately has NO chatSessions row: the shared core
@@ -578,6 +593,7 @@ function terminalForOutcome(
     status: "failed",
     errorCode: errorReason ?? info?.code ?? "session_failed",
     ...(safeMessage ? { errorMessage: safeMessage } : {}),
+    ...recovery,
   };
 }
 
@@ -786,6 +802,9 @@ async function runJourneyFanOut(
   // Set on an org spend-cap breach — halts scheduling across ALL hosts.
   let spendCapTripped = false;
   let spendCapMessage: string | undefined;
+  // The refusal's structured step, stored beside the sentence on every
+  // attempt the spend cap closes.
+  let spendCapRecovery: CreditRecovery | undefined;
   let stoppedByBackend = false;
 
   // Every attempt response is another opportunity to observe a durable stop.
@@ -1645,6 +1664,7 @@ async function runJourneyFanOut(
             // Prepared for THIS target's harness — a Codex target gets a Codex
             // runtime and grant, never the Claude Code one.
             const localResources = localHarness ? await prepareLocalHarnessRun({ bearer: bearer!, projectId, trustedActor: opts.localHarnessActor, harnessId: localHarnessIdOf((target.agentLoop ?? target.harness)) ?? "claude-code" }) : undefined;
+            let serverLabels = [...(target.serverIds ?? []), ...(target.pluginServerIds ?? [])];
             try { return await runSyntheticHostSession({
             runId,
             projectId,
@@ -1652,7 +1672,7 @@ async function runJourneyFanOut(
             maxTurns,
             runtime: {
               clientWorkspaceHost: target,
-              hostCapabilities: resolveBrowserHostCapabilities(target),
+              ...resolveBrowserWidgetSettings(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
               systemPrompt: target.systemPrompt,
@@ -1680,6 +1700,7 @@ async function runJourneyFanOut(
                 sessionId: chatSessionId,
               },
               modelVisibleMcpToolResults: target.modelVisibleMcpToolResults,
+              modelResources: modelResourcesPolicyFromMcpProfile(target.mcpProfile),
               mcpToolResultImageRendering: target.mcpToolResultImageRendering,
               computer: target.computer,
               harness: target.harness,
@@ -1735,7 +1756,11 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
-            managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
+            startupServerLabels: () => serverLabels,
+            managerFactory: (clientDriver) => managerFactory(target, {
+              clientDriver,
+              onConnecting: labels => { serverLabels = labels; },
+            }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.
             abortSignal: attemptSignal,
@@ -1743,6 +1768,7 @@ async function runJourneyFanOut(
             ...(personaClientActions
               ? {
                   enablePersonaAppClicks: true,
+                  preferenceBinding: swarmPreferenceBinding,
                   ...(requiresPersonaApprovals && !harnessTargetBlockedReason
                     ? { personaApprovalPresentationAdmitted: true }
                     : {}),
@@ -1875,7 +1901,7 @@ async function runJourneyFanOut(
             outcome === "failed" &&
             attemptSignal.aborted &&
             runDeadline.firedClock() === "run";
-          const terminal = abortedBySpendCap
+          const terminal: ReturnType<typeof terminalForOutcome> = abortedBySpendCap
             ? {
                 status: "rate_limited" as SwarmAttemptStatus,
                 errorCode: "spend_cap_exceeded",
@@ -1887,6 +1913,7 @@ async function runJourneyFanOut(
                       ),
                     }
                   : {}),
+                ...(spendCapRecovery ? { recovery: spendCapRecovery } : {}),
               }
             : abortedByRunDeadline
               ? {
@@ -1913,6 +1940,7 @@ async function runJourneyFanOut(
             // The humanized message has dropped the code; the run screen reads
             // a busy reservation or an account limit by it before the row lands.
             ...(terminal.errorCode ? { errorCode: terminal.errorCode } : {}),
+            ...(terminal.recovery ? { recovery: terminal.recovery } : {}),
           });
           try {
             await reportRunAttempt(convexHttpUrl, bearer, {
@@ -1927,6 +1955,7 @@ async function runJourneyFanOut(
               ...(terminal.errorMessage
                 ? { errorMessage: terminal.errorMessage }
                 : {}),
+              ...(terminal.recovery ? { recovery: terminal.recovery } : {}),
             });
           } catch (err) {
             logEvent("attempt.report_failed", {
@@ -2103,6 +2132,9 @@ async function runJourneyFanOut(
               // `classifyRateLimit` above has already read the raw form.
               spendCapMessage = errorMessage
                 ? humanizeSwarmAttemptErrorMessage(errorMessage)
+                : undefined;
+              spendCapRecovery = errorMessage
+                ? humanizeSwarmAttemptError(errorMessage).recovery
                 : undefined;
               // Stops only credit-funded conversations when the run has
               // sponsored ones still to run; otherwise the whole run, as ever.
@@ -2519,6 +2551,7 @@ async function runJourneyFanOut(
           terminalStatus: "rate_limited" as const,
           errorCode: "spend_cap_exceeded",
           errorMessage: spendCapMessage,
+          ...(spendCapRecovery ? { recovery: spendCapRecovery } : {}),
         }
       : undefined;
     // What sweeps everything the spend cap did not. Without sponsored
@@ -3019,6 +3052,7 @@ async function finalizeRun(
     terminalStatus?: Exclude<SwarmAttemptStatus, "pending" | "running">;
     errorCode?: string;
     errorMessage?: string;
+    recovery?: CreditRecovery;
     /**
      * `credits`: finalize credit-funded attempts only, sponsored ones are left
      * alone. `sponsored`: the reverse.

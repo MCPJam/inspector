@@ -39,6 +39,7 @@ import {
 } from "./availability.js";
 import { resolveNodeLauncher } from "./node-launcher.js";
 import { openTurnCredential, type TurnCredential } from "./turn-credential.js";
+import { headlessLocalHarness } from "./headless.js";
 import { noteRuntimeLaunch, readRuntimeInstallStatus } from "./runtime-install.js";
 import { takeTurnRuntimeStatus } from "./turn-runtime-status.js";
 import {
@@ -527,7 +528,9 @@ async function prepareWithReservedRuntime(outer: {
   // running for nothing, and one that discovers it mid-turn has already spent
   // the user's time.
   const identity = await readLocalInstanceIdentity();
-  const keyId = identity.keyId ?? getRegisteredKeyId();
+  // A headless run registers no instance: its caller's lease authorizes the
+  // model calls (`headless.ts`).
+  const keyId = identity.keyId ?? getRegisteredKeyId() ?? (headlessLocalHarness() ? "" : null);
   if (keyId === null) {
     return {
       ok: false,

@@ -105,6 +105,17 @@ describe("JsonEditor", () => {
   });
 
   describe("wrapLongLinesInEdit", () => {
+    it("keeps a fixed-height editor inside the space its bars leave", () => {
+      const { container } = render(
+        <JsonEditor rawContent="{}" mode="edit" height={144} />,
+      );
+
+      const text = container.querySelector<HTMLElement>(
+        "[data-ph-no-capture]:has(.cm-editor)",
+      );
+      expect(text?.style.height).toBe("100%");
+    });
+
     it("enables soft wrapping in edit mode when configured", () => {
       render(
         <JsonEditor
@@ -142,14 +153,43 @@ describe("JsonEditor", () => {
           height="100%"
           rawContent='{"text":"long long long long long long"}'
           mode="edit"
+          ariaLabel="Arguments JSON"
           showToolbar={false}
           wrapLongLinesInEdit={true}
         />,
       );
 
+      expect(screen.getByRole("textbox", { name: "Arguments JSON" })).toBeVisible();
       expect(container.querySelector(".cm-editor")).toBeTruthy();
       expect(container.querySelector(".cm-lineWrapping")).toBeTruthy();
       expect(container.querySelector("textarea")).toBeNull();
+    });
+
+    it("links the error to the same text box, and lets it go when fixed", () => {
+      const editor = (rawContent: string, errorId?: string) => (
+        <>
+          <JsonEditor
+            rawContent={rawContent}
+            errorId={errorId}
+            mode="edit"
+            ariaLabel="Arguments JSON"
+            showToolbar={false}
+          />
+          <p id="wrong">Use an object.</p>
+        </>
+      );
+      const { rerender } = render(editor("{}"));
+      const box = screen.getByRole("textbox", { name: "Arguments JSON" });
+      expect(box).toBeValid();
+
+      rerender(editor("[]", "wrong"));
+      expect(screen.getByRole("textbox", { name: "Arguments JSON" })).toBe(box);
+      expect(box).toBeInvalid();
+      expect(box).toHaveAccessibleDescription("Use an object.");
+
+      rerender(editor("{}"));
+      expect(box).toBeValid();
+      expect(box).not.toHaveAttribute("aria-describedby");
     });
   });
 

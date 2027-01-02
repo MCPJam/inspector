@@ -1080,6 +1080,54 @@ describe("harness execution options reach the engine", () => {
   });
 });
 
+it("a turn that runs out of time keeps what the model said and called", async () => {
+  const onTurnFailure = vi.fn();
+  const params = baseParams({ turnTimeoutMs: 20, promptIndex: 2 });
+  params.buildSinks = () => ({
+    onTurnFailure: (failure) =>
+      onTurnFailure(failure.iterationError, [...params.acc.messageHistory]),
+  });
+  const said: ModelMessage[] = [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Looking" },
+        { type: "tool-call", toolCallId: "1", toolName: "search", input: {} },
+      ],
+    },
+  ];
+  runAssistantTurnMock.mockImplementationOnce(async (options) => {
+    options.onToolCall?.({
+      toolCallId: "1",
+      toolName: "search",
+      input: {},
+      stepIndex: 0,
+      promptIndex: 0,
+      serverId: undefined,
+    });
+    // The engine catches the abort and returns what it had, with no trace.
+    await new Promise((done) =>
+      options.abortSignal?.addEventListener("abort", done),
+    );
+    return { messages: [...options.messages, ...said] };
+  });
+
+  const outcome = await driveHostedEvalTurn(params);
+
+  expect(outcome).toMatchObject({ kind: "failed", timeout: { clock: "turn" } });
+  const prompt = expect.objectContaining({ role: "user" });
+  expect(params.acc.messageHistory).toEqual([prompt, ...said]);
+  expect(params.acc.traceMessageHistory).toEqual([prompt, ...said]);
+  expect(params.acc.traceMessagePromptIndices?.get(said[0])).toBe(2);
+  expect(params.acc.toolsCalledByPrompt[2]).toMatchObject([
+    { toolName: "search", arguments: {} },
+  ]);
+  expect(onTurnFailure).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("budget"),
+    [prompt, ...said],
+  );
+});
+
 it("carries hosted request payloads into the authored eval turn", async () => {
   const params = baseParams({ promptIndex: 3 });
   const entry = { turnId: "engine-turn", promptIndex: 0, stepIndex: 0, payload: { system: "original", tools: {}, messages: [] } };

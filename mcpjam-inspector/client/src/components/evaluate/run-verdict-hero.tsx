@@ -110,6 +110,7 @@ function PairingPassList({
         const { latencyP50Ms, latencyP95Ms, tokens, toolCalls } = pairing.stats;
         const pendingCounts = [
           ["Pending", pairing.activity ? 0 : pairing.pending],
+          ["Stopped", pairing.stopped ?? 0],
           ["Cancelled", pairing.cancelled],
           ["Left the recording", pairing.leftRecording],
         ] as const;
@@ -181,7 +182,8 @@ function PairingPassList({
               {pairing.passRate != null && (
                 <p className="text-xs tabular-nums text-muted-foreground">
                   <strong className="font-semibold text-card-foreground">
-                    {pairing.passed}/{pairing.passed + pairing.failed}
+                    {pairing.passed}/
+                    {pairing.passed + pairing.failed + (pairing.stopped ?? 0)}
                   </strong>{" "}
                   passed
                 </p>

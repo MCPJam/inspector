@@ -34,7 +34,7 @@ import {
   type suiteFileMethods,
 } from "../protocol/suite-files.js";
 import { runOptions } from "./evals.js";
-import { notifier } from "./notify.js";
+import { awaited, notifier } from "./notify.js";
 import { serverConfigFromWire } from "./server-config.js";
 
 const REPORT = "StructuredRunReport";
@@ -73,10 +73,11 @@ function mcpjamResolver(
 
 export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
   {
-    async "functions.runSuiteFile"({ sourceText, options }, ctx) {
+    async "functions.runSuiteFile"({ sourceText, options }, ctx, signal) {
       const {
         servers,
         onProgress,
+        onEvent,
         inference: { resolveMcpjam, ...inference },
         ...rest
       } = options;
@@ -89,6 +90,7 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
           }),
         },
         surface: "sdk",
+        signal,
         servers: Object.fromEntries(
           Object.entries(servers).map(([name, { config, source }]) => [
             name,
@@ -101,6 +103,7 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
         ...(onProgress && {
           onProgress: notifier(ctx, onProgress, "onProgress"),
         }),
+        ...(onEvent && { onEvent: awaited(ctx, onEvent) }),
       });
       return {
         ...result,
@@ -160,14 +163,14 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
           .getServerReplayConfigs() ?? null
       );
     },
-    async "EvalSuite.runWithClient"({ self, client, options }, ctx) {
+    async "EvalSuite.runWithClient"({ self, client, options }, ctx, signal) {
       const suite = ctx.get<EvalSuite>(self, "EvalSuite");
       const { manager, client: names, ...rest } = client;
       const resolved = {
         ...rest,
         manager: ctx.get<MCPClientManager>(manager, "MCPClientManager"),
       };
-      const run = runOptions(ctx, options ?? {});
+      const run = runOptions(ctx, options ?? {}, signal);
       // The two overloads differ only in whether `client` is one name or many.
       return typeof names === "string"
         ? suite.runWithClient({ ...resolved, client: names }, run)

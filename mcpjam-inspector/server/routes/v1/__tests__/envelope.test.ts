@@ -45,6 +45,13 @@ describe("v1 Journey launch refusals", () => {
       expect(body).toMatchObject({ code, message: expect.any(String) });
       expect(body.details).toEqual({ reason });
       expect(body.message).not.toContain(privateMessage);
+      if (reason === ErrorCode.JOURNEY_ISOLATION_UNAVAILABLE) {
+        expect(body.message).toMatch(/built-in runner.*standalone mock without authentication or the Journey reference server/);
+        expect(body.message).not.toMatch(/try again|disposable preview/i);
+      }
+      if (reason === ErrorCode.JOURNEY_ISOLATION_BUSY) {
+        expect(body.message).toMatch(/Wait for the Journey/);
+      }
     }
   });
 

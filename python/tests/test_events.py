@@ -211,6 +211,7 @@ async def test_events_conformance_with_a_plain_http_receiver(api: Api, fixtures:
         "receiver": receiver,
         "event_arguments": {"comment.created": {"document_id": document}},
         "trigger_event": trigger,
+        "run_timeout_seconds": 10,
     }
     result = await api.call(api.ns.run_events_conformance, config)
     # A plain-http receiver is a labelled override that never passes.
@@ -221,6 +222,48 @@ async def test_events_conformance_with_a_plain_http_receiver(api: Api, fixtures:
     assert statuses["events-poll-null-cursor"] == "passed", result["checks"]
     await api.call(receiver.close)
     await api.call(manager.disconnect_all_servers)
+
+
+async def test_no_delivery_waits_for_the_run_deadline(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await events_manager(api, fixtures)
+    config = {
+        "manager": manager,
+        "server_id": SERVER,
+        "profile": mcpjam.DRAFT_PROFILE_ID,
+        "run_timeout_seconds": 1,
+        "wait_for_event_ms": 100,
+        "check_ids": ["events-poll-delivery"],
+        "targets": {
+            "poll": {
+                "event_name": "comment.created",
+                "arguments": {"document_id": f"no-delivery-{api.mode}"},
+                "wait_for_event_ms": 100,
+                "trigger": {"kind": "wait"},
+            }
+        },
+    }
+    try:
+        result = await api.call(api.ns.run_events_conformance, config)
+        assert result["timedOut"] is True
+        assert result["outcome"] == "incomplete"
+        assert result["durationMs"] >= 950
+    finally:
+        await api.call(manager.disconnect_all_servers)
+
+
+async def test_combined_run_accepts_event_options_and_one_deadline(api: Api, fixtures: dict[str, str]) -> None:
+    result = await api.call(
+        api.ns.run_conformance,
+        {
+            "server": {"url": fixtures["events"]},
+            "suites": ["events", "protocol"],
+            "events": {"check_ids": ["events-capability-declared"]},
+            "protocol": {"check_ids": ["server-initialize"]},
+            "run_timeout_seconds": 10,
+        },
+    )
+    assert set(result["reports"]) == {"events", "protocol"}
+    assert result["reports"]["events"]["outcome"] == "passed"
 
 
 async def test_binding_keys_and_patches(api: Api) -> None:
@@ -238,3 +281,21 @@ async def test_binding_keys_and_patches(api: Api) -> None:
     assert patched["lastCursor"] is None
     assert patched["observedState"] == "active"
     assert patched["nextActionAt"] == 5
+
+
+def test_events_check_inputs_round_trip() -> None:
+    from mcpjam._generated.protocol import EventsConformanceConfig
+
+    inputs = {
+        "events-poll-delivery": {
+            "eventName": "build.failed",
+            "waitForEventMs": 150000,
+            "trigger": {"kind": "tool", "toolName": "publish", "delayMs": 50},
+        }
+    }
+    config = EventsConformanceConfig.model_validate(
+        {"manager": {}, "serverId": SERVER, "profile": "beta@c77b843", "checkInputs": inputs, "run_timeout_seconds": 10}
+    )
+    wire = config.model_dump(by_alias=True, exclude_none=True)
+    assert wire["checkInputs"] == inputs
+    assert wire["runTimeoutSeconds"] == 10
