@@ -46,6 +46,7 @@ const VOLATILE_KEYS = new Set([
   "messageId",
   "timestampMs",
   "startedAtMs",
+  "ttfcMs",
   "endedAtMs",
   "updateId",
   "previousUpdateId",
