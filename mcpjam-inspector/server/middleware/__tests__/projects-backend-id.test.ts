@@ -105,6 +105,8 @@ async function read(
       "x-request-id": forged,
       backend_request_id: forged,
       traceparent: forged,
+      // A caller who need not opt in to analytics.
+      "cf-ipcountry": "US",
     },
   });
   expect(response.status).toBe(status);

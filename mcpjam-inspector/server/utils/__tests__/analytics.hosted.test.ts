@@ -55,7 +55,11 @@ describe("captureServerEvent (hosted mode)", () => {
       return c.json({ accepted: true });
     });
     const send = (headers: Record<string, string>) =>
-      app.request("/send", { method: "POST", headers });
+      app.request("/send", {
+        method: "POST",
+        // Where consent is not required, so only the opt-out header decides.
+        headers: { "cf-ipcountry": "US", ...headers },
+      });
     expect(await (await send({ "Sec-GPC": "1" })).json()).toEqual({ accepted: true });
     expect(captureMock).not.toHaveBeenCalled();
     await send({});
