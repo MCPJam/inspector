@@ -69,6 +69,7 @@ export function buildPresetCompareEntries(
       // `initialize` list only carries the legacy ones. Carry the catalog
       // fact so the comparison shows real support, not the handshake list.
       supportedProtocolVersions: host.supportedProtocolVersions,
+      mcpSkillsInteractiveSince: host.mcpSkillsInteractiveSince,
       // Lets a row distinguish "probed and absent" from "never probed".
       provenance: host.provenance,
       // Lets the display-mode rows stay blank for a host that shows no

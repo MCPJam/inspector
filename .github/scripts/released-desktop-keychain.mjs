@@ -87,7 +87,7 @@ export function prepareKeychain(home, run, stat, mkdir) {
       killSignal: "SIGKILL",
     }).status;
   const status = invoke("prepare");
-  if (status === 10) return { state: "existing", close() {} };
+  if (status === 10) return { state: "existing" };
   if (status !== 0) {
     const reason = {
       11: "existing default unavailable",
@@ -98,24 +98,7 @@ export function prepareKeychain(home, run, stat, mkdir) {
     }[status];
     throw new Error("Mac runner keychain: " + (reason ?? "setup failed"));
   }
-  const original = stat(file);
-  if (!original.isFile()) throw new Error("Unexpected runner keychain file");
-  function close() {
-    const current = stat(file);
-    if (
-      !current.isFile() ||
-      original.dev !== current.dev ||
-      original.ino !== current.ino
-    )
-      throw new Error("Runner keychain file changed");
-    const removal = run("/usr/bin/security", ["delete-keychain", file], {
-      env: { HOME: home },
-      stdio: "ignore",
-      timeout: 10000,
-      killSignal: "SIGKILL",
-    });
-    if (removal.status !== 0) throw new Error("Runner keychain cleanup failed");
-  }
+  if (!stat(file).isFile()) throw new Error("Unexpected runner keychain file");
   // The app is another process. Check what it will see in its own environment.
   let verification;
   try {
@@ -125,9 +108,8 @@ export function prepareKeychain(home, run, stat, mkdir) {
     verification = null;
   }
   if (verification !== 0) {
-    close();
     const reason = failures[verification] ?? "verify_failed";
     throw new Error("Runner keychain fresh process: " + reason);
   }
-  return { state: "temporary", close };
+  return { state: "temporary" };
 }

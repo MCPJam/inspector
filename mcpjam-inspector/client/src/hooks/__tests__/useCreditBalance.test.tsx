@@ -1,6 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useCreditBalance, useOutOfCredits } from "@/hooks/useCreditBalance";
+import {
+  useCreditBalance,
+  useCreditOrganizationId,
+  useOutOfCredits,
+} from "@/hooks/useCreditBalance";
+import { writeStoredActiveOrganizationId } from "@/lib/active-organization-storage";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 const mocks = vi.hoisted(() => ({
@@ -68,6 +73,23 @@ describe("useCreditBalance", () => {
       organizationId: null,
       pendingInput: null,
     });
+  });
+
+  it("uses the signed-in actor's active organization when no project is known", () => {
+    mocks.workosAuth.user = { id: "owner" };
+    writeStoredActiveOrganizationId("owner", "org-active");
+    writeStoredActiveOrganizationId("other-user", "org-other");
+
+    const { result, rerender } = renderHook(
+      ({ projectOrg }: { projectOrg?: string }) => useCreditOrganizationId(projectOrg),
+      { initialProps: {} },
+    );
+    expect(result.current).toBe("org-active");
+    rerender({ projectOrg: "org-project" });
+    expect(result.current).toBe("org-project");
+    mocks.workosAuth.user = null;
+    rerender({});
+    expect(result.current).toBeUndefined();
   });
 
   // The sidebar and the chat input read this on every page; a failed balance

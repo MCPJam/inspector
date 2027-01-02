@@ -1,5 +1,35 @@
 # `@mcpjam/sdk` changelog
 
+## 12.14.0
+
+### Minor Changes
+
+- [#9033](https://github.com/MCPJam/inspector/pull/9033) [`7e14811`](https://github.com/MCPJam/inspector/commit/7e14811cbaad05bc0d6ae9e0a08221efd43c6dd9) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - A malformed MCP extension probe row in the host catalog is now dropped instead of failing the whole catalog, and an unknown probe level reads as untested. A probe run link is kept only when it is an https run page on the prober, which `@mcpjam/sdk/host-compat` now checks with `proberRunUrl` and `PROBER_RUN_HOSTS`. On caniuse.dev, a client with its own extension result counts toward the score, and a compare link to one capability (`?capability=`) shows only that row, while typed searches still match every row they name.
+
+### Patch Changes
+
+- [#8574](https://github.com/MCPJam/inspector/pull/8574) [`4022f45`](https://github.com/MCPJam/inspector/commit/4022f45c106c0359eaa63d86bed2f129e3209b0e) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Show Skills over MCP support for interactive Claude Code sessions in the host compatibility catalog.
+
+- [#9894](https://github.com/MCPJam/inspector/pull/9894) [`0c7da12`](https://github.com/MCPJam/inspector/commit/0c7da1240057f33ce33e5fe3fb3be886e4eb0519) Thanks [@mcpjam-jamos](https://github.com/apps/mcpjam-jamos)! - Commands stopped with Ctrl+C or SIGTERM are now counted as interrupted (the same opt-outs apply). Closing the CLI's output early, as `| head` does, no longer crashes it. Each connection attempt has a timeout, including the fallback to SSE. Cancelling a stalled connection releases the timer so the process can exit.
+
+- [#9193](https://github.com/MCPJam/inspector/pull/9193) [`d331d63`](https://github.com/MCPJam/inspector/commit/d331d63393f8899c2b70b7d450a12254cff6e2a0) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Compare measured tool result visibility and output limits by client and mode. Refresh the bundled model preferences for Claude web, ChatGPT web, Grok Bot and OpenCode.
+
+- [#9877](https://github.com/MCPJam/inspector/pull/9877) [`a57a53f`](https://github.com/MCPJam/inspector/commit/a57a53f6d04d15528a3844c73801f9b15f009f4a) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Events conformance checks have shorter names and a description for every check. OAuth check names no longer repeat the suite name.
+
+- [#9899](https://github.com/MCPJam/inspector/pull/9899) [`16dbf77`](https://github.com/MCPJam/inspector/commit/16dbf7743f3370ed19ee92dca28ad68a1f3554c9) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Events checks share the run deadline and ignore legacy delivery waits. Independent checks can run together. Checks that may receive the same event run in sequence, with configured triggers first.
+
+- [#9897](https://github.com/MCPJam/inspector/pull/9897) [`2bddc7b`](https://github.com/MCPJam/inspector/commit/2bddc7ba2f1df9ba17063d53deb78cb4b28cde95) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Events conformance releases push timers when delivery completes and responds to cancellation while a trigger is in flight.
+
+- [#9905](https://github.com/MCPJam/inspector/pull/9905) [`0114629`](https://github.com/MCPJam/inspector/commit/0114629c62365198f05938fed88dc229e1a5a22a) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Inspector keeps completed Events checks when the result stream disconnects and saves runs that time out during connection setup.
+
+- [#9898](https://github.com/MCPJam/inspector/pull/9898) [`993b8c7`](https://github.com/MCPJam/inspector/commit/993b8c7505dc9d168c968a9564f88a3276696d06) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Events conformance uses a total run timeout that defaults to 300 seconds. Set it with `--run-timeout-seconds` in the CLI, `runTimeoutSeconds` in TypeScript, or `run_timeout_seconds` in Python.
+
+- [#9903](https://github.com/MCPJam/inspector/pull/9903) [`8e5a4b7`](https://github.com/MCPJam/inspector/commit/8e5a4b7a1cd54c9bb5e615bc6050e482fbdff001) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Events-13 now detects a copied HTTP 500 status line even when the webhook receiver cannot send a custom reason phrase.
+
+- [#8675](https://github.com/MCPJam/inspector/pull/8675) [`0c80e3a`](https://github.com/MCPJam/inspector/commit/0c80e3a5ee811a2a004978a310e56a51c8858847) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Use Claude Haiku 5.5 as Inspector's managed goal-completion judge. The SDK's built-in goal scorer can also use Haiku 5.5 with recorded screenshots.
+
+- [#9902](https://github.com/MCPJam/inspector/pull/9902) [`9921d2a`](https://github.com/MCPJam/inspector/commit/9921d2abbfc3bfd6d29c4c57a57b8c2eebd10d5a) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - The SDK’s local negotiation callback can now identify cancellation, timeouts and HTTP failures. Inspector honors both telemetry opt-outs when recording this outcome. Eligible diagnostics include a fixed entry point and a bounded cause when available. They exclude server names, error messages and challenge headers.
+
 ## 12.13.1
 
 ### Patch Changes

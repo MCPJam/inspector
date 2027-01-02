@@ -272,14 +272,18 @@ export async function verifyLaunch(
     throw new Error(
       "Keychain fixture requires the hosted Mac diagnostic workflow",
     );
-  // This run has a different OS precondition from the unprepared baseline.
-  // Never report a mock comparison as a successful launch.
+  // The native keychain can replace its file. From the first setup attempt
+  // only the disposable VM may remove it or its parent, even after a timeout.
+  if (requested) session.runnerOwnsScratch = true;
   const fixture = requested ? prepare(first.home) : undefined;
   let blank = false;
-  let finished = false;
   try {
     if (fixture)
-      await report({ event: "mac_runner_keychain", state: fixture.state });
+      await report({
+        event: "mac_runner_keychain",
+        state: fixture.state,
+        disposal: "runner",
+      });
     const result = await launch(
       first,
       () => {
@@ -288,24 +292,10 @@ export async function verifyLaunch(
       session,
     );
     if (session.inUse) throw new Error("Desktop exit unconfirmed");
-    finished = true;
-    fixture?.close();
     return result;
   } catch (error) {
-    // A failed teardown is not permission to delete a live process's files.
-    // The hosted VM owns cleanup in this case, even if a mock might succeed.
-    if (session.inUse) throw error;
-    if (fixture && !finished) {
-      try {
-        fixture.close();
-      } catch (cleanup) {
-        throw new AggregateError(
-          [error, cleanup],
-          "Mac startup and runner cleanup failed",
-          { cause: error },
-        );
-      }
-    }
+    // The comparison requires an exited child and the original OS defaults.
+    if (session.inUse || fixture?.state === "temporary") throw error;
     if (mac && diagnose && blank) {
       let supported = false;
       let result = "unsupported";
@@ -464,6 +454,22 @@ export async function watchLaunch(desktop, run, diagnose, onBlank) {
   return timings;
 }
 
+export async function withScratch(prefix, create, remove, run) {
+  const dir = create(prefix);
+  const session = { inUse: false, runnerOwnsScratch: false };
+  try {
+    return await run(dir, session);
+  } finally {
+    if (!session.inUse && !session.runnerOwnsScratch)
+      remove(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 8,
+        retryDelay: 250,
+      });
+  }
+}
+
 if (import.meta.main) {
   assertHostedRunner(process.env);
   const version = process.env.RELEASE_VERSION;
@@ -474,11 +480,11 @@ if (import.meta.main) {
     }),
   );
   const asset = publishedAsset(release, version, platform);
-  const session = { inUse: false };
-  const dir = mkdtempSync(
-    scratchPrefix(platform === "darwin", process.env.INSPECT_RENDERER === "true"),
+  const prefix = scratchPrefix(
+    platform === "darwin",
+    process.env.INSPECT_RENDERER === "true",
   );
-  try {
+  await withScratch(prefix, mkdtempSync, rmSync, async (dir, session) => {
     execFileSync("gh", [
       "release",
       "download",
@@ -514,12 +520,5 @@ if (import.meta.main) {
         ...timings,
       }) + "\n",
     );
-  } finally {
-    if (!session.inUse) rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 8,
-      retryDelay: 250,
-    });
-  }
+  });
 }

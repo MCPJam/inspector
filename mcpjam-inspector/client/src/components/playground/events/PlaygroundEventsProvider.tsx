@@ -13,6 +13,7 @@ import {
 } from "@/stores/compare-pane-store";
 import { eventWatermark, useEventReturn } from "./event-return";
 import { useEventSource, type Listener } from "./event-source";
+import { createCatalogQueue } from "./catalog-queue";
 import { eventServers, LIVE_EVENTS_UNAVAILABLE, readCatalog } from "./event-target";
 export {
   PlaygroundEventsProvider,
@@ -155,7 +156,7 @@ export function useRuntime(
         : binding;
     });
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
-  const snapshot = { bindings, servers, scope, host, setupKey, catalogKey, paneId, suspended };
+  const snapshot = { bindings, servers, scope, host, setupKey, paneId, suspended };
   const current = useRef(snapshot);
   current.current = snapshot;
 
@@ -168,7 +169,10 @@ export function useRuntime(
   };
   const alive = useRef(true);
   const lifecycle = useRef(0);
-  const catalogRevision = useRef(0);
+  const [queue] = useState(() => createCatalogQueue((entries, busy) => {
+    setCatalogs(entries);
+    setLoading(busy);
+  }));
   const editRevisions = useRef(new Map<string, number>());
   const dispatcher = useRef<ReturnType<typeof createEventDispatcher> | null>(
     null,
@@ -268,6 +272,36 @@ export function useRuntime(
         }
       : null;
 
+  const loadCatalog = (name: string) => readCatalog(name, projectId, pane);
+
+  // List membership is per connection. Changing the host, permissions or
+  // environment invalidates the entire set, even for identical server names.
+  const catalogScope = JSON.stringify([
+    projectId, activeHostId, access?.scope, pane?.environmentId, pane?.hostId,
+    pane?.environmentOverrides,
+  ]);
+  const connections = new Map<string, string>();
+  if (enabled && !suspended) {
+    for (const [name, server] of Object.entries(servers)) {
+      if (server.connectionStatus !== "connected") continue;
+      connections.set(name, JSON.stringify("serverId" in server
+        ? [server.serverId, server.source]
+        : [server.lastConnectionTime]));
+    }
+  }
+  const connectedServers = JSON.stringify([...connections]);
+  const previousScope = useRef(catalogScope);
+  const sync = (force = false) => {
+    if (!alive.current) return;
+    if (previousScope.current !== catalogScope) {
+      queue.clear();
+      previousScope.current = catalogScope;
+    }
+    queue.update(connections, loadCatalog, force);
+  };
+  const syncCatalogs = useRef(sync);
+  syncCatalogs.current = sync;
+
   useEffect(() => {
     alive.current = true;
     dispatcher.current?.activate();
@@ -282,10 +316,13 @@ export function useRuntime(
     const stop = () => {
       alive.current = false;
       lifecycle.current += 1;
+      queue.clear();
       dispatcher.current?.dispose();
     };
     const restore = () => {
+      const wasHidden = !alive.current;
       alive.current = true;
+      if (wasHidden) syncCatalogs.current();
       dispatcher.current?.activate();
       setBindings((previous) =>
         previous.map((binding) => ({
@@ -303,41 +340,15 @@ export function useRuntime(
       window.removeEventListener("pagehide", stop);
       window.removeEventListener("pageshow", restore);
     };
-  }, []);
+  }, [queue]);
 
-  const loadCatalog = (name: string) => readCatalog(name, projectId, pane);
-
-  const refresh = async () => {
-    const revision = ++catalogRevision.current;
-    const ownerScope = current.current.catalogKey;
-    const generation = lifecycle.current;
-    setLoading(true);
-    const names = Object.keys(current.current.servers).filter(
-      (name) => current.current.servers[name].connectionStatus === "connected",
-    );
-    const result = await Promise.all(names.map(loadCatalog));
-    if (
-      alive.current &&
-      generation === lifecycle.current &&
-      current.current.catalogKey === ownerScope &&
-      catalogRevision.current === revision
-    ) {
-      setCatalogs(result);
-      setLoading(false);
-    }
-  };
-
-  // The agent's Events tools are offered for servers whose catalog is known
-  // (`event-agent-tools.ts`), so keep it current as servers come and go.
-  const connectedServers = Object.keys(servers)
-    .filter((name) => servers[name].connectionStatus === "connected")
-    .sort()
-    .join("\n");
-  const refreshCatalogs = useRef(refresh);
-  refreshCatalogs.current = refresh;
   useEffect(() => {
-    if (enabled && !suspended) void refreshCatalogs.current();
-  }, [connectedServers, catalogKey, enabled, suspended]);
+    syncCatalogs.current();
+  }, [connectedServers, catalogScope]);
+  const refresh = async () => {
+    syncCatalogs.current(true);
+    await queue.idle();
+  };
 
   const watermark = () => eventWatermark(hosted, projectId);
   const returnKey = useEventReturn(
@@ -733,7 +744,7 @@ export function useRuntime(
     host,
     hosted,
     bindings,
-    catalogs: host
+    catalogs: enabled && !suspended && host && previousScope.current === catalogScope
       ? catalogs.filter(
           (entry) =>
             servers[entry.serverName]?.connectionStatus === "connected",

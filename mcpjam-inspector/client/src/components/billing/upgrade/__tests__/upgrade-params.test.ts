@@ -51,10 +51,12 @@ describe("readUpgradeParams", () => {
 });
 
 describe("defaultUpgradeInterval", () => {
-  it("keeps the link's interval, else the org's paid one, else monthly", () => {
+  it("keeps the link's interval, then the paid interval, then the saved choice or monthly", () => {
     expect(defaultUpgradeInterval("annual", "monthly")).toBe("annual");
     expect(defaultUpgradeInterval(null, "annual")).toBe("annual");
     expect(defaultUpgradeInterval(null, "monthly")).toBe("monthly");
+    expect(defaultUpgradeInterval(null, "monthly", "annual")).toBe("monthly");
+    expect(defaultUpgradeInterval(null, null, "annual")).toBe("annual");
     expect(defaultUpgradeInterval(null, null)).toBe("monthly");
     expect(defaultUpgradeInterval(null, undefined)).toBe("monthly");
   });

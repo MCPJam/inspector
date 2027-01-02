@@ -5,11 +5,8 @@ import test from "node:test";
 import { join } from "node:path";
 // The same runner as @mcpjam/testing/property, before installing dependencies.
 import { checkProperty, PropertyFailure } from "../../testing/src/property.ts";
-import {
-  fixtureSource,
-  prepareKeychain,
-} from "./released-desktop-keychain.mjs";
-import { verifyLaunch, watchLaunch } from "./released-desktop.mjs";
+import { fixtureSource, prepareKeychain } from "./released-desktop-keychain.mjs";
+import { verifyLaunch, watchLaunch, withScratch } from "./released-desktop.mjs";
 
 const env = {
   GITHUB_ACTIONS: "true",
@@ -116,14 +113,13 @@ test("a hosted Mac with no default keychain exercises the signed build without a
     (home) => {
       assert.equal(home, join(dir, "home"));
       ready = true;
-      return { state: "temporary", close: () => events.push("cleanup") };
+      return { state: "temporary" };
     },
   );
   assert.deepEqual(result, { subscribed: true });
   assert.deepEqual(events, [
-    { event: "mac_runner_keychain", state: "temporary" },
+    { event: "mac_runner_keychain", state: "temporary", disposal: "runner" },
     "launch",
-    "cleanup",
   ]);
 });
 
@@ -139,7 +135,7 @@ function launchCases(verify) {
       "wrong directory",
     ]);
     const outcome = draw.pick(["started", "failed", "blank"]);
-    const cleanup = draw.pick(["clean", "failed"]);
+    const state = draw.pick(["existing", "temporary"]);
     const runtime = {
       ...env,
       INSPECT_RENDERER: inspect,
@@ -149,7 +145,6 @@ function launchCases(verify) {
     };
     const calls = [];
     const original = new Error("timeout");
-    const teardown = new Error("could not remove fixture");
     const active = platform === "darwin" && requested === "true";
     const refused = active && (inspect !== "true" || guard !== "valid");
     const invoke = () =>
@@ -170,13 +165,7 @@ function launchCases(verify) {
         ({ event }) => calls.push(event),
         () => {
           calls.push("setup");
-          return {
-            state: "temporary",
-            close() {
-              calls.push("cleanup");
-              if (cleanup === "failed") throw teardown;
-            },
-          };
+          return { state };
         },
       );
     if (refused) {
@@ -185,25 +174,16 @@ function launchCases(verify) {
       draw.saw("refused");
       return;
     }
-    const broken = active && cleanup === "failed";
-    if (outcome === "started" && !broken) assert.equal(await invoke(), 42);
-    else
-      await assert.rejects(invoke(), (e) =>
-        outcome === "started"
-          ? e === teardown
-          : broken
-            ? e.cause === original && e.errors[1] === teardown
-            : e === original,
-      );
+    if (outcome === "started") assert.equal(await invoke(), 42);
+    else await assert.rejects(invoke(), (e) => e === original);
     const compare =
-      !broken &&
+      !(active && state === "temporary") &&
       platform === "darwin" &&
       inspect === "true" &&
       outcome === "blank";
     assert.deepEqual(calls, [
       ...(active ? ["setup", "mac_runner_keychain"] : []),
       "primary",
-      ...(active ? ["cleanup"] : []),
       ...(compare ? ["mock", "mac_mock_keychain_comparison"] : []),
     ]);
     draw.saw(active ? "prepared" : "unchanged");
@@ -258,38 +238,21 @@ test("a local or self-hosted run cannot prepare a keychain", async () => {
   }
 });
 
-test("fixture verification and removal cannot operate on an existing or swapped file", async () => {
+test("only a new regular file confirmed in a fresh process can supply a fixture", async () => {
   const result = await checkProperty(
     (draw) => {
-      const setup = draw.pick([0, 10, 11, 12, 13, 14, 15, 1, null]);
+      const setup = draw.pick([0, 10, 11, 12, 13, 14, 1, null]);
       const verify = draw.pick([0, 1, null]);
-      const cleanup = draw.pick([0, 1, null]);
-      const identity = draw.pick([
-        "same",
-        "symlink",
-        "different",
-        "other volume",
-      ]);
+      const regular = draw.pick([true, false]);
       const home = join(dir, "home");
       const events = [];
       const stat = (file) => {
         assert.equal(file, join(home, relativeFile));
-        const original = events.length === 1;
-        return {
-          ino: !original && identity === "different" ? 2 : 1,
-          dev: !original && identity === "other volume" ? 2 : 1,
-          isFile: () => original || identity !== "symlink",
-        };
+        return { isFile: () => regular };
       };
       const run = (bin, args, options) => {
         assert.equal(options.stdio, "ignore");
         assert.ok(options.timeout > 0 && options.timeout <= 60000);
-        if (bin === "/usr/bin/security") {
-          assert.deepEqual(args, ["delete-keychain", join(home, relativeFile)]);
-          assert.deepEqual(options.env, { HOME: home });
-          events.push("delete");
-          return { status: cleanup };
-        }
         assert.equal(bin, "/usr/bin/swift");
         const phase = events.length ? "verify" : "prepare";
         assert.deepEqual(options.env, { HOME: home, PHASE: phase });
@@ -303,16 +266,11 @@ test("fixture verification and removal cannot operate on an existing or swapped 
       };
       function attempt() {
         const fixture = prepareKeychain(home, run, stat, () => {});
-        fixture.close();
+        assert.equal(fixture.close, undefined);
         return fixture.state;
       }
       if (setup === 10) assert.equal(attempt(), "existing");
-      else if (
-        setup === 0 &&
-        verify === 0 &&
-        identity === "same" &&
-        cleanup === 0
-      )
+      else if (setup === 0 && verify === 0 && regular)
         assert.equal(attempt(), "temporary");
       else
         assert.throws(
@@ -321,15 +279,14 @@ test("fixture verification and removal cannot operate on an existing or swapped 
         );
       assert.deepEqual(events, [
         "prepare",
-        ...(setup === 0 ? ["verify"] : []),
-        ...(setup === 0 && identity === "same" ? ["delete"] : []),
+        ...(setup === 0 && regular ? ["verify"] : []),
       ]);
-      draw.saw(setup === 0 ? "created" : "no mutation");
+      draw.saw(setup === 0 ? "created" : "creation unconfirmed");
     },
-    { everyCase: true, maxCases: 324 },
+    { everyCase: true, maxCases: 48 },
   );
-  assert.equal(result.cases, 324);
-  assert.deepEqual({ ...result.saw }, { created: 36, "no mutation": 288 });
+  assert.equal(result.cases, 48);
+  assert.deepEqual({ ...result.saw }, { created: 6, "creation unconfirmed": 42 });
 });
 
 test("the fresh process must see the private default before launch", async () => {
@@ -398,7 +355,7 @@ test("the fresh process must see the private default before launch", async () =>
       "prepare",
       ...(status !== 0 && checkAt === "prepare"
         ? []
-        : ["verify", ...(status === 0 ? ["launch"] : []), "delete"]),
+        : ["verify", ...(status === 0 ? ["launch"] : [])]),
     ]);
     draw.saw(status === 0 ? "ready" : "blocked");
   };
@@ -464,7 +421,7 @@ test("a live or unconfirmed child keeps ownership of its keychain until VM dispo
   assert.equal(session.inUse, true);
 });
 
-test("a throwing second-process verification also cleans up the owned fixture", () => {
+test("a throwing fresh process cannot cause keychain deletion or reveal output", () => {
   const events = [];
   const run = (bin, args, config) => {
     const phase = config.env.PHASE ?? "delete";
@@ -486,15 +443,18 @@ test("a throwing second-process verification also cleans up the owned fixture", 
       ),
     /fresh process/,
   );
-  assert.deepEqual(events, ["prepare", "verify", "delete"]);
+  assert.deepEqual(events, ["prepare", "verify"]);
 });
 
-test("a confirmed shutdown releases the profile before keychain cleanup", async () => {
+test("a native launch survives keychain file replacement without touching the replacement", async () => {
   const session = { inUse: false };
+  const events = [];
+  let launched = false;
   const value = await verifyLaunch(
     { platform: "darwin", env, dir, session },
     async (_options, onBlank, state) => {
       assert.equal(state, session);
+      launched = true;
       state.inUse = true;
       return watchLaunch(
         {
@@ -509,11 +469,104 @@ test("a confirmed shutdown releases the profile before keychain cleanup", async 
     },
     assert.fail,
     () => {},
-    () => ({
-      state: "temporary",
-      close: () => assert.equal(session.inUse, false),
-    }),
+    (home) =>
+      prepareKeychain(
+        home,
+        (_bin, _args, { env }) => {
+          events.push(env.PHASE ?? "delete");
+          return { status: 0 };
+        },
+        () => {
+          events.push("stat");
+          return { dev: 1, ino: launched ? 2 : 1, isFile: () => true };
+        },
+        () => {},
+      ),
   );
   assert.equal(value, 123);
+  assert.deepEqual(events, ["prepare", "stat", "verify"]);
   assert.equal(session.inUse, false);
+});
+
+function scratchCases(own) {
+  return async (draw) => {
+    const mode = draw.pick(["off", "new", "existing", "timeout", "verify", "throw"]);
+    const live = draw.pick([true, false]);
+    const swap = draw.pick(["unchanged", "replacement", "symlink"]);
+    const removed = [];
+    let launched = false;
+    const start = own(
+      "/private/tmp/mj-",
+      () => dir,
+      (path, options) => removed.push([path, options.recursive]),
+      async (path, session) =>
+        verifyLaunch(
+          {
+            platform: "darwin",
+            dir: path,
+            session,
+            env: { ...env, PREPARE_MAC_KEYCHAIN: String(mode !== "off") },
+          },
+          async () => {
+            launched = true;
+            session.inUse = live;
+            return "native";
+          },
+          assert.fail,
+          () => {},
+          (home) => {
+            if (mode === "throw") throw new Error("setup stopped");
+            return prepareKeychain(
+              home,
+              (bin, args, { env }) => {
+                assert.equal(bin, "/usr/bin/swift");
+                if (env.PHASE === "verify")
+                  return { status: mode === "verify" ? 1 : 0 };
+                return {
+                  status: mode === "existing" ? 10 : mode === "timeout" ? null : 0,
+                };
+              },
+              () => ({
+                dev: 1,
+                ino: launched && swap === "replacement" ? 2 : 1,
+                isFile: () => !launched || swap !== "symlink",
+              }),
+              () => {},
+            );
+          },
+        ),
+    );
+    const failed = ["timeout", "verify", "throw"].includes(mode);
+    if (failed) await assert.rejects(start, /setup|fresh process/);
+    else if (live) await assert.rejects(start, /exit unconfirmed/);
+    else assert.equal(await start, "native");
+    assert.equal(launched, !failed);
+    const disposable = mode !== "off";
+    assert.deepEqual(removed, !disposable && !live ? [[dir, true]] : []);
+    draw.saw(disposable ? "runner" : live ? "in use" : "removed");
+  };
+}
+
+test("only an ordinary, released scratch directory may be recursively removed", async () => {
+  const opts = { everyCase: true, maxCases: 36 };
+  const out = await checkProperty(scratchCases(withScratch), opts);
+  assert.equal(out.cases, 36);
+  assert.deepEqual({ ...out.saw }, { runner: 30, "in use": 3, removed: 3 });
+  for (const broken of [
+    (prefix, create, remove, run) =>
+      withScratch(prefix, create, remove, async (path, session) => {
+        try {
+          return await run(path, session);
+        } finally {
+          session.runnerOwnsScratch = false;
+        }
+      }),
+    (prefix, create, remove, run) => withScratch(prefix, create, () => {}, run),
+  ]) {
+    const fail = await checkProperty(scratchCases(broken), opts).catch((e) => e);
+    assert.ok(fail instanceof PropertyFailure);
+    const replay = { replay: fail.replay };
+    await assert.rejects(checkProperty(scratchCases(broken), replay), PropertyFailure);
+    await checkProperty(scratchCases(withScratch), replay);
+  }
 });
