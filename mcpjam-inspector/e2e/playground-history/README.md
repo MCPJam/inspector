@@ -27,7 +27,7 @@ own launcher routes from its source.
 |---|---|---|---|
 | PH-01 | `10cf52f3c8` (#8903) | Trace's code fails to load and the error replaces the whole app, composer included | The error stays in the trace panel with a Refresh button |
 | PH-02 | `100138723e` (#9815) | The first guest-session request hangs and no second one is sent within 30 s, so the Playground never starts | A second request is sent and the composer appears |
-| PH-03 | `68d5601984` (#9783) | A status list requested before the server connected arrives late and the Playground shows no connected server | The server stays connected |
+| PH-03 | `68d5601984` (#9783) | A status list requested before the server connected arrives late and drops the server, until auto-connect brings it back | The server stays connected, with no second connect |
 | PH-04 | `2ce2d30834` (#9684) | A disconnect from the previous project fails late and disconnects the same-named server in the project now open | The server stays connected |
 | PH-05 | `d6d27549a9` (#9911) | All seven servers' event catalogs are read at once | At most four at a time |
 | PH-06 | `d6d27549a9` (#9911) | One server connecting late makes the Playground read the other six catalogs again | Only the new server's catalog is read |
