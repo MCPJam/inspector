@@ -514,6 +514,10 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+// Request log context, BEFORE anything that can refuse, so refusals are logged.
+app.use("/api/*", sentryRequestIdentityMiddleware);
+app.use("/api/*", requestLogContextMiddleware);
+
 // ===== SECURITY MIDDLEWARE STACK =====
 // Order matters: headers -> origin validation -> host partition -> strict
 // partition -> session auth
@@ -595,10 +599,6 @@ app.use("*", cors(CORS_OPTIONS));
 // site below) and a larger cap for base64 audio transcription bodies. See
 // `webBodyLimit`.
 app.use("/api/web/*", webBodyLimit());
-
-// Typed event logging context (matches app.ts)
-app.use("/api/*", sentryRequestIdentityMiddleware);
-app.use("/api/*", requestLogContextMiddleware);
 
 // API Routes
 mountWebClientRuntime(app);

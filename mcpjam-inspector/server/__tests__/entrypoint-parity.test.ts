@@ -231,4 +231,23 @@ describe("server/index.ts <-> server/app.ts parity", () => {
     expect(exposed).toContain("x-request-id");
     expect(exposed).toContain("x-mcpjam-error-origin");
   });
+
+  it.each([
+    ["index.ts", indexSource],
+    ["app.ts", appSource],
+  ])("%s logs a request before anything can refuse it", (_name, source) => {
+    const logging = source.indexOf('app.use("/api/*", requestLogContextMiddleware)');
+    expect(logging).toBeGreaterThan(-1);
+    for (const refusal of [
+      "localHostAllowlistMiddleware)",
+      "originValidationMiddleware)",
+      "applyHostedPartition(app)",
+      "sessionAuthMiddleware)",
+      "webBodyLimit())",
+      "v1BodyLimit())",
+    ]) {
+      expect(source.indexOf(refusal, logging), refusal).toBeGreaterThan(logging);
+      expect(source.slice(0, logging), refusal).not.toContain(`, ${refusal}`);
+    }
+  });
 });
