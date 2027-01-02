@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runLocalTestSmoke } from "./support/local-test-smoke.mjs";
+import { checkInspectorStartup } from "./support/packed-inspector.js";
 
 const cli = fileURLToPath(new URL("../", import.meta.url));
 
@@ -75,6 +76,7 @@ test("a standalone offline CLI install can grade suites without Inspector", asyn
     assert.deepEqual(Object.keys(pkg[field] ?? {}), [], field);
   }
   const cliEntry = join(root, pkg.bin.mcpjam);
+  await checkInspectorStartup(cliEntry, dir);
   const workDir = join(dir, "project");
   const { full } = await runLocalTestSmoke({
     cliEntry,

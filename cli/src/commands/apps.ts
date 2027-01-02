@@ -1,3 +1,4 @@
+import { inspectorDownload } from "../lib/inspector-download.js";
 import { buildAppsConformanceConfig, type AppsConformanceOptions } from "../lib/apps-conformance-config.js";
 import { declareMcpjamUse } from "../lib/deployment-preflight.js";
 import { resolveInspectorProjectTarget } from "../lib/inspector-project-target.js";
@@ -346,6 +347,7 @@ export function registerAppsCommands(program: Command): void {
       injectOpenAiCompat,
       viewport,
       startIfNeeded: true,
+      download: inspectorDownload(command),
       timeoutMs: globalOptions.timeout,
     });
 
@@ -463,6 +465,7 @@ export function registerAppsCommands(program: Command): void {
       injectOpenAiCompat,
       viewport,
       startIfNeeded: true,
+      download: inspectorDownload(command),
       timeoutMs: globalOptions.timeout,
     });
 

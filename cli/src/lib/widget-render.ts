@@ -1,3 +1,4 @@
+import type { InspectorStartOptions } from "@mcpjam/sdk/internal/inspector";
 import type { InspectorProjectTarget } from "./inspector-project-target.js";
 import type { MCPServerConfig } from "@mcpjam/sdk";
 import { InspectorApiClient } from "./inspector-api.js";
@@ -60,6 +61,7 @@ export interface RunWidgetRenderOptions {
   injectOpenAiCompat?: boolean;
   viewport?: { width: number; height: number };
   startIfNeeded?: boolean;
+  download?: InspectorStartOptions["download"];
   timeoutMs: number;
 }
 
@@ -94,6 +96,7 @@ export async function runWidgetRender(
   // backend is needed (no frontend resolution / browser open).
   await client.ensureBackend({
     startIfNeeded: options.startIfNeeded ?? true,
+    ...(options.download && { download: options.download }),
     timeoutMs: options.timeoutMs,
   });
 

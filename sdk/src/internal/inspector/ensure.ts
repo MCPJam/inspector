@@ -25,6 +25,8 @@ export interface InspectorStartOptions {
    * `npx -y @mcpjam/inspector@latest`.
    */
   resolveStartScriptPath?: () => string | undefined;
+  /** Only used when the engine must start Inspector through npx. */
+  download?: { timeoutMs: number; onStart?: () => void };
 }
 
 export interface EnsureInspectorOptions extends InspectorStartOptions {
@@ -87,6 +89,7 @@ export async function ensureInspector(
     baseUrl,
     options.timeoutMs ?? DEFAULT_START_TIMEOUT_MS,
     options.resolveStartScriptPath,
+    options.download,
   );
   clearInspectorSessionTokenCache(baseUrl);
 
@@ -158,6 +161,7 @@ export async function ensureInspectorBackend(
     baseUrl,
     options.timeoutMs ?? DEFAULT_START_TIMEOUT_MS,
     options.resolveStartScriptPath,
+    options.download,
   );
   clearInspectorSessionTokenCache(baseUrl);
 
