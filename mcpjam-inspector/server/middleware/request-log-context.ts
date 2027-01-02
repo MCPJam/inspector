@@ -136,8 +136,11 @@ function sanitizeUserAgent(raw: string | undefined): string | undefined {
 }
 
 function isStreaming(c: Context): boolean {
+  // A HEAD answer has no body to follow: Hono drops and cancels it.
+  if (c.req.method === "HEAD") return false;
   const ct = c.res.headers.get("content-type") ?? "";
   if (ct.includes("text/event-stream")) return true;
+  if (ct.includes("application/x-ndjson")) return true;
   const te = c.res.headers.get("transfer-encoding") ?? "";
   if (te.toLowerCase().includes("chunked")) return true;
   return false;
@@ -290,6 +293,19 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
           return reader.cancel(reason);
         },
       });
+      // The Node server only cancels a body it has started to write. A caller
+      // who left before then is visible on the request signal alone.
+      const { signal } = c.req.raw;
+      const abandon = () => {
+        emitClosed("aborted", signal.reason);
+        reader.cancel(signal.reason).catch((error) => {
+          logger.debug("[request-log] abandoned stream failed to cancel", {
+            error: String(error),
+          });
+        });
+      };
+      if (signal.aborted) abandon();
+      else signal.addEventListener("abort", abandon, { once: true });
       c.res = new Response(wrapped, {
         status: c.res.status,
         statusText: c.res.statusText,
