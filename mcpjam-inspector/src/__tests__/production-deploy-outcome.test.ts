@@ -119,7 +119,7 @@ describe("Inspector production deployment outcome notifications", () => {
       const notification = build(workflowRun(name, event), path, jobs);
       expect(notification).toMatchObject({ kind: "failed" });
       expect(notification?.text).toContain(
-        "https://github.com/MCPJam/inspector/actions/runs/48392017",
+        "https://github.com/MCPJam/inspector/actions/runs/48392017/attempts/1|",
       );
       expect(notification?.text).toContain(`\`${job}\``);
     },
@@ -709,6 +709,11 @@ describe("Inspector production deployment outcome notifications", () => {
       fetchImpl,
     });
     expect(notification?.kind ?? null).toBe(kind);
+    if (kind) {
+      expect(notification?.text).toContain(
+        "https://github.com/MCPJam/inspector/actions/runs/48392017/attempts/2|",
+      );
+    }
     expect(requests.some((url) => url.pathname.includes("/attempts/3/"))).toBe(
       false,
     );
