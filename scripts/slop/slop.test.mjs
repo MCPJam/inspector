@@ -1624,7 +1624,28 @@ describe("hooks in a worktree", async () => {
     // Rewriting the same bytes moves only the timestamp.
     const later = new Date(Date.now() + 5000);
     utimesSync(ui, later, later);
-    assert.equal(stop(true), 0);
+    assert.equal(stop(false), 0);
+    rmSync(join(wt, "mcpjam-inspector"), { recursive: true, force: true });
+    rmSync(snapshotFile(session, realpathSync(wt)), { force: true });
+  });
+
+  it("stays quiet on the Stop after a block, and reminds again next turn", () => {
+    const session = `test-${process.pid}-${Date.now()}`;
+    const ui = join(wt, "mcpjam-inspector/client/src/New.tsx");
+    const send = (hook_event_name, stop_hook_active) =>
+      hook({ hook_event_name, cwd: wt, session_id: session, stop_hook_active });
+    send("UserPromptSubmit");
+    mkdirSync(dirname(ui), { recursive: true });
+    writeFileSync(ui, "export const N = 1;\n");
+    assert.equal(send("Stop", false), 2);
+    // The agent edits more UI because of the block: one reminder is enough.
+    writeFileSync(ui, "export const N = 2;\n");
+    assert.equal(send("Stop", true), 0);
+    send("UserPromptSubmit");
+    // Nothing touched in this turn, so the file left by the last one is quiet.
+    assert.equal(send("Stop", false), 0);
+    writeFileSync(ui, "export const N = 3;\n");
+    assert.equal(send("Stop", false), 2);
     rmSync(join(wt, "mcpjam-inspector"), { recursive: true, force: true });
     rmSync(snapshotFile(session, realpathSync(wt)), { force: true });
   });

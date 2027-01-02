@@ -4,13 +4,14 @@
  * change, remind the agent once to open the screen in the running app before
  * it says the change works.
  *
- * The candidates are the ratchet's: tracked changes since the merge-base with
- * origin/main, plus untracked files that appeared during the turn. With a
- * turn-start snapshot, only files touched since the turn began count, so the
- * lower branches of a stack do not. A deleted file counts from when its
- * folder last changed. The reminder fires once per change set, so an agent
- * that cannot start the app (no backend profile, say) can still end the turn
- * and say so.
+ * The candidates are tracked changes since the merge-base with origin/main,
+ * plus untracked files. With a turn-start snapshot, only files touched since
+ * the turn began count, so the lower branches of a stack do not, and a new
+ * file left uncommitted by an earlier turn counts when this one edits it. A
+ * deleted file counts from when its folder last changed. The reminder fires
+ * once per change set and never on a Stop that follows a blocked one, so an
+ * agent that cannot start the app (no backend profile, say) can still end the
+ * turn and say so.
  *
  * A report counts when the driver wrote it in its default folder for this
  * checkout and it has no ISSUE. That does not prove it covers the changed
@@ -171,7 +172,6 @@ function changedFiles(root, snapshot) {
   ).split("\0");
   // Without a turn-start snapshot, tracked files only, as the ratchet does.
   if (!existsSync(snapshot)) return tracked;
-  const before = new Set(readFileSync(snapshot, "utf8").split("\n"));
   const untracked = git(
     "ls-files",
     "--others",
@@ -179,13 +179,14 @@ function changedFiles(root, snapshot) {
     "-z",
     "--",
     ...UI_ROOTS,
-  )
-    .split("\0")
-    .filter((path) => !before.has(path));
+  ).split("\0");
   return [...tracked, ...untracked];
 }
 
 function remind(input) {
+  // The turn was already blocked once. Blocking again could loop, and edits
+  // in a later turn get their own reminder.
+  if (input.stop_hook_active) return 0;
   const root = repoRootFor(input.cwd ?? process.cwd());
   if (!root) return 0;
   const snapshot = snapshotFile(input.session_id, root);
