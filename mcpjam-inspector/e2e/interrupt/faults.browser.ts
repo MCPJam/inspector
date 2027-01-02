@@ -18,6 +18,7 @@ import {
   violations,
 } from "./invariants";
 import { Journal, type Exchange } from "./journal";
+import { judgeLeft, nav, visitConnect } from "./screens";
 import { StandIn } from "./stand-in";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -73,6 +74,11 @@ test("each screen check catches its planted fault", async ({
     expect(await check()).toEqual(["raw-error"]);
     await unplant();
 
+    // The shape the server's own errors take.
+    await plant({}, '{"success":false,"error":"planted"}');
+    expect(await check()).toEqual(["raw-error"]);
+    await unplant();
+
     await plant({}, "planted answer", "main");
     // Each destination fault reads differently, so pinning one hides no other.
     expect(await lines({ from: BETA })).toEqual([
@@ -105,6 +111,14 @@ test("each screen check catches its planted fault", async ({
     );
     expect(await check()).toContain("url");
 
+    await page.evaluate(
+      (id) => history.replaceState(null, "", `/p/${id}/servers`),
+      ALPHA.id,
+    );
+    expect(await lines()).toEqual([
+      `url: /p/${ALPHA.id}/servers is not the screen shown`,
+    ]);
+
     // A failed action: the real route is replaced by a refusal in the page.
     const answers = watchActions(context);
     await page.route("**/api/mcp/tools/execute", (route) =>
@@ -132,6 +146,52 @@ test("each screen check catches its planted fault", async ({
     // A request nothing stands in for is reported, not answered.
     await fetch(`${BACKEND_URL}/planted`);
     expect(standIn.unexpected).toContain("GET /planted");
+  } finally {
+    app.stop();
+    await standIn.stop();
+  }
+});
+
+test("a fault shown only on the Connect screen is reported", async ({
+  page,
+  context,
+}) => {
+  const standIn = new StandIn();
+  await standIn.start(BACKEND_PORT);
+  const app = await startInspector();
+  try {
+    await openApp(context, standIn);
+    await context.addInitScript((text) => {
+      new MutationObserver(() => {
+        const node = document.getElementById("planted");
+        if (!window.location.pathname.endsWith("/servers"))
+          return node?.remove();
+        if (node || !document.body) return;
+        const dialog = document.createElement("div");
+        dialog.id = "planted";
+        dialog.setAttribute("role", "dialog");
+        dialog.textContent = text;
+        document.body.append(dialog);
+      }).observe(document, { childList: true, subtree: true });
+    }, `TypeError: planted. Approve ${BETA.serverName}`);
+    await page.goto(`${APP_ORIGIN}/p/${ALPHA.id}/playground`);
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByPlaceholder(COMPOSER)).toBeVisible();
+    const quiet = async () => {};
+    const expected = [
+      "dialog: one of Beta project is open on Alpha project",
+      "raw-error: TypeError",
+    ];
+    // A visit to Connect, and an interruption that leaves a person there.
+    expect(await visitConnect(page, ALPHA, quiet)).toEqual(expected);
+    await nav(page, "Playground");
+    await expect(page.locator("#planted")).toHaveCount(0);
+    await nav(page, "Connect");
+    await expect(page.locator("#planted")).toHaveCount(1);
+    expect(
+      await judgeLeft(page, { project: ALPHA, warned: true }, quiet),
+    ).toEqual(expected);
+    await expect(page.locator("#planted")).toHaveCount(0);
   } finally {
     app.stop();
     await standIn.stop();

@@ -14,6 +14,8 @@ export type Hold = {
   /** How many requests matched, held or not, since the hold was placed. */
   count: () => number;
   release: () => void;
+  /** The server gave up on the held request before it was answered. */
+  dropped: () => boolean;
 };
 
 const UNRECORDED = new Set([
@@ -60,7 +62,12 @@ export class StandIn {
   private server: Server | undefined;
   private holds = new Map<
     Kind,
-    { open: Promise<void>; arrive: () => void; count: number }
+    {
+      open: Promise<void>;
+      arrive: () => void;
+      count: number;
+      dropped: boolean;
+    }
   >();
 
   reset(journal: Journal) {
@@ -75,9 +82,14 @@ export class StandIn {
     let arrive!: () => void;
     const open = new Promise<void>((resolve) => (release = resolve));
     const arrived = new Promise<void>((resolve) => (arrive = resolve));
-    const entry = { open, arrive, count: 0 };
+    const entry = { open, arrive, count: 0, dropped: false };
     this.holds.set(kind, entry);
-    return { arrived, release, count: () => entry.count };
+    return {
+      arrived,
+      release,
+      count: () => entry.count,
+      dropped: () => entry.dropped,
+    };
   }
 
   async wait(kind: Kind) {
@@ -93,6 +105,12 @@ export class StandIn {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const body = await readBody(req);
       const channel = url.pathname.startsWith("/mcp/") ? "mcp" : "backend";
+      // A model turn closed unanswered: the server has noticed its page left.
+      if (url.pathname === "/stream")
+        res.on("close", () => {
+          const hold = this.holds.get("chat");
+          if (hold && !res.writableEnded) hold.dropped = true;
+        });
       const live = await this.answer(req.method ?? "GET", url, body);
       if (!live) {
         this.unexpected.push(`${req.method} ${url.pathname}`);

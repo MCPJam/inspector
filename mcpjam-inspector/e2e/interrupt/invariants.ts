@@ -9,21 +9,23 @@ export const COMPOSER = "Try a prompt that could call your tools...";
 
 /** Text a person should never be shown: stacks, internals, raw payloads. */
 const RAW_ERROR =
-  /An error occurred:|\b(TypeError|ReferenceError|SyntaxError|ZodError|AbortError)\b|\[object Object\]|\bECONN\w+|\n\s+at \S+ \(\S+:\d+:\d+\)|Failed to fetch|signal is aborted|\{"(error|code|message)":/;
+  /An error occurred:|\b(TypeError|ReferenceError|SyntaxError|ZodError|AbortError)\b|\[object Object\]|\bECONN\w+|\n\s+at \S+ \(\S+:\d+:\d+\)|Failed to fetch|signal is aborted|\{\s*"(error|code|message)"\s*:|\{\s*"success"\s*:\s*false\b/;
 
 export const otherThan = (project: Project) =>
   project === ALPHA ? BETA : ALPHA;
 
+export type Expected = {
+  /** The project the person should be looking at. */
+  project: Project;
+  /** Text of the answer to what they sent, and whose project sent it. */
+  answer?: { text: string; from: Project; storedIn?: string[] };
+  /** They were warned before the draft was discarded. */
+  warned?: boolean;
+};
+
 export async function violations(
   page: Page,
-  expected: {
-    /** The project the person should be looking at. */
-    project: Project;
-    /** Text of the answer to what they sent, and whose project sent it. */
-    answer?: { text: string; from: Project; storedIn?: string[] };
-    /** They were warned before the draft was discarded. */
-    warned?: boolean;
-  },
+  expected: Expected,
 ): Promise<string[]> {
   const found: string[] = [];
   const { project, answer, warned } = expected;
@@ -35,6 +37,12 @@ export async function violations(
     .getAttribute("aria-label");
   if (!path.startsWith(`/p/${project.id}/`) || !context?.endsWith(project.name))
     found.push(`url: ${path} does not match the screen (${context})`);
+
+  // Only the Playground has the composer, the draft and the answer.
+  const composer = page.getByPlaceholder(COMPOSER);
+  const onPlayground = (await composer.count()) > 0;
+  if (path.endsWith("/playground") !== onPlayground)
+    found.push(`url: ${path} is not the screen shown`);
 
   for (const dialog of await page.getByRole("dialog").all()) {
     // The project switcher lists every project on purpose.
@@ -62,12 +70,11 @@ export async function violations(
       found.push(
         `destination: ${answer.from.name}'s answer is on ${project.name}`,
       );
-    else if (!here && project === answer.from)
+    else if (!here && project === answer.from && onPlayground)
       found.push(`destination: the answer is missing on ${project.name}`);
   }
 
-  const composer = page.getByPlaceholder(COMPOSER);
-  if ((await composer.count()) && !warned) {
+  if (onPlayground && !warned) {
     const value = await composer.inputValue();
     if (value !== DRAFT)
       found.push(`draft: lost without a warning ("${value}")`);

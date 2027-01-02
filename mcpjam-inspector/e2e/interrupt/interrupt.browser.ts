@@ -13,11 +13,11 @@ import {
   countActions,
   DRAFT,
   keptTurns,
-  otherThan,
   violations,
   type Project,
 } from "./invariants";
 import { Journal } from "./journal";
+import { judgeLeft, nav, serverSwitch, visitConnect } from "./screens";
 import { StandIn } from "./stand-in";
 
 const STEPS = ["connect", "tool", "chat", "switch"] as const;
@@ -65,11 +65,6 @@ const standIn = new StandIn();
 
 test.beforeAll(() => standIn.start(BACKEND_PORT));
 test.afterAll(() => standIn.stop());
-
-const serverSwitch = (page: Page) =>
-  page.getByRole("main").getByRole("switch").nth(1);
-const nav = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true }).click();
 
 async function switchTo(page: Page, project: Project, clicks = 1) {
   await page.getByRole("button", { name: /^Switch context:/ }).click();
@@ -124,13 +119,6 @@ const ACTION_URL: Partial<Record<Step, RegExp>> = {
   chat: /\/api\/mcp\/chat-v2$/,
 };
 
-/** The Connect screen lists this project's server and not the other's. */
-async function expectServers(page: Page, project: Project) {
-  const main = page.getByRole("main").first();
-  await expect(main.getByText(project.serverName).first()).toBeVisible();
-  await expect(main.getByText(otherThan(project).serverName)).toHaveCount(0);
-}
-
 for (const step of STEPS) {
   for (const interruption of INTERRUPTIONS) {
     const cell = `${step}-${interruption}`;
@@ -155,9 +143,14 @@ for (const step of STEPS) {
         const url = ACTION_URL[step];
         const actions = url ? countActions(page, url) : null;
         const hold = standIn.hold(step);
+        // The chat reply's headers are sent before the model answers, so the
+        // page has them before it is interrupted, not in a race with it.
+        const headers =
+          step === "chat" ? page.waitForResponse(url!) : Promise.resolve();
         if (interruption === "double") await trigger.dblclick();
         else await trigger.click();
         await hold.arrived;
+        await headers;
         // A draft typed while the chat answer is still due.
         if (step === "chat") await page.getByPlaceholder(COMPOSER).fill(DRAFT);
 
@@ -176,6 +169,12 @@ for (const step of STEPS) {
         // The reply is to arrive after the switch has landed, not during it.
         if (interruption === "switch" && step !== "switch")
           await expect(switcher).toHaveAttribute("aria-label", /Beta project$/);
+        // An interrupted chat turn is answered only once the server has
+        // noticed, so the reply never races the abort.
+        if (step === "chat" && interruption !== "double")
+          await expect
+            .poll(hold.dropped, "the server gave up on the model turn")
+            .toBe(true);
         hold.release();
         // A reload or a new address drops the old page's request with it.
         const dropped =
@@ -185,12 +184,7 @@ for (const step of STEPS) {
           await expect.poll(actions.settled).toBeGreaterThanOrEqual(1);
         await expect(switcher).toBeVisible();
         await quiet();
-        // The draft and the answer live on the Playground: go back to look.
         const composer = page.getByPlaceholder(COMPOSER);
-        if (!(await composer.count())) await nav(page, "Playground");
-        await expect(composer).toBeVisible();
-        await quiet();
-
         const onScreen = () =>
           new URL(page.url()).pathname.startsWith(`/p/${ALPHA.id}/`)
             ? ALPHA
@@ -205,12 +199,11 @@ for (const step of STEPS) {
           text
             ? (await page.getByRole("main").first().innerText()).includes(text)
             : null;
+        let broken = await judgeLeft(page, { project, warned, answer }, quiet);
         const shownThere = await shows();
-        let broken = await violations(page, { project, warned, answer });
         // Whatever is on screen now, the result belongs to Alpha: go and look.
         if (project !== ALPHA) {
-          await nav(page, "Connect");
-          await expectServers(page, project);
+          broken.push(...(await visitConnect(page, project, quiet)));
           await switchTo(page, ALPHA);
           await expect(switcher).toHaveAttribute(
             "aria-label",
@@ -230,9 +223,7 @@ for (const step of STEPS) {
           );
         }
         const shown = await shows();
-        await nav(page, "Connect");
-        await expectServers(page, ALPHA);
-        await quiet();
+        broken.push(...(await visitConnect(page, ALPHA, quiet)));
         const connected = await serverSwitch(page).isChecked();
         if (step === "connect" && !connected)
           broken.push("connection: Alpha's server did not stay connected");

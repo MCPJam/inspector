@@ -107,7 +107,7 @@
     "project": "alpha",
     "shownThere": false,
     "connected": true,
-    "reply": "none",
+    "reply": "aborted",
     "answer": false,
     "stored": [],
     "broken": [

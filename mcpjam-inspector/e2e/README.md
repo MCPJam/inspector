@@ -84,6 +84,14 @@ awaits a decision, not accepted behaviour.**
 The dialog rule is proven only by its planted fault: no cell opens a dialog that
 belongs to a project, so it does not show that product dialogs are scoped.
 
+The screen an interruption leaves is judged as it is, before the run goes on to
+the Playground, and so is every Connect visit after it.
+
+A chat reply's headers are sent before the model answers, so the chat cells wait
+for them before interrupting, and (but for a double click) release the model only
+once the server has closed its request to it. A reply released before the server
+has noticed can still be saved: the cells do not cover that window.
+
 `recordings/` holds each cell's traffic, including the reply the page got from
 the real server. A run replays it and fails on a reply that differs, a request
 it does not hold, or one that never came. A read (handshake, tool

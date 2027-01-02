@@ -103,22 +103,28 @@ function parseReply(text: string): unknown {
 type Answer = Pick<Exchange, "status" | "reply">;
 const NO_ANSWER: Answer = { status: 0, reply: null };
 
-/** The page gave up on it: a status had arrived, or nothing had (status 0). */
+/** The page gave up on it after a status had arrived. With none, status 0. */
 export const ABORTED = "aborted by the page";
+
+const abandoned = (status: number | undefined): Answer =>
+  status ? { status, reply: ABORTED } : NO_ANSWER;
 
 async function answerTo(request: Request, failed: boolean): Promise<Answer> {
   const response = await request.response();
-  if (!response) return NO_ANSWER;
-  if (failed) return { status: response.status(), reply: ABORTED };
+  if (!response || failed) return abandoned(response?.status());
   return response.text().then(
     (text) => ({ status: response.status(), reply: parseReply(text) }),
-    () => NO_ANSWER,
+    () => abandoned(response.status()),
   );
 }
 
 /** The actions the page sends, each with the answer the page received. */
 export function watchActions(context: BrowserContext) {
-  const sent: { request: string; answer: Promise<Answer> }[] = [];
+  const sent: {
+    request: string;
+    answer: Promise<Answer>;
+    status: () => number | undefined;
+  }[] = [];
   context.on("request", (request) => {
     const { origin, pathname } = new URL(request.url());
     if (origin !== APP_ORIGIN || request.method() !== "POST") return;
@@ -127,18 +133,26 @@ export function watchActions(context: BrowserContext) {
       context.on("requestfinished", (r) => r === request && resolve(false));
       context.on("requestfailed", (r) => r === request && resolve(true));
     });
+    // Noted as it arrives: a reloaded page's request may never be reported
+    // finished or failed, and its headers still count.
+    let status: number | undefined;
+    context.on("response", (r) => {
+      if (r.request() === request) status = r.status();
+    });
     sent.push({
+      status: () => status,
       request: `POST ${pathname} ${JSON.stringify(canonical(request.postDataJSON()))}`,
       answer: failed.then((gaveUp) => answerTo(request, gaveUp)),
     });
   });
-  /** Call once the page is done. One still unanswered counts as no answer. */
+  /** Call once the page is done. One still unanswered counts as given up on. */
   return () =>
     Promise.all(
-      sent.map(async ({ request, answer }) => {
+      sent.map(async ({ request, answer, status }) => {
         let timer: NodeJS.Timeout | undefined;
         const late = new Promise<Answer>(
-          (resolve) => (timer = setTimeout(resolve, 5_000, NO_ANSWER)),
+          (resolve) =>
+            (timer = setTimeout(() => resolve(abandoned(status())), 5_000)),
         );
         const got = await Promise.race([answer, late]);
         clearTimeout(timer);
