@@ -1,15 +1,10 @@
 name: Dependabot triage and merge
 
-# Read PR metadata from main. Never run an update's code with write credentials.
+# Manual runs and the default schedule only report. No PR code runs here.
 on:
   schedule:
     - cron: "11,41 * * * *"
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: List decisions without commenting, changing a queue or merging
-        type: boolean
-        default: true
 
 concurrency:
   group: dependabot-auto-merge
@@ -18,49 +13,67 @@ concurrency:
 permissions: {}
 
 jobs:
-  decide:
+  report:
     if: github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       checks: read
       statuses: read
-      contents: write # cancel legacy native auto-merge requests
-      pull-requests: write # triage comments and queue cancellation
-    env:
-      DRY_RUN: ${{ (github.event_name == 'schedule' || inputs.dry_run == false) && '0' || '1' }}
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/scripts
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           package-manager-cache: false
-
-      # A GITHUB_TOKEN merge suppresses main's push workflows. Never use the
-      # release App, which bypasses the review rules. No fallback to either.
-      - name: Get a repository-scoped merge token
-        id: app
-        if: vars.MCPJAM_BOT_CLIENT_ID != '' && vars.MCPJAM_BOT_CLIENT_ID != vars.RELEASE_APP_CLIENT_ID
-        continue-on-error: true
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
-        with:
-          client-id: ${{ vars.MCPJAM_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.MCPJAM_BOT_PRIVATE_KEY }}
-          permission-members: read
-          permission-contents: write
-          permission-pull-requests: read
-
-      - name: Triage and merge eligible updates
+      - run: node .github/scripts/dependabot-triage.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MERGE_TOKEN: ${{ steps.app.outcome == 'success' && steps.app.outputs.token || '' }}
-        run: |
-          node .github/scripts/dependabot-triage.mjs
-          if [[ "$DRY_RUN" == 0 && -z "$MERGE_TOKEN" ]]; then
-            echo "::error::Triage only. Check the review bot App configuration and permissions."
-            exit 1
-          fi
+
+  # Opt in only after reconciling old queues and verifying a dedicated,
+  # Inspector-only installation with no bypass. Trust only this file on main
+  # for schedule events. Use verify first to exercise every gate without writes.
+  merge:
+    needs: report
+    if: >-
+      github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'schedule' && github.run_attempt == 1 &&
+      (vars.DEPENDABOT_MERGE_MODE == 'verify' || vars.DEPENDABOT_MERGE_MODE == 'live')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      checks: read
+      statuses: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Get a keyless token for the dedicated Inspector App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.INSPECTOR_DEPENDABOT_CLIENT_ID }}
+          owner: MCPJam
+          repositories: inspector
+          permission-members: read
+          permission-contents: ${{ vars.DEPENDABOT_MERGE_MODE == 'live' && 'write' || 'read' }}
+      - run: node .github/scripts/dependabot-triage.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANARY_SHA: ${{ vars.DEPENDABOT_CANARY_SHA }}
+          MERGE_MODE: ${{ vars.DEPENDABOT_MERGE_MODE }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          MERGE_TOKEN: ${{ steps.app.outputs.token }}

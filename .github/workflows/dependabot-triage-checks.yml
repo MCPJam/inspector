@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - .github/scripts/dependabot-triage*.mjs
+      - .github/scripts/ci-scope.mjs
       - .github/workflows/dependabot-auto-merge.yml
       - .github/workflows/dependabot-triage-checks.yml
 
@@ -23,4 +24,4 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - run: node --test .github/scripts/dependabot-triage.test.mjs
+      - run: node --test .github/scripts/dependabot-triage.test.mjs .github/scripts/ci-scope.test.mjs

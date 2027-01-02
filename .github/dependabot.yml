@@ -14,8 +14,7 @@
 # opened its own PR and auto-merge held every one of them: from 2026-09-01 to
 # 2026-09-23 about twenty major PRs sat open and one Dependabot PR merged.
 # Majors now arrive as one `*-major` group per dependency type, and
-# dependabot-auto-merge.yml checks for human approval on the current commit
-# and passing coverage before merging.
+# dependabot-auto-merge.yml leaves each major group for a manual merge.
 #
 # THE CARVE-OUT RULE. A group lands only if EVERY update in it passes CI, so
 # one package that needs a real migration holds every other update in its

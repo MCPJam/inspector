@@ -1,9 +1,10 @@
 // Scheduled triage reads PR data only. Only the merge App can submit a SHA-pinned squash.
 import { appendFileSync } from 'node:fs';
+import { repositoryScope } from './ci-scope.mjs';
 import { pathToFileURL } from 'node:url';
 
 const DEPENDABOT = 'dependabot[bot]';
-const ACTIONS_BOT = 'github-actions[bot]';
+
 // GitHub signs Dependabot's commits as `web-flow`. "Verified" alone only says
 // the committer signed: a person can sign a commit that names Dependabot as
 // its author.
@@ -32,7 +33,6 @@ export function createApi({ token, fetchImpl = fetch, baseUrl = 'https://api.git
   }
   return {
     get: (path) => request('GET', path),
-    post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
     async list(path) {
       const items = [];
@@ -42,11 +42,6 @@ export function createApi({ token, fetchImpl = fetch, baseUrl = 'https://api.git
         items.push(...batch);
         if (batch.length < 100) return items;
       }
-    },
-    async graphql(query, variables) {
-      const result = await request('POST', '/graphql', { query, variables });
-      if (result.errors?.length) throw new Error('GraphQL request failed');
-      return result.data;
     },
   };
 }
@@ -97,25 +92,12 @@ function fillUpdateTypes(message, entries) {
 }
 
 function changeLevel(from, to) {
-  const parts = (version) => /^v?\d+(\.\d+)*([-+][\w.+-]*)?$/.test(version ?? '') && version.replace(/^v/, '').split('.');
+  const parts = (version) =>
+    /^v?\d+(\.\d+)*([-+][\w.+-]*)?$/.test(version ?? '') && version.replace(/^v/, '').split('.');
   const [a, b] = [parts(from), parts(to)];
   if (!a || !b || from === to) return null;
   if (a[0] !== b[0]) return 'major';
   return a.length < 2 || b.length < 2 || a[1] !== b[1] ? 'minor' : 'patch';
-}
-
-// fetch-metadata's rule for reading the directory back out of the branch name.
-export function branchDirectory(ref, names, group) {
-  const delimiter = ref['dependabot'.length];
-  const chunks = ref.split(delimiter);
-  const pieces = (name) => name.replace('/', delimiter).split(delimiter).length;
-  let end = chunks.length - (delimiter === '-' ? 1 : 0);
-  if (group) end -= pieces(group);
-  else {
-    if (names.length > 1) end -= 1;
-    for (const name of names) end -= pieces(name);
-  }
-  return `/${chunks.slice(2, end).join('/')}`;
 }
 
 const isDependabotCommit = (item) =>
@@ -147,19 +129,45 @@ function classify(pr, commits) {
     return hold('GitHub Actions update — workflow pins are read by a person');
   }
 
-  const directory = branchDirectory(
-    pr.head.ref,
-    parsed[0].map((entry) => entry['dependency-name']),
-    parsed[0][0]['dependency-group'],
-  );
-  const updateType = UPDATE_TYPES.find((type) => entries.some((e) => e['update-type'] === type));
-  const level = updateType.split('-').at(-1);
-  const routine = level !== 'major' && entries.every(e => e['dependency-type'] === 'direct:development');
-  const reason = level === 'major' ? 'major version' : routine ? 'development update' : 'runtime update';
-  // The ruleset may list no required jobs. Verify the actual jobs for this SHA.
-  const extra = directory.startsWith('/examples/') ? ['Build examples']
-    : routine ? [] : [1, 2, 3, 4, 5, 6].map(n => `Inspector Tests ${n}/6`);
-  return { action: 'review', reason, required: [...CORE, ...extra] };
+  if (!['npm_and_yarn', 'uv'].includes(ecosystem)) return hold('unknown ecosystem');
+  if (entries.some((e) => e['update-type'].endsWith('-major'))) return hold('major version');
+  const routine = entries.every((e) => e['dependency-type'] === 'direct:development');
+  return { action: 'review', reason: routine ? 'development update' : 'runtime update' };
+}
+
+// Use the trusted checkout's scope, never paths inferred from the branch name.
+// Aggregate jobs can succeed even if their entire matrix was skipped.
+function coveringChecks(pr, changes) {
+  if (
+    !changes.length ||
+    changes.length !== pr.changed_files ||
+    changes.some((f) => f.status !== 'modified' || f.previous_filename)
+  )
+    return null;
+  const files = changes.map((f) => f.filename);
+  if (
+    new Set(files).size !== files.length ||
+    files.some(
+      (file) =>
+        !/^(?:python\/(?:pyproject\.toml|uv\.lock)|(?:[\w.-]+\/)*(?:package|package-lock)\.json)$/.test(file) ||
+        file.startsWith('.') ||
+        (file.startsWith('examples/') && file.split('/').length !== 4),
+    )
+  )
+    return null;
+  const scope = repositoryScope(files);
+  const required = [...CORE, ...scope.rest_lanes.map((l) => `Package tests (${l})`)];
+  if (files.some((file) => file.startsWith('examples/'))) required.push('Build examples');
+  for (let n = 1; n <= scope.inspector_shards; n++) {
+    required.push(n <= 6 ? `Inspector Tests ${n}/6` : `Inspector Tests (shard ${n}/18)`);
+  }
+  if (scope.python) {
+    required.push('Python SDK', 'Python SDK (macos-latest, 3.11)');
+    for (const os of ['ubuntu-latest', 'windows-latest']) {
+      for (const version of ['3.11', '3.15']) required.push(`Python SDK (${os}, ${version})`);
+    }
+  }
+  return required;
 }
 
 async function ciBlocker(api, repo, sha, required) {
@@ -169,116 +177,218 @@ async function ciBlocker(api, repo, sha, required) {
   if (total_count !== check_runs.length) return 'incomplete check results';
   const passed = new Set();
   for (const run of check_runs) {
-    if (run.head_sha !== sha || run.status !== 'completed' ||
-        !['success', 'neutral', 'skipped'].includes(run.conclusion)) return 'CI pending or failed';
+    if (
+      run.head_sha !== sha ||
+      run.status !== 'completed' ||
+      !['success', 'neutral', 'skipped'].includes(run.conclusion)
+    )
+      return 'CI pending or failed';
     if (run.app?.id === 15368 && run.conclusion === 'success') passed.add(run.name);
   }
-  const missing = required.filter(name => !passed.has(name));
+  const missing = required.filter((name) => !passed.has(name));
   if (missing.length) return `waiting for ${missing.join(', ')}`;
   const status = await api.get(`${path}/status?per_page=100`);
-  if (status.total_count !== status.statuses.length ||
-      status.statuses.some(s => s.state !== 'success')) return 'commit status pending or failed';
+  if (status.total_count !== status.statuses.length || status.statuses.some((s) => s.state !== 'success'))
+    return 'commit status pending or failed';
   return null;
 }
 
-async function approved(api, mergeApi, path, sha) {
+async function approved(api, team, path, sha) {
   // GitHub lists reviews oldest first. A comment leaves the previous decision intact.
   const latest = new Map();
   for (const review of await api.list(`${path}/reviews`)) {
     if (!['PENDING', 'COMMENTED'].includes(review.state)) latest.set(review.user?.id, review);
   }
   const decisions = [...latest.values()];
-  if (decisions.some(r => r.state === 'CHANGES_REQUESTED')) return false;
-  const humans = decisions.filter(r => r.state === 'APPROVED' && r.commit_id === sha &&
-    r.user?.type === 'User' && r.user.id && r.user.login !== DEPENDABOT);
+  if (decisions.some((r) => r.state === 'CHANGES_REQUESTED')) return false;
+  const humans = decisions.filter(
+    (r) =>
+      r.state === 'APPROVED' &&
+      r.commit_id === sha &&
+      r.user?.type === 'User' &&
+      r.user.id &&
+      r.user.login !== DEPENDABOT,
+  );
   if (!humans.length) return false;
-  const team = await mergeApi.list('/orgs/MCPJam/teams/pr-approvers/members');
-  return humans.some(r => team.some(m => m.id === r.user.id && m.type === 'User'));
+  return humans.some((r) => team.some((m) => m.id === r.user.id && m.type === 'User'));
 }
 
 function candidate(pr, repo) {
-  return pr.user?.login === DEPENDABOT && pr.head?.repo?.full_name === repo &&
-    pr.base?.ref === 'main' && pr.state === 'open' && pr.draft === false;
+  return (
+    pr.user?.login === DEPENDABOT &&
+    pr.head?.repo?.full_name === repo &&
+    pr.base?.ref === 'main' &&
+    pr.state === 'open' &&
+    pr.draft === false
+  );
 }
 
-async function processPull({ api, mergeApi, repo, number, dryRun }) {
+// A SHA-bound squash protects the head only. GitHub must enforce the base,
+// checks and fresh team review even if another actor merges during this run.
+function ruleBlockers(rules) {
+  const blockers = [];
+  const hasRule = (type, accepts) => rules.some((r) => r.type === type && accepts(r.parameters));
+  if (
+    !hasRule(
+      'pull_request',
+      (p) =>
+        p.required_approving_review_count > 0 &&
+        p.dismiss_stale_reviews_on_push &&
+        p.require_last_push_approval &&
+        p.required_reviewers?.some(
+          (r) =>
+            r.reviewer.type === 'Team' &&
+            r.reviewer.id === 21229868 &&
+            r.minimum_approvals > 0 &&
+            r.file_patterns.includes('**') &&
+            r.file_patterns.every((pattern) => ['**', '!docs/**'].includes(pattern)),
+        ),
+    )
+  ) {
+    blockers.push('main needs current team review enforcement');
+  }
+  if (
+    !hasRule(
+      'required_status_checks',
+      (p) =>
+        p.strict_required_status_checks_policy &&
+        CORE.every((name) => p.required_status_checks.some((c) => c.context === name && c.integration_id === 15368)),
+    )
+  ) {
+    blockers.push('main needs strict required Actions checks');
+  }
+  return blockers;
+}
+
+async function preflight(api, mergeApi, repo, appSlug) {
+  const rules = await api.get(`/repos/${repo}/rules/branches/main`);
+  const blockers = ruleBlockers(rules);
+  let team = [];
+  if (!mergeApi || appSlug !== 'mcpjam-inspector-dependabot') {
+    blockers.push('dedicated App unavailable, team review unverified');
+  } else {
+    const access = await mergeApi.get('/installation/repositories');
+    if (access.total_count !== 1 || access.repositories[0]?.full_name !== repo) {
+      blockers.push('unexpected App repository scope');
+    } else {
+      team = await mergeApi.list('/orgs/MCPJam/teams/pr-approvers/members');
+      if (!team.some((m) => m.type === 'User')) blockers.push('no visible human reviewers');
+    }
+  }
+  return { team, blocker: blockers.join(', ') };
+}
+
+const queued = (pulls) => pulls.some((pr) => pr.auto_merge && pr.base?.ref === 'main' && pr.user?.login === DEPENDABOT);
+
+async function processPull({ api, mergeApi, repo, number, dryRun, trustedSha, appSlug, initial, hasQueue, canarySha }) {
   const path = `/repos/${repo}/pulls/${number}`;
   const pr = await api.get(path);
   if (!candidate(pr, repo)) return { action: 'skip', reason: 'PR changed' };
   const sha = pr.head.sha;
   if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Missing or invalid head SHA');
-  // Native auto-merge can outlive the reviewed revision. Never queue a future merge.
-  if (pr.auto_merge && !dryRun) {
-    await api.graphql(
-      'mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }',
-      { id: pr.node_id },
-    );
-    if ((await api.get(path)).auto_merge) throw Error('native auto-merge is still enabled');
-  }
-
   const decision = classify(pr, await api.list(`${path}/commits`));
   const result = { sha, ...decision };
-  const report = async (outcome) => {
-    if (!dryRun) {
-      const commentsPath = `/repos/${repo}/issues/${number}/comments`;
-      const marker = `<!-- dependabot-triage:${sha} -->`;
-      const comments = await api.list(commentsPath);
-      if (!comments.some(c => c.user?.login === ACTIONS_BOT && c.body?.startsWith(marker))) {
-        const policy = decision.action === 'hold' ? 'Manual review and merge only.'
-          : 'Automatic squash requires a pr-approvers review on this commit and green CI.';
-        await api.post(commentsPath, { body: `${marker}\nDependabot triage for ${sha.slice(0, 10)} — ${decision.reason}. ${policy} At triage time — ${outcome}` });
-      }
-    }
-    return { ...result, outcome };
-  };
+  const report = (outcome) => ({ ...result, outcome });
+  if (canarySha && sha !== canarySha) return report('Outside the selected canary revision.');
+  if (pr.auto_merge) return report('Existing auto-merge queue needs manual reconciliation.');
   if (decision.action === 'hold') return report('Held.');
-  const blocker = await ciBlocker(api, repo, sha, decision.required);
+  const required = coveringChecks(pr, await api.list(`${path}/files`));
+  if (!required) return report('Incomplete or unexpected file list.');
+  const blocker = await ciBlocker(api, repo, sha, required);
   if (blocker) return report(blocker);
-  if (!mergeApi) return report('Merge App unavailable. A maintainer must merge manually.');
-  if (!await approved(api, mergeApi, path, sha)) return report('Waiting for a human review on this commit.');
-  if (dryRun) return { ...result, outcome: 'dry run' };
+  if (hasQueue) return report('Resolve existing Dependabot queues first.');
+  if (pr.mergeable !== true || pr.mergeable_state !== 'clean') return report('Rules or conflicts block this change.');
+  if (!/^[a-f0-9]{40}$/.test(trustedSha) || pr.base.sha !== trustedSha) return report('main moved since checkout.');
+  const diff = await api.get(`/repos/${repo}/compare/${trustedSha}...${sha}`);
+  if (diff.behind_by !== 0 || diff.status !== 'ahead') return report('Update branch to current base.');
+  if (initial.blocker) return report(initial.blocker);
+  if (!(await approved(api, initial.team, path, sha))) return report('Waiting for a human review on this commit.');
 
-  // Re-read both gates. The server also checks the SHA atomically at merge time.
-  const fresh = await api.get(path);
-  if (fresh.head.sha !== sha || !candidate(fresh, repo) || fresh.auto_merge) {
-    return { ...result, outcome: 'PR changed during the check' };
-  }
-  if (fresh.mergeable !== true || fresh.mergeable_state !== 'clean') return report('GitHub merge rules or conflicts block this change.');
-  const changed = await ciBlocker(api, repo, sha, decision.required);
+  const final = await preflight(api, mergeApi, repo, appSlug);
+  if (final.blocker) return report(final.blocker);
+  if (queued(await api.list(`/repos/${repo}/pulls?state=open`))) return report('Auto-merge queue changed.');
+  const changed = await ciBlocker(api, repo, sha, required);
   if (changed) return report(changed);
-  if (!await approved(api, mergeApi, path, sha)) return report('Review changed.');
+  if (!(await approved(api, final.team, path, sha))) return report('Review changed.');
+  const fresh = await api.get(path);
+  if (fresh.head.sha !== sha || fresh.base.sha !== trustedSha || !candidate(fresh, repo) || fresh.auto_merge) {
+    return report('PR changed during the check');
+  }
+  if (fresh.mergeable !== true || fresh.mergeable_state !== 'clean')
+    return report('Rules or conflicts block this change.');
+  if (dryRun) return report('eligible (dry run)');
   const response = await mergeApi.put(`${path}/merge`, { sha, merge_method: 'squash' });
   if (response.merged !== true) throw Error('GitHub declined the merge');
-  return { ...result, outcome: 'merged' };
+  return report('merged');
 }
 
-export async function run({ api, mergeApi, repo, dryRun = true, log = console.log }) {
+export async function run({
+  api,
+  mergeApi,
+  repo,
+  dryRun = true,
+  trustedSha,
+  appSlug,
+  canarySha,
+  requireReady = false,
+  log = console.log,
+}) {
   if (repo !== 'MCPJam/inspector') throw Error('Unexpected repository');
+  const initial = await preflight(api, mergeApi, repo, appSlug);
   const open = await api.list(`/repos/${repo}/pulls?state=open`);
+  const hasQueue = queued(open);
+  log(dryRun ? 'Read-only triage' : 'Live, at most one squash');
+  if (initial.blocker) log(`Activation blocked: ${initial.blocker}`);
+  if (hasQueue) log('Activation blocked: reconcile existing Dependabot auto-merge requests manually.');
+  if (requireReady && (initial.blocker || hasQueue))
+    throw Error('Merge preflight failed. See activation blockers above.');
   const results = [];
-  for (const { number } of open.filter(pr => candidate(pr, repo))) {
+  for (const { number } of open.filter((pr) => candidate(pr, repo))) {
     try {
-      const result = await processPull({ api, mergeApi, repo, number, dryRun });
+      const result = await processPull({
+        api,
+        mergeApi,
+        repo,
+        number,
+        dryRun,
+        trustedSha,
+        appSlug,
+        initial,
+        hasQueue,
+        canarySha,
+      });
       log(`#${number} @ ${result.sha ?? 'unknown'}: ${result.reason} — ${result.outcome ?? result.action}`);
       results.push({ number, ...result });
+      if (result.outcome === 'merged') break;
     } catch (error) {
       log(`::error::#${number}: ${error.message}`);
       results.push({ number, error: error.message });
+      // A lost response could conceal a completed merge. Never try a second PR.
+      if (!dryRun) break;
     }
   }
   return results;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY, MERGE_TOKEN, DRY_RUN } = process.env;
+  const env = process.env;
   const lines = [];
+  const scheduled =
+    env.GITHUB_EVENT_NAME === 'schedule' && env.GITHUB_RUN_ATTEMPT === '1' && env.GITHUB_REF === 'refs/heads/main';
   const results = await run({
-    api: createApi({ token: GITHUB_TOKEN }),
-    mergeApi: MERGE_TOKEN ? createApi({ token: MERGE_TOKEN }) : undefined,
-    repo: GITHUB_REPOSITORY,
-    dryRun: DRY_RUN !== '0',
-    log: (line) => { console.log(line); lines.push(line); },
+    api: createApi({ token: env.GITHUB_TOKEN }),
+    mergeApi: scheduled && env.MERGE_TOKEN ? createApi({ token: env.MERGE_TOKEN }) : undefined,
+    repo: env.GITHUB_REPOSITORY,
+    trustedSha: env.GITHUB_SHA,
+    appSlug: env.APP_SLUG,
+    canarySha: env.CANARY_SHA,
+    requireReady: Boolean(env.MERGE_MODE),
+    dryRun: !(scheduled && env.MERGE_MODE === 'live'),
+    log: (line) => {
+      console.log(line);
+      lines.push(line);
+    },
   });
-  if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
-  if (results.some(result => result.error)) process.exitCode = 1;
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
+  if (results.some((result) => result.error)) process.exitCode = 1;
 }
