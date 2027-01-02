@@ -254,6 +254,38 @@ test("the shipped allowlist parses and every rule says why", () => {
   );
 });
 
+test("climbs and reports may redirect to Servers and nowhere else", () => {
+  const path = join(
+    import.meta.dirname,
+    "..",
+    "inspector-driver.allowlist.json",
+  );
+  const rules = parseAllowlist(JSON.parse(readFileSync(path, "utf8")), path);
+  for (const id of ["climbs", "reports"]) {
+    const landedOn = (finalUrl) =>
+      findAllowRule(rules, {
+        kind: "wrong-route",
+        text: routeMismatch({
+          requestedUrl: `${BASE}/${id}`,
+          finalUrl,
+          surface: { id, canonicalPath: `/${id}`, routePatterns: [id] },
+        }),
+      });
+    assert.ok(landedOn(`${BASE}/p/abc/servers`), id);
+    for (const elsewhere of [
+      `${BASE}/p/abc/home`,
+      `${BASE}/p/abc/servers/1`,
+      "http://127.0.0.1:6275/p/abc/servers",
+    ]) {
+      assert.equal(landedOn(elsewhere), undefined, elsewhere);
+    }
+    for (const kind of ["http-500", "page-error", "no-app-shell"]) {
+      const text = `GET ${BASE}/api/${id}`;
+      assert.equal(findAllowRule(rules, { kind, text }), undefined, kind);
+    }
+  }
+});
+
 test("failing kinds are errors, failed requests and 4xx/5xx, never warnings", () => {
   for (const kind of [
     "console-error",
