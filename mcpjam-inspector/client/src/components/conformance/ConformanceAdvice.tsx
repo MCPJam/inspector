@@ -107,7 +107,8 @@ export function reportAdviceGroups(
       suite:
         SUITE_COPY[suiteKind as keyof typeof SUITE_COPY]?.title ?? suiteKind,
       readiness: savedEntries(advisories).flatMap((advisory) =>
-        advisory.kind === "readiness" &&
+        (advisory.kind === "readiness" ||
+          advisory.kind === "should-warning") &&
         typeof advisory.id === "string" &&
         typeof advisory.title === "string" &&
         typeof advisory.status === "string"
@@ -116,11 +117,14 @@ export function reportAdviceGroups(
                 id: advisory.id,
                 title: advisory.title,
                 specStrength:
-                  suiteKind === "protocol" &&
-                  advisory.id === "readiness-deprecated-feature-use" &&
-                  advisory.status === "SHOULD"
-                    ? "Deprecation Notice"
-                    : advisory.status,
+                  advisory.kind === "should-warning" &&
+                  advisory.status === "warned"
+                    ? "SHOULD"
+                    : suiteKind === "protocol" &&
+                        advisory.id === "readiness-deprecated-feature-use" &&
+                        advisory.status === "SHOULD"
+                      ? "Deprecation Notice"
+                      : advisory.status,
                 message:
                   typeof advisory.message === "string" ? advisory.message : "",
               },

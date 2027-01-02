@@ -1109,3 +1109,53 @@ describe("browser panel — holding the browser is being here", () => {
     expect(panel.touchSession).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([undefined, "conversation"])("serves a view-only Linux session without consulting E2B or admitting control (%s)", async (sessionId) => {
+  let bound = true;
+  const { call, lookupSession, leaseAction, sendInput } = build({
+    verifyToken: async () => ({ ...CLAIMS, sessionId }),
+    sandboxInfo: async ({ browserSessionId }) => ({
+      ok: true,
+      value: {
+        ...CLAIMS,
+        browserSessionId: bound ? browserSessionId : "other",
+        ownerUserId: CLAIMS.userId,
+        providerComputerId: "desktop",
+        pool: "test",
+        provider: "agent-sandbox",
+        status: "ready",
+      },
+    }),
+  });
+  const { DesktopViewer } = await import("../../../services/browserd/desktop-viewer");
+  const grant = vi.spyOn(DesktopViewer.prototype, "grant").mockResolvedValue({
+    provider: "agent-sandbox",
+    providerComputerId: "desktop",
+    pool: "test",
+    viewerUrl: "https://viewer.example",
+    access: { scope: "status", pass: "private-pass", refreshAt: Date.now()+30000, expiresAt: Date.now()+60000 },
+  });
+  const fetchStatus = vi.fn(async () => Response.json({ bootId: "linux" }));
+  vi.stubGlobal("fetch", fetchStatus);
+  try {
+    const response = await call("/session?ensure=1");
+    const body = await response.json();
+    expect(body).toMatchObject({ viewOnly: true, bootId: "linux", yours: false });
+    expect(JSON.stringify(body)).not.toContain("private-pass");
+    for (const path of ["/lease", "/input", "/state", "/viewport", "/pane-command"]) {
+      expect((await call(path, {method: path === "/state" ? "GET" : "POST"})).status).toBe(401);
+    }
+    const archive = await call("/profile/export", { method: "POST" });
+    expect(archive.status).toBe(200);
+    expect(archive.headers.get("x-browser-session-id")).toBe(sessionId ?? null);
+    bound = false;
+    expect((await call("/session")).status).toBe(401);
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+    expect(lookupSession).not.toHaveBeenCalled();
+    expect(leaseAction).not.toHaveBeenCalled();
+    expect(sendInput).not.toHaveBeenCalled();
+  } finally {
+    grant.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

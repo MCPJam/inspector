@@ -151,24 +151,23 @@ export const CLIENT_COMPARE_FIELDS: ReadonlyArray<HostConfigFieldDef> =
       isPublicCaniuseCapabilityField(field),
   );
 
-/**
- * Whether any published host actually carries a value for this field.
- *
- * A row whose every column reads "Not yet tested" answers nothing — it
- * advertises a question we have not asked yet. Fields added ahead of their
- * measurements therefore stay hidden until the first real host value lands,
- * and appear on their own the moment one does.
- *
- * Only public presets (Claude, ChatGPT, Copilot, Cursor, Slack, VS Code) reach
- * these surfaces, so "a host that is not MCPJam" holds by construction — the
- * emulator's own defaults can never light a row on their own.
- */
+// MCPJam enables these by default. Wait for a measurement from another
+// client before showing each row. An explicit false counts as a result.
+const needsExternalMeasurement = new Set([
+  "webmcp",
+  "appTools.mcpApps",
+  "appTools.webmcp",
+]);
+
 export function caniuseFieldHasPresetData(
   field: HostConfigFieldDef,
   subjects: Record<string, HostComparisonSubject>,
 ): boolean {
+  const skipMcpjam = needsExternalMeasurement.has(field.id);
   return Object.values(subjects).some(
-    (subject) => field.read(subject.config) !== undefined,
+    (subject) =>
+      (!skipMcpjam || subject.hostStyle !== "mcpjam") &&
+      field.read(subject.config) !== undefined,
   );
 }
 
@@ -299,6 +298,10 @@ export function getCaniuseSupportLevel(
       field.id.startsWith("sandbox.browserStorage.") ||
       field.id === "blockModelOnlyCalls" ||
       YES_NO_FIELD_IDS.has(field.id) ||
+      // MCPJam turns these on for every client; absent is that default, not
+      // a measurement of the host.
+      field.id === "webmcp" ||
+      field.id.startsWith("appTools.") ||
       field.id.startsWith("toolListChanged.") ||
       // Enum rather than boolean, so it resolves to "neutral" rather than
       // undefined when unset — and "neutral" renders as "Not supported".

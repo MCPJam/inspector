@@ -149,6 +149,8 @@ test("Inspector config and test setup run the whole Inspector suite", () => {
   for (const file of [
     "mcpjam-inspector/package.json",
     "mcpjam-inspector/vitest.config.ts",
+    "mcpjam-inspector/client/vitest.config.ts",
+    "mcpjam-inspector/client/vitest.node.config.ts",
     "mcpjam-inspector/client/src/test/factories.ts",
   ]) {
     assert.equal(pr([file]).inspector, "full", file);

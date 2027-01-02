@@ -10,6 +10,7 @@ import { ChevronRight, CircleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import type { HostThemeMode } from "@/lib/client-styles";
 import { resolveHostLogo } from "@/lib/host-logo";
+import { isAccountLimitStoppedIteration } from "@/lib/limit-refusal-adapter";
 import { runClientIdentity } from "../evals/helpers";
 import type { EvalIteration } from "../evals/types";
 import {
@@ -51,7 +52,7 @@ export function RunReviewQueue({
       const items = target.cells.get(row.key);
       if (!items || !matchesCellStatus(items)) return [];
       const failed = items.flatMap((item, index) =>
-        resultCounts([item]).failed
+        !isAccountLimitStoppedIteration(item) && resultCounts([item]).failed
           ? [{ id: item._id, number: item.iterationNumber ?? index + 1 }]
           : [],
       );

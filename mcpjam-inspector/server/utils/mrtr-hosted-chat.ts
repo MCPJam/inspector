@@ -41,7 +41,7 @@
  *    cached marks were stale), `mrtrToolParamHeadersAfterMismatch` lists the
  *    tools again and the leg is resent once, as on the local path.
  */
-import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
+import type { JSONValue, ModelMessage, ToolResultPart, ToolSet } from "ai";
 import type { UIMessageChunk } from "ai";
 import {
   mcpCallToolResultToModelOutputWithLinkedResources,
@@ -57,6 +57,7 @@ import {
 } from "@mcpjam/sdk";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { AUTH_CHALLENGE_REASON } from "@/shared/auth-challenge";
+import { truncateMiddleForModel } from "@/shared/mcp-resource-tools";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import {
   HOSTED_MRTR_DATA_PART_TYPE,
@@ -70,6 +71,7 @@ import {
   type ResumeMrtrOutcome,
 } from "./mrtr-hosted-collector.js";
 import { logger } from "./logger.js";
+import { getManagerConnections } from "./mcp-connections.js";
 import type { BearerSource } from "./run-bearer.js";
 
 /**
@@ -133,6 +135,8 @@ export type MrtrResumeRun = {
   traceTools?: (tools: ToolSet) => ToolSet;
   /** Told which pause this resume ends. */
   paused?: (pause: ResumedPause) => void;
+  /** The model's call this resume answers, as the history names it. */
+  call?: { toolName: string; input: unknown };
 };
 
 /** The tools a repeat runs with: traced by the engine when it lends a wrapper. */
@@ -255,6 +259,8 @@ export interface ResolveMrtrChatResumeDeps {
   manager: MCPClientManager;
   bearer: BearerSource;
   serverId: string;
+  /** The account that asked, as its question named it. */
+  connectionId?: string;
   serverName?: string;
   toolCallId: string;
   submission: MrtrResumeSubmission;
@@ -265,6 +271,8 @@ export interface ResolveMrtrChatResumeDeps {
   emit: (chunk: UIMessageChunk) => void;
   /** Told the pause the leg ends, once it has read the saved state. */
   onPause?: (pause: ResumedPause) => void;
+  /** The model's call the result answers. */
+  call?: MrtrResumeRun["call"];
   // Seams for testing.
   resume?: typeof resumeMrtrContinuationLeg;
   drive?: (
@@ -281,6 +289,7 @@ export async function buildMrtrToolResultMessage(
   result: CallToolResult,
   modelVisibleMcpToolResults: ModelVisibleMcpToolResults | undefined,
   manager: MCPClientManager,
+  connectionKey = serverId,
 ): Promise<ModelMessage> {
   // Resource-link hydration parity with `executeToolCallsFromMessages`: the
   // non-MRTR tool path reads embedded resource links so the model sees image /
@@ -288,7 +297,7 @@ export async function buildMrtrToolResultMessage(
   // resumed call preserves that behavior instead of emitting bare links.
   const readResource: McpLinkedResourceReader = ({ uri, options: readOptions }) =>
     manager.readResource(
-      serverId,
+      connectionKey,
       { uri },
       readOptions?.abortSignal ? { signal: readOptions.abortSignal } : undefined,
     );
@@ -328,6 +337,31 @@ export async function buildMrtrToolResultMessage(
       },
     ],
   } as unknown as ModelMessage;
+}
+
+/**
+ * The result a `read_mcp_resource` call returns once its paused read is
+ * answered: the same shape and size limit as a read that never paused.
+ * `undefined` for any other call, a server's own tool of that name included.
+ */
+function buildResumedReadMessage(
+  toolCallId: string,
+  call: MrtrResumeRun["call"],
+  result: object,
+): ModelMessage | undefined {
+  if (call?.toolName !== "read_mcp_resource" || !("contents" in result)) {
+    return undefined;
+  }
+  const { server, uri } = call.input as { server: string; uri: string };
+  const value = truncateMiddleForModel({ server, uri, contents: result.contents });
+  const part: ToolResultPart = {
+    type: "tool-result",
+    toolCallId,
+    toolName: call.toolName,
+    output: { type: "json", value: value as JSONValue },
+  };
+  // `result` is the browser's copy, kept as for a read that never paused.
+  return { role: "tool", content: [Object.assign(part, { result: value })] };
 }
 
 /** Build an error-text tool-result so the model can recover from a failed retry. */
@@ -371,13 +405,37 @@ export async function resolveMrtrChatResume(
   deps: ResolveMrtrChatResumeDeps,
 ): Promise<MrtrChatResumeResolution> {
   const resume = deps.resume ?? resumeMrtrContinuationLeg;
-  const { serverId, toolCallId } = deps;
+  const { serverId, connectionId, toolCallId } = deps;
+
+  // Only the account that asked may get the answer. MCP 2026-07-28
+  // (basic/patterns/mrtr, client requirement 4): `inputRequests` and
+  // `requestState` "MUST NOT be used for any other request". An answer that
+  // names no account runs on the server's own connection, whose binding the
+  // store then checks.
+  const connectionKey =
+    connectionId === undefined
+      ? serverId
+      : getManagerConnections(deps.manager)?.[serverId]?.find(
+          (connection) => connection.connectionId === connectionId,
+        )?.key;
+  if (connectionKey === undefined) {
+    const reason = "The account that asked is no longer connected.";
+    return {
+      kind: "recover",
+      reason,
+      toolResultMessage: buildErrorToolResultMessage(
+        toolCallId,
+        deps.call?.toolName ?? "tool",
+        `The tool call could not be completed: ${reason}`,
+      ),
+    };
+  }
 
   // Warm the connection: the client (and its negotiated identity, needed for
   // the binding fingerprint) must exist before the leg runs. `listTools` is not
   // an MRTR verb, so it can never itself return input_required.
-  await deps.manager.listTools(serverId);
-  const client = deps.manager.getManagedClient(serverId);
+  await deps.manager.listTools(connectionKey);
+  const client = deps.manager.getManagedClient(connectionKey);
   if (!client) {
     return {
       kind: "halted",
@@ -386,10 +444,14 @@ export async function resolveMrtrChatResume(
     };
   }
 
-  const negotiatedEra = resolveMrtrNegotiatedEra(deps.manager, serverId);
+  const negotiatedEra = resolveMrtrNegotiatedEra(deps.manager, connectionKey);
   const bindingFingerprint = computeMrtrBindingFingerprintFromManager(
     deps.manager,
-    { serverId, negotiatedEra, authPrincipal: deps.authPrincipal },
+    {
+      serverId: connectionKey,
+      negotiatedEra,
+      authPrincipal: deps.authPrincipal,
+    },
   );
 
   // Capture the tool name + the completed result across the leg so
@@ -434,7 +496,11 @@ export async function resolveMrtrChatResume(
         ?.arguments;
       const paramHeaders =
         state.method === "tools/call" && toolName !== undefined
-          ? await deps.manager.mrtrToolParamHeaders(serverId, toolName, args)
+          ? await deps.manager.mrtrToolParamHeaders(
+              connectionKey,
+              toolName,
+              args,
+            )
           : {};
       const resumeWith = (headers: Record<string, string>) =>
         resumeInputRequiredOperation(
@@ -456,7 +522,7 @@ export async function resolveMrtrChatResume(
         const retryHeaders =
           state.method === "tools/call" && toolName !== undefined
             ? await deps.manager.mrtrToolParamHeadersAfterMismatch(
-                serverId,
+                connectionKey,
                 toolName,
                 args,
                 { error, headers: paramHeaders },
@@ -472,7 +538,11 @@ export async function resolveMrtrChatResume(
   const emitContinuation = (event: MrtrContinuationEvent) => {
     deps.emit({
       type: HOSTED_MRTR_DATA_PART_TYPE,
-      data: event,
+      // A further question comes from the same account and call.
+      data:
+        event.kind === "input_required"
+          ? { ...event, connectionId, toolCallId }
+          : event,
       transient: true,
     } as unknown as UIMessageChunk);
   };
@@ -513,13 +583,17 @@ export async function resolveMrtrChatResume(
           reason: "continuation already completed; no result to resume",
         };
       }
+      const readMessage = buildResumedReadMessage(toolCallId, deps.call, result);
+      if (readMessage) {
+        return { kind: "complete", toolResultMessage: readMessage };
+      }
       // §Trap #9: reconstruct upstream callTool's output-schema assertion on
       // the final tool result (the requestWithSchema leg bypassed it). Runs
       // post-completion so a mismatch is a recoverable tool failure, not an
       // indeterminate wire.
       try {
         await deps.manager.assertMrtrToolOutputSchema(
-          serverId,
+          connectionKey,
           resolvedName,
           result,
         );
@@ -546,6 +620,7 @@ export async function resolveMrtrChatResume(
           result,
           deps.modelVisibleMcpToolResults,
           deps.manager,
+          connectionKey,
         ),
       };
     }

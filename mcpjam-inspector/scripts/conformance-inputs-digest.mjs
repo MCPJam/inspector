@@ -60,6 +60,7 @@ export const NOT_CONFORMANCE_INPUTS = Object.freeze([
   "slack-app/**",
   "soundcheck/**",
   "surface-core/**",
+  "testing/**",
   "vitest/**",
   "widget-react/**",
   // The Inspector's browser UI, desktop shell, hosted image and docs.

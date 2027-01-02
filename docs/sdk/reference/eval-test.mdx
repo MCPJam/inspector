@@ -193,6 +193,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalRunResult>
 | `concurrency` | `number`                                                 | No       | `5`     | Parallel test runs                                                                                                                                                                                 |
 | `retries`     | `number`                                                 | No       | `0`     | Retry failed tests                                                                                                                                                                                 |
 | `timeoutMs`   | `number`                                                 | No       | `30000` | Per-iteration wall-clock timeout in ms. The active prompt is aborted at this deadline, then given a 1 second grace period to settle so partial tool calls and trace history can still be captured. |
+| `onEvent`     | `(event: EvalRunEvent) => void \| Promise<void>`         | No       | -       | Ordered streaming observer for lifecycle and pre-grading trace events (`runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish`, `runFinish`). Receives copies so edits cannot alter grading; callback errors are recorded on `observerErrors` without changing results, and callbacks drain for up to 10 seconds at run end. Python SDK: `on_event` (`mcpjam.eval_run_events`). |
 | `onProgress`  | `ProgressCallback`                                       | No       | -       | Progress callback                                                                                                                                                                                  |
 | `onFailure`   | `(report: string) => void`                               | No       | -       | Called with a failure report if any iterations fail                                                                                                                                                |
 | `mcpjam`      | [`MCPJamReportingConfig`](/sdk/reference/eval-reporting) | No       | -       | Auto-save results to MCPJam                                                                                                                                                                        |
@@ -377,6 +378,7 @@ getResults(): EvalRunResult | null
 | `iterationDetails` | `IterationResult[]` | Detailed per-iteration results             |
 | `tokenUsage`       | `object`            | Aggregate and per-iteration token usage    |
 | `latency`          | `object`            | Latency stats (e2e, llm, mcp) with p50/p95 |
+| `observerErrors`   | `EvalObserverError[] \| undefined` | Set when `onEvent`, `onProgress`, or `onFailure` is supplied (empty array if none fail); records callback errors or timeouts during the 10-second end-of-run drain |
 
 #### IterationResult Type
 

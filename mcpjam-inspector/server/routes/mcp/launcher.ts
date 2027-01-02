@@ -92,9 +92,10 @@ export function createLauncherRoutes(registry: LauncherAttachRegistry) {
   });
 
   routes.post("/attach/:attachId/released", async (c) => {
-    const tabId = readTabId(await readJson(c.req.raw));
+    const body = await readJson(c.req.raw);
+    const tabId = readTabId(body);
     if (!tabId) return c.json({ code: "invalid_request", message: "tabId is required." }, 400);
-    const error = registry.released(c.req.param("attachId"), tabId);
+    const error = registry.released(c.req.param("attachId"), tabId, readString(body, "projectId"));
     return error ? fail(c, error) : c.json({ recorded: true });
   });
 
@@ -140,17 +141,17 @@ function readTabId(body: unknown): string | undefined {
 
 function parsePoll(body: unknown): LauncherTabPoll | undefined {
   if (!body || typeof body !== "object") return undefined;
-  const { focusedAt, signedIn, project } = body as Record<string, unknown>;
+  const { focusedAt, signedIn, project, releasing } = body as Record<string, unknown>;
   if (typeof focusedAt !== "number" || typeof signedIn !== "boolean") {
     return undefined;
   }
   if (project === null || project === undefined) {
-    return { focusedAt, signedIn, project: null };
+    return { focusedAt, signedIn, releasing: releasing === true, project: null };
   }
   const id = readString(project, "id");
   const name = readString(project, "name");
   if (!id || !name) return undefined;
-  return { focusedAt, signedIn, project: { id, name } };
+  return { focusedAt, signedIn, releasing: releasing === true, project: { id, name } };
 }
 
 function parseDecision(value: unknown): LauncherDecision | undefined {

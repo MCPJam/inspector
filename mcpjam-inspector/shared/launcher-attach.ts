@@ -59,6 +59,8 @@ export interface LauncherTabProject {
 
 /** What a tab reports each time it polls. */
 export interface LauncherTabPoll {
+  /** The tab still has cleanup queued or running, even across a project switch. */
+  releasing?: boolean;
   /** Last time this tab gained focus or became visible (epoch ms). */
   focusedAt: number;
   signedIn: boolean;

@@ -34,6 +34,7 @@ import {
 } from "../eval-iteration-payment.js";
 import type { McpjamModelLeaseScope } from "../mcpjam-model-lease.js";
 import type { EvalRunEvents } from "../eval-run-events.js";
+import type { EvalResultInput } from "../eval-reporting-types.js";
 import { redactTelemetryString } from "../telemetry-redaction.js";
 import type {
   SuiteFileCaseEngine,
@@ -51,7 +52,8 @@ import {
 import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.js";
 import { reportedChallenge } from "./auth-challenge-observer.js";
 import { authRequiredIssueMessage, refusalIssues } from "./case-run-base.js";
-import type { PlannedCase, SuiteFilePlan } from "./preflight.js";
+import type { PlannedCase } from "./preflight.js";
+import type { ClientPlan } from "./project-client.js";
 import type {
   SuiteFileAuthRequired,
   SuiteFileCaseRun,
@@ -73,6 +75,7 @@ export type EngineCaseOutcome = {
   /** The limits the engine reported running the case under. */
   limits?: SuiteFileCaseEngineResult["limits"];
   observations: EvalTrialObservation[];
+  evalResults: EvalResultInput[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
   issues: SuiteFileRunIssue[];
@@ -89,8 +92,8 @@ export type ExecuteCaseOnEngineArgs = {
   toolPolicy?: EvalSuiteFileToolPolicy;
   iterationTimeoutMs?: number;
   iterationConcurrency?: number;
-  /** Builds the case's model: the caller's factory, refusal attribution included. */
-  buildModel: (model: string, options: CreateModelOptions) => LanguageModel;
+  /** Builds the case's model for an iteration: the caller's factory, refusal attribution included. */
+  buildModel: (model: string, options: CreateModelOptions, iterationNumber?: number) => LanguageModel;
   modelOptions: CreateModelOptions;
   signal: AbortSignal;
   /** Meters one iteration before it starts; throws `EvalBillingError` when refused. */
@@ -98,6 +101,8 @@ export type ExecuteCaseOnEngineArgs = {
   events: EvalRunEvents;
   /** The refusal the case's model calls hit, if any (from the model factory). */
   refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string };
+  /** A rate limit or outage an iteration's own model calls hit and never recovered from. */
+  transientRefusalFor?: (iterationNumber: number) => SuiteFileRefusalAttribution | undefined;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
@@ -295,6 +300,54 @@ function observe(
   return { observation, evidence, ...(hash ? { hash } : {}), scorerIds };
 }
 
+function terminalStatusForUpload(
+  status: SuiteFileIterationEvidence["status"]
+): NonNullable<EvalResultInput["status"]> {
+  if (status === "pending" || status === "running") return "skipped";
+  return status;
+}
+
+function engineIterationToEvalResult(args: {
+  planned: PlannedCase;
+  iteration: SuiteFileCaseEngineIteration;
+  evidence: SuiteFileIterationEvidence;
+}): EvalResultInput {
+  const { planned, iteration, evidence } = args;
+  const firstPrompt = planned.testCase.steps.find(
+    (step) => step.kind === "prompt"
+  )?.prompt;
+  const status = terminalStatusForUpload(evidence.status);
+  return {
+    caseId: planned.testCase.id,
+    caseTitle: planned.testCase.title,
+    ...(planned.testCase.intent !== undefined
+      ? { intent: planned.testCase.intent }
+      : {}),
+    ...(firstPrompt !== undefined ? { query: firstPrompt } : {}),
+    passed: status === "completed" ? iteration.passed : false,
+    status,
+    ...(iteration.durationMs > 0 ? { durationMs: iteration.durationMs } : {}),
+    provider: planned.model.provider,
+    model: planned.model.canonicalModel ?? planned.model.effectiveModel,
+    ...(planned.expectedToolCalls
+      ? { expectedToolCalls: planned.expectedToolCalls }
+      : {}),
+    actualToolCalls: iteration.toolCalls,
+    tokens: {
+      input: iteration.usage.inputTokens,
+      output: iteration.usage.outputTokens,
+      total: iteration.usage.totalTokens,
+    },
+    ...(evidence.error !== undefined ? { error: evidence.error } : {}),
+    ...(iteration.trace !== undefined ? { trace: iteration.trace } : {}),
+    ...(planned.testCase.isNegativeTest ? { isNegativeTest: true } : {}),
+    metadata: {
+      ...(iteration.metadata ?? {}),
+      iterationNumber: iteration.iterationNumber,
+    },
+  };
+}
+
 export async function executeCaseOnEngine(
   args: ExecuteCaseOnEngineArgs
 ): Promise<EngineCaseOutcome> {
@@ -311,8 +364,8 @@ export async function executeCaseOnEngine(
         id: engineModelId(planned.model.effectiveModel, planned.model.provider),
         provider: planned.model.provider,
       },
-      createModel: () =>
-        args.buildModel(planned.model.effectiveModel, args.modelOptions),
+      createModel: (iterationNumber) =>
+        args.buildModel(planned.model.effectiveModel, args.modelOptions, iterationNumber),
       manager: args.manager,
       createClientManager: args.createClientManager,
       serverIds: args.serverIds,
@@ -349,7 +402,9 @@ export async function executeCaseOnEngine(
 
   const refusal = args.refusalFor();
   const observations: EvalTrialObservation[] = [];
+  const evalResults: EvalResultInput[] = [];
   const evidence: SuiteFileIterationEvidence[] = [];
+  const labels: SuiteFileRefusalAttribution[] = [];
   let hash: string | undefined;
   const scorerIds = new Set<string>();
   for (let index = 0; index < total; index += 1) {
@@ -380,7 +435,9 @@ export async function executeCaseOnEngine(
                 : iteration.error,
           }
         : iteration;
-    const observed = observe(caseId, withRefusal, refusal.kind);
+    const label = refusal.kind ?? args.transientRefusalFor?.(iterationNumber);
+    if (label !== undefined && iteration.status !== "completed") labels.push(label);
+    const observed = observe(caseId, withRefusal, label);
     // As the SDK's own case path reports each iteration (`eval-test-events.ts`):
     // the engine's own status, though the report names a refusal as the cause.
     const status = lifecycleOf(iteration.status);
@@ -401,6 +458,13 @@ export async function executeCaseOnEngine(
         : { type: "iterationNotStarted", caseId, completed: index + 1, total }
     );
     observations.push(observed.observation);
+    evalResults.push(
+      engineIterationToEvalResult({
+        planned,
+        iteration: withRefusal,
+        evidence: observed.evidence,
+      })
+    );
     evidence.push(observed.evidence);
     hash ??= observed.hash;
     for (const id of observed.scorerIds) scorerIds.add(id);
@@ -457,8 +521,9 @@ export async function executeCaseOnEngine(
     run,
     ...(result.limits ? { limits: result.limits } : {}),
     observations,
+    evalResults,
     blocks: evidence.flatMap((entry) => entry.policyBlocks),
-    refusals: refusal.kind !== undefined ? [refusal.kind] : [],
+    refusals: labels,
     issues,
   };
 }
@@ -466,7 +531,7 @@ export async function executeCaseOnEngine(
 /** What `executeCase` hands the app's engine path. */
 export type AppEngineCaseArgs = {
   engine: SuiteFileCaseEngine;
-  plan: SuiteFilePlan;
+  plan: ClientPlan;
   planned: PlannedCase;
   base: ExecuteCaseOnEngineArgs["base"];
   credentials: ResolvedInferenceCredentials;
@@ -493,16 +558,19 @@ export const APP_DEFAULT_CLIENT: Readonly<Record<string, unknown>> = {
 };
 
 /**
- * The client config the engine runs the case under: the emulated template or
- * the app's default client, then the file's own defaults, as a hosted file
- * suite stores them. `--host` never starts the real client, so a template's
- * runtime (`harness`, and the `computer` it runs on) is left out.
+ * The client config the engine runs the case under: the emulated template,
+ * the project's client (the file's, else its default), or the default
+ * client's seed when neither could be read, then the file's own defaults, as
+ * a hosted file suite stores them. `--host` never starts the real client, so
+ * a template's runtime (`harness`, and the `computer` it runs on) is left out.
  */
-export function hostConfigFor(plan: SuiteFilePlan): Record<string, unknown> {
+export function hostConfigFor(plan: ClientPlan): Record<string, unknown> {
   const { systemPrompt, temperature } = plan.settings;
   const client: Record<string, unknown> = plan.host
     ? { ...plan.host.json }
-    : { ...APP_DEFAULT_CLIENT };
+    : plan.client
+      ? { ...plan.client.json }
+      : { ...APP_DEFAULT_CLIENT };
   delete client.harness;
   delete client.computer;
   return {
@@ -520,11 +588,24 @@ export async function executeCaseOnAppEngine(
   const model = planned.model;
   const connection = args.credentials.mcpjam;
   const refusal: { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string } = {};
-  const buildModel = attributingModelFactory(
+  // An iteration's rate limits and outages, as the SDK's own path keeps them
+  // (`run-suite-file.ts`): only for the iteration the engine named, and gone
+  // once a retry of its calls recovers.
+  const transient = new Map<number, SuiteFileRefusalAttribution[]>();
+  const buildModel = (
+    name: string,
+    options: CreateModelOptions,
+    iterationNumber?: number
+  ) => attributingModelFactory(
     args.buildBaseModel,
     model.rail,
     (kind, error) => {
-      if (!isTerminalRefusal(kind)) return;
+      if (!isTerminalRefusal(kind)) {
+        if (iterationNumber !== undefined) {
+          transient.set(iterationNumber, [...(transient.get(iterationNumber) ?? []), kind]);
+        }
+        return;
+      }
       refusal.kind ??= kind;
       if (kind === "orgPolicy") refusal.orgPolicyCode ??= orgPolicyRefusalCode(error);
       refusal.error ??=
@@ -533,8 +614,11 @@ export async function executeCaseOnAppEngine(
           : refusalMessage(error);
       args.onStop(kind);
       args.caseController.abort(new Error(`stopped: ${refusal.error}`));
+    },
+    () => {
+      if (iterationNumber !== undefined) transient.delete(iterationNumber);
     }
-  );
+  )(name, options);
   const prompts = planned.testCase.steps.filter(
     (step) => step.kind === "prompt"
   );
@@ -581,6 +665,7 @@ export async function executeCaseOnAppEngine(
     },
     events: args.events,
     refusalFor: () => refusal,
+    transientRefusalFor: (iterationNumber) => transient.get(iterationNumber)?.[0],
     onStop: args.onStop,
   });
 }

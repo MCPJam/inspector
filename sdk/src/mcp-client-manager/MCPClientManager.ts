@@ -1,3 +1,4 @@
+import { negotiationDiagnostics } from "./negotiation-diagnostics.js";
 import { requireCompleteDiscovery } from "../discovery-result.js";
 import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
@@ -37,11 +38,13 @@ import {
   EventsListChangedNotificationMethod,
   listEventsExt,
   pollEventsExt,
+  sendEventsProbe,
   sendEventsRequest,
   subscribeEventsExt,
   unsubscribeEventsExt,
   type EventsCallContext,
   type EventsPollParams,
+  type EventsRequestMethod,
   type EventsSubscribeParams,
   type EventsUnsubscribeOutcome,
 } from "./events-ext.js";
@@ -87,6 +90,7 @@ import {
   type AuthChallengeRecorder,
 } from "./http-error-fetch.js";
 import { applyManagedDiscoveryCapabilities } from "./managed-discovery-capabilities.js";
+import { withConnectDeadline } from "./connect-deadline.js";
 import {
   resolveToolSecuritySchemes,
   type ToolSecuritySchemeResolution,
@@ -156,8 +160,6 @@ import {
   isAuthError,
   isUnauthorized401,
   isInsufficientScopeError,
-  unwrapEraNegotiationCause,
-  classifyNegotiationFailureClass,
   readModernVersionRefusal,
   readUnsupportedVersionFailure,
 } from "./errors.js";
@@ -993,6 +995,52 @@ export class MCPClientManager {
   }
 
   /**
+   * One `events/*` request that carries exactly `params`, with the result left
+   * as the server sent it. For conformance probes, which grade the server's
+   * answer and so must not have a client helper fill in or reject anything.
+   * `stream` reports the request id and the stream's end, as
+   * {@link openEventsStream} does.
+   */
+  async probeServerEvents(
+    serverId: string,
+    method: EventsRequestMethod,
+    params: Record<string, unknown>,
+    options?: ClientRequestOptions & {
+      stream?: {
+        onRequestId: (id: string | number) => void;
+        onRequestStreamEnd: () => void;
+      };
+    }
+  ): Promise<Record<string, unknown>> {
+    await this.ensureConnected(serverId, options?.signal);
+    const client = this.getClientOrThrow(serverId);
+    this.assertEventsDeclared(serverId, method);
+    const { stream, ...requestOptions } = options ?? {};
+    const streamKey = `stream_${crypto.randomUUID()}`;
+    const unregister = stream
+      ? this.eventStreamTapFor(serverId).register(streamKey, stream)
+      : undefined;
+    try {
+      return await sendEventsProbe(
+        client,
+        method,
+        stream
+          ? {
+              ...params,
+              _meta: {
+                ...(params._meta as Record<string, unknown> | undefined),
+                [EVENTS_STREAM_KEY_META]: streamKey,
+              },
+            }
+          : params,
+        this.withTimeout(serverId, requestOptions)
+      );
+    } finally {
+      unregister?.();
+    }
+  }
+
+  /**
    * Gets the configuration for a server.
    */
   getServerConfig(serverId: string): MCPServerConfig | undefined {
@@ -1227,7 +1275,7 @@ export class MCPClientManager {
       this.emitNegotiationOutcome(serverId, config, "connected", undefined);
       return client;
     } catch (error) {
-      this.emitNegotiationOutcome(serverId, config, "failed", error);
+      this.emitNegotiationOutcome(serverId, config, "failed", error, signal);
       throw error;
     } finally {
       cleanup();
@@ -1251,7 +1299,8 @@ export class MCPClientManager {
     serverId: string,
     config: MCPServerConfig,
     outcome: "connected" | "failed",
-    error: unknown
+    error: unknown,
+    signal?: AbortSignal
   ): void {
     const logger = this.negotiationOutcomeLogger;
     if (!logger) {
@@ -1279,18 +1328,10 @@ export class MCPClientManager {
 
       let negotiatedEra: "legacy" | "modern" | undefined;
       let negotiatedProtocolVersion: string | undefined;
-      let failureClass: string | undefined;
       if (outcome === "connected") {
         negotiatedProtocolVersion =
           this.getInitializationInfo(serverId)?.protocolVersion;
         negotiatedEra = this.getManagedClient(serverId)?.getProtocolEra?.();
-      } else {
-        // Unwrap an auto-probe `SdkError(EraNegotiationFailed)` so the class
-        // reported is the real transport error (e.g. `UnauthorizedError`),
-        // not the opaque negotiation wrapper.
-        failureClass = classifyNegotiationFailureClass(
-          unwrapEraNegotiationCause(error)
-        );
       }
 
       logger({
@@ -1302,7 +1343,7 @@ export class MCPClientManager {
         ...(negotiatedProtocolVersion !== undefined
           ? { negotiatedProtocolVersion }
           : {}),
-        ...(failureClass !== undefined ? { failureClass } : {}),
+        ...(outcome === "failed" ? negotiationDiagnostics(error, signal) : {}),
       });
     } catch {
       // Telemetry must never disturb connection control flow.
@@ -4128,9 +4169,10 @@ export class MCPClientManager {
       signal?.throwIfAborted();
       state.transport = sseTransport;
       this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
-      await this.awaitWithAbort(
+      await withConnectDeadline(
         client.connect(wrapped, { timeout, signal }),
-        signal
+        timeout,
+        (attempt) => this.awaitWithAbort(attempt, signal)
       );
       return sseTransport;
     } catch (error) {
@@ -4380,7 +4422,7 @@ export class MCPClientManager {
       }
     } catch (error) {
       if (config) {
-        this.emitNegotiationOutcome(serverId, config, "failed", error);
+        this.emitNegotiationOutcome(serverId, config, "failed", error, signal);
       }
       throw error;
     }

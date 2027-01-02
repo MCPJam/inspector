@@ -144,7 +144,11 @@ export function useLauncherAttach(options: UseLauncherAttachOptions): void {
         // A request delivered after its cancellation is a new one, such as a
         // dev command that quit and started again under the same id.
         if (task.kind === "attach") cancelled.delete(task.attachId);
-        run(`${task.kind}:${task.attachId}`, () =>
+        const key =
+          task.kind === "release"
+            ? `release:${JSON.stringify([task.attachId, task.decision.projectId])}`
+            : `attach:${task.attachId}`;
+        run(key, () =>
           task.kind === "attach" ? handleAttach(task) : handleRelease(task),
         );
       }
@@ -358,7 +362,7 @@ export function useLauncherAttach(options: UseLauncherAttachOptions): void {
         saved !== undefined && targetsMatch(savedTarget(saved), task.server);
       if (!unchanged) {
         previousSelection.delete(task.attachId);
-        await reportLauncherReleased(task.attachId, tabId);
+        await reportLauncherReleased(task.attachId, tabId, decision.projectId);
         return;
       }
       if (decision.createdByAttach) {
@@ -370,7 +374,7 @@ export function useLauncherAttach(options: UseLauncherAttachOptions): void {
           description: "Your dev command stopped. The saved server is unchanged.",
         });
       }
-      await reportLauncherReleased(task.attachId, tabId);
+      await reportLauncherReleased(task.attachId, tabId, decision.projectId);
     };
 
     const tick = async () => {
@@ -378,7 +382,9 @@ export function useLauncherAttach(options: UseLauncherAttachOptions): void {
       try {
         // A tab is eligible only once its project and that project's saved
         // servers are loaded; until then it must not be handed a request.
+        const releasing = [...inFlight].some((key) => key.startsWith("release:"));
         const response = await pollLauncherTasks(tabId, {
+          ...(releasing ? { releasing } : {}),
           focusedAt,
           signedIn: project !== null,
           project,

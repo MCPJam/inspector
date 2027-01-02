@@ -1,3 +1,4 @@
+import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import type { OAuthConnection } from "@/shared/oauth-connections";
 import {
@@ -37,11 +38,17 @@ export function pickableHosts<
   webClientsEnabled: boolean,
   keep: Iterable<string | null | undefined> = [],
 ): T[] {
-  if (webClientsEnabled) return [...hosts];
   const kept = new Set(keep);
-  return hosts.filter(
-    (host) => kept.has(host.hostId) || !webClientVendorOfHost(host),
-  );
+  return hosts.filter((host) => {
+    // Neither the web flag nor a stale selection qualifies an app driver.
+    if (
+      isAppHarness(host.runtime) ||
+      isAppHarness(effectiveHarnessId(host))
+    ) {
+      return false;
+    }
+    return webClientsEnabled || kept.has(host.hostId) || !webClientVendorOfHost(host);
+  });
 }
 
 /** The vendor's site as people know it, such as claude.ai. */

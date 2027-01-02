@@ -13,6 +13,7 @@ import { serverSkillBanner } from "../computers/server-skill-reads";
 import {
   actingServerSkillGateCanFire,
   applyActingServerSkillGate,
+  replaceActingServerSkillGateWithRefusal,
   unwrapActingServerSkillGate,
 } from "../server-skill-acting-gate";
 
@@ -104,5 +105,75 @@ describe("the acting-skill gate", () => {
     expect(
       actingServerSkillGateCanFire({ web_search: tools.web_search }, acting),
     ).toBe(false);
+  });
+
+  it("gates read_mcp_resource while a server skill is loaded and supports selective refusal replacement", async () => {
+    const readExec = vi.fn().mockResolvedValue({ ok: true });
+    const bashExec = vi.fn().mockResolvedValue({ ok: true });
+    const tools: Record<string, unknown> = applyActingServerSkillGate({
+      bash: { needsApproval: false, execute: bashExec },
+      read_mcp_resource: {
+        needsApproval: false,
+        execute: readExec,
+        _toolOrigin: "builtin",
+      },
+    });
+
+    const askRead = (
+      tools.read_mcp_resource as {
+        needsApproval: (input: unknown, options: unknown) => Promise<boolean>;
+      }
+    ).needsApproval;
+    expect(await askRead({}, { messages: acting })).toBe(true);
+    expect(await askRead({}, { messages: [] })).toBe(false);
+
+    // Local org runtime swaps read_mcp_resource to a call-time refusal first,
+    // so only bash / read_server_resource trigger a whole-turn refusal.
+    const withoutReadGate = replaceActingServerSkillGateWithRefusal(
+      { read_mcp_resource: tools.read_mcp_resource },
+      "refused",
+      ["read_mcp_resource"],
+    );
+    expect(actingServerSkillGateCanFire(withoutReadGate, acting)).toBe(false);
+    expect(
+      await (
+        withoutReadGate.read_mcp_resource as {
+          execute: (input: unknown, options: unknown) => Promise<unknown>;
+        }
+      ).execute({}, { messages: acting }),
+    ).toEqual({ error: "refused" });
+    expect(readExec).not.toHaveBeenCalled();
+
+    // When no server skill is in context, execute still runs normally.
+    expect(
+      await (
+        withoutReadGate.read_mcp_resource as {
+          execute: (input: unknown, options: unknown) => Promise<unknown>;
+        }
+      ).execute({}, { messages: [] }),
+    ).toEqual({ ok: true });
+    expect(readExec).toHaveBeenCalledTimes(1);
+
+    // Selective replacement leaves bash gated.
+    const onlyReadReplaced = replaceActingServerSkillGateWithRefusal(
+      tools,
+      "refused",
+      ["read_mcp_resource"],
+    );
+    expect(actingServerSkillGateCanFire(onlyReadReplaced, acting)).toBe(true);
+  });
+
+  it("does not gate an MCP server's own tool named read_mcp_resource", () => {
+    const serverTool = {
+      needsApproval: false,
+      execute: vi.fn(async () => ({ ok: true })),
+      _serverId: "docs",
+    };
+    const tools = applyActingServerSkillGate({
+      read_mcp_resource: serverTool,
+    });
+
+    expect(tools.read_mcp_resource).toBe(serverTool);
+    expect(actingServerSkillGateCanFire(tools, acting)).toBe(false);
   });
 });

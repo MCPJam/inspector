@@ -2254,6 +2254,61 @@ class ReportEvalResultsInput(_Model):
     mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
 
 
+class EventsConformanceTriggerWait(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["wait"]
+
+
+class EventsConformanceTriggerTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["tool"]
+    delay_ms: int | None = Field(default=None, alias="delayMs")
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EventsConformanceTriggerUrl(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["url"]
+    delay_ms: int | None = Field(default=None, alias="delayMs")
+    url: str
+    headers: dict[str, str] | None = Field(default=None)
+    body: dict[str, Any] | None = Field(default=None)
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+
+
+class EventsConformanceModeTarget(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    event_name: str = Field(alias="eventName")
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
+    arguments: dict[str, Any] | None = Field(default=None)
+    trigger: EventsConformanceTrigger | None = Field(default=None)
+
+
+class EventsConformanceTargets(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    webhook: EventsConformanceModeTarget | None = Field(default=None)
+    poll: EventsConformanceModeTarget | None = Field(default=None)
+    push: EventsConformanceModeTarget | None = Field(default=None)
+
+
+class RunConformanceConfigEvents(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"] | None = Field(default=None)
+    receiver: Any | None = Field(default=None)
+    targets: EventsConformanceTargets | None = Field(default=None)
+    check_inputs: dict[str, EventsConformanceModeTarget] | None = Field(default=None, alias="checkInputs")
+    event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
+    trigger_event: Any | None = Field(default=None, alias="triggerEvent")
+    run_timeout_seconds: int | None = Field(default=None, alias="runTimeoutSeconds")
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
+    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-poll-delivery", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-delivery", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"] | str] | None = Field(default=None, alias="checkIds")
+    push_heartbeat_wait_ms: int | None = Field(default=None, alias="pushHeartbeatWaitMs")
+    cleanup_timeout_ms: int | None = Field(default=None, alias="cleanupTimeoutMs")
+
+
 class RunConformanceConfigProtocolInputRequiredProbe(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
@@ -2541,7 +2596,9 @@ class RunConformanceConfigTasks(_Model):
 class RunConformanceConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server: StdioServerConfig | HttpServerConfig
-    suites: list[Literal["protocol", "apps", "tasks", "oauth"]] | None = Field(default=None)
+    suites: list[Literal["protocol", "apps", "tasks", "oauth", "events"]] | None = Field(default=None)
+    run_timeout_seconds: int | None = Field(default=None, alias="runTimeoutSeconds")
+    events: RunConformanceConfigEvents | None = Field(default=None)
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     protocol: RunConformanceConfigProtocol | None = Field(default=None)
     oauth: RunConformanceConfigOauth | None = Field(default=None)
@@ -2678,11 +2735,16 @@ class EventsConformanceConfig(_Model):
     server_id: str = Field(alias="serverId")
     profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"]
     receiver: Any | None = Field(default=None)
+    targets: EventsConformanceTargets | None = Field(default=None)
+    check_inputs: dict[str, EventsConformanceModeTarget] | None = Field(default=None, alias="checkInputs")
     event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
     trigger_event: Any | None = Field(default=None, alias="triggerEvent")
+    run_timeout_seconds: int | None = Field(default=None, alias="runTimeoutSeconds")
     wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
-    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"]] | None = Field(default=None, alias="checkIds")
+    replay_limit: int | None = Field(default=None, alias="replayLimit")
+    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-poll-delivery", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-delivery", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"] | str] | None = Field(default=None, alias="checkIds")
     push_heartbeat_wait_ms: int | None = Field(default=None, alias="pushHeartbeatWaitMs")
+    cleanup_timeout_ms: int | None = Field(default=None, alias="cleanupTimeoutMs")
 
 
 class SuiteFileServerBinding(_Model):
@@ -2827,6 +2889,9 @@ OAuthProfile = OAuthProfileV1 | OAuthProfileV2
 
 
 EvalTraceInput = str | list[EvalTraceInput1Item] | dict[str, Any]
+
+
+EventsConformanceTrigger = EventsConformanceTriggerWait | EventsConformanceTriggerTool | EventsConformanceTriggerUrl
 
 
 RunConformanceConfigOauthAuth = RunConformanceConfigOauthAuthInteractive | RunConformanceConfigOauthAuthHeadless | RunConformanceConfigOauthAuthClientCredentials

@@ -32,9 +32,8 @@
  *    asking whether `process` exists, and under vitest it does, so Replay
  *    would silently never set up. The flag is Sentry's own switch for "this
  *    is a browser bundle", which the shipped client is.
- *  - `Math.random`, pinned low and deterministic: Sentry's replay session
- *    sample rate (0.1) and trace sample rate (0.1) are the app's; pinning the
- *    draw picks the sampled branch every run instead of one run in ten.
+ *  - `Math.random` uses the same deterministic sequence as the Playwright
+ *    harness so both exercise the same SDK sampling decisions.
  *
  * jsdom cannot run PostHog's network plugin (it reads `PerformanceObserver`
  * resource entries jsdom never produces) or Sentry's compression worker.
@@ -220,7 +219,7 @@ export interface TelemetryHarness {
   mark(): number;
 }
 
-/** Deterministic, always below the app's 0.1 sample rates. */
+/** Keep draws below 0.05 to make sampling decisions reproducible. */
 function pinRandom() {
   let state = 0x2545f491;
   vi.spyOn(Math, "random").mockImplementation(() => {

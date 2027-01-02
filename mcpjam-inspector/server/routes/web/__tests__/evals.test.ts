@@ -13,6 +13,8 @@ import { guestRateLimitMiddleware } from "../../../middleware/guest-rate-limit.j
 import { previewCatalogHash } from "../../v1/climb-target.js";
 import type { BenchmarkLaunch } from "../../../services/evals/benchmark-launch.js";
 import { createConvexClient } from "../../../services/evals/route-helpers.js";
+import { evalPluginForms } from "../../../services/evals/eval-plugin-forms.js";
+vi.mock("../../../services/evals/eval-plugin-forms.js", { spy: true });
 import evalsRoutes, { startHostedEval } from "../evals.js";
 import { mapRuntimeError, webError } from "../errors.js";
 import {
@@ -20,6 +22,7 @@ import {
   issueGuestToken,
 } from "../../../services/guest-token.js";
 import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const {
   environmentQueryMock,
@@ -299,16 +302,6 @@ function postScriptedJourney(reviewedCapability: unknown) {
     { ...scriptedJourneyBody, reviewedCapability },
     token,
   );
-}
-
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 async function flushPromises() {
@@ -1161,6 +1154,7 @@ describe("web routes — evals", () => {
         model: "openai/gpt-5-mini",
         provider: "openai",
         compareRunId: "cmp_stream",
+        hostConfigOverride: { hostStyle: "chatgpt" },
         // Pins and knobs on the ONE eval route that builds its own manager
         // rather than going through the wrappers that extract them. Its
         // schema has always accepted these; until the extraction below it
@@ -1179,6 +1173,7 @@ describe("web routes — evals", () => {
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     await expect(response.text()).resolves.toContain('"type":"trace_snapshot"');
     expect(streamEvalTestCaseWithManagerMock).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(evalPluginForms).mock.calls.at(-1)?.[2]).toEqual({ hostStyle: "chatgpt" });
     expect(streamEvalTestCaseWithManagerMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         projectId: "project-1",
@@ -1312,6 +1307,9 @@ describe("web routes — evals", () => {
           token,
         );
         expect(response.status).toBe(200);
+        if (handlerMock === streamEvalTestCaseWithManagerMock) {
+          expect(vi.mocked(evalPluginForms).mock.calls.at(-1)?.[0]).toBe("delegated-jwt");
+        }
         expect(handlerMock.mock.calls[0]?.[1]).toEqual(
           expect.objectContaining({ convexAuthToken: "delegated-jwt" }),
         );

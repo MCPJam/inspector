@@ -11,11 +11,12 @@ import { stampSentryEvent, stampSentrySpanJson, stampSentrySpanStart, stampSentr
 
 let sequence = 0;
 const eventId = () => (++sequence).toString(16).padStart(32, "0");
+const traceId = "c".repeat(32);
 const spanId = () => (++sequence).toString(16).padStart(16, "0");
 function sender() {
   const send = vi.fn(async (_envelope: Envelope) => ({}));
   const full = vi.fn((_type: string, payload: Record<string, unknown>) => payload);
-  const transport = withStrictSentryTransport({ send, flush: vi.fn(async () => true) }, full);
+  const transport = withStrictSentryTransport({ send, flush: vi.fn(async () => true) }, full, "hosted");
   const deliver = (type: string, payload: object) => transport.send([{}, [[{ type }, payload]]] as never);
   return { send, full, deliver, transport };
 }
@@ -27,8 +28,8 @@ it("rebuilds unknown errors, transactions and spans and denies other envelope fa
   const unsafe = { message: "SENTINEL", extra: { prompt: "SENTINEL" }, user: { email: "SENTINEL" } };
   const items = [
     [{ type: "event", filename: "SENTINEL" }, { ...unsafe, exception: { values: [{ type: "TypeError", value: "SENTINEL" }] } }],
-    [{ type: "transaction" }, { ...unsafe, spans: [{ ...unsafe, span_id: spanId() }] }],
-    [{ type: "span" }, { ...unsafe, span_id: spanId() }],
+    [{ type: "transaction" }, { ...unsafe, spans: [{ ...unsafe, trace_id: traceId, span_id: spanId() }] }],
+    [{ type: "span" }, { ...unsafe, trace_id: traceId, span_id: spanId() }],
     ...["replay_event", "replay_recording", "attachment", "profile", "session", "log", "unknown"].map((type) => [{ type }, unsafe]),
   ];
   await transport.send([{ trace: "SENTINEL" }, items] as never);
@@ -62,16 +63,16 @@ it("never relaxes standalone spans or strict children inside full transactions",
   const root = spanId();
   stampSentrySpanStart({ spanContext: () => ({ spanId: root }) });
   policy.strict = true;
-  const child = { span_id: spanId(), description: "SENTINEL", data: { content: "SENTINEL" } };
+  const child = { trace_id: traceId, span_id: spanId(), description: "SENTINEL", data: { content: "SENTINEL" } };
   stampSentrySpanStart({ spanContext: () => ({ spanId: child.span_id }) });
   policy.strict = false;
   expect(stampSentrySpanJson(child)).toBe(child);
   await deliver("span", child);
-  const transaction = { type: "transaction", event_id: eventId(), contexts: { trace: { span_id: root } }, spans: [child] };
+  const transaction = { type: "transaction", event_id: eventId(), contexts: { trace: { trace_id: traceId, span_id: root } }, spans: [child] };
   stampSentryEvent(transaction);
   await deliver("transaction", transaction);
   expect(JSON.stringify(send.mock.calls)).not.toContain("SENTINEL");
-  const full = { span_id: spanId(), data: { content: "FULL_POSITIVE" } };
+  const full = { trace_id: traceId, span_id: spanId(), data: { content: "FULL_POSITIVE" } };
   stampSentrySpanStart({ spanContext: () => ({ spanId: full.span_id }) });
   stampSentrySpanJson(full);
   await deliver("span", full);
@@ -155,16 +156,16 @@ it("does not miss a strict child beyond the first hundred full spans", async () 
   const root = spanId();
   stampSentrySpanStart({ spanContext: () => ({ spanId: root }) });
   const spans = Array.from({ length: 101 }, () => {
-    const span = { span_id: spanId(), description: "full" };
+    const span = { trace_id: traceId, span_id: spanId(), description: "full" };
     stampSentrySpanStart({ spanContext: () => ({ spanId: span.span_id }) });
     return stampSentrySpanJson(span);
   });
   policy.strict = true;
-  const child = { span_id: spanId(), description: "SENTINEL" };
+  const child = { trace_id: traceId, span_id: spanId(), description: "SENTINEL" };
   stampSentrySpanStart({ spanContext: () => ({ spanId: child.span_id }) });
   policy.strict = false;
   spans.push(stampSentrySpanJson(child));
-  const event = { type: "transaction", event_id: eventId(), contexts: { trace: { span_id: root } }, spans };
+  const event = { type: "transaction", event_id: eventId(), contexts: { trace: { trace_id: traceId, span_id: root } }, spans };
   stampSentryEvent(event);
   await deliver("transaction", event);
   expect(JSON.stringify(send.mock.calls)).not.toContain("SENTINEL");
@@ -175,7 +176,7 @@ it("reports denied recordings and reconstructs client counters and full-event he
   policy.strict = false;
   const send = vi.fn(async (_value: Envelope) => ({}));
   const drop = vi.fn();
-  const transport = withStrictSentryTransport({ send, flush: async () => true }, (_type, payload) => payload, () => false, drop);
+  const transport = withStrictSentryTransport({ send, flush: async () => true }, (_type, payload) => payload, "hosted", () => false, drop);
   const event = { event_id: eventId(), message: "full" };
   stampSentryEvent(event);
   await transport.send([{ trace: "SENTINEL" }, [
@@ -216,4 +217,37 @@ it("titles and groups a guest-session or stalled-load report by its listed code"
   // An unlisted code never leaves, so it cannot split or name an issue.
   expect(unlisted.fingerprint).not.toContain("guest_session/SENTINEL");
   expect(JSON.stringify(send.mock.calls)).not.toContain("SENTINEL");
+});
+
+it("skips invalid strict trace records without consuming the event slot", async () => {
+  const send = vi.fn(async (_envelope: [object, unknown[]]) => ({}));
+  const drop = vi.fn();
+  const transport = withStrictSentryTransport(
+    { send, flush: async () => true },
+    () => null,
+    "hosted",
+    () => false,
+    drop,
+  );
+  const root = { trace_id: traceId, span_id: spanId() };
+  const child = { trace_id: traceId, span_id: spanId(), parent_span_id: root.span_id };
+  const invalid = { trace_id: "0".repeat(32), span_id: spanId(), description: "SENTINEL" };
+  await transport.send([{}, [
+    [{ type: "transaction" }, { contexts: { trace: invalid } }],
+    [{ type: "span" }, invalid],
+    [{ type: "transaction" }, { contexts: { trace: root }, spans: [invalid, child] }],
+    [{ type: "span" }, child],
+    [{ type: "transaction" }, { contexts: { trace: invalid }, spans: [child] }],
+    [{ type: "transaction" }, null],
+  ]]);
+  expect(send).toHaveBeenCalledOnce();
+  const output = send.mock.calls[0][0];
+  expect(output[1]).toMatchObject([
+    [{ type: "transaction" }, { contexts: { trace: root }, spans: [child] }],
+    [{ type: "span" }, child],
+  ]);
+  expect(JSON.stringify(output)).not.toContain("SENTINEL");
+  expect(drop).toHaveBeenCalledWith("before_send", "transaction", 1);
+  expect(drop).toHaveBeenCalledWith("before_send", "span", 5);
+  expect(drop).toHaveBeenCalledTimes(5);
 });

@@ -1,0 +1,200 @@
+/**
+ * events-3: "An absent `cursor` field MUST be treated identically to an
+ * explicit `cursor: null`." Lean model:
+ * `sdk/verification/Conformance/Events3.lean`.
+ */
+import type { DeliveryMode } from "../../events/profiles.js";
+import {
+  comparableModes,
+  compareCursor,
+  methodsOf,
+  type CursorCall,
+  type CursorLeg,
+} from "./cursor-probe.js";
+import { follow, gather } from "./follow.js";
+import {
+  checkRun,
+  combineGrades,
+  METHOD_OF,
+  readUntil,
+  type SeenEvent,
+} from "./reading.js";
+import {
+  RuleCouldNotRun,
+  type EventsRuleCheck,
+  type RuleContext,
+  type RuleGrade,
+} from "./types.js";
+
+/**
+ * Where a call started delivering from. With "no-replay" the event type has no
+ * old events to start from, so there is nothing to compare.
+ */
+export type CursorStart =
+  "now" | "replayed" | "refused" | "unclear" | "no-replay";
+
+/** An event a call delivered, next to the ones seen before the call. */
+export type SeenKind = "known" | "older" | "fresh";
+
+export interface Events3Observation {
+  legs: CursorLeg<CursorStart>[];
+}
+
+/** How long a replay may trail the first fresh event and still be seen. */
+const SETTLE_MS = 500;
+
+export function kindOf(
+  event: SeenEvent,
+  before: readonly SeenEvent[]
+): SeenKind {
+  if (before.some(({ id }) => id === event.id)) return "known";
+  const latest = Math.max(...before.map(({ at }) => at));
+  return event.at >= latest ? "fresh" : "older";
+}
+
+/** The Lean model's `start`. */
+export function startOf(
+  mode: DeliveryMode,
+  events: readonly SeenKind[]
+): CursorStart {
+  if (events.includes("known")) return "replayed";
+  // `null` starts a poll from now, and such a poll returns no events at all.
+  if (mode === "poll") return events.length === 0 ? "now" : "replayed";
+  if (events.includes("older")) return "unclear";
+  return events.includes("fresh") ? "now" : "unclear";
+}
+
+/** At least one event from before the requests that are compared. */
+async function seenBefore(ctx: RuleContext): Promise<SeenEvent[]> {
+  const modes = (["poll", "push"] as const).filter((mode) =>
+    ctx.modes.includes(mode)
+  );
+  for (const mode of modes.length > 0 ? modes : (["webhook"] as const)) {
+    const follower = await follow(ctx, mode);
+    if (!follower) continue;
+    if (follower.cursor !== null) await gather(ctx, [follower], 1);
+    await follower.stop();
+    if (follower.events().length > 0) return follower.events();
+  }
+  return [];
+}
+
+/** The call's events once they satisfy `enough`, or whatever came in time. */
+async function eventsWhen(
+  ctx: RuleContext,
+  call: CursorCall,
+  enough: (events: readonly SeenEvent[]) => boolean
+): Promise<SeenEvent[]> {
+  return call.reply === "accepted"
+    ? readUntil(ctx, async () => call.events(), enough, ctx.eventWaitMs)
+    : call.events();
+}
+
+/** Wait until the call has shown an event that settles where it started. */
+async function readStart(
+  ctx: RuleContext,
+  mode: DeliveryMode,
+  call: CursorCall,
+  before: readonly SeenEvent[]
+): Promise<CursorStart> {
+  if (call.reply !== "accepted") return call.reply;
+  const kinds = (events: readonly SeenEvent[]) =>
+    events.map((event) => kindOf(event, before));
+  if (mode === "poll") return startOf(mode, kinds(await call.events()));
+  const first = await eventsWhen(ctx, call, (events) =>
+    kinds(events).some((kind) => kind !== "older")
+  );
+  if (first.length > 0) await ctx.sleep(SETTLE_MS);
+  checkRun(ctx);
+  return startOf(mode, kinds(await call.events()));
+}
+
+function gradeLeg({ mode, control, probe }: CursorLeg<CursorStart>): RuleGrade {
+  const method = METHOD_OF[mode];
+  if (control === "no-replay") {
+    return {
+      verdict: "not-applicable",
+      message: `${method} gives no cursor, so this event type has no replay`,
+    };
+  }
+  if (control !== "now") {
+    return {
+      verdict: "could-not-run",
+      message: {
+        replayed: `${method} replays old events even with cursor: null`,
+        refused: `${method} was refused even with cursor: null`,
+        unclear: `${method} showed no event that tells where it started`,
+      }[control],
+    };
+  }
+  if (probe === "unclear" || probe === "no-replay") {
+    return {
+      verdict: "could-not-run",
+      message: `${method} with no cursor showed no event that tells where it started`,
+    };
+  }
+  if (probe === "now") {
+    return { verdict: "passed", message: `${method} starts from now` };
+  }
+  return {
+    verdict: "failed",
+    message:
+      probe === "replayed"
+        ? `${method} with no cursor delivers old events, but with cursor: null it starts from now`
+        : `${method} with no cursor is refused, but with cursor: null it starts from now`,
+  };
+}
+
+export const events3: EventsRuleCheck<Events3Observation> = {
+  id: "events-3",
+  title: "No Replay Without a Cursor",
+  description:
+    "Subscribing with no cursor must send only new events, never old ones. The event must happen at least twice during the check.",
+  specLines: "680",
+  modes: ["poll", "push", "webhook"],
+  usesReceiver: true,
+  usesTrigger: true,
+
+  async observe(ctx) {
+    const modes = comparableModes(ctx);
+    const before = await seenBefore(ctx);
+    const legs: Events3Observation["legs"] = [];
+    for (const mode of modes) {
+      const { control, probe } = await compareCursor(ctx, mode);
+      if (control.reply === "accepted") {
+        if (!control.replay) {
+          const refused = probe.reply === "refused";
+          legs.push({
+            mode,
+            control: "no-replay",
+            probe: refused ? "refused" : "unclear",
+          });
+          continue;
+        }
+        if (before.length === 0) {
+          throw new RuleCouldNotRun(
+            "no event arrived to tell a replay from a fresh start"
+          );
+        }
+      }
+      // The control needs a new event too, also when the probe was refused.
+      if (mode !== "poll" && control.reply === "accepted") await ctx.trigger();
+      const [first, second] = await Promise.all([
+        readStart(ctx, mode, control, before),
+        readStart(ctx, mode, probe, before),
+      ]);
+      legs.push({ mode, control: first, probe: second });
+    }
+    return { legs };
+  },
+
+  grade({ legs }) {
+    const grade = combineGrades(legs.map(gradeLeg));
+    if (grade.verdict !== "passed") return grade;
+    const same = legs.filter((leg) => gradeLeg(leg).verdict === "passed");
+    return {
+      verdict: "passed",
+      message: `with no cursor these start from now, as with cursor: null: ${methodsOf(same)}`,
+    };
+  },
+};

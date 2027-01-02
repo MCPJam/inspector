@@ -506,11 +506,6 @@ describe("EventsTab (local)", () => {
     fireEvent.change(screen.getByPlaceholderText("Enter repo"), {
       target: { value: "octo/hello" },
     });
-    fireEvent.click(
-      screen.getByRole("checkbox", {
-        name: /Allow plain HTTP for local development/,
-      }),
-    );
     fireEvent.click(subscribeButton());
     await waitFor(() =>
       expect(mockCreateLocal).toHaveBeenCalledWith(
@@ -561,7 +556,7 @@ describe("EventsTab (local)", () => {
     expect(subscribeButton()).toBeDisabled();
   });
 
-  it("requires the development-receiver acknowledgement for a local webhook", async () => {
+  it("subscribes a local webhook over plain HTTP without asking first", async () => {
     mockLoadEventsCatalog.mockResolvedValue(
       catalog([{ ...issueCreated, delivery: ["webhook"] }]),
     );
@@ -574,16 +569,8 @@ describe("EventsTab (local)", () => {
     fireEvent.change(await screen.findByPlaceholderText("Enter repo"), {
       target: { value: "octo/hello" },
     });
-    const subscribe = subscribeButton();
-    expect(subscribe).toBeDisabled();
-
-    fireEvent.click(
-      screen.getByRole("checkbox", {
-        name: /Allow plain HTTP for local development/,
-      }),
-    );
-    expect(subscribe).toBeEnabled();
-    fireEvent.click(subscribe);
+    expect(subscribeButton()).toBeEnabled();
+    fireEvent.click(subscribeButton());
 
     await waitFor(() =>
       expect(mockCreateLocal).toHaveBeenCalledWith(
@@ -612,18 +599,16 @@ describe("EventsTab (local)", () => {
 
     await openEventType("issue.created");
     fireEvent.click(await screen.findByRole("radio", { name: "Custom URL" }));
-    const input = screen.getByLabelText("Callback URL");
+    const input = screen.getByLabelText("Webhook URL");
     expect(subscribeButton()).toBeDisabled();
     fireEvent.change(input, { target: { value: "https://proxy.example/hooks?" } });
-    expect(screen.getByText("Remove the query string or fragment from the callback URL.")).toBeVisible();
+    expect(screen.getByText("Remove the query string or fragment from the webhook URL.")).toBeVisible();
     expect(subscribeButton()).toBeDisabled();
 
     fireEvent.change(input, { target: { value: "http://proxy.example/hooks" } });
-    expect(subscribeButton()).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: /Allow plain HTTP/ })).toBeVisible();
+    expect(subscribeButton()).toBeEnabled();
 
     fireEvent.change(input, { target: { value: "https://proxy.example/hooks" } });
-    expect(screen.queryByRole("checkbox", { name: /Allow plain HTTP/ })).toBeNull();
     expect(screen.getByText("https://proxy.example/hooks/* → http://127.0.0.1:6274/api/mcp/events/hooks/*")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Advanced settings" }));
     expect(screen.getByPlaceholderText("10 minutes")).toBeVisible();

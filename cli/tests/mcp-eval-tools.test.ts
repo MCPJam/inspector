@@ -224,6 +224,44 @@ test("a refusal keeps the server's code, reason and request id", async () => {
   }
 });
 
+test("a credit refusal gives the step in place of a wait hint, as the hosted tools do", async () => {
+  const recovery = {
+    version: 1,
+    reason: "allowance_exhausted",
+    action: "buy_credits",
+    actor: "caller",
+    url: "https://app.mcpjam.com/billing",
+  };
+  const { client } = clientAnswering(() => ({
+    status: 429,
+    body: {
+      code: "RATE_LIMITED",
+      message: "Out of credits.",
+      details: { recovery, retryAfterMs: 60_000 },
+    },
+  }));
+  const session = await connect({
+    evals: true,
+    resolveEvalClient: () => ({ client, appOrigin: "https://mcpjam.example" }),
+  });
+  try {
+    const result = (await session.client.callTool({
+      name: "list_projects",
+      arguments: {},
+    })) as {
+      isError?: boolean;
+      content: { text: string }[];
+      structuredContent?: { error?: Record<string, unknown> };
+    };
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.structuredContent?.error?.creditRecovery, recovery);
+    assert.doesNotMatch(result.content[0]!.text, /retry after/i);
+    assert.match(result.content[0]!.text, /app\.mcpjam\.com\/billing/);
+  } finally {
+    await session.close();
+  }
+});
+
 test("with no sign-in, an eval tool says how to sign in and debugging still works", async () => {
   const saved = {
     MCPJAM_API_KEY: process.env.MCPJAM_API_KEY,

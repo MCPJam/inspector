@@ -8,9 +8,9 @@ import { useId } from "react";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import type { InsufficientScopeProbe } from "@/hooks/use-conformance-probes";
+import { FIELD_BOX } from "./ArgumentFields";
 import {
   ConformanceProbeField,
-  FIELD_BOX,
   type ProbeCopy,
   type ProbeTools,
 } from "./ConformanceProbeField";
@@ -61,7 +61,7 @@ export function InsufficientScopeField({
         onValidChange={onValidChange}
         forCheck={checkTitle}
       />
-      <div className={FIELD_BOX}>
+      <div className={`${FIELD_BOX} space-y-2`}>
         <Label htmlFor={scopeId} className="text-xs">
           Scope to leave out
         </Label>

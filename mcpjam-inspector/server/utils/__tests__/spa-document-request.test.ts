@@ -7,7 +7,7 @@ describe("isSpaDocumentRequest", () => {
   // with no runtime config, no session token, no guest bootstrap and no
   // `no-store` — which is how staging's WorkOS hostname config never reached
   // the browser at all.
-  it.each(["/", "/servers", "/p/abc123/home", "/embed/score", "/callback"])(
+  it.each(["/", "/index.html", "/servers", "/p/abc123/home", "/embed/score", "/callback"])(
     "routes %s to the document handler",
     (path) => {
       expect(isSpaDocumentRequest(path)).toBe(true);
@@ -26,6 +26,7 @@ describe("isSpaDocumentRequest", () => {
     // falls here. Routed to the document handler instead, /robots.txt answers
     // with index.html and parsers read the HTML as allow-all.
     "/robots.txt",
+    "/assets/index.html",
   ])("leaves %s to the static handler", (path) => {
     expect(isSpaDocumentRequest(path)).toBe(false);
   });

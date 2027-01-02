@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_SURFACES,
@@ -7,6 +9,7 @@ import {
   type PlaygroundTool,
 } from "../client-surfaces";
 import { HARNESS_SURFACES, type HarnessSurface } from "../harness-descriptors";
+import { PLAYGROUND_TOOL_MODULES } from "../playground-tool-modules";
 import {
   PLAYGROUND_TOOL_NAMES,
   PRODUCT_CHROME_NAMES,
@@ -123,4 +126,33 @@ it("names what every Playground tool renders", () => {
     "Star MCPJam/inspector on GitHub",
     "Ask MCPJam",
   ]);
+});
+
+describe("PLAYGROUND_TOOL_MODULES", () => {
+  const clientSrc = fileURLToPath(
+    new URL("../../client/src/", import.meta.url),
+  );
+
+  it("says where every Playground tool lives, except the two drawn inline", () => {
+    expect(Object.keys(PLAYGROUND_TOOL_MODULES).sort()).toEqual(
+      [...PLAYGROUND_TOOLS].sort(),
+    );
+    const inline = PLAYGROUND_TOOLS.filter(
+      (tool) => PLAYGROUND_TOOL_MODULES[tool].length === 0,
+    );
+    expect(inline).toEqual(["tool-approval-switch", "inline-edit"]);
+  });
+
+  // A module that moved would drop out of the import guard's forbidden list.
+  it.each(Object.values(PLAYGROUND_TOOL_MODULES).flat())(
+    "names %s where it lives",
+    (pattern) => {
+      expect(pattern.startsWith("@/")).toBe(true);
+      const path = `${clientSrc}${pattern.slice(2).replace(/\/\*\*$/, "")}`;
+      const candidates = pattern.endsWith("/**")
+        ? [path]
+        : [".ts", ".tsx", "/index.ts", "/index.tsx"].map((end) => path + end);
+      expect(candidates.some((candidate) => existsSync(candidate))).toBe(true);
+    },
+  );
 });

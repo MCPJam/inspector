@@ -19,6 +19,17 @@ let presetsState:
 let presetsLoadingState: boolean;
 let presetQueryShouldThrow = false;
 
+const sendRequestMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    status: "sent",
+    recipientCount: 1,
+    primaryOwnerName: null,
+  }),
+);
+vi.mock("convex/react", () => ({
+  useMutation: () => sendRequestMock,
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
     isLoading: false,
@@ -212,5 +223,41 @@ describe("TopupGatedErrorBox", () => {
     Object.assign(billingState, { effectivePlan: "free", canManageBilling: true, isLoadingBilling: true });
     render(<TopupGatedErrorBox {...RATE_LIMIT_PROPS} canTopUp canManageCredits organizationId="org-1" />);
     expect(screen.queryByRole("button", { name: /Compare plans|Buy credits|Request/ })).not.toBeInTheDocument();
+  });
+
+  it("sends requestKind update_card from Playground Ask to update card", async () => {
+    Object.assign(billingState, { effectivePlan: "pro", canManageBilling: false, isLoadingBilling: false });
+    sendRequestMock.mockClear();
+    render(
+      <TopupGatedErrorBox
+        message="Card declined"
+        code="auto_topup_declined"
+        organizationId="org-1"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask to update card" }));
+    expect(sendRequestMock).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      requestKind: "update_card",
+      creditState: "empty",
+    });
+  });
+
+  it("sends requestKind spend_limit from Playground Ask to update", async () => {
+    Object.assign(billingState, { effectivePlan: "pro", canManageBilling: false, isLoadingBilling: false });
+    sendRequestMock.mockClear();
+    render(
+      <TopupGatedErrorBox
+        message="Spend limit reached"
+        code="spend_budget_reached"
+        organizationId="org-1"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask to update" }));
+    expect(sendRequestMock).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      requestKind: "spend_limit",
+      creditState: "empty",
+    });
   });
 });

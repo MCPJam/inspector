@@ -93,9 +93,10 @@ import { resolveManagedTurnSetup } from "./managed-setup.js";
 import {
   installManagedFormCapabilities,
   managedMrtrInputOptionsForServer,
-} from "./managed-form-capabilities.js";
+} from "../plugin-host/form-setup.js";
 import { optionalAutomaticPluginServers } from "../../utils/optional-plugin-servers.js";
 import { pendingStdioCommandApproval } from "../../utils/stdio-command-approvals.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 
 type ManagedSetup = Extract<
   Awaited<ReturnType<typeof resolveManagedTurnSetup>>,
@@ -566,7 +567,7 @@ export async function prepareManagedConnections(args: {
       pluginFormPlan?.inlineServerIds?.includes(serverId)
         ? modelFormDispatch?.inlineCollectorForServer(serverId)
         : undefined,
-    hosted: (serverId) => mrtrBridge?.mrtrInputCollectorForServer(serverId),
+    hosted: mrtrBridge?.mrtrInputCollectorForServer,
     harness: (serverId) => harnessInput?.collectMrtrForServer(serverId),
     harnessUrlCapable: harnessInputModes.includes("url"),
     localForm: localMrtrCollector,
@@ -698,6 +699,7 @@ export async function prepareManagedConnections(args: {
                 manager,
                 bearer: later,
                 serverId: mrtrResumeRequest.serverId,
+                connectionId: mrtrResumeRequest.connectionId,
                 ...(resumeServerName ? { serverName: resumeServerName } : {}),
                 toolCallId: mrtrResumeRequest.toolCallId,
                 submission: {
@@ -711,6 +713,7 @@ export async function prepareManagedConnections(args: {
                   : {}),
                 emit,
                 ...(run?.paused ? { onPause: run.paused } : {}),
+                call: run?.call,
               }),
           }
         : undefined;
@@ -734,9 +737,12 @@ export async function prepareManagedConnections(args: {
   // call one and the client would have no session to fulfil it with.
   let validatedPageTools: PageToolEntry[];
   try {
-    validatedPageTools = WEBMCP_INSPECTOR_ENABLED
-      ? validatePageToolEntries(body.pageTools)
-      : [];
+    // A client with WebMCP off gets none, whatever the body carries.
+    validatedPageTools =
+      WEBMCP_INSPECTOR_ENABLED &&
+      webmcpPolicyFromMcpProfile(hostRuntimeConfig?.mcpProfile)
+        ? validatePageToolEntries(body.pageTools)
+        : [];
   } catch (error) {
     if (error instanceof PageToolValidationError) {
       throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, error.message);

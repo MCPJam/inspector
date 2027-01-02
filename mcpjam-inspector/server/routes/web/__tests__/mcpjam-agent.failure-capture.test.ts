@@ -3,6 +3,7 @@
  * throws, and our docs server failing its preflight. The protocol docs server
  * is a third party's, and its preflight degrading the turn is not ours.
  */
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -41,6 +42,8 @@ import * as Sentry from "@sentry/node";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
 import { WebRouteError, ErrorCode } from "../errors.js";
 import { MCPJAM_AGENT_FAILURE_CAPTURE } from "../../../utils/agent-failure-capture.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 

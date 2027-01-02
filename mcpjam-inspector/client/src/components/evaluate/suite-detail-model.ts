@@ -45,9 +45,12 @@ export function suiteIdentityCounts(
     serverAttachment?: EvalSuite["serverAttachment"];
   },
   cases: readonly { _id: string }[],
-  runs: readonly Pick<EvalSuiteRunListItem, "source">[],
+  runs: readonly Pick<
+    EvalSuiteRunListItem,
+    "source" | "launcher" | "attribution"
+  >[],
 ): SuiteIdentityCounts {
-  const sources = new Set(runs.map((run) => run.source ?? "ui"));
+  const sources = new Set(runs.map((run) => resolveRunOrigin(run) ?? "ui"));
   return {
     caseCount: cases.length,
     sourceCount: sources.size,

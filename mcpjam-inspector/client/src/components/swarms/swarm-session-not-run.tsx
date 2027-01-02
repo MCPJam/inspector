@@ -11,6 +11,7 @@
 import {
   swarmAttemptLifecycle,
   swarmSessionNeverRan,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import { ErrorCard } from "@/components/ui/error-card";
 import {
@@ -74,6 +75,7 @@ function describeRecordedReason(
   errorCode: string | null | undefined,
   errorMessage: string | null | undefined,
   modelId?: string,
+  recovery?: CreditRecovery,
 ) {
   if (!errorCode && !errorMessage?.trim()) return undefined;
   const error = describeSwarmAttemptFailure(
@@ -81,6 +83,8 @@ function describeRecordedReason(
     errorCode,
     providerLabelForModelId(modelId),
     0,
+    "session",
+    recovery,
   );
   if (
     errorMessage?.trim() ||
@@ -101,14 +105,21 @@ export function SwarmSessionNotRun({
   status,
   errorCode,
   errorMessage,
+  recovery,
   modelId,
 }: {
   status: AttemptStatus;
   errorCode?: string | null;
   errorMessage?: string | null;
+  recovery?: CreditRecovery;
   modelId?: string;
 }) {
-  const error = describeRecordedReason(errorCode, errorMessage, modelId);
+  const error = describeRecordedReason(
+    errorCode,
+    errorMessage,
+    modelId,
+    recovery,
+  );
   return (
     <div
       role="status"
@@ -146,10 +157,12 @@ export function SwarmSessionNotRun({
 export function SwarmSessionAttemptFailure({
   errorCode,
   errorMessage,
+  recovery,
   modelId,
 }: {
   errorCode?: string | null;
   errorMessage?: string | null;
+  recovery?: CreditRecovery;
   modelId?: string;
 }) {
   return (
@@ -162,6 +175,9 @@ export function SwarmSessionAttemptFailure({
           errorMessage,
           errorCode,
           providerLabelForModelId(modelId),
+          undefined,
+          undefined,
+          recovery,
         )}
       />
     </div>

@@ -513,13 +513,38 @@ describe("ToolCallsPayloadInspector", () => {
       status: "Execution succeeded",
       color: "text-success",
     },
+    {
+      label: "MCPJam's own resource tool in a negative test",
+      toolName: "read_mcp_resource",
+      origin: "builtin",
+      comparisonOptions: { isNegativeTest: true },
+      status: "Execution succeeded",
+      color: "text-success",
+    },
+    {
+      label: "MCPJam's own resource tool with no extras allowed",
+      toolName: "read_mcp_resource",
+      origin: "builtin",
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "Execution succeeded",
+      color: "text-success",
+    },
+    {
+      label: "a server's own tool named read_mcp_resource",
+      toolName: "read_mcp_resource",
+      origin: "mcp",
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "The iteration exceeded the allowed number of extra calls.",
+      color: "text-destructive",
+    },
   ] as const)(
     "uses the recorded origin for $label",
-    ({ origin, comparisonOptions, status, color }) => {
+    ({ origin, comparisonOptions, status, color, ...row }) => {
+      const toolName = "toolName" in row ? row.toolName : "loadSkill";
       render(
         <ToolCallsPayloadInspector
           expected={[]}
-          actual={[{ toolName: "loadSkill", arguments: {}, toolCallId: "skill" }]}
+          actual={[{ toolName, arguments: {}, toolCallId: "skill" }]}
           traceMessages={[
             {
               role: "tool",
@@ -531,12 +556,12 @@ describe("ToolCallsPayloadInspector", () => {
           traceSpans={[
             {
               id: "skill-span",
-              name: "loadSkill",
+              name: toolName,
               category: "tool",
               startMs: 0,
               endMs: 1,
               toolCallId: "skill",
-              toolName: "loadSkill",
+              toolName,
               toolOrigin: origin,
             },
           ]}
@@ -544,8 +569,8 @@ describe("ToolCallsPayloadInspector", () => {
         />,
       );
 
-      const row = screen.getByRole("button", { name: `1 loadSkill ${status}` });
-      expect(row.firstElementChild).toHaveClass(color);
+      const button = screen.getByRole("button", { name: `1 ${toolName} ${status}` });
+      expect(button.firstElementChild).toHaveClass(color);
     },
   );
 

@@ -31,6 +31,7 @@ import { resolveToolUiResourceUri } from "./widget-runtime/tool-ui-resource.js";
 import { createModelFromString, parseLLMString } from "./model-factory.js";
 import { withUniqueToolCallIds } from "./tool-call-ids.js";
 import { withProviderSafeToolNames } from "./provider-tool-names.js";
+import { withFilteredAiSdkWarnings } from "./ai-sdk-warnings.js";
 import {
   readDiscoveryMode,
   startProgressiveTurn,
@@ -932,6 +933,7 @@ export class HostRunner implements HostExecutor {
     let spanProvider: string | undefined;
     let toolNameProvider: string | undefined;
     let toolNameModelId: string | undefined;
+    let protocol: CustomProvider["protocol"] | undefined;
     try {
       const parsed = parseLLMString(
         this.model,
@@ -939,7 +941,13 @@ export class HostRunner implements HostExecutor {
       );
       spanProvider =
         parsed.type === "custom" ? parsed.providerName : parsed.provider;
-      if (parsed.type === "builtin") {
+      if (parsed.type === "custom") {
+        toolNameProvider = "custom";
+        const registry = this.customProviders;
+        protocol = (registry instanceof Map
+          ? registry.get(parsed.providerName)
+          : registry?.[parsed.providerName])?.protocol;
+      } else {
         toolNameModelId = parsed.model;
         toolNameProvider = parsed.provider === "mcpjam"
           ? parsed.model.split("/")[0]
@@ -1034,7 +1042,7 @@ export class HostRunner implements HostExecutor {
             model,
             () => discovery?.currentStep()?.shown,
             spanIntegration.recordToolRenames,
-            { provider: toolNameProvider, modelId: toolNameModelId }
+            { provider: toolNameProvider, modelId: toolNameModelId, protocol }
           ),
           contextMessages,
         ),
@@ -1117,7 +1125,9 @@ export class HostRunner implements HostExecutor {
         },
       };
 
-      const result = await generateText(generateTextOptions);
+      const result = await withFilteredAiSdkWarnings(() =>
+        generateText(generateTextOptions)
+      );
 
       const e2eMs = Date.now() - startTime;
       // Left out: calls a tool policy refused, and calls to tools discovery

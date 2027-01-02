@@ -150,6 +150,8 @@ export function SubscriptionCard({
     Boolean(deliveryStatus?.lastError);
   const isWebhook = subscription.mode === "webhook";
   const localWebhook = isWebhook && !hosted;
+  const hostedInbox =
+    isWebhook && (hosted || subscription.receiverKind === "hosted");
   const pausing = isPausing(subscription);
   const desiredDiffers =
     !pausing &&
@@ -312,7 +314,7 @@ export function SubscriptionCard({
         {isWebhook ? (
           <div className="min-w-0 space-y-0.5 sm:col-span-2">
             <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">
-              Callback URL
+              Webhook URL
             </dt>
             <dd className="flex min-w-0 items-center gap-1">
               <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-foreground">
@@ -325,8 +327,8 @@ export function SubscriptionCard({
                   variant="ghost"
                   size="sm"
                   className="h-6 w-6 p-0"
-                  title="Copy callback URL"
-                  aria-label="Copy callback URL"
+                  title="Copy webhook URL"
+                  aria-label="Copy webhook URL"
                   onClick={() =>
                     void copyToClipboard(subscription.callbackUrl!)
                   }
@@ -405,7 +407,7 @@ export function SubscriptionCard({
               Reauthorize
             </Button>
           ) : null}
-          {hosted && isWebhook ? (
+          {hostedInbox ? (
             <Button
               type="button"
               variant="ghost"

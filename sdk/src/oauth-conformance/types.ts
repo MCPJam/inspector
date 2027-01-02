@@ -90,7 +90,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     teachableMoments: [],
   },
   oauth_dcr_http_redirect_uri: {
-    title: "OAuth Check: DCR Redirect URI Policy",
+    title: "DCR Redirect URI Policy",
     summary:
       "Attempt dynamic client registration with a non-loopback http redirect URI and confirm the authorization server rejects it.",
     teachableMoments: [
@@ -98,7 +98,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_invalid_client: {
-    title: "OAuth Check: Invalid Client",
+    title: "Invalid Client",
     summary:
       "Send a token request with an unknown client ID and check for HTTP 400 or 401 with an invalid_client error.",
     teachableMoments: [
@@ -106,7 +106,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_invalid_authorize_redirect: {
-    title: "OAuth Check: Invalid Redirect URI at Authorization Endpoint",
+    title: "Invalid Redirect URI at Authorization Endpoint",
     summary:
       "Send an authorization request with a mismatched redirect URI and confirm the authorization server refuses to redirect back to it.",
     teachableMoments: [
@@ -114,7 +114,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_invalid_token: {
-    title: "OAuth Check: Invalid Access Token",
+    title: "Invalid Access Token",
     summary:
       "Check whether an invalid access token is refused with HTTP 401 and a WWW-Authenticate: Bearer challenge.",
     teachableMoments: [
@@ -122,7 +122,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   [OAUTH_TOKEN_VALIDATION_CHECK_ID]: {
-    title: "OAuth Check: Validate Access Tokens Before Processing",
+    title: "Validate Access Tokens Before Processing",
     summary:
       "Check whether the server refuses a protected request with an invalid access token instead of returning a result.",
     teachableMoments: [
@@ -130,7 +130,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_invalid_redirect: {
-    title: "OAuth Check: Invalid Redirect URI",
+    title: "Invalid Redirect URI",
     summary:
       "Send a token request with a mismatched redirect URI and look for a redirect-specific rejection from the token endpoint.",
     teachableMoments: [
@@ -138,7 +138,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_token_format: {
-    title: "OAuth Check: Token Response Format",
+    title: "Token Response Format",
     summary:
       "Validate that the successful token response includes the expected access token fields.",
     teachableMoments: [
@@ -146,25 +146,25 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_authorization_response_single_code: {
-    title: "OAuth Check: One Authorization Code",
+    title: "One Authorization Code",
     summary: "Check that the OAuth callback does not repeat the code parameter.",
     teachableMoments: [],
   },
   oauth_authorization_response_single_state: {
-    title: "OAuth Check: One State Parameter",
+    title: "One State Parameter",
     summary:
       "Check that the OAuth callback does not repeat the state parameter.",
     teachableMoments: [],
   },
   oauth_token_response_no_store: {
-    title: "OAuth Check: Token Response Cache-Control",
+    title: "Token Response Cache-Control",
     summary: "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
     teachableMoments: [
       "OAuth 2.1 §3.2.3 requires no-store so HTTP caches do not store responses that contain tokens.",
     ],
   },
   oauth_unauthenticated_challenge: {
-    title: "OAuth Check: Unauthenticated Request Challenge",
+    title: "Unauthenticated Request Challenge",
     summary:
       "Send an unauthenticated MCP request and confirm the server answers with HTTP 401 and a WWW-Authenticate Bearer challenge, never a 500.",
     teachableMoments: [
@@ -172,7 +172,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_resource_metadata_challenge: {
-    title: "OAuth Check: Resource Metadata URL in Challenge",
+    title: "Resource Metadata URL in Challenge",
     summary:
       "Confirm the WWW-Authenticate Bearer challenge advertises an absolute resource_metadata URL so clients can discover protected-resource metadata.",
     teachableMoments: [
@@ -185,7 +185,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     teachableMoments: [],
   },
   oauth_as_endpoints_https: {
-    title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
+    title: "Authorization Server Endpoints Use HTTPS",
     summary:
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
@@ -193,7 +193,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_resource_urls_https: {
-    title: "OAuth Check: MCP Server URLs Use HTTPS",
+    title: "MCP Server URLs Use HTTPS",
     summary:
       "Check that the MCP server URL, its protected resource metadata URL and the resource it advertises use HTTPS.",
     teachableMoments: [
@@ -225,7 +225,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_iss_advertised_when_sent: {
-    title: "OAuth Check: Metadata Advertises iss in Authorization Responses",
+    title: "Metadata Advertises iss in Authorization Responses",
     summary:
       "When the authorization response carries iss, the authorization server metadata sets authorization_response_iss_parameter_supported to true.",
     teachableMoments: [
@@ -233,7 +233,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_stale_session_rejection: {
-    title: "OAuth Check: Stale Session Rejection",
+    title: "Stale Session Rejection",
     summary:
       "Send an authenticated request carrying an unknown Mcp-Session-Id and confirm the server rejects it with a 4xx, never a 500.",
     teachableMoments: [
@@ -241,7 +241,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_insufficient_scope_403: {
-    title: "OAuth Check: Insufficient Scope Returns 403",
+    title: "Insufficient Scope Returns 403",
     summary:
       "The server answers 403 Forbidden, not 401, when a valid token lacks the scope a tool needs.",
     teachableMoments: [
@@ -249,7 +249,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_refresh_token_rotation: {
-    title: "OAuth Check: Refresh Token Rotation",
+    title: "Refresh Token Rotation",
     summary:
       "Each time your server renews a sign-in, it gives a new refresh token.",
     teachableMoments: [
@@ -258,7 +258,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
   oauth_token_audience_rejected: {
-    title: "OAuth Check: Token For Another Server",
+    title: "Token For Another Server",
     summary:
       "Your server rejects an access token that was issued for another server.",
     teachableMoments: [

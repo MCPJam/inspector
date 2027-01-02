@@ -35,9 +35,11 @@ export async function recordRelayEgress(input: {
     const { Hono, relayRoutes, relayBodyLimit, setTelemetryPolicyQueryForTests } = await relayModule;
     const originalFetch = globalThis.fetch;
     const originalDnt = process.env.DO_NOT_TRACK;
+    const originalDisabled = process.env.MCPJAM_TELEMETRY_DISABLED;
     // Off while the relay runs: under DO_NOT_TRACK it forwards nothing, and
     // its forwarding is what this records. The fetch below is the only egress.
     delete process.env.DO_NOT_TRACK;
+    delete process.env.MCPJAM_TELEMETRY_DISABLED;
     setTelemetryPolicyQueryForTests(async (_url, _token, context) => query(context));
     globalThis.fetch = async (url, options) => {
       const upstream = new URL(String(url));
@@ -67,6 +69,8 @@ export async function recordRelayEgress(input: {
       globalThis.fetch = originalFetch;
       if (originalDnt === undefined) delete process.env.DO_NOT_TRACK;
       else process.env.DO_NOT_TRACK = originalDnt;
+      if (originalDisabled === undefined) delete process.env.MCPJAM_TELEMETRY_DISABLED;
+      else process.env.MCPJAM_TELEMETRY_DISABLED = originalDisabled;
       setTelemetryPolicyQueryForTests(null);
     }
   });

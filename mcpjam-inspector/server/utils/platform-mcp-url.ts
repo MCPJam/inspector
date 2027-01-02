@@ -21,6 +21,15 @@ const PLATFORM_MCP_URL_BY_ENV: Record<Environment, string> = {
   prod: "https://mcp.mcpjam.com/mcp",
 };
 
+// Match the URL the transport will use. Comparing the complete href keeps
+// credentials, other paths, and even empty query or fragment markers out.
+export function hostedPlatformMcpEndpoint(raw: string): string | undefined {
+  if (!URL.canParse(raw)) return undefined;
+  const href = new URL(raw).href;
+  const { prod, staging } = PLATFORM_MCP_URL_BY_ENV;
+  return href === prod || href === staging ? href : undefined;
+}
+
 /**
  * The platform MCP worker URL for the current environment. Set
  * `MCPJAM_PLATFORM_MCP_URL` to override (one-off worker / preview testing);

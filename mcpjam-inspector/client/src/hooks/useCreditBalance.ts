@@ -7,6 +7,7 @@ import { readStoredActiveOrganizationId } from "@/lib/active-organization-storag
 import {
   formatCreditResetText,
   formatMonthlyResetText,
+  OUT_OF_CREDITS_LABEL,
 } from "@/lib/credit-usage";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
@@ -197,6 +198,13 @@ export function isOutOfCredits(
   return balance.freeDailyCreditsRemaining <= 0 && paidRemaining <= 0;
 }
 
+export function useCreditOrganizationId(
+  organizationId?: string | null,
+): string | undefined {
+  const { user } = useAuth();
+  return organizationId ?? readStoredActiveOrganizationId(user?.id ?? null);
+}
+
 /**
  * Convenience hook over useCreditBalance that returns just the "out of
  * credits" boolean for the active organization — used to gray out
@@ -207,17 +215,12 @@ export function isOutOfCredits(
  * locks immediately instead of waiting for the balance query to catch up.
  */
 export function useOutOfCredits(organizationId?: string | null): boolean {
-  const { user } = useAuth();
-  const resolvedOrganizationId =
-    organizationId ?? (user ? readStoredActiveOrganizationId(user.id) : null);
+  const resolvedOrganizationId = useCreditOrganizationId(organizationId);
   const { balance } = useCreditBalance({
     organizationId: resolvedOrganizationId,
     includeGuests: true,
   });
   const balanceOutOfCredits = isOutOfCredits(balance);
-  const outOfCreditsHit = useMCPJamLimitDialogStore(
-    (state) => state.outOfCreditsHit,
-  );
   const locallyLimited = useMCPJamLimitDialogStore((state) => {
     if (!state.outOfCreditsHit) return false;
     if (!state.outOfCreditsOrganizationId) return true;
@@ -228,13 +231,15 @@ export function useOutOfCredits(organizationId?: string | null): boolean {
     (state) => state.clearOutOfCreditsHit,
   );
 
+  // Waits on this organization's latch, not on any latch: a refusal here can
+  // replace another organization's, which leaves `outOfCreditsHit` unchanged.
   useEffect(() => {
-    if (!outOfCreditsHit || !balanceOutOfCredits) return;
+    if (!locallyLimited || !balanceOutOfCredits) return;
     clearOutOfCreditsHit(resolvedOrganizationId ?? null);
   }, [
     balanceOutOfCredits,
     clearOutOfCreditsHit,
-    outOfCreditsHit,
+    locallyLimited,
     resolvedOrganizationId,
   ]);
 
@@ -266,22 +271,21 @@ export function useOutOfCredits(organizationId?: string | null): boolean {
 export function useOutOfCreditsReason(
   organizationId?: string | null,
 ): string | null {
-  const outOfCredits = useOutOfCredits(organizationId);
-  const { user } = useAuth();
+  const resolvedOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCredits = useOutOfCredits(resolvedOrganizationId);
   const { balance } = useCreditBalance({
-    organizationId:
-      organizationId ?? (user ? readStoredActiveOrganizationId(user.id) : null),
+    organizationId: resolvedOrganizationId,
     includeGuests: true,
   });
   if (!outOfCredits) return null;
-  if (!balance) return "Out of MCPJam credits";
+  if (!balance) return OUT_OF_CREDITS_LABEL;
   const monthly =
     balance.billingModel === "monthly_per_seat" ||
     balance.billingModel === "monthly_flat";
   const resetText = monthly
     ? formatMonthlyResetText(balance.monthlyResetAt, { withDate: false })
     : formatCreditResetText(balance.freeDailyResetAt);
-  return `Out of MCPJam credits · ${resetText}`;
+  return `${OUT_OF_CREDITS_LABEL} · ${resetText}`;
 }
 
 /**

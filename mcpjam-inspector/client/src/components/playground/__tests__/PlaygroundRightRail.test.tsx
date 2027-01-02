@@ -2,7 +2,13 @@ vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({ user: { id: "member" } }),
 }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
 
 // The rail reads browser-tool availability without mounting an application
 // provider. These fixtures use host-config defaults, not remote settings.
@@ -187,6 +193,22 @@ vi.mock("@/hooks/useProjectComputer", () => ({
 
 import { PlaygroundRightRail } from "../PlaygroundRightRail";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { LoggerView } from "@/components/logger-view";
+import { ComputerTerminal } from "@/components/computer/ComputerTerminal";
+import { ComputerTerminalPane } from "@/components/computer/ComputerTerminalPane";
+import { withDevtools } from "@/test/devtools";
+
+/** The rail as PlaygroundTab mounts it: inside the Playground's handle. */
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withDevtools(
+      createPlaygroundTools("playground", {
+        logs: LoggerView,
+        shell: { ComputerTerminal, ComputerTerminalPane },
+      }),
+    ),
+  });
 
 const hostConfig = { computer: { workdir: "/home/user" } } as any;
 

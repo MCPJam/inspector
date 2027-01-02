@@ -26,7 +26,7 @@ const MODE_LABELS: Record<EventsDeliveryModeView, string> = {
 const MODE_HINTS: Record<EventsDeliveryModeView, string> = {
   poll: "MCPJam checks for new events at the server's suggested interval.",
   push: "MCPJam keeps an events/stream request open and the server pushes events on it.",
-  webhook: "The server sends each event to a callback URL MCPJam registers.",
+  webhook: "The server sends each event to a webhook URL MCPJam registers.",
 };
 
 /** The request fields MCPJam fills in itself, by mode. */
@@ -39,11 +39,14 @@ const MANAGED_FIELDS: Record<EventsDeliveryModeView, string[]> = {
 export function EventJsonEditor({
   label,
   showLabel = false,
+  errorId,
   value,
   onChange,
 }: {
   label: string;
   showLabel?: boolean;
+  /** The id of the message that says what is wrong with the value, if any. */
+  errorId?: string;
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -52,7 +55,9 @@ export function EventJsonEditor({
     <JsonEditor
       mode="edit"
       ariaLabel={label}
+      errorId={errorId}
       rawContent={value}
+      showValidationErrorInStatusBar={value.trim().length > 0}
       onRawChange={onChange}
       height={144}
       showToolbar={false}
