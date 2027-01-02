@@ -851,7 +851,7 @@ describe("describeAsSlug — explicit catalog pinning", () => {
     expect(out.title).toBe(title);
     expect(out.severity).toBe("warning");
     expect(out.origin).toBe("user_config");
-    expect(out.nextSteps.join(" ")).toContain("Reconnect");
+    expect(out.nextSteps.join(" ")).toContain("Connect again");
   });
 });
 

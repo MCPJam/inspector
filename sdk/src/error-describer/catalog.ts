@@ -156,7 +156,7 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   // Nothing has failed on the wire: the user simply has not granted consent
   // yet. Config-side because only the user can complete it.
   "auth/consent_required": "user_config",
-  // The user left the sign-in page unfinished or turned the request down.
+  // The user left the sign-in page unfinished.
   "auth/sign_in_timed_out": "user_config",
   "auth/sign_in_cancelled": "user_config",
   "oauth/invalid_client": "user_config",
@@ -674,18 +674,18 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   "auth/sign_in_timed_out": entry(
     "auth/sign_in_timed_out",
     "Sign-in timed out",
-    "Sign-in was not finished in time, so MCPJam stopped waiting.",
+    "Sign-in wasn't finished in time.",
     ["The sign-in page was left open or closed before the request was approved."],
-    ["Click Reconnect to try again, then finish signing in."],
+    ["Connect again to restart it."],
     "consent-required",
     "warning",
   ),
   "auth/sign_in_cancelled": entry(
     "auth/sign_in_cancelled",
     "Sign-in cancelled",
-    "Sign-in was cancelled before this server was approved.",
-    ["You left the sign-in page or denied the request."],
-    ["Click Reconnect and approve the request in the window that opens."],
+    "Authorization was cancelled before this server was approved.",
+    ["You left the sign-in page before approving the request."],
+    ["Connect again and approve the request in your browser."],
     "consent-required",
     "warning",
   ),

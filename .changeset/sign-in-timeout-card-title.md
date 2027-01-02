@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-When a browser sign-in times out, the server card now shows "Sign-in timed out" on the row. When Back returns from the sign-in page before it finished, the card shows "Sign-in cancelled". Both used to show "Connection error", and the reason appeared only after clicking it.
+When a server's sign-in isn't finished in time, its card shows "Sign-in timed out". When you press Back on the sign-in page, it shows "Sign-in cancelled". Both used to show "Connection error", with the reason hidden until you clicked it.

@@ -38,6 +38,7 @@ import type {
   NormalizedError,
 } from "@mcpjam/sdk/browser";
 import {
+  describeAsSlug,
   isKnownProtocolVersion,
   isStatelessProtocolVersion,
   readXaaEnterprisePolicy,
@@ -4206,6 +4207,11 @@ export function useServerState({
           reason === "back"
             ? OAUTH_AUTHORIZATION_CANCELLED_MESSAGE
             : "Sign-in wasn't finished in time. Connect again to restart it.",
+        normalized: describeAsSlug(
+          reason === "back"
+            ? "auth/sign_in_cancelled"
+            : "auth/sign_in_timed_out",
+        ),
       });
     },
     [dispatch],

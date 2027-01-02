@@ -4,10 +4,15 @@ import { stampConnectionOrigin } from "@/lib/connection-origin";
 import { deleteServer } from "@/state/mcp-api";
 import { serverCheckQueue } from "@/lib/server-check-queue";
 import { startTransition, useEffect, useState } from "react";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
+import {
+  abandonSignIns,
+  getPendingSignIn,
+  resetSignInsForTests,
+} from "@/lib/oauth/sign-in-claims";
+import { ErrorCard } from "@/components/ui/error-card";
 import { errorToastMessage } from "@/test/utils";
 import type { AppState, AppAction, ServerWithName } from "@/state/app-types";
 import { appReducer } from "@/state/app-reducer";
@@ -457,6 +462,74 @@ it("uses hydrated servers when a child requests readiness in its first effect", 
 });
 
 afterEach(resetSignInsForTests);
+
+describe("how the server card titles a sign-in that ended unanswered", () => {
+  /** The title the card shows for the failure the hook dispatched last. */
+  function shownTitle(app: AppState, dispatch: ReturnType<typeof vi.fn>) {
+    const failure = dispatch.mock.calls
+      .map(([action]) => action as AppAction)
+      .findLast((action) => action.type === "CONNECT_FAILURE");
+    const server = appReducer(app, failure!).servers["demo-server"];
+    expect(server.connectionStatus).toBe("failed");
+    render(<ErrorCard error={server.lastNormalizedError} density="row" />);
+  }
+
+  async function openSignIn() {
+    const app = createAppState();
+    app.servers["demo-server"].connectionStatus = "oauth-flow";
+    app.projects.default.servers["demo-server"].connectionStatus = "oauth-flow";
+    initiateOAuthMock.mockImplementationOnce(async (_options, control) => {
+      control.onStart(vi.fn());
+      control.onAuthorizationState("state-1");
+      control.onBrowserOpened();
+      return { success: true };
+    });
+    testConnectionMock.mockResolvedValueOnce({
+      success: false,
+      error: "Requires OAuth authentication",
+    });
+    const dispatch = vi.fn();
+    const { result } = renderUseServerState(dispatch, app);
+    await act(async () => {
+      await result.current.handleConnect({
+        name: "demo-server",
+        type: "http",
+        url: "https://example.com/mcp",
+        useOAuth: true,
+      });
+    });
+    expect(getPendingSignIn("demo-server")?.phase).toBe("browser");
+    dispatch.mockClear();
+    return { app, dispatch };
+  }
+
+  it("says the sign-in timed out, keeping main's message", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, dispatch } = await openSignIn();
+      act(() => void vi.advanceTimersByTime(10 * 60 * 1000));
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          signInReason: "expired",
+          error: "Sign-in wasn't finished in time. Connect again to restart it.",
+        }),
+      );
+      shownTitle(app, dispatch);
+      expect(screen.getByText("Sign-in timed out")).toBeInTheDocument();
+      expect(screen.queryByText("Connection error")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says the sign-in was cancelled after the Back button", async () => {
+    const { app, dispatch } = await openSignIn();
+    act(() => abandonSignIns());
+    shownTitle(app, dispatch);
+    expect(screen.getByText("Sign-in cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Connection error")).toBeNull();
+  });
+});
 
 describe("ensureHostedServerIdsForNames (hosted harness preflight)", () => {
   beforeEach(() => {
