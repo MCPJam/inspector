@@ -18,8 +18,15 @@ export async function withTasksClient<T>(
       input: Parameters<typeof fetch>[0],
       init?: RequestInit
     ) => void;
-    /** Called with each HTTP response's status, beside its request. */
-    onResponse?: (init: RequestInit | undefined, status: number) => void;
+    /**
+     * Called with each HTTP response and its status, beside its request,
+     * before the client reads the body.
+     */
+    onResponse?: (
+      init: RequestInit | undefined,
+      status: number,
+      response: Response
+    ) => void;
   }
 ): Promise<T> {
   const signal = options.signal;
@@ -41,7 +48,7 @@ export async function withTasksClient<T>(
     };
     void request.then((response) => {
       settled();
-      options.onResponse?.(init, response.status);
+      options.onResponse?.(init, response.status, response);
     }, settled);
     return request;
   };

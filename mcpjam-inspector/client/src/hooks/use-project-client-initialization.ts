@@ -1,11 +1,11 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { useLatestCommitted } from "./use-latest-committed";
 import { ConvexError } from "convex/values";
 import { isAuthorizationRefusal } from "@/lib/authorization-refusal";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
@@ -184,14 +184,6 @@ function usePublished(key: string | null, { state, retry }: Published) {
   }, [key, state, retry]);
 }
 
-function useLatest<T>(value: T) {
-  const ref = useRef(value);
-  useLayoutEffect(() => {
-    ref.current = value;
-  });
-  return ref;
-}
-
 function useRetryTimer() {
   const timerRef = useRef<number | null>(null);
   const clear = useCallback(() => {
@@ -258,7 +250,7 @@ export function useProjectClientInitialization<T>({
   const key = projectId ? `${projectId}:${intent}` : null;
   const [entry, setEntry] = useState({ key, state: IDLE });
   const state = entry.key === key ? entry.state : IDLE;
-  const latest = useLatest({ run, onSuccess, needed });
+  const latest = useLatestCommitted({ run, onSuccess, needed });
   const keyRef = useRef(key);
   const attemptsRef = useRef(0);
   const inFlightRef = useRef(new Set<string>());

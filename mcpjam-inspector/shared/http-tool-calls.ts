@@ -146,7 +146,10 @@ export function hasUnresolvedApprovalResponses(
   );
 }
 
-export const hasUnresolvedToolCalls = (messages: ModelMessage[]): boolean => {
+export const hasUnresolvedToolCalls = (
+  messages: ModelMessage[],
+  ignoredToolCallIds?: ReadonlySet<string>,
+): boolean => {
   const toolCallIds = new Set<string>();
   const toolResultIds = new Set<string>();
 
@@ -154,7 +157,12 @@ export const hasUnresolvedToolCalls = (messages: ModelMessage[]): boolean => {
     if (!msg) continue;
     if (msg.role === "assistant" && Array.isArray((msg as any).content)) {
       for (const c of (msg as any).content) {
-        if (c?.type === "tool-call") toolCallIds.add(c.toolCallId);
+        if (
+          c?.type === "tool-call" &&
+          !ignoredToolCallIds?.has(c.toolCallId)
+        ) {
+          toolCallIds.add(c.toolCallId);
+        }
       }
     } else if (msg.role === "tool" && Array.isArray((msg as any).content)) {
       for (const c of (msg as any).content) {

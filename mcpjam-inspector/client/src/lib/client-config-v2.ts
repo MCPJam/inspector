@@ -696,6 +696,17 @@ export function hostCapabilitiesOverrideToMatrix(
     logging: legacy.logging !== undefined,
     updateModelContext: legacy.updateModelContext !== undefined,
     message: legacy.message !== undefined,
+    ...(legacy.message && typeof legacy.message === "object"
+      ? {
+          messageContent: {
+            text: "text" in legacy.message,
+            image: "image" in legacy.message,
+            audio: "audio" in legacy.message,
+            resource: "resource" in legacy.message,
+            resourceLink: "resourceLink" in legacy.message,
+          },
+        }
+      : {}),
     downloadFile: legacy.downloadFile !== undefined,
   };
 }
@@ -739,6 +750,13 @@ export function isMcpProfileEmpty(profile: HostConfigMcpProfileV1): boolean {
     profile.unauthorizedChallengeTrigger === undefined &&
     profile.toolResultAuthChallenge === undefined &&
     profile.toolResultAuthChallengeTrigger === undefined &&
+    // Per-client WebMCP switch: a lone `false` must survive the save.
+    profile.webmcp === undefined &&
+    // Per leaf, like the records below: a lone `read: false` must survive.
+    (profile.modelResources === undefined ||
+      Object.values(profile.modelResources).every(
+        (value) => value === undefined,
+      )) &&
     // A record, so emptiness is per-leaf: `{}` carries nothing (the
     // canonicalizer drops it), but any boolean leaf is a real setting.
     (profile.toolListChanged === undefined ||

@@ -14,6 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { track } from "@/lib/analytics";
+import type { LiveChatTraceTurnSummary } from "@/shared/live-chat-trace";
 import {
   AlertCircle,
   Bot,
@@ -35,7 +36,8 @@ import type {
   EvalTraceSpanCategory,
 } from "@/shared/eval-trace";
 import { mcpErrorCodeLabel } from "@/shared/eval-trace";
-import { mockAnswerOf } from "@/shared/mock-answer-span";
+import { MOCK_ANSWER_SPAN_PREFIX, mockAnswerOf } from "@/shared/mock-answer-span";
+import { isExchangeSpan } from "@/shared/eval-input-exchange";
 import {
   BrowserStepDetail,
   browserStepLabel,
@@ -211,19 +213,20 @@ type TraceTurnRuntime = {
   harness?: string;
 };
 
-function aggregateLlmTokenTotals(spans: EvalTraceSpan[]): {
+type TraceTokenTotals = {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
-} {
-  const llm = spans.filter((s) => s.category === "llm");
+};
+
+function aggregateTokenTotals(usages: TraceTokenTotals[]): TraceTokenTotals {
   let inputSum = 0;
   let inputN = 0;
   let outputSum = 0;
   let outputN = 0;
   let totalSum = 0;
   let totalN = 0;
-  for (const s of llm) {
+  for (const s of usages) {
     if (typeof s.inputTokens === "number") {
       inputSum += s.inputTokens;
       inputN++;
@@ -795,6 +798,13 @@ export function collectStepSpanIdsWithChildren(
       if (node.span.category === "step" && node.children.length > 0) {
         ids.add(node.span.id);
       }
+      // A question a server asked opens with the tool call that asked it.
+      if (
+        node.span.category === "tool" &&
+        node.children.some((child) => isExchangeSpan(child.span))
+      ) {
+        ids.add(node.span.id);
+      }
       walk(node.children);
     }
   }
@@ -1174,6 +1184,26 @@ function CategoryGlyph({
   }
 }
 
+/**
+ * A `step` span with no row of its own: a step of the model's loop, whose
+ * children stand for it, or a mock's mark, which its call's details show.
+ * What a case's own step did (an action an agent step took, a client's answer
+ * to an approval) is `step`-category too, but has no `stepIndex`.
+ */
+function isRowlessStep(span: EvalTraceSpan): boolean {
+  return (
+    span.category === "step" &&
+    !isExchangeSpan(span) &&
+    (typeof span.stepIndex === "number" ||
+      span.name.startsWith(MOCK_ANSWER_SPAN_PREFIX))
+  );
+}
+
+/** A span that stands for a model call: an llm span, or the step holding one. */
+function isModelCallSpan(span: EvalTraceSpan): boolean {
+  return span.category === "llm" || isRowlessStep(span);
+}
+
 function findStepLlmTokenStats(
   recordedSpans: EvalTraceSpan[],
   span: EvalTraceSpan,
@@ -1232,11 +1262,7 @@ function getRowTokenStats(
     typeof base.inputTokens === "number" ||
     typeof base.outputTokens === "number" ||
     typeof base.totalTokens === "number";
-  if (
-    hasAny ||
-    !recordedSpans?.length ||
-    (row.span.category !== "llm" && row.span.category !== "step")
-  ) {
+  if (hasAny || !recordedSpans?.length || !isModelCallSpan(row.span)) {
     return base;
   }
   const inherited = findStepLlmTokenStats(recordedSpans, row.span);
@@ -1297,7 +1323,7 @@ function deriveSpanLabel(
     : undefined;
   const rawName = span.name?.trim() ?? "";
 
-  if (span.category === "step") {
+  if (isRowlessStep(span)) {
     const stepNumber =
       typeof span.stepIndex === "number" ? span.stepIndex + 1 : undefined;
     const defaultTitle =
@@ -1463,7 +1489,7 @@ function PayloadPreview({ value }: { value: unknown }) {
     const body =
       format === "markdown" ? (
         <div className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/10 p-3 text-xs leading-relaxed text-foreground">
-          <MemoizedMarkdown content={value} />
+          <MemoizedMarkdown content={value} hideFromReplay />
         </div>
       ) : (
         <pre className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/20 p-3 text-xs whitespace-pre-wrap break-words">
@@ -1610,8 +1636,7 @@ function TimelineDetailPane({
   const turnRuntime = turnRuntimeByPromptIndex?.get(row.promptIndex);
 
   const llmIo =
-    row.kind === "span" &&
-    (row.span.category === "llm" || row.span.category === "step")
+    row.kind === "span" && isModelCallSpan(row.span)
       ? extractLlmTranscriptIo(
           transcriptMessages,
           row.span.messageStartIndex,
@@ -1630,8 +1655,7 @@ function TimelineDetailPane({
       ? null
       : isToolIoSpan
         ? toolData.input
-        : row.kind === "span" &&
-            (row.span.category === "llm" || row.span.category === "step")
+        : row.kind === "span" && isModelCallSpan(row.span)
           ? llmIo.input
           : row.kind === "span" && row.span.category === "error"
             ? null
@@ -1642,8 +1666,7 @@ function TimelineDetailPane({
       ? null
       : isToolIoSpan
         ? toolData.output
-        : row.kind === "span" &&
-            (row.span.category === "llm" || row.span.category === "step")
+        : row.kind === "span" && isModelCallSpan(row.span)
           ? llmIo.output
           : row.kind === "span" && row.span.category === "error"
             ? row.span.name
@@ -1907,6 +1930,7 @@ function TimelineDetailPane({
 }
 
 export interface TraceTimelineProps {
+  turnSummaries?: LiveChatTraceTurnSummary[];
   recordedSpans?: EvalTraceSpan[] | null;
   /**
    * Widget "Interact" steps (app-side eval artifacts). Rendered as leaf rows
@@ -1945,6 +1969,7 @@ export interface TraceTimelineProps {
 
 export function TraceTimeline({
   recordedSpans: sourceSpans,
+  turnSummaries,
   projectedMessages = false,
   interactionSteps,
   estimatedDurationMs,
@@ -2165,7 +2190,7 @@ export function TraceTimeline({
       hasVisibleContent: boolean;
       rows: TimelineRow[];
     } {
-      const isStep = node.span.category === "step";
+      const isStep = isRowlessStep(node.span);
       // Steps are hidden — their children inherit the step's depth level
       const childDepth = isStep ? depth : depth + 1;
       const childResults = node.children.map((child) =>
@@ -2248,7 +2273,9 @@ export function TraceTimeline({
         promptIndex,
         depth,
         span: node.span,
-        hasChildren: node.children.length > 0,
+        // Only children that draw a row: a mock's mark under a tool call is
+        // shown in the call's details, so it gives the call nothing to open.
+        hasChildren: visibleChildRows.length > 0,
         isExpanded: expandedStepIds.has(node.span.id),
       };
 
@@ -2284,7 +2311,14 @@ export function TraceTimeline({
         group.messageEndIndex,
       );
 
-      const aggTokens = aggregateLlmTokenTotals(group.spans);
+      const reportedTurnUsage = turnSummaries?.flatMap((turn) =>
+        turn.promptIndex === group.promptIndex && turn.usage ? [turn.usage] : [],
+      );
+      const aggTokens = aggregateTokenTotals(
+        reportedTurnUsage?.length
+          ? reportedTurnUsage
+          : group.spans.filter((span) => span.category === "llm"),
+      );
       const turnEvent = turnEventByPromptIndex?.get(group.promptIndex);
 
       nextRows.push({
@@ -2325,6 +2359,7 @@ export function TraceTimeline({
     projectedMessages,
     costedSpanIds,
     turnEventByPromptIndex,
+    turnSummaries,
   ]);
 
   const fullyExpandedStepIds = useMemo(
@@ -2481,13 +2516,15 @@ export function TraceTimeline({
 
   // Shown in every timing mode: an iteration with no recorded spans still has
   // its stored total, and a harness's calls are listed as unmatched.
-  const costSummary = (
+  const costSummary = (overlapsTimeline = false) => (
     <>
       {traceCost.loader}
       <TraceCostSummary
         spans={costSpans}
         iteration={iterationCost}
         unmatched={traceCost.unmatched}
+        // Its bottom divider is the timeline's top border, not a second line.
+        className={overlapsTimeline ? "-mb-px" : undefined}
       />
     </>
   );
@@ -2495,8 +2532,8 @@ export function TraceTimeline({
   if (mode === "none") {
     return (
       <>
-        {costSummary}
-        <div className="text-xs text-muted-foreground">
+        {costSummary()}
+        <div className="p-4 text-xs text-muted-foreground">
           No timing data recorded for this iteration.
         </div>
       </>
@@ -2506,7 +2543,7 @@ export function TraceTimeline({
   if (mode === "estimated") {
     return (
       <div className="space-y-3">
-        {costSummary}
+        {costSummary()}
         <div className="flex items-center gap-2">
           <Badge className="border-warning/50 bg-warning/50 text-foreground">
             Estimated total only
@@ -2615,7 +2652,7 @@ export function TraceTimeline({
           </div>
         </div>
       ) : null}
-      {costSummary}
+      {costSummary(true)}
 
       <div
         ref={containerRef}
@@ -2628,7 +2665,7 @@ export function TraceTimeline({
           key={direction}
           direction={direction}
           className={cn(
-            "rounded-lg border border-border/50 bg-background",
+            "border-y border-border/50 bg-background",
             fillContent
               ? "min-h-0 flex-1 overflow-hidden"
               : "min-h-[min(25rem,calc(100dvh-8rem))]",
@@ -3128,7 +3165,10 @@ function HoveredRowInspector({
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         className="w-[19rem] overflow-hidden rounded-md border border-border/60 bg-popover text-popover-foreground shadow-xl"
       >
-        <div data-testid="trace-row-hover-card" className="space-y-3 p-3">
+        <div
+          data-testid="trace-row-hover-card"
+          className="divide-y divide-border/60 p-3 [&>*+*]:pt-2.5 [&>*:not(:last-child)]:pb-2.5"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <CategoryGlyph category={info.glyphCategory} />
             <span className="min-w-0 flex-1 truncate text-xs font-semibold text-popover-foreground">
@@ -3136,7 +3176,7 @@ function HoveredRowInspector({
             </span>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Time
             </div>
             <div className="space-y-1 text-xs">
@@ -3163,7 +3203,7 @@ function HoveredRowInspector({
             </div>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Tokens
             </div>
             <div className="space-y-1 text-xs">

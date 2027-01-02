@@ -4,7 +4,14 @@
  * so the dialog has to read it as YAML too or it rejects the server's own
  * skills.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { uploadSkillFolder } = vi.hoisted(() => ({
@@ -16,17 +23,13 @@ const { uploadSkillFolder } = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("@/lib/apis/mcp-skills-api", () => ({
-  uploadSkillFolder: (...args: unknown[]) => uploadSkillFolder(...args),
-}));
-
-vi.mock("convex/react", () => ({
-  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
-}));
-
-vi.mock("@/hooks/useProjects", () => ({
-  useProjectMembers: () => ({ canManageMembers: false, isLoading: false }),
-}));
+// The dialog uploads through its page's services.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      skills: { uploadSkillFolder: (...args) => uploadSkillFolder(...args) },
+    }),
+  });
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 

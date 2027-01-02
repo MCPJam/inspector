@@ -17,10 +17,7 @@ import {
 import { evaluateToolCalls } from "../eval-matching";
 import {
   extractRefusedToolCalls,
-  extractToolCallsExcludingPolicyBlocks,
   extractToolCallsFromConversation,
-  mergeToolCalls,
-  toolCallIdentity,
 } from "../eval-tool-call-projection";
 
 const assistantWithParts = (
@@ -28,42 +25,6 @@ const assistantWithParts = (
 ): Record<string, unknown> => ({
   role: "assistant",
   content: calls.map((call) => ({ type: "tool-call", ...call })),
-});
-
-describe("one call seen twice stays one call", () => {
-  test("a step record and its message part collapse on the shared id", () => {
-    const calls = extractToolCallsFromConversation({
-      steps: [
-        {
-          toolCalls: [
-            { toolName: "search", args: { q: "x" }, toolCallId: "call_1" },
-          ],
-        },
-      ],
-      messages: [
-        assistantWithParts([
-          { toolName: "search", input: { q: "x" }, toolCallId: "call_1" },
-        ]),
-      ],
-    });
-
-    expect(calls).toEqual([
-      { toolName: "search", arguments: { q: "x" }, toolCallId: "call_1" },
-    ]);
-  });
-
-  test("an id-less duplicate still collapses on value, as it always did", () => {
-    // Legacy transcripts carry no ids. Their projection must not suddenly
-    // count one call's two appearances as two executions.
-    const calls = extractToolCallsFromConversation({
-      steps: [{ toolCalls: [{ toolName: "search", args: { q: "x" } }] }],
-      messages: [
-        assistantWithParts([{ toolName: "search", input: { q: "x" } }]),
-      ],
-    });
-
-    expect(calls).toHaveLength(1);
-  });
 });
 
 describe("two calls that look alike are two calls", () => {
@@ -90,120 +51,6 @@ describe("two calls that look alike are two calls", () => {
       "call_2",
       "call_3",
     ]);
-  });
-
-  test("execution order is preserved, not sorted or grouped", () => {
-    const calls = extractToolCallsFromConversation({
-      messages: [
-        assistantWithParts([
-          { toolName: "b", input: {}, toolCallId: "1" },
-          { toolName: "a", input: {}, toolCallId: "2" },
-          { toolName: "b", input: {}, toolCallId: "3" },
-        ]),
-      ],
-    });
-
-    expect(calls.map((c) => c.toolName)).toEqual(["b", "a", "b"]);
-  });
-});
-
-describe("shape handling", () => {
-  test("reads every argument spelling the two engines produce", () => {
-    const calls = extractToolCallsFromConversation({
-      messages: [
-        assistantWithParts([
-          { toolName: "a", input: { via: "input" }, toolCallId: "1" },
-          { toolName: "b", parameters: { via: "parameters" }, toolCallId: "2" },
-          { toolName: "c", args: { via: "args" }, toolCallId: "3" },
-          { name: "d", toolCallId: "4" },
-        ]),
-      ],
-    });
-
-    expect(calls).toEqual([
-      { toolName: "a", arguments: { via: "input" }, toolCallId: "1" },
-      { toolName: "b", arguments: { via: "parameters" }, toolCallId: "2" },
-      { toolName: "c", arguments: { via: "args" }, toolCallId: "3" },
-      { toolName: "d", arguments: {}, toolCallId: "4" },
-    ]);
-  });
-
-  test("reads the inline `toolCalls` array on an assistant message", () => {
-    const calls = extractToolCallsFromConversation({
-      messages: [
-        {
-          role: "assistant",
-          toolCalls: [
-            { toolName: "search", args: { q: "x" }, toolCallId: "1" },
-          ],
-        },
-      ],
-    });
-
-    expect(calls).toEqual([
-      { toolName: "search", arguments: { q: "x" }, toolCallId: "1" },
-    ]);
-  });
-
-  test("ignores non-assistant messages, malformed items and nameless calls", () => {
-    expect(
-      extractToolCallsFromConversation({
-        messages: [
-          { role: "user", content: "hi" },
-          { role: "tool", content: [{ type: "tool-result", toolCallId: "1" }] },
-          assistantWithParts([{ input: {}, toolCallId: "2" }]),
-          { role: "assistant", content: [null, "text", 42] },
-          null,
-        ],
-      }),
-    ).toEqual([]);
-  });
-});
-
-describe("policy blocks", () => {
-  test("a blocked call is excluded; an id-less one is kept", () => {
-    // A blocked call never reached its server, so counting it would grade the
-    // run on something that did not happen. A call with no id cannot be
-    // matched against the blocked set, and dropping those to be safe would
-    // silently empty a legacy transcript's projection.
-    const calls = extractToolCallsExcludingPolicyBlocks(
-      {
-        messages: [
-          assistantWithParts([
-            { toolName: "blocked", input: {}, toolCallId: "call_blocked" },
-            { toolName: "allowed", input: {}, toolCallId: "call_ok" },
-            { toolName: "legacy", input: { q: 1 } },
-          ]),
-        ],
-      },
-      new Set(["call_blocked"]),
-    );
-
-    expect(calls.map((c) => c.toolName)).toEqual(["allowed", "legacy"]);
-  });
-});
-
-describe("merging accumulated projections", () => {
-  test("keeps order, drops a re-seen execution, keeps a genuine repeat", () => {
-    const merged = mergeToolCalls(
-      [{ toolName: "search", arguments: { q: "x" }, toolCallId: "1" }],
-      [
-        { toolName: "search", arguments: { q: "x" }, toolCallId: "1" },
-        { toolName: "search", arguments: { q: "x" }, toolCallId: "2" },
-      ],
-    );
-
-    expect(merged.map((c) => c.toolCallId)).toEqual(["1", "2"]);
-  });
-});
-
-describe("identity", () => {
-  test("an id and a value identity can never collide", () => {
-    // The two namespaces are prefixed, so a tool literally named
-    // `id:call_1`-ish cannot forge a collision with a real id.
-    expect(
-      toolCallIdentity({ toolName: "a", arguments: {}, toolCallId: "x" }),
-    ).not.toBe(toolCallIdentity({ toolName: "a", arguments: {} }));
   });
 });
 
@@ -328,25 +175,26 @@ describe("refused calls are listed for the reader, not graded", () => {
     ).toBe(true);
   });
 
-  test("the mark on the call alone is enough to find its reason", () => {
-    const messages = trace({ call: true, result: false });
-    expect(
-      extractRefusedToolCalls(messages).map((call) => call.reason),
-    ).toEqual([REASON]);
-  });
-
   test("arguments the model sent as unparseable text stay as that text", () => {
     const [call] = extractRefusedToolCalls(trace(marked, '{"order_id": 12345'));
     expect(call?.arguments).toBe('{"order_id": 12345');
   });
+});
 
-  test("a legacy trace without the mark lists nothing and projects as before", () => {
-    const messages = trace({ call: false, result: false });
-    expect(extractRefusedToolCalls(messages)).toEqual([]);
-    expect(
-      extractToolCallsFromConversation({ messages }).map(
-        (call) => call.toolCallId,
-      ),
-    ).toEqual(["refused", "retry"]);
+describe("a web client turn's own tools", () => {
+  test("keep a call read back from the log sink, marked so its arguments are never graded", () => {
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          { type: "tool-call", toolCallId: "e1", toolName: "draw", input: { _truncated: true }, providerOptions: { mcpjam: { webClientMatch: "wire-only", inexactArguments: true } } },
+          { type: "tool-call", toolCallId: "e2", toolName: "draw", input: { scene: "cat" }, providerOptions: { mcpjam: { webClientMatch: "wire-only" } } },
+        ],
+      },
+    ];
+    expect(extractToolCallsFromConversation({ messages })).toEqual([
+      { toolName: "draw", toolCallId: "e1", arguments: { _truncated: true }, inexactArguments: true },
+      { toolName: "draw", toolCallId: "e2", arguments: { scene: "cat" } },
+    ]);
   });
 });

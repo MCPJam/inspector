@@ -212,4 +212,91 @@ describe("full-screen settings navigation", () => {
     await userEvent.click(screen.getByRole("button", { name: "About MCPJam" }));
     expect(nav).toBeInTheDocument();
   });
+  it("collapses into a mobile drawer on narrow viewports and closes on selection", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 375,
+    });
+    const onMobileOpenChange = vi.fn();
+    try {
+      const closedRouter = createMemoryRouter(
+        [
+          {
+            path: "*",
+            element: (
+              <SettingsDraftProvider>
+                <SettingsRail
+                  enabled
+                  mobileOpen={false}
+                  onMobileOpenChange={onMobileOpenChange}
+                  context={{
+                    organizationId: "org-a",
+                    projectId: projectA,
+                    authenticated: true,
+                    remoteProject: true,
+                  }}
+                  organizations={[{ _id: "org-a", name: "Team A" }]}
+                  projects={[
+                    { id: projectA, name: "Project A", organizationId: "org-a" },
+                  ]}
+                  defaultHub="home"
+                />
+              </SettingsDraftProvider>
+            ),
+          },
+        ],
+        { initialEntries: ["/settings"] },
+      );
+      const { unmount } = render(<RouterProvider router={closedRouter} />);
+      expect(
+        screen.queryByRole("navigation", { name: "Settings sections" }),
+      ).not.toBeInTheDocument();
+      unmount();
+
+      const openRouter = createMemoryRouter(
+        [
+          {
+            path: "*",
+            element: (
+              <SettingsDraftProvider>
+                <SettingsRail
+                  enabled
+                  mobileOpen
+                  onMobileOpenChange={onMobileOpenChange}
+                  context={{
+                    organizationId: "org-a",
+                    projectId: projectA,
+                    authenticated: true,
+                    remoteProject: true,
+                  }}
+                  organizations={[{ _id: "org-a", name: "Team A" }]}
+                  projects={[
+                    { id: projectA, name: "Project A", organizationId: "org-a" },
+                  ]}
+                  defaultHub="home"
+                />
+              </SettingsDraftProvider>
+            ),
+          },
+        ],
+        { initialEntries: ["/settings"] },
+      );
+      render(<RouterProvider router={openRouter} />);
+      expect(
+        screen.getByRole("navigation", { name: "Settings sections" }),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "About MCPJam" }),
+      );
+      expect(onMobileOpenChange).toHaveBeenCalledWith(false);
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      });
+    }
+  });
 });

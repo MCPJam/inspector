@@ -94,6 +94,9 @@ const RESET_FALLBACK: Record<HarnessResetReason, HarnessTurnFallbackReason> = {
   "resume-failed": "resume_failed",
   // Still resumes from saved files: nothing was refused.
   "legacy-cold-resume": "none",
+  // A web client's vendor chat: no harness session is involved.
+  "web-chat-gone": "none",
+  "web-chat-not-continued": "none",
 };
 
 const BOOTSTRAP: Record<HarnessBootstrapOutcome, HarnessTurnBootstrap> = {

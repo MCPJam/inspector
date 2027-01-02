@@ -106,22 +106,47 @@ describe("CHECK_ERAS map", () => {
       "server-initialize",
       "ping",
       "logging-set-level",
+      "late-cancellation-tolerated",
+      "protocol-version-header-invalid-rejected",
       "server-sse-polling-session",
       "server-sse-streams-functional",
       "notification-post-accepted",
       "get-stream-or-405",
       "session-id-visible-ascii",
-      "localhost-host-rebinding-rejected",
     ];
     const bothEras: MCPCheckId[] = [
+      "meta-key-prefix-format",
+      "meta-key-prefix-label-chars",
       "capabilities-consistent",
+      "messages-utf8-encoded",
+      "meta-key-prefix-label-edges",
+      "meta-key-name-edges",
+      "logging-capability-declared",
+      // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
+      "localhost-host-rebinding-rejected",
       "post-response-content-type",
+      // Every revision says how a notification is refused.
+      "notification-refusal-http-error",
       "tools-list",
       "tools-input-schemas-valid",
       "prompts-list",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-mime-type",
+      "prompt-image-data-base64",
+      "prompt-audio-data-base64",
+      "prompt-image-mime-type-valid",
+      "prompt-audio-mime-type-valid",
       "resources-list",
+      "resource-uri-valid",
+      "resource-custom-uri-scheme-rfc3986",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
+      "error-response-echoes-request-id",
+      "progress-values-increase",
+      "progress-token-from-active-request",
+      "progress-only-while-in-progress",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
@@ -187,10 +212,12 @@ describe("modern checks on a legacy run", () => {
 
     const config = normalize({ fetchFn });
     // The output-schema check is left out: it runs on the 2025 revisions.
+    // The handshake and declared-list checks are client-backed, not raw.
     const modernIds = MCP_CHECK_IDS.filter(
       (id): id is MCPCheckId =>
         id.startsWith("modern-") &&
         id !== "modern-client-handshake" &&
+        id !== "modern-declared-list-answered" &&
         CHECK_ERAS[id].length === 1
     );
     const results = await runModernChecks(
@@ -233,10 +260,11 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
+        "modern-no-requests-on-listen-stream",
       ])
     );
 
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(3);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(
@@ -443,20 +471,19 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     expect(requests).toEqual(["POST"]);
   });
 
-  it("localhost security checks skip before any socket is opened", async () => {
+  it("reports a connection error on the modern Origin probe as could not run", async () => {
+    // SERVER_URL is a closed local port, so the probe is refused at once.
     const config = normalize({ protocolVersion: "2026-07-28" });
-    const selected = new Set<MCPCheckId>([
-      "localhost-host-rebinding-rejected",
-    ]);
     const results = await runSecurityChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-      selected
+      new Set<MCPCheckId>(["localhost-host-rebinding-rejected"])
     );
 
     expect(results).toHaveLength(1);
-    for (const result of results) {
-      expect(result.status).toBe("skipped");
-      expect(result.error?.message).toMatch(/Not applicable to the modern era/);
-    }
+    expect(results[0]).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { probeError: expect.stringContaining("ECONNREFUSED") },
+    });
   });
 });

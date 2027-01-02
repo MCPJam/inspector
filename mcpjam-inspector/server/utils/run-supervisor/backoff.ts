@@ -63,3 +63,13 @@ export function abortableSleep(
     signal?.addEventListener("abort", finish, { once: true });
   });
 }
+
+/** Waits for `work`, but no longer than `ms`; the timer stops when `work` does. */
+export async function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
+  const settled = new AbortController();
+  try {
+    await Promise.race([work, abortableSleep(ms, settled.signal)]);
+  } finally {
+    settled.abort();
+  }
+}

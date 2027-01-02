@@ -34,5 +34,6 @@ export function strictServerSentryOptions(): SentryBoundaryOptions {
     dist: serverBuildSurface(),
     environment,
     platform: "node",
+    inspectorServer: true,
   };
 }

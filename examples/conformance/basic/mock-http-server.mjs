@@ -12,8 +12,9 @@ import { z } from "zod";
 const PORT = Number(process.env.PORT ?? "3101");
 // `FAIL_PING=1` gives a run one scored failure that does not depend on the
 // address the server is reached at: `ping` answers with an error, so the Ping
-// check fails and nothing else does. The fixture's other failure, the
-// localhost Host-header check, applies only when it is reached on loopback.
+// check fails and nothing else does. The fixture's other failure, the Origin
+// check, fails only when it is reached on loopback: a remote server that
+// accepts a foreign Origin is reported as could not run.
 const FAIL_PING = process.env.FAIL_PING === "1";
 const UI_RESOURCE_URI = "ui://widgets/status-dashboard.html";
 const UI_RESOURCE_MIME_TYPE = "text/html;profile=mcp-app";

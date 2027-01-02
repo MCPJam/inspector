@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { ConvexHttpClient } from "convex/browser";
+import { withDeadline } from "../../../utils/run-supervisor/deadline.js";
+import { createAdmissionLine } from "../admission-line.js";
+import { caseAdmission, CASE_WAIT_MS } from "../sandbox-admission.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandExitError } from "e2b";
 import { buildHostedScoreContract } from "../score-rows.js";
 import {
@@ -147,6 +151,100 @@ const input = {
   transcript: { toolCalls: [] },
   trace: { messages: [] },
 };
+
+describe("phase-only sandbox admission", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("still cleans up when cancelled in the grading queue", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service");
+    const fetch = vi.fn(async () =>
+      Response.json({ code: "at_capacity", error: "full" }, { status: 503 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const controller = new AbortController();
+    const clock = withDeadline(controller.signal, 100, "iteration");
+    const lane = createAdmissionLine(1).join();
+    const client = new ConvexHttpClient("https://example.convex.cloud");
+    vi.spyOn(client, "action").mockResolvedValue(null);
+    const deps = boxDeps([scriptedBox({}).sandbox]);
+    const ctx = context(deps, {
+      signal: clock.signal,
+      sandboxWait: {
+        clock,
+        admission: caseAdmission(lane, "org"),
+        client,
+        bearer: () => "token",
+      },
+    });
+    const pending = lane.admit(() =>
+      finishIterationPhases(ctx, { input: () => input }, {}),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    controller.abort(new Error("cancelled"));
+    await expect(pending).rejects.toThrow("cancelled");
+    expect(deps.provisioned).toEqual(["iteration_cleanup"]);
+    await vi.advanceTimersByTimeAsync(CASE_WAIT_MS);
+    expect(fetch).toHaveBeenCalledOnce();
+    clock.dispose();
+    lane.leave();
+  });
+
+  it.each(["iteration_setup", "grading"])(
+    "waits for a first %s box beyond 30 minutes",
+    async (phase) => {
+      vi.useFakeTimers();
+      vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
+      vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service");
+      const availableAt = Date.now() + 31 * 60_000;
+      const requests: string[] = [];
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        requests.push(JSON.parse(String(init.body)).phase);
+        return Date.now() < availableAt
+          ? Response.json(
+              { error: "full", code: "at_capacity" },
+              {
+                status: 503,
+                headers: { "retry-after": "60" },
+              },
+            )
+          : Response.json({ sandboxId: "sbx1", sandboxRowId: "row1" });
+      });
+      const client = new ConvexHttpClient("https://example.convex.cloud");
+      vi.spyOn(client, "action").mockResolvedValue(null);
+      const clock = withDeadline(undefined, 60_000, "iteration");
+      const lane = createAdmissionLine(1).join();
+      const admission = caseAdmission(lane, "org");
+      const bearer = () => "token";
+      const ctx = iterationPhaseContext({
+        config,
+        runId: "run",
+        iterationId: "it",
+        bearer,
+        deadlineAt: Date.now() + 60_000,
+        sandboxWait: { client, clock, admission, bearer },
+      })!;
+      ctx.deps = boxDeps([scriptedBox({}).sandbox]);
+      const pending = lane.admit(async () => {
+        if (phase === "grading") await gradeIteration(ctx, input);
+        else await runIterationSetupOrThrow(ctx, undefined, {});
+      });
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      await pending;
+      expect(requests).toEqual(Array(32).fill(phase));
+      expect(ctx.deadlineAt - Date.now()).toBe(60_000);
+      expect(admission.remainingMs).toBe(CASE_WAIT_MS);
+      clock.dispose();
+      lane.leave();
+    },
+  );
+});
 
 describe("grading", () => {
   it("runs every evaluator in one box and reads each result", async () => {

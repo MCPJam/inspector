@@ -95,6 +95,27 @@ describe("uploadEvalArtifact", () => {
     expect(fetchMock).toHaveBeenCalled();
   });
 
+  it("passes the reporting options it doesn't read itself on to the reporter", async () => {
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockResolvedValue(errorResponse(404, "Not Found"));
+
+    await expect(
+      uploadEvalArtifact({
+        apiKey: "sk_test_key",
+        artifact: {},
+        customParser: () => [{ caseTitle: "case-1", passed: true }],
+        format: "custom",
+        project: "proj_forwarded",
+        suiteName: "forwarded-options",
+      })
+    ).rejects.toBeInstanceOf(EvalReportingError);
+    // A dropped `project` files the run to the default project instead.
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
+      "/projects/proj_forwarded/"
+    );
+  });
+
   it("captures once when an async customParser rejects", async () => {
     await expect(
       uploadEvalArtifact({

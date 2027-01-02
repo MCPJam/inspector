@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import {
+  act,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import userEvent from "@testing-library/user-event";
 import { MCP_UI_EXTENSION_ID } from "@mcpjam/sdk/browser";
 import { ResultsPanel } from "../ResultsPanel";
@@ -19,9 +26,13 @@ vi.mock("@/components/ui/json-editor", () => ({
   JsonEditor: (props: any) => mockJsonEditor(props),
 }));
 
-vi.mock("@/lib/apis/mcp-resources-api", () => ({
-  readResource: (...args: unknown[]) => mockReadResource(...args),
-}));
+// Linked images resolve through the page's services.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      servers: { readResource: (...args) => mockReadResource(...args) },
+    }),
+  });
 
 vi.mock("@/lib/mcp-ui/mcp-apps-utils", () => ({
   UIType: {

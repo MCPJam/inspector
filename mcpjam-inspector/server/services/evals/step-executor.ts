@@ -25,8 +25,13 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  * MUST NOT leak into the chatSessions writer.
  */
 
+import { requiresToolReceipt, webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "ai";
-import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
+import type {
+  TranscriptToolDeclaration,
+  TranscriptToolInventoryEntry,
+} from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
@@ -56,7 +61,7 @@ import {
   type ToolCallStep,
 } from "@/shared/steps";
 import type { BrowserSessionContext, WidgetStepOutcome } from "../browser-session-context";
-import { MAX_WIDGET_FOLLOWUP_TURNS } from "./drive-hosted-eval-turn.js";
+import { consumeWidgetFollowUps } from "../widget-followup-consumer.js";
 import {
   assertionScope,
   evaluateWithPinnedResults,
@@ -65,7 +70,11 @@ import {
   type PinnedCallRecord,
 } from "./pinned-call-grading";
 import type { PinnedCallEvidence } from "./pinned-turn";
-import { extractTranscriptEvidence } from "./transcript-evidence";
+import {
+  annotateToolCallsWithInventoryKeys,
+  extractTranscriptEvidence,
+  withPinnedDeclarationInventory,
+} from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
 import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
@@ -132,6 +141,7 @@ export interface StepExecutionState {
    * calls are not the agent's (see `pinned-call-grading.ts`).
    */
   pinnedCalls: PinnedCallRecord[];
+  reviewedToolChecks?: boolean;
   /**
    * Trace spans the engine recorded for the steps run so far. With `messages`
    * they are the evidence result and timing checks read — the same two
@@ -150,6 +160,14 @@ export interface StepExecutionState {
    * later checks are absent; surfaced as "Skipped" in the step UI.
    */
   skippedSteps: SkippedStep[];
+  /**
+   * The step whose engine call, follow-up turn or saved approval failed and
+   * halted the run.
+   * Kept on the step, not only as the iteration error, so the persisted step
+   * rows show which step failed and why instead of an `ok` row followed by
+   * skipped ones.
+   */
+  failedStep?: FailedEngineStep;
   /** Accumulated usage across `prompt` steps. */
   usage: UsageSummary;
   /**
@@ -159,10 +177,20 @@ export interface StepExecutionState {
    */
   toolDeclarations?: TranscriptToolDeclaration[];
   declarationsCaptured?: "complete" | "partial" | "absent";
+  getToolInventory?: () => TranscriptToolInventoryEntry[] | undefined;
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
   /** The decisions channel so far (live); absent where the runner can't see it. */
   clientDecisionLog?: ClientDecisionLog;
+}
+
+/** A step whose engine call, follow-up turn or saved approval failed and halted the run. */
+export interface FailedEngineStep {
+  stepId: string;
+  stepIndex: number;
+  error: string;
+  source?: "model" | "setup";
+  code?: string;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -174,7 +202,12 @@ export interface SkippedStep {
   reason: string;
 }
 
-type DeclarationField = "toolDeclarations" | "declarationsCaptured" | "accountRouting" | "connectionKeys";
+type DeclarationField =
+  | "toolDeclarations"
+  | "declarationsCaptured"
+  | "getToolInventory"
+  | "accountRouting"
+  | "connectionKeys";
 export function createStepExecutionState(
   declarations: Pick<StepExecutionState, DeclarationField> = {},
 ): StepExecutionState {
@@ -375,14 +408,27 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
+  const toolInventory = withPinnedDeclarationInventory(
+    state.getToolInventory?.(),
+    state.toolDeclarations,
+    state.pinnedCalls,
+  );
+  const toolCalls = annotateToolCallsWithInventoryKeys(
+    state.toolCalls,
+    { messages: state.messages },
+    state.accountRouting,
+    state.pinnedCalls,
+    toolInventory,
+  );
   const transcript = buildIterationTranscript({
-    toolCalls: state.toolCalls,
+    toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
     toolCallTimings: evidence.toolCallTimings,
     timingsCaptured: evidence.timingsCaptured,
     toolDeclarations: state.toolDeclarations,
     declarationsCaptured: state.declarationsCaptured,
+    ...(toolInventory !== undefined ? { toolInventory } : {}),
     ...(finalAssistantMessage !== undefined ? { finalAssistantMessage } : {}),
     usage:
       state.usage.inputTokens ||
@@ -432,8 +478,9 @@ async function runInteractStep(
   // Fail closed: a not-mounted / ambiguous (wrong-tool) widget fails the
   // iteration. A successful action that the harness reports failed (e.g. the
   // locator didn't resolve) is ALSO a fail-closed interaction failure — the
-  // recorded scenario could not be reproduced.
-  if (!outcome.ok) {
+  // recorded scenario could not be reproduced. A step that can't run on this
+  // page at all (`code`) is the run's failure instead (`notRun`).
+  if (!outcome.ok && !outcome.code) {
     state.interactionFailures.push({
       stepId: step.id,
       stepIndex,
@@ -453,8 +500,8 @@ async function runInteractStep(
  * that emits a message during a prompt turn (auto-send on render) is driven the
  * same as one from an interact click.
  *
- * Bounded by {@link MAX_WIDGET_FOLLOWUP_TURNS} **per authored step** (the budget
- * resets each call). Each turn's outcome is folded into the *spawning* step's
+ * Bounded to three assistant follow-up turns per drain invocation (the budget
+ * resets at the existing step and agent-action boundaries). Each turn's outcome is folded into the *spawning* step's
  * `turn` via {@link applyOutcome}, so its tool calls land in
  * `state.toolCallsByTurn[turn]` — where a turn-scoped `toolCalledWith` assert
  * reads them. Returns an iteration error string on the first failed follow-up
@@ -472,43 +519,40 @@ async function drainAndDriveFollowUps(
   browser: Pick<BrowserSessionContext, "drainFollowUps">,
   handlers: StepExecutorHandlers,
   state: StepExecutionState,
+  isAborted?: () => boolean,
+  abortSignal?: AbortSignal,
   // The failing OUTCOME, not just its message. Reducing it to a string here
   // discarded the layer attribution, so a provider failure on a widget
   // follow-up turn stayed uncategorised even once the hosted bridge carried it.
 ): Promise<StepEngineOutcome | undefined> {
   if (!handlers.onFollowUp) return undefined;
-  let remaining = MAX_WIDGET_FOLLOWUP_TURNS;
-  while (remaining > 0) {
-    const followUps = browser.drainFollowUps();
-    // Observability: a non-empty drain proves a `ui/message` was sent; an empty
-    // drain after a 🛒-style click means the locator hit a non-interactive node
-    // (no message sent) — the real bug then is the locator, not the runner.
-    logger.info(
-      `[evals] ${stepLabel} (step ${stepIndex}) drained ${followUps.length} widget ui/message follow-up(s)`,
-    );
-    if (followUps.length === 0) break;
-    for (const text of followUps) {
-      if (remaining <= 0) {
-        logger.warn(
-          `[evals] widget follow-up budget exhausted at step ${stepIndex}; dropping further ui/message follow-ups`,
-        );
-        return undefined;
-      }
-      remaining -= 1;
+  const result = await consumeWidgetFollowUps({
+    drainFollowUps: (signal) => browser.drainFollowUps(signal),
+    signal: abortSignal,
+    isAborted,
+    onDrained: (count) => {
+      logger.info(
+        `[evals] ${stepLabel} (step ${stepIndex}) drained ${count} widget ui/message follow-up(s)`,
+      );
+    },
+    onBudgetExhausted: () => {
+      logger.warn(
+        `[evals] widget follow-up budget exhausted at step ${stepIndex}; dropping further ui/message follow-ups`,
+      );
+    },
+    onFollowUp: async (text) => {
       const outcome = await handlers.onFollowUp!({
         text,
         stepIndex,
         turnOrdinal: turn,
       });
       applyOutcome(state, outcome, turn);
-      // `cancelled` as well as `iterationError`: a follow-up turn the engine
-      // saw cancelled carries no error, so returning only on `iterationError`
-      // applied the outcome and then dropped the one fact that mattered —
-      // the caller marked the source step `ok` and the run finished without
-      // ever reporting that it had been stopped.
-      if (outcome.cancelled || outcome.iterationError) return outcome;
-    }
-  }
+      return outcome;
+    },
+    shouldStop: (outcome) => outcome.cancelled === true || !!outcome.iterationError,
+  });
+  if (result.status === "terminal") return result.outcome;
+  if (result.status === "cancelled") return { cancelled: true };
   return undefined;
 }
 
@@ -517,14 +561,15 @@ async function runAssertStep(
   stepIndex: number,
   browser: Pick<BrowserSessionContext, "evaluateWidgetAssertion">,
   state: StepExecutionState,
-): Promise<void> {
+): Promise<string | undefined> {
   if (isWidgetAssertion(step.assertion)) {
     // DOM-level assertion: evaluate against the live widget. Fails closed when
-    // the targeted widget isn't mounted.
+    // the targeted widget isn't mounted. Returns why it can't run on this page at all.
     const outcome = await browser.evaluateWidgetAssertion(
       step.assertion.toolName,
       step.assertion,
     );
+    if (outcome.code) return outcome.reason ?? outcome.code;
     state.assertionResults.push({
       stepId: step.id,
       stepIndex,
@@ -535,11 +580,35 @@ async function runAssertStep(
     });
     return;
   }
+  const scope = assertionScope(state, step.assertion);
+  if (
+    scope.resultsCaptured === undefined &&
+    requiresToolReceipt(step.assertion.type) &&
+    webLedgerIncomplete(state.messages)
+  ) {
+    const reason = "The turn's tool call record is incomplete.";
+    // A check that never ran stores the predicate an evaluated one does: with
+    // its argument values redacted, or the two hash to different scorers and
+    // a sensitive value reaches the persisted row.
+    state.assertionResults.push({
+      stepId: step.id,
+      stepIndex,
+      passed: false,
+      reason,
+      predicateResult: scrubCaseSecrets<PredicateResult>({
+        predicate: sanitizePredicate(step.assertion),
+        passed: false,
+        status: "error",
+        reason,
+      }),
+    });
+    return;
+  }
   // Transcript-level predicate: evaluate against the state snapshot at this
   // exact position (point-in-time).
   // A pinned call is graded as returned; its reason, which can quote it, keeps the placeholder.
   const [result] = scrubCaseSecrets(evaluateWithPinnedResults(
-    snapshotTranscript(state, assertionScope(state, step.assertion)),
+    snapshotTranscript(state, scope),
     [step.assertion],
     state.pinnedCalls,
   ));
@@ -550,6 +619,22 @@ async function runAssertStep(
     reason: result?.reason ?? "predicate evaluation produced no result",
     ...(result ? { predicateResult: result } : {}),
   });
+}
+
+function recordFailedStep(
+  state: StepExecutionState,
+  step: TestStep,
+  stepIndex: number,
+  error: string,
+  outcome: Pick<StepEngineOutcome, "errorSource" | "errorCode"> = {},
+): void {
+  state.failedStep = {
+    stepId: step.id,
+    stepIndex,
+    error,
+    ...(outcome.errorSource ? { source: outcome.errorSource } : {}),
+    ...(outcome.errorCode ? { code: outcome.errorCode } : {}),
+  };
 }
 
 /** Record `steps[fromIndex…]` as fail-fast-skipped (an earlier step failed). */
@@ -578,6 +663,7 @@ function recordSkippedSteps(
  * verdict stays correct: a halted run can't have passed the steps it never ran.
  */
 export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutorResult> {
+  if (args.setupFailure) return notRun(args, args.setupFailure);
   const secrets = await resolveCaseSecrets({
     steps: args.steps,
     ...(args.inputAnswers && { inputAnswers: args.inputAnswers }),
@@ -592,16 +678,17 @@ export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutor
   return withReplySecrets(secrets.values, () => runSteps(args, secrets.values));
 }
 
-/** A case that can't start: no step runs, and the iteration is a setup failure. */
-function notRun(args: ExecuteStepsArgs, reason: string): StepExecutorResult {
-  recordSkippedSteps(args.state, args.steps, 0, reason);
+/** A case that can't start, or a step that can't run on its page: from `from` on no step runs, and the iteration is a setup failure. */
+function notRun(args: ExecuteStepsArgs, reason: string, from = 0): StepExecutorResult {
+  recordSkippedSteps(args.state, args.steps, from, reason);
   const turns = stepTurnIndices(args.steps);
   args.steps.forEach((step, stepIndex) =>
-    args.onStepStatus?.({ stepId: step.id, stepIndex, kind: step.kind, turnOrdinal: turns[stepIndex]!, status: "skipped" }));
+    stepIndex >= from && args.onStepStatus?.({ stepId: step.id, stepIndex, kind: step.kind, turnOrdinal: turns[stepIndex]!, status: "skipped" }));
   return { state: args.state, iterationError: reason, errorSource: "setup", setupFailure: true };
 }
 
 export type ExecuteStepsArgs = {
+  setupFailure?: string;
   steps: TestStep[];
   state: StepExecutionState;
   browser: Pick<
@@ -629,6 +716,7 @@ export type ExecuteStepsArgs = {
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
   /** Aborted check — when true at a step boundary the executor stops early. */
   isAborted?: () => boolean;
+  abortSignal?: AbortSignal;
   /**
    * Per-step status hook (PR5): fires `running` when a step starts, then
    * `ok`/`fail` on completion, and `skipped` for every step fail-fast never ran.
@@ -648,7 +736,7 @@ async function runSteps(
   args: ExecuteStepsArgs,
   secretValues: ReadonlyMap<string, string>,
 ): Promise<StepExecutorResult> {
-  const { steps, state, browser, handlers, isAborted, onStepStatus } = args;
+  const { steps, state, browser, handlers, isAborted, abortSignal, onStepStatus } = args;
   const startedAt = Date.now();
 
   // Bind the state's render-observation field to the browser session's live
@@ -702,9 +790,14 @@ async function runSteps(
       browser,
       handlers,
       state,
+      isAborted,
+      abortSignal,
     );
     if (!failed) return undefined;
     emitStatus(sIdx, "fail");
+    if (!failed.cancelled && failed.iterationError) {
+      recordFailedStep(state, steps[sIdx]!, sIdx, failed.iterationError, failed);
+    }
     recordSkippedSteps(
       state,
       steps,
@@ -767,6 +860,13 @@ async function runSteps(
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {
         emitStatus(stepIndex, "fail");
+        recordFailedStep(
+          state,
+          step,
+          stepIndex,
+          outcome.iterationError,
+          outcome,
+        );
         recordSkippedSteps(
           state,
           steps,
@@ -809,6 +909,7 @@ async function runSteps(
           if (isAborted?.()) return { state, cancelled: true, setupFailure: false };
           const iterationError = `Could not present the saved approval for "${step.toolName}".`;
           emitStatus(stepIndex, "fail");
+          recordFailedStep(state, step, stepIndex, iterationError);
           recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
@@ -821,6 +922,7 @@ async function runSteps(
         )) {
           const iterationError = `Cannot replay a denial for "${step.toolName}" because the selected server does not declare it.`;
           emitStatus(stepIndex, "fail");
+          recordFailedStep(state, step, stepIndex, iterationError);
           recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
@@ -856,11 +958,18 @@ async function runSteps(
       });
       const callsBefore = state.toolCalls.length;
       applyOutcome(state, outcome, turnOrdinal);
-      recordPinnedCall(state, { step, stepIndex, outcome, callsBefore });
+      recordPinnedCall(state, { step, stepIndex, turnOrdinal, outcome, callsBefore });
       if (outcome.cancelled)
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {
         emitStatus(stepIndex, "fail");
+        recordFailedStep(
+          state,
+          step,
+          stepIndex,
+          outcome.iterationError,
+          outcome,
+        );
         recordSkippedSteps(
           state,
           steps,
@@ -896,7 +1005,7 @@ async function runSteps(
     if (isInteractStep(step)) {
       emitStatus(stepIndex, "running");
       const failuresBefore = state.interactionFailures.length;
-      const { traceNote } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state, secretValues);
+      const { traceNote, code, reason } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state, secretValues);
       if (traceNote) {
         const at = Date.now() - startedAt;
         const note: EvalTraceSpan = {
@@ -906,6 +1015,7 @@ async function runSteps(
         state.spans.push(note);
         args.onClientDecision?.(note);
       }
+      if (code) return notRun(args, reason ?? code, stepIndex);
       if (state.interactionFailures.length > failuresBefore) {
         // Fail-fast: a failed interaction halts the run; later steps are Skipped.
         emitStatus(stepIndex, "fail");
@@ -922,8 +1032,7 @@ async function runSteps(
       // real model turn — the headless analogue of Playground's
       // `useChat` auto-continue. The model runs and may call a tool (e.g.
       // `view-cart`), bucketed into THIS interact's turn so a later turn-scoped
-      // assert sees it. The drained-count log is the load-bearing observability:
-      // a click that sent NO message (e.g. a missed locator) drains empty here.
+      // assert sees it. The shared consumer is a no-op when nothing was admitted.
       const followUpResult = await runFollowUps(
         `interact "${step.toolName}"`,
         stepIndex,
@@ -966,7 +1075,9 @@ async function runSteps(
       recordSkippedSteps(state, steps, stepIndex + 1, `agent step failed (step ${stepIndex}): ${failure}`);
       emitSkipped(stepIndex + 1);
       if (agent.modelError) {
-        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
+        const iterationError = `The agent step's model call failed: ${failure}`;
+        recordFailedStep(state, step, stepIndex, iterationError, { errorSource: "model" });
+        return { state, iterationError, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
       }
       // Fail closed: an instruction nobody carried out never reads as passed.
       state.interactionFailures.push({ stepId: step.id, stepIndex, toolName: step.toolName ?? "agent step", reason: failure });
@@ -975,7 +1086,8 @@ async function runSteps(
 
     if (isAssertStep(step)) {
       emitStatus(stepIndex, "running");
-      await runAssertStep(step, stepIndex, browser, state);
+      const cantRun = await runAssertStep(step, stepIndex, browser, state);
+      if (cantRun !== undefined) return notRun(args, cantRun, stepIndex);
       const last = state.assertionResults[state.assertionResults.length - 1];
       if (last?.predicateResult?.status === "not_applicable") {
         emitStatus(stepIndex, "not_applicable");

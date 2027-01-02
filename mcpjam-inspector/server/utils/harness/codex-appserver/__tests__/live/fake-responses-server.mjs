@@ -29,7 +29,7 @@ const DEFAULT_USAGE = {
 
 /**
  * @param {object} options
- * @param {Array<{text?: string, reasoning?: string, functionCalls?: Array<{name: string, arguments: unknown, callId?: string}>}>} options.script
+ * @param {Array<{text?: string, reasoning?: string, functionCalls?: Array<{name: string, namespace?: string, arguments: unknown, callId?: string}>}>} options.script
  *   One entry per model round-trip. Codex re-POSTs after every tool result, so
  *   entry N is what the model "says" on request N.
  * @param {string} [options.logPath] NDJSON request log (the endpoint inventory).
@@ -97,12 +97,24 @@ export function createFakeResponsesServer({
       }
 
       const stepIndex = Math.min(turn, script.length - 1);
-      const step = script[stepIndex] ?? { text: "done" };
+      let step = script[stepIndex] ?? { text: "done" };
+      if (step.holdUnlessUserInput) {
+        const input = parsed?.input ?? [];
+        const received = input.filter((item) => item.role === "user")
+          .flatMap((item) => item.content ?? [])
+          .filter((part) => part.text === step.holdUnlessUserInput);
+        if (received.length !== 1) return;
+        step = { text: step.text };
+      }
       turn += 1;
       const declared = new Set(
-        (parsed?.tools ?? [])
-          .map((tool) => tool?.name ?? tool?.function?.name ?? tool?.type)
-          .filter(Boolean)
+        (parsed?.tools ?? []).flatMap((tool) => {
+          const name = tool?.name ?? tool?.function?.name ?? tool?.type;
+          if (!name) return [];
+          return tool?.type === "namespace"
+            ? (tool.tools ?? []).map((member) => `${name}.${member.name}`)
+            : [name];
+        }),
       );
       // BOTH call arrays. Validating only `functionCalls` let a scripted
       // `customToolCalls` name through undeclared, so the probe could invent a
@@ -111,7 +123,9 @@ export function createFakeResponsesServer({
         ...(step.functionCalls ?? []),
         ...(step.customToolCalls ?? []),
       ]
-        .map((call) => call.name)
+        .map((call) => "namespace" in call && call.namespace
+          ? `${call.namespace}.${call.name}`
+          : call.name)
         .filter((name) => !declared.has(name));
       if (strictToolNames && missing.length) {
         res.writeHead(400, { "content-type": "application/json" });
@@ -150,6 +164,7 @@ export function createFakeResponsesServer({
       return `http://${host}:${address.port}`;
     },
     async close() {
+      server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     },
   };
@@ -310,6 +325,7 @@ function streamStep(res, step, turn) {
       type: "function_call",
       status: "in_progress",
       name: call.name,
+      ...(call.namespace ? { namespace: call.namespace } : {}),
       call_id: call.callId ?? `call_fake_${turn}_${callIndex}`,
       arguments: "",
     };

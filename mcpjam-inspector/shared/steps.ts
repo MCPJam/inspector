@@ -40,7 +40,7 @@
  */
 
 import type { z } from "zod";
-import { checkRole, type Predicate } from "@mcpjam/sdk/predicates";
+import { checkRole, type ArgMatchMode, type Predicate } from "@mcpjam/sdk/predicates";
 import {
   isAssertStep,
   isPromptStep,
@@ -356,6 +356,8 @@ export type PromptTurn = {
   id: string;
   prompt: string;
   expectedToolCalls: PromptTurnToolCall[];
+  /** Explicit modes on expected calls, for execution only. */
+  expectedArgumentModes?: Partial<Record<number, ArgMatchMode>>;
   expectedOutput?: string;
   /** When present, the turn is model-free: the runner executes this exact call. */
   pinnedToolCall?: PinnedToolCall;
@@ -529,10 +531,11 @@ export function resolvePromptTurns(input: {
  * sees a different case from the one the matcher graded.
  */
 export function resolveCasePromptTurns(
-  input: Parameters<typeof resolvePromptTurns>[0] & { steps?: unknown }
+  input: Parameters<typeof resolvePromptTurns>[0] & { steps?: unknown },
+  preserveToolArgumentModes = false,
 ): PromptTurn[] {
   return Array.isArray(input.steps) && input.steps.length > 0
-    ? stepsToPromptTurns(normalizeSteps(input.steps))
+    ? stepsToPromptTurns(normalizeSteps(input.steps), preserveToolArgumentModes)
     : resolvePromptTurns(input);
 }
 
@@ -871,7 +874,10 @@ export function interactActionToScriptedStep(a: InteractAction): ScriptedStep {
  * `turn.childOrder`, letting {@link promptTurnsToSteps} restore the exact order.
  * Round-trips with {@link promptTurnsToSteps}.
  */
-export function stepsToPromptTurns(steps: TestStep[]): PromptTurn[] {
+export function stepsToPromptTurns(
+  steps: TestStep[],
+  preserveToolArgumentModes = false,
+): PromptTurn[] {
   const turns: PromptTurn[] = [];
   let current: PromptTurn | null = null;
   let widgetGroups = new Map<string, ScriptedStep[]>();
@@ -972,6 +978,11 @@ export function stepsToPromptTurns(steps: TestStep[]): PromptTurn[] {
         // order-agnostic, so this bucket choice doesn't change the result; the
         // authored display position is preserved separately below via
         // `childOrder`.
+        if (preserveToolArgumentModes && a.args.argumentMatching !== undefined) {
+          turn.expectedArgumentModes ??= {};
+          turn.expectedArgumentModes[turn.expectedToolCalls.length] =
+            a.args.argumentMatching;
+        }
         turn.expectedToolCalls.push({
           toolName: a.toolName,
           arguments: a.args.args ?? {},

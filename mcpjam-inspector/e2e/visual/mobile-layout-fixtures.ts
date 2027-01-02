@@ -155,6 +155,12 @@ export async function prepareMobileApp(
       url.searchParams.has("token"),
     (socket) => socket.send(JSON.stringify({ type: "connected" })),
   );
+  // Local sign-in refreshes the server's login by listing Events subscriptions.
+  await context.route(`${origin}/api/mcp/events/subscriptions`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { subscriptions: [] } })
+      : route.fallback(),
+  );
   await context.route(`${origin}/api/mcp/subscriptions/stream**`, (route) =>
     route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" }),
   );

@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { Hono } from "hono";
+import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import Ajv2020 from "ajv/dist/2020.js";
 
 const { validateGuestTokenMock, convexQueryMock } = vi.hoisted(() => ({
@@ -43,6 +44,14 @@ vi.mock("convex/browser", () => ({
   }),
 }));
 
+import {
+  deriveStageResults,
+  evalRunDecisionSummarySchema,
+  formatCreditRecovery,
+  NEXT_ACTION_BY_FAILURE_CATEGORY,
+  NEXT_ACTION_BY_INFRA_CLASS,
+  parseCreditRecovery,
+} from "@mcpjam/sdk/contract";
 import v1Routes from "../index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -209,16 +218,193 @@ describe("GET …/eval-runs/:runId/decision-summary", () => {
       // Equal to the SAME object the SDK assembler is asserted to produce in
       // sdk/tests/eval-run-decision-summary.test.ts. That is the parity claim.
       const expected = structuredClone(row.expected);
-      // The golden recorded reader 11; preserve it while asserting reader 12.
+      // The golden recorded reader 11; preserve it while asserting this reader.
       for (const item of expected.diagnostics.items) {
         if (item.chain.status === "verified" && item.chain.analyzerVersionAhead) {
           expect(item.chain.analyzerVersionAhead.known).toBe(11);
-          item.chain.analyzerVersionAhead.known = 12;
+          item.chain.analyzerVersionAhead.known = STAGE_ANALYZER_VERSION;
         }
       }
       expect(await res.json()).toEqual(expected);
     });
   }
+
+  it("chooses the next action from a stored infraError when the model call failed", async () => {
+    // The iteration doc as the hosted runner writes it: the provider died after
+    // the server connected, so the chain is `setup` with no failed stage, and
+    // `infraError` names what broke. Without the class reaching the assembler
+    // the action pointed at the server connection, which had worked.
+    const derivation = deriveStageResults({
+      authored: {
+        mode: "model_driven",
+        expectsToolCall: true,
+        assertionCount: 1,
+      },
+      evidence: {
+        setupSignals: {
+          connection: { outcome: "ok" },
+          discovery: { outcome: "ok" },
+        },
+        stepError: { source: "model" },
+      },
+      iteration: { status: "failed" },
+    });
+    const run = runDoc("p1", {
+      id: "run-1",
+      status: "completed",
+      result: "failed",
+    });
+    convexQueryMock.mockImplementation((name: string) => {
+      if (name === "testSuites:getTestSuiteRun") return Promise.resolve(run);
+      if (name === "testSuites:listTestSuiteRunIterations") {
+        return Promise.resolve({
+          page: [
+            {
+              ...iterationDoc("run-1", {
+                id: "it-1",
+                iterationNumber: 1,
+                status: "failed",
+                result: "failed",
+                error: "rate limit exceeded",
+                stageResults: derivation.stageResults,
+                failureCategory: derivation.failureCategory,
+                stageAnalyzerVersion: derivation.stageAnalyzerVersion,
+              }),
+              infraError: {
+                class: "rate_limited",
+                layer: "model",
+                retryable: true,
+              },
+            },
+          ],
+          isDone: true,
+          continueCursor: "",
+        });
+      }
+      return Promise.resolve(null);
+    });
+    const res = await request(
+      `/projects/p1/eval-runs/${REQUEST_RUN_ID}/decision-summary`
+    );
+    const body = (await res.json()) as any;
+    expect(body.diagnostics.items[0].nextAction).toBe(
+      NEXT_ACTION_BY_INFRA_CLASS.rate_limited
+    );
+    expect(body.diagnostics.items[0].nextAction).not.toBe(
+      NEXT_ACTION_BY_FAILURE_CATEGORY.setup
+    );
+  });
+
+  it("gives a skipped trial the refusal's step when the refusal is on another page", async () => {
+    // A credit stop records its step only on the refused trial. At `limit=1`
+    // the skipped trial's page does not hold it, and the trial, which never
+    // ran, was told to inspect a trace it does not have.
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      plan: "pro",
+      url: "https://app.mcpjam.com/organizations/org_free/plans",
+    };
+    const run = runDoc("p1", {
+      id: "run-1",
+      status: "failed",
+      result: "failed",
+    });
+    const refused = {
+      ...iterationDoc("run-1", {
+        id: "it-1",
+        iterationNumber: 1,
+        status: "failed",
+        result: "failed",
+        error: "Daily MCPJam model limit reached.",
+      }),
+      infraError: {
+        class: "account_limit",
+        layer: "platform",
+        retryable: false,
+        code: "user_rate_limit",
+      },
+      metadata: { creditRecovery: recovery },
+    };
+    const skipped = iterationDoc("run-1", {
+      id: "it-2",
+      iterationNumber: 2,
+      status: "skipped",
+      result: "failed",
+      error: "Remaining iterations were skipped.",
+    });
+    convexQueryMock.mockImplementation(
+      (name: string, args: { paginationOpts?: { cursor: string | null } }) => {
+        if (name === "testSuites:getTestSuiteRun") return Promise.resolve(run);
+        if (name === "testSuites:listTestSuiteRunIterations") {
+          return Promise.resolve(
+            args.paginationOpts?.cursor === "page-2"
+              ? { page: [skipped], isDone: true, continueCursor: "" }
+              : { page: [refused], isDone: false, continueCursor: "page-2" }
+          );
+        }
+        return Promise.resolve(null);
+      }
+    );
+
+    const nextActions: string[] = [];
+    for (const query of ["limit=1", "limit=1&cursor=page-2"]) {
+      const res = await request(
+        `/projects/p1/eval-runs/${REQUEST_RUN_ID}/decision-summary?${query}`
+      );
+      const body = evalRunDecisionSummarySchema.parse(await res.json());
+      nextActions.push(
+        ...body.diagnostics.items.map((item) => item.nextAction)
+      );
+    }
+    const expected = formatCreditRecovery(parseCreditRecovery(recovery)!);
+    expect(expected).toContain(recovery.url);
+    expect(nextActions).toEqual([expected, expected]);
+  });
+
+  it("returns the requested page when the credit recovery lookup fails", async () => {
+    // The supplemental first-page read runs after the scope check and the
+    // requested page have both succeeded. Its failure used to 502 the whole
+    // summary, dropping a verdict the caller was entitled to.
+    const run = runDoc("p1", {
+      id: "run-1",
+      status: "failed",
+      result: "failed",
+    });
+    const skipped = iterationDoc("run-1", {
+      id: "it-2",
+      iterationNumber: 2,
+      status: "skipped",
+      result: "failed",
+      error: "Remaining iterations were skipped.",
+    });
+    convexQueryMock.mockImplementation(
+      (name: string, args: { paginationOpts?: { numItems: number } }) => {
+        if (name === "testSuites:getTestSuiteRun") return Promise.resolve(run);
+        if (name === "testSuites:listTestSuiteRunIterations") {
+          return args.paginationOpts?.numItems === 1
+            ? Promise.resolve({
+                page: [skipped],
+                isDone: true,
+                continueCursor: "",
+              })
+            : Promise.reject(new Error("fetch failed"));
+        }
+        return Promise.resolve(null);
+      }
+    );
+
+    const res = await request(
+      `/projects/p1/eval-runs/${REQUEST_RUN_ID}/decision-summary?limit=1`
+    );
+    expect(res.status).toBe(200);
+    const body = evalRunDecisionSummarySchema.parse(await res.json());
+    expect(body.diagnostics.items.map((item) => item.iterationId)).toEqual([
+      "it-2",
+    ]);
+  });
 
   it("admits a guest the way the run and its iterations already do", async () => {
     // Guests can GET `/eval-runs/:id` and `/iterations`. This route composes

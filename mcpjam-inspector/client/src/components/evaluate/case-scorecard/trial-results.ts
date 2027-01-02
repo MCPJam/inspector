@@ -170,6 +170,7 @@ export type TrialFacts = {
   steps: readonly TestStep[];
   chain?: EvalRunDecisionChain | null;
   judgeCase?: JudgeCase | null;
+  awaitingJudge?: boolean;
   envelope?: StepReplayEnvelope | null;
   /** In-flight statuses, while a run is streaming and nothing is persisted. */
   liveStepStatusById?: Map<string, EvalStepStatus>;
@@ -407,6 +408,7 @@ export function joinTrialResults(
         trace: trial.trace ?? null,
         setupFailed: iteration?.status === "setup_failed",
         judgeCase: trial.judgeCase ?? null,
+        awaitingJudge: trial.awaitingJudge,
         liveStepStatusById: trial.liveStepStatusById,
         terminal,
       });
@@ -470,6 +472,7 @@ type JoinContext = {
   /** The iteration's environment was never prepared. */
   setupFailed: boolean;
   judgeCase: JudgeCase | null;
+  awaitingJudge?: boolean;
   liveStepStatusById: Map<string, EvalStepStatus> | undefined;
   terminal: boolean;
 };
@@ -602,6 +605,9 @@ function joinRow(row: ScorecardRow, ctx: JoinContext): JoinedScorecardRow {
   const judge = ctx.judgeCase;
   if (judge && join.slot === "goalCompletion") {
     return { ...row, result: judgeResult(judge) };
+  }
+  if (ctx.awaitingJudge && join.slot === "goalCompletion") {
+    return { ...row, result: { state: "pending", source: "live" } };
   }
   return { ...row, result: NOT_MEASURED };
 }

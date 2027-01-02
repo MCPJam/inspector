@@ -120,7 +120,7 @@ describe("the run sheet's text for a refusal", () => {
       fix: "retry",
     });
     expect(localVenueStatus("flags-off", "claude-code")).toEqual({
-      message: "DO_NOT_TRACK is set, so this Inspector can't check whether Claude Code can run on this machine.",
+      message: "Couldn't check whether Claude Code can run on this machine because telemetry is off.",
       fix: "choose-another",
     });
     expect(localVenueStatus("unsupported-platform", "codex")).toEqual({

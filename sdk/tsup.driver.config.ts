@@ -27,6 +27,9 @@ export default defineConfig({
   outExtension: () => ({ js: ".mjs" }),
   splitting: false,
   sourcemap: false,
+  // driver-dist/metafile-esm.json lists every bundled module, so the wheel
+  // build can credit and license-check the npm packages inside driver.mjs.
+  metafile: true,
   clean: true,
   dts: false,
   treeshake: true,

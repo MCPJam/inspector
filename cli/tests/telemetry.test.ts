@@ -411,16 +411,19 @@ test("help, version, and telemetry commands emit no telemetry", async () => {
   }
 });
 
-test("capture falls back to a per-run UUID when the telemetry file cannot be written", async () => {
+test("a non-directory parent prevents telemetry when the settings path cannot be read", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "mcpjam-telemetry-"));
   const parentFile = path.join(directory, "not-a-directory");
   await writeFile(parentFile, "x", "utf8");
+  const statePath = path.join(parentFile, "telemetry.json");
+  const status = getTelemetryStatus({ statePath, env: cleanTelemetryEnv() });
+  assert.equal(status.disableReason, "unreadable-state");
   const recorder = createRecordingClient();
 
   const run = await captureProcessOutput(() =>
     main(["node", "mcpjam", "server", "probe", "--url", "not-a-url"], {
       telemetry: {
-        statePath: path.join(parentFile, "telemetry.json"),
+        statePath,
         env: cleanTelemetryEnv(),
         createId: () => UUID_A,
         createClient: recorder.createClient,
@@ -429,9 +432,8 @@ test("capture falls back to a per-run UUID when the telemetry file cannot be wri
   );
 
   assert.equal(run.result.exitCode, 2);
-  assert.equal(recorder.events.length, 1);
-  assert.equal(recorder.events[0].distinctId, UUID_A);
-  await assert.rejects(readFile(path.join(parentFile, "telemetry.json"), "utf8"));
+  assert.equal(recorder.events.length, 0);
+  await assert.rejects(readFile(statePath, "utf8"));
 });
 
 function escapeRegExp(value: string): string {

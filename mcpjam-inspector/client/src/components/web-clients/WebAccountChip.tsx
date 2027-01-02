@@ -15,7 +15,6 @@ export function WebAccountChip({
   hostId,
   account,
   loaded = true,
-  local = false,
 }: {
   vendor: WebClientVendor;
   hostId: string;
@@ -23,21 +22,14 @@ export function WebAccountChip({
   account?: WebAccount;
   /** Whether the project's accounts have loaded; until then none is known. */
   loaded?: boolean;
-  /** The chat runs in this computer's browser with the person's own sign-in. */
-  local?: boolean;
 }) {
-  const name = local
-    ? "Your own sign-in"
-    : account
-      ? webAccountName(account)
-      : loaded
-        ? "No account yet"
-        : "Loading account…";
-  const status = local
-    ? "This computer"
-    : account?.status === "needs_sign_in"
-      ? "Needs sign-in"
-      : undefined;
+  const name = account
+    ? webAccountName(account)
+    : loaded
+      ? "No account yet"
+      : "Loading account…";
+  const status =
+    account?.status === "needs_sign_in" ? "Needs sign-in" : undefined;
   return (
     <Button
       type="button"
@@ -45,7 +37,7 @@ export function WebAccountChip({
       size="sm"
       className="h-7 min-w-0 max-w-full gap-1.5 px-2 text-xs"
       aria-label={
-        local || account || loaded
+        account || loaded
           ? `${webClientName(vendor)} account: ${name}${status ? `, ${status}` : ""}. Open Browser settings`
           : `${webClientName(vendor)} account loading. Open Browser settings`
       }
@@ -58,7 +50,7 @@ export function WebAccountChip({
       {status ? (
         <span
           className={
-            account?.status === "needs_sign_in" && !local
+            account?.status === "needs_sign_in"
               ? "shrink-0 text-destructive"
               : "shrink-0 text-muted-foreground"
           }

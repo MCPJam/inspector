@@ -6,17 +6,10 @@ import {
 import { cn } from "@/lib/chat-utils";
 import { SquareSlash, Loader2 } from "lucide-react";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import {
-  listSkills,
-  getSkill,
-  type SkillsSource,
-} from "@/lib/apis/mcp-skills-api";
+import type { SkillsSource } from "@/lib/apis/mcp-skills-api";
 import type { SkillListItem, SkillResult } from "./skill-types";
-import {
-  getServerSkill,
-  listServerSkills,
-  type ServerSkillSummary,
-} from "@/lib/apis/server-skills-api";
+import type { ServerSkillSummary } from "@/lib/apis/server-skills-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { buildServerSkillToolOutput } from "@/shared/server-skill-banner";
 import {
   assignServerSlugs,
@@ -24,7 +17,6 @@ import {
   manifestDigestSetHash,
 } from "@/shared/server-skill-refs";
 import type { ServerSkillsSectionServer } from "@/components/skills/ServerSkillsSection";
-import { track } from "@/lib/analytics";
 
 interface SkillsPopoverSectionProps {
   onSkillSelected: (skillResult: SkillResult) => void;
@@ -119,6 +111,9 @@ export function SkillsPopoverSection({
   // the row is the one who needs to know it was refused, and they are not
   // looking at the devtools console.
   const [serverSkillError, setServerSkillError] = useState<string | null>(null);
+  const { skills: skillRequests, telemetry } = useClientPageServices();
+  const { listSkills, getSkill, listServerSkills, getServerSkill } =
+    skillRequests;
 
   /**
    * Both halves of the project catalog, each rendering the moment it lands.
@@ -189,7 +184,7 @@ export function SkillsPopoverSection({
     return () => {
       active = false;
     };
-  }, [skillsSource]);
+  }, [skillsSource, listSkills]);
 
   // Local first, so the badge order on screen matches the index order the
   // Enter handler and the parent's arrow keys walk.
@@ -280,7 +275,7 @@ export function SkillsPopoverSection({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectedServerSignature, projectId]);
+  }, [connectedServerSignature, projectId, listServerSkills]);
 
   /**
    * Adds a server skill to the next message, as context the user picked.
@@ -320,7 +315,7 @@ export function SkillsPopoverSection({
           );
           return;
         }
-        track("skill_injected", {
+        telemetry.track("skill_injected", {
           location: "chat_input_skills_popover",
           skill_name: item.ref,
           skill_origin: "mcp-server",
@@ -350,7 +345,7 @@ export function SkillsPopoverSection({
         setLoadingSkillName(null);
       }
     },
-    [onSkillSelected, projectId]
+    [onSkillSelected, projectId, getServerSkill, telemetry],
   );
 
   const handleSkillClick = useCallback(
@@ -361,7 +356,7 @@ export function SkillsPopoverSection({
         // local `refunds` and a library `refunds` are two different rows, and
         // reading either through the wrong store returns the other's content.
         const fullSkill = await getSkill(row.item.name, row.source);
-        track("skill_injected", {
+        telemetry.track("skill_injected", {
           location: "chat_input_skills_popover",
           skill_name: row.item.name,
           skill_origin: row.label === "Library" ? "library" : "local",
@@ -379,7 +374,7 @@ export function SkillsPopoverSection({
         setLoadingSkillName(null);
       }
     },
-    [onSkillSelected]
+    [onSkillSelected, getSkill, telemetry],
   );
 
   /**

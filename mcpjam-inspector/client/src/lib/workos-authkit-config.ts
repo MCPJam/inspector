@@ -1,3 +1,6 @@
+import { HOSTED_MODE } from "./config";
+import { getRuntimeWorkosApiHostname } from "./runtime-config";
+
 type WorkosAuthkitEnv = {
   DEV?: boolean;
   VITE_WORKOS_API_HOSTNAME?: string;
@@ -81,6 +84,41 @@ export function resolveWorkosClientOptions(
     https: location.protocol === "https:",
     ...(parsedPort ? { port: parsedPort } : {}),
   };
+}
+
+/**
+ * The options this app hands AuthKit. A runtime `workosApiHostname` takes the
+ * precedence an explicit `VITE_WORKOS_API_HOSTNAME` has inside
+ * `resolveWorkosClientOptions`: it overrides the local-proxy derivation rather
+ * than merging with it.
+ */
+export function resolveAppWorkosClientOptions(): WorkosClientOptions {
+  const runtimeApiHostname = getRuntimeWorkosApiHostname();
+  if (runtimeApiHostname) {
+    return { apiHostname: runtimeApiHostname };
+  }
+  return resolveWorkosClientOptions(
+    import.meta.env,
+    typeof window === "undefined" ? undefined : window.location,
+    HOSTED_MODE,
+  );
+}
+
+/**
+ * Whether AuthKit sends its requests to this page's own server, through the
+ * `/user_management` proxy it mounts, rather than to a WorkOS host. AuthKit
+ * defaults to https and the scheme's own port when the options leave them out.
+ */
+export function authkitTargetsPageOrigin(
+  options: WorkosClientOptions,
+  location: WorkosAuthkitLocation,
+): boolean {
+  const pagePort = location.port ? Number(location.port) : undefined;
+  return (
+    options.apiHostname === location.hostname &&
+    options.port === pagePort &&
+    (options.https ?? true) === (location.protocol === "https:")
+  );
 }
 
 export function clearLegacyWorkosRefreshTokenStorage(): void {
