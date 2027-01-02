@@ -5,7 +5,7 @@ import {
   type ClientSurfaceId,
   type PlaygroundTool,
 } from "@/shared/client-surfaces";
-import { PLAYGROUND_TOOL_VIEWS, type PlaygroundToolViews } from "./tool-views";
+import type { PlaygroundToolViews } from "./tool-views";
 
 /**
  * What a reviewing or authoring surface adds to the conversation, carried on
@@ -42,7 +42,10 @@ export interface PlaygroundToolsHandle {
   readonly tools: readonly PlaygroundTool[];
   readonly decorators: ConversationDecorators;
   has(tool: PlaygroundTool): boolean;
-  /** What draws `tool`, or undefined where this surface doesn't show it. */
+  /**
+   * What draws `tool`, or undefined where this surface doesn't show it or
+   * its mount site passed no view for it.
+   */
   view<T extends keyof PlaygroundToolViews>(
     tool: T,
   ): PlaygroundToolViews[T] | undefined;
@@ -50,11 +53,13 @@ export interface PlaygroundToolsHandle {
 
 /**
  * The handle for `surface`, with the tool set `CLIENT_SURFACES` declares for
- * it. Throws for a surface with no tools: where an agent, tester or study
- * guest acts, the client page appears alone.
+ * it, drawn from the `views` its mount site imports, so loading the handle
+ * loads no tool. Throws for a surface with no tools: where an agent, tester
+ * or study guest acts, the client page appears alone.
  */
 export function createPlaygroundTools(
   surface: ClientSurfaceId,
+  views: Partial<PlaygroundToolViews>,
   decorators: ConversationDecorators = {},
 ): PlaygroundToolsHandle {
   const tools = CLIENT_SURFACES[surface].playgroundTools;
@@ -70,6 +75,6 @@ export function createPlaygroundTools(
     decorators,
     has: (tool: PlaygroundTool) => tools.includes(tool),
     view: <T extends keyof PlaygroundToolViews>(tool: T) =>
-      tools.includes(tool) ? PLAYGROUND_TOOL_VIEWS[tool] : undefined,
+      tools.includes(tool) ? views[tool] : undefined,
   });
 }

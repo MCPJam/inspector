@@ -83,6 +83,12 @@ feature PRs.
   typecheck, and tests covering the changed behavior. Expand coverage for
   shared contracts or cross-package changes. Rerun passing checks only when
   relevant code or inputs change.
+- Prefer one rule checked over many inputs to a list of examples. "Property
+  tests first" in `mcpjam-inspector/AGENTS.md` says when, and which example
+  tests are still worth adding. Before changing behavior that involves money,
+  access, limits or state, and before replacing example tests, use
+  [discover-business-rules](.agents/skills/discover-business-rules/SKILL.md)
+  to find the rules and confirm them with a product reviewer.
 - Inspector: run `npm run typecheck:client -w @mcpjam/inspector` for client or
   `shared/` code and `npm run typecheck:server -w @mcpjam/inspector` for server
   code. Filter tests with `npm run test -w @mcpjam/inspector -- <path>`; this also
@@ -108,6 +114,12 @@ Use `.github/pull_request_template.md`. User-visible changes to releasable
 packages need a changeset. Run `npm run slop:size` before opening a PR; base a
 stacked PR on the branch below it and add `-- --base <branch below>`.
 Read `.agents/skills/` workflows only when relevant to the task.
+
+When a PR adds a component, moves a boundary or changes a flow, draw it as a
+Mermaid diagram in the template's Architecture section and update it with the code.
+Make an explainer video only when the engineer asks. Keep it under 90 seconds,
+explain the idea rather than the diff, and make one per series of PRs.
+Never delay a review for it.
 
 ### PR approvals
 

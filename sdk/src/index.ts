@@ -8,6 +8,8 @@
 // settings file and its lock included.
 import "./deployment/node-entry.js";
 import "./internal/tool-name-reporter-node.js";
+export { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
+export { withCliTelemetryPolicy } from "./internal/sentry-boundary.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
@@ -177,14 +179,38 @@ export type {
 // MCP Events conformance (profile-aware; Node-only receiver).
 export {
   runEventsConformance,
+  createEventsConformanceInbox,
   startEventsConformanceReceiver,
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
   EVENTS_CHECK_IDS,
   EVENTS_WEBHOOK_CHECK_IDS,
+  EVENTS_POLL_CHECK_IDS,
+  EVENTS_PUSH_CHECK_IDS,
+  EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
+  conformanceEventsEnabled,
+  conformanceEventsPushAndShouldsEnabled,
+  EVENTS_RULE_CHECK_CATALOG,
+  EVENTS_RULE_CHECK_IDS,
+  EVENTS_RULE_CHECK_TITLES,
+  eventsConformanceCheckIds,
 } from "./events-conformance/index.js";
 export type {
   EventsConformanceConfig,
   EventsConformanceReceiver,
+  EventsConformanceReceiverPort,
   EventsConformanceResult,
+  EventsConformanceTrigger,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTriggerJournalEntry,
+  EventsConformanceActionPreview,
+  EventsConformanceDeliveryEvidence,
+  EventsConformanceProgressEvent,
+  ReceiverObservation,
+  ReceiverRejection,
   EventsCheckResult,
   EventsCheckId,
 } from "./events-conformance/index.js";
@@ -563,6 +589,10 @@ export {
   SUITE_FILE_RUN_DEFAULT_SETUP_TIMEOUT_MS,
   SUITE_FILE_RUN_ERROR_CODES,
   SuiteFileRunError,
+  applyUploadOutcomeToReport,
+  buildEvalIterationsCommand,
+  buildEvalTraceCommand,
+  buildRegisterSuiteCommand,
   createSuiteFileRunner,
   formatLocalEvalRunSummary,
   isLocalEvalRunReport,
@@ -571,10 +601,14 @@ export {
   platformCaseFromSuiteFileCase,
   runSuiteFile,
   suiteFileSourceHash,
+  uploadLocalEvalRun,
 } from "./suite-file-run/index.js";
 export type {
   LocalEvalRunMetadata,
   LocalEvalRunReport,
+  LocalEvalRunReporter,
+  LocalEvalRunUploadContext,
+  LocalEvalRunUploadOutcome,
   McpjamInferenceConnection,
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
@@ -582,6 +616,8 @@ export type {
   SuiteFileCaseEngineInput,
   SuiteFileCaseEngineIteration,
   SuiteFileCaseEngineResult,
+  SuiteFileLocalHarness,
+  SuiteFileLocalHarnessCheck,
   SuiteFileCaseRun,
   SuiteFileImportApproval,
   SuiteFileInferenceMode,
@@ -994,6 +1030,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
@@ -2475,3 +2512,9 @@ export type {
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
 export * from "./server-card/index.js";
+
+export { interruptedEventsResult } from "./events-conformance/interrupted.js";
+export { createEventsDeadline } from "./events-conformance/deadline.js";
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
+export { eventsCheckInputsSchema, eventsModeTargetSchema } from "./events-conformance/check-inputs.js";
+export { planEventsChecks } from "./events-conformance/catalog.js";

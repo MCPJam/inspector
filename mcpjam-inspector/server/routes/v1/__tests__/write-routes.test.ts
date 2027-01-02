@@ -1,6 +1,7 @@
 import "../../../test/support/legacy-api-key-backend.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import * as connections from "../../../utils/mcp-connections.js";
 import { getFunctionName } from "convex/server";
 
 // Covers the v1 WRITE surface: tools/call + prompts/get schema validation,
@@ -1061,6 +1062,28 @@ describe("v1 write routes", () => {
           });
         }
 
+        it("keeps an explicit server target after the source environment was detached", async () => {
+          mockHappyCreate();
+          mockResume([], "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: RUN_DOC.suiteId,
+              resumeFromRunId: SOURCE_RUN_ID,
+              serverIds: ["s1"],
+              serverNames: ["stateless"],
+            },
+          );
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            resumeServerOverride: true,
+            serverIds: ["s1"],
+            serverNames: ["stateless"],
+          });
+        });
+
         it.each([
           [
             "several attached environments",
@@ -1225,13 +1248,25 @@ describe("v1 write routes", () => {
           );
         });
 
-        it("plans accounts for only the cases the resume runs", async () => {
+        it.each([
+          { override: undefined, expected: "support" },
+          { override: "mine", expected: "mine" },
+        ])("plans remaining cases with the resumed or explicit account $expected", async ({ override, expected }) => {
+          const choice = { serverId: "s_alpha", connectionId: expected };
+          vi.spyOn(connections, "managerAccountsAtRun").mockReturnValueOnce([
+            { serverId: "s_alpha", connectionIds: [expected] },
+          ]);
           mockHappyCreate();
           mockConvexQueries({
             "testSuites:getTestSuiteRun": () => ({
               ...RUN_DOC,
               _id: SOURCE_RUN_ID,
               status: "cancelled",
+              accountsAtRun: [
+                { serverId: "s_alpha", connectionId: "support", cases: [{ source: "run" }] },
+                { serverId: "s_alpha", connectionId: "work", cases: [{ source: "case" }] },
+                { serverId: "old_server", connectionId: "old", cases: [{ source: "run" }] },
+              ],
             }),
             "testSuites:getTestSuiteRunResumeSelection": () => ({
               caseIds: ["case_b"],
@@ -1241,6 +1276,9 @@ describe("v1 write routes", () => {
               serverIds: ["s_alpha"],
               serverNames: ["alpha"],
             }),
+            "testSuiteAccountSelections:getEvalRunAccountPlan": () => [
+              { ...choice, source: "run", testCaseId: "case_b" },
+            ],
             "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
           });
 
@@ -1251,6 +1289,7 @@ describe("v1 write routes", () => {
             {
               suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
               resumeFromRunId: SOURCE_RUN_ID,
+              ...(override && { accounts: [{ serverId: "s_alpha", accountId: override }] }),
             },
           );
 
@@ -1263,7 +1302,43 @@ describe("v1 write routes", () => {
           expect(planCall?.[1]).toMatchObject({
             suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
             caseIds: ["case_b"],
+            runAccounts: [choice],
           });
+          expect(prepareEvalRunMock.mock.calls[0][1].evalAccounts.requested).toEqual([choice]);
+        });
+
+        it.each([false, true])("drops absent servers only for inherited choices (explicit: %s)", async (explicit) => {
+          mockHappyCreate();
+          const old = { serverId: "old_server", connectionId: "old" };
+          const plan = vi.fn().mockReturnValue(null);
+          mockConvexQueries({
+            ...RESUMABLE,
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+              accountsAtRun: [{ ...old, cases: [{ source: "run" }] }],
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "testSuiteAccountSelections:getEvalRunAccountPlan": plan,
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: RUN_DOC.suiteId,
+              resumeFromRunId: SOURCE_RUN_ID,
+              ...(explicit && { accounts: [{ serverId: old.serverId, accountId: old.connectionId }] }),
+            },
+          );
+          expect(plan.mock.calls[0][0].runAccounts).toEqual(explicit ? [old] : undefined);
+          expect(res.status).toBe(explicit ? 400 : 202);
+          expect(prepareEvalRunMock).toHaveBeenCalledTimes(explicit ? 0 : 1);
         });
 
         it("refuses a finished source too large to list its cases before planning accounts", async () => {

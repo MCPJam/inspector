@@ -3,7 +3,6 @@ import { isLiveChatPreviewSpanId } from "@/shared/live-chat-trace-preview";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import {
   lazy,
-  Suspense,
   useMemo,
   useState,
   useEffect,
@@ -11,7 +10,7 @@ import {
   type ComponentProps,
 } from "react";
 import type { ContentBlock } from "@modelcontextprotocol/client";
-import { Loader2, Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { StickToBottom } from "use-stick-to-bottom";
 import { Button } from "@mcpjam/design-system/button";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
@@ -67,6 +66,7 @@ import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
 import type { ToolCallComparisonOptions } from "./tool-call-payload-data";
 import { TraceViewerLegacyTools } from "./trace-viewer-legacy-tools";
+import { TraceTimelineBoundary } from "./trace-timeline-boundary";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import {
   buildStepRunEvidence,
@@ -82,6 +82,7 @@ import type { IterationCostContext } from "./trace-cost/iteration-model-calls";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
 import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
 import type {
   HostConfigDtoV2,
   McpToolResultImageRendering,
@@ -110,7 +111,7 @@ const TRANSCRIPT_NAVIGATION_AT_REST: TranscriptNavigation = {
 };
 
 /** Trace views and replays show the registry's review set. */
-const REPLAY_DEVTOOLS = createPlaygroundTools("replays");
+const REPLAY_DEVTOOLS = createPlaygroundTools("replays", REPLAY_TOOL_VIEWS);
 
 /** Adds the rows in `rowIds` not seen before; keeps `open` when there are none. */
 function withNewRowsOpen(
@@ -1086,13 +1087,7 @@ export function TraceViewer({
         )}
 
         {effectiveViewMode === "timeline" && (
-          <Suspense
-            fallback={
-              <div className="flex justify-center py-8">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            }
-          >
+          <TraceTimelineBoundary>
             <div
               className={cn(
                 flexFillChrome &&
@@ -1147,7 +1142,7 @@ export function TraceViewer({
                 iterationCost={iterationCost}
               />
             </div>
-          </Suspense>
+          </TraceTimelineBoundary>
         )}
 
         {effectiveViewMode === "chat" &&

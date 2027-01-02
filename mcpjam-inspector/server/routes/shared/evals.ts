@@ -25,7 +25,7 @@ import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
 import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemeral-sandbox.js";
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
-import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
+import { listBaseServers, managerAccountsAtRun, managerServerLabel } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
@@ -66,6 +66,7 @@ import {
   storeReplayConfig,
 } from "../../services/evals/route-helpers";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources";
 import {
   keyedLaunchLookup,
   readResumeSource,
@@ -723,6 +724,7 @@ type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   convexAuthToken: RunBearer;
   sharedSkillBearer?: string;
   manualSkills?: ManualSkills;
+  resumeServerOverride?: boolean;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -1521,6 +1523,20 @@ export function filterAndRemapReplayConfigs(
       },
     ];
   });
+}
+
+function resumeServerNames(manager: MCPClientManager, ids: string[]) {
+  const names = ids.map((id) => managerServerLabel(manager, id) || id);
+  // The runner resolves IDs first, then names case-insensitively. Only bind
+  // unambiguous labels so a name-pinned call cannot target the wrong server.
+  const reserved = new Set(ids.map((id) => id.toLowerCase()));
+  const seen = new Set<string>();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) reserved.add(key);
+    seen.add(key);
+  }
+  return names.map((name, i) => reserved.has(name.toLowerCase()) ? ids[i] : name);
 }
 
 function buildPersistedSuiteEnvironment(args: {
@@ -3038,8 +3054,14 @@ export async function prepareEvalRun(
     convexClient,
     ...(experiment ? { experiment } : {}),
     ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
-    ...(experiment && !environmentId ? {
-      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    ...((experiment || request.resumeServerOverride) && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({
+        resolvedServerIds,
+        persistedServerRefs,
+        serverNames: request.resumeServerOverride && serverNames?.length !== resolvedServerIds.length
+          ? resumeServerNames(clientManager, resolvedServerIds)
+          : serverNames,
+      }),
     } : {}),
     suiteId: resolvedSuiteId,
     notes,
@@ -4563,6 +4585,8 @@ async function resolveGenerationServers(
   resolvedServerIds: string[];
   requestServerRefs: string[];
   serverNames?: string[];
+  /** The environment's client. A legacy request names none. */
+  hostId?: string;
 }> {
   if (request.environmentId) {
     if (!request.projectId) {
@@ -4600,6 +4624,7 @@ async function resolveGenerationServers(
       ),
       requestServerRefs,
       serverNames: environmentServerNames(resolved),
+      hostId: resolved.hostId,
     };
   }
   if (request.serverIds.length === 0) {
@@ -4631,7 +4656,7 @@ export async function generateEvalTestsWithManager(
     resolvedEnvironment?: ResolvedEnvironmentForLaunch;
   },
 ) {
-  const { resolvedServerIds, requestServerRefs, serverNames } =
+  const { resolvedServerIds, requestServerRefs, serverNames, hostId } =
     await resolveGenerationServers(clientManager, request);
   const { toolSnapshot: rawSnapshot } =
     await captureToolSnapshotForEvalAuthoring(
@@ -4642,7 +4667,13 @@ export async function generateEvalTestsWithManager(
       },
     );
   const toolSnapshot = remapSnapshotServerIdsForAttachment(
-    rawSnapshot,
+    await addResourcesForGeneration(rawSnapshot, clientManager, () =>
+      loadSuiteHostConfig(
+        createConvexClients(request.convexAuthToken).convexClient,
+        undefined,
+        hostId,
+      ),
+    ),
     buildManagerKeyToDisplayNameMap(
       clientManager,
       requestServerRefs,
@@ -4652,7 +4683,7 @@ export async function generateEvalTestsWithManager(
   assertToolSnapshotCaptured(toolSnapshot);
   const filteredTools = flattenServerToolSnapshotTools(toolSnapshot);
 
-  if (filteredTools.length === 0) {
+  if (filteredTools.length === 0 && !toolSnapshot.builtInTools) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -4687,7 +4718,7 @@ export async function generateNegativeEvalTestsWithManager(
     resolvedEnvironment?: ResolvedEnvironmentForLaunch;
   },
 ) {
-  const { resolvedServerIds, requestServerRefs, serverNames } =
+  const { resolvedServerIds, requestServerRefs, serverNames, hostId } =
     await resolveGenerationServers(clientManager, request);
   const { toolSnapshot: rawSnapshot } =
     await captureToolSnapshotForEvalAuthoring(
@@ -4698,7 +4729,13 @@ export async function generateNegativeEvalTestsWithManager(
       },
     );
   const toolSnapshot = remapSnapshotServerIdsForAttachment(
-    rawSnapshot,
+    await addResourcesForGeneration(rawSnapshot, clientManager, () =>
+      loadSuiteHostConfig(
+        createConvexClients(request.convexAuthToken).convexClient,
+        undefined,
+        hostId,
+      ),
+    ),
     buildManagerKeyToDisplayNameMap(
       clientManager,
       requestServerRefs,
@@ -4707,7 +4744,7 @@ export async function generateNegativeEvalTestsWithManager(
   );
   const filteredTools = flattenServerToolSnapshotTools(toolSnapshot);
 
-  if (filteredTools.length === 0) {
+  if (filteredTools.length === 0 && !toolSnapshot.builtInTools) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,

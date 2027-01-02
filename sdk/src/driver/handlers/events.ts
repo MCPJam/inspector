@@ -50,6 +50,22 @@ const stream = (ctx: DriverContext, ref: HandleRef) =>
 const receiver = (ctx: DriverContext, ref: HandleRef) =>
   ctx.get<EventsConformanceReceiver>(ref, "EventsConformanceReceiver");
 
+export function eventsFromWire<T extends { receiver?: HandleRef; triggerEvent?: CallbackRef }>(
+  ctx: DriverContext,
+  { receiver: receiverRef, triggerEvent, ...rest }: T
+) {
+  const trigger = triggerEvent ? ctx.callback(triggerEvent) : undefined;
+  return {
+    ...rest,
+    ...(receiverRef && { receiver: receiver(ctx, receiverRef) }),
+    ...(trigger && {
+      triggerEvent: async (name: string, args: Record<string, unknown>) => {
+        await trigger(name, args);
+      },
+    }),
+  };
+}
+
 /**
  * The coordinator's `rpc`, backed by a client callback that answers the four
  * port functions. Every answer is checked with the engine's wire schemas.
@@ -229,23 +245,12 @@ export const eventsHandlers: MethodHandlers<keyof typeof eventsMethods> = {
     receiver(ctx, self).redirect(slotId);
     return null;
   },
-  async "functions.runEventsConformance"({ config }, ctx) {
-    const {
-      manager: ref,
-      receiver: receiverRef,
-      triggerEvent,
-      ...rest
-    } = config;
-    const trigger = triggerEvent ? ctx.callback(triggerEvent) : undefined;
+  async "functions.runEventsConformance"({ config }, ctx, signal) {
+    const { manager: ref, ...rest } = config;
     return runEventsConformance({
-      ...rest,
+      ...eventsFromWire(ctx, rest),
       manager: manager(ctx, ref),
-      ...(receiverRef && { receiver: receiver(ctx, receiverRef) }),
-      ...(trigger && {
-        triggerEvent: async (name: string, args: Record<string, unknown>) => {
-          await trigger(name, args);
-        },
-      }),
+      signal,
     });
   },
 };

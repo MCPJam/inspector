@@ -7,12 +7,13 @@ import {
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
 import { ServerPickerServerList } from "@mcpjam/design-system/server-picker-panel";
-import { AddServerModal } from "@/components/connection/AddServerModal";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { SearchInput } from "@/components/ui/search-input";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import { track } from "@/lib/analytics";
 import {
+  canShowSignInDialog,
   getPendingSignIn,
   showSignInDialog,
   usePendingSignIns,
@@ -39,7 +40,7 @@ interface PlaygroundServerConnectButtonProps {
 }
 
 function isInBrowser(name: string): boolean {
-  return getPendingSignIn(name)?.phase === "browser";
+  return canShowSignInDialog(getPendingSignIn(name));
 }
 
 export function PlaygroundServerConnectButton({
@@ -53,6 +54,8 @@ export function PlaygroundServerConnectButton({
 }: PlaygroundServerConnectButtonProps) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Add server comes only from the Playground's devtools handle.
+  const AddServerModal = useClientPageDevtools()?.view("add-server");
   const [query, setQuery] = useState("");
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +99,12 @@ export function PlaygroundServerConnectButton({
   }, [open, catalogKnown, names.length, onAddServer]);
 
   const connect = async (name: string) => {
-    if (!ensureServersReady || showSignInDialog(name)) return;
+    if (
+      !ensureServersReady ||
+      showSignInDialog(name, () => void connect(name))
+    ) {
+      return;
+    }
     if (getPendingSignIn(name)) return;
     if (inFlight.current && !isInBrowser(inFlight.current.name)) return;
     // The picker disables its server buttons during the handshake.
@@ -173,13 +181,13 @@ export function PlaygroundServerConnectButton({
               ? { label: "Connecting…", indicatorClassName: "bg-info" }
               : getConnectionStatusMeta(servers[name].connectionStatus),
         onConnect: ensureServersReady ? () => void connect(name) : undefined,
-        // A sign-in waiting in the browser stays clickable to reopen its dialog.
-        disabled: signIn !== undefined && signIn.phase !== "browser",
+        // A sign-in waiting in the browser or another tab stays clickable to open its dialog.
+        disabled: signIn !== undefined && !canShowSignInDialog(signIn),
       };
     });
   const connecting = names.filter((name) => {
     const signIn = pendingSignIn(name);
-    if (signIn?.phase === "browser") return false;
+    if (canShowSignInDialog(signIn)) return false;
     return name === pendingName || (signIn && showsSignInNotice(signIn));
   });
 
@@ -241,6 +249,7 @@ export function PlaygroundServerConnectButton({
                 servers={rows}
                 catalogKnown={catalogKnown}
                 busy={busy || !catalogKnown}
+                searchable={false}
                 onSelectServer={(name) => void connect(name)}
               />
             )}
@@ -278,7 +287,7 @@ export function PlaygroundServerConnectButton({
           )}
         </PopoverContent>
       </Popover>
-      {onAddServer ? (
+      {onAddServer && AddServerModal ? (
         <AddServerModal
           isOpen={adding}
           onClose={() => setAdding(false)}

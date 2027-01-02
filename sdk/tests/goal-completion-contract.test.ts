@@ -28,6 +28,7 @@ it("only estimates supported images and returns zero for empty evidence", () => 
   };
   const bound = goalJudgeArtifactTokenUpperBound;
   expect(bound("unknown", [])).toBe(0);
+  expect(bound("anthropic/claude-haiku-5.5", [image, image])).toBe(2 * 4_784);
   expect(
     bound(
       "unknown",

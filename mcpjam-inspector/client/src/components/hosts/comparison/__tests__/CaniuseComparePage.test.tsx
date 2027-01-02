@@ -98,6 +98,15 @@ describe("CaniuseComparePage", () => {
     }
   });
 
+  it("shows evidence for selected presets independently of the capability matrix", async () => {
+    render(<MemoryRouter initialEntries={["/compare?hosts=preset:chatgpt,preset:cursor"]}>
+      <CaniuseComparePage />
+    </MemoryRouter>);
+    await userEvent.click(screen.getByText("Model visibility and output limits"));
+    expect(await screen.findByRole("button", { name: "ChatGPT · structuredContent · Observed" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cursor · Fallback behavior · JSON not observed" })).toBeVisible();
+  });
+
   it.each(["ArrowRight", "Escape", "click"])("skips the intro with %s", async (action) => {
     vi.resetModules();
     const { CaniuseComparePage: FreshPage } = await import("../CaniuseComparePage");
@@ -208,6 +217,27 @@ describe("CaniuseComparePage", () => {
     }
   });
 
+  it.each([
+    ["?hosts=preset:claude-code&capability=mcp-events", "mcp-events", null],
+    ["?hosts=preset:claude-code&q=Events", null, "Events"],
+  ])("keeps %s when copying the comparison link", async (search, capability, q) => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    try {
+      render(
+        <MemoryRouter initialEntries={[`/compare${search}`]}>
+          <CaniuseComparePage />
+        </MemoryRouter>,
+      );
+      await user.click(screen.getByRole("button", { name: "Copy comparison link" }));
+      const params = new URL(writeText.mock.calls[0][0]).searchParams;
+      expect(params.get("capability")).toBe(capability);
+      expect(params.get("q")).toBe(q);
+    } finally {
+      writeText.mockRestore();
+    }
+  });
+
   it("dismisses hero suggestions without clearing or selecting a capability", async () => {
     const user = userEvent.setup();
     render(
@@ -275,6 +305,31 @@ describe("CaniuseComparePage", () => {
     await user.keyboard("{ArrowDown}");
     expect(search).toHaveAttribute("aria-activedescendant", options[0].id);
     expect(screen.getByRole("listbox").scrollTop).toBe(0);
+  });
+
+  it("clears the copy feedback timer when leaving the comparison", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/compare?hosts=preset:claude-code"]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    const schedule = vi.spyOn(window, "setTimeout");
+    const cancel = vi.spyOn(window, "clearTimeout");
+    try {
+      const share = screen.getByRole("button", { name: "Copy comparison link" });
+      await user.click(share);
+      expect(await within(share).findByText("Link copied")).toBeInTheDocument();
+      const index = schedule.mock.calls.findIndex(([, delay]) => delay === 2000);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const timer = schedule.mock.results[index].value;
+      expect(cancel).not.toHaveBeenCalledWith(timer);
+      unmount();
+      expect(cancel).toHaveBeenCalledWith(timer);
+    } finally {
+      schedule.mockRestore();
+      cancel.mockRestore();
+    }
   });
 
   it("copies the exact comparison on the first click and hides gated verification", async () => {
@@ -380,6 +435,22 @@ describe("CaniuseComparePage", () => {
         capabilityRows: expect.arrayContaining(["2026-07-28"]),
       }),
     );
+  });
+
+  it.each([
+    ["?capability=mcp-apps-message", 1],
+    ["?q=message", 2],
+  ])("shows the matching matrix rows for %s", (search, atLeast) => {
+    render(
+      <MemoryRouter initialEntries={[`/compare${search}`]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    const { capabilityRows } = captureSnapshot.mock.lastCall?.[0] as {
+      capabilityRows: string[];
+    };
+    if (atLeast === 1) expect(capabilityRows).toEqual(["message"]);
+    else expect(capabilityRows.length).toBeGreaterThanOrEqual(atLeast);
   });
 
   it("keeps a removed client out when the search changes in the same update", () => {

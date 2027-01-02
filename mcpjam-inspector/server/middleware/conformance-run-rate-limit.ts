@@ -47,6 +47,7 @@ const ipWindows = new Map<string, RunWindow>();
 // Bound all Tasks requests before authorization, including invalid claims.
 const TASK_WINDOW_MS = 60_000;
 const taskWindows = new Map<string, RunWindow>();
+const eventWindows = new Map<string, RunWindow>();
 /**
  * The same budget per signed-in user, for `/api/v1` starts. Every MCP and CLI
  * call reaches `/api/v1` from MCPJam's own worker or the user's machine, so
@@ -56,8 +57,8 @@ const userWindows = new Map<string, RunWindow>();
 
 setInterval(() => {
   const now = Date.now();
-  for (const windows of [ipWindows, userWindows, taskWindows]) {
-    const retention = windows === taskWindows ? TASK_WINDOW_MS : RUN_WINDOW_MS * 2;
+  for (const windows of [ipWindows, userWindows, taskWindows, eventWindows]) {
+    const retention = windows === taskWindows || windows === eventWindows ? TASK_WINDOW_MS : RUN_WINDOW_MS * 2;
     for (const [key, entry] of windows) {
       if (now - entry.windowStart >= retention) {
         windows.delete(key);
@@ -69,6 +70,7 @@ setInterval(() => {
 export function resetConformanceRunRateLimitForTests(): void {
   ipWindows.clear();
   taskWindows.clear();
+  eventWindows.clear();
   userWindows.clear();
 }
 
@@ -144,13 +146,19 @@ export function conformanceRunRateLimitWindowCountForTests(): number {
 
 export const CONFORMANCE_RUN_IP_WINDOW_MAX_ENTRIES = IP_WINDOW_MAX_ENTRIES;
 
-export async function taskRequestRateLimitMiddleware(c: Context, next: Next) {
+export const taskRequestRateLimitMiddleware = (c: Context, next: Next) =>
+  limitRequests(c, next, taskWindows, "Tasks");
+
+export const eventsRequestRateLimitMiddleware = (c: Context, next: Next) =>
+  limitRequests(c, next, eventWindows, "Events");
+
+async function limitRequests(c: Context, next: Next, windows: Map<string, RunWindow>, suite: string) {
   if (!HOSTED_MODE) return next();
   const ip = getClientIp(c);
-  if (ip && !takeRunSlot(taskWindows, ip, Date.now(), 120, TASK_WINDOW_MS).taken) {
+  if (ip && !takeRunSlot(windows, ip, Date.now(), 120, TASK_WINDOW_MS).taken) {
     return c.json({
       code: ErrorCode.RATE_LIMITED,
-      message: "Too many Tasks requests. Wait a minute and try again.",
+      message: `Too many ${suite} requests. Wait a minute and try again.`,
     }, 429);
   }
   return next();

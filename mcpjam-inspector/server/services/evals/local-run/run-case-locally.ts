@@ -32,6 +32,9 @@ import {
 import { DIRECT_TURN_MAX_STEPS } from "../../../utils/direct-chat-turn.js";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner.js";
 import { harnessOfHostConfig } from "../harness-admission.js";
+import { runAsHeadlessLocalHarness } from "../../../utils/harness/local/headless.js";
+import { shutdownHeadlessTurnParks } from "../../../utils/harness/local/approval-park.js";
+import { logger } from "../../../utils/logger.js";
 import {
   registerInputAnswerConnection,
   registerInputAnswerResolver,
@@ -114,6 +117,27 @@ function engineIteration(
       : 0;
   const finish = row.finish;
   if (finish) {
+    const messages = finish.messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+    const hasSpans = Array.isArray(finish.spans) && finish.spans.length > 0;
+    const hasPrompts =
+      Array.isArray(finish.prompts) && finish.prompts.length > 0;
+    const hasWidgetSnapshots =
+      Array.isArray(finish.widgetSnapshots) &&
+      finish.widgetSnapshots.length > 0;
+    const trace =
+      messages.length > 0 || hasSpans || hasPrompts || hasWidgetSnapshots
+        ? {
+            messages,
+            ...(hasSpans ? { spans: finish.spans } : {}),
+            ...(hasPrompts ? { prompts: finish.prompts } : {}),
+            ...(hasWidgetSnapshots
+              ? { widgetSnapshots: finish.widgetSnapshots }
+              : {}),
+          }
+        : undefined;
     return {
       iterationNumber: row.iterationNumber,
       status: finish.status,
@@ -129,6 +153,7 @@ function engineIteration(
         totalTokens: finish.usage.totalTokens ?? 0,
       },
       ...(finish.metadata ? { metadata: finish.metadata } : {}),
+      ...(trace ? { trace } : {}),
       durationMs,
     };
   }
@@ -196,9 +221,12 @@ export const runSuiteFileCaseLocally: SuiteFileCaseEngine = async (input) => {
   if (input.createClientManager) {
     answerSavedQuestionsOn(input.manager, input.createClientManager);
   }
+  // The client's real agent runs on this machine when the caller can carry
+  // it (`headless.ts`); the case's project is where its consent was given.
+  const localHarness = harnessOfHostConfig(hostConfig) ? input.localHarness : undefined;
   let runError: string | undefined;
-  try {
-    await runEvalSuiteWithAiSdk({
+  const run = () =>
+    runEvalSuiteWithAiSdk({
       suiteId,
       runId,
       // A suite file is always graded on the v2 verdict policy, as a hosted
@@ -227,8 +255,25 @@ export const runSuiteFileCaseLocally: SuiteFileCaseEngine = async (input) => {
       suiteInjectOpenAiCompat: resolveOpenAiCompatForHostConfig(hostConfig),
       // A client harness named by the host runs on this machine or not at all.
       harnessRuntimeVenue: harnessOfHostConfig(hostConfig) ? "local" : "hosted",
+      ...(localHarness ? { orgModelConfigTarget: { projectId: localHarness.projectId } } : {}),
       ...(input.toolPolicy ? { toolPolicy: input.toolPolicy } : {}),
     });
+  try {
+    if (localHarness) {
+      await runAsHeadlessLocalHarness(localHarness, async () => {
+        try {
+          await run();
+        } finally {
+          await shutdownHeadlessTurnParks().catch((error: unknown) =>
+            logger.warn("[eval-engine] kept local runtimes did not stop", {
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          );
+        }
+      });
+    } else {
+      await run();
+    }
   } catch (error) {
     runError = error instanceof Error ? error.message : String(error);
   }

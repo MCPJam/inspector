@@ -97,10 +97,13 @@ def refuse_running_loop() -> None:
     )
 
 
-#: Calls the engine stops when the Python call is cancelled: a prompt, and the
-#: eval runs, which then end with ``runFinish`` ``"aborted"``.
-_CANCELLABLE = frozenset(
-    {"HostExecutor.run", "EvalTest.run", "EvalSuite.run", "EvalSuite.runWithClient", "functions.runSuiteFile"}
+#: Calls the engine stops when the Python call is cancelled.
+_CONFORMANCE_RUNS = frozenset({"functions.runConformance", "functions.runEventsConformance"})
+_CANCELLABLE = (
+    frozenset(
+        {"HostExecutor.run", "EvalTest.run", "EvalSuite.run", "EvalSuite.runWithClient", "functions.runSuiteFile"}
+    )
+    | _CONFORMANCE_RUNS
 )
 
 
@@ -244,13 +247,14 @@ class Driver:
         try:
             self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
             return await asyncio.wait_for(future, timeout)
-        except asyncio.CancelledError:
-            if method in _CANCELLABLE and self._exit is None:
+        except (asyncio.CancelledError, TimeoutError) as error:
+            cancelled = isinstance(error, asyncio.CancelledError)
+            if (method in _CONFORMANCE_RUNS or (cancelled and method in _CANCELLABLE)) and self._exit is None:
                 # A closed pipe must not replace the caller's cancellation.
                 with contextlib.suppress(ConnectionClosedError, OSError):
                     self._send({"jsonrpc": "2.0", "method": "driver.cancel", "params": {"requestId": request_id}})
-            raise
-        except TimeoutError:
+            if cancelled:
+                raise
             raise DriverTimeoutError(
                 f'"{method}" got no answer within {timeout} s; the driver may still be running it.'
             ) from None

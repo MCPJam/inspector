@@ -31,6 +31,7 @@ import { resolveToolUiResourceUri } from "./widget-runtime/tool-ui-resource.js";
 import { createModelFromString, parseLLMString } from "./model-factory.js";
 import { withUniqueToolCallIds } from "./tool-call-ids.js";
 import { withProviderSafeToolNames } from "./provider-tool-names.js";
+import { withFilteredAiSdkWarnings } from "./ai-sdk-warnings.js";
 import {
   readDiscoveryMode,
   startProgressiveTurn,
@@ -1124,7 +1125,9 @@ export class HostRunner implements HostExecutor {
         },
       };
 
-      const result = await generateText(generateTextOptions);
+      const result = await withFilteredAiSdkWarnings(() =>
+        generateText(generateTextOptions)
+      );
 
       const e2eMs = Date.now() - startTime;
       // Left out: calls a tool policy refused, and calls to tools discovery

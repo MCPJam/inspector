@@ -15,10 +15,17 @@ import {
   type StoredConformanceProbes,
 } from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
+import {
+  savedEventPostsQuery,
+  type SavedEventPost,
+} from "@/components/conformance/SavedEventPosts";
 
 export type ConformanceDefaults = {
+  runTimeoutSeconds?: number;
   selection: ConformanceSelection;
   inputs: ConformanceProbes;
+  /** The POST triggers saved for the Events checks that use one, on hosted. */
+  eventPosts?: SavedEventPost[];
 };
 type ServerSettingsRow = {
   serverId: string;
@@ -134,10 +141,19 @@ export function useConformanceServerData({
       const row = await client.query(settingsQuery, args);
       const inputs = decodeStoredProbes(row?.defaultInputs);
       if (inputs instanceof Error) throw inputs;
+      const usesPost = Object.values(inputs.eventsInput?.checkInputs ?? {}).some(
+        (check) => check?.enabled && check.trigger?.kind === "url",
+      );
+      const eventPosts =
+        usesPost && isHostedMode()
+          ? await client.query(savedEventPostsQuery, args)
+          : undefined;
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
         selection: storedSelection(row),
+        runTimeoutSeconds: row?.runTimeoutSeconds,
         inputs,
+        ...(eventPosts ? { eventPosts } : {}),
       };
     },
     [client, projectId, serversByName, serversLoading],

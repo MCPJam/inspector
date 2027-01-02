@@ -659,6 +659,7 @@ describe("MultiModelPlaygroundCard", () => {
       <Harness compareKind="host" hostCapsResolver={saved} onSendReadinessChange={readiness} />,
     );
     expect(lane.chatOptions.mock.calls.at(-1)![0]).toMatchObject({
+      requestLocation: "ui_playground",
       harnessModelTarget: { harnessId: "codex" },
     });
     expect(readiness).toHaveBeenLastCalledWith(expect.any(String), true, undefined);

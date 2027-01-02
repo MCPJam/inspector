@@ -102,6 +102,8 @@ import {
   type HostComputerResource,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { mcpResourceToolsEnabledFor } from "../../utils/built-in-tools/mcp-resource-tools.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 import { buildSwarmNativeBuiltInTools } from "./swarm-native-tool-catalog.js";
 import type { TrustedHarnessSandboxBinding } from "../../utils/harness/resolve-sandbox.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
@@ -408,6 +410,8 @@ export interface SyntheticHostRuntime {
   /** Explicit profile pin for this unattended synthetic session. */
   browserProfileId?: string;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
+  /** Which MCP resource tools the target's client gives its model. */
+  modelResources?: ModelResourcesPolicy;
   mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
   computer?: HostComputerResource;
   /**
@@ -639,6 +643,7 @@ export async function runSyntheticHostSession(
     browserToolPolicy,
     browserProfileId,
     modelVisibleMcpToolResults,
+    modelResources,
     mcpToolResultImageRendering,
     computer,
     harness: configuredHarness,
@@ -1269,7 +1274,7 @@ export async function runSyntheticHostSession(
       selectedServerIds.map(id => readinessNames?.[id] ?? id), () => prepareChatV2({
       mcpClientManager: built.manager,
       selectedServers: selectedServerIds,
-      ...(serverNames ? { serverNames } : {}),
+      ...(readinessNames ? { serverNames: readinessNames } : {}),
       modelDefinition,
       systemPrompt,
       temperature,
@@ -1287,6 +1292,8 @@ export async function runSyntheticHostSession(
           }
         : {}),
       ...(builtInTools ? { builtInTools } : {}),
+      mcpResourceTools: mcpResourceToolsEnabledFor(persist.origin),
+      ...(modelResources ? { modelResources } : {}),
       skills: sessionSkills.skills,
     }));
 

@@ -149,6 +149,7 @@ import { HarnessToolNameCollisionError } from "../../utils/harness/harness-tool-
 import { resolveTurnRuntime } from "../../utils/resolve-turn-runtime.js";
 import { withSelectionRouting } from "../../utils/selection-rail.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
+import { ChatTurnStop } from "../../utils/chat-turn-stop.js";
 import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
 import { resolveHostModelDefinition } from "../../utils/org-model-config.js";
@@ -1166,8 +1167,12 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
   let toolListing: ReturnType<typeof shareToolListing> | undefined;
   const abortController = new AbortController();
   const requestSignal = c.req.raw.signal;
-  const onRequestAbort = () => abortController.abort();
-  if (requestSignal.aborted) abortController.abort();
+  const stop = new ChatTurnStop();
+  const onRequestAbort = () => {
+    stop.observe("request_aborted");
+    abortController.abort();
+  };
+  if (requestSignal.aborted) onRequestAbort();
   else requestSignal.addEventListener("abort", onRequestAbort, { once: true });
 
   try {
@@ -1664,10 +1669,12 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           });
     }
 
-    wallClock = setTimeout(
-      () => abortController.abort(),
-      body.browser ? 150_000 : TURN_WALL_CLOCK_MS,
-    );
+    const budget = body.browser ? 150_000 : TURN_WALL_CLOCK_MS;
+    wallClock = setTimeout(() => {
+      stop.observe("turn_deadline");
+      abortController.abort();
+    }, budget);
+    stop.arm(budget);
 
     // A harness turn's box is booked now, while the turn connects, lists
     // tools and prepares; it is taken, and a refusal reported, where the turn
@@ -1775,6 +1782,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
 
     // The policy read below and `prepareChatV2` share one `tools/list` per
     // server, so the policy is decided on the tools the model is handed.
+    stop.phase = "list_tools";
     toolListing = shareToolListing(manager);
     const { excluded, listed } = await computeExcludedToolNames(
       manager,
@@ -1792,6 +1800,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       },
     );
 
+    stop.phase = "prepare";
     // One skill plan for this turn's engine, from the environment the turn
     // resolved. A client's turn (a host or a bare server list) carries its
     // client's selection, all visible by default, and its connected servers'
@@ -2048,6 +2057,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     if (engine.kind !== "harness" && prepared.effectiveSkills) {
       reportSkillsDelivered("api", prepared.effectiveSkills);
     }
+    stop.phase = "engine";
     const result = await runUnifiedAssistantTurn({
       runtime: runtime.runtime as never,
       streamSink: "none",
@@ -2139,6 +2149,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         lastEngineError = event;
       },
     } as never);
+    stop.phase = "finalize";
     unsettledHarnessCommit = assertChatHarnessSessionCommit(
       result.harnessSessionCommit,
     );
@@ -2280,6 +2291,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     }
 
     if (timedOut) {
+      stop.recordTimeout(c);
       captureTurnEvent(c, {
         startedAt,
         outcome: "timeout",

@@ -135,7 +135,7 @@ export function ServerInfoContent({
     const revealable = (connection: { hostedOnly?: boolean } | undefined) =>
       loaded && !shared && connection?.hostedOnly !== true;
     const targets =
-      connections.length > 1
+      connections.length > 1 || connections[0]?.access !== undefined
         ? connections.map((connection, index) => ({
             key: connection.connectionId,
             title: connectionLabel(connection, index),

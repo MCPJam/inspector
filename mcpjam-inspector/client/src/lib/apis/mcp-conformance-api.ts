@@ -1,5 +1,7 @@
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 import type {
+  EventsConformanceResult,
+  EventsConformanceTargets,
   MCPConformanceResult,
   MCPAppsCheckId,
   MCPAppsConformanceResult,
@@ -18,7 +20,9 @@ import type {
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import { webPost } from "@/lib/apis/web/base";
+import { parseSSEStream } from "@/lib/sse";
 import { localPost } from "@/lib/apis/local-post";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import {
   protocolProbeFields,
   type ConformanceProbe,
@@ -277,5 +281,128 @@ export async function cancelOAuthConformance(sessionId: string): Promise<{ succe
   return runByMode({
     local: () => localPost("/api/mcp/conformance/oauth/cancel", { sessionId }),
     hosted: () => webPost("/api/web/conformance/oauth/cancel", { sessionId }),
+  });
+}
+
+export type HostedEventsReceipt = { success: true; runId: string; reused: boolean };
+export type EventsRunRequest = Pick<
+  RunEventsConformanceInput,
+  | "profile"
+  | "checkIds"
+  | "checkInputs"
+  | "publicOrigin"
+  | "insecureLocalReceiver"
+  | "hostedReceiver"
+>;
+/** The Events part of a run: what to send, or on hosted the run it started. */
+export type EventsStart = (EventsRunRequest & { runTimeoutSeconds?: number }) | (HostedEventsReceipt & {
+  /** A mixed run starts when hosted Events launches, before its receipt arrives. */
+  endsAt: number;
+  runTimeoutSeconds: number;
+});
+export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
+
+export interface RunEventsConformanceInput extends ConformanceRunBudget {
+  protocolVersion?: McpProtocolVersion;
+  launchId?: string;
+  otherSuites?: BrowserSuite[];
+  profile?: "beta" | "draft" | "chatgpt";
+  checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
+  targets?: EventsConformanceTargets;
+  eventArguments?: Record<string, Record<string, unknown>>;
+  checkIds?: import("@mcpjam/sdk").EventsConformanceConfig["checkIds"];
+  pushHeartbeatWaitMs?: number;
+  cleanupTimeoutMs?: number;
+  publicOrigin?: string;
+  modes?: Array<"webhook" | "poll" | "push">;
+  insecureLocalReceiver?: boolean;
+  /** Local runs: receive webhooks at an MCPJam URL made in this project. */
+  hostedReceiver?: { projectId: string };
+  onCheckStart?: (id: string) => void;
+  onTriggerUpdate?: (triggers: NonNullable<EventsConformanceResult["triggers"]>) => void;
+  onCheckComplete?: (partial: EventsConformanceResult) => void;
+}
+
+async function readEventsStream(
+  stream: ReadableStream<Uint8Array>,
+  options: RunEventsConformanceInput,
+) {
+  type Trigger = NonNullable<EventsConformanceResult["triggers"]>[number];
+  const journal = new Map<string, Trigger>();
+  type Update =
+    | { started: string }
+    | { triggers: Trigger[] }
+    | { partial: EventsConformanceResult }
+    | { result: EventsConformanceResult }
+    | { error: string };
+  for await (const update of parseSSEStream<Update>(stream.getReader())) {
+    if (update === "[DONE]") break;
+    if ("error" in update) throw new Error(update.error);
+    if ("result" in update) return { success: true, result: update.result };
+    if ("started" in update) options.onCheckStart?.(update.started);
+    else if ("triggers" in update) {
+      for (const trigger of update.triggers) journal.set(trigger.groupId, trigger);
+      options.onTriggerUpdate?.([...journal.values()]);
+    } else options.onCheckComplete?.(update.partial);
+  }
+  throw new Error("The Events run ended without a result. Review the triggers before running it again.");
+}
+
+export async function runEventsConformanceApi(
+  serverNameOrId: string,
+  options?: RunEventsConformanceInput,
+): Promise<{ success: boolean; result: EventsConformanceResult } | HostedEventsReceipt> {
+  const payload = {
+    ...(options?.protocolVersion ? { protocolVersion: options.protocolVersion } : {}),
+    ...(options?.profile ? { profile: options.profile } : {}),
+    ...(options?.modes ? { modes: options.modes } : {}),
+    ...(options?.checkInputs ? {checkInputs: options.checkInputs} : {}),
+    ...(options?.targets ? { targets: options.targets } : {}),
+    ...(options?.eventArguments
+      ? { eventArguments: options.eventArguments }
+      : {}),
+    ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
+    ...conformanceBudgetFields(options),
+    ...(options?.pushHeartbeatWaitMs !== undefined
+      ? { pushHeartbeatWaitMs: options.pushHeartbeatWaitMs }
+      : {}),
+    ...(options?.cleanupTimeoutMs !== undefined
+      ? { cleanupTimeoutMs: options.cleanupTimeoutMs }
+      : {}),
+  };
+  return runByMode({
+    local: async () => {
+      const { hostedReceiver, signal } = options ?? {};
+      const authorization = hostedReceiver ? await getApiAuthorizationHeader() : null;
+      return localPost<{ success: boolean; result: EventsConformanceResult }>(
+        "/api/mcp/conformance/events",
+        {
+          serverId: serverNameOrId,
+          ...payload,
+          ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+          ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
+          ...(hostedReceiver ? { hostedReceiver } : {}),
+        },
+        {
+          signal,
+          authorization,
+          readStream: options?.onCheckStart || options?.onCheckComplete || options?.onTriggerUpdate
+            ? (stream) => readEventsStream(stream, options)
+            : undefined,
+        },
+      );
+    },
+    hosted: () => {
+      const request = buildServerRequest(serverNameOrId);
+      return webPost(
+        "/api/web/conformance/events",
+        {
+          ...request, ...payload,
+          launchId: options?.launchId ?? crypto.randomUUID(),
+          otherSuites: options?.otherSuites ?? [],
+        },
+        ...(options?.signal ? [{ signal: options.signal }] : []),
+      );
+    },
   });
 }

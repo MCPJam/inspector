@@ -2461,7 +2461,11 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
         const toolName = named(input, "toolName") ?? "(unnamed tool)";
         const server = named(input, "server");
         const preview = previewToolCall(toolName, input.parameters);
-        return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
+        const account = named(input, "account");
+        if (!account) return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
+        // Put the account before model-controlled arguments and server names.
+        const target = server ? ` on ${server}` : "";
+        return `Call using account ${capChars(toSafeLine(account), PREVIEW_VALUE_CHARS)}: ${preview}${target}`;
       },
       buttonLabel: "Call the tool",
       kind: "external",

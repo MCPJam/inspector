@@ -197,8 +197,10 @@ export function hostConnectionProfile(
  *
  * The HTTP-only fields (the stateless wire-mode pin and SEP-2243 parameter
  * mirroring) are applied only to a `url` config; the client-conformance knobs
- * (first-page-only pagination, no MRTR) are not transport-specific and apply
- * to stdio too, so `--host` means the same thing on both.
+ * (first-page-only pagination, no MRTR, per-era cancellation, the listen
+ * channel and `tools/list_changed` handling) are not transport-specific and
+ * apply to stdio too, so `--host` means the same thing on both, as the app's
+ * connections do (`effective-auth.ts`).
  *
  * Moved from the CLI's `host-resolve.ts` so the CLI and the SDK's local
  * suite-file runner share one mapping. Generic over the config record so this
@@ -234,6 +236,12 @@ export function applyHostConnectionProfile<T extends object>(
   const conformance = {
     ...(host.firstPageOnly ? { firstPageOnly: true } : {}),
     ...(host.supportsMrtr === false ? { supportsMrtr: false } : {}),
+    ...(host.toolCallCancellation &&
+    Object.keys(host.toolCallCancellation).length > 0
+      ? { toolCallCancellation: { ...host.toolCallCancellation } }
+      : {}),
+    ...(host.suppressListenChannel ? { suppressListenChannel: true } : {}),
+    ...(host.dropToolListChanged ? { dropToolListChanged: true } : {}),
   };
   return {
     ...config,

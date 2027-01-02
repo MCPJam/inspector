@@ -76,6 +76,25 @@ export function getRuntimeDoNotTrack(): boolean {
   return getRuntimeConfig()?.doNotTrack === true;
 }
 
+/** Match the browser signals PostHog checks with respect_dnt enabled. */
+export function browserDoNotTrack(): boolean {
+  if (getRuntimeDoNotTrack()) return true;
+  if (typeof navigator === "undefined") return false;
+  return [
+    navigator.doNotTrack,
+    "msDoNotTrack" in navigator && navigator.msDoNotTrack,
+    "globalPrivacyControl" in navigator && navigator.globalPrivacyControl,
+    typeof window !== "undefined" && "doNotTrack" in window && window.doNotTrack,
+  ].some(
+    (value) =>
+      value === true ||
+      value === 1 ||
+      value === "1" ||
+      value === "true" ||
+      value === "yes",
+  );
+}
+
 /**
  * False when the server runs with `MCPJAM_PLATFORM_AGENT=off`: its agent
  * routes refuse, so every entry point to the MCPJam agent is hidden. Read at

@@ -327,6 +327,7 @@ import {
   tagPlatformWidgetPayload,
   type PlatformWidgetView,
 } from "../shared/platform-widgets.js";
+import { platformPrivacyOptions } from "../platformPrivacy.js";
 import type { PlatformToolContext } from "../server.js";
 import type { SessionToolRegistrar } from "./sessionToolRegistrar.js";
 import {
@@ -1055,6 +1056,7 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
 
   const client = new PlatformApiClient({
     baseUrl: context.runtimeEnv.PLATFORM_API_URL,
+    ...platformPrivacyOptions(context.telemetryOptedOut),
     getAuth: () => token,
     userAgent: "mcpjam-mcp-worker/0.2.0",
     // Declared on every eval-run launch this call may make, so a run started
@@ -1093,11 +1095,9 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
         // A dropped link is otherwise invisible: derivation never fails the
         // operation, so without this a broken policy or a malformed origin
         // silently removes every permalink and nothing anywhere says so.
-        onError: (error, operationName) => {
-          console.error(
-            `[platform-tools] could not build a permalink for ${operationName}:`,
-            error instanceof Error ? error.message : String(error)
-          );
+        onError: (_error, operationName) => {
+          const name = allOperationNames.has(operationName) ? operationName : "unknown";
+          console.error(`[platform-tools] could not build a permalink for ${name}`);
         },
       }
     );

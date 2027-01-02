@@ -8,8 +8,15 @@ export function localEventsServerSegment(serverId: string): string {
     : serverId;
 }
 
-/** Keep the Host exception confined to the signed receiver's POST route. */
-export function isLocalEventsHookPost(method: string, path: string): boolean {
-  return method === "POST" &&
-    /^\/api\/mcp\/events\/hooks\/[^/]+\/i\/[a-z2-7]+\/s\/[a-z2-7]+$/.test(path);
+const HOOK_PATH = /^\/api\/mcp\/events\/hooks\/[^/]+\/i\/[a-z2-7]+\/s\/([a-z2-7]+)$/;
+
+/**
+ * Keep the Host exception confined to the signed receiver: a POST, or the GET
+ * of a server that followed a 302 to a conformance run's trap URL. A tunnel
+ * passes its own name in `Host` for both.
+ */
+export function isLocalEventsHookRequest(method: string, path: string): boolean {
+  const slotId = HOOK_PATH.exec(path)?.[1];
+  if (slotId === undefined) return false;
+  return method === "POST" || (method === "GET" && slotId.startsWith("trap"));
 }

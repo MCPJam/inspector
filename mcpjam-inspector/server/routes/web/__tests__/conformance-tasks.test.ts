@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { ConformanceDeadlineError } from "../../shared/conformance-deadline.js";
+import { taskGroupFailure } from "@mcpjam/sdk/browser";
 import conformanceWeb from "../conformance.js";
 
 /**
@@ -11,13 +12,18 @@ import conformanceWeb from "../conformance.js";
 
 const runTasksConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
+const clientToken = vi.hoisted(() => vi.fn());
 const consume = vi.hoisted(() => vi.fn());
 const limit = vi.hoisted(() => vi.fn());
 vi.mock("../../../services/evals/route-helpers.js", () => ({
-  createConvexClient: () => ({ mutation: consume }),
+  createConvexClient: (token: string) => {
+    clientToken(token);
+    return { mutation: consume };
+  },
 }));
 vi.mock("../../../utils/v1-convex-token.js", () => ({
   getConvexBearerForRequest: () => "test",
+  getBackgroundRunBearerForRequest: async () => async () => "renewed",
 }));
 vi.mock("../../../middleware/conformance-run-rate-limit.js", () => ({
   conformanceStartLimitMessage: limit,
@@ -105,6 +111,28 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
     } finally {
       limit.mockReset();
     }
+  });
+
+  it("uses renewed credentials to checkpoint a claimed Tasks step", async () => {
+    const checkIds = ["tasks-inline-result"] as const;
+    const resume = { wire: "extension", taskId: "t", nextPollAt: 100, parked: 0, answered: [], timeline: [] };
+    consume.mockResolvedValueOnce({
+      request: JSON.stringify({ checkIds, taskStep: { resume } }),
+      remaining: 5000,
+      state: JSON.stringify({
+        inFlight: true, results: [], options: { checkIds }, index: 0,
+        started: 0, deadline: 5000, seconds: 5,
+      }),
+    }).mockResolvedValueOnce(true);
+    runTasksConformanceMock.mockResolvedValueOnce({
+      result: taskGroupFailure([...checkIds], "Unavailable", "server"),
+    });
+    const response = await post({
+      projectId: "p1", serverId: "s1", taskClaim: { runId: "r1", version: 2 },
+    });
+    expect(response.status).toBe(200);
+    expect(clientToken.mock.calls).toEqual([["test"], ["renewed"]]);
+    expect(consume).toHaveBeenCalledTimes(2);
   });
 
   it("reports an expired run as a timeout on the final step", async () => {

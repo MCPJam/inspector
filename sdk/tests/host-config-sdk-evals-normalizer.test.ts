@@ -283,6 +283,16 @@ describe("normalizeSdkEvalHostConfigForWire — public HostJson acceptance", () 
     }
   );
 
+  it("keeps modelResources through Host and eval export", () => {
+    const host = new Host({ style: "mcpjam", model: "test-model" });
+    host.mcp.modelResources = { list: true, read: false };
+    const json = host.toJSON();
+    expect(json.mcp).toEqual({ modelResources: { list: true, read: false } });
+    expect(
+      normalizeSdkEvalHostConfigForWire(json).mcpProfile?.modelResources
+    ).toEqual({ list: true, read: false });
+  });
+
   it("projects toolListChanged from HostJson.mcp to mcpProfile", () => {
     // Fed a HostJson directly: the normalizer's own hostMcpToProfile copy
     // loops CONFORMANCE_PROFILE_KEYS, which used to omit this knob, so an

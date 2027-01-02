@@ -8,6 +8,7 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import * as connections from "../../../utils/mcp-connections.js";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -303,6 +304,57 @@ describe("eval launch server preflight", () => {
           return { projectId: "project-1", environment: { servers: ["s1"] } };
         }
         return null;
+      });
+    });
+
+    it.each([
+      { explicit: true, serverNames: ["stateless"], name: "stateless" },
+      { explicit: true, serverNames: undefined, name: "Mailbox" },
+      { explicit: false, serverNames: ["stateless"], name: "stateless" },
+    ])("sends the $name binding to Convex only for an explicit resume target ($explicit)", async ({ explicit, serverNames, name }) => {
+      mocks.mutation.mockImplementation(async (name: string) =>
+        name === "testSuites:startTestSuiteRun"
+          ? { runId: "run-1", testCases: [], deduped: true, status: "running" }
+          : null,
+      );
+      const connected = manager({ status: "connected", listTools: async () => ({ tools: [] }) });
+      if (!serverNames) vi.spyOn(connections, "managerServerLabel").mockReturnValueOnce("Mailbox");
+      await launch(connected, {
+        resumeFromRunId: "run-stopped",
+        resumeServerOverride: explicit,
+        serverNames,
+      });
+
+      const start = mocks.mutation.mock.calls.find(([name]) => name === "testSuites:startTestSuiteRun");
+      expect(start?.[1].resumeFromRunId).toBe("run-stopped");
+      expect(start?.[1].environmentOverride).toEqual(explicit ? {
+        servers: [name],
+        serverBindings: [{ serverName: name, projectServerId: "s1" }],
+      } : undefined);
+    });
+
+    it("keeps both ID-only targets when display names collide ignoring case", async () => {
+      mocks.mutation.mockResolvedValue({
+        runId: "run-1", testCases: [], deduped: true, status: "running",
+      });
+      const connected = manager({ status: "connected", listTools: async () => ({ tools: [] }) });
+      connected.listServers = () => ["s1", "s2"];
+      vi.spyOn(connections, "managerServerLabel")
+        .mockReturnValueOnce("Mailbox")
+        .mockReturnValueOnce("mailbox");
+      await launch(connected, {
+        resumeFromRunId: "run-stopped",
+        resumeServerOverride: true,
+        serverIds: ["s1", "s2"],
+        serverNames: undefined,
+      });
+      const start = mocks.mutation.mock.calls.find(([name]) => name === "testSuites:startTestSuiteRun");
+      expect(start?.[1].environmentOverride).toEqual({
+        servers: ["s1", "s2"],
+        serverBindings: [
+          { serverName: "s1", projectServerId: "s1" },
+          { serverName: "s2", projectServerId: "s2" },
+        ],
       });
     });
 

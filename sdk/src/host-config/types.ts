@@ -356,6 +356,15 @@ export const CONFORMANCE_PROFILE_KEYS = [
   "toolResultAuthChallengeTrigger",
   "versionNegotiation",
   "webmcp",
+  "modelResources",
+] as const;
+
+/** The leaves of `mcpProfile.modelResources`. */
+export const MODEL_RESOURCES_KEYS = [
+  "list",
+  "templates",
+  "read",
+  "omitUiFromLists",
 ] as const;
 
 /**
@@ -452,6 +461,16 @@ export type HostConfigMcpProfileV1 = {
   // only an explicit `false` turns it off. An explicit `true` is a measured
   // fact, kept distinct from "not yet tested" (absent).
   webmcp?: boolean;
+  // Which MCP resource tools the chat model gets, and whether `ui://` entries
+  // stay out of its lists. Absent -> the client was never configured, so
+  // MCPJam's own behavior applies (all on). When present, each operation
+  // needs an explicit `true`; `omitUiFromLists` is on unless `false`.
+  modelResources?: {
+    list?: boolean;
+    templates?: boolean;
+    read?: boolean;
+    omitUiFromLists?: boolean;
+  };
   // Whether cancelling an in-flight tool call reaches the server, or only ends
   // the turn locally while the server runs it to completion.
   //

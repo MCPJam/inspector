@@ -318,7 +318,7 @@ export interface Resume {
   ts: string;
 }
 
-type Operation =
+export type Operation =
   | Resume
   | {
       action: "deploy";

@@ -61,12 +61,35 @@ export function useServerConnectionOperations(
     (name: string, token: number) => getOpToken(name) !== token,
     [getOpToken],
   );
+  /**
+   * Call before requesting the status list. The returned check says whether a
+   * server was mid-connect then or has been acted on since, which makes the
+   * list's answer for it out of date.
+   */
+  const watchForOps = useCallback(() => {
+    const before = new Map(tokens.current);
+    const connecting = new Set(
+      Object.values(appServersRef.current)
+        .filter((server) => server.connectionStatus === "connecting")
+        .map((server) => server.name),
+    );
+    return (name: string) =>
+      connecting.has(name) || isStaleOp(name, before.get(name) ?? 0);
+  }, [appServersRef, isStaleOp]);
 
   useEffect(() => {
     const serverTokens = tokens.current;
     const unsubscribe = serverCheckQueue.onCancel((cancelledProjectId, name) => {
       nextOpToken(name);
-      if (tryResolveProjectServer(name)?.projectId === cancelledProjectId) {
+      // On a chat handoff the API mappings are already gone. Settle
+      // the outgoing project's connecting row before returning to it.
+      const mapped = tryResolveProjectServer(name);
+      if (
+        mapped?.projectId === cancelledProjectId ||
+        (!mapped &&
+          queueScope.current?.projectId === cancelledProjectId &&
+          appServersRef.current[name]?.connectionStatus === "connecting")
+      ) {
         dispatch({
           type: "CONNECT_CANCELLED",
           name,
@@ -181,6 +204,7 @@ export function useServerConnectionOperations(
     getOpToken,
     nextOpToken,
     isStaleOp,
+    watchForOps,
     requestAutoOAuthAuthorization,
     publishDisconnect,
   };

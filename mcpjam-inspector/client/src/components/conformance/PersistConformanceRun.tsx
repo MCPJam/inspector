@@ -1,3 +1,4 @@
+import { useConformanceHeartbeat } from "./use-conformance-heartbeat";
 import type {TaskStore} from "@/hooks/task-conformance-recovery";
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 /**
@@ -29,8 +30,7 @@ export type ConformancePersistConfig = {
 };
 
 type RunSnapshot = ReturnType<typeof useConformanceRun>;
-
-const HEARTBEAT_MS = 20_000;
+type SuiteKind = "protocol" | "apps" | "tasks" | "events" | "oauth";
 
 const cancelRunMutation = makeFunctionReference<
   "mutation",
@@ -49,7 +49,7 @@ function cancelRunQuietly(
 }
 
 function suiteReport(
-  kind: "protocol" | "apps" | "tasks" | "oauth",
+  kind: SuiteKind,
   state: {
     status: string;
     error?: string;
@@ -89,6 +89,8 @@ function suiteReport(
       ? "apps-conformance"
       : kind === "tasks"
       ? "tasks-conformance"
+      : kind === "events"
+      ? "events-conformance"
       : "oauth-conformance";
   const error = state.error ?? `${kind} suite did not produce a report`;
   return {
@@ -137,10 +139,11 @@ function suiteReport(
 }
 
 function requestedSuitesFor(server: ServerWithName, snapshot: RunSnapshot) {
-  const suites: Array<"protocol" | "apps" | "tasks" | "oauth"> = [];
+  const suites: SuiteKind[] = [];
   if (snapshot.protocol.status !== "unavailable") suites.push("protocol");
   if (snapshot.apps.status !== "unavailable") suites.push("apps");
   if (snapshot.tasks.status !== "unavailable") suites.push("tasks");
+  if (snapshot.events.status !== "unavailable") suites.push("events");
   if (isHttpServer(server) && snapshot.oauth.status !== "unavailable") {
     suites.push("oauth");
   }
@@ -185,10 +188,12 @@ export function shouldStartPersistedRun({
 
 export function PersistConformanceRun({
   persist,
+  backgroundRunId,
   server,
   snapshot,
   onSavedRun,
 }: {
+  backgroundRunId?: string;
   persist: ConformancePersistConfig;
   server: ServerWithName;
   snapshot: RunSnapshot;
@@ -201,7 +206,6 @@ export function PersistConformanceRun({
   const load=useMutation(makeFunctionReference<"mutation",Parameters<TaskStore["load"]>[0],Awaited<ReturnType<TaskStore["load"]>>>("conformanceTaskProgress:load"));
   const save=useMutation(makeFunctionReference<"mutation",Parameters<TaskStore["save"]>[0],number|null>("conformanceTaskProgress:save"));
   const startRun = useMutation("conformanceRuns:startRun" as any);
-  const heartbeat = useMutation("conformanceRuns:heartbeat" as any);
   const finalizeRun = useMutation("conformanceRuns:finalizeRun" as any);
   const cancelRun = useMutation(cancelRunMutation);
   const cancelRunRef = useRef(cancelRun);
@@ -211,6 +215,7 @@ export function PersistConformanceRun({
   const upsertReport = useAction("conformanceRuns:upsertReportAction" as any);
 
   const [runId, setRunId] = useState<string | null>(null);
+  const attachedBackground = useRef<string | null>(null);
   const runIdRef = useRef<string | null>(null);
   const uploadedRef = useRef<Set<string>>(new Set());
   const pendingUploadsRef = useRef<Map<string, Promise<unknown>>>(new Map());
@@ -229,7 +234,8 @@ export function PersistConformanceRun({
   const finalizationScheduledRef = useRef(false);
   const disposedRef = useRef(false);
 
-  const { protocol, apps, tasks, oauth, isRunning, runVersion } = snapshot;
+  const { protocol, apps, tasks, events, oauth, isRunning, runVersion } =
+    snapshot;
 
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -240,6 +246,13 @@ export function PersistConformanceRun({
   const awaitingAuthorization =
     oauth.status === "needs-authorization" || oauth.waitingForAuth === true;
   const isExecuting = isRunning || awaitingAuthorization;
+  // Setup can consume the entire deadline before React renders a running
+  // state. Save those results too, without persisting idle resets.
+  const interrupted =
+    !!events.result?.cancelled ||
+    [protocol, apps, tasks, oauth, events].some(
+      (suite) => suite.status === "error" && suite.verdict === "incomplete",
+    );
 
   useEffect(() => {
     snapshot.taskRecovery?.bind({ load, save });
@@ -247,7 +260,7 @@ export function PersistConformanceRun({
       !shouldStartPersistedRun({
         runVersion,
         startedVersion: startedVersionRef.current,
-        isExecuting: isExecuting || !!snapshotRef.current.taskRecovery?.resumeRunId,
+        isExecuting: isExecuting || interrupted || !!snapshotRef.current.taskRecovery?.resumeRunId,
       })
     ) {
       return;
@@ -262,6 +275,13 @@ export function PersistConformanceRun({
     finalizedRef.current = false;
     finalizationScheduledRef.current = false;
     const recovery=snapshotRef.current.taskRecovery;
+    if (backgroundRunId && !attachedBackground.current && !recovery?.resumeRunId) {
+      attachedBackground.current = backgroundRunId;
+      runIdRef.current = backgroundRunId;
+      setRunId(backgroundRunId);
+      recovery?.attach(backgroundRunId);
+      return;
+    }
     if (recovery?.resumeRunId) {
       runIdRef.current=recovery.resumeRunId;
       setRunId(recovery.resumeRunId);
@@ -322,6 +342,8 @@ export function PersistConformanceRun({
     load,
     save,
     isExecuting,
+    interrupted,
+    backgroundRunId,
     persist.projectId,
     persist.serverId,
     runVersion,
@@ -349,7 +371,7 @@ export function PersistConformanceRun({
     };
 
     const maybeUpload = (
-      kind: "protocol" | "apps" | "tasks" | "oauth",
+      kind: SuiteKind,
       state: {
         status: string;
         waitingForAuth?: boolean;
@@ -412,16 +434,11 @@ export function PersistConformanceRun({
     maybeUpload("protocol", protocol);
     maybeUpload("apps", apps);
     maybeUpload("tasks", tasks);
+    maybeUpload("events", events);
     maybeUpload("oauth", oauth);
-  }, [apps, oauth, protocol, tasks, upsertReport, runId]);
+  }, [apps, events, oauth, protocol, tasks, upsertReport, runId]);
 
-  useEffect(() => {
-    if (!runId || !isExecuting) return;
-    const timer = window.setInterval(() => {
-      void heartbeat({ runId });
-    }, HEARTBEAT_MS);
-    return () => window.clearInterval(timer);
-  }, [heartbeat, isExecuting, runId]);
+  useConformanceHeartbeat(isExecuting ? runId : null);
 
   useEffect(() => {
     if (!runId || runId!==runIdRef.current || snapshotRef.current.taskRecovery?.detached || isRunning || runVersion === 0 || finalizedRef.current) return;
@@ -445,7 +462,7 @@ export function PersistConformanceRun({
           // it unfinalized so leaving the page cancels it, or cancel it now if
           // the page left while finalizing.
           if (runIdRef.current !== runId) return;
-          if (disposedRef.current && !snapshotRef.current.taskRecovery?.retained) {
+          if (disposedRef.current && runId !== attachedBackground.current && !snapshotRef.current.taskRecovery?.retained) {
             cancelRunQuietly(cancelRunRef.current, runId);
           } else {
             finalizedRef.current = false;
@@ -462,7 +479,7 @@ export function PersistConformanceRun({
     disposedRef.current = false;
     const cancelIfOpen = () => {
       const openRunId = runIdRef.current;
-      if (!openRunId || finalizedRef.current || snapshotRef.current.taskRecovery?.retained) return;
+      if (!openRunId || openRunId === attachedBackground.current || finalizedRef.current || snapshotRef.current.taskRecovery?.retained) return;
       finalizedRef.current = true;
       cancelRunQuietly(cancelRunRef.current, openRunId);
     };

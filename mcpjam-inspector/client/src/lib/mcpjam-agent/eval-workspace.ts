@@ -220,6 +220,8 @@ export interface GenerationState {
     description?: string;
     inputSchema?: unknown;
     serverId?: string;
+    /** One of MCPJam's own tools: a case can check it, not call it directly. */
+    source?: "system";
   }>;
   suiteServers?: string[];
   authoringJobId?: string;

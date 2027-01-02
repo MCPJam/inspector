@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
@@ -13,6 +14,7 @@ import {
   listProjectsOperation,
   listStudiesOperation,
   proposeEvalCasesOperation,
+  getEvalRunOperation,
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
@@ -1785,6 +1787,41 @@ describe("runPlatformOperation", () => {
       expect(result.structuredContent?.error).not.toHaveProperty("resume");
     });
 
+    it("get_eval_run's resume call names the accounts chosen for the run", async () => {
+      stubPlatformFetch({
+        "/projects": { items: [{ id: "proj_1", name: "p1", updatedAt: 1 }] },
+        "/projects/proj_1/eval-runs/run-stopped": {
+          id: "run-stopped",
+          suiteId: "suite_1",
+          status: "failed",
+          creditRecovery: recovery,
+          accounts: [
+            {
+              serverId: "srv_1",
+              accountId: "acct_1",
+              name: "QA",
+              kind: "project",
+              cases: [{ testCaseId: "case_1", source: "run" }],
+            },
+          ],
+        },
+        "/projects/proj_1/eval-runs/run-stopped/iterations": { items: [] },
+      });
+      const result = (await runPlatformOperation(
+        fakeToolContext({ bearerToken: "user-jwt" }),
+        getEvalRunOperation,
+        { project: "p1", runId: "run-stopped" } as never
+      )) as ToolResult;
+      expect(result.structuredContent).toMatchObject({
+        resume: {
+          arguments: {
+            idempotencyKey: "resume:run-stopped",
+            accounts: [{ serverId: "srv_1", accountId: "acct_1" }],
+          },
+        },
+      });
+    });
+
     it("keeps a credit-stopped run's step and resume call above the text cut", () => {
       const resume = {
         tool: "run_eval_suite",
@@ -2045,6 +2082,43 @@ describe("runPlatformOperation", () => {
 });
 
 describe("the permalink envelope", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps successful tool results and logs only catalog names when links fail", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const name = draw.pick([listProjectsOperation.name, "PRIVATE_OPERATION"]);
+        const detail = draw.pick([new Error("PRIVATE_PAYLOAD"), "PRIVATE_URL"]);
+        stubPlatformFetch({ "/projects": { items: [] } });
+        errors.mockClear();
+        const result = await runPlatformOperation(
+          fakeToolContext({ bearerToken: "jwt" }),
+          {
+            ...listProjectsOperation,
+            name,
+            permalink: {
+              kind: "derive",
+              resources() {
+                throw detail;
+              },
+            },
+          },
+          {},
+        );
+        expect(result.structuredContent).toMatchObject({ items: [], permalinks: [] });
+        const label = name === listProjectsOperation.name ? name : "unknown";
+        expect(errors.mock.calls).toEqual([
+          [`[platform-tools] could not build a permalink for ${label}`],
+        ]);
+        draw.saw(label);
+      },
+      { everyCase: true, maxCases: 4, maxMs: 1000 },
+    );
+    expect(cases).toBe(4);
+    expect(saw).toEqual({ list_projects: 2, unknown: 2 });
+  });
+
   it("returns one permalink per row, scoped to the project the op resolved", async () => {
     // The reproduction, inverted: the caller names the project by NAME, so the
     // id exists only after the operation resolves it. Before the resolved-scope
@@ -2403,6 +2477,18 @@ describe("list_models on this surface", () => {
     const payload = { error: "x" };
     expect(compactModelCatalogForModel(payload)).toBe(payload);
   });
+});
+
+it("lists call_server_tool with an optional one-off account", () => {
+  const { registrar, registrations } = fakeRegistrar();
+  registerPlatformCatalogTools(registrar, fakeToolContext());
+  const tool = registrations.find((entry) => entry.name === "call_server_tool");
+  expect(tool?.config.inputSchema).toMatchObject({
+    shape: expect.objectContaining({ account: expect.anything() }),
+  });
+  expect(tool?.config.description).toContain(
+    "omit account to use the server's default",
+  );
 });
 
 describe("swarm run launch tools", () => {

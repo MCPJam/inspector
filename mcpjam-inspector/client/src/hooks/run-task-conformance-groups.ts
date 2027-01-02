@@ -1,7 +1,6 @@
 import { delay } from "@/lib/delay";
 import {
   planTasksConformance,
-  combineTaskSteps,
   unfinishedTaskChecks,
   type MCPTasksRunGroup,
   mergeTasksConformanceResults,
@@ -14,16 +13,13 @@ import type { MCPTasksConformanceResult } from "@mcpjam/sdk";
 import type { ConformanceRunBudget } from "@/lib/apis/mcp-conformance-api";
 import { runTasksConformance } from "@/lib/apis/mcp-conformance-api";
 
-export interface TaskRunState {
-  started: number;
-  deadline: number;
-  seconds: number;
-  options: MCPTasksRunOptions;
-  index: number;
-  results: MCPTasksConformanceResult[];
-  partial?: MCPTasksConformanceResult;
-  inFlight: boolean;
-}
+import {
+  applyTaskStep,
+  timeoutSnapshot,
+  type TaskRunState,
+} from "@/shared/conformance-task-state";
+
+export { timeoutSnapshot, type TaskRunState };
 
 export type TaskClaim = { runId: string; version: number };
 export interface TaskSession {
@@ -33,16 +29,6 @@ export interface TaskSession {
     preview: MCPTasksConformanceResult,
     group?: MCPTasksRunGroup
   ) => Promise<TaskClaim | undefined>;
-}
-
-export function timeoutSnapshot(state: TaskRunState, target: string) {
-  return unfinishedTaskChecks(
-    state.partial ? [...state.results, state.partial] : state.results,
-    state.options.checkIds ?? MCP_TASKS_CHECK_IDS,
-    target,
-    `The run reached its ${state.seconds}-second limit. Check the task status before running the checks again.`,
-    state.deadline - state.started
-  );
 }
 
 /** Save before dispatch and after receipt. A lost response is not safe to replay. */
@@ -149,14 +135,7 @@ export async function runTaskConformanceGroups(
         })
       ).result;
       if (!isActive()) return;
-      const merged = combineTaskSteps(state.partial, result, group.checkIds);
-      state.inFlight = false;
-      if (merged.nextPoll) state.partial = merged;
-      else {
-        results.push(merged);
-        delete state.partial;
-        state.index++;
-      }
+      applyTaskStep(state, result, group.checkIds);
     } catch (error) {
       if (!isActive()) return;
       interrupt(

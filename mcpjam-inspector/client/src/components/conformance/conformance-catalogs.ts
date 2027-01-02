@@ -25,6 +25,7 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { TASK_ANSWERS_CHECK } from "@/shared/conformance-settings";
 import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { CatalogEntry } from "./ConformanceCheckRows";
+import { listedEventsChecks } from "./events-check-selection";
 
 /**
  * The protocol suite is era-gated: a pinned version runs only its own era's
@@ -103,6 +104,31 @@ export function tasksCatalog(): CatalogEntry[] {
 export const useTasksUpdateCheckEnabled = () =>
   useFeatureFlagEnabled("conformance-tasks-update-check") === true;
 
+/**
+ * Inspector Events conformance stays behind `conformance-events-enabled` (off
+ * by default) and shows only the rule checks. The SDK and CLI read their own
+ * switch, `MCPJAM_CONFORMANCE_EVENTS_ENABLED`.
+ */
+export const useEventsConformanceEnabled = () =>
+  useFeatureFlagEnabled("conformance-events-enabled") === true;
+
+/**
+ * Two kinds of Events check stay out of the list until
+ * `conformance-events-push-and-shoulds` is on: the ones that can only read a
+ * push stream, because MCPJam's Events have no push delivery, and the ones for
+ * a SHOULD rule. The SDK and CLI read their own switch,
+ * `MCPJAM_CONFORMANCE_EVENTS_PUSH_AND_SHOULDS`.
+ */
+export const useEventsPushAndShouldsEnabled = () =>
+  useFeatureFlagEnabled("conformance-events-push-and-shoulds") === true;
+
+/** The Events checks a user can see and pick. */
+export function eventsCatalog(pushAndShoulds: boolean): CatalogEntry[] {
+  return listedEventsChecks(pushAndShoulds).map(
+    ({ id, title, description }) => ({ id, title, description }),
+  );
+}
+
 /** The Tasks checks a user can see and pick. */
 export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
   const catalog = tasksCatalog();
@@ -135,6 +161,8 @@ export function suiteCatalog(suiteKind: string): CatalogEntry[] {
       return tasksCatalog();
     case "oauth":
       return oauthCatalog();
+    case "events":
+      return eventsCatalog(false);
     default:
       return [];
   }

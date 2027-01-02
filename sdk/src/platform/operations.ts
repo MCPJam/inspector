@@ -1418,6 +1418,9 @@ export const listServerResourcesOperation: PlatformOperation<
 };
 
 const callServerToolInput = serverScopedInput.extend({
+  account: z.string().trim().min(1).optional().describe(
+    "Saved account ID or name for this call only. Omit to use the server's default account."
+  ),
   toolName: z
     .string()
     .trim()
@@ -1565,7 +1568,7 @@ export const callServerToolOperation: PlatformOperation<
   name: "call_server_tool",
   title: "Call MCPJam server tool",
   description:
-    "Execute a tool on a saved MCP server and return its result. This is how a saved server does work for the caller: searching a documentation server, for example, is a call to that server's search tool. Sends an MCP tools/call request (https://modelcontextprotocol.io/specification/2025-11-25/server/tools) with `toolName` and `parameters` exactly as given; the tool name and its parameter schema come from that server's own listing (list_server_tools). Runs with the caller's own authorization for that server and may have side effects there, including modifying or deleting data. If the server asks for sign-in on this call, the error is AUTH_REQUIRED (HTTP 403) with the parsed challenge in details.authChallenge; a completed result can also carry authChallenge beside it. Nothing signs in automatically: the user must connect the server with OAuth, then call again.",
+    "Execute a tool on a saved MCP server and return its result. Choose an account by ID or name, or omit account to use the server's default. This is how a saved server does work for the caller: searching a documentation server, for example, is a call to that server's search tool. Sends an MCP tools/call request (https://modelcontextprotocol.io/specification/2025-11-25/server/tools) with `toolName` and `parameters` exactly as given; the tool name and its parameter schema come from that server's own listing (list_server_tools). Runs with the caller's own authorization for that server and may have side effects there, including modifying or deleting data. If the server asks for sign-in on this call, the error is AUTH_REQUIRED (HTTP 403) with the parsed challenge in details.authChallenge; a completed result can also carry authChallenge beside it. Nothing signs in automatically: the user must connect the server with OAuth, then call again.",
   readOnly: false,
   mayBeDestructive: true,
   permalink: noPermalink(
@@ -1589,6 +1592,7 @@ export const callServerToolOperation: PlatformOperation<
         projectId: project.id,
         serverId: server.id,
         body: {
+          ...(input.account !== undefined && { account: input.account }),
           toolName: input.toolName,
           parameters: input.parameters ?? {},
           ...(input.operationKey !== undefined && { operationKey: input.operationKey }),
@@ -4352,7 +4356,7 @@ const evalAccountSelectionsSchema = z.array(z.object({
 }).strict()).min(1).max(32);
 
 const evalRunAccountSelectionSchema = evalAccountSelectionsSchema.optional().describe(
-  "Project account IDs to use for this run only, one for each selected MCP server ID. Explicit case selections still apply."
+  "Account IDs for this run only, one per selected MCP server ID. Choose your own account or a project account on a shared server. Explicit case selections still apply."
 );
 
 const runEvalSuiteInput = z

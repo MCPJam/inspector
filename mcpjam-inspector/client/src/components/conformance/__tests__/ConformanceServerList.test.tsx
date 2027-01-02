@@ -15,6 +15,11 @@ vi.mock("@/lib/apis/conformance-connection-api", () => ({
   }),
 }));
 
+const block = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: block,
+}));
+
 vi.mock("@/lib/artifact-query", () => ({
   useArtifactQuery: () => ({
     reports: [
@@ -83,6 +88,35 @@ function server(name: string): ServerWithName {
 }
 
 describe("ConformanceServerList", () => {
+  it("turns off Run, and says why, only for the server this app can't check", async () => {
+    const user = userEvent.setup();
+    const onRun = vi.fn();
+    block.mockImplementation((_projectId, serverId) =>
+      serverId === "srv_1" ? "Run this in the hosted app." : undefined,
+    );
+    const other = { ...run(), _id: "run_beta", targetKey: "server:srv_2", serverId: "srv_2" };
+    render(
+      <ConformanceServerList
+        runs={[
+          { server: server("draw"), run: run() },
+          { server: server("echo"), run: other },
+        ]}
+        onViewRun={vi.fn()}
+        onRun={onRun}
+        onSetup={vi.fn()}
+      />,
+    );
+    const off = screen.getByRole("button", { name: "Run draw" });
+    expect(off).toBeDisabled();
+    await user.hover(off.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Run this in the hosted app.",
+    );
+    await user.click(screen.getByRole("button", { name: "Run echo" }));
+    expect(onRun).toHaveBeenCalledOnce();
+    block.mockReset();
+  });
+
   it("shows each card's selected revision and runs that revision when it has no history", async () => {
     const user = userEvent.setup();
     const onRun = vi.fn();

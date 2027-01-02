@@ -50,7 +50,18 @@ export type SourceRun = {
   suiteId?: unknown;
   status?: unknown;
   manualSkills?: unknown;
+  accountsAtRun?: Array<{
+    serverId: string;
+    connectionId?: string;
+    cases?: Array<{ source: string }>;
+  }>;
   configSnapshot?: { tests?: unknown };
+};
+
+type ResumeSettings = {
+  caseIds?: string[];
+  iterationOverride?: number;
+  runAccounts?: Array<{ serverId: string; connectionId: string }>;
 };
 
 const sourceRunSuiteQuery = makeFunctionReference<
@@ -128,7 +139,7 @@ function snapshotIterationOverride(snapshot: { tests?: unknown } | undefined) {
 export async function readResumeSource(
   client: ConvexHttpClient,
   args: { runId: string; suiteId: string; idempotencyKey?: string },
-): Promise<{ caseIds?: string[]; iterationOverride?: number } | undefined> {
+): Promise<ResumeSettings | undefined> {
   try {
     return await readResumeSourceUnkeyed(client, args.runId, args.suiteId);
   } catch (error) {
@@ -148,7 +159,7 @@ async function readResumeSourceUnkeyed(
   client: ConvexHttpClient,
   runId: string,
   suiteId: string,
-): Promise<{ caseIds?: string[]; iterationOverride?: number }> {
+): Promise<ResumeSettings> {
   let sourceRun: SourceRun | null;
   try {
     sourceRun = await client.query(sourceRunSuiteQuery, { runId });
@@ -185,8 +196,16 @@ async function readResumeSourceUnkeyed(
   if (!caseIds && isTooLargeToResume(sourceRun)) {
     throw resumeSourceTooLargeError();
   }
+  // Match resumeSettingsOf: reauthorize one-off choices, not saved case or suite defaults.
+  const runAccounts = sourceRun.accountsAtRun?.flatMap(
+    ({ serverId, connectionId, cases }) =>
+      connectionId && cases?.some(({ source }) => source === "run")
+        ? [{ serverId, connectionId }]
+        : [],
+  );
   return {
     caseIds,
+    ...(runAccounts?.length ? { runAccounts } : {}),
     iterationOverride: snapshotIterationOverride(sourceRun.configSnapshot),
   };
 }

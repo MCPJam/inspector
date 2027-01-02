@@ -59,7 +59,11 @@ export function readOnlyGenerationSnapshot(
         tool.annotations?.readOnlyHint === true && !ambiguous.has(tool.name),
     ),
   }));
-  if (!servers.some((server) => server.tools.length)) {
+  // MCPJam's own tools only read.
+  if (
+    !servers.some((server) => server.tools.length) &&
+    !snapshot.builtInTools
+  ) {
     throw new Error(NO_READ_ONLY_TOOLS_MESSAGE);
   }
   return { ...snapshot, servers };
@@ -71,7 +75,10 @@ export function filterReadOnlyGeneratedCases(
   snapshot: ServerToolSnapshot,
 ) {
   const allowed = new Set(
-    snapshot.servers.flatMap((server) => server.tools.map((tool) => tool.name)),
+    [
+      ...snapshot.servers.flatMap((server) => server.tools),
+      ...(snapshot.builtInTools ?? []),
+    ].map((tool) => tool.name),
   );
   const result = tests.filter((test) => {
     const calls = [

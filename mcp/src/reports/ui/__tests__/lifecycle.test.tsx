@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acmeNotesReport } from "../../../../../mcpjam-inspector/shared/__fixtures__/evaluation-report";
 import { ReportsApp } from "../app";
+import { deferred } from "@mcpjam/testing/unit";
 
 const host = vi.hoisted(() => ({
   callServerTool: vi.fn(),
@@ -18,11 +19,6 @@ vi.mock("@modelcontextprotocol/ext-apps/react", () => ({
     return { app: host };
   },
 }));
-function deferred<T>() {
-  let resolve!: (r: T) => void;
-  const promise = new Promise<T>(r => { resolve = r; });
-  return { promise, resolve };
-}
 const row = (reportId: string) => ({ projectId: "p", reportId, productName: reportId, step: "published", latestVersion: 2 });
 const document = acmeNotesReport();
 const read = (reportId: string, version: number) => ({ structuredContent: { report: {

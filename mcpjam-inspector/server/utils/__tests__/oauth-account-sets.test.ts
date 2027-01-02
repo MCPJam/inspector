@@ -51,6 +51,35 @@ function group(
   });
 }
 
+describe("an account whose token stays in MCPJam", () => {
+  const proxied = {
+    oauthAccessToken: null,
+    oauthDelivery: "hosted_proxy" as const,
+    oauthConnections: [
+      {
+        connectionId: DUMMY,
+        label: "Dummy",
+        isDefault: false,
+        delivery: "hosted_proxy" as const,
+      },
+    ],
+  };
+
+  it("can be chosen without a token", () => {
+    expect(group([DUMMY], authorized(proxied))).toMatchObject([
+      { connectionId: DUMMY },
+    ]);
+  });
+
+  it("isn't used when the backend didn't apply the choice", () => {
+    expect(
+      refusal(() =>
+        group([DUMMY], authorized({ ...proxied, oauthAccountSet: undefined })),
+      ),
+    ).toContain("couldn't confirm which Asana account");
+  });
+});
+
 function refusal(run: () => unknown): string {
   try {
     run();
@@ -146,9 +175,9 @@ describe("accountSetGroup", () => {
       accessToken: null,
       unavailableReason: "credential_export_denied",
       unavailablePolicy: "hostedOnlyAccount",
-      unavailableCause: "not_acknowledged",
+      unavailableCause: "client_upgrade_required",
       unavailableMessage:
-        "Local runs aren't allowed yet for this server's shared sign-in. Ask a project admin to turn on Allow local runs in the server's sharing settings.",
+        "Update MCPJam to use this account locally.",
     };
     const run = () =>
       group([DUMMY], authorized({ oauthConnections: [withheld] }));
@@ -159,7 +188,7 @@ describe("accountSetGroup", () => {
         details: expect.objectContaining({
           exportDenied: true,
           policy: "hostedOnlyAccount",
-          cause: "not_acknowledged",
+          cause: "client_upgrade_required",
         }),
       }),
     );

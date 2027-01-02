@@ -2,6 +2,7 @@ import type { OAuthRegistrationMode } from "@mcpjam/sdk/browser";
 import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
   clearHostedOAuthPendingState,
+  readHostedOAuthPendingMarker,
   writeHostedOAuthPendingMarker,
 } from "@/lib/hosted-oauth-callback";
 import {
@@ -117,9 +118,10 @@ async function openPluginSignIn(
 ): Promise<OAuthResult> {
   const { target } = args;
   let started = false;
+  let attemptStartedAt: number | undefined;
   const beforeRedirect = () => {
     started = true;
-    clearHostedOAuthPendingState();
+    clearHostedOAuthPendingState(serverName);
     writeHostedOAuthPendingMarker({
       surface: "project",
       initiatingUserId: args.initiatingUserId,
@@ -135,6 +137,7 @@ async function openPluginSignIn(
         componentKey: target.componentKey,
       },
     });
+    attemptStartedAt = readHostedOAuthPendingMarker()?.startedAt;
     if (returnPath) localStorage.setItem("mcp-oauth-return-hash", returnPath);
   };
   const request = buildOAuthRequest(
@@ -159,9 +162,13 @@ async function openPluginSignIn(
   if (!result.success && started && control.shouldContinue?.() !== false) {
     // Nothing is in flight, so nothing may be left for a later callback to
     // pair with: the cleanup every hosted flow does when it fails to start.
-    clearHostedOAuthPendingState();
-    localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
-    localStorage.removeItem("mcp-oauth-return-hash");
+    clearHostedOAuthPendingState(serverName, attemptStartedAt);
+    if (localStorage.getItem(OAUTH_PENDING_STORAGE_KEY) === serverName) {
+      localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+    }
+    if (!readHostedOAuthPendingMarker()) {
+      localStorage.removeItem("mcp-oauth-return-hash");
+    }
   }
   return result;
 }

@@ -205,7 +205,10 @@ import { ImportClaimDetails } from "./import-claim-badge";
 import { QuickCaseRunCostEstimateHint } from "./run-cost-estimate-hint";
 import { useHost, useHostList } from "@/hooks/useClients";
 import { useHarnessBuiltinToolCatalog } from "@/hooks/useHarnessBuiltinTools";
-import { mergeSystemToolsIntoAvailableTools } from "./harness-system-tools";
+import {
+  mergeSystemToolsIntoAvailableTools,
+  withMcpResourceTools,
+} from "./harness-system-tools";
 import { parseDraftTestCaseId } from "./draft-test-case";
 import {
   caseModelEntry,
@@ -1668,13 +1671,19 @@ export function TestTemplateEditor({
     : (hostConfigBaseline?.harness ?? null);
   const { tools: harnessBuiltinCatalog } =
     useHarnessBuiltinToolCatalog(suiteRunHarnessId);
-  // MCP-server tools plus the harness's native built-ins — what the expected
-  // tool calls / check pickers offer. Pickers needing an MCPJam-invokable tool
-  // (pinned tool calls, widget selects) filter `source === "system"` back out.
+  // MCP-server tools plus the harness's native built-ins, or MCPJam's resource
+  // tools when there is no harness — what the expected tool calls / check
+  // pickers offer. Pickers needing an MCPJam-invokable tool (pinned tool calls,
+  // widget selects) filter `source === "system"` back out.
   const assertableTools = useMemo(
     () =>
-      mergeSystemToolsIntoAvailableTools(availableTools, harnessBuiltinCatalog),
-    [availableTools, harnessBuiltinCatalog],
+      suiteRunHarnessId
+        ? mergeSystemToolsIntoAvailableTools(
+            availableTools,
+            harnessBuiltinCatalog,
+          )
+        : withMcpResourceTools(availableTools),
+    [availableTools, harnessBuiltinCatalog, suiteRunHarnessId],
   );
 
   // Environment suites resolve their servers server-side from the
@@ -3879,7 +3888,10 @@ export function TestTemplateEditor({
           savePayload.suppressedSuiteStandardCheckIds ??
             currentTestCase?.suppressedSuiteStandardCheckIds,
         ),
-        matchOptions: savePayload.matchOptions,
+        matchOptions: resolveMatchOptions(
+          suite?.defaultMatchOptions,
+          savePayload.matchOptions,
+        ),
         expectedOutput: savePayload.expectedOutput,
         isNegativeTest: savePayload.isNegativeTest,
         runs,

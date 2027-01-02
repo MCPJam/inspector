@@ -12,6 +12,7 @@ import { reportCaught } from "@/lib/error-reporting";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { track } from "@/lib/analytics";
 import {
+  canShowSignInDialog,
   showSignInDialog,
   usePendingSignIns,
 } from "@/lib/oauth/sign-in-claims";
@@ -378,7 +379,7 @@ export function useServerDetailController({
   const [saveHint, setSaveHint] = useState<string | null>(null);
   const isConnected = server.connectionStatus === "connected";
   const pendingSignIn = usePendingSignIns()(server.name);
-  const signInInBrowser = pendingSignIn?.phase === "browser";
+  const signInInBrowser = canShowSignInDialog(pendingSignIn);
   const focusSaveAction = useCallback(() => {
     const button = saveButtonRef.current;
     const target = button?.disabled ? saveHintRef.current : button;
@@ -533,7 +534,6 @@ export function useServerDetailController({
   };
 
   const toggleConnection = (connected: boolean) => {
-    if (!isConnected && showSignInDialog(server.name)) return;
     if (!connected) {
       handleDisconnect();
       return;
@@ -545,9 +545,13 @@ export function useServerDetailController({
       else selectTab("configuration");
       return;
     }
-    void handleConnect({
-      allowInteractiveOAuthFlow: true,
-    });
+    const runConnect = () => {
+      void handleConnect({
+        allowInteractiveOAuthFlow: true,
+      });
+    };
+    if (!isConnected && showSignInDialog(server.name, runConnect)) return;
+    runConnect();
   };
 
   const handleClose = () => {
@@ -654,7 +658,12 @@ export function useServerDetailController({
       summary: serverAuth,
       reveal: serverAuthReveal,
       authenticate: async (connectionIntent) => {
-        if (showSignInDialog(server.name)) return;
+        const runAuthenticate = () =>
+          void onReconnect(server.name, {
+            forceOAuthFlow: true,
+            connectionIntent,
+          });
+        if (showSignInDialog(server.name, runAuthenticate)) return;
         await onReconnect(server.name, {
           forceOAuthFlow: true,
           connectionIntent,

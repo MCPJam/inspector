@@ -213,7 +213,7 @@ export interface BrowserdStack {
 export function buildBrowserdStack(
   driver: BrowserDriver,
   config: {
-    token: string;
+    token: import("./desktop-pass").Credential;
     authority?: "lease" | "shared";
     bootId?: string;
     lease?: HandoffLease;

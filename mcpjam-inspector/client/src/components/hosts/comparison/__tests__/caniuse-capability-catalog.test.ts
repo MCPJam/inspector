@@ -635,7 +635,11 @@ describe("app tools and WebMCP rows", () => {
               apps: { appTools: { mcpApps: true, webmcp: false } },
             },
           },
-          claude: { ...claude, mcpProfile: { profileVersion: 1, ...profile } },
+          claude: {
+            ...claude,
+            unconfirmedTools: undefined,
+            mcpProfile: { profileVersion: 1, ...profile },
+          },
         },
       });
       for (const visible of [
@@ -650,6 +654,27 @@ describe("app tools and WebMCP rows", () => {
       }
     },
   );
+
+  it("keeps default-off switches separate from measured denials", () => {
+    const catalog = bundledHostCompatCatalog();
+    const { subjects } = buildPresetCompareEntries(catalog);
+    const results = (id: string) =>
+      ids.map((key) =>
+        hostConfigField(key).read(subjects[`preset:${id}`]!.config),
+      );
+    expect(results("claude")).toEqual([undefined, true, undefined]);
+    expect(results("claude-desktop")).toEqual([undefined, true, false]);
+    expect(results("claude-code-desktop")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(results("chatgpt")).toEqual([undefined, undefined, false]);
+    expect(catalog.hostsById["claude-code-desktop"]!.mcpProfile).toMatchObject({
+      webmcp: false,
+      apps: { appTools: { mcpApps: false, webmcp: false } },
+    });
+  });
 
   it("reads absent as not yet tested, not unsupported", () => {
     const config = subjects()["preset:claude"]!.config;

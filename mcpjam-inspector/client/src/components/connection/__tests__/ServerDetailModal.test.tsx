@@ -1159,7 +1159,7 @@ describe("ServerDetailModal", () => {
       </>,
     );
     await act(() => openSignIn("test-server"));
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish in browser" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     fireEvent.click(screen.getByRole("switch", { name: "Server connection" }));

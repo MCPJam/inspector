@@ -21,6 +21,7 @@ export const options: Options = {
     "src/mocks/definition.ts",
     "src/skill-reference.ts",
     "src/model-factory.ts",
+    "src/model-factory-node.ts",
     "src/provider-tool-names.ts",
     "src/model-native-ids.ts",
     "src/matchers.ts",
@@ -51,6 +52,7 @@ export const options: Options = {
     "src/plugin-bundle/index.ts",
     // First-party (@experimental) plugin extension host: capability registry
     // and instance session reducer. Published as `./internal/plugin-host`.
+    "src/internal/ai-sdk-warnings.ts",
     "src/internal/plugin-host.ts",
     "src/internal/telemetry.ts",
     "src/context-compaction/index.ts",

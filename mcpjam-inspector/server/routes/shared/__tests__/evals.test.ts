@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
   MAX_TOTAL_LLM_CALLS,
@@ -21,6 +21,7 @@ import {
   storedLegacySelectionForCaseModel,
   applyCommittedRoutingSelection,
   generateEvalTestsWithManager,
+  generateNegativeEvalTestsWithManager,
 } from "../evals";
 import { WebRouteError } from "../../web/errors";
 import { SERVER_TOOL_SNAPSHOT_VERSION } from "../../../utils/export-helpers";
@@ -1432,5 +1433,58 @@ describe("generateEvalTestsWithManager", () => {
         "Couldn't list tools from broken-mcp: HTTP 502 Bad Gateway",
       ),
     });
+  });
+});
+
+describe.each([
+  ["generateEvalTestsWithManager", generateEvalTestsWithManager],
+  ["generateNegativeEvalTestsWithManager", generateNegativeEvalTestsWithManager],
+])("%s with a server that has no tools", (_name, generate) => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const run = (resources: object[]) => {
+    vi.stubEnv("CONVEX_URL", "https://example.convex.cloud");
+    vi.stubEnv("CONVEX_HTTP_URL", "https://backend.test");
+    const fetch = vi.fn(async (..._args: unknown[]) =>
+      Response.json({ ok: true, tests: [] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const manager = makeManagerStub(["srv_docs"], {
+      getConnectionStatus: () => "connected",
+      getServerConfig: () => undefined,
+      listTools: async () => ({ tools: [] }),
+      getInitializationInfo: () => ({ serverCapabilities: { resources: {} } }),
+      listResources: async () => ({ resources }),
+      listResourceTemplates: async () => ({ resourceTemplates: [] }),
+    } as never);
+    const result = generate(manager, {
+      serverIds: ["srv_docs"],
+      serverNames: ["Harbor Docs"],
+      convexAuthToken: "tok",
+    });
+    return { fetch, result };
+  };
+
+  it("sends the resources it lists, under the server's name", async () => {
+    const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+    const { fetch, result } = run([resource]);
+    await result;
+    const { body } = fetch.mock.calls[0]![1] as { body: string };
+    const { toolSnapshot } = JSON.parse(body);
+    expect(toolSnapshot.servers).toMatchObject([
+      { serverId: "Harbor Docs", resources: [resource] },
+    ]);
+    expect(toolSnapshot.builtInTools).toHaveLength(3);
+  });
+
+  it("is refused when it lists nothing", async () => {
+    const { fetch, result } = run([]);
+    await expect(result).rejects.toMatchObject({
+      status: 400,
+      message: "No tools found for selected servers",
+    });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

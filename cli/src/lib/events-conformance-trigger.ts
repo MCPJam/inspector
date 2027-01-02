@@ -7,15 +7,14 @@
  *   - `--trigger-url`: POST to a URL. For servers that publish events from
  *     upstream (an order placed, a webhook received) and have no tool for it.
  *
- * Either way a failed trigger warns and returns; the runner then reports the
- * delivery checks as could-not-run instead of the CLI crashing.
+ * A failed trigger warns and rejects so the SDK records an uncertain outcome.
  *
  * The flags are parsed once, before connecting ({@link parseConformanceTrigger}),
  * because `-` (stdin) can be read only once per process. The result is bound to
  * the connection later ({@link buildConformanceTrigger}).
  */
 
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { EventsConformanceTrigger, MCPClientManager } from "@mcpjam/sdk";
 import { usageError } from "./output.js";
 import { parseHeadersOption, parseJsonRecord } from "./server-config.js";
 
@@ -23,6 +22,7 @@ import { parseHeadersOption, parseJsonRecord } from "./server-config.js";
 export const TRIGGER_URL_TIMEOUT_MS = 10_000;
 
 export interface ConformanceTriggerOptions {
+  triggerWait?: boolean;
   triggerTool?: string;
   triggerArgs?: string;
   triggerUrl?: string;
@@ -36,12 +36,17 @@ export interface ConformanceTriggerContext {
   warn: (message: string) => void;
 }
 
-export type ConformanceTriggerFn = (eventName: string) => Promise<void>;
+export type ConformanceTriggerFn = (
+  eventName: string,
+  args?: Record<string, unknown>,
+  signal?: AbortSignal,
+) => Promise<void>;
 
 /** The trigger flags after validation and JSON parsing. */
 export type ConformanceTriggerPlan =
+  | { kind: "wait" }
   | { kind: "tool"; name: string; args: Record<string, unknown> }
-  | { kind: "url"; url: URL; body?: string; headers: Headers };
+  | { kind: "url"; url: URL; body?: string; bodyRecord?: Record<string, unknown>; headers: Headers };
 
 /**
  * Validate and parse the trigger flags. Call once, before connecting: bad
@@ -50,6 +55,21 @@ export type ConformanceTriggerPlan =
 export function parseConformanceTrigger(
   options: ConformanceTriggerOptions,
 ): ConformanceTriggerPlan | undefined {
+  if (options.triggerWait && (options.triggerTool !== undefined || options.triggerUrl !== undefined)) {
+    throw usageError("--trigger-wait cannot be combined with --trigger-tool or --trigger-url.");
+  }
+  if (options.triggerWait) {
+    if (options.triggerArgs !== undefined) {
+      throw usageError("--trigger-args requires --trigger-tool.");
+    }
+    if (options.triggerBody !== undefined) {
+      throw usageError("--trigger-body requires --trigger-url.");
+    }
+    if (options.triggerHeader?.length) {
+      throw usageError("--trigger-header requires --trigger-url.");
+    }
+    return { kind: "wait" };
+  }
   if (options.triggerUrl === "") {
     // Usually an unset variable (--trigger-url "$URL"): ignoring it would run
     // with no trigger and report the delivery checks as could-not-run.
@@ -92,7 +112,13 @@ export function parseConformanceTrigger(
     if (body !== undefined && !headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
-    return { kind: "url", url, headers, ...(body !== undefined ? { body } : {}) };
+    return {
+      kind: "url",
+      url,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      ...(record !== undefined ? { bodyRecord: record } : {}),
+    };
   }
   if (options.triggerTool) {
     return {
@@ -168,6 +194,28 @@ export interface ConformanceTriggerSettings {
   timeoutMs?: number;
 }
 
+/** Convert a parsed CLI trigger plan into the SDK runner's structured trigger. */
+export function toSdkConformanceTrigger(
+  plan: ConformanceTriggerPlan | undefined,
+): EventsConformanceTrigger | undefined {
+  if (!plan) return undefined;
+  if (plan.kind === "wait") return { kind: "wait" };
+  if (plan.kind === "tool") {
+    return { kind: "tool", toolName: plan.name, arguments: plan.args };
+  }
+  const headers: Record<string, string> = {};
+  plan.headers.forEach((value, key) => {
+    headers[key] = value;
+  });
+  return {
+    kind: "url",
+    url: plan.url.toString(),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(plan.bodyRecord !== undefined ? { body: plan.bodyRecord } : {}),
+    timeoutMs: TRIGGER_URL_TIMEOUT_MS,
+  };
+}
+
 /** Bind a parsed trigger to the connection, as the runner's `triggerEvent`. */
 export function buildConformanceTrigger(
   plan: ConformanceTriggerPlan | undefined,
@@ -175,31 +223,37 @@ export function buildConformanceTrigger(
   connection: { manager: MCPClientManager; serverId: string },
   settings: ConformanceTriggerSettings = {},
 ): ConformanceTriggerFn | undefined {
+  const failed = (message: string): never => {
+    ctx.warn(`Warning: ${message}`);
+    throw new Error(message);
+  };
   if (plan?.kind === "tool") {
     const { name: tool, args } = plan;
     const { manager, serverId } = connection;
-    return async (eventName) => {
+    return async (eventName, _args, signal) => {
       ctx.status(`Triggering ${eventName} with tool ${tool}...`);
+      let outcome;
       try {
-        const outcome = (await manager.executeTool(serverId, tool, args as never)) as {
-          isError?: unknown;
-        };
-        if (outcome?.isError === true) {
-          ctx.warn(`Warning: --trigger-tool ${tool} returned isError: true.`);
-        }
+        outcome = await manager.executeTool(serverId, tool, args, {
+          request: { signal },
+          respectCancellationPolicy: true,
+        });
       } catch (error) {
-        ctx.warn(`Warning: --trigger-tool ${tool} failed: ${errorMessage(error)}`);
+        signal?.throwIfAborted();
+        return failed(`--trigger-tool ${tool} failed: ${errorMessage(error)}`);
       }
+      if (outcome?.isError === true) return failed(`--trigger-tool ${tool} returned isError: true.`);
     };
   }
   if (plan?.kind === "url") {
     const { url, body, headers } = plan;
     const label = describeUrl(url);
     const timeoutMs = settings.timeoutMs ?? TRIGGER_URL_TIMEOUT_MS;
-    return async (eventName) => {
+    return async (eventName, _args, signal) => {
       ctx.status(`Triggering ${eventName} with POST ${label}...`);
       let response: Response;
       try {
+        const timeout = AbortSignal.timeout(timeoutMs);
         response = await fetch(url, {
           method: "POST",
           headers,
@@ -208,26 +262,23 @@ export function buildConformanceTrigger(
           // 302, 303) or re-send the body to another URL (307, 308), and either
           // would look like a successful trigger.
           redirect: "manual",
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (error) {
-        ctx.warn(`Warning: --trigger-url ${label} failed: ${describeFetchFailure(error, timeoutMs)}`);
-        return;
+        signal?.throwIfAborted();
+        return failed(`--trigger-url ${label} failed: ${describeFetchFailure(error, timeoutMs)}`);
       }
-      if (response.status >= 300 && response.status < 400) {
-        ctx.warn(
-          `Warning: --trigger-url ${label} returned HTTP ${response.status}. The trigger does not follow redirects; pass the final URL.`,
-        );
-      } else if (!response.ok) {
-        ctx.warn(`Warning: --trigger-url ${label} returned HTTP ${response.status}.`);
-      }
-      // Release the connection without reading the body (it can carry
-      // secrets). The outcome is already reported above, so a failed cancel
-      // cannot turn a successful trigger into a failed one.
+      // Release the connection without reading the possibly sensitive body.
       try {
         await response.body?.cancel();
       } catch (error) {
         ctx.status(`Could not release the --trigger-url response: ${describeFetchFailure(error, timeoutMs)}`);
+      }
+      if (!response.ok) {
+        const hint = response.status >= 300 && response.status < 400
+          ? " The trigger does not follow redirects. Pass the final URL."
+          : "";
+        return failed(`--trigger-url ${label} returned HTTP ${response.status}.${hint}`);
       }
     };
   }

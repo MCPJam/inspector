@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   getEvalRunOperation,
   PlatformApiClient,
+  runEvalSuiteOperation,
 } from "../../src/platform/index.js";
 import type { EvalRunDecisionSummary } from "../../src/contract/index.js";
 
@@ -240,6 +241,34 @@ describe("get_eval_run — credit stop", () => {
       truncated: false,
     });
     expect(iterationCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it("resumes on the accounts chosen for the run", async () => {
+    const account = (serverId: string, source: string, accountId?: string) => ({
+      serverId,
+      ...(accountId ? { accountId } : {}),
+      name: serverId,
+      kind: "project",
+      cases: [{ testCaseId: "case-1", source }],
+    });
+    const resumeOf = async (accounts: unknown[]) => {
+      const { client } = makeClient({
+        run: { status: "failed", creditRecovery: recovery, accounts },
+      });
+      const { resume } = await getEvalRunOperation.execute(
+        { project: "project-1", runId: "run-1" },
+        { client }
+      );
+      return runEvalSuiteOperation.inputSchema.parse(resume?.arguments);
+    };
+    const unnamed = [
+      account("srv-suite", "suite", "acct-suite"),
+      account("srv-default", "run"),
+    ];
+    expect(
+      (await resumeOf([account("srv-1", "run", "acct-1"), ...unnamed])).accounts
+    ).toEqual([{ serverId: "srv-1", accountId: "acct-1" }]);
+    expect(await resumeOf(unnamed)).not.toHaveProperty("accounts");
   });
 
   it("reads a legacy run's first iterations page once for both the recovery and the cases", async () => {

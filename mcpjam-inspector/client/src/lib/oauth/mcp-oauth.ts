@@ -79,7 +79,7 @@ import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
   matchesHostedOAuthServerIdentity,
   readHostedOAuthPendingMarker,
-  writeHostedOAuthPendingMarker,
+  attachHostedOAuthSession,
   type HostedOAuthCallbackContext,
 } from "@/lib/hosted-oauth-callback";
 import { getRedirectUri } from "./constants";
@@ -1940,10 +1940,9 @@ async function createHostedOAuthSessionIfNeeded(input: {
     );
   }
 
-  writeHostedOAuthPendingMarker({
-    ...pendingMarker,
-    sessionId: result.sessionId,
-  });
+  if (!attachHostedOAuthSession(pendingMarker, result.sessionId)) {
+    throw new Error("Sign-in was canceled. Connect again to finish signing in.");
+  }
   return result.sessionId;
 }
 
@@ -3706,6 +3705,27 @@ function recordIssMismatchWarning(
   });
 }
 
+function findPendingServerByIssuedState(
+  callbackState?: string | null,
+): string | null {
+  if (!callbackState) return null;
+  const prefix = "mcp-oauth-issued-state-";
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    if (localStorage.getItem(key) === callbackState) {
+      return key.slice(prefix.length) || null;
+    }
+  }
+  return null;
+}
+
+function clearPendingOAuthServerKey(serverName: string): void {
+  if (localStorage.getItem(OAUTH_PENDING_STORAGE_KEY) === serverName) {
+    localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+  }
+}
+
 export async function handleOAuthCallback(
   authorizationCode: string,
   options: {
@@ -3715,10 +3735,15 @@ export async function handleOAuthCallback(
     assertProjectAccess?: () => void;
     callbackState?: string | null;
     callbackIss?: string | null;
+    serverName?: string | null;
   } = {}
 ): Promise<OAuthResult & { serverName?: string }> {
-  // Get pending server name from localStorage (needed before creating interceptor)
-  const serverName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
+  // Prefer the state-matched server so another server completing concurrently
+  // cannot clobber this callback's pending pointer.
+  const serverName =
+    options.serverName ??
+    findPendingServerByIssuedState(options.callbackState) ??
+    localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
 
   // Read registryServerId from stored OAuth config if present
   const oauthConfig = readStoredOAuthConfig(serverName);
@@ -3771,7 +3796,7 @@ export async function handleOAuthCallback(
       });
       if (!security.ok) {
         clearOAuthFlowSession(serverName);
-        localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+        clearPendingOAuthServerKey(serverName);
         return { success: false, error: security.error, serverName };
       }
       showHttpWarningsForSession(serverUrl, storedSession);
@@ -3926,7 +3951,7 @@ export async function handleOAuthCallback(
       clearOAuthFlowSession(serverName);
       localStorage.removeItem(`mcp-verifier-${serverName}`);
       localStorage.removeItem(`mcp-oauth-issued-state-${serverName}`);
-      localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+      clearPendingOAuthServerKey(serverName);
       // Sent with this server's next connect (`takeOAuthFlowSummary`).
       rememberOAuthFlowSummary(
         serverName,
@@ -3991,7 +4016,7 @@ export async function handleOAuthCallback(
     // Clear the marker so the dead end is not retried on every reload. The
     // per-server keys stay: a fresh connect overwrites them, and dropping the
     // stored server URL here would make the retry harder, not safer.
-    localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+    clearPendingOAuthServerKey(serverName);
 
     return {
       success: false,

@@ -9,7 +9,9 @@
 import {
   SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
   type SuiteFileCaseEngine,
+  type SuiteFileLocalHarnessCheck,
 } from "@mcpjam/sdk";
+import { checkHeadlessLocalHarness } from "./utils/harness/local/headless-preflight.js";
 import { runSuiteFileCaseLocally } from "./services/evals/local-run/run-case-locally.js";
 import { silenceLoggerForEmbeddedUse } from "./utils/logger.js";
 
@@ -25,3 +27,15 @@ export const EVAL_ENGINE_CONTRACT_VERSION: number =
   SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION;
 
 export const runSuiteFileCase: SuiteFileCaseEngine = runSuiteFileCaseLocally;
+
+/**
+ * Whether a client's real agent can run on this machine for this member and
+ * project, asked before a run starts. Its presence says this engine runs
+ * them (`SuiteFileCaseEngineInput.localHarness`).
+ */
+export const checkLocalHarness: (args: {
+  harness: string;
+  projectId: string;
+  subject: string;
+  email?: string;
+}) => Promise<SuiteFileLocalHarnessCheck> = checkHeadlessLocalHarness;

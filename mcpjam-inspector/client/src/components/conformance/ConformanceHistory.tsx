@@ -23,6 +23,7 @@ import { DetailPageHeader } from "@/components/shared/detail-page-header";
 import { useSharedArtifact } from "@/hooks/useSharedArtifact";
 import { useArtifactQuery } from "@/lib/artifact-query";
 import { OverallScoreCard } from "./conformance-ui";
+import { StopBackgroundRun } from "./BackgroundEvents";
 import { SavedSuiteRow, type SavedSuiteReport } from "./SavedSuiteRow";
 import {
   ConformanceSourceVersion,
@@ -77,6 +78,7 @@ export type ConformanceRunListItem = {
   /** Absent on rows read from a build that predates the field. */
   notApplicable?: number;
   advisoryCount?: number;
+  backgroundEvents?: boolean;
   requestedSuites: string[];
   protocolVersion: string | null;
   actorLabel: string | null;
@@ -411,6 +413,7 @@ function ConformanceRunDetailContent({ runId, serverNames, serverSettings, serve
           passed: number;
           failed: number;
           couldNotRun: number;
+          revision?: string;
           reportUrl?: string | null;
         }>;
         previous: ConformanceRunListItem | null;
@@ -474,6 +477,10 @@ function ConformanceRunDetailContent({ runId, serverNames, serverSettings, serve
           </h1>
         }
         actions={
+          <>
+          {detail.backgroundEvents && !detail.completedAt && detail.reports.some(report => report.suiteKind === "events" && ["pending","running"].includes(report.status)) && (
+            <StopBackgroundRun runId={detail._id} mixed={detail.reports.length > 1} />
+          )}
           <SavedRunActions
             runId={detail._id}
             projectId={detail.projectId}
@@ -486,6 +493,7 @@ function ConformanceRunDetailContent({ runId, serverNames, serverSettings, serve
             serversLoading={serversLoading}
             onOpenSettings={() => setSettingsOpen(true)}
           />
+          </>
         }
       >
         <p className="text-sm text-muted-foreground">

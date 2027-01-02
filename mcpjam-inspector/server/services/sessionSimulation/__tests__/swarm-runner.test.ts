@@ -186,6 +186,22 @@ describe("swarm single-host runner — attempt ordering", () => {
     });
   });
 
+  it.each([
+    [undefined, { list: true, templates: true, read: true, omitUiFromLists: true }],
+    [
+      { list: true, read: false },
+      { list: true, templates: false, read: false, omitUiFromLists: true },
+    ],
+  ])("gives a session its pinned client's resource setting %j", async (modelResources, expected) => {
+    await startJourneyRun(baseOpts({
+      sessionsPerTarget: 1,
+      hosts: [{ ...HOST, ...(modelResources && { mcpProfile: { modelResources } }) }],
+    }));
+    expect(runSyntheticHostSessionMock.mock.calls[0]?.[0]).toMatchObject({
+      runtime: { modelResources: expected },
+    });
+  });
+
   it("applies the pinned host style under sparse MCP Apps overrides", async () => {
     await startJourneyRun(
       baseOpts({

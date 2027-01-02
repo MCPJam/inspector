@@ -617,7 +617,7 @@ to a named account before each run.
 
 | Endpoint (`/projects/{projectId}/servers/{serverId}/...`) | What it does |
 | --- | --- |
-| `GET .../accounts` | The accounts you can see: your own personal ones, or the project accounts of a server shared with the project |
+| `GET .../accounts` | Your personal accounts and accounts shared with you |
 | `GET .../accounts/{account}` | One account |
 | `PUT .../accounts/{account}` | Upload a token. Creates the account (`201`) or replaces its token in place (`200`, same id) |
 | `PATCH .../accounts/{account}` | Rename it (`name`), make it the default (`isDefault: true`), or both |
@@ -657,14 +657,12 @@ unique on the server, ignoring case.
 - **Nothing checks who a token belongs to.** A name is your own label, and
   replacing a token replaces it whoever the token belongs to. Keep each name
   for one test user.
-- **Uploaded accounts support hosted and local runs.** Local Inspector 3.22.0
-  or later can receive the access token. Sharing a server in the current Inspector enables **Allow local runs**. For servers shared before
-  Inspector 3.22.0, a project admin must enable it in the sharing settings. A personal server's uploaded account
-  is available locally only to its owner. Organization export policy can
-  block delivery. Browsers and sandbox runtimes do not receive these tokens.
-  Refresh tokens and client secrets stay in the backend. Disabling delivery
-  stops future token deliveries, while an existing copy remains subject to the
-  issuer's expiration and revocation rules.
+- **Uploaded accounts support hosted and local runs.** Only the account
+  owner's own local Inspector can receive the access token, and organization
+  export policy can block that. Teammates' local Inspectors use a shared
+  account through MCPJam, which keeps the token. Browsers and sandbox runtimes
+  do not receive these tokens. Refresh tokens and client secrets stay in the
+  backend.
 - **Use dedicated test accounts for sharing.** Every project member can use every shared
   account on the server. Whoever holds a delivered token can use it outside
   MCPJam. The audit log records token delivery and its recipient. Actions performed with a copied token may occur outside MCPJam’s audit trail.
@@ -690,16 +688,14 @@ unique on the server, ignoring case.
 
 ### Who can upload
 
-An API key acts as the person who created it, with all of that person's
-access. For personal accounts, upload with the key of a dedicated member who
-is not a project admin, so a leaked CI key can't do an admin's work. On a
-server shared with the project, accounts are project accounts: only a project
-admin can upload, rename or delete them, and every member's hosted runs can
-use them.
+An API key acts as its creator. Only the owner can replace a personal account’s
+token, even if a teammate sets that account as their default. Replacing the
+token ends sharing and local access for teammates.
+Only project admins can manage existing project-owned accounts.
 
 ### Running evals as an account
 
-A run with no saved account choice acts as the server's **default** account.
+A run with no saved account choice uses your **Default** account. Your explicit choice takes priority, then your latest personal sign-in, then the first account still shared with you.
 To run evals from CI as one account, upload its token, make it the default,
 then start the run:
 
@@ -740,7 +736,9 @@ one when the server has none, and keeps its old body and its old
 `Sunset` date and a `Link` to `.../accounts`.
 
 An account this route creates follows the uploaded-account rules above.
-An existing default it writes into keeps its existing access rules. Its `serverUrl` must be the URL saved in the
+If the upload target differs from your displayed default, the request fails
+with `409`. Use `PUT .../accounts/{account}` with an explicit account name.
+The `serverUrl` must be the URL saved in the
 project, or the answer is `400`. `authorizationServerUrl`, `oauthResourceUrl`
 and `tokens.id_token` are accepted and ignored. Move to
 `PUT .../accounts/{account}`, which names the account it writes.

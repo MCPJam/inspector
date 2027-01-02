@@ -474,6 +474,7 @@ export function McpjamAgentThread({
               isLoading={isStreaming}
               onToolApprovalResponse={session.addToolApprovalResponse}
               minimalMode
+              showToolDetails
               // Match `Thread`'s standalone-thinking-indicator wrapper
               // (`thread.tsx:368` uses `max-w-4xl mx-auto px-4`) so the dots
               // sit in the same column as the would-be assistant message

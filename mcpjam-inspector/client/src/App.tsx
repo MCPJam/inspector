@@ -299,6 +299,7 @@ import { useRegisterUiTools } from "./lib/webmcp/use-register-ui-tools";
 import { usePublishNativeUiTools } from "./lib/webmcp/use-publish-native-ui-tools";
 import { waitForUiCommit } from "./lib/wait-for-ui-commit";
 import { subscribeToOAuthDebuggerRequests } from "./lib/oauth/oauth-debugger-navigation";
+import { buildPlansEntryPath } from "./lib/billing-entry-point";
 import {
   clearBillingSignInReturnPath,
   clearCheckoutIntentFromUrl,
@@ -429,7 +430,6 @@ import type { HostFocusTabId } from "./components/hosts/redesigned/types";
 import {
   buildConformanceRunPath,
   buildHostsPath,
-  buildOrganizationPath,
   buildOrganizationSwitchTarget,
   buildProjectSettingsTarget,
   buildProjectSwitchTarget,
@@ -1817,6 +1817,7 @@ export function ConformanceRoute() {
         onSelectServer={setSelectedServer}
         onConnectServer={connectServer}
         onEditServer={editServer}
+        serverIdFor={(name) => serversByName.get(name)}
         persist={
           convexProjectId
             ? { projectId: convexProjectId, serverId: savedServerId }
@@ -5104,6 +5105,7 @@ export default function App() {
       },
       telemetryPrivacy.actor,
       telemetryPrivacy.answered ? telemetryPrivacy.policy?.content : undefined,
+      telemetryPrivacy.policy?.suppressClientLocation,
     );
   });
   // Identity answers belong to this actor; missing answers stay id-only.
@@ -5389,6 +5391,7 @@ export default function App() {
     appState.servers,
   ]);
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId:
       typeof currentUser?._id === "string" ? currentUser._id : undefined,
     projectId: convexProjectId,
@@ -5941,7 +5944,7 @@ export default function App() {
     // The current route is the retry guard. If another redirect wins after
     // this navigation, the changed route reruns the effect and resumes the
     // handoff instead of leaving a lifetime ref latched until reload.
-    navigate(buildOrganizationPath(orgId, "plans"), { replace: true });
+    navigate(buildPlansEntryPath(orgId, "pricing_deep_link"), { replace: true });
   }, [
     activeOrganizationId,
     activeProject?.organizationId,
@@ -7083,7 +7086,10 @@ export default function App() {
             activeHost={activeHost}
             activeHostId={activeHostId}
             isActiveHostSelectionHydrated={isActiveHostSelectionHydrated}
-            suspendAutoConnect={shouldSuspendFirstRunBackgroundConnections}
+            suspendAutoConnect={
+              shouldSuspendFirstRunBackgroundConnections ||
+              (HOSTED_MODE && isHostedChatRoute)
+            }
           />
           <AppReadyProvider
             isLoadingAppState={isLoading}
