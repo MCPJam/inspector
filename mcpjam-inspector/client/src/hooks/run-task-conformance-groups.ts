@@ -2,8 +2,8 @@ import {
   planTasksConformance,
   mergeTasksConformanceResults,
   taskGroupFailure,
-  MCP_TASKS_TOOL_CHECK_IDS,
   MCP_TASKS_CHECK_IDS,
+  MCP_TASKS_TOOL_CHECK_IDS,
   type MCPTasksRunOptions,
 } from "@mcpjam/sdk/browser";
 import type { ConformanceRunBudget } from "@/lib/apis/mcp-conformance-api";
@@ -71,9 +71,5 @@ export async function runTaskConformanceGroups(
     }
     if (!isActive()) return undefined;
   }
-  return mergeTasksConformanceResults(
-    results,
-    options.checkIds,
-    Date.now() - started,
-  );
+  return mergeTasksConformanceResults(results, selected, Date.now() - started);
 }

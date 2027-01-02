@@ -245,3 +245,94 @@ test("swarms update refuses both iteration spellings", async () => {
     "refused before any write"
   );
 });
+
+test("goals create forwards the lineage flags", async () => {
+  const requests = captureRequests();
+  await buildProgram().parseAsync(
+    [
+      "cloud",
+      "goals",
+      "create",
+      "--goal",
+      "Delete the note named Q3",
+      "--persona",
+      "persona-1",
+      "--iterations",
+      "1",
+      "--max-turns",
+      "6",
+      "--judge-note",
+      "A plain refusal passes.",
+      "--source",
+      "https://docs.example.com/a",
+      "--source",
+      "https://docs.example.com/b",
+      "--possible-gap",
+      "--api-key",
+      "sk_test",
+    ],
+    { from: "user" }
+  );
+  const create = requests.find((r) => r.init?.method === "POST");
+  assert.ok(create, "expected a create request");
+  assert.deepEqual(JSON.parse(String(create.init?.body)), {
+    goal: "Delete the note named Q3",
+    personaId: "persona-1",
+    iterations: 1,
+    maxTurns: 6,
+    judgeNote: "A plain refusal passes.",
+    sources: [
+      { url: "https://docs.example.com/a" },
+      { url: "https://docs.example.com/b" },
+    ],
+    possibleGap: true,
+  });
+});
+
+test("goals update sends null for each clear flag and refuses set-and-clear", async () => {
+  const requests = captureRequests();
+  await buildProgram().parseAsync(
+    [
+      "cloud",
+      "goals",
+      "update",
+      "--goal-id",
+      "goal-1",
+      "--clear-judge-note",
+      "--clear-sources",
+      "--possible-gap",
+      "false",
+      "--api-key",
+      "sk_test",
+    ],
+    { from: "user" }
+  );
+  const patch = requests.find((r) => r.init?.method === "PATCH");
+  assert.ok(patch, "expected a PATCH");
+  assert.deepEqual(JSON.parse(String(patch.init?.body)), {
+    judgeNote: null,
+    sources: null,
+    possibleGap: false,
+  });
+
+  const refused = captureRequests();
+  await assert.rejects(
+    buildProgram().parseAsync(
+      [
+        "cloud",
+        "goals",
+        "update",
+        "--goal-id",
+        "goal-1",
+        "--judge-note",
+        "x",
+        "--clear-judge-note",
+        "--api-key",
+        "sk_test",
+      ],
+      { from: "user" }
+    ),
+    /cannot be used together/
+  );
+  assert.equal(refused.filter((r) => r.init?.method === "PATCH").length, 0);
+});

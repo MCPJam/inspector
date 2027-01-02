@@ -62,6 +62,8 @@ export type EvalSuiteSettingRow = {
   | { excluded: string; api?: never; op?: never }
 );
 
+export const EVAL_SETUP_CLEANUP_SCRIPTS_LABEL = "Setup and cleanup scripts";
+
 export const EVAL_SUITE_SETTINGS_MANIFEST = [
   {
     key: "name",
@@ -94,7 +96,7 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
   },
   {
     key: "environments",
-    label: "Where it runs",
+    label: "Clients and models",
     api: "environmentIds",
   },
   {
@@ -214,6 +216,13 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
     api: "settings.executionBudgets.turnRetries",
   },
   {
+    key: "maxConcurrentCases",
+    // Not a clock: one limit shared by every client and model of a Run all,
+    // counted in cases. Blank means no limit, so there is no default to show.
+    label: "Max concurrent cases",
+    api: "settings.executionBudgets.maxConcurrentCases",
+  },
+  {
     key: "repetitions",
     // A DEFAULT that a case replaces, not a floor that raises it. Same
     // vocabulary as the floor above, one word apart, on purpose.
@@ -276,6 +285,21 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
     key: "qualityGateNoGatingScoreErrors",
     label: "Any required evaluator errored",
     api: "settings.qualityGate.noGatingScoreErrors",
+  },
+  {
+    // Bash before and after the run and each iteration, keyed as the suite
+    // stores it so revision history labels it with this row's name.
+    key: "scripts",
+    label: EVAL_SETUP_CLEANUP_SCRIPTS_LABEL,
+    api: "settings.scripts",
+  },
+  {
+    // What the box that runs code evaluators gets: files copied from the
+    // agent's box, and the web. Not the `grading` GROUP of rows, which is the
+    // pass criteria; this row sits on the Default evaluators tab.
+    key: "grading",
+    label: "Grading",
+    api: "settings.grading",
   },
   {
     key: "schedule",
@@ -372,6 +396,7 @@ export const SAMPLE_BY_PATH: Readonly<Record<string, unknown>> = {
   "settings.executionBudgets.iterationTimeoutMs": 900_000,
   "settings.executionBudgets.runTimeoutMs": 2_400_000,
   "settings.executionBudgets.turnRetries": 1,
+  "settings.executionBudgets.maxConcurrentCases": 4,
   "settings.repetitions": 3,
   "settings.passThreshold": 0.8,
   "settings.validity": { minCompletionRate: 0.9 },
@@ -380,6 +405,8 @@ export const SAMPLE_BY_PATH: Readonly<Record<string, unknown>> = {
   "settings.qualityGate.noDeterministicRegressions": true,
   "settings.qualityGate.maximumP95LatencyIncreaseMs": 0,
   "settings.qualityGate.noGatingScoreErrors": true,
+  "settings.scripts": { runSetup: "echo seed", iterationCleanup: "rm -rf out" },
+  "settings.grading": { files: ["/home/user/app/report.json"], network: "web" },
   "environment.computerEnvironment": "Playwright",
   environmentIds: ["env_1"],
 };

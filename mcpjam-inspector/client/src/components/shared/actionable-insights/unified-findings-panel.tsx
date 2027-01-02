@@ -106,6 +106,7 @@ function StateNote({
 
 const EXCLUSION_WORDS: Record<string, string> = {
   notTerminal: "still running",
+  leftRecording: "that left the recording",
   cancelled: "cancelled",
   chainMissing: "with no recorded contract chain",
   chainUnverified: "without a verified stage chain",

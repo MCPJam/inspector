@@ -25,6 +25,7 @@ interface EvalServerCaseEditPageProps {
   suiteId: string;
   caseId: string;
   onBack: () => void;
+  backLabel?: string;
   onDraftChange?: (draft: EvalServerPreviewDraft) => void;
   /**
    * The parent's copy of the review. Session storage is only a buffer; when
@@ -49,6 +50,7 @@ export function EvalServerCaseEditPage({
   suiteId,
   caseId,
   onBack,
+  backLabel = "Back",
   onDraftChange,
   fallbackDraft = null,
 }: EvalServerCaseEditPageProps) {
@@ -98,7 +100,7 @@ export function EvalServerCaseEditPage({
             className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-primary hover:text-primary/80"
           >
             <ChevronLeft className="size-4" aria-hidden />
-            Back
+            {backLabel}
           </button>
           <p className="mt-6 text-sm text-muted-foreground">
             This case is no longer in the first-run preview.
@@ -138,7 +140,7 @@ export function EvalServerCaseEditPage({
           className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-primary hover:text-primary/80"
         >
           <ChevronLeft className="size-4" aria-hidden />
-          Back
+          {backLabel}
         </button>
 
         <div className="mt-6 border-b border-border pb-4">

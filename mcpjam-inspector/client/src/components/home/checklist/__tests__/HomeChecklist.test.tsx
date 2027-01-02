@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { HomeChecklist } from "../HomeChecklist";
+import { useChecklistChromeStore } from "../checklist-chrome-store";
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/app-navigation", () => ({
@@ -35,4 +36,11 @@ it("shows the first unfinished step, then the step the user picks", () => {
   fireEvent.click(agent);
   expect(panelTitle()).toHaveTextContent("Add MCPJam to your coding agent");
   expect(screen.getByText("Step 3 of 5")).toBeVisible();
+});
+
+it("keeps the app header up only while the checklist is on screen", () => {
+  const { unmount } = render(<HomeChecklist onFinished={vi.fn()} />);
+  expect(useChecklistChromeStore.getState().checklistShown).toBe(true);
+  unmount();
+  expect(useChecklistChromeStore.getState().checklistShown).toBe(false);
 });

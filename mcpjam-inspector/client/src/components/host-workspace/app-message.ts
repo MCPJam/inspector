@@ -1,4 +1,5 @@
 import { authFetch } from "@/lib/session-token";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { ThreadAppScope } from "./thread-app-api";
 import type { WidgetHost } from "@mcpjam/widget-react";
 import {
@@ -22,10 +23,8 @@ export function withAppMessages(
     /** A function is read when the request arrives (global Apps follow the current chat). */
     threadId: string | (() => string);
     isLive: () => boolean;
-    send: (
-      intent: PluginMessageIntent,
-      isLive: () => boolean,
-    ) => Promise<boolean>;
+    send: AppMessageSender;
+    signal?: AbortSignal;
     /** Which client profile App messages are counted under. */
     profile?: ExtensionOperationProfile | (() => ExtensionOperationProfile);
   },
@@ -63,9 +62,11 @@ export function withAppMessages(
                     typeof port.profile === "function"
                       ? port.profile()
                       : port.profile,
+                  applied: (result) =>
+                    typeof result === "object" ? result.applied : undefined,
                 },
-                () => port.send(intent, port.isLive),
-                (sent) => sent,
+                () => port.send(intent, port.isLive, port.signal),
+                (result) => result !== false,
               );
               if (!accepted && !pluginMessageSendMode(params).send) {
                 logPluginExtensionIssue({

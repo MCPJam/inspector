@@ -3,9 +3,9 @@
  *
  * The app often names a Convex function in a config object rather than at a
  * call site (`requestMutation: "serverQuality:requestServerQuality"`), so
- * every string literal shaped `module:function` counts, not only arguments to
- * `useQuery` and friends. Parsed with the TypeScript compiler so a name in a
- * comment does not count.
+ * the scan includes literals in code, not only arguments to `useQuery` and
+ * friends. JSX placeholders are display text, but other JSX props can carry
+ * function names, so only static placeholder values are skipped.
  *
  * Inspector CI has no backend checkout, so a literal cannot be checked against
  * the backend's function list. Strings that only look like one are dropped by
@@ -47,6 +47,19 @@ export function sourceFilesIn(dir: string): string[] {
     .map((entry) => join(dir, entry.name));
 }
 
+function isJsxPlaceholderText(node: ts.Node): boolean {
+  let parent = node.parent;
+  while (ts.isParenthesizedExpression(parent)) {
+    parent = parent.parent;
+  }
+  const attribute = ts.isJsxExpression(parent) ? parent.parent : parent;
+  return (
+    ts.isJsxAttribute(attribute) &&
+    ts.isIdentifier(attribute.name) &&
+    attribute.name.text === "placeholder"
+  );
+}
+
 /** Backend function name → the files (relative to `root`) that name it. */
 export function backendNamesIn(
   files: readonly string[],
@@ -59,7 +72,7 @@ export function backendNamesIn(
       path,
       readFileSync(path, "utf8"),
       ts.ScriptTarget.Latest,
-      false,
+      true,
       path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
     );
     const visit = (node: ts.Node): void => {
@@ -67,6 +80,7 @@ export function backendNamesIn(
         (ts.isStringLiteral(node) ||
           ts.isNoSubstitutionTemplateLiteral(node)) &&
         BACKEND_FUNCTION_SHAPE.test(node.text) &&
+        !isJsxPlaceholderText(node) &&
         !notBackendPrefixes.has(node.text.slice(0, node.text.indexOf(":")))
       ) {
         const files = found.get(node.text) ?? new Set<string>();

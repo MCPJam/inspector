@@ -1,4 +1,9 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
 import {
   DataManagementSettings,
@@ -120,6 +125,10 @@ import {
 } from "@/lib/app-navigation";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import { track } from "@/lib/analytics";
+import {
+  openBillingUrlInNewTab,
+  reserveBillingTab,
+} from "@/lib/billing-portal-tab";
 import {
   beginOrganizationDeletion,
   endOrganizationDeletion,
@@ -1356,17 +1365,6 @@ function OrganizationPage({
       `${buildOrganizationPath(organization._id, "discord")}?tab=${tab}`,
     );
   };
-  const handleViewBilling = () => navigateToSection("billing");
-
-  const reserveBillingTab = useCallback((): Window | null => {
-    // Electron rejects blank popup reservations in its main-process window
-    // handler. The eventual Stripe URL is opened through the desktop bridge
-    // instead, after the async request returns.
-    if (window.isElectron) return null;
-    const reserved = window.open("", "_blank");
-    if (reserved) reserved.opener = null;
-    return reserved;
-  }, []);
 
   const openBillingUrl = useCallback(
     async (
@@ -1382,21 +1380,7 @@ function OrganizationPage({
         return true;
       }
 
-      if (window.isElectron) {
-        if (window.electronAPI?.app?.openExternal) {
-          await window.electronAPI.app.openExternal(url);
-        } else {
-          // Older desktop builds do not expose the bridge, but their
-          // main-process window handler still opens safe HTTP(S) URLs in the
-          // system browser.
-          window.open(url, "_blank", "noopener,noreferrer");
-        }
-        return true;
-      }
-
-      if (!reservedTab) return false;
-      reservedTab.location.href = url;
-      return true;
+      return openBillingUrlInNewTab(url, reservedTab);
     },
     [navigateBillingInSameTab],
   );
@@ -2015,7 +1999,21 @@ function OrganizationPage({
                                 type="button"
                                 size="sm"
                                 className="mt-1"
-                                onClick={handleViewBilling}
+                                onClick={() => {
+                                  const tier = upgradeTierFor(
+                                    memberInviteGate.upgradePlan,
+                                  );
+                                  if (!tier)
+                                    return navigateToSection("billing");
+                                  openUpgradePage(
+                                    buildUpgradeHref({
+                                      tier,
+                                      source: "member_invite",
+                                      organizationId: organization._id,
+                                      returnTo: window.location.pathname,
+                                    }),
+                                  );
+                                }}
                               >
                                 {memberUpsellCtaLabel}
                               </Button>

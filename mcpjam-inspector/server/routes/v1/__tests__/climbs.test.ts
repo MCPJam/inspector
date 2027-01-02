@@ -1,0 +1,462 @@
+/**
+ * The climb routes. Convex is mocked at `convex/browser`, so
+ * these prove the gateway: what it forwards, what it adds (the channel an
+ * agent's writes came through), what it refuses before the backend is called,
+ * and how a backend refusal is answered. The backend's rules are covered there.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+
+const mocks = vi.hoisted(() => ({
+  guest: vi.fn(),
+  query: vi.fn(),
+  mutation: vi.fn(),
+}));
+
+vi.mock("../../../services/guest-token.js", () => ({
+  validateGuestTokenDetailedAsync: mocks.guest,
+}));
+vi.mock("convex/browser", () => ({
+  ConvexHttpClient: vi.fn().mockImplementation(function () {
+    return { setAuth: vi.fn(), query: mocks.query, mutation: mocks.mutation };
+  }),
+}));
+
+import v1Routes from "../index.js";
+
+const PROJECT = "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const OTHER = "p2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const BASE = `/api/v1/projects/${PROJECT}`;
+
+type Handler = (args: Record<string, any>) => unknown;
+let queries: Record<string, Handler>;
+let mutations: Record<string, Handler>;
+
+const nameOf = (value: unknown) => getFunctionName(value as never);
+const calls = (mock: typeof mocks.mutation, name: string) =>
+  mock.mock.calls.filter(([fn]) => nameOf(fn) === name).map(([, args]) => args);
+
+function request(method: string, path: string, body?: unknown) {
+  const app = new Hono();
+  app.route("/api/v1", v1Routes);
+  return app.request(`https://inspector.test${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer tok",
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+const json = async (response: Response | Promise<Response>) =>
+  (await (await response).json()) as Record<string, any>;
+const climbDoc = (over: Record<string, unknown> = {}) => ({
+  _id: "climb1",
+  _creationTime: 1,
+  projectId: PROJECT,
+  suiteId: "suite1",
+  state: "ready",
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("CONVEX_URL", "https://convex.example.com");
+  vi.stubEnv("CONVEX_HTTP_URL", "https://convex-http.example.com");
+  mocks.guest.mockResolvedValue({ valid: false });
+  queries = {};
+  mutations = {};
+  mocks.query.mockImplementation(async (fn, args) => {
+    const handler = queries[nameOf(fn)];
+    if (!handler) throw new Error(`unexpected query ${nameOf(fn)}`);
+    return handler(args);
+  });
+  mocks.mutation.mockImplementation(async (fn, args) => {
+    const handler = mutations[nameOf(fn)];
+    if (!handler) throw new Error(`unexpected mutation ${nameOf(fn)}`);
+    return handler(args);
+  });
+});
+
+describe("climb routes", () => {
+  it("starts a climb from a run and a server", async () => {
+    mutations["climbs:start"] = () => "climb1";
+    const targets = [
+      { kind: "pass_rate" },
+      { kind: "finding", findingId: "f1" },
+    ];
+    const response = await request("POST", `${BASE}/climbs`, {
+      runId: "run1",
+      serverId: "srv1",
+      targets,
+    });
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ id: "climb1" });
+    expect(calls(mocks.mutation, "climbs:start")).toEqual([
+      { baselineRunId: "run1", projectId: PROJECT, serverId: "srv1", targets },
+    ]);
+    expect(
+      (await request("POST", `${BASE}/climbs`, { runId: "run1" })).status,
+    ).toBe(400);
+  });
+
+  it("answers a start with the client and models every round runs with", async () => {
+    mutations["climbs:start"] = () => "climb1";
+    const runContext = {
+      hostConfigId: "host1",
+      clientName: "MCPJam",
+      models: ["model-a"],
+      progressiveTools: "off",
+    };
+    queries["climbs:get"] = ({ climbId }) => ({
+      climb: climbDoc({ _id: climbId, runContext }),
+      baseline: {},
+      rounds: [],
+    });
+    const response = await request("POST", `${BASE}/climbs`, {
+      runId: "run1",
+      serverId: "srv1",
+    });
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ id: "climb1", runContext });
+  });
+
+  it("lists climbs and reads one with its rounds", async () => {
+    queries["climbs:listForProject"] = () => [climbDoc()];
+    queries["climbs:get"] = () => ({
+      climb: climbDoc(),
+      baseline: { pass_rate: { passed: 3 } },
+      rounds: [
+        {
+          _id: "r1",
+          _creationTime: 1,
+          number: 0,
+          kind: "baseline",
+          pollAttempts: 4,
+        },
+      ],
+    });
+    expect(
+      (await json(request("GET", `${BASE}/climbs`))).climbs[0],
+    ).toMatchObject({ id: "climb1", state: "ready" });
+    const read = await json(request("GET", `${BASE}/climbs/climb1`));
+    expect(read.climb).toMatchObject({ id: "climb1" });
+    expect(read.baseline).toEqual({ pass_rate: { passed: 3 } });
+    expect(read.rounds).toEqual([{ id: "r1", number: 0, kind: "baseline" }]);
+    expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1" }]);
+  });
+
+  it("reads a climb with the mock asked for and its sign-in", async () => {
+    const mock = {
+      id: "m1",
+      name: "Acme Orders mock",
+      headVersion: 3,
+      signIn: {
+        faultsOn: [],
+        differsFromBaseline: false,
+        yours: { state: "none", missingScopes: [] },
+      },
+    };
+    queries["climbs:get"] = ({ mockId }) => ({
+      climb: climbDoc(),
+      baseline: {},
+      rounds: [],
+      mock: mockId ? mock : null,
+    });
+    expect(
+      (await json(request("GET", `${BASE}/climbs/climb1?mock=m1`))).mock,
+    ).toEqual(mock);
+    expect(
+      (await json(request("GET", `${BASE}/climbs/climb1`))).mock,
+    ).toBeNull();
+    expect(calls(mocks.query, "climbs:get")).toEqual([
+      { climbId: "climb1", mockId: "m1" },
+      { climbId: "climb1" },
+    ]);
+    expect((await request("GET", `${BASE}/climbs/climb1?mock=`)).status).toBe(
+      400,
+    );
+  });
+
+  it("refuses a mock that is not of the climb's server with the backend's message", async () => {
+    queries["climbs:get"] = () => {
+      throw new ConvexError({
+        code: "CLIMB_MOCK_NOT_OF_SERVER",
+        message:
+          "A round runs on a mock of the climb's server in the same project.",
+      });
+    };
+    const response = await request("GET", `${BASE}/climbs/climb1?mock=m9`);
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await json(response))).toContain(
+      "CLIMB_MOCK_NOT_OF_SERVER",
+    );
+  });
+
+  it("does not show a climb of another project", async () => {
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({ projectId: OTHER }),
+      baseline: {},
+      rounds: [],
+    });
+    mutations["climbs:stop"] = () => null;
+    expect((await request("GET", `${BASE}/climbs/climb1`)).status).toBe(404);
+    expect((await request("POST", `${BASE}/climbs/climb1/stop`)).status).toBe(
+      404,
+    );
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("stops a climb", async () => {
+    queries["climbs:get"] = () => ({
+      climb: climbDoc(),
+      baseline: {},
+      rounds: [],
+    });
+    mutations["climbs:stop"] = () => null;
+    expect(await json(request("POST", `${BASE}/climbs/climb1/stop`))).toEqual({
+      stopped: true,
+    });
+    expect(calls(mocks.mutation, "climbs:stop")).toEqual([
+      { climbId: "climb1" },
+    ]);
+  });
+
+  it("registers a round with the run it started", async () => {
+    queries["climbs:get"] = () => ({
+      climb: climbDoc(),
+      baseline: {},
+      rounds: [],
+    });
+    mutations["climbRounds:submit"] = () => ({ roundId: "r1", number: 1 });
+    const body = {
+      mockServerId: "m1",
+      mockVersion: 3,
+      runId: "run2",
+      kind: "change",
+      aimKey: "pass_rate",
+      summary: "Clearer description",
+    };
+    const response = await request(
+      "POST",
+      `${BASE}/climbs/climb1/rounds`,
+      body,
+    );
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ number: 1 });
+    expect(calls(mocks.mutation, "climbRounds:submit")).toEqual([
+      { climbId: "climb1", ...body },
+    ]);
+    expect(
+      (
+        await request("POST", `${BASE}/climbs/climb1/rounds`, {
+          ...body,
+          kind: "other",
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it("passes the backend's refusal of a round through with its message", async () => {
+    queries["climbs:get"] = () => ({
+      climb: climbDoc(),
+      baseline: {},
+      rounds: [],
+    });
+    const body = {
+      mockServerId: "m1",
+      mockVersion: 3,
+      runId: "run2",
+      kind: "change",
+      aimKey: "pass_rate",
+      summary: "x",
+    };
+    for (const code of ["CLIMB_BASELINE_REQUIRED", "CLIMB_ROUND_RUNNING"]) {
+      mutations["climbRounds:submit"] = () => {
+        throw new ConvexError({ code, message: `Refused: ${code}.` });
+      };
+      const response = await request(
+        "POST",
+        `${BASE}/climbs/climb1/rounds`,
+        body,
+      );
+      expect(response.status).toBe(409);
+      expect(JSON.stringify(await json(response))).toContain(
+        `Refused: ${code}.`,
+      );
+    }
+  });
+});
+
+describe("climb changes", () => {
+  const listingJson = JSON.stringify({
+    tools: [{ name: "search", description: "Searches." }],
+  });
+  const definitions: Record<number, object> = {
+    1: {},
+    2: { tools: { search: { title: "Search" } } },
+    3: { tools: { search: { description: "Search docs by keyword." } } },
+  };
+  const round = (
+    number: number,
+    against: string,
+    over: Record<string, unknown> = {},
+  ) => ({
+    _id: `r${number}`,
+    number,
+    kind: number === 0 ? "baseline" : "change",
+    status: "settled",
+    runId: `run${number}`,
+    againstRunId: against,
+    mockServerId: "m1",
+    mockVersion: number + 1,
+    summary: `Round ${number}`,
+    reasons: [],
+    moves: [],
+    ...over,
+  });
+  const setUp = (bestRunId: string) => {
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({
+        serverId: "srv1",
+        bestRunId,
+        runContext: { clientName: "Claude Code", models: ["claude-sonnet"] },
+      }),
+      baseline: {},
+      rounds: [
+        round(0, "runReal"),
+        round(1, "run0", { verdict: "reverted", decidedBy: "rule" }),
+        round(2, "run0", {
+          verdict: "kept",
+          decidedBy: "rule",
+          summary: "Clearer search description",
+        }),
+      ],
+    });
+    queries["servers:getProjectServers"] = () => [
+      { _id: "srv1", name: "docs" },
+    ];
+    queries["mockServers:getMock"] = ({ version }) => ({
+      mockId: "m1",
+      projectId: PROJECT,
+      name: "docs (climb abc123)",
+      baseServerId: "srv1",
+      headVersion: 3,
+      version,
+      contentHash: `h${version}`,
+      definitionJson: JSON.stringify(definitions[version]),
+      discovery: { visibility: "project", listingJson },
+      hasDiscovery: true,
+    });
+  };
+
+  it("hands over what the best round's mock changes, with the real values", async () => {
+    setUp("run2");
+    const read = await json(request("GET", `${BASE}/climbs/climb1/changes`));
+    expect(read).toMatchObject({
+      view: "hand_over",
+      climbId: "climb1",
+      server: { id: "srv1", name: "docs" },
+      mock: { id: "m1", name: "docs (climb abc123)" },
+      listing: "saved",
+      bestRound: 2,
+      fromVersion: 1,
+      toVersion: 3,
+      keptRounds: [
+        { number: 2, summary: "Clearer search description", decidedBy: "rule" },
+      ],
+      revertedInside: [],
+      keptElsewhere: [],
+      changes: [
+        {
+          target: "tool",
+          name: "search",
+          path: "tools.search.description",
+          instruction: 'Change the description of the tool "search".',
+          now: "Searches.",
+          to: "Search docs by keyword.",
+        },
+      ],
+    });
+    expect(read.prompt).toContain('Change the MCP server "docs"');
+    expect(read.prompt).toContain("run with claude-sonnet on Claude Code");
+    expect(read.prompt).toContain("`mcpjam cloud eval run --suite suite1`");
+    expect(
+      calls(mocks.query, "mockServers:getMock").map((args) => args.version),
+    ).toEqual([1, 3]);
+  });
+
+  it("hands over nothing while round 0 is the best", async () => {
+    setUp("run0");
+    expect(
+      await json(request("GET", `${BASE}/climbs/climb1/changes`)),
+    ).toMatchObject({
+      bestRound: null,
+      toVersion: null,
+      keptRounds: [],
+      changes: [],
+      prompt: "",
+    });
+  });
+
+  it("reads what one round changed against the round it was measured with", async () => {
+    setUp("run2");
+    expect(
+      await json(request("GET", `${BASE}/climbs/climb1/changes?round=1`)),
+    ).toEqual({
+      view: "round",
+      climbId: "climb1",
+      round: 1,
+      against: 0,
+      mock: { id: "m1", name: "docs (climb abc123)" },
+      listing: "saved",
+      fromVersion: 1,
+      toVersion: 2,
+      changes: [
+        {
+          target: "tool",
+          name: "search",
+          path: "tools.search.title",
+          kind: "added",
+          summary: 'Changed the title of "search"',
+          after: "Search",
+          afterFrom: "mock",
+        },
+      ],
+    });
+  });
+
+  it("says the climb's mock was deleted when its versions are gone", async () => {
+    setUp("run2");
+    queries["mockServers:getMock"] = () => {
+      throw new ConvexError({ code: "MOCK_NOT_FOUND", message: "Mock server not found" });
+    };
+    for (const path of ["changes", "changes?round=2"]) {
+      const response = await request("GET", `${BASE}/climbs/climb1/${path}`);
+      expect(response.status).toBe(404);
+      expect(JSON.stringify(await response.json())).toContain(
+        "This climb's mock was deleted, so its changes can't be read.",
+      );
+    }
+  });
+
+  it("refuses a round the climb does not have, and another project's climb", async () => {
+    setUp("run2");
+    expect(
+      (await request("GET", `${BASE}/climbs/climb1/changes?round=9`)).status,
+    ).toBe(404);
+    expect(
+      (await request("GET", `${BASE}/climbs/climb1/changes?round=one`)).status,
+    ).toBe(400);
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({ projectId: OTHER }),
+      baseline: {},
+      rounds: [],
+    });
+    expect(
+      (await request("GET", `${BASE}/climbs/climb1/changes`)).status,
+    ).toBe(404);
+  });
+});

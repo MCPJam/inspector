@@ -3,8 +3,12 @@ import { Button } from "@mcpjam/design-system/button";
 import {
   listServerSubmissions,
   createDirectorySubmission,
+  getDirectorySubmission,
+  updateDirectorySubmission,
+  type SubmissionPlugin,
   type SubmissionSummary,
 } from "@/lib/apis/directory-submissions-api";
+import { readinessPlatformClient } from "@/lib/apis/directory-readiness-api";
 import { ReleaseHistory } from "./ReleaseHistory";
 import type { Marketplace } from "./MarketplaceCards";
 
@@ -14,6 +18,8 @@ export function MarketplaceOverview({
   directory,
   pluginsEnabled,
   initialSubmissionId,
+  importedPlugin,
+  onImport,
   onOpen,
 }: {
   projectId: string;
@@ -21,7 +27,9 @@ export function MarketplaceOverview({
   directory: Marketplace;
   pluginsEnabled: boolean;
   initialSubmissionId?: string;
-  onOpen: (id: string, automatic: boolean, serverId: string) => void;
+  importedPlugin?: SubmissionPlugin;
+  onImport?: () => void;
+  onOpen: (id: string, automatic: boolean, serverId: string, pack?: boolean) => void;
 }) {
   const [rows, setRows] = useState<SubmissionSummary[]>();
   const [selection, select] = useState(initialSubmissionId);
@@ -55,7 +63,7 @@ export function MarketplaceOverview({
   }, [projectId, serverId, directory, retry]);
   const selected = selection === "" ? undefined : rows?.find((item) => item.id === selection) ?? rows?.[0];
   const allowed = directory === "claude" || pluginsEnabled;
-  async function open(mode: "automatic" | "manual" | "release") {
+  async function open(mode: "automatic" | "manual" | "release" | "pack") {
     const targetServer = selected?.serverId ?? serverId;
     if (busy || !rows || (!allowed && mode !== "release") || !targetServer)
       return;
@@ -73,6 +81,18 @@ export function MarketplaceOverview({
           `ui-${serverId}-${creationKey.current}`,
         ));
       if (!active.current) return;
+      if (mode === "pack" && importedPlugin) {
+        const scope = { projectId, submissionId: record.id };
+        const view = await getDirectorySubmission(scope);
+        if (view.pluginVersionId !== importedPlugin.pluginVersionId) {
+          await updateDirectorySubmission(scope, { expectedRevision: view.revision, plugin: importedPlugin });
+        }
+        if (!active.current) return;
+        const packs = readinessPlatformClient();
+        const current = await packs.getPublishingPack(scope);
+        await packs.generatePublishingPack({ ...scope, expectedRevision: current.revision });
+        if (!active.current) return;
+      }
       if (mode === "release") {
         setRows((items) => [record, ...(items ?? [])]);
         newRelease.current = record.id;
@@ -80,7 +100,7 @@ export function MarketplaceOverview({
         setBusy(false);
         creationKey.current = crypto.randomUUID();
       } else {
-        onOpen(record.id, mode === "automatic", targetServer);
+        onOpen(record.id, mode === "automatic", targetServer, mode === "pack");
       }
     } catch (failure) {
       if (active.current) {
@@ -124,6 +144,28 @@ export function MarketplaceOverview({
             </select>
           </label>
         )}
+        {allowed && (
+          <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+            <h2 className="text-lg font-semibold">Publishing pack</h2>
+            <p className="text-sm text-muted-foreground">
+              {directory === "openai"
+                ? "Build a plugin ZIP, prepare reviewer cases, and save a version for your team."
+                : "Prepare the connector listing, reviewer cases, and evidence for your team."}
+            </p>
+            <Button
+              disabled={!rows || busy || !(selected?.serverId || serverId)}
+              onClick={() => void open("pack")}
+            >
+              Generate publishing pack
+            </Button>
+            {onImport && <Button variant="outline" className="ml-2" disabled={busy} onClick={onImport}>
+              {importedPlugin ? "Replace imported package" : "Import ZIP or folder"}
+            </Button>}
+            {importedPlugin && <p className="text-sm" role="status">
+              Package imported. Choose its MCP server to generate the draft.
+            </p>}
+          </section>
+        )}
         {selected ? (
           <ReleaseHistory
             key={selected.id}
@@ -155,6 +197,7 @@ export function MarketplaceOverview({
             <h2 className="text-lg font-semibold">Run checks</h2>
             <div className="flex flex-wrap gap-2">
               <Button
+                variant="outline"
                 disabled={!rows || busy || !(selected?.serverId || serverId)}
                 onClick={() => void open("automatic")}
               >

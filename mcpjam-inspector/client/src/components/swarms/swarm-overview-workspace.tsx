@@ -24,21 +24,23 @@ import { SWARM_QUERIES, type SwarmOverview } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { SwarmsEmptyHero } from "./swarms-empty-hero";
 import type { FindingsPersonaDoc } from "./findings/findings-derivation";
-import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { SwarmPersonaPill } from "./swarm-persona-pill";
+import { SwarmFilters } from "./swarm-filters";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
+import { overviewWaves } from "./swarm-run-wave";
 import {
   findingName,
-  groupRunsIntoSwarmWaves,
-  swarmWaveRouteId,
   waveClientNames,
   waveEnvironmentNames,
-  waveRunState,
   waveSessionTotals,
   waveTargets,
   WaveClientLogoStrip,
   type SwarmWave,
 } from "./swarm-overview-panel";
+
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
+import { buildSwarmPath } from "@/lib/app-navigation";
 
 const overviewQuery = makeFunctionReference<"query", { projectId: string }, SwarmOverview>(
   SWARM_QUERIES.getSwarmOverview,
@@ -87,7 +89,10 @@ function OverviewBody({ projectId, personas, hosts, selectedId, onSelectRun, onO
     overviewQuery,
     shouldQueryProjectId(projectId) && projectId ? { projectId } : "skip",
   );
-  const waves = useMemo(() => groupRunsIntoSwarmWaves(overview?.runs ?? []), [overview]);
+  const waves = useMemo(
+    () => (overview ? overviewWaves(overview) : []),
+    [overview],
+  );
 
   if (!projectId || !overview || !personas)
     return (
@@ -121,7 +126,7 @@ function describeWave(wave: SwarmWave) {
     targets,
     ...identity,
     personas,
-    id: swarmWaveRouteId(wave),
+    id: wave.waveId,
     clients: waveClientNames(targets),
     environments: waveEnvironmentNames(targets),
     totals: waveSessionTotals(wave.runs),
@@ -152,7 +157,7 @@ function OverviewFilter({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="min-w-0 max-w-full bg-card">
+      <SelectTrigger aria-label={label} className="w-full min-w-0">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -218,6 +223,7 @@ function RunWorkspace({
         a.localeCompare(b),
       ),
     }));
+  const availableFilters = filters.filter(({ names }) => names.length > 0);
   const query = search.trim().toLocaleLowerCase();
   const visible = rows.filter(
     (row) =>
@@ -233,6 +239,7 @@ function RunWorkspace({
     setHistoryOpen(false);
   };
   const historyProps = {
+    projectId,
     rows: visible,
     activeId: active?.id,
     onSelect: select,
@@ -296,8 +303,8 @@ function RunWorkspace({
       className="flex min-h-0 flex-1 flex-col gap-3 px-3 py-3 sm:px-6"
       data-testid="swarm-overview-runs"
     >
-      <div className="flex flex-col gap-2 sm:flex-row" data-testid="swarm-overview-filters">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2" data-testid="swarm-overview-filters">
+        <div className="relative min-w-40 flex-[1_1_16rem]">
           <Search
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -311,10 +318,9 @@ function RunWorkspace({
             className="h-9 bg-card pl-9"
           />
         </div>
-        <div className="flex min-w-0 flex-wrap gap-2 sm:max-w-[65%]">
-          {filters
-            .filter((filter) => filter.names.length > 0)
-            .map((filter) => (
+        {availableFilters.length > 0 && (
+          <SwarmFilters activeCount={availableFilters.filter(({ names, value }) => names.includes(value.slice(5))).length}>
+            {availableFilters.map((filter) => (
               <OverviewFilter
                 key={filter.field}
                 label={`All ${filter.field}`}
@@ -323,7 +329,8 @@ function RunWorkspace({
                 onChange={filter.onChange}
               />
             ))}
-        </div>
+          </SwarmFilters>
+        )}
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
           <SheetTrigger asChild>
             <Button size="sm" variant="outline" className="self-start lg:hidden">
@@ -364,6 +371,7 @@ function RunWorkspace({
 }
 
 function History({
+  projectId,
   rows,
   activeId,
   onSelect,
@@ -371,6 +379,7 @@ function History({
   hostStyleByName,
   inSheet,
 }: {
+  projectId: string;
   rows: OverviewWave[];
   activeId?: string;
   onSelect: (id: string) => void;
@@ -387,42 +396,54 @@ function History({
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         {rows.length === 0 && <p className="p-4 text-sm text-muted-foreground">No matching runs.</p>}
         {rows.map((row) => (
-          <button
-            type="button"
+          <div
             key={row.wave.waveId}
-            aria-pressed={row.id === activeId}
-            onClick={() => onSelect(row.id)}
-            data-testid="swarm-overview-run-row"
-            data-wave-id={row.wave.waveId}
             className={cn(
-              "flex w-full min-w-0 flex-col gap-2 border-b border-l-2 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-              row.id === activeId
-                ? "border-l-primary bg-muted"
-                : "border-l-transparent hover:bg-muted/50",
+              "flex items-center border-b pr-1",
+              row.id === activeId ? "bg-accent" : "hover:bg-muted/50",
             )}
           >
-            <span className="flex w-full items-center gap-2">
-              <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="max-w-full truncate text-sm font-semibold" title={row.heading}>
-                  {row.heading}
+            <button
+              type="button"
+              aria-pressed={row.id === activeId}
+              onClick={() => onSelect(row.id)}
+              data-testid="swarm-overview-run-row"
+              data-wave-id={row.wave.waveId}
+              className="flex w-full min-w-0 flex-col gap-2 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
+              <span className="flex w-full items-center gap-2">
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="max-w-full truncate text-sm font-semibold" title={row.heading}>
+                    {row.heading}
+                  </span>
+                  {row.date && <span className="shrink-0 text-sm text-foreground/75">{row.date}</span>}
+                  {row.totals.total > 0 && (
+                    <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                      {row.totals.succeeded}/{row.totals.total} sessions completed
+                    </span>
+                  )}
+                  {(row.wave.state === "running" || row.wave.state === "launching") && (
+                    <span className="text-xs text-muted-foreground">Running</span>
+                  )}
                 </span>
-                {row.date && <span className="shrink-0 text-sm text-foreground/75">{row.date}</span>}
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {row.totals.succeeded} {row.totals.succeeded === 1 ? "session" : "sessions"}
-                </span>
-                {waveRunState(row.wave.runs) === "running" && (
-                  <span className="text-xs text-muted-foreground">Running</span>
+                {row.clients.length > 0 && (
+                  <WaveClientLogoStrip targets={row.targets} hostStyleByName={hostStyleByName} />
                 )}
               </span>
-              {row.clients.length > 0 && (
-                <WaveClientLogoStrip targets={row.targets} hostStyleByName={hostStyleByName} />
+              {row.title && (
+                <span className="max-w-full truncate text-sm text-muted-foreground">{row.title}</span>
               )}
-            </span>
-            {row.title && (
-              <span className="max-w-full truncate text-sm text-muted-foreground">{row.title}</span>
-            )}
-            <PersonaPills names={row.personas} personas={personas} />
-          </button>
+              <PersonaPills names={row.personas} personas={personas} />
+            </button>
+            <ProjectLinkRowActions
+              target={{
+                projectId,
+                resourceType: "swarm run",
+                resourceName: row.heading,
+                path: buildSwarmPath(row.wave.waveId),
+              }}
+            />
+          </div>
         ))}
       </ScrollArea>
     </aside>
@@ -441,23 +462,7 @@ function PersonaPills({
     <span className="flex w-full min-w-0 items-center gap-1.5">
       {names.slice(0, 2).map((name) => {
         const persona = personas.find((item) => item.name === name);
-        return (
-          <Badge
-            key={name}
-            variant="outline"
-            title={name}
-            className="h-6 min-w-0 shrink justify-start gap-1 rounded-full bg-background py-0 pr-2 pl-1 font-normal"
-          >
-            <PersonaPixelAvatar
-              seed={persona?._id ?? name}
-              shapeIndex={persona?.avatarShape}
-              paletteIndex={persona?.avatarPalette}
-              size="sm"
-              className="size-5! animate-none [&>svg]:size-5"
-            />
-            <span className="min-w-0 truncate">{name}</span>
-          </Badge>
-        );
+        return <SwarmPersonaPill key={name} name={name} persona={persona} />;
       })}
       {hidden.length > 0 && (
         <Tooltip>

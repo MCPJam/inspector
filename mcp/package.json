@@ -5,7 +5,7 @@
   "type": "module",
   "description": "MCPJam remote MCP server (Cloudflare Worker)",
   "scripts": {
-    "build:ui": "vite build --config vite.config.ts",
+    "build:ui": "vite build --config vite.config.ts && node scripts/build-report-app.mjs",
     "bundle:ui:html": "node scripts/bundle-mcp-app-html.mjs",
     "bundle:skills": "node scripts/generate-skills-bundle.mjs",
     "test": "npm run build -w @mcpjam/sdk && npm run build:ui && vitest run",
@@ -36,6 +36,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "esbuild": "0.27.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^26.6.3",
     "@types/react": "^19.3.0",

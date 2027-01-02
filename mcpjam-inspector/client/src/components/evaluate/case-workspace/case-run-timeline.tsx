@@ -93,7 +93,12 @@ export function CaseRunTimeline({
   live?: boolean;
   recording?: boolean;
   onStopRecording?: () => void;
-  liveVerdict?: "Running" | "Passed" | "Failed" | "No verdict";
+  liveVerdict?:
+    | "Running"
+    | "Passed"
+    | "Failed"
+    | "Left the recording"
+    | "No verdict";
   pendingRun?: { model: string; client?: string };
   onSelectLive?: () => void;
   children: ReactNode;
@@ -254,11 +259,13 @@ export function CaseRunTimeline({
           ? "Timeout"
           : result === "cancelled"
             ? "Stopped"
-            : selected?.status === "pending"
-              ? "Pending"
-              : live || result === "pending"
-                ? "Running"
-                : "No verdict");
+            : result === "left_recording"
+              ? "Left the recording"
+              : selected?.status === "pending"
+                ? "Pending"
+                : live || result === "pending"
+                  ? "Running"
+                  : "No verdict");
   // Number batches, not their individual model/iteration rows.
   const orderedRunIds = [
     ...new Set(
@@ -526,9 +533,11 @@ export function CaseRunTimeline({
                           ? "Timeout"
                           : result === "cancelled"
                             ? "Stopped"
-                            : it?.status === "pending"
-                              ? "Pending"
-                              : "Running"}
+                            : result === "left_recording"
+                              ? "Left the recording"
+                              : it?.status === "pending"
+                                ? "Pending"
+                                : "Running"}
                   </span>
                   <span className="min-w-0 truncate tabular-nums text-muted-foreground">
                     {/* Same reading the P50/P95 cards above are built from,

@@ -10,6 +10,7 @@ export const TASKS_CHECK_FEATURES = {
     "tasks.core.augmented-call",
     "tasks.ext.create-task-result",
   ],
+  "tasks-created-task-readable": ["tasks.ext.create-task-result"],
   "tasks-undeclared-creation-refused": ["tasks.ext.create-task-result"],
   "tasks-undeclared-capability-rejected": [
     "tasks.ext.missing-capability-error",
@@ -19,10 +20,17 @@ export const TASKS_CHECK_FEATURES = {
   "tasks-mcp-name-routing": ["tasks.ext.mcp-name-routing"],
   "tasks-invalid-task-id-rejected": ["tasks.ext.unknown-task-id"],
   "tasks-status-payload-shape": ["tasks.core.get", "tasks.ext.polling"],
+  "tasks-get-status-valid": ["tasks.ext.polling"],
   "tasks-cancel-ack-shape": ["tasks.ext.cancel"],
   "tasks-update-ack-shape": ["tasks.ext.update"],
-  "tasks-ttl-integer-shape": ["tasks.ext.polling"],
+  "tasks-input-requests-complete": ["tasks.ext.polling"],
+  "tasks-input-request-key-not-reused": ["tasks.ext.update"],
+  "tasks-input-request-key-one-request": ["tasks.ext.update"],
+  "tasks-input-request-keys-unique": ["tasks.ext.update"],
+  "tasks-ttl-integer-shape": ["tasks.core.get", "tasks.ext.polling"],
   "tasks-undeclared-capability-names-requirements": [
     "tasks.ext.missing-capability-error",
   ],
+  "tasks-partial-update-keeps-unanswered": ["tasks.ext.update"],
+  "tasks-listen-no-progress-or-log": ["tasks.ext.notifications"],
 } as const satisfies TasksCheckFeatureMap;

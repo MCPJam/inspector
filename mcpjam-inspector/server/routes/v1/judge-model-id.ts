@@ -67,10 +67,23 @@ export function canonicalJudgeModelIdForSelection(
   return canonicalJudgeModelId(model);
 }
 
+/** A hosted selection under its catalog id; any other selection as sent. */
+function canonicalSelection<S extends { source?: unknown; modelId: string }>(
+  selection: S,
+): S {
+  const modelId = canonicalJudgeModelIdForSelection(
+    selection.modelId,
+    selection,
+  );
+  return modelId === selection.modelId ? selection : { ...selection, modelId };
+}
+
 /**
- * A re-grade request's judge override fields: `judgeModel`, normalized beside
- * the selection it was sent with ({@link canonicalJudgeModelIdForSelection}),
- * and `judgeSelection`. Each is present only when the caller sent it. A
+ * A re-grade request's judge override fields: `judgeModel` and
+ * `judgeSelection`, each normalized beside the other
+ * ({@link canonicalJudgeModelIdForSelection}), so a hosted selection named
+ * `mcpjam/<vendor>/<model>` reaches the backend under the catalog id that
+ * `judgeModel` carries. Each is present only when the caller sent it. A
  * selection that names a different model than `model` is refused (400).
  */
 export function judgeRunOverride<
@@ -83,20 +96,21 @@ export function judgeRunOverride<
     model === undefined
       ? undefined
       : canonicalJudgeModelIdForSelection(model, selection);
+  const judgeSelection = selection && canonicalSelection(selection);
   if (
-    selection !== undefined &&
+    judgeSelection !== undefined &&
     judgeModel !== undefined &&
-    judgeModel !== selection.modelId
+    judgeModel !== judgeSelection.modelId
   ) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      `modelSelection.modelId (${selection.modelId}) does not match model (${judgeModel}).`,
+      `modelSelection.modelId (${selection?.modelId}) does not match model (${judgeModel}).`,
     );
   }
   return {
     ...(judgeModel !== undefined ? { judgeModel } : {}),
-    ...(selection !== undefined ? { judgeSelection: selection } : {}),
+    ...(judgeSelection !== undefined ? { judgeSelection } : {}),
   };
 }
 

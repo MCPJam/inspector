@@ -23,6 +23,8 @@ export type {
 
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
@@ -32,6 +34,7 @@ export {
   READINESS_ERAS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./types.js";
 
 // §15.5: the ONE raw capture / SSE-parsing primitive, now owned by production

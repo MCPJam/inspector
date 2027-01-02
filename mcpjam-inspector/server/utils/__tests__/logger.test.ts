@@ -220,6 +220,28 @@ describe("logger", () => {
         ]);
       });
 
+      it("tags free-form logs with the Railway deployment that wrote them", () => {
+        // A preview duplicated from staging also carries ENVIRONMENT=staging;
+        // only Railway's own names separate its rows from staging's.
+        vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "pr-8030");
+        vi.stubEnv(
+          "RAILWAY_PUBLIC_DOMAIN",
+          "mcp-inspector-pr-8030.up.railway.app",
+        );
+
+        logger.info("started", {
+          deploymentName: "production",
+          deploymentHost: "app.mcpjam.com",
+        });
+
+        expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+          expect.objectContaining({
+            deploymentName: "pr-8030",
+            deploymentHost: "mcp-inspector-pr-8030.up.railway.app",
+          }),
+        ]);
+      });
+
       it("ingests info logs to Axiom", () => {
         logger.info("started", { port: 3000 });
 
@@ -348,6 +370,23 @@ describe("logger", () => {
           }),
         ],
       );
+    });
+
+    it("tags a typed event with the Railway deployment that wrote it", () => {
+      vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "pr-be-12");
+      vi.stubEnv(
+        "RAILWAY_PUBLIC_DOMAIN",
+        "mcp-inspector-pr-be-12.up.railway.app",
+      );
+
+      logger.event("http.request.completed", baseRequestContext, { statusCode: 200 });
+
+      expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+        expect.objectContaining({
+          deploymentName: "pr-be-12",
+          deploymentHost: "mcp-inspector-pr-be-12.up.railway.app",
+        }),
+      ]);
     });
 
     it("serializes options.error into the Axiom payload", () => {

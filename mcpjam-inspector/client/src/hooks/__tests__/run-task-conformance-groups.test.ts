@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 describe("Inspector Tasks group requests", () => {
   it.each(["", " \t "])(
-    "reports a saved blank override %j without inheriting or losing other checks",
+"runs a blank pick %j an older build saved with the suite tool",
     async (toolName) => {
       const saved = {
         tasksProbe: { toolName: "suite-tool" },
@@ -41,26 +41,31 @@ describe("Inspector Tasks group requests", () => {
       const options = tasksRunOptions(readStoredProbes("blank-test"), {
         tasks: ["tasks-update-ack-shape", "tasks-ttl-shape"],
       });
-      run.mockResolvedValue(passed(["tasks-ttl-shape"]));
+      run.mockResolvedValue(
+        passed(["tasks-update-ack-shape", "tasks-ttl-shape"]),
+      );
       const result = await runTaskConformanceGroups(
         "blank-test",
         options,
         () => true,
       );
+      // A Tasks row has no "Not set" while the suite tool is set, so the
+      // blank pick reads as the suite tool and both checks run together.
       expect(run).toHaveBeenCalledExactlyOnceWith("blank-test", {
-        checkIds: ["tasks-ttl-shape"],
+        checkIds: ["tasks-update-ack-shape", "tasks-ttl-shape"],
         readinessIds: undefined,
         toolName: "suite-tool",
       });
-      expect(result?.checks[0]).toMatchObject({
-        id: "tasks-update-ack-shape",
-        status: "skipped",
-        skipReason: "could-not-run",
-      });
-      expect(result?.checks.filter(isMissingInputCheck)).toHaveLength(1);
-      expect(result?.checks[1]?.status).toBe("passed");
+      expect(result?.checks.filter(isMissingInputCheck)).toHaveLength(0);
       expect(result?.outcome).toBe("passed");
-      expect(readStoredProbes("blank-test")).toEqual(saved);
+      // Reading changes nothing saved.
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(
+            "mcpjam.conformance.probes.v1:blank-test",
+          ) ?? "null",
+        ),
+      ).toEqual(saved);
     },
   );
   it("makes no requests when every selected check has an empty custom tool", async () => {

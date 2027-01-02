@@ -72,6 +72,7 @@ import {
   widgetSlotShouldRender,
 } from "@/components/chat-v2/thread/tool-render-overrides";
 import { WidgetReplay } from "./widget-replay";
+import { LiveReasoningBlock } from "./parts/live-reasoning-block";
 import { isFailedWidgetResult } from "./widget-result-policy";
 import {
   computeWidgetRecordMode,
@@ -94,6 +95,7 @@ import {
 import { useForwardedWidgetCalls } from "./use-forwarded-widget-calls";
 import type { AppToolInvocationUpdate } from "./app-tool-invocations";
 import { reportPossiblyOurFailure } from "@/lib/error-reporting";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -220,7 +222,8 @@ function LivePartSwitch({
   part: AnyPart;
   role: UIMessage["role"];
   chatSessionId?: string;
-  onSendFollowUp: (text: string) => void;
+  /** `app` names the App when its `ui/message` sent the text. */
+  onSendFollowUp: (text: string, app?: AppMessageAtTurn) => void;
   toolsMetadata: Record<string, Record<string, any>>;
   toolServerMap: ToolServerMap;
   onWidgetStateChange?: (toolCallId: string, state: any) => void;
@@ -242,11 +245,14 @@ function LivePartSwitch({
   tornDownWidgetIds?: ReadonlySet<string>;
   displayMode?: DisplayMode;
   onDisplayModeChange?: (mode: DisplayMode) => void;
-  onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
+  onToolApprovalResponse?: (options: {
+    id: string;
+    approved: boolean;
+  }) => void | Promise<boolean>;
   onForwardingToolApprovalResponse?: (options: {
     id: string;
     approved: boolean;
-  }) => void;
+  }) => void | Promise<boolean>;
   messageParts?: AnyPart[];
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
@@ -807,7 +813,7 @@ function LivePartSwitch({
                 const toolCallId = tcid as string;
                 return {
                   recordMode: true,
-                  onRecorderStep: (step: unknown) => {
+                  onRecorderStep: (step: unknown, elementText?: string) => {
                     recorderDebug("part recorder step", {
                       toolName: toolInfo.toolName,
                       toolCallId,
@@ -818,6 +824,7 @@ function LivePartSwitch({
                       toolName: toolInfo.toolName,
                       toolCallId,
                       step,
+                      elementText,
                     });
                   },
                   onRecorderReady: () => {
@@ -865,7 +872,17 @@ function LivePartSwitch({
               }
               onSendFollowUp={
                 interactive && !renderOverride?.readOnly
-                  ? onSendFollowUp
+                  ? (text: string) =>
+                      onSendFollowUp(
+                        text,
+                        toolInfo.toolCallId
+                          ? {
+                              toolCallId: toolInfo.toolCallId,
+                              toolName: toolInfo.toolName,
+                              ...(toolServerId ? { serverId: toolServerId } : {}),
+                            }
+                          : undefined,
+                      )
                   : undefined
               }
               onCallTool={
@@ -1011,6 +1028,13 @@ function LivePartSwitch({
     case "text":
       return <TextPart text={part.text} role={role} />;
     case "reasoning":
+      if (
+        hostStyle === "mcpjam" &&
+        (reasoningDisplayMode === "collapsed" ||
+          reasoningDisplayMode === "collapsible")
+      ) {
+        return <LiveReasoningBlock text={part.text} state={part.state} />;
+      }
       return (
         <ReasoningPart
           text={part.text}

@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 /**
  * Rollout gate for dollar cost on traces. Capture is not gated: spans carry

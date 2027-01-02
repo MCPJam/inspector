@@ -9,9 +9,14 @@ on:
 permissions:
   contents: read
 
+# A running deploy always finishes. A newer push waits as the one pending run
+# and replaces any older pending one, so deploys run back to back on the newest
+# commit. Cancelling in progress meant that while merges landed faster than a
+# deploy takes, no deploy finished: staging went stale and Release's `staging`
+# gate, which needs a green run on its commit or a later one, timed out.
 concurrency:
   group: inspector-staging
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -36,13 +41,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      # Pinned to the same version every other workflow uses. A floating "24"
+      # Pinned to the exact version in .nvmrc, as every other workflow is. A floating "24"
       # meant this gate workflow — the one a release requires to be green —
       # could silently run on a different minor than the release itself.
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version-file: mcpjam-inspector/.nvmrc
           cache: npm
 
       - name: Install dependencies and format

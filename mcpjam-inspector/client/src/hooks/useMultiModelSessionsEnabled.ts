@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const MULTI_MODEL_SESSIONS_FEATURE_FLAG = "playground-multi-model-sessions";
 

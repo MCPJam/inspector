@@ -16,7 +16,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createFetch(issParameterSupported: boolean) {
+function createFetch(issParameterSupported: boolean, metadataIssuer = authServerUrl, methods = ["S256"]) {
   const tokenRequests: string[] = [];
   const fetchFn = jest.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -37,12 +37,12 @@ function createFetch(issParameterSupported: boolean) {
     }
     if (url === `${authServerUrl}/.well-known/oauth-authorization-server`) {
       return jsonResponse({
-        issuer: authServerUrl,
+        issuer: metadataIssuer,
         authorization_endpoint: `${authServerUrl}/authorize`,
         token_endpoint: `${authServerUrl}/token`,
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
-        code_challenge_methods_supported: ["S256"],
+        code_challenge_methods_supported: methods,
         client_id_metadata_document_supported: true,
         ...(issParameterSupported
           ? { authorization_response_iss_parameter_supported: true }
@@ -84,21 +84,30 @@ function createFetch(issParameterSupported: boolean) {
 }
 
 async function run(options: {
-  protocolVersion: "2025-11-25" | "2026-07-28";
+  protocolVersion: "2025-06-18" | "2025-11-25" | "2026-07-28";
+  negotiatedVersion?: "2025-06-18" | "2025-11-25" | "2026-07-28";
+  methods?: string[];
   issParameterSupported: boolean;
+  negotiateAfterLogin?: boolean;
+  metadataIssuer?: string;
   iss?: string;
 }) {
-  const { fetchFn, tokenRequests } = createFetch(options.issParameterSupported);
+  const { fetchFn, tokenRequests } = createFetch(options.issParameterSupported, options.metadataIssuer, options.methods);
+  const resolveAuthenticatedVersion = jest.fn(
+    async () => options.negotiatedVersion ?? ("2026-07-28" as const)
+  );
   const result = await new OAuthConformanceTest(
     {
       serverUrl,
       protocolVersion: options.protocolVersion,
-      registrationStrategy: "cimd",
+      registrationStrategy: options.protocolVersion === "2025-06-18" ? "preregistered" : "cimd",
+      client: { preregistered: { clientId: "registered-client" } },
       auth: { mode: "headless" },
       fetchFn,
       readinessIds: [],
     },
     {
+      ...(options.negotiateAfterLogin ? { resolveAuthenticatedVersion } : {}),
       completeHeadlessAuthorization: jest.fn(async () => ({
         code: "auth-code",
         ...(options.iss !== undefined ? { iss: options.iss } : {}),
@@ -108,7 +117,7 @@ async function run(options: {
   const codeStep = result.steps.find(
     (step) => step.step === "received_authorization_code",
   );
-  return { result, codeStep, tokenRequests };
+  return { result, codeStep, tokenRequests, resolveAuthenticatedVersion };
 }
 
 describe("OAuthConformanceTest RFC 9207 issuer check", () => {
@@ -164,5 +173,109 @@ describe("OAuthConformanceTest RFC 9207 issuer check", () => {
     });
     expect(codeStep?.status).toBe("passed");
     expect(tokenRequests).toHaveLength(1);
+  });
+});
+
+describe("Auto OAuth callback issuer while the MCP version is unknown", () => {
+  const auto = {
+    protocolVersion: "2025-11-25",
+    negotiateAfterLogin: true,
+  } as const;
+
+  it.each([
+    {
+      iss: undefined,
+      issParameterSupported: true,
+      reason: /did not include an `iss` parameter/,
+    },
+    {
+      iss: "https://other.example",
+      issParameterSupported: false,
+      reason: /does not match the issuer/,
+    },
+  ])(
+    "stops before exchange for an invalid callback (iss=$iss)",
+    async ({ iss, issParameterSupported, reason }) => {
+      const { result, codeStep, tokenRequests, resolveAuthenticatedVersion } =
+        await run({
+          ...auto,
+          iss,
+          issParameterSupported,
+        });
+      expect(codeStep?.status).toBe("failed");
+      expect(codeStep?.error?.message).toMatch(reason);
+      expect(result.outcome).toBe("failed");
+      expect(tokenRequests).toHaveLength(0);
+      expect(resolveAuthenticatedVersion).not.toHaveBeenCalled();
+    }
+  );
+
+  it("grades the recorded discovery issuer against the confirmed 2026 revision", async () => {
+    const metadataIssuer = authServerUrl + "/tenant";
+    const { result } = await run({
+      ...auto,
+      metadataIssuer,
+      iss: metadataIssuer,
+      issParameterSupported: true,
+    });
+    expect(result.protocolVersion).toBe("2026-07-28");
+    expect(result.outcome).toBe("failed");
+    expect(result.steps.find((step) => step.step === "received_authorization_server_metadata")?.status)
+      .toBe("failed");
+  });
+
+  it.each([
+    { iss: authServerUrl, issParameterSupported: true },
+    { iss: undefined, issParameterSupported: false },
+  ])(
+    "accepts the callback and reports the negotiated revision (iss=$iss)",
+    async ({ iss, issParameterSupported }) => {
+      const { result, codeStep, tokenRequests, resolveAuthenticatedVersion } =
+        await run({
+          ...auto,
+          iss,
+          issParameterSupported,
+        });
+      expect(codeStep?.status).toBe("passed");
+      expect(tokenRequests).toHaveLength(1);
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledWith("access-token");
+      expect(result.outcome).toBe("passed");
+      expect(result.protocolVersion).toBe("2026-07-28");
+      expect(result.summary).toContain("2026-07-28");
+    }
+  );
+});
+
+describe("OAuth grading after authenticated negotiation", () => {
+  it.each([
+    { methods: [], status: "failed" },
+    { methods: ["plain"], status: "failed" },
+    { methods: ["S256"], status: "passed" },
+  ])("grades recorded PKCE methods $methods on upgrade", async ({ methods, status }) => {
+    const { result, tokenRequests } = await run({
+      protocolVersion: "2025-06-18",
+      negotiatedVersion: "2025-11-25",
+      negotiateAfterLogin: true,
+      issParameterSupported: false,
+      methods,
+    });
+    expect(tokenRequests).toHaveLength(1);
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(result.outcome).toBe(status);
+    expect(result.steps.find((step) => step.step === "received_authorization_server_metadata")?.status)
+      .toBe(status);
+  });
+
+  it("reports the grading version when CIMD cannot switch to June 2025", async () => {
+    const { result } = await run({
+      protocolVersion: "2025-11-25",
+      negotiatedVersion: "2025-06-18",
+      negotiateAfterLogin: true,
+      issParameterSupported: false,
+    });
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(result.outcome).toBe("incomplete");
+    expect(result.summary).toContain("negotiated 2025-06-18");
+    expect(result.credentials?.accessToken).toBe("access-token");
   });
 });

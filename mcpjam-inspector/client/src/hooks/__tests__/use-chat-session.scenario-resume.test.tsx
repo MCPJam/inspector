@@ -242,7 +242,8 @@ vi.mock("@ai-sdk/react", async () => {
   };
 });
 
-vi.mock("ai", () => ({
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ai")>()),
   DefaultChatTransport: class MockTransport {
     constructor(options: unknown) {
       mockState.lastTransportOptions = options;

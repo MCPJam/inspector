@@ -8,6 +8,7 @@ interface CopyValueButtonProps {
   /** What is copied, e.g. "value for X-API-Key" or "Access Token". Reads as
    * "Copy value for X-API-Key". */
   subject: string;
+  label?: string;
   /** "slot" fills the editors' 8x8 row remove-button slot; "inline" sits in a
    * token row's text, beside its eye. */
   size?: "slot" | "inline";
@@ -30,6 +31,7 @@ const SIZE_CLASSES = {
 export function CopyValueButton({
   value,
   subject,
+  label,
   size = "slot",
 }: CopyValueButtonProps) {
   const [copied, setCopied] = useState(false);
@@ -56,13 +58,14 @@ export function CopyValueButton({
       }}
       aria-label={`Copy ${subject}`}
       title={`Copy ${subject}`}
-      className={classes.button}
+      className={label ? "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2 text-xs text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" : classes.button}
     >
       {copied ? (
         <Check className={`${classes.icon} text-success`} />
       ) : (
         <Copy className={classes.icon} />
       )}
+      {label ? <span>{copied ? "Copied" : label}</span> : null}
     </button>
   );
 }

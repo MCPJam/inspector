@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrepareSandboxViewRequest } from "@mcpjam/sdk/widget-runtime";
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), server: vi.fn() }));
+const mocks = vi.hoisted(() => ({ track: vi.fn(), fetch: vi.fn(), server: vi.fn() }));
+vi.mock("@/lib/analytics", () => ({ track: mocks.track }));
 vi.mock("@/lib/session-token", () => ({ authFetch: mocks.fetch }));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
 vi.mock("@/lib/apis/web/context", () => ({ buildServerRequest: mocks.server }));
@@ -16,11 +17,27 @@ const prepared = {
   htmlSha256: "a".repeat(64), expiresAt: Date.now() + 120_000,
 };
 beforeEach(() => {
+  mocks.track.mockReset();
   mocks.fetch.mockReset().mockResolvedValue({ ok: true, json: async () => prepared });
   mocks.server.mockReset().mockReturnValue({ projectId: "project", serverId: "server" });
 });
 
 describe("sandbox view API routing", () => {
+  it.each(["receipt_expired", "private text", undefined])("records a safe renewal reason for %s", async (raw) => {
+    mocks.fetch.mockResolvedValueOnce(Response.json({ details: { admissionReason: raw } }, { status: 400 }));
+    const reason = raw === "receipt_expired" ? raw : "unknown";
+    await expect(createSandboxViewServices(() => false).prepareSandboxView({
+      ...request, admissionId: "existing",
+    })).rejects.toMatchObject({ reason, status: 400, retryable: false });
+    expect(mocks.track).toHaveBeenCalledTimes(1);
+    expect(mocks.track).toHaveBeenCalledWith("app_admission_failed", { phase: "renew", reason, status: 400 });
+  });
+  it("retains retryability for non-JSON errors", async () => {
+    mocks.fetch.mockResolvedValueOnce(new Response("private text", { status: 503 }));
+    await expect(createSandboxViewServices(() => false).prepareSandboxView(request))
+      .rejects.toMatchObject({ reason: "unknown", status: 503, retryable: true });
+    expect(mocks.track).toHaveBeenCalledWith("app_admission_failed", { phase: "open", reason: "unknown", status: 503 });
+  });
   it("prepares through authenticated local API and preserves cancellation", async () => {
     const signal = new AbortController().signal;
     await createSandboxViewServices(() => false).prepareSandboxView(request, signal);

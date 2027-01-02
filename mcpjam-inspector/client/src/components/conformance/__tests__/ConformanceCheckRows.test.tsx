@@ -334,6 +334,45 @@ describe("CatalogRow", () => {
     const box = screen.getByRole("checkbox", { name: "Run Some Check" });
     expect(box.closest("label")!.parentElement).not.toHaveClass("opacity-50");
   });
+
+  it("starts closed, with its field hidden but kept, until the row opens", () => {
+    const calls: boolean[] = [];
+    render(
+      <CatalogRow
+        entry={{ id: "c", title: "Some Check", description: "What it does." }}
+        selected
+      >
+        {(opened) => {
+          calls.push(opened);
+          return <input aria-label="Tool for Some Check" />;
+        }}
+      </CatalogRow>,
+    );
+    const field = screen.getByLabelText("Tool for Some Check");
+    // Mounted, so a draft survives, but out of sight and out of reach.
+    expect(field.closest("[inert]")).not.toBeNull();
+    expect(calls.at(-1)).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: /Some Check/ }));
+    expect(screen.getByLabelText("Tool for Some Check")).toBe(field);
+    expect(field.closest("[inert]")).toBeNull();
+    expect(calls.at(-1)).toBe(true);
+  });
+
+  it("opens to show its field even without a description", () => {
+    render(
+      <CatalogRow entry={{ id: "c", title: "Some Check" }} selected>
+        <input aria-label="Tool for Some Check" />
+      </CatalogRow>,
+    );
+    const title = screen.getByRole("button", { name: /Some Check/ });
+    expect(title).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(title);
+    expect(title).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByLabelText("Tool for Some Check").closest("[inert]"),
+    ).toBeNull();
+  });
 });
 
 describe("spec source link", () => {

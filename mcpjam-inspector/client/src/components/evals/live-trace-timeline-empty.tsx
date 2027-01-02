@@ -17,7 +17,7 @@ export function LiveTraceTimelineEmptyState({ testId }: { testId: string }) {
     >
       <p className="shrink-0 px-1 text-center text-xs text-muted-foreground">
         <span className="font-medium text-foreground">Sample trace</span>
-        {" — "}
+        {". "}
         Example layout with steps and latency (the same preview as Evaluate →
         Runs). Yours appears here after you send a message.
       </p>

@@ -12,16 +12,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { chatgptWebPageModule } from "../chatgpt-web";
+import { CHATGPT_COMPOSER } from "../chatgpt-controls";
 import { claudeWebPageModule } from "../claude-web";
 import type { PageDriver } from "../page-driver";
+import { siteNoticeSays } from "../page-module";
 import { createPlaywrightDriver } from "../playwright-driver";
 
 const CONNECTOR = { name: "MCPJam fixture 0a1b2c3d", url: "https://mcp.example.com/mcp/connector-1" };
 const PROMPT = "say hello";
 const CTX = { timeoutMs: 1_000 };
 
-/** What the page shows for `selector`, given how many times it was read before. */
-type Shown = (selector: string, reads: number) => string | undefined;
+/** What the page shows for `selector`, given how many times it was read before and what was clicked. */
+type Shown = (selector: string, reads: number, clicked: readonly string[]) => string | undefined;
 
 /**
  * Records every selector it is handed and answers reads from `shown`. A wait
@@ -36,6 +38,7 @@ function recordingDriver(options: {
   let url = options.url;
   const selectors = new Set<string>();
   const reads = new Map<string, number>();
+  const clicked: string[] = [];
   return {
     selectors,
     kind: "playwright",
@@ -58,8 +61,12 @@ function recordingDriver(options: {
     },
     async click(selector) {
       selectors.add(selector);
+      clicked.push(selector);
     },
     async type(selector) {
+      selectors.add(selector);
+    },
+    async typeAtEnd(selector) {
       selectors.add(selector);
     },
     async press(_key, selector) {
@@ -69,7 +76,7 @@ function recordingDriver(options: {
       selectors.add(selector);
       const count = reads.get(selector) ?? 0;
       reads.set(selector, count + 1);
-      return options.shown(selector, count);
+      return options.shown(selector, count, clicked);
     },
   };
 }
@@ -103,26 +110,40 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
   it("claude.ai: every selector from sign-in to the reply parses", async () => {
     // The connector is listed but not connected, so it is removed; adding it
     // then meets the plan's limit (read while waiting and again to check it)
-    // until the other MCPJam connector, on the run's endpoint, goes too.
+    // until the other MCPJam connector, on the run's endpoint, goes too. The
+    // connector is added "Not connected", so Connect connects it.
+    const OTHER = "MCPJam other 1a2b3c4d";
+    const REMOVE = ":is([role=dialog], [role=alertdialog]) >> role=button[name=/^(Remove|Delete)$/]";
+    const ADD = 'role=dialog >> role=button[name="Add"s]';
+    const CONTINUE = 'role=dialog >> role=button[name="Continue"s]';
+    const CONNECT = '.dframe-pane-primary >> role=button[name="Connect"s] >> nth=-1';
     const driver = recordingDriver({
       url: "https://claude.ai/new",
       json: {
         "/api/account": { email_address: "runner@example.com" },
         "/api/organizations": [{ uuid: "org-1", name: "Team", capabilities: ["chat"] }],
       },
-      shown: (selector, reads) => {
+      shown: (selector, reads, clicked) => {
+        const added = clicked.includes(ADD);
+        const connected = clicked.includes(CONNECT);
         if (selector === "role=dialog") {
+          if (added) return undefined;
           return reads <= 1 ? "Upgrade to add more connectors" : "Add custom connector";
         }
-        if (selector.includes("name=/^View")) return "View MCPJam other 1a2b3c4d";
+        if (selector.includes("name=/^View")) return `View ${OTHER}`;
         if (selector.includes(`View ${CONNECTOR.name}`)) {
-          return reads === 0 ? `View ${CONNECTOR.name}` : undefined;
+          return !clicked.includes(REMOVE) || added ? `View ${CONNECTOR.name}` : undefined;
         }
-        if (selector.includes("Disconnect") || selector.includes("[checked=true]")) {
-          return reads === 0 ? undefined : "on";
+        if (selector.includes("Disconnect") || selector.endsWith('text="Connected"')) {
+          return connected ? "on" : undefined;
         }
-        if (selector.includes('name="Add"]')) return "Add";
-        if (selector === ".dframe-pane-primary") return `Connected ${CONNECTOR.url}`;
+        if (selector.includes("[checked=true]")) return reads === 0 ? undefined : "on";
+        // The add form's fields, while its dialog is open.
+        if (selector.startsWith("role=dialog >> role=textbox")) return added ? undefined : "";
+        if (selector === CONTINUE) return added ? undefined : "Continue";
+        if (selector === `${ADD}` || selector.includes("Step 2 of 2")) return "Add";
+        if (selector.includes("plugins-tabbed-list-mine") || selector.endsWith('text="Not connected"')) return "";
+        if (selector === ".dframe-pane-primary") return `${CONNECTOR.name} ${CONNECTOR.url}`;
         if (selector === '[data-testid="chat-input"]') return PROMPT;
         return undefined;
       },
@@ -135,6 +156,17 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
     await claude.send(driver, PROMPT, CTX);
     await claude.answerApproval(driver, [CONNECTOR.name]);
     await claude.replySignals(driver);
+    // The flow went through removing both connectors, adding one and connecting it.
+    for (const visited of [
+      `.dframe-pane-primary >> role=button[name="More actions for ${CONNECTOR.name}"]`,
+      `.dframe-pane-primary >> role=button[name="More actions for ${OTHER}"]`,
+      REMOVE,
+      CONTINUE,
+      ADD,
+      CONNECT,
+    ]) {
+      expect(driver.selectors).toContain(visited);
+    }
     expect(await unparsed(driver.selectors)).toEqual([]);
   });
 
@@ -143,15 +175,20 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
       "/api/auth/session": { accessToken: "token", user: { email: "runner@example.com" } },
     };
     // A server ChatGPT doesn't list yet is added; one it lists is reused.
-    const fresh = recordingDriver({ url: "https://chatgpt.com/", json, shown: () => undefined });
-    const listed = recordingDriver({
-      url: "https://chatgpt.com/",
-      json,
-      shown: (selector) =>
-        selector.includes(CONNECTOR.name) || selector.includes(CONNECTOR.url)
-          ? CONNECTOR.name
-          : undefined,
-    });
+    // A plugin is listed once created (or from the start), connected, at the
+    // run's address; the composer holds the typed prompt after its mention.
+    const chatgptPage = (listed: boolean): Shown => (selector, _count, clicked) => {
+      if (selector === CHATGPT_COMPOSER) return PROMPT;
+      if (selector.includes("haven.t installed")) return listed ? undefined : "none";
+      const created = listed || clicked.some((each) => each.includes("Create as a plugin"));
+      if (selector.includes(`${CONNECTOR.name} ${CONNECTOR.name}`) || selector.startsWith("main a[href")) return created ? CONNECTOR.name : undefined;
+      if (selector === "main") return `URL ${CONNECTOR.url} Connected on Dec 4`;
+      if (selector.includes("app-mention-display-name")) return CONNECTOR.name;
+      if (/textbox\[name="Name"|button\[name="Add"s\]|menuitem/.test(selector)) return "";
+      return undefined;
+    };
+    const fresh = recordingDriver({ url: "https://chatgpt.com/", json, shown: chatgptPage(false) });
+    const listed = recordingDriver({ url: "https://chatgpt.com/", json, shown: chatgptPage(true) });
     const chatgpt = chatgptWebPageModule;
     await chatgpt.signedIn(fresh, CTX);
     await chatgpt.ensureConnector(fresh, CONNECTOR, CTX);
@@ -188,6 +225,19 @@ describe("vendor approval prompts in a real page", { timeout: 60_000 }, () => {
       expect(await module.answerApproval(driver, [CONNECTOR.name])).toBe(true);
       expect(await page.title()).toBe(answers[0]);
     }
+    await page.close();
+  });
+
+  it("reads a plan wall in any of the site's alerts, not only the first", async () => {
+    const page = await browser.newPage();
+    const driver = await createPlaywrightDriver(page, { sites: ["https://claude.ai"] });
+    const wall = /usage limit/;
+    await page.setContent(
+      '<div role="alert">Copied to clipboard</div><div role="alert">You\'ve reached your usage limit until 3 PM</div>',
+    );
+    expect(await siteNoticeSays(driver, wall)).toBe(true);
+    await page.setContent('<div role="alert">Copied to clipboard</div>');
+    expect(await siteNoticeSays(driver, wall)).toBe(false);
     await page.close();
   });
 });

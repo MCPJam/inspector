@@ -7,7 +7,7 @@ import type {
   NormalizedError,
 } from "@mcpjam/sdk/browser";
 import type { LoggingLevel } from "@modelcontextprotocol/client";
-import posthog from "posthog-js";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
 import { takeOAuthFlowSummary } from "@/lib/oauth/flow-summary";
@@ -145,9 +145,8 @@ function buildHostedValidationContext(
  * flag can still hold the evaluation from before the sign-in refresh.
  */
 function oauthFlowSummaryField(serverName: string | undefined) {
-  // The provider's own client, so this is what `useFeatureFlagEnabled` reads.
   const canvasOn =
-    posthog.isFeatureEnabled("server-canvas", { send_event: false }) === true;
+    isFeatureEnabled("server-canvas", { send_event: false }) === true;
   if (!canvasOn) return {};
   const oauthFlowSummary = takeOAuthFlowSummary(serverName);
   return oauthFlowSummary ? { oauthFlowSummary } : {};
@@ -161,6 +160,7 @@ async function safeValidateHostedServer(
   HostedServerValidateResponse & {
     error?: string;
     normalized?: NormalizedError;
+    oauthServerUrl?: string;
   }
 > {
   try {
@@ -186,6 +186,11 @@ async function safeValidateHostedServer(
     const oauthRequired =
       error instanceof WebApiError &&
       error.details?.oauthRequired === true;
+    // Where to sign in, when it is not the row's own address (a mock's hosted address).
+    const oauthServerUrl =
+      oauthRequired && typeof error.details?.serverUrl === "string"
+        ? error.details.serverUrl
+        : undefined;
     // Same threading for a saved credential the backend refused to release
     // (a moved server, or the org's export policy).
     const credentialRefusal =
@@ -197,6 +202,7 @@ async function safeValidateHostedServer(
       error: normalizeHostedValidationError(error),
       ...(normalized ? { normalized } : {}),
       ...(oauthRequired ? { oauthRequired: true } : {}),
+      ...(oauthServerUrl ? { oauthServerUrl } : {}),
       ...(credentialRefusal ? { credentialRefusal } : {}),
     };
   }

@@ -39,8 +39,12 @@ const LOGO_BY_HOST_ID: Record<string, string> = {
   // The desktop and web variants carry their app's mark, not the CLI's.
   "claude-code-desktop": claudeDesktopLogo,
   "claude-code-web": claudeLogo,
+  "claude-ios": claudeLogo,
+  "claude-android": claudeLogo,
   chatgpt: openaiLogo,
   "chatgpt-desktop": chatgptDesktopLogo,
+  "chatgpt-ios": openaiLogo,
+  "chatgpt-android": openaiLogo,
   "chatgpt-work": openaiLogo,
   "chatgpt-work-desktop": chatgptDesktopLogo,
   mistral: mistralLogo,
@@ -54,6 +58,7 @@ const LOGO_BY_HOST_ID: Record<string, string> = {
   "codex-cli": codexLogo,
   opencode: openCodeLogoLight,
   // GitHub Copilot's mark; `copilot` below is Microsoft 365 Copilot.
+  "github-copilot": githubCopilotLogoLight,
   "copilot-cli": githubCopilotLogoLight,
   copilot: copilotLogo,
   vscode: vscodeLogo,
@@ -83,6 +88,10 @@ const LOGO_BY_HOST_ID_AND_THEME: Record<
   cline: {
     light: clineLogoLight,
     dark: clineLogoDark,
+  },
+  "github-copilot": {
+    light: githubCopilotLogoLight,
+    dark: githubCopilotLogoDark,
   },
   "copilot-cli": {
     light: githubCopilotLogoLight,
@@ -137,8 +146,12 @@ const TINT_BY_HOST_ID: Record<string, string> = {
   "claude-code": "#D97757",
   "claude-code-desktop": "#D97757",
   "claude-code-web": "#D97757",
+  "claude-ios": "#D97757",
+  "claude-android": "#D97757",
   chatgpt: NEUTRAL_HOST_TINT,
   "chatgpt-desktop": NEUTRAL_HOST_TINT,
+  "chatgpt-ios": NEUTRAL_HOST_TINT,
+  "chatgpt-android": NEUTRAL_HOST_TINT,
   "chatgpt-work": NEUTRAL_HOST_TINT,
   "chatgpt-work-desktop": NEUTRAL_HOST_TINT,
   codex: NEUTRAL_HOST_TINT,
@@ -148,6 +161,7 @@ const TINT_BY_HOST_ID: Record<string, string> = {
   slack: "#611F69",
   cursor: NEUTRAL_HOST_TINT,
   "cursor-cli": NEUTRAL_HOST_TINT,
+  "github-copilot": NEUTRAL_HOST_TINT,
   "copilot-cli": NEUTRAL_HOST_TINT,
   copilot: NEUTRAL_HOST_TINT,
   vscode: "#0098FF",

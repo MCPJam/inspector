@@ -61,6 +61,7 @@ import {
   type ResolvedEvalSuiteFileCase,
   type SuiteFileLoadSuccess,
 } from "../suite-file-loader.js";
+import { clientGapProblems } from "./client-gaps.js";
 import { refusal, type SuiteFileRunProblem } from "./errors.js";
 import {
   assertLocalImportEligibility,
@@ -221,7 +222,7 @@ const TOOL_RESULT_OR_TIMING_KINDS: ReadonlySet<string> = new Set([
 function unsupportedInCase(
   testCase: ResolvedEvalSuiteFileCase
 ): SuiteFileRunProblem[] {
-  const problems: SuiteFileRunProblem[] = [];
+  const problems: SuiteFileRunProblem[] = clientGapProblems(testCase);
   if ((testCase.suppressedSuiteStandardCheckIds?.length ?? 0) > 0) {
     problems.push({
       caseId: testCase.id,

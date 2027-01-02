@@ -138,7 +138,7 @@ function ProjectRoute({
 }: {
   saved: Project;
   session?: Record<string, ServerWithName>;
-  localMode?: "signed-out" | "fallback";
+  localMode?: "signed-out" | "no-project";
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -169,7 +169,6 @@ function ProjectRoute({
           : saved.servers,
         convexProjectId: localMode ? null : saved.id,
         isAuthenticated: localMode !== "signed-out",
-        useLocalFallback: localMode === "fallback",
         selectedServerEntry: selected ? saved.servers[selected] : null,
         setSelectedServer: setSelected,
         ensureServersReady: mocks.ensureServersReady,
@@ -214,8 +213,8 @@ beforeEach(() => {
 });
 
 describe("ConformanceRoute saved project servers", () => {
-  it.each(["signed-out", "fallback"] as const)(
-    "offers runtime-only connected servers without an active project in %s mode",
+  it.each(["signed-out", "no-project"] as const)(
+    "offers runtime-only connected servers without an active project (%s)",
     (localMode) => {
       const local = createServer({
         name: "local-only",

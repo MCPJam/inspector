@@ -29,6 +29,9 @@ import {
   Archive,
   CircleAlert,
   ListEnd,
+  ShieldQuestionMark,
+  UserCheck,
+  Bot,
 } from "lucide-react";
 import {
   isTurnScopablePredicateKind,
@@ -39,6 +42,7 @@ import {
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 import { WIDGET_ASSERTION_LABELS, type WidgetAssertion } from "@/shared/steps";
+import { DECISION_CHECK_KINDS } from "./decision-check-fields";
 import {
   LIBRARY_CATEGORY_ORDER,
   SCORER_LIBRARY_CATEGORY_LABELS,
@@ -71,7 +75,7 @@ export const ADD_SECTIONS: readonly AddSection[] = [
   ...LIBRARY_CATEGORY_ORDER.map((id) => ASSERTION_SECTIONS[id]),
 ];
 export type EvalAddChoice =
-  | { kind: "step"; stepKind: "prompt" | "interact" | "toolCall" }
+  | { kind: "step"; stepKind: "prompt" | "interact" | "toolCall" | "agent" }
   | { kind: "check"; predicateKind: PredicateKind }
   | { kind: "widget-check"; widgetKind: WidgetAssertion["kind"] }
   | { kind: "route-check"; routeKind: "noTools" | "exactOrder" }
@@ -126,6 +130,8 @@ const predicateIcons: Record<PredicateKind, LucideIcon> = {
   noDeprecatedToolCalled: Archive,
   toolErrorNamesInput: CircleAlert,
   fullPageHasContinuation: ListEnd,
+  serverAsked: ShieldQuestionMark,
+  approvalDecided: UserCheck,
 };
 const widgetIcons: Record<WidgetAssertion["kind"], LucideIcon> = {
   textVisible: Type,
@@ -140,6 +146,7 @@ export const EVAL_ADD_CATALOG: EvalAddEntry[] = [
       ["prompt", "User prompt", MessageSquare],
       ["interact", "Interact", MousePointerClick],
       ["toolCall", "Call tool", Wrench],
+      ["agent", "Agent step", Bot],
     ] as const
   ).map(([stepKind, label, Icon]): EvalAddEntry => ({
     key: stepKind,
@@ -184,3 +191,15 @@ export const EVAL_ADD_CATALOG: EvalAddEntry[] = [
     }),
   ),
 ];
+
+/**
+ * Entries offered only with `eval-recorded-cases` (KES-1125): the Agent step
+ * and the two checks that read a run's questions and approvals.
+ */
+export function isRecordedCaseEntry(entry: EvalAddEntry): boolean {
+  return (
+    (entry.choice.kind === "step" && entry.choice.stepKind === "agent") ||
+    (entry.choice.kind === "check" &&
+      DECISION_CHECK_KINDS.has(entry.choice.predicateKind))
+  );
+}

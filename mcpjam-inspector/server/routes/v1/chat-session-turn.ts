@@ -1,3 +1,6 @@
+import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
+import { apiTurnFormOptions, readApiTurnInput, registerApiTurnInputs, type ApiInputResume } from "./chat-turn-inputs.js";
+import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
 import {
@@ -101,6 +104,15 @@ import {
  * check is the friendly error.
  */
 import { skippedServerDetails } from "../../utils/server-refusal.js";
+import {
+  chatSendIdempotencyKey,
+  markChatSendCompleted,
+  markChatSendRejected,
+  markChatSendSchemaRejected,
+  markThrownChatSendRejection,
+  recordChatSendIntent,
+  recordUnreadableChatSend,
+} from "../../utils/chat-send-telemetry.js";
 import { emitPluginServersUnavailable } from "../../utils/plugin-server-isolation.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Hono } from "hono";
@@ -121,9 +133,17 @@ import {
 import { isBedrockModelId, type ModelProvider } from "@/shared/types";
 import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
+import {
+  asAiRefusalRouteError,
+  asHarnessAiRefusalRouteError,
+} from "../../utils/ai-refusal-route-error.js";
+import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { createManualHostedConnection } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
+import { createApiTurnMrtrRegistration } from "../../utils/api-turn-mrtr-collector.js";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration.js";
+import { HarnessToolNameCollisionError } from "../../utils/harness/harness-tool-names.js";
 import { resolveTurnRuntime } from "../../utils/resolve-turn-runtime.js";
 import { withSelectionRouting } from "../../utils/selection-rail.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
@@ -131,7 +151,8 @@ import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
 import { resolveHostModelDefinition } from "../../utils/org-model-config.js";
 import {
-  releaseUncommittedHarnessLane,
+  assertChatHarnessSessionCommit,
+  markUncommittedHarnessLaneUnknown,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
 import {
@@ -158,8 +179,16 @@ import {
   playgroundHarnessBoxUnavailableReason,
   type PlaygroundBoxReason,
 } from "../../utils/harness/playground-box.js";
-import { harnessUsesExternalAccount } from "../../utils/harness/registry.js";
+import { configuredHarnessMcpDelivery } from "../../utils/harness/harness-mcp-plan.js";
+import {
+  getHarnessAdapter,
+  harnessUsesExternalAccount,
+  supportsDurableApiApprovals,
+  supportsDurableManagedToolResults,
+} from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
+import { ApiFormCommitUnconfirmedError } from "../../utils/harness/harness-session-state.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
   assertHarnessDispatchable,
   engineLabel,
@@ -267,14 +296,7 @@ const turnSchema = z
      * attempt. A per-attempt key deduplicates nothing: the lease would see a
      * new key on the retry and run (and bill) the turn a second time.
      */
-    idempotencyKey: z
-      .string()
-      .min(1)
-      .max(200)
-      // Printable ASCII only: the key crosses a Convex arg boundary and is
-      // echoed into logs, and a control character there is a correctness
-      // problem the caller can fix if we tell them at the boundary.
-      .regex(/^[\x20-\x7E]+$/, "idempotencyKey must be printable ASCII"),
+    idempotencyKey: chatSendIdempotencyKey,
     message: z
       .string()
       .min(1)
@@ -339,6 +361,7 @@ const turnSchema = z
     reasoningEffort: z.enum(MODEL_REASONING_EFFORTS).optional(),
     maxSteps: z.number().int().min(1).max(MAX_STEPS_CEILING).optional(),
     toolMode: z.enum(["read_only", "auto"]).optional(),
+    interactionMode: z.literal("durable").optional(),
     allowedServerIds: z.array(z.string().min(1)).max(20).optional(),
     allowedTools: z.array(z.string().min(1)).max(100).optional(),
     maxToolCalls: z.number().int().min(0).max(MAX_STEPS_CEILING).optional(),
@@ -466,6 +489,7 @@ type LeaseResult =
       leasedUntil: number;
       sessionId?: string;
     }
+  | { status: "paused"; turnId: string; sessionId?: string }
   | { status: "in_progress"; retryAfterMs: number }
   | {
       status: "completed" | "unknown" | "failed";
@@ -481,12 +505,14 @@ async function claimTurnLease(
     sessionId?: string;
     projectId?: string;
     requestFingerprint?: string;
+    interactiveApproval?: boolean;
   },
 ): Promise<LeaseResult> {
   return (await client.mutation(
     "chatSessions:claimTurnLease" as never,
     {
       idempotencyKey: args.idempotencyKey,
+      ...(args.interactiveApproval ? {interactiveApproval: true} : {}),
       ...(args.requestFingerprint
         ? { requestFingerprint: args.requestFingerprint }
         : {}),
@@ -808,10 +834,18 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 // ── The route ───────────────────────────────────────────────────────────────
 
 export function registerChatSessionTurnRoute(router: Hono): void {
-  router.post("/chat-sessions/messages", (c) => handleTurn(c));
+  router.post("/chat-sessions/messages", (c) =>
+    handleTurn(c).catch((error: unknown) => {
+      markThrownChatSendRejection(c, error);
+      throw error;
+    }),
+  );
+  registerApiApprovals(router, handleTurn);
+  registerApiTurnInputs(router, (c, resume) => handleTurn(c, undefined, resume));
 }
 
-async function handleTurn(c: Context): Promise<Response> {
+async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resumeInput?: ApiInputResume): Promise<Response> {
+  const savedTurn = resumeApproval ?? resumeInput;
   // The recorder the browser routes start with: a harness turn's first text
   // and closing event, timed from the start of the request.
   const timing = new TurnTiming({
@@ -827,12 +861,33 @@ async function handleTurn(c: Context): Promise<Response> {
     );
   }
 
-  const body = parseWithSchema(turnSchema, await readJsonObjectBody(c));
+  let input: unknown;
+  if (savedTurn) input = JSON.parse(savedTurn.resumeRequestJson);
+  else {
+    try {
+      input = await readJsonObjectBody(c);
+    } catch (error) {
+      recordUnreadableChatSend(c);
+      throw error;
+    }
+  }
+  recordChatSendIntent(c, input);
+  let body: TurnBody;
+  try {
+    body = parseWithSchema(turnSchema, input);
+  } catch (error) {
+    markChatSendSchemaRejected(c, turnSchema, input);
+    throw error;
+  }
+  const interactive = body.interactionMode === "durable";
+  if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
+    return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
   if (!body.sessionId && body.modelId) assertUnambiguousModelId(body.modelId);
   if (
     !body.sessionId && !body.environmentId &&
     body.serverIds === undefined && !body.hostId
   ) {
+    markChatSendRejected(c, "first_turn_target_required");
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -865,15 +920,17 @@ async function handleTurn(c: Context): Promise<Response> {
   // the full `resumeConfig` persisted at the end does.
   let pinnedReasoningEffort: ModelReasoningEffort | undefined;
 
-  if (body.sessionId) {
+  const effectiveSessionId = savedTurn?.sessionId ?? body.sessionId;
+  if (effectiveSessionId) {
     existing = await resolveScopedSession(
       client,
-      body.sessionId,
+      effectiveSessionId,
       body.projectId,
     );
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
-    if (sent.length > 0 && !configuring) {
+    if (sent.length > 0 && !configuring && !savedTurn) {
+      markChatSendRejected(c, "config_on_continuation");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -967,6 +1024,7 @@ async function handleTurn(c: Context): Promise<Response> {
     // rule — and a session that reaches this guard therefore either pins a
     // target the caller chose deliberately, or pins nothing and is refused here.
     if (!pins.environmentId && !pins.serverIds && !body.hostId) {
+      markChatSendRejected(c, "host_target_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -982,6 +1040,7 @@ async function handleTurn(c: Context): Promise<Response> {
     }
   } else {
     if (!body.projectId) {
+      markChatSendRejected(c, "project_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1049,9 +1108,10 @@ async function handleTurn(c: Context): Promise<Response> {
   let turnSucceeded = false;
   // This route persists harness turns itself, so the engine's resume-state
   // commit rides the first write that lands and the lane advances with the
-  // transcript. A commit no write has landed is released unapplied in the
-  // `finally`, so the caller's next turn is not refused until the lease TTL.
+  // transcript. A commit with no proven first write is marked unknown in the
+  // `finally`; a duplicate receipt does not prove the sidecar was applied.
   let unsettledHarnessCommit: HarnessSessionCommitPayload | undefined;
+  let unsettledHarnessRequestId: string | undefined;
   const persistTurn = async (
     ...[options, c]: Parameters<typeof persistChatSessionToConvex>
   ) => {
@@ -1061,8 +1121,9 @@ async function handleTurn(c: Context): Promise<Response> {
         : options,
       c,
     );
-    if (outcome.outcome === "saved" || outcome.outcome === "duplicate") {
+    if (outcome.outcome === "saved") {
       unsettledHarnessCommit = undefined;
+      unsettledHarnessRequestId = undefined;
     }
     return outcome;
   };
@@ -1109,12 +1170,15 @@ async function handleTurn(c: Context): Promise<Response> {
     // --- The lease. Before ANY model call. --------------------------------
     let lease: LeaseResult;
     try {
-      lease = await claimTurnLease(client, {
+      lease = savedTurn ? { status: "claimed", turnId: savedTurn.turnId, leasedUntil: 0,
+        sessionId: savedTurn.sessionId, executionOwnerToken: savedTurn.executionOwnerToken,
+      } : await claimTurnLease(client, {
         idempotencyKey: body.idempotencyKey,
-        ...(body.browser || existing?.apiConfigState === "unconfigured"
+        ...(interactive ? {interactiveApproval: true} : {}),
+        ...(interactive || body.browser || existing?.apiConfigState === "unconfigured"
           ? {
               requestFingerprint: createHash("sha256")
-                .update(JSON.stringify(body))
+                .update(interactive ? canonicalJson(body) : JSON.stringify(body))
                 .digest("hex"),
             }
           : {}),
@@ -1132,6 +1196,10 @@ async function handleTurn(c: Context): Promise<Response> {
     }
 
     if (lease.status !== "claimed") await takeHistory();
+    if (lease.status === "paused") {
+      const pause = await readApiTurnInput(c, lease.turnId);
+      return v1Resource(c, pause ?? await readApiApproval(c, lease.turnId), 202);
+    }
     if (lease.status === "in_progress") {
       return v1Error(
         c,
@@ -1163,6 +1231,7 @@ async function handleTurn(c: Context): Promise<Response> {
       // recorded and spend nothing: the transcript and trace reads serve the
       // content, and re-running would bill a second time for an answer that
       // already exists.
+      markChatSendCompleted(c, lease.sessionId ?? body.sessionId);
       return v1Resource(c, {
         sessionId: lease.sessionId ?? body.sessionId ?? null,
         turnId: lease.turnId,
@@ -1181,7 +1250,11 @@ async function handleTurn(c: Context): Promise<Response> {
     // Taken once the lease is recorded, so the `finally` releases it when the
     // transcript cannot be read, as for any turn that stops before a model.
     await takeHistory();
-    if (body.browser) {
+    if (interactive && !savedTurn) {
+      const unavailable = durableApprovalProxyError(c);
+      if (unavailable) return unavailable;
+    }
+    if (body.browser || (interactive && !savedTurn)) {
       if (!executionOwnerToken)
         throw new SessionBrowserError(
           "BROWSER_NOT_AVAILABLE",
@@ -1246,6 +1319,7 @@ async function handleTurn(c: Context): Promise<Response> {
       allowed,
     );
     if (selected.length === 0 && pins.serverIds?.length !== 0) {
+      markChatSendRejected(c, "no_servers_selected");
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
@@ -1265,6 +1339,7 @@ async function handleTurn(c: Context): Promise<Response> {
         target.resolvedEnvironment?.host.runtimeConfig.modelId ??
         target.host?.runtimeConfig.modelId;
       if (typeof fallback !== "string" || !fallback.trim()) {
+        markChatSendRejected(c, "model_required");
         throw new WebRouteError(
           400,
           ErrorCode.VALIDATION_ERROR,
@@ -1385,8 +1460,13 @@ async function handleTurn(c: Context): Promise<Response> {
       );
     }
     const engine: ChatSessionEngine = engineDecision.engine;
+    const adapter = engine.kind === "harness" ? getHarnessAdapter(engine.harness) : undefined;
     // `toolMode`, not the host's switch, narrows what an API turn runs.
-    const requireToolApproval = appliedToolApproval(
+    const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
+    if (interactive && (!adapter || !supportsDurableApiApprovals(adapter) || !frozenHostConfigId ||
+        (savedTurn && savedTurn.hostConfigId !== frozenHostConfigId)))
+      return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
+    const requireToolApproval = interactive || appliedToolApproval(
       "api",
       target.host?.runtimeConfig.requireToolApproval,
     );
@@ -1587,6 +1667,29 @@ async function handleTurn(c: Context): Promise<Response> {
     const connectableSelection = selected.filter(
       (entry) => !target.unavailableServerIds?.includes(entry.id),
     );
+    const apiTurnMrtrEnabled = Boolean(
+      interactive &&
+      (!resumeInput || resumeInput.supportsSequentialForms) &&
+      runtimeChatSessionId &&
+      c.get("authMethod") === "workos_api_key" &&
+      adapter &&
+      supportsDurableManagedToolResults(
+        adapter,
+        configuredHarnessMcpDelivery({ mcpClient: adapter.mcpDelivery }),
+      ),
+    );
+    const apiTurnMrtr = apiTurnMrtrEnabled
+      ? createApiTurnMrtrRegistration({
+          enabled: true,
+          bearer: await getConvexBearerForRequest(c),
+          projectId,
+          chatSessionId: runtimeChatSessionId!,
+          authPrincipal: resolveMrtrAuthPrincipal(c),
+          manager: () => manager,
+          serverName: (serverId) =>
+            connectableSelection.find((entry) => entry.id === serverId)?.name,
+        })
+      : undefined;
     const connection = await createManualHostedConnection(
       c,
       {
@@ -1602,6 +1705,12 @@ async function handleTurn(c: Context): Promise<Response> {
       {
         timeoutMs: CONNECT_TIMEOUT_MS,
         tolerateServerRefusals: true,
+        ...(apiTurnMrtr
+          ? {
+              mrtrInputCollectorForServer: apiTurnMrtr.mrtrInputCollectorForServer,
+              mrtrInputOptionsForServer: apiTurnMrtr.mrtrInputOptionsForServer,
+            }
+          : {}),
         // This surface emulates no host persona — it is MCPJam's own agent —
         // and it ships the fulfiller, since `prepareChatV2` adds the
         // servers' skills to the turn's set, whose tools load only through the
@@ -1675,6 +1784,10 @@ async function handleTurn(c: Context): Promise<Response> {
     const activeServerIds = selectedServerIds.filter((id) => !Object.hasOwn(unavailable, id));
     const prepared = await prepareChatV2({
       mcpClientManager: manager,
+      // The engine, so the prompt holds only what that engine is handed: a
+      // harness gets the servers' instructions from its own MCP client or,
+      // on MCPJam's, from the harness turn.
+      ...(engine.kind === "harness" ? { harness: engine.harness } : {}),
       requireToolApproval,
       ...(builtInTools ? { builtInTools } : {}),
       selectedServers: activeServerIds,
@@ -1702,7 +1815,16 @@ async function handleTurn(c: Context): Promise<Response> {
       // No progressive discovery: the caller chose this target deliberately
       // and wants to see what it advertises, not a search/load indirection.
       progressiveToolDiscovery: { enabled: false },
+    }).catch((error: unknown) => {
+      if (error instanceof HarnessToolNameCollisionError) return error;
+      throw error;
     });
+    // A harness would merge two of a server's tool names, so its calls could
+    // not be attributed. Web chat refuses the same turn the same way.
+    if (prepared instanceof HarnessToolNameCollisionError) {
+      markChatSendRejected(c, "tool_name_collision");
+      return v1Error(c, "VALIDATION_ERROR", prepared.message);
+    }
     toolListing.end();
 
     // STEPS ARE NOT CALLS, which is why `maxToolCalls` is enforced here rather
@@ -1806,14 +1928,14 @@ async function handleTurn(c: Context): Promise<Response> {
     });
 
     const userMessage: ModelMessage = { role: "user", content: body.message };
-    const inputMessages = [...priorMessages, userMessage];
+    const inputMessages = [...priorMessages, userMessage, ...(resumeApproval ? approvalMessages(resumeApproval) : [])];
 
     let lastEngineError:
       | {
           message: string;
           code?: string;
           httpStatus?: number;
-          infra?: { code?: string };
+          infra?: InfraFailureEvidence;
         }
       | undefined;
 
@@ -1882,7 +2004,7 @@ async function handleTurn(c: Context): Promise<Response> {
     }
 
     // Past this line the turn may have spent. See `modelCallStarted`.
-    if (executionOwnerToken)
+    if (executionOwnerToken && !savedTurn)
       await new BrowserSessionService().agentRequest("begin_model", {
         bearer: authHeader,
         projectId,
@@ -1900,7 +2022,16 @@ async function handleTurn(c: Context): Promise<Response> {
       runtime: runtime.runtime as never,
       streamSink: "none",
       persistMode: "caller",
-      approvalMode: engineApprovalMode("api"),
+      approvalMode: interactive ? "prompt" : engineApprovalMode("api"),
+      ...(interactive && executionOwnerToken && frozenHostConfigId ? {harnessApiApproval: {
+        turnId: leaseTurnId, executionOwnerToken, hostConfigId: frozenHostConfigId,
+        resumeRequestJson: JSON.stringify(body), resuming: Boolean(resumeApproval),
+      }} : {}),
+      ...apiTurnFormOptions(apiTurnMrtr && executionOwnerToken && body.hostId && frozenHostConfigId ? {
+        turnId: leaseTurnId, executionOwnerToken, hostId: body.hostId,
+        hostConfigId: frozenHostConfigId, resumeRequestJson: JSON.stringify(body),
+        capture: apiTurnMrtr.capture,
+      } : undefined, resumeInput),
       turnTiming: timing,
       messages: inputMessages,
       modelDefinition,
@@ -1908,11 +2039,14 @@ async function handleTurn(c: Context): Promise<Response> {
         prepared.enhancedSystemPrompt,
         browserRefusal,
       ),
+      serverInstructions: prepared.serverInstructions,
       tools,
       ...(builtInTools ? { builtInTools } : {}),
       mcpClientManager: manager,
       selectedServerIds,
       unavailableServerIds: Object.keys(unavailable),
+      isGuest: Boolean(c.get("guestId")),
+      hostedMode: true,
       authContext: { kind: "user_bearer", token: authHeader },
       sourceType: "direct",
       origin: "api",
@@ -1967,14 +2101,64 @@ async function handleTurn(c: Context): Promise<Response> {
         message: string;
         code?: string;
         httpStatus?: number;
-        infra?: { code?: string };
+        infra?: InfraFailureEvidence;
       }) => {
         lastEngineError = event;
       },
     } as never);
-    unsettledHarnessCommit = result.harnessSessionCommit;
+    unsettledHarnessCommit = assertChatHarnessSessionCommit(
+      result.harnessSessionCommit,
+    );
+    unsettledHarnessRequestId = result.harnessRequestId;
 
     await runtime.finalizeUsage(result);
+    const capturedForms = apiTurnMrtr?.capture() ?? [];
+    if (capturedForms.length > 0) {
+      const unconfirmed = lastEngineError?.code === ApiFormCommitUnconfirmedError.code
+        ? lastEngineError
+        : undefined;
+      const pause = await readApiTurnInput(c, leaseTurnId).catch((error) => {
+        if (!unconfirmed) throw error;
+        reportRouteFailure("Could not verify the form checkpoint", error, {
+          hop: "mcpjam_internal",
+          source: "v1/chat-sessions/messages",
+        });
+        return null;
+      });
+      if (
+        pause?.status === "pending" &&
+        (!resumeInput ||
+          capturedForms.some(({ continuationId }) => continuationId === pause.continuationId))
+      ) {
+        leaseSettled = true;
+        return v1Resource(c, pause, 202);
+      }
+      if (unconfirmed) {
+        captureTurnEvent(c, {
+          startedAt,
+          outcome: "failed",
+          toolCallCount: result.toolCalls.length,
+          engine: engineLabel(engine),
+        });
+        return v1Error(
+          c,
+          "CONFLICT",
+          unconfirmed.message,
+          { reason: ApiFormCommitUnconfirmedError.code, turnId: leaseTurnId },
+        );
+      }
+    }
+    if (resumeApproval) {
+      const unknown = await verifyResumedCalls(c, resumeApproval, result.turnTrace?.spans ?? []);
+      if (unknown) { leaseSettled = true; return unknown; }
+    }
+    if (interactive) {
+      const pause = await readApiApproval(c, leaseTurnId);
+      if (pause?.status === "paused") {
+        leaseSettled = true;
+        return v1Resource(c, pause, 202);
+      }
+    }
     // The record of what the turn ran with is written from its plan, so it
     // names exactly the skills the engine was handed.
     if (result.turnTrace)
@@ -2104,6 +2288,16 @@ async function handleTurn(c: Context): Promise<Response> {
         c.get("mcpjamOrganizationId"),
       );
       if (trialRefusal) return v1Error(c, "FORBIDDEN", message, trialRefusal);
+      const refusal = asHarnessAiRefusalRouteError(
+        message,
+        lastEngineError?.infra,
+      );
+      if (refusal) {
+        // The broker refused before generation. Protected turns have already
+        // crossed the backend's begin_model boundary and cannot be released here.
+        if (!executionOwnerToken) modelCallStarted = false;
+        throw refusal;
+      }
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
@@ -2266,6 +2460,7 @@ async function handleTurn(c: Context): Promise<Response> {
 
     turnSucceeded =
       persisted.outcome === "saved" || persisted.outcome === "duplicate";
+    if (turnSucceeded) markChatSendCompleted(c, sessionDocId);
     return v1Resource(c, {
       // May be null ONLY when the persist did not land — the caller then knows
       // from `persisted.outcome` that there is nothing to read back yet, which
@@ -2379,7 +2574,7 @@ async function handleTurn(c: Context): Promise<Response> {
     const unavailable = browserFeatureUnavailable(error);
     if (unavailable)
       return v1Error(c, "FORBIDDEN", unavailable.message, unavailable.details);
-    throw error;
+    throw asAiRefusalRouteError(error) ?? error;
   } finally {
     clearTimeout(wallClock);
     toolListing?.end();
@@ -2392,9 +2587,10 @@ async function handleTurn(c: Context): Promise<Response> {
 
     requestSignal.removeEventListener("abort", onRequestAbort);
     // Awaited on every exit, so the caller's next turn cannot race it.
-    if (unsettledHarnessCommit) {
-      await releaseUncommittedHarnessLane({
+    if (unsettledHarnessCommit && unsettledHarnessRequestId) {
+      await markUncommittedHarnessLaneUnknown({
         commit: unsettledHarnessCommit,
+        requestId: unsettledHarnessRequestId,
         projectId,
         bearer: authHeader,
       });

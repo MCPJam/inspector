@@ -97,9 +97,11 @@ const call = (
   name = "read_file",
   serverId = "srv-a",
   grant: string | null = GRANT,
+  signal?: AbortSignal,
 ) =>
   app.request(`/api/web/harness-mcp/${serverId}`, {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       "X-MCPJam-Proxy-Token": token,
@@ -114,11 +116,13 @@ const call = (
   });
 
 let liveTurn: { turnId: string; policyDigest: string } | undefined;
+let authorityAvailable: boolean;
 const turnRequests: unknown[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
   turnRequests.length = 0;
+  authorityAvailable = true;
   liveTurn = {
     turnId: "turn-1",
     policyDigest: sessionPolicyDigest("srv-a", policy(), profile),
@@ -135,6 +139,7 @@ beforeEach(() => {
       expect(init.redirect).toBe("error");
       const request = JSON.parse(String(init.body));
       turnRequests.push(request);
+      if (!authorityAvailable) return new Response(null, { status: 503 });
       // The backend answers only for the grant installed for the live turn.
       return liveTurn && request.boxGrant === GRANT
         ? Response.json(liveTurn)
@@ -316,6 +321,67 @@ describe("session envelopes on the signed MCP proxy", () => {
     expect(await answered.text()).not.toContain("slow");
     expect(mockManager.executeTool).toHaveBeenCalledTimes(1);
   });
+
+  it("aborts the upstream call when Stop revokes the shared lease without sending an RPC cancellation", async () => {
+    vi.useFakeTimers();
+    let upstreamSignal: AbortSignal | undefined;
+    mockManager.executeTool.mockImplementationOnce(
+      (_server: string, _tool: string, _args: unknown, options: { request: { signal: AbortSignal } }) =>
+        new Promise((_resolve, reject) => {
+          upstreamSignal = options.request.signal;
+          upstreamSignal.addEventListener("abort", () => reject(upstreamSignal?.reason), {
+            once: true,
+          });
+        }),
+    );
+    const pending = call(envelope());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(upstreamSignal?.aborted).toBe(false);
+
+    authorityAvailable = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(upstreamSignal?.aborted).toBe(false);
+
+    authorityAvailable = true;
+    liveTurn = undefined;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect((await pending).status).toBe(401);
+    expect(mockManager.executeTool).toHaveBeenCalledOnce();
+    const completedChecks = turnRequests.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(turnRequests).toHaveLength(completedChecks);
+  });
+
+  it.each(["session", "lease-free"] as const)(
+    "lets the %s JSON tool call finish after the proxy client disconnects",
+    async (binding) => {
+      const request = new AbortController();
+      let finish: () => void;
+      mockManager.executeTool.mockImplementationOnce(
+        () => new Promise((resolve) => {
+          finish = () => resolve({ content: [{ type: "text", text: "done" }] });
+        }),
+      );
+      const token = binding === "session"
+        ? envelope()
+        : signTestProxyToken({
+            serverId: "srv-a",
+            projectId: "p1",
+            externalId: "user_ext_1",
+            orgId: "org_1",
+          });
+      const grant = binding === "session" ? GRANT : null;
+      const pending = call(token, "read_file", "srv-a", grant, request.signal);
+      await vi.waitFor(() => expect(mockManager.executeTool).toHaveBeenCalledOnce());
+      const options = mockManager.executeTool.mock.calls[0]?.[3];
+      expect(options.respectCancellationPolicy).toBe(true);
+      request.abort();
+      expect(options.request.signal?.aborted ?? false).toBe(false);
+      finish!();
+      expect(await (await pending).text()).toContain("done");
+    },
+  );
 
   it("leaves another lane's call running when a cancel names its request id", async () => {
     let signal: AbortSignal | undefined;

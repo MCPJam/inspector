@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
 /** Independent of pricing offers and the warning-pill experiment; defaults off. */

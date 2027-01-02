@@ -48,6 +48,18 @@ const overview: SwarmOverview = {
       ],
     },
   ],
+  // A run with no swarm run id is a swarm run of its own.
+  swarmRuns: [
+    {
+      swarmRunId: runId,
+      swarmId: null,
+      swarmName: null,
+      state: "complete",
+      settled: true,
+      runIds: [runId],
+      createdAt: FIXED_TIME - 3600000,
+    },
+  ],
   runsConsidered: 1,
   goalCompletion: {
     gradedCount: 3,

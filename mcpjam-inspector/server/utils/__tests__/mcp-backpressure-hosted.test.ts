@@ -3,6 +3,7 @@ vi.mock("../../config.js", () => ({ HOSTED_MODE: true }));
 vi.mock("../logger.js", () => ({ logger: { info: vi.fn() } }));
 import { hostedMcpBackpressureFetch } from "../mcp-backpressure.js";
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -72,6 +73,117 @@ describe("hosted MCP admission adapter", () => {
       }),
     ).toBe(upstream);
   });
+  it("sends launch scope for an unenrolled server and reports a 402 without a cooldown hint", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "");
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const control = vi.fn()
+      .mockResolvedValueOnce(Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }))
+      .mockResolvedValueOnce(Response.json({ recorded: true }));
+    vi.stubGlobal("fetch", control);
+    const upstream = vi.fn(async () => new Response("quota", {
+      status: 402, headers: { "Retry-After": "60" },
+    }));
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream, projectId: "p", serverId: "s", userId: "u",
+      swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account",
+    });
+    const response = await wrapped("https://upstream.example/mcp", { method: "POST" });
+    expect(response.status).toBe(402);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const scope = {
+      projectId: "p", serverId: "s", userId: "u",
+      swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account", includePilot: false,
+    };
+    expect(control.mock.calls.map(([, request]) => JSON.parse(request.body))).toEqual([
+      { ...scope, maxWaitMs: 59_000 },
+      { ...scope, status: 402 },
+    ]);
+  });
+  it("waits for a reserved slot and rechecks it with the remaining request budget", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "");
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const control = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          allowed: false,
+          retryAfterMs: 1_000,
+          reason: "reserved",
+          reserved: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }),
+      );
+    vi.stubGlobal("fetch", control);
+    const upstream = vi.fn(async () => new Response("ready"));
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream,
+      projectId: "p",
+      serverId: "s",
+      userId: "u",
+      swarmRunId: "sr_fixture",
+      queueBudgetMs: 6_000,
+    });
+    const response = wrapped("https://upstream.example/mcp", {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 7 }),
+    });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(control).toHaveBeenCalledTimes(1);
+    expect(upstream).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await response).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const scope = {
+      projectId: "p",
+      serverId: "s",
+      userId: "u",
+      swarmRunId: "sr_fixture",
+      includePilot: false,
+    };
+    expect(
+      control.mock.calls.map(([, request]) => JSON.parse(request.body)),
+    ).toEqual([
+      { ...scope, maxWaitMs: 5_000 },
+      { ...scope, maxWaitMs: 4_000, reserved: true },
+    ]);
+  });
+
+  it("passes through a 429 when the coordinator has no cooldown to record", async () => {
+    vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "");
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const control = vi.fn()
+      .mockResolvedValueOnce(
+        Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }),
+      )
+      .mockResolvedValueOnce(Response.json({ recorded: false }))
+      .mockResolvedValueOnce(
+        Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }),
+      );
+    vi.stubGlobal("fetch", control);
+    const upstream = vi.fn()
+      .mockResolvedValueOnce(new Response("busy", { status: 429 }))
+      .mockResolvedValueOnce(new Response("ready"));
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream,
+      projectId: "p",
+      serverId: "s",
+      userId: "u",
+      swarmRunId: "sr_fixture",
+    });
+    const url = "https://upstream.example/mcp";
+    const init = { method: "POST" };
+
+    expect((await wrapped(url, init)).status).toBe(429);
+    expect((await wrapped(url, init)).status).toBe(200);
+  });
+
   it("fails closed when enrolled identity is absent", () => {
     vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "s");
     expect(() =>
@@ -81,5 +193,27 @@ describe("hosted MCP admission adapter", () => {
         serverId: "s",
       }),
     ).toThrow("mcp_admission_unavailable");
+  });
+
+  it("refuses a cooldown longer than the Swarm queue budget", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ allowed: false, retryAfterMs: 25_000, reason: "cooldown" }),
+    ));
+    const upstream = vi.fn<typeof fetch>();
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream,
+      projectId: "p",
+      serverId: "s",
+      userId: "u",
+      swarmRunId: "sr_fixture",
+      queueBudgetMs: 20_000,
+    });
+    await expect(wrapped("https://upstream.example/mcp", {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 7 }),
+    })).rejects.toMatchObject({ code: "mcp_admission_wait_exhausted" });
+    expect(upstream).not.toHaveBeenCalled();
   });
 });

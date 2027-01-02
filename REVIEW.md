@@ -48,7 +48,7 @@ when:
 
 For each visible change, ask who meets it differently: a new user and one with
 data, a user midway through the flow, owner, member and guest, hosted, `npx`
-and desktop. Signed-in checks run on Jamroom (see `AGENTS.md`).
+and desktop. Run signed-in checks the way `AGENTS.md` describes.
 
 ## Look closely
 
@@ -61,8 +61,10 @@ and desktop. Signed-in checks run on Jamroom (see `AGENTS.md`).
 - Releasable packages (`sdk/`, `cli/`, `evaluators/`, `vitest/`,
   `mcpjam-inspector/`, `chat-ui/`, `widget-react/`) need a changeset
   (`npx changeset`) for user-visible changes.
-- UI changes should use primitives from `@mcpjam/design-system/*` rather than
-  re-implementing them.
+- For UI changes, check the matching Storybook pattern and flag feature-local
+  styling that recreates a shared primitive. Review errors in the full screen
+  for repeated instructions and actions with the same recovery, following
+  [DESIGN.md's Errors section](DESIGN.md#errors).
 
 ## Skip
 

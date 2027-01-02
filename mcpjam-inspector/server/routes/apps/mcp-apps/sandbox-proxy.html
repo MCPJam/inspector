@@ -608,7 +608,8 @@ document.addEventListener('securitypolicyviolation', function(e) {
         // though our injected policy allows it (the recorder then times out and
         // misreports "CSP blocked"). When recording (extraScript present), strip
         // the widget's own CSP metas so only our permissive policy governs. This
-        // relaxation is scoped to the eval editor's armed record target only.
+        // relaxation applies only where the recorder runs: the eval editor's
+        // preview and, while `eval-recorded-cases` is on, Playground apps.
         if (extraScript) {
           html = html.replace(
             /<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi,

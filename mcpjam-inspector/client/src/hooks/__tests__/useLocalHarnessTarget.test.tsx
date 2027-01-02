@@ -380,6 +380,123 @@ describe("the target survives a browser that will not store it", () => {
 });
 
 describe("phases", () => {
+  const windowsWithoutOwnershipProof: LocalHarnessAvailabilityView = {
+    ...AVAILABILITY,
+    platform: "win32",
+    status: "ownership-unprovable",
+    message: "Process ownership could not be verified",
+    available: false,
+    preferredVenue: "hosted",
+    setupAvailable: true,
+  };
+
+  it("offers setup on clean Windows before the pack can prove ownership", async () => {
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: windowsWithoutOwnershipProof,
+    });
+    const { result } = render();
+    await waitFor(() => expect(result.current.phase).toBe("needs-consent"));
+    expect(result.current.requestedTarget).toBeNull();
+    expect(result.current.resolveSendTarget()).toBeNull();
+    expect(startInstallMock).not.toHaveBeenCalled();
+    expect(mintConsentMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps Windows setup available when switching clients on the same harness", async () => {
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: windowsWithoutOwnershipProof,
+    });
+    const { result, rerender } = render();
+    await waitFor(() => expect(result.current.phase).toBe("needs-consent"));
+
+    rerender({ scopeKey: "host-2:claude-code" });
+
+    expect(result.current.availability).toEqual(windowsWithoutOwnershipProof);
+    expect(result.current.phase).toBe("needs-consent");
+    expect(result.current.resolveSendTarget()).toBeNull();
+    expect(fetchAvailabilityMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps setup hidden when the Windows member is ineligible", async () => {
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...windowsWithoutOwnershipProof, setupAvailable: false },
+    });
+    const { result } = render();
+    await waitFor(() => expect(result.current.phase).toBe("unavailable"));
+  });
+
+  it("checks ownership again after install and refuses a ready pack without proof", async () => {
+    const ready = {
+      state: "ready",
+      packVersion: "3.4.0",
+      runtimeRoot: "C:\\runtime",
+      digest: DIGEST,
+    } as const;
+    const cachedGrant = storedConsent({ serverAuthorized: true, token: "" });
+    localStorage.setItem(localHarnessConsentStorageKey(PROJECT), JSON.stringify(cachedGrant));
+    fetchAvailabilityMock
+      .mockResolvedValueOnce({
+        ok: true,
+        availability: {
+          ...windowsWithoutOwnershipProof,
+          preferredVenue: "local",
+          runtimeStatus: { state: "verifying", packVersion: "3.4.0" },
+        },
+      })
+      .mockResolvedValue({
+        ok: true,
+        availability: { ...windowsWithoutOwnershipProof, preferredVenue: "local", runtimeStatus: ready },
+      });
+    fetchRuntimeStatusMock.mockResolvedValue({ ok: true, status: ready });
+
+    const { result } = render();
+    await waitFor(() => expect(result.current.phase).toBe("installing"));
+    await waitFor(() => expect(result.current.phase).toBe("unavailable"), {
+      timeout: 4_000,
+    });
+    expect(fetchAvailabilityMock).toHaveBeenCalledTimes(2);
+    expect(result.current.requestedTarget).toBe("local-native");
+    expect(result.current.runtimeStatus).toEqual(ready);
+    expect(result.current.consent).toMatchObject(cachedGrant);
+    expect(result.current.reason).toBe(windowsWithoutOwnershipProof.message);
+    expect(result.current.resolveSendTarget()).toBeNull();
+
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...AVAILABILITY, platform: "win32", runtimeStatus: ready },
+    });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    const resolveFromReady = result.current.resolveSendTarget;
+    expect(resolveFromReady()).toMatchObject({ target: cachedGrant.target });
+
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...windowsWithoutOwnershipProof, preferredVenue: "local", runtimeStatus: ready },
+    });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.phase).toBe("unavailable"));
+    expect(resolveFromReady()).toBeNull();
+
+    fetchAvailabilityMock.mockResolvedValue({ ok: false, kind: "network", status: null, message: "Offline" });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.availabilityError?.kind).toBe("network"));
+    expect(result.current.availability?.status).toBe("ownership-unprovable");
+    expect(result.current.resolveSendTarget()).toBeNull();
+    expect(resolveFromReady()).toBeNull();
+
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...AVAILABILITY, platform: "win32", runtimeStatus: ready },
+    });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    expect(resolveFromReady()).toMatchObject({ target: cachedGrant.target });
+  });
+
   it("asks for sign-in on a 401, not 'unavailable'", async () => {
     fetchAvailabilityMock.mockResolvedValue({
       ok: false,
@@ -1201,7 +1318,12 @@ describe("a Codex controller is its own harness", () => {
     expect(registerWorkspaceMock).toHaveBeenCalledWith({ useSuggested: true }, "codex");
   });
 
-  it("drops a folder registration that finishes after the harness changed", async () => {
+  it.each([
+    { harnessId: "codex", scopeKey: "host-1:codex" },
+    { projectId: "another-project" },
+    { userKey: "another-user" },
+    { scopeKey: "host-2:claude-code" },
+  ])("drops a folder registration that finishes after switching %o", async (scope) => {
     let release!: (value: unknown) => void;
     registerWorkspaceMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     const rendered = render();
@@ -1210,8 +1332,7 @@ describe("a Codex controller is its own harness", () => {
     act(() => {
       pending = rendered.result.current.chooseWorkspace({ useSuggested: true });
     });
-    rendered.rerender({ harnessId: "codex", scopeKey: "host-1:codex" } as never);
-    await waitFor(() => expect(rendered.result.current.harnessId).toBe("codex"));
+    rendered.rerender(scope);
     let outcome!: { ok: boolean };
     await act(async () => {
       release({ ok: true, workspaceGrantId: "ws_cc", displayRoot: "~/cc" });
@@ -1219,6 +1340,32 @@ describe("a Codex controller is its own harness", () => {
     });
     expect(outcome.ok).toBe(false);
     expect(rendered.result.current.workspace).toBeNull();
+  });
+
+  it.each([
+    { harnessId: "codex" },
+    { projectId: "another-project" },
+    { userKey: "another-user" },
+    { scopeKey: "host-2:claude-code" },
+    { inScope: false },
+  ])("cancels pending first-time setup on switching %o", (scope) => {
+    const { result, rerender } = render();
+    const begin = result.current.beginSetup;
+    const signal = begin();
+    expect(signal.aborted).toBe(false);
+    rerender(scope);
+    expect(signal.aborted).toBe(true);
+    expect(begin().aborted).toBe(true);
+    expect(result.current.beginSetup().aborted).toBe(false);
+  });
+
+  it("cancels first-time setup on unmount and refuses to start it afterward", () => {
+    const { result, unmount } = render();
+    const begin = result.current.beginSetup;
+    const signal = begin();
+    unmount();
+    expect(signal.aborted).toBe(true);
+    expect(begin().aborted).toBe(true);
   });
 
   it("watches Codex's own install attempt after switching from Claude Code's", async () => {

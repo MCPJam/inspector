@@ -30,7 +30,7 @@ describe("harness descriptors", () => {
       cursor: "2026.11.05-86047df",
       "copilot-cli": "1.0.92",
       opencode: "1.18.34",
-      "claude-web": "page-2026-11-20",
+      "claude-web": "page-2026-11-30",
       "chatgpt-web": "page-2026-11-20",
     });
     expect(HARNESS_DESCRIPTORS.cursor.orgKeys).toBe(false);

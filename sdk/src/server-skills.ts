@@ -40,22 +40,26 @@
  */
 
 import type { MCPClientManager } from "./mcp-client-manager/index.js";
+// Imported from their own modules, not the barrel: the barrel loads
+// MCPClientManager, which loads this file, so its exports aren't ready yet.
+import { isSkillNotFoundError } from "./mcp-client-manager/skills-ext.js";
 import {
   MAX_SKILL_RESOURCE_ENTRIES,
   MAX_SKILL_TOTAL_BYTES,
+  type SkillEntry,
+} from "./mcp-client-manager/skills-ext-types.js";
+import {
   SkillIntegrityError,
   checkManifestLimits,
   checkSkillIdentity,
   enumeratedResources,
   findListedResource,
   isDynamicResources,
-  isSkillNotFoundError,
   sha256HexOfText,
   verifyDigest,
   verifySize,
   verifySkillMarkdown,
-  type SkillEntry,
-} from "./mcp-client-manager/index.js";
+} from "./mcp-client-manager/skills-integrity.js";
 import {
   listAllServerSkills,
   type SkillListingCacheAttributes,
@@ -509,9 +513,10 @@ async function readResourceText(
   maxBytes: number,
   read?: ServerSkillFileReader
 ): Promise<string> {
+  // The digest cache missed; the MCP cache may still hold older bytes for this URI.
   const result = (await (read
     ? read(uri)
-    : manager.readResource(serverId, { uri }))) as {
+    : manager.readResource(serverId, { uri }, { cacheMode: "refresh" }))) as {
     contents?: Array<{ text?: string; blob?: string; mimeType?: string }>;
   };
   const first = result.contents?.[0];

@@ -40,7 +40,12 @@ vi.mock("../../../services/evals/route-helpers.js", async (original) => ({
 }));
 import { prepareEvalRun } from "../evals";
 
-const HOST = { harness: "chatgpt-web", modelId: "chatgpt-web/default", serverIds: ["s1"] };
+const HOST = {
+  id: "host-config-1",
+  harness: "chatgpt-web",
+  modelId: "chatgpt-web/default",
+  serverIds: ["s1"],
+};
 
 function start() {
   return prepareEvalRun(
@@ -107,6 +112,8 @@ describe("a web client's suite run start", () => {
     });
     await prepared.execute();
     expect(mocks.run).toHaveBeenCalled();
+    const runnerOptions = mocks.run.mock.calls[0]![0] as Record<string, any>;
+    expect(runnerOptions.suiteHostConfig.id).toBe(HOST.id);
   });
 
   it("stops the run with the backend's reason when its accounts can't be frozen", async () => {

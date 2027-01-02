@@ -47,6 +47,7 @@ test("buildTasksConformanceConfig expands categories into check ids", () => {
 
   assert.deepEqual(config.checkIds, [
     "tasks-result-type-discipline",
+    "tasks-created-task-readable",
     "tasks-undeclared-creation-refused",
   ]);
 });
@@ -59,6 +60,7 @@ test("buildTasksConformanceConfig drops the removed dispatch category, and refus
   });
   assert.deepEqual(mixed.checkIds, [
     "tasks-result-type-discipline",
+    "tasks-created-task-readable",
     "tasks-undeclared-creation-refused",
   ]);
 
@@ -106,6 +108,7 @@ test("buildTasksConformanceConfig maps the undeclared-capability checks to their
   });
   assert.deepEqual(creation.checkIds, [
     "tasks-result-type-discipline",
+    "tasks-created-task-readable",
     "tasks-undeclared-creation-refused",
   ]);
 
@@ -120,10 +123,17 @@ test("buildTasksConformanceConfig maps the undeclared-capability checks to their
     "tasks-undeclared-capability-rejected",
     "tasks-invalid-task-id-rejected",
     "tasks-status-payload-shape",
+    "tasks-get-status-valid",
     "tasks-cancel-ack-shape",
     "tasks-update-ack-shape",
+    "tasks-input-requests-complete",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
     "tasks-ttl-integer-shape",
     "tasks-undeclared-capability-names-requirements",
+    "tasks-partial-update-keeps-unanswered",
+    "tasks-listen-no-progress-or-log",
   ]);
 });
 

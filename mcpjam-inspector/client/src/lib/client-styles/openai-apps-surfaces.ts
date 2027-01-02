@@ -69,3 +69,15 @@ export const OPENAI_APPS_DESKTOP_SURFACE: ResolvedOpenAiAppsCapabilities = {
   getFileDownloadUrl: false,
   requestCheckout: false,
 };
+
+/**
+ * The `window.openai` surface of the ChatGPT iOS and Android apps: ChatGPT's
+ * full surface minus file selection, the open-in-app URL and height
+ * notifications, which the probe found undefined on both phones.
+ */
+export const OPENAI_APPS_MOBILE_SURFACE: ResolvedOpenAiAppsCapabilities = {
+  ...OPENAI_APPS_FULL_SURFACE,
+  notifyIntrinsicHeight: false,
+  setOpenInAppUrl: false,
+  selectFiles: false,
+};

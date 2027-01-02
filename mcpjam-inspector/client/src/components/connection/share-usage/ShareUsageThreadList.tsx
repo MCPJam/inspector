@@ -175,6 +175,7 @@ export function ThreadCard({
     (rating != null && rating <= 2) || (rating === 3 && hasComment);
   const preview = thread.firstMessagePreview?.trim() || thread.themeClusterLabel;
   const title = thread.visitorDisplayName ?? "Anonymous";
+  const showStatusDots = thread.sourceType !== "swarm";
 
   return (
     <button
@@ -191,14 +192,14 @@ export function ThreadCard({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold leading-5 text-card-foreground">
           <span className="truncate">{title}</span>
-          {thread.synthetic === true ? (
+          {showStatusDots && thread.synthetic === true ? (
             <span
               className="size-1.5 shrink-0 rounded-full bg-muted-foreground/40"
               aria-label="Synthetic session"
               role="img"
             />
           ) : null}
-          {thread.readiness ? (
+          {showStatusDots && thread.readiness ? (
             <SessionReadinessBadge readiness={thread.readiness} />
           ) : null}
           {thread.surface === "preview" ? (

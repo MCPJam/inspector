@@ -57,6 +57,8 @@ export type PluginFormOperation = z.infer<typeof pluginFormOperationSchema>;
 
 export const pluginFormFileServicesSchema = z.strictObject({
   operation: pluginFormOperationSchema.optional(),
+  /** A chat form's tool call, whose result applies the answer. */
+  toolCallId: z.string().min(1).max(128).optional(),
   userResources: z.boolean(),
   userResourceKinds: z
     .array(z.enum(["file", "directory"]))

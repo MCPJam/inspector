@@ -35,6 +35,11 @@ export const HARNESS_SCOPE_STEP_UP_CORRELATION_QUERY =
  */
 export const HARNESS_EVIDENCE_TURN_HEADER = "X-MCPJam-Harness-Turn";
 
+/** What Claude Code shows the model for one tool-name segment. */
+export function runtimeToolNameSegment(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
 /** One server, resolved to its MCPJam proxy endpoint + per-turn token. */
 export interface HarnessProxyServerInput {
   /** The MCPJam serverId (used as the key→name source for tool mapping). */

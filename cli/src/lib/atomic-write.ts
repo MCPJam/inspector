@@ -27,7 +27,14 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  open,
+  rename,
+  unlink,
+  type FileHandle,
+} from "node:fs/promises";
 import path from "node:path";
 
 export type AtomicWriteOptions = {
@@ -35,6 +42,12 @@ export type AtomicWriteOptions = {
   mode?: number;
   /** Create the destination's parent directories first. Defaults to `false`. */
   createParents?: boolean;
+  /**
+   * Replace a destination that already exists. Defaults to `true`. When
+   * `false`, publishing fails with `EEXIST` if the destination exists at that
+   * moment, so a file another process created while the write ran is kept.
+   */
+  replace?: boolean;
 };
 
 /**
@@ -46,6 +59,24 @@ export type AtomicWriteOptions = {
 export async function writeFileAtomic(
   destinationPath: string,
   body: string,
+  options: AtomicWriteOptions = {}
+): Promise<string> {
+  return writeFileAtomicWith(
+    destinationPath,
+    (file) => file.writeFile(body, "utf8"),
+    options
+  );
+}
+
+/**
+ * {@link writeFileAtomic} for content written in pieces, such as a download
+ * too large to hold in memory. `write` gets the temporary file open for
+ * writing; the destination is replaced only once it resolves, and is left
+ * untouched if it throws.
+ */
+export async function writeFileAtomicWith(
+  destinationPath: string,
+  write: (file: FileHandle) => Promise<void>,
   options: AtomicWriteOptions = {}
 ): Promise<string> {
   const resolved = path.resolve(process.cwd(), destinationPath);
@@ -63,21 +94,18 @@ export async function writeFileAtomic(
     if (options.createParents) {
       await mkdir(path.dirname(resolved), { recursive: true });
     }
-    await writeFile(temporary, body, {
-      encoding: "utf8",
-      mode: options.mode ?? 0o644,
-    });
-    // Flush before the rename. Without this the rename can be durable while
-    // the bytes it points at are not, which after a crash leaves a file that
-    // exists and is empty — the failure mode this whole function exists to
-    // prevent, just moved one layer down.
-    const handle = await open(temporary, "r+");
+    const handle = await open(temporary, "wx", options.mode ?? 0o644);
     try {
+      await write(handle);
+      // Flush before the rename. Without this the rename can be durable while
+      // the bytes it points at are not, which after a crash leaves a file that
+      // exists and is empty — the failure mode this whole function exists to
+      // prevent, just moved one layer down.
       await handle.sync();
     } finally {
       await handle.close();
     }
-    await rename(temporary, resolved);
+    await publish(temporary, resolved, options.replace ?? true);
     renamed = true;
     // `rename` is atomic for a READER the instant it returns, but it is not
     // yet DURABLE: the new directory entry can still be sitting in the page
@@ -94,12 +122,43 @@ export async function writeFileAtomic(
     // failed before the file existed, and a cleanup failure must not mask the
     // original error.
     if (!renamed) {
-      await unlink(temporary).catch(() => {});
+      await removeQuietly(temporary);
     }
     throw error;
   }
 
   return resolved;
+}
+
+/** Best-effort removal of the temp file; a failure here must not hide the real error. */
+const removeQuietly = (file: string) => unlink(file).catch(() => {});
+
+/**
+ * Move the finished temp file to `destination`.
+ *
+ * With `replace: false` a hard link does it, because `link` fails with
+ * `EEXIST` where `rename` would overwrite, and the check and the publish are
+ * one step. A filesystem without hard links (FAT, some network mounts) fails
+ * `link` with another code; there the rename is used, and a file created in
+ * the last instant can still be replaced.
+ */
+async function publish(
+  temporary: string,
+  destination: string,
+  replace: boolean
+): Promise<void> {
+  if (replace) {
+    await rename(temporary, destination);
+    return;
+  }
+  try {
+    await link(temporary, destination);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+    await rename(temporary, destination);
+    return;
+  }
+  await removeQuietly(temporary);
 }
 
 /**

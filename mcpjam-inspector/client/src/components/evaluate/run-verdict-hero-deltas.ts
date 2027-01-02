@@ -65,6 +65,8 @@ export type HeroPairingPass = {
   failed: number;
   pending: number;
   cancelled: number;
+  /** Ended as "Left the recording": reported apart, outside the pass rate. */
+  leftRecording: number;
   total: number;
   delta: HeroStatDelta | null;
   /**
@@ -309,6 +311,7 @@ export function buildHeroPairings({
       failed: counts.failed,
       pending: counts.pending,
       cancelled: counts.cancelled,
+      leftRecording: counts.leftRecording,
       total: target.iterations.length,
       delta: buildPassedDelta(counts.passed, previousCounts?.passed ?? null),
       passRate,

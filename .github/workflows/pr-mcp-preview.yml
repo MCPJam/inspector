@@ -50,7 +50,7 @@ concurrency:
 
 env:
   PREVIEW_COMMENT_MARKER: "<!-- mcpjam-mcp-preview -->"
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
 
 jobs:
   upsert-mcp-preview:

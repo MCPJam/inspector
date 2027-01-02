@@ -8,7 +8,17 @@ import catalog from "../telemetry-catalog.generated.json";
 import { expectTelemetryFields } from "./explain-telemetry";
 
 describe("strict log boundary", () => {
-  it.each(["timeout", "transport_failed", "model_reported_missing"])(
+  it("keeps only bounded admission diagnostics", () => {
+    const fields = { admissionReason: "admission_inactive", admissionPhase: "renew", leaseState: "expired" };
+    expect(buildStrictLogRow("http.request.completed", fields)).toMatchObject(fields);
+    expect(buildStrictLogRow("http.request.failed", { admissionReason: "private text" })).not.toHaveProperty("admissionReason");
+  });
+  it.each([
+    "timeout",
+    "transport_failed",
+    "model_failed",
+    "model_reported_missing",
+  ])(
     "retains the bounded swarm setup reason %s",
     (setupReason) => {
       const row = buildLegacyLogRow(
@@ -123,6 +133,30 @@ describe("strict log boundary", () => {
       statusCode: 200,
       ingestStatusCode: 503,
     });
+  });
+  it("keeps a deployment name and host only from server context", () => {
+    const deployment = {
+      deploymentName: "pr-8030",
+      deploymentHost: "mcp-inspector-pr-8030.up.railway.app",
+    };
+    expect(
+      buildStrictLogRow("http.request.completed", deployment),
+    ).toMatchObject(deployment);
+    const fromPayload = buildStrictLogRow(
+      "http.request.completed",
+      {},
+      deployment,
+    );
+    expect(fromPayload).not.toHaveProperty("deploymentName");
+    expect(fromPayload).not.toHaveProperty("deploymentHost");
+  });
+  it("drops a deployment name or host that is not one", () => {
+    const row = buildStrictLogRow("http.request.completed", {
+      deploymentName: "pr-1 PRIVATE_SENTINEL",
+      deploymentHost: "https://user:pass@example.com/path",
+    });
+    expect(row).not.toHaveProperty("deploymentName");
+    expect(row).not.toHaveProperty("deploymentHost");
   });
   it("retains the typed unattested-IP containment signal", () => {
     expect(buildStrictLogRow("llm_spend_unattested_ip_pooled", { environment: "prod" }))

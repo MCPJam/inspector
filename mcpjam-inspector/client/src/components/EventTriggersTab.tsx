@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { useAuth } from "@workos-inc/authkit-react";
 import { toast } from "sonner";
@@ -14,7 +15,11 @@ import { EmptyState } from "./ui/empty-state";
 import { track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { canManageHosts, useViewerProjectRole } from "@/hooks/useProjects";
-import { EVENT_SUBSCRIPTIONS_API } from "@/lib/apis/mcp-events-api";
+import { useSoftQuery } from "@/hooks/use-soft-query";
+import {
+  EVENT_SUBSCRIPTIONS_API,
+  type HostedEventSubscriptionRow,
+} from "@/lib/apis/mcp-events-api";
 import {
   CURRENT_USER_QUERY,
   EVENT_TRIGGERS_API,
@@ -49,10 +54,12 @@ function errorMessage(error: unknown, fallback: string): string {
 type Selection = { kind: "new" } | { kind: "trigger"; id: string } | null;
 
 function TriggersWorkspace({ projectId, initialTriggerId }: { projectId: string; initialTriggerId?: string | null }) {
-  const triggers = useQuery(EVENT_TRIGGERS_API.list, { projectId });
-  const subscriptionRows = useQuery(EVENT_SUBSCRIPTIONS_API.list, {
-    projectId,
-  });
+  const { data: triggers, error: triggersError } = useSoftQuery<
+    EventTriggerRow[]
+  >(getFunctionName(EVENT_TRIGGERS_API.list), { projectId });
+  const { data: subscriptionRows, error: subscriptionsError } = useSoftQuery<
+    HostedEventSubscriptionRow[]
+  >(getFunctionName(EVENT_SUBSCRIPTIONS_API.list), { projectId });
   // The caller as the backend sees them. Only a subscription's owner can set
   // up, edit or enable its triggers (runs use the owner's credentials).
   const currentUserId = useQuery(CURRENT_USER_QUERY, {})?._id;
@@ -183,6 +190,14 @@ function TriggersWorkspace({ projectId, initialTriggerId }: { projectId: string;
       );
     }
   };
+
+  if (triggersError || subscriptionsError) {
+    return (
+      <p role="alert" className="p-5 text-xs text-destructive">
+        Could not load background triggers. Reload the page to try again.
+      </p>
+    );
+  }
 
   const list = (
     <div className="flex h-full min-h-0 flex-col border-r border-border">

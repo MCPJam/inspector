@@ -38,6 +38,17 @@ beforeEach(() => {
   });
 });
 describe("settings transport ownership", () => {
+  it("checks a retained panel without reading or saving over its draft", async () => {
+    const signal = new AbortController().signal;
+    const session = await createServerSettingsApi(scope, "server", vi.fn()).open(signal);
+    session.controller.edit("count", 7);
+    expect(await session.isCurrent(signal)).toBe(true);
+    f.fetch.mockResolvedValueOnce(response({ instanceToken: "replacement" }));
+    expect(await session.isCurrent(signal)).toBe(false);
+    expect(calls.filter(({ path }) => path.endsWith("/read"))).toHaveLength(1);
+    expect(calls.some(({ path }) => path.endsWith("/update"))).toBe(false);
+    await session.close();
+  });
   it("preserves the server-resolved action title", async () => {
     const original = f.fetch.getMockImplementation()!;
     f.fetch.mockImplementation(async (path, init) =>

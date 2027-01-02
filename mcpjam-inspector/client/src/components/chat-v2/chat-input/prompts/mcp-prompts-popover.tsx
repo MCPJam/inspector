@@ -17,7 +17,14 @@ import {
 import { cn } from "@/lib/chat-utils";
 import { MessageSquareCode, ListChecks, Loader2 } from "lucide-react";
 
-import { useEffect, useMemo, useState, FormEvent, useCallback } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  FormEvent,
+  useCallback,
+} from "react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Dialog,
@@ -195,9 +202,14 @@ export function PromptsPopover({
     [onPromptSelected],
   );
 
+  // One request per pick, answered with the callback from the render where it
+  // started: a parent re-render while it loads must not request it again.
+  const requestedPrompt = useRef<PromptListItem | null>(null);
   useEffect(() => {
     // Handle prompt click
     (async () => {
+      if (selectedPrompt === requestedPrompt.current) return;
+      requestedPrompt.current = selectedPrompt;
       if (!selectedPrompt) {
         return;
       }

@@ -272,7 +272,7 @@ export function describeConformanceScore(score: ConformanceScore): string {
   // Named, never silent: a reader has to be able to tell "this run asked 36
   // questions and scored all of them" from "it asked 39 and scored 36".
   if ((score.pending ?? 0) > 0) {
-    parts.push(`${score.pending} pending (unscored by this profile)`);
+    parts.push(`${score.pending} pending (unscored)`);
   }
   const version = score.protocolVersion ? ` [${score.protocolVersion}]` : "";
   return `${score.score}/100 — ${parts.join(", ")}${version}`;
@@ -346,7 +346,8 @@ export function scoreFromAppsResult(
   return scoreFromWarningChecks(
     result.checks,
     result.protocolVersion,
-    undefined,
+    // Set only when an unscored check (`UNSCORED_MCP_APPS_CHECK_IDS`) ran.
+    result.profile,
     // The typed advice channel, read like the Tasks suite's. A "Deprecation
     // Notice" costs 0 points only because it is `informational`; without
     // that flag the tier mapping below would charge it as a SHOULD.
@@ -420,13 +421,12 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = scorableOAuthIds(options?.unscoredCheckIds);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
-    const unscoredIds = new Set(unscored);
     const pending = result.steps.filter((step) =>
-      unscoredIds.has(step.step)
+      unscored.has(step.step)
     ).length;
     return scoreFromCounts(
       {
@@ -458,6 +458,6 @@ export function scoreFromOAuthResult(
         tier: warning.specStrength === "MAY" ? "may" : "should",
       })),
     result.protocolVersion,
-    unscored.length > 0 ? { pendingCheckIds: [...unscored] } : undefined
+    { pendingCheckIds: [...unscored] }
   );
 }

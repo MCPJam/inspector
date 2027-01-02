@@ -23,8 +23,22 @@ describe("getSubsectionsForGroup", () => {
       "Iterations",
       "Quality gate",
       "Evaluators",
+      "Grading",
     ]);
     expect(subs.some((sub) => sub.target.type === "stage")).toBe(false);
+  });
+
+  it("lists every limit row, with the case limit after the clocks", () => {
+    expect(
+      getSubsectionsForGroup("limits", base).map((sub) => sub.label),
+    ).toEqual([
+      "Per-turn timeout",
+      "Per-tool-call timeout",
+      "Per-iteration timeout",
+      "Whole-run timeout",
+      "Model call retries",
+      "Max concurrent cases",
+    ]);
   });
 
   it("keeps the same rail whichever criterion decides the suite", () => {
@@ -40,6 +54,7 @@ describe("getSubsectionsForGroup", () => {
       "Iterations",
       "Quality gate",
       "Evaluators",
+      "Grading",
     ]);
   });
 
