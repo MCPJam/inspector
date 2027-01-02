@@ -5,6 +5,7 @@ import { useSuiteHarnessTargets } from "@/hooks/use-suite-harness-targets";
 import { explicitModelIds } from "@/components/environment-composer/environment-stack";
 import type { GeneratedDraft } from "@/lib/mcpjam-agent/eval-workspace";
 import { EVAL_DESCRIBE_ONLY_AGENT } from "@/shared/eval-agent-scope";
+import { isGenerationServerDiscoveryError } from "@/shared/eval-generation-errors";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Loader2, Trash2 } from "lucide-react";
 import {
@@ -25,7 +26,10 @@ import { Button } from "@mcpjam/design-system/button";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Input } from "@mcpjam/design-system/input";
 import { CaseSpine } from "./case-spine/case-spine";
+import { GeneratedDraftSteps } from "./case-steps/draft-case-steps";
+import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-editor-enabled";
 import { caseViewModel } from "./case-workspace/case-view-model";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 import {
   useEvalGeneration,
   evalSuiteKey,
@@ -80,13 +84,38 @@ function isModelContractError(message: string): boolean {
         issue && typeof issue === "object" && "code" in issue && "path" in issue,
     );
   } catch {
-    return false;
+    // Backend caps job.error at 2,000 chars, which can truncate a serialized
+    // Zod issue array mid-JSON. Still recognize it so raw Zod text never shows.
+    return (
+      /"code"\s*:\s*"[^"]+"/.test(trimmed) && /"path"\s*:\s*\[/.test(trimmed)
+    );
   }
 }
 
-export function describeEvalDraftError(message: string): string {
-  if (isModelContractError(message))
-    return "The model's reply did not match the case contract. Retrying.";
+function isModelReplyParseError(message: string): boolean {
+  const trimmed = message.trim();
+  return (
+    /^invalid_output:/i.test(trimmed) ||
+    /Unexpected (?:non-whitespace character after JSON|end of JSON input|token .*JSON)/i.test(
+      trimmed,
+    ) ||
+    /Unterminated string in JSON/i.test(trimmed) ||
+    /in JSON at position \d+/i.test(trimmed)
+  );
+}
+
+export function describeEvalDraftError(
+  message: string,
+  options?: { retrying?: boolean },
+): string {
+  if (isGenerationServerDiscoveryError(message)) {
+    return message;
+  }
+  if (isModelContractError(message) || isModelReplyParseError(message)) {
+    return options?.retrying
+      ? "The model's reply did not match the case contract. Retrying."
+      : "Couldn't generate valid cases from the model's reply. Try generating again.";
+  }
   return (
     describeMCPJamLimitMessage(message) ??
     (isWriteConflictMessage(message) ? WRITE_CONFLICT_MESSAGE : message)
@@ -120,6 +149,7 @@ export function EvalGeneratedDrafts({
   hideChat = false,
   saveVisibleOnly = false,
   defaultOpen = true,
+  onChangeServers,
 }: {
   projectId: string;
   suiteId: string;
@@ -128,6 +158,8 @@ export function EvalGeneratedDrafts({
   hideChat?: boolean;
   saveVisibleOnly?: boolean;
   defaultOpen?: boolean;
+  /** Open suite settings when a saved authoring job failed due to a deleted server. */
+  onChangeServers?: () => void;
 }) {
   const scope: EvalAgentScope = {
     kind: "evals",
@@ -139,6 +171,7 @@ export function EvalGeneratedDrafts({
   };
   const [reviewing, setReviewing] = useState<string | null>(null);
   const state = useEvalGeneration((s) => s.suites[evalSuiteKey(scope)]);
+  const stepsEditor = useTestCaseStepsEditorEnabled() === true;
   useEffect(() => {
     if (state?.authoringJobId)
       void followAuthoringJob({ projectId, suiteId }, state.authoringJobId);
@@ -275,19 +308,32 @@ export function EvalGeneratedDrafts({
               {statusLine}
             </p>
           )}
-          {state.authoringJobId && (
-            <Button
-              // Stopping is the way out, not the thing the reader came to do,
-              // so it does not carry an outline against the primary action.
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                void controlAuthoringJob(scope, running ? "cancel" : "retry")
-              }
-            >
-              {running ? `Cancel ${noun}` : `Try the ${noun} again`}
-            </Button>
-          )}
+          {state.authoringJobId &&
+            (running ? (
+              <Button
+                // Stopping is the way out, not the thing the reader came to do,
+                // so it does not carry an outline against the primary action.
+                variant="ghost"
+                size="sm"
+                onClick={() => void controlAuthoringJob(scope, "cancel")}
+              >
+                {`Cancel ${noun}`}
+              </Button>
+            ) : isDeletedServerError(state.error) ? (
+              onChangeServers && (
+                <Button variant="outline" size="sm" onClick={onChangeServers}>
+                  Suite settings
+                </Button>
+              )
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void controlAuthoringJob(scope, "retry")}
+              >
+                {`Try the ${noun} again`}
+              </Button>
+            ))}
           {state.drafts.length > 0 && (
             <Button
               size="sm"
@@ -315,7 +361,7 @@ export function EvalGeneratedDrafts({
               the generation workspace. */}
           {!saveVisibleOnly && state.error && (
             <p role="alert" className="text-sm text-destructive">
-              {describeEvalDraftError(state.error)}
+              {describeEvalDraftError(state.error, { retrying: running })}
             </p>
           )}
           {visibleDrafts.map((draft) => {
@@ -406,36 +452,45 @@ export function EvalGeneratedDrafts({
                         disabled={locked}
                       />
                     )}
-                    <CaseSpine
-                      steps={caseViewModel("draft", draft.input).steps}
-                      matchOptions={draft.input.matchOptions}
-                      onMatchOptionsChange={(matchOptions) =>
-                        editGeneratedDraft(scope, draft.id, draft.revision, {
-                          matchOptions,
-                        })
-                      }
-                      expectedOutput={draft.input.expectedOutput}
-                      onExpectedOutputChange={(expectedOutput) =>
-                        editGeneratedDraft(scope, draft.id, draft.revision, {
-                          expectedOutput,
-                        })
-                      }
-                      predicates={draft.input.predicates}
-                      onPredicatesChange={(predicates) =>
-                        editGeneratedDraft(scope, draft.id, draft.revision, {
-                          predicates,
-                        })
-                      }
-                      availableTools={state?.availableTools ?? []}
-                      suiteServers={state?.suiteServers ?? []}
-                      evalValidationBorderClass="border-border"
-                      readOnly={locked}
-                      onStepsChange={(steps) =>
-                        editGeneratedDraft(scope, draft.id, draft.revision, {
-                          steps,
-                        })
-                      }
-                    />
+                    {stepsEditor ? (
+                      <GeneratedDraftSteps
+                        scope={scope}
+                        generated={draft}
+                        availableTools={state?.availableTools ?? []}
+                        readOnly={locked}
+                      />
+                    ) : (
+                      <CaseSpine
+                        steps={caseViewModel("draft", draft.input).steps}
+                        matchOptions={draft.input.matchOptions}
+                        onMatchOptionsChange={(matchOptions) =>
+                          editGeneratedDraft(scope, draft.id, draft.revision, {
+                            matchOptions,
+                          })
+                        }
+                        expectedOutput={draft.input.expectedOutput}
+                        onExpectedOutputChange={(expectedOutput) =>
+                          editGeneratedDraft(scope, draft.id, draft.revision, {
+                            expectedOutput,
+                          })
+                        }
+                        predicates={draft.input.predicates}
+                        onPredicatesChange={(predicates) =>
+                          editGeneratedDraft(scope, draft.id, draft.revision, {
+                            predicates,
+                          })
+                        }
+                        availableTools={state?.availableTools ?? []}
+                        suiteServers={state?.suiteServers ?? []}
+                        evalValidationBorderClass="border-border"
+                        readOnly={locked}
+                        onStepsChange={(steps) =>
+                          editGeneratedDraft(scope, draft.id, draft.revision, {
+                            steps,
+                          })
+                        }
+                      />
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-2">

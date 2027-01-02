@@ -16,12 +16,18 @@ import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { passthroughRateLimitMiddleware } from "../../middleware/passthrough-rate-limit.js";
 import { mcpEgressRateLimitMiddleware } from "../../middleware/mcp-egress-rate-limit.js";
 import { mcpOperationRateLimit } from "../../middleware/mcp-operation-rate-limit.js";
+import { provisionSignedInAccount } from "../../middleware/provision-signed-in-account.js";
 import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
 // The guest allowlist lives in its own module so `requireVerifiedAuth` can
 // ask the same question without importing this router (a cycle).
 import { isGuestAllowedV1Request } from "./guest-allowed-paths.js";
 import servers from "./servers.js";
 import serverGroups from "./server-groups.js";
+import mockServers from "./mock-servers.js";
+import mockRuns from "./mock-runs.js";
+import mockSignIns from "./mock-sign-ins.js";
+import review from "./review.js";
+import climbs from "./climbs.js";
 import serverConnections from "./server-connections.js";
 import tools from "./tools.js";
 import prompts from "./prompts.js";
@@ -29,6 +35,10 @@ import resources from "./resources.js";
 import serverSkills from "./server-skills.js";
 import exporter from "./export.js";
 import evals from "./evals.js";
+import goalDiscovery from "./goal-discovery.js";
+import evalPersonaAccounts from "./eval-persona-accounts.js";
+import evalCoverage from "./eval-coverage.js";
+import evalJourneys from "./eval-journeys.js";
 import clients from "./clients.js";
 import harness from "./harness.js";
 import builtInTools from "./built-in-tools.js";
@@ -39,9 +49,16 @@ import goals from "./goals.js";
 import personas from "./personas.js";
 import secrets from "./secrets.js";
 import traceDestinations from "./trace-destinations.js";
+import exportDestinations from "./export-destinations.js";
 import feedback from "./feedback.js";
 import swarms from "./swarms.js";
 import swarmInsights from "./swarm-insights.js";
+import swarmRunReads from "./swarm-run-reads.js";
+import toolErrors from "./tool-errors.js";
+import swarmRunLaunch from "./swarm-run-launch.js";
+import swarmRunJudge from "./swarm-run-judge.js";
+import reports from "./reports.js";
+import reportEvents from "./report-events.js";
 import swarmGenerateV1 from "./swarm-generate.js";
 import scenarios from "./scenarios.js";
 import studies from "./studies.js";
@@ -55,13 +72,17 @@ import conformanceIngest from "./conformance-ingest.js";
 import agent from "./agent.js";
 import proposedActionsRoutes from "./proposed-actions.js";
 import oauth from "./oauth.js";
+import heldConnectors from "./held-connectors.js";
 import serverAccounts from "./server-accounts.js";
 import catalog from "./catalog.js";
 import chatSessions from "./chat-sessions.js";
+import sessionExports from "./session-exports.js";
 import widgets from "./widgets.js";
 import widgetSessions from "./widget-sessions.js";
 import registry from "./registry.js";
 import organizations from "./organizations.js";
+import meFeatures from "./me-features.js";
+import reportPreferences from "./report-preferences.js";
 import evalChecks from "./eval-checks.js";
 import spendBudget from "./spend-budget.js";
 import projects from "./projects.js";
@@ -72,12 +93,17 @@ import hostCatalog from "./host-catalog.js";
 import browserSessions from "./browser-sessions.js";
 import tunnels from "./tunnels.js";
 import readiness from "./readiness.js";
+import reportExport from "./report-export.js";
 import directoryReviewerAttempts from "./directory-reviewer-attempts.js";
 import directorySubmissions from "./directory-submissions.js";
+import publishingPacks from "./publishing-packs.js";
 import directorySubmissionHandoff from "./directory-submission-handoff.js";
 import directoryTestPlans from "./directory-test-plans.js";
 import directorySubmissionEvals from "./directory-submission-evals.js";
 import conformanceRuns from "./conformance-runs.js";
+import productionTrafficOtlp from "./production-traffic-otlp.js";
+import productionTrafficReads from "./production-traffic-reads.js";
+import productionTrafficAdmin from "./production-traffic-admin.js";
 import { v1Error, v1OnError } from "./envelope.js";
 
 const v1 = new Hono();
@@ -89,6 +115,12 @@ const v1 = new Hono();
 // share-link previews. GET-only router; no project/user data.
 v1.route("/", hostCatalog);
 v1.route("/", publicModels);
+// The production traffic OTLP receiver also mounts BEFORE the bearer
+// middleware: its caller is an OpenTelemetry exporter holding a producer
+// credential, which is not a user, and the route verifies that credential
+// against Convex itself on every batch. POST-only, one exact path; the
+// production traffic reads and admin routes mount below with the user routes.
+v1.route("/", productionTrafficOtlp);
 
 // Every v1 live-op route requires bearer auth + guest rate limiting, matching
 // the /api/web/* MCP operation routes.
@@ -135,6 +167,11 @@ v1.use("*", async (c, next) => {
   return next();
 });
 
+// Someone who signs in through the hosted MCP server or the CLI never opens the
+// web app, which is what creates an MCPJam account. Create it before any route
+// resolves them, once per user per replica. Never refuses a request.
+v1.use("*", provisionSignedInAccount);
+
 // MJ-012, per server: the same budget `/api/web` puts on its tools, resources
 // and prompts routes, keyed on (verified principal, `:serverId`, family) and
 // shared with them — a caller does not get a second budget by switching
@@ -154,6 +191,7 @@ for (const family of ["tools", "resources", "prompts"] as const) {
  * the mounts, so a refused launch reaches no router.
  */
 export const V1_EVAL_LAUNCH_ROUTES = [
+  "/projects/:projectId/climbs/:climbId/launch",
   "/projects/:projectId/eval-runs",
   "/projects/:projectId/eval-run-groups",
   "/projects/:projectId/eval-runs/:runId/rerun",
@@ -180,6 +218,13 @@ v1.route("/", servers);
 // Convex reads are membership-gated and creating one is a member write, so
 // there is no share-link flow that needs them.
 v1.route("/", serverGroups);
+// Mock servers (guest-DENIED by default).
+v1.route("/", mockServers);
+v1.route("/", mockRuns);
+v1.route("/", mockSignIns);
+// Session review and climbs (guest-DENIED by default; the backend holds the flags).
+v1.route("/", review);
+v1.route("/", climbs);
 v1.route("/", serverConnections);
 v1.route("/", tools);
 v1.route("/", prompts);
@@ -187,7 +232,13 @@ v1.route("/", resources);
 v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
+v1.route("/", evalPersonaAccounts);
+v1.route("/", evalCoverage);
+v1.route("/", goalDiscovery);
+v1.route("/", evalJourneys);
 v1.route("/", readiness);
+// Evaluation report PDFs (guest-DENIED: a report belongs to a project member).
+v1.route("/", reportExport);
 // Reviewer sign-in attempts, under their submission: guest-DENIED like it.
 v1.route("/", directoryReviewerAttempts);
 // Directory submissions and the directory flows they rehearse. Guest-DENIED
@@ -195,6 +246,7 @@ v1.route("/", directoryReviewerAttempts);
 // and a run started here dials the submission's server.
 v1.route("/", directorySubmissions);
 v1.route("/", directorySubmissionHandoff);
+v1.route("/", publishingPacks);
 v1.route("/", directoryTestPlans);
 v1.route("/", directorySubmissionEvals);
 v1.route("/", conformanceRuns);
@@ -245,6 +297,9 @@ v1.route("/", secrets);
 // same terms as secrets (`guest-allowed-paths.ts` is default-deny and there is
 // deliberately NO entry for `/trace-destinations`).
 v1.route("/", traceDestinations);
+// EXPORT DESTINATIONS: an organization's own bucket for session exports.
+// Credentials are write-only; guest-DENIED like trace destinations.
+v1.route("/", exportDestinations);
 // PLATFORM FEEDBACK (`send_feedback`) — a signed-in caller's report about
 // MCPJam itself, stored in MCPJam's own database and sent to the MCPJam team.
 // Guest-DENIED: `guest-allowed-paths.ts` is default-deny and there is
@@ -257,6 +312,20 @@ v1.route("/", swarms);
 // ungated (an empty result leaks nothing); REQUESTING wave insights spends
 // against the org's shared daily ledger.
 v1.route("/", swarmInsights);
+// One swarm run and its sessions. Reads; Convex checks project membership.
+v1.route("/", swarmRunReads);
+// A run's failed tool calls, grouped. A read of up to 20 seconds; Convex
+// checks project membership.
+v1.route("/", toolErrors);
+// Launching, planning, stopping and resuming a swarm run. Launching SPENDS;
+// launch and resume are refused while this process drains.
+v1.route("/", swarmRunLaunch);
+v1.route("/", swarmRunJudge);
+// Evaluation reports, in beta behind the backend's `evaluation-reports` gate.
+// Approving checkpoint 2 launches paid runs and is refused while this process
+// drains. Guest-DENIED: no GUEST_ALLOWED_V1_RULES entry matches these.
+v1.route("/", reports);
+v1.route("/", reportEvents);
 // Scenarios — publishing a project environment for user testing. WRITES, so
 // they live here rather than in the read-proxy catalog. Guest-DENIED by
 // default: no GUEST_ALLOWED_V1_RULES entry matches these, and the existing
@@ -297,6 +366,7 @@ v1.route("/", agent);
 // GUEST_ALLOWED_V1_RULES entry) — every approved action spends.
 v1.route("/", proposedActionsRoutes);
 v1.route("/", oauth);
+v1.route("/", heldConnectors);
 // SERVER ACCOUNTS — the accounts a saved server signs in with. Tokens are
 // WRITE-ONLY: nothing here returns one. Guest-DENIED: `guest-allowed-paths.ts`
 // is default-deny and there is deliberately NO entry for `/accounts`.
@@ -311,6 +381,9 @@ v1.route("/", serverAccounts);
 // allowlist entry is the exact-match `/^\/chat-sessions$/`, so no subpath
 // here matches it, and a turn spends hosted-model credits.
 v1.route("/", chatSessions);
+// Session exports: full transcripts as files to download, private to the
+// requester. Guest-DENIED by default (no GUEST_ALLOWED_V1_RULES entry).
+v1.route("/", sessionExports);
 // Headless MCP App widget render. Guest-DENIED by default (no
 // GUEST_ALLOWED_V1_RULES entry) — it launches a browser and executes the
 // caller's tool. Its own per-replica Chromium cap lives in the module.
@@ -328,6 +401,10 @@ v1.route("/", registry);
 // filters by; org/member/role/billing writes stay off every machine surface.
 // Guest-DENIED by default (no GUEST_ALLOWED_V1_RULES entry), like `/me`.
 v1.route("/", organizations);
+// Which gated features are on for the caller, so a surface can hide a beta
+// they don't have. Guest-DENIED by default, like `/me`.
+v1.route("/", meFeatures);
+v1.route("/", reportPreferences);
 v1.route("/", evalChecks);
 v1.route("/", spendBudget);
 v1.route("/", projects);
@@ -344,6 +421,12 @@ v1.route("/", capabilities);
 v1.route("/", evalDisclosure);
 v1.route("/", tunnels);
 v1.route("/", browserSessions);
+// Production traffic (PT-1): members read counts and calls, metadata only;
+// admins manage producer credentials and the ingest switch. Convex checks
+// both with the caller's own bearer. Guest-DENIED by default (no
+// GUEST_ALLOWED_V1_RULES entry).
+v1.route("/", productionTrafficReads);
+v1.route("/", productionTrafficAdmin);
 
 v1.onError((error, c) => v1OnError(error, c));
 

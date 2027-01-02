@@ -1,0 +1,53 @@
+---
+title: Versioned directory publishing packs
+---
+
+Directory Readiness beta organizations can generate ChatGPT and Claude publishing packs from a project’s saved remote server. The marketplace portal handles final submission. Keep reviewer credentials in project secrets and the portal’s secure form.
+
+### Hand off a ChatGPT rehearsal
+
+From the CLI or MCP, save a revision and give the tester the submission ID and revision number. Open `/readiness?project=<project-id>&submission=<submission-id>&view=pack` in Inspector and start reviewer sign-in from **Rehearsal & evidence**. Inspector imports the exact frozen ZIP without activating it and binds the stored plugin version to the submission. Use the same submission ID to resume in the CLI or MCP. Reading the submission returns the bound `pluginVersionId`; supply it when starting a separate ChatGPT run. A project admin performs the initial plugin import. Members reuse a matching bound ZIP for subsequent rehearsals. The Claude remote connector can run against its saved server directly.
+
+## First release
+
+Create a submission using the saved server’s ID or name. Use `chatgpt-plugin` for ChatGPT and `claude-connector` for Claude. To start from an existing ChatGPT package, import its ZIP or folder in Inspector and select the exact version for the submission.
+
+```sh
+mcpjam readiness submission create --project <project> --server <server> --flow chatgpt-plugin
+mcpjam readiness submission pack generate <submission> --project <project> --expected-revision 0
+mcpjam readiness submission pack show <submission> --project <project>
+```
+
+Use the returned draft revision for edits and saves. To change listing copy, place the edited fields in a JSON file such as `{"listing":{"displayName":"Northwind Library"}}` and pass its path.
+
+```sh
+mcpjam readiness submission pack edit <submission> --project <project> --expected-revision <draft-revision> --edits listing.json
+mcpjam readiness submission pack save <submission> --project <project> --expected-revision <edited-revision> --idempotency-key <key>
+mcpjam readiness submission pack download <submission> --project <project> --number <saved-revision> --kind pack --out handoff.zip
+mcpjam readiness submission pack download <submission> --project <project> --number <saved-revision> --kind plugin --out plugin.zip
+```
+
+`pack` is the team handoff with reviewer cases, approved evidence, and a gap report. ChatGPT’s `plugin` artifact is the portal upload ZIP. Readiness verifies its saved SHA-256 before replacing the destination file. Claude uses the team pack to fill its remote connector application.
+
+## Later releases
+
+Open the same submission by ID. Regenerate using its current draft revision after changing the server or recording new emulator evidence. Compare with the named default baseline or specify `--from <number>`. The response identifies changed tools and cases, reviewer sign-in proof to rerun, and whether package contents changed. Saved revisions retain their files. Repeat a save with the same idempotency key when the previous response was interrupted.
+
+If a write returns a revision conflict, read the latest draft, check the teammate’s changes, and reapply the intended edits using its revision. Preview captured media in Inspector before approving it. Give reviewers a hosted URL for the ChatGPT walkthrough and use `verify-video` to test playback from a new signed-out browser.
+
+## Agent and API operations
+
+The REST base for one submission is `/api/v1/projects/{projectId}/directory-submissions/{submissionId}/packs`. These operations use the same project and submission as Inspector. CLI `--help` lists the available inputs for each verb.
+
+| CLI verb | MCP tool | HTTP request relative to the base |
+| --- | --- | --- |
+| `show` | `get_publishing_pack` | `GET` at the base |
+| `generate` | `generate_publishing_pack` | `POST /generate` |
+| `edit` | `update_publishing_pack` | `PATCH` at the base |
+| `verify-video` | `verify_publishing_pack_video` | `POST /verify-video` |
+| `save` | `save_publishing_pack_revision` | `POST /revisions` |
+| `list` | `list_publishing_pack_revisions` | `GET /revisions` |
+| `compare` | `compare_publishing_pack` | `GET /compare` |
+| `download` | `download_publishing_pack` | `GET /revisions/{number}/download?kind=pack` |
+
+The MCP inputs `project` and `submission` select the resource. Generation, playback verification, editing, and revision saves carry `expectedRevision`. Edits additionally carry `edits`, and a save carries `idempotencyKey`. Listing accepts `before` and `limit`. Comparison accepts `from` and `to`. Omit `to` to compare the current draft. A download returns a scoped, expiring URL, a filename, and the immutable bytes’ SHA-256.

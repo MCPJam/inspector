@@ -473,6 +473,8 @@ const primaryFields: Record<Predicate["type"], readonly string[]> = {
   widgetRenderLatencyUnder: ["Strictly under (ms)"],
   widgetNoConsoleErrors: ["View"],
   noEndingQuestion: [],
+  serverAsked: ["Question contains", "Server (optional)"],
+  approvalDecided: ["Tool", "Server (optional)"],
   tokenBudgetUnder: ["Strictly under (tokens)"],
   turnCountUnder: ["Strictly under (user turns)"],
 };

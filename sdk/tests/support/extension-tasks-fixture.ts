@@ -125,12 +125,24 @@ export interface TaskPhase {
   polls?: number;
   /** Hold this phase until `tasks/update` has answered all of these keys. */
   awaitInputKeys?: string[];
+  /**
+   * Keep answered keys in `inputRequests` for the rest of this phase. The ack
+   * to `tasks/update` is eventually consistent (tasks.md:377), so a client
+   * can see a request it already answered; off by default.
+   */
+  keepAnsweredInputRequests?: boolean;
   /** Hold this phase until a `tasks/cancel` arrives for the task. */
   awaitCancel?: boolean;
   /** Extra keys merged onto the emitted task object (raw-wire escape hatch). */
   extra?: Record<string, unknown>;
   /** Keys deleted from the emitted task object (missing-required-field cases). */
   omit?: string[];
+}
+
+/** One `input_required` answer to a `tools/call` (basic/patterns/mrtr.mdx). */
+export interface InputRound {
+  inputRequests: Record<string, unknown>;
+  requestState: string;
 }
 
 export interface ToolBehavior {
@@ -140,11 +152,20 @@ export interface ToolBehavior {
    * the extension; a plain result otherwise (tasks.md:61).
    */
   mode: "sync" | "task";
-  /** Require one ordinary MRTR round before creating the task. */
-  beforeTask?: {
-    inputRequests: Record<string, unknown>;
-    requestState: string;
-  };
+  /**
+   * Ask at the `tools/call`, before creating the task. An object is one
+   * ordinary MRTR round. A function sees every `tools/call` and asks for as
+   * long as it returns a round.
+   */
+  beforeTask?:
+    | InputRound
+    | ((params: Record<string, unknown> | undefined) => InputRound | undefined);
+  /**
+   * Ask nothing of a caller that declared no `elicitation`: neither before the
+   * task nor in it, as a server MUST NOT (basic/patterns/mrtr.mdx:246). Off by
+   * default, so the other tests can ask without declaring it.
+   */
+  asksOnlyWhenDeclared?: boolean;
   /** The plain result for `"sync"` mode (and for undeclared `"task"` calls). */
   result?: Record<string, unknown>;
   /** The lifecycle served for `"task"` mode. Must be non-empty. */
@@ -208,6 +229,39 @@ export interface ExtensionTasksMisbehavior {
   /** Serve a fabricated task for an unknown id instead of `-32602`. */
   answerUnknownTaskId?: boolean;
   /**
+   * Answer the FIRST `tasks/get` for each task with this JSON-RPC code, as a
+   * server does when it returns `CreateTaskResult` before the task is stored
+   * (`-32602` violates tasks.md:300). Later reads are answered normally.
+   */
+  firstGetErrorCode?: number;
+  /**
+   * HTTP status of every `-32021` this fixture sends. 2026-07-28
+   * basic/index.mdx:393 makes it `400 Bad Request` (the default); anything
+   * else is the violation.
+   */
+  missingCapabilityStatus?: number;
+  /**
+   * Answer `tasks/get|update|cancel` as this when the request declared no
+   * extension AND names a task this server never issued, before the capability
+   * check runs: the answers ruling CQT-185-B grades. A JSON-RPC error
+   * (`httpStatus` defaults to 200), or `"served"` for a plain empty result. A
+   * method left out is answered as usual.
+   */
+  undeclaredUnknownTask?: Partial<
+    Record<UnknownTaskMethod, { code: number; httpStatus?: number } | "served">
+  >;
+  /**
+   * Refuse a `"task"` tool's `tools/call` that did not declare the extension
+   * with `-32021`, instead of answering it synchronously (tasks.md:63 allows
+   * either).
+   */
+  refuseUndeclaredCall?: boolean;
+  /**
+   * The `error.data` of every `-32021` this fixture sends, in place of one
+   * naming the tasks extension under `requiredCapabilities.extensions`.
+   */
+  missingCapabilityData?: Record<string, unknown>;
+  /**
    * Merge these members into the `tasks/update` acknowledgement — violates
    * tasks.md:377, which requires an empty result.
    */
@@ -217,6 +271,12 @@ export interface ExtensionTasksMisbehavior {
    * is not an empty result at all (tasks.md:377).
    */
   updateAckOverride?: unknown;
+  /**
+   * Fail `tasks/update` below JSON-RPC: `"http-500"` answers HTTP 500 with a
+   * plain-text body, `"no-answer"` never answers. Either way the client gets
+   * no JSON-RPC error, so no error code.
+   */
+  updateTransportFailure?: "http-500" | "no-answer";
 }
 
 export interface ExtensionTasksFixtureOptions {
@@ -264,6 +324,25 @@ export interface ExtensionTasksFixtureOptions {
   /** Replaces the default tool set entirely when provided. */
   tools?: Record<string, ToolBehavior>;
   misbehave?: ExtensionTasksMisbehavior;
+  /**
+   * Answer a declared, task-filtered `subscriptions/listen` with an SSE
+   * stream: the acknowledgment, then `notifications`, then the closing
+   * result. Without it the fixture never opens a stream.
+   */
+  taskListenStream?: {
+    /** Notifications sent after the acknowledgment, each tagged with the subscription id. */
+    notifications?: { method: string; params?: Record<string, unknown> }[];
+    /** Leave the task ids out of the acknowledgment. */
+    acknowledgeWithoutTaskIds?: boolean;
+    /** Send nothing at all, and keep the stream open. */
+    silent?: boolean;
+    /** Keep the stream open after the notifications instead of closing it. */
+    keepOpen?: boolean;
+    /** Wait this long after the acknowledgment before sending the notifications. */
+    notificationsAfterMs?: number;
+    /** Answer the first declared listen with a 401, as an expired token would. */
+    unauthorizedFirst?: boolean;
+  };
   /** Task ids handed out, in order. Default `ext-task-1`, `ext-task-2`, … */
   taskIds?: string[];
 }
@@ -514,17 +593,31 @@ interface TaskEntry {
   cancelRequested: boolean;
 }
 
+type UnknownTaskMethod = "tasks/get" | "tasks/update" | "tasks/cancel";
+
 class JsonRpcFailure extends Error {
-  constructor(readonly code: number, message: string, readonly data?: unknown) {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown,
+    /** HTTP status for the error response. 200 when absent. */
+    readonly httpStatus?: number
+  ) {
     super(message);
   }
 }
 
-function missingCapabilityFailure(): JsonRpcFailure {
+function missingCapabilityFailure(
+  httpStatus = 400,
+  data: Record<string, unknown> = {
+    requiredCapabilities: { extensions: { [TASKS_EXTENSION_ID]: {} } },
+  }
+): JsonRpcFailure {
   return new JsonRpcFailure(
     MISSING_REQUIRED_CLIENT_CAPABILITY,
     "Missing required client capability",
-    { requiredCapabilities: { extensions: { [TASKS_EXTENSION_ID]: {} } } }
+    data,
+    httpStatus
   );
 }
 
@@ -545,6 +638,16 @@ export function declaresTasksExtension(
   if (!isRecord(capabilities)) return false;
   const extensions = capabilities.extensions;
   return isRecord(extensions) && TASKS_EXTENSION_ID in extensions;
+}
+
+/** What THIS request declared under `elicitation`, or `undefined` for nothing. */
+export function declaredElicitation(
+  params: Record<string, unknown> | undefined
+): unknown {
+  const meta = params?._meta;
+  if (!isRecord(meta)) return undefined;
+  const capabilities = meta[CLIENT_CAPABILITIES_META_KEY];
+  return isRecord(capabilities) ? capabilities.elicitation : undefined;
 }
 
 export async function serveExtensionTasksFixture(
@@ -570,6 +673,8 @@ export async function serveExtensionTasksFixture(
 
   const received: ReceivedRequest[] = [];
   const store = new Map<string, TaskEntry>();
+  const refusedFirstGet = new Set<string>();
+  let declaredListens = 0;
   const order: string[] = [];
   const reservedIds = [...(options.taskIds ?? [])];
   let idCounter = 0;
@@ -682,7 +787,8 @@ export async function serveExtensionTasksFixture(
         // prototype (see HOSTILE_INPUT_REQUESTS).
         task.inputRequests = Object.fromEntries(
           Object.entries(phase.inputRequests ?? DEFAULT_INPUT_REQUESTS).filter(
-            ([key]) => !entry.answered.has(key)
+            ([key]) =>
+              phase.keepAnsweredInputRequests || !entry.answered.has(key)
           )
         );
       } else if (phase.status === "completed") {
@@ -730,13 +836,49 @@ export async function serveExtensionTasksFixture(
 
   function requireDeclaration(params: Record<string, unknown> | undefined) {
     if (misbehavior.answerUndeclaredTaskRequests) return;
-    if (!declaresTasksExtension(params)) throw missingCapabilityFailure();
+    if (!declaresTasksExtension(params)) {
+      throw missingCapabilityFailure(
+            misbehavior.missingCapabilityStatus,
+            misbehavior.missingCapabilityData
+          );
+    }
+  }
+
+  function answerUndeclaredUnknownTask(
+    method: string,
+    params: Record<string, unknown> | undefined
+  ): Record<string, unknown> | undefined {
+    const answer =
+      misbehavior.undeclaredUnknownTask?.[method as UnknownTaskMethod];
+    const taskId = params?.taskId;
+    if (!answer || declaresTasksExtension(params)) return undefined;
+    if (typeof taskId === "string" && store.has(taskId)) return undefined;
+    if (answer === "served") return { resultType: "complete" };
+    throw new JsonRpcFailure(
+      answer.code,
+      `Refused before the capability check: ${method} ${String(taskId)}`,
+      undefined,
+      answer.httpStatus
+    );
+  }
+
+  /** What to ask at this `tools/call`, when the tool still asks. */
+  function nextRound(
+    { beforeTask }: ToolBehavior,
+    params: Record<string, unknown> | undefined
+  ): InputRound | undefined {
+    if (typeof beforeTask === "function") return beforeTask(params);
+    return params?.requestState === beforeTask?.requestState
+      ? undefined
+      : beforeTask;
   }
 
   function handle(
     method: string,
     params: Record<string, unknown> | undefined
   ): Record<string, unknown> {
+    const unknownTaskAnswer = answerUndeclaredUnknownTask(method, params);
+    if (unknownTaskAnswer) return unknownTaskAnswer;
     switch (method) {
       case "server/discover":
         return {
@@ -797,6 +939,16 @@ export async function serveExtensionTasksFixture(
           );
         }
         const declared = declaresTasksExtension(params);
+        if (
+          !declared &&
+          behavior.mode === "task" &&
+          misbehavior.refuseUndeclaredCall
+        ) {
+          throw missingCapabilityFailure(
+            misbehavior.missingCapabilityStatus,
+            misbehavior.missingCapabilityData
+          );
+        }
         const wantsTask =
           behavior.mode === "task" &&
           // tasks.md:61 — a non-declaring caller MUST NOT be handed a task.
@@ -809,10 +961,22 @@ export async function serveExtensionTasksFixture(
             }),
           };
         }
-        if (behavior.beforeTask && params?.requestState !== behavior.beforeTask.requestState) {
-          return { resultType: "input_required", ...behavior.beforeTask };
-        }
-        const entry = createTask(name as string, behavior);
+        const mayAsk =
+          !behavior.asksOnlyWhenDeclared ||
+          declaredElicitation(params) !== undefined;
+        const round = mayAsk ? nextRound(behavior, params) : undefined;
+        if (round) return { resultType: "input_required", ...round };
+        const entry = createTask(
+          name as string,
+          mayAsk
+            ? behavior
+            : {
+                ...behavior,
+                phases: behavior.phases?.filter(
+                  (phase) => phase.status !== "input_required"
+                ),
+              }
+        );
         // `CreateTaskResult = Result & Task` — flat, and bare `Task` fields
         // only (no inputRequests/result/error).
         return {
@@ -828,6 +992,16 @@ export async function serveExtensionTasksFixture(
         // `-32602` on an unknown id is a MUST for `tasks/get` (tasks.md:794),
         // so this one is not configurable.
         const entry = requireTask(params?.taskId);
+        if (
+          misbehavior.firstGetErrorCode !== undefined &&
+          !refusedFirstGet.has(entry.taskId)
+        ) {
+          refusedFirstGet.add(entry.taskId);
+          throw new JsonRpcFailure(
+            misbehavior.firstGetErrorCode,
+            `Unknown task: ${entry.taskId}`
+          );
+        }
         advanceIfDue(entry);
         entry.pollsOnPhase += 1;
         return {
@@ -890,7 +1064,10 @@ export async function serveExtensionTasksFixture(
           !declaresTasksExtension(params)
         ) {
           // tasks.md:457, :798.
-          throw missingCapabilityFailure();
+          throw missingCapabilityFailure(
+            misbehavior.missingCapabilityStatus,
+            misbehavior.missingCapabilityData
+          );
         }
         // This fixture never opens an SSE stream, so it acknowledges the
         // subscription without agreeing to any task ids.
@@ -940,7 +1117,80 @@ export async function serveExtensionTasksFixture(
         return;
       }
 
+      const listenTaskIds = isRecord(message.params?.notifications)
+        ? message.params.notifications.taskIds
+        : undefined;
+      if (
+        options.taskListenStream &&
+        message.method === "subscriptions/listen" &&
+        Array.isArray(listenTaskIds) &&
+        declaresTasksExtension(message.params)
+      ) {
+        const stream = options.taskListenStream;
+        declaredListens += 1;
+        if (stream.unauthorizedFirst && declaredListens === 1) {
+          res
+            .writeHead(401, {
+              "www-authenticate": 'Bearer error="invalid_token"',
+            })
+            .end();
+          return;
+        }
+        const meta = { "io.modelcontextprotocol/subscriptionId": message.id };
+        const write = (body: Record<string, unknown>) =>
+          res.write(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", ...body })}\n\n`
+          );
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "mcp-protocol-version": supportedVersions[0],
+        });
+        res.flushHeaders();
+        if (stream.silent) return;
+        write({
+          method: "notifications/subscriptions/acknowledged",
+          params: {
+            notifications: stream.acknowledgeWithoutTaskIds
+              ? {}
+              : { taskIds: listenTaskIds },
+            _meta: meta,
+          },
+        });
+        const rest = () => {
+          // The client may have closed the stream while the notifications waited.
+          if (res.destroyed) return;
+          for (const note of stream.notifications ?? []) {
+            write({
+              method: note.method,
+              params: { ...note.params, _meta: meta },
+            });
+          }
+          if (stream.keepOpen) return;
+          write({
+            id: message.id,
+            result: { resultType: "complete", _meta: meta },
+          });
+          res.end();
+        };
+        if (stream.notificationsAfterMs)
+          setTimeout(rest, stream.notificationsAfterMs);
+        else rest();
+        return;
+      }
+
+      if (
+        message.method === "tasks/update" &&
+        misbehavior.updateTransportFailure
+      ) {
+        if (misbehavior.updateTransportFailure === "http-500")
+          res
+            .writeHead(500, { "content-type": "text/plain" })
+            .end("update broke");
+        return;
+      }
+
       let payload: Record<string, unknown>;
+      let status = 200;
       try {
         payload = {
           jsonrpc: "2.0",
@@ -952,6 +1202,7 @@ export async function serveExtensionTasksFixture(
           error instanceof JsonRpcFailure
             ? error
             : new JsonRpcFailure(-32603, String(error));
+        status = failure.httpStatus ?? 200;
         payload = {
           jsonrpc: "2.0",
           id: message.id,
@@ -963,7 +1214,7 @@ export async function serveExtensionTasksFixture(
         };
       }
 
-      res.writeHead(200, {
+      res.writeHead(status, {
         "content-type": "application/json",
         "mcp-protocol-version": supportedVersions[0],
       });
@@ -1000,6 +1251,15 @@ export async function serveExtensionTasksFixture(
     },
     misbehave: (patch) => Object.assign(misbehavior, patch),
     close: () =>
-      new Promise<void>((resolve) => httpServer.close(() => resolve())),
+      new Promise<void>((resolve) => {
+        httpServer.close(() => resolve());
+        // A listen stream kept open, or an update never answered, would
+        // otherwise hold the server up.
+        if (
+          options.taskListenStream ||
+          misbehavior.updateTransportFailure === "no-answer"
+        )
+          httpServer.closeAllConnections();
+      }),
   };
 }

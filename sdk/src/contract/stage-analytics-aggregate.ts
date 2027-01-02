@@ -185,6 +185,7 @@ const LIFECYCLE_DETAIL_KEY: Record<string, keyof EvalStageCoverageDetail> = {
   cancelled: "cancelled",
   setup_failed: "setupFailed",
   timed_out: "timedOut",
+  left_recording: "leftRecording",
 };
 
 export type TrialClassification = {

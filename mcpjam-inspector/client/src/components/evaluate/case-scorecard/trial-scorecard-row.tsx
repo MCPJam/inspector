@@ -19,10 +19,13 @@ import {
   CircleHelp,
   Loader2,
   MinusCircle,
-  XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
+import { OUTCOME_GLYPHS } from "@/components/evals/eval-outcome-banner";
 import { RoleChip } from "@/components/evals/scorer-role-control";
+import { FormattedValue } from "@/components/evals/formatted-value";
+import { ROLE_LEGEND } from "@/components/evals/suite-scorer-table-model";
 import { BUILT_IN_BADGE } from "@/components/evals/runner-checks";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
 import { ProvenanceChip } from "./provenance-chip";
@@ -33,6 +36,7 @@ import { isRequiredRole } from "@mcpjam/sdk/predicates";
 type Glyph = {
   Icon: typeof CheckCircle2;
   cls: string;
+  badgeTone?: "passed" | "failed";
   /** Read out on hover and by a screen reader; never only a colour. */
   label: string;
 };
@@ -43,17 +47,17 @@ export function resultGlyph(
 ): Glyph {
   switch (result.state) {
     case "passed":
-      return { Icon: CheckCircle2, cls: "text-success", label: "Passed" };
+      return { ...OUTCOME_GLYPHS.passed, label: "Passed", badgeTone: "passed" };
     case "failed":
       if (role === "required") {
-        return { Icon: XCircle, cls: "text-destructive", label: "Failed" };
+        return { ...OUTCOME_GLYPHS.failed, label: "Failed", badgeTone: "failed" };
       }
       // One advisory glyph. Warn and Report differed only by this icon and
       // its colour, and neither changed the iteration's verdict.
       return {
         Icon: Circle,
         cls: "text-muted-foreground",
-        label: "Missed · advisory",
+        label: `Missed · ${ROLE_LEGEND.advisory.label}`,
       };
     case "uncertain":
       // Neither a pass nor a miss: the classifier's answer sat too close to
@@ -106,6 +110,22 @@ function formatValue(result: TrialRowResult): string | null {
   return threshold ? `${value} / ${threshold}` : value;
 }
 
+/**
+ * Rows blind review withholds. Rubric checks and custom judges are judge
+ * output too: a blind label taken beside them is not blind, so they are
+ * withheld with the goal judge's own row, here and in every summary built
+ * from these rows.
+ */
+export function isJudgeOutput(
+  row: Pick<JoinedScorecardRow, "provenance">,
+): boolean {
+  return (
+    row.provenance === "judge" ||
+    row.provenance === "rubricCheck" ||
+    row.provenance === "customJudge"
+  );
+}
+
 export function TrialScorecardRow({
   row,
   body,
@@ -133,9 +153,7 @@ export function TrialScorecardRow({
   onSyncStep?: (stepId: string | null) => void;
   layout?: "row" | "report";
 }) {
-  // Rubric checks are judge output too: a blind label taken beside them is
-  // not blind, so they are withheld with the goal judge's own row.
-  const isJudge = row.provenance === "judge" || row.provenance === "rubricCheck";
+  const isJudge = isJudgeOutput(row);
   const builtin = row.provenance === "builtin";
   // A runner check has no role to soften a miss with: its failure IS the
   // stage's failure, which the heading above already wears in red.
@@ -148,6 +166,10 @@ export function TrialScorecardRow({
       : undefined;
   const evidence = withheld ? [] : (row.evidence?.scoreEvidence ?? []);
   const floor = withheld ? undefined : row.evidence?.floor;
+  const frozenRole = row.evidence?.frozenRole;
+  const frozenRoleLabel = frozenRole
+    ? ROLE_LEGEND[isRequiredRole(frozenRole) ? "required" : "advisory"].label
+    : null;
   const expandable = Boolean(reason || evidence.length > 0 || floor);
   const [open, setOpen] = useState(false);
   const glyph = resultGlyph(
@@ -165,10 +187,12 @@ export function TrialScorecardRow({
       row.narrative && !row.narrative.stale ? row.narrative.text : null;
     const recorded = [...(reason ? [reason] : []), ...evidence];
     const actual =
-      narrative ??
-      (recorded.length
-        ? recorded.join("\n")
-        : value || "No observation recorded.");
+      row.provenance === "judge" && row.result.state === "pending"
+        ? "Waiting for the judge."
+        : (narrative ??
+          (recorded.length
+            ? recorded.join("\n")
+            : value || "No observation recorded."));
     return (
       <li
         className={cn(
@@ -199,27 +223,16 @@ export function TrialScorecardRow({
               </span>
             ) : null}
           </h4>
-          <span
-            className={cn(
-              "shrink-0 rounded px-2 py-1 text-[10px] font-semibold uppercase",
-              withheld
-                ? "bg-muted text-muted-foreground"
-                : cn(
-                    row.result.state === "passed"
-                      ? "bg-success/15"
-                      : row.result.state === "failed" && tone === "required"
-                        ? "bg-destructive/10"
-                        : "bg-muted",
-                    // Success stays in the tint; small text needs the reading
-                    // foreground rather than the low-contrast icon colour.
-                    row.result.state === "passed"
-                      ? "text-foreground"
-                      : glyph.cls.replace("animate-spin", "").trim(),
-                  ),
-            )}
+          <ResultBadge
+            tone={
+              glyph.badgeTone ??
+              (!withheld && row.result.state === "error"
+                ? "warning"
+                : "neutral")
+            }
           >
             {withheld ? "Hidden" : glyph.label}
-          </span>
+          </ResultBadge>
         </div>
         {withheld ? (
           <p
@@ -243,8 +256,21 @@ export function TrialScorecardRow({
             <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Expected
             </dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words">
-              {expectationOf(row)}
+            <dd className="min-w-0 space-y-2">
+              <FormattedValue
+                kind="text"
+                value={expectationOf(row)}
+                copyLabel="Copy expected"
+                codeClassName="font-sans text-sm"
+                preClassName="whitespace-pre-wrap break-words"
+                maxHeight="none"
+              />
+              {row.expectedToolArguments !== undefined ? (
+                <FormattedValue
+                  kind="json"
+                  value={row.expectedToolArguments}
+                />
+              ) : null}
             </dd>
             <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Actual
@@ -253,9 +279,25 @@ export function TrialScorecardRow({
               className="min-w-0 whitespace-pre-wrap break-words"
               data-testid="trial-scorecard-reason"
             >
-              <span data-narrative-source={narrative ? "ai" : "recorded"}>
-                {actual}
-              </span>
+              <div data-narrative-source={narrative ? "ai" : "recorded"}>
+                <FormattedValue
+                  kind="text"
+                  value={actual}
+                  copyLabel="Copy actual"
+                  codeClassName="font-sans text-sm"
+                  preClassName="whitespace-pre-wrap break-words"
+                  maxHeight="none"
+                />
+              </div>
+              {row.customJudge &&
+              row.customJudge.outputKind !== "passfail" &&
+              "value" in row.result &&
+              typeof row.result.value === "number" &&
+              (narrative || recorded.length > 0) ? (
+                <span className="mt-1 block">
+                  Score {row.result.value.toFixed(2)}
+                </span>
+              ) : null}
               {floor ? (
                 <span
                   className="mt-1 block"
@@ -273,11 +315,10 @@ export function TrialScorecardRow({
             </dd>
           </dl>
         )}
-        {row.evidence?.frozenRole && !withheld && (
+        {frozenRoleLabel && !withheld && (
           <p className="text-xs text-muted-foreground">
-            Graded as{" "}
-            {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}{" "}
-            — this scorer's role has changed since the run.
+            Graded as {frozenRoleLabel}. This evaluator's setting changed after
+            the run.
           </p>
         )}
         {/* While withheld, the panel that lifts the mask sits below. */}
@@ -303,10 +344,14 @@ export function TrialScorecardRow({
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <RowMarker row={row} />
         <ProvenanceChip provenance={row.provenance} />
-        <glyph.Icon
-          className={cn("h-3.5 w-3.5 shrink-0", glyph.cls)}
-          aria-label={glyph.label}
-        />
+        {glyph.badgeTone ? (
+          <ResultBadge tone={glyph.badgeTone}>{glyph.label}</ResultBadge>
+        ) : (
+          <glyph.Icon
+            className={cn("h-3.5 w-3.5 shrink-0", glyph.cls)}
+            aria-label={glyph.label}
+          />
+        )}
         <span className="min-w-0 flex-1 truncate text-xs text-foreground">
           {row.label}
           {withheld ? (
@@ -369,12 +414,10 @@ export function TrialScorecardRow({
               ))}
             </ul>
           ) : null}
-          {row.evidence?.frozenRole ? (
+          {frozenRoleLabel ? (
             <p className="text-[11px] text-muted-foreground/80">
-              Graded as{" "}
-              {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}{" "}
-              —
-              this scorer's role has changed since the run.
+              Graded as {frozenRoleLabel}. This evaluator's setting changed
+              after the run.
             </p>
           ) : null}
         </div>

@@ -20,7 +20,7 @@ import {
   getUIResourceUri,
   UIType,
 } from "@/lib/mcp-ui/mcp-apps-utils";
-import { getToolServerId, type ToolServerMap } from "@/lib/apis/mcp-tools-api";
+import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import {
   readToolResultMeta,
   readToolResultServerId,
@@ -36,6 +36,8 @@ export interface WidgetReplayProps {
   attributedModelApp?: PluginModelApp;
   widgetContext?: McpWidgetExecutionContext;
   resourceProof?: RetainedResourceProof;
+  /** The host could not bind this App to its account, so it must not load on another. */
+  resourceRefused?: boolean;
   chatSessionId?: string;
   /** Original call attribution, already resolved from provider metadata. */
   serverId?: string;
@@ -94,7 +96,7 @@ export interface WidgetReplayProps {
   minimalMode?: boolean;
   /** Tier 2 recorder — forwarded to MCPAppsRenderer. Default off. */
   recordMode?: boolean;
-  onRecorderStep?: (step: unknown) => void;
+  onRecorderStep?: (step: unknown, elementText?: string) => void;
   onRecorderReady?: () => void;
   /** Replay controller publisher — forwarded to MCPAppsRenderer. */
   onReplayControllerReady?: (
@@ -120,6 +122,7 @@ function LiveWidgetReplay({
   attributedModelApp,
   widgetContext,
   resourceProof,
+  resourceRefused,
   chatSessionId,
   serverId: attributedServerId,
   toolName,
@@ -171,7 +174,7 @@ function LiveWidgetReplay({
     attributedServerId ??
     renderOverride?.serverId ??
     readToolResultServerId(rawOutput) ??
-    getToolServerId(toolName, toolServerMap);
+    toolServerMap[toolName];
   const hasCachedHtmlForOffline = !!renderOverride?.cachedWidgetHtmlUrl;
 
   // SEP-1865 `ui/download-file` confirmation. Called before any early return so
@@ -225,6 +228,17 @@ function LiveWidgetReplay({
   ) {
     return downloadConfirmDialog;
   }
+
+  if (resourceRefused)
+    return (
+      <>
+        <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+          This App could not confirm the account it was made with. Send your
+          message again to open it.
+        </div>
+        {downloadConfirmDialog}
+      </>
+    );
 
   if (
     (!serverId && !hasCachedHtmlForOffline) ||
@@ -313,7 +327,11 @@ function LiveWidgetReplay({
   if (modelApp !== undefined)
     return (
       <>
-        <OwnedModelApp marker={modelApp} renderProps={widget.props} />
+        <OwnedModelApp
+          marker={modelApp}
+          renderProps={widget.props}
+          replay={renderOverride?.restoredChat && !renderOverride.readOnly}
+        />
         {downloadConfirmDialog}
       </>
     );

@@ -32,6 +32,7 @@ vi.mock("@/hooks/use-aggregated-tools", () => ({
     ],
     collidingNames: [],
     loadingByServer: {},
+    errorByServer: {},
     refetch: vi.fn(),
   }),
 }));
@@ -78,13 +79,6 @@ vi.mock("../BrowserToolsSection", () => ({
   BrowserToolsSection: ({ onSelect }: { onSelect: (key: string) => void }) => (
     <button onClick={() => onSelect("page")}>page row</button>
   ),
-}));
-vi.mock("../HarnessBuiltinToolsSection", () => ({
-  HarnessBuiltinToolsSection: ({
-    onSelect,
-  }: {
-    onSelect: (key: string) => void;
-  }) => <button onClick={() => onSelect("builtin")}>builtin row</button>,
 }));
 vi.mock("../BuiltinToolDetailView", () => ({
   BuiltinToolDetailView: ({
@@ -146,7 +140,7 @@ it("keeps four selections exclusive and routes Run and Enter to the selected sou
   render(
     <MultiServerToolsPaneInner
       activeServerNames={["server"]}
-      builtinTools={[]}
+      builtinTools={[{ key: "builtin", name: "Grep" }]}
       browserTools={{
         attached: true,
         engine: "local",
@@ -170,7 +164,10 @@ it("keeps four selections exclusive and routes Run and Enter to the selected sou
   expect(call).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText("Tools tab"));
   expect(screen.queryByTestId("detail")).toBeNull();
-  fireEvent.click(screen.getByText("builtin row"));
+  expect(screen.getByText("server_tool")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Grep" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Agent tool reference" }));
+  fireEvent.click(screen.getByRole("button", { name: "Grep" }));
   expect(screen.getByTestId("detail")).toHaveTextContent("builtin_tool");
   fireEvent.click(screen.getByText("Run"));
   expect(mocks.builtinRun).toHaveBeenCalledOnce();
@@ -184,4 +181,28 @@ it("keeps four selections exclusive and routes Run and Enter to the selected sou
   fireEvent.click(screen.getByText("Run"));
   expect(mocks.execute).toHaveBeenCalledOnce();
   expect(screen.queryByTestId("detail")).toBeNull();
+});
+
+it("scopes the search miss to live tools when a reference entry matches", () => {
+  render(
+    <MultiServerToolsPaneInner
+      activeServerNames={["server"]}
+      builtinTools={[{ key: "grep", name: "Grep" }]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Agent tool reference" }));
+  const search = screen.getByRole("searchbox", { name: "Search tools..." });
+
+  fireEvent.change(search, { target: { value: "grep" } });
+  expect(screen.getByRole("button", { name: "Grep" })).toBeVisible();
+  expect(screen.queryByText("server_tool")).toBeNull();
+  expect(
+    screen.getByText("No server, app, or browser tools match your search."),
+  ).toBeVisible();
+
+  fireEvent.change(search, { target: { value: "no-match" } });
+  expect(screen.queryByRole("button", { name: "Grep" })).toBeNull();
+  expect(
+    screen.getByText("No server, app, or browser tools match your search."),
+  ).toBeVisible();
 });

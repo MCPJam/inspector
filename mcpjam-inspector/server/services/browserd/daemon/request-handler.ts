@@ -118,6 +118,7 @@ export interface DaemonRequest {
   origin: string | undefined;
   /** The raw `authorization` header value, if any. */
   authorization: string | undefined;
+  browserdToken?: string;
   /** The raw request body (already size-limited by the adapter). */
   body: string;
   /**
@@ -220,8 +221,8 @@ export interface BrowserdHandlerDeps {
     >;
   /** Minted once per daemon process start; echoed on every response. */
   bootId: string;
-  /** The shared secret every non-`/healthz` request must present. */
-  token: string;
+  /** A static bearer or a pass verifier returning the signed expiry. */
+  token: import("./desktop-pass").Credential;
   /**
    * The human-handoff lease. While a person holds (or has parked) it, every
    * model-driven command is refused HERE — before the queue, before the
@@ -292,8 +293,12 @@ export interface BrowserdHandlerDeps {
    * status before asking never gets there.
    */
   recorder?: Pick<VideoRecorder, "start" | "stop" | "status">;
-  /** Export the persistent profile while the queue is drained. */
-  profileExport?: () => Promise<Uint8Array>;
+  /**
+   * Export the persistent profile while the queue is drained, first clearing
+   * the cookies and site storage of each origin in `excludeOrigins`.
+   */
+  profileExport?: (options: { excludeOrigins: readonly string[] }) => Promise<Uint8Array>;
+  stopForSnapshot?: () => Promise<void>;
   /** Serves workspace ports on this box's loopback; hosted daemons only. */
   preview?: Pick<WorkspacePreviewRelay, "grant">;
 }
@@ -318,7 +323,7 @@ export class BrowserdRequestHandler {
   private readonly queue: BrowserdHandlerDeps["queue"];
   private readonly driver: BrowserdHandlerDeps["driver"];
   private readonly bootId: string;
-  private readonly token: string;
+  private readonly token: import("./desktop-pass").Credential;
   private readonly lease: HandoffLease;
   private readonly authority: "lease" | "shared";
   private readonly features: readonly string[];
@@ -330,6 +335,7 @@ export class BrowserdRequestHandler {
   private readonly captureTypedText: boolean;
   private readonly recorder: BrowserdHandlerDeps["recorder"];
   private readonly profileExport: BrowserdHandlerDeps["profileExport"];
+  private readonly stopForSnapshot: BrowserdHandlerDeps["stopForSnapshot"];
   private readonly preview: BrowserdHandlerDeps["preview"];
   /**
    * How many frame streams are open, asked of the stream host.
@@ -351,6 +357,7 @@ export class BrowserdRequestHandler {
    */
   private lastActivityAt: number | null = null;
   private retiring = false;
+  private snapshotState?: "stopping_for_snapshot" | "stopped_for_snapshot";
   private suspensionId: string | null = null;
   private readonly completedSuspensions = new Set<string>();
   private activeOperations = 0;
@@ -394,6 +401,7 @@ export class BrowserdRequestHandler {
     this.captureTypedText = deps.captureTypedText === true;
     this.recorder = deps.recorder;
     this.profileExport = deps.profileExport;
+    this.stopForSnapshot = deps.stopForSnapshot;
     this.preview = deps.preview;
   }
 
@@ -437,10 +445,22 @@ export class BrowserdRequestHandler {
    * an Origin gets 401, not 403, so a caller learns nothing about the second
    * check from failing the first.
    */
-  authorize(req: DaemonRequest): DaemonResponse | undefined {
+  authorize(
+    req: DaemonRequest,
+    onExpiry?: (expiresAt: number) => void,
+  ): DaemonResponse | undefined {
     // No `WWW-Authenticate` (browserd is not an OAuth resource server) and no
     // body — a 401 says nothing about why.
-    if (!constantTimeEquals(presentedBearer(req.authorization), this.token)) {
+    // A proxy may strip Authorization. Never override one it did forward.
+    const presented =
+      req.authorization === undefined
+        ? (req.browserdToken ?? "")
+        : presentedBearer(req.authorization);
+    const valid =
+      typeof this.token === "string"
+        ? constantTimeEquals(presented, this.token)
+        : this.token(presented, req.path);
+    if (!valid) {
       return { status: 401 };
     }
     // DNS-rebinding defence: every legitimate caller is server-side and sends no
@@ -462,6 +482,7 @@ export class BrowserdRequestHandler {
         status: 503,
         body: { error: "browser_sleeping", bootId: this.bootId },
       };
+    if (typeof valid === "number") onExpiry?.(valid);
     return undefined;
   }
 
@@ -485,13 +506,18 @@ export class BrowserdRequestHandler {
       if (req.method !== "GET" && req.method !== "HEAD") {
         return { status: 405, headers: { allow: "GET, HEAD" } };
       }
+      // A liveness restart would reopen the volume mid-snapshot. Commands
+      // stay fenced by retirement even though the daemon itself is healthy.
+      if (this.snapshotState)
+        return { status: 200, body: { ok: true, state: this.snapshotState } };
       const health = await this.driver.health();
       return health.ok
         ? { status: 200, body: { ok: true } }
         : { status: 503, body: { ok: false, detail: health.detail } };
     }
 
-    const refusal = this.authorize(req);
+    let expiresAt: number | undefined;
+    const refusal = this.authorize(req, (expiry) => { expiresAt = expiry; });
     if (refusal) return refusal;
 
     if (req.path === "/v1/lifecycle" && req.method === "POST") {
@@ -521,6 +547,24 @@ export class BrowserdRequestHandler {
         this.suspensionId = null;
         this.completedSuspensions.add(body.operationId);
         return { status: 200, body: { ok: true, bootId: this.bootId } };
+      }
+      if (body.action === "stop_for_snapshot" && this.stopForSnapshot) {
+        if (
+          (this.suspensionId && this.suspensionId !== body.operationId) ||
+          this.completedSuspensions.has(body.operationId) ||
+          !this.tryRetireIfIdle()
+        )
+          return { status: 409 };
+        // Terminal even on failure: Chromium may already be partway down.
+        this.snapshotState = "stopping_for_snapshot";
+        try {
+          await this.stopForSnapshot();
+          this.snapshotState = "stopped_for_snapshot";
+          return { status: 200, body: { ok: true, bootId: this.bootId } };
+        } catch {
+          this.snapshotState = undefined;
+          return { status: 503, body: { error: "snapshot_not_ready" } };
+        }
       }
       if (body.action !== "prepare_sleep") return { status: 400 };
       if (
@@ -565,6 +609,11 @@ export class BrowserdRequestHandler {
     // same daemon I recorded" from "something else is listening on that port".
     // `/healthz` above deliberately stays secret-free; this endpoint is the
     // authenticated counterpart.
+    if (req.path === "/v1/vnc" && typeof this.token !== "string") {
+      if (req.method !== "GET") return { status: 405 };
+      const { ok } = await this.driver.health();
+      return { status: ok ? 200 : 503, body: { ok, bootId: this.bootId, expiresAt } };
+    }
     if (req.path === "/v1/status") {
       if (req.method !== "GET") {
         return { status: 405, headers: { allow: "GET" } };
@@ -650,7 +699,7 @@ export class BrowserdRequestHandler {
       if (req.method !== "POST") {
         return { status: 405, headers: { allow: "POST" } };
       }
-      return this.handleProfileExport();
+      return this.handleProfileExport(req);
     }
 
     // Human input, which does NOT travel with the frames.
@@ -1008,7 +1057,7 @@ export class BrowserdRequestHandler {
     return { status: 200, body: { viewport, bootId: this.bootId } };
   }
 
-  private async handleProfileExport(): Promise<DaemonResponse> {
+  private async handleProfileExport(req: DaemonRequest): Promise<DaemonResponse> {
     if (!this.profileExport) {
       // A daemon built without an export capability is not BUSY. `main.ts`
       // wires `profileExport` for persistent contexts only, so on an ephemeral
@@ -1016,6 +1065,12 @@ export class BrowserdRequestHandler {
       // for a state that can never arrive. 501, exactly as `/v1/trace` answers
       // for a daemon that keeps no ledger.
       return { status: 501, body: { error: "profile_export_unavailable" } };
+    }
+    const excludeOrigins = parseExcludeOrigins(req.body);
+    if (!excludeOrigins) {
+      // Refused rather than ignored: an exclusion the caller asked for and
+      // didn't get would leave that site's session in the archive.
+      return { status: 400, body: { error: "invalid_exclude_origins", bootId: this.bootId } };
     }
     if (!this.queue.isIdle?.()) {
       return { status: 409, body: { error: "profile_busy" } };
@@ -1031,7 +1086,7 @@ export class BrowserdRequestHandler {
       return { status: 423, body: { error: "lease_held" } };
     }
     try {
-      const archive = await this.profileExport();
+      const archive = await this.profileExport({ excludeOrigins });
       return {
         status: 200,
         body: archive,
@@ -2183,4 +2238,36 @@ function isValidCommand(value: unknown): value is BrowserCommand {
     (candidate.tabId === undefined || typeof candidate.tabId === "string") &&
     (candidate.holder === undefined || typeof candidate.holder === "string")
   );
+}
+
+/**
+ * The origins a profile export must leave out: `[]` for a bare request, and
+ * `undefined` when the body names anything that isn't an http(s) origin.
+ */
+export function parseExcludeOrigins(body: string | undefined): string[] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body || "{}");
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const raw = (parsed as { excludeOrigins?: unknown }).excludeOrigins;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 16) return undefined;
+  const origins: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") return undefined;
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      return undefined;
+    }
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin !== entry) {
+      return undefined;
+    }
+    origins.push(entry);
+  }
+  return origins;
 }

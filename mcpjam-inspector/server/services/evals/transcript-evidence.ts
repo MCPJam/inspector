@@ -1,4 +1,8 @@
-import { listBaseServers } from "../../utils/mcp-connections.js";
+import {
+  getManagerConnections,
+  listBaseServers,
+} from "../../utils/mcp-connections.js";
+import { isCallToolResult, type MCPClientManager } from "@mcpjam/sdk";
 /**
  * Pull the evidence the Response and Tool-call checks need out of what the
  * runner already captured.
@@ -35,10 +39,13 @@ import { listBaseServers } from "../../utils/mcp-connections.js";
 
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type {
+  TranscriptToolCall,
   TranscriptToolCallTiming,
+  TranscriptToolDeclaration,
   TranscriptToolInventoryEntry,
   TranscriptToolResult,
 } from "@mcpjam/sdk/predicates";
+import { serverToolName, type AccountRouting } from "./account-routing";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -81,6 +88,35 @@ function outputText(output: unknown): string | undefined {
   }
 }
 
+/** Matched by wording, the only signal a transcript keeps; tests read it from the installed client and SDK. */
+export function toolCallFailure(
+  output: unknown,
+  toolName: string,
+): TranscriptToolResult["callFailure"] {
+  if (!isRecord(output)) return undefined;
+  if (output.type === "error-text" && typeof output.value === "string") {
+    // The AI SDK persists only the error message from upstream or MRTR.
+    const message = output.value.replace(/^(?:ProtocolError|TypeError): /, "");
+    if (
+      message.startsWith("Structured content does not match the tool's output schema: ") ||
+      message.startsWith(
+        `Tool "${toolName}" structured content does not match its output schema: `,
+      )
+    ) {
+      return "output_schema_mismatch";
+    }
+    if (
+      message === `Tool ${toolName} has an output schema but did not return structured content` ||
+      message === `Tool "${toolName}" has an output schema but did not return structured content.`
+    ) {
+      return "missing_structured_content";
+    }
+  }
+  return output.type === "error-text" || output.type === "error-json"
+    ? "protocol"
+    : undefined;
+}
+
 /** The JSON payload of a `{type: "json"}` output part. */
 function outputJson(output: unknown): unknown {
   if (!isRecord(output)) return undefined;
@@ -103,7 +139,11 @@ export type ExtractedEvidence = {
  * as "we do not know". A trace with no messages sets it false, and every
  * result-shaped check over that iteration reports `status: "error"`.
  */
-export function extractTranscriptEvidence(trace: unknown): ExtractedEvidence {
+export function extractTranscriptEvidence(
+  trace: unknown,
+  accountRouting?: AccountRouting,
+  connectionKeys?: ReadonlyMap<string, string>,
+): ExtractedEvidence {
   const messages = isRecord(trace)
     ? trace.messages
     : Array.isArray(trace)
@@ -112,6 +152,10 @@ export function extractTranscriptEvidence(trace: unknown): ExtractedEvidence {
   const spans: EvalTraceSpan[] = isRecord(trace) && Array.isArray(trace.spans)
     ? (trace.spans as EvalTraceSpan[])
     : [];
+  const toolSpans = new Map<string, EvalTraceSpan>();
+  for (const span of spans) {
+    if (span.category === "tool" && span.toolCallId) toolSpans.set(span.toolCallId, span);
+  }
 
   const toolResults: TranscriptToolResult[] = [];
   if (Array.isArray(messages)) {
@@ -124,11 +168,27 @@ export function extractTranscriptEvidence(trace: unknown): ExtractedEvidence {
         const toolName =
           typeof part.toolName === "string" ? part.toolName : undefined;
         if (!toolName) continue;
+        const declaredToolName = accountRouting?.get(toolName)?.serverToolName;
+        const span = typeof part.toolCallId === "string"
+          ? toolSpans.get(part.toolCallId)
+          : undefined;
+        const declaredServerKey = span?.connectionId
+          ? connectionKeys?.get(span.connectionId)
+          : span?.serverId;
 
         const text = outputText(part.output);
         const json = outputJson(part.output);
-        const raw = isRecord(part.result) ? part.result : undefined;
+        // The direct AI SDK path can project the whole MCP result as JSON.
+        const raw = isRecord(part.result)
+          ? part.result
+          : isCallToolResult(json)
+            ? json
+            : undefined;
         const structuredContent = raw?.structuredContent;
+        const callFailure =
+          raw === undefined
+            ? toolCallFailure(part.output, declaredToolName ?? toolName)
+            : undefined;
 
         // MEASURED ON THE OUTPUT PART, BEFORE any cap the transcript applies.
         // `complete: false` when the part will not serialize — a size check
@@ -141,12 +201,15 @@ export function extractTranscriptEvidence(trace: unknown): ExtractedEvidence {
             ? { toolCallId: part.toolCallId }
             : {}),
           toolName,
+          ...(declaredToolName !== undefined ? { declaredToolName } : {}),
+          ...(declaredServerKey !== undefined ? { declaredServerKey } : {}),
           ...(text !== undefined ? { text } : {}),
           ...(structuredContent !== undefined ? { structuredContent } : {}),
           ...(json !== undefined ? { json } : {}),
           ...(raw !== undefined && typeof raw.isError === "boolean"
             ? { isError: raw.isError }
             : {}),
+          ...(callFailure !== undefined ? { callFailure } : {}),
           size: {
             bytes: bytes ?? 0,
             basis: "model_visible_output",
@@ -190,12 +253,80 @@ export function extractTranscriptEvidence(trace: unknown): ExtractedEvidence {
   };
 }
 
+/**
+ * A row for a result held as a raw `CallToolResult` rather than as a
+ * `tool-result` part: a pinned call's, which no model ever saw. Its text is
+ * every text block, and its bytes are measured on the whole result
+ * (`raw_result`), because there is no model-visible output to measure.
+ */
+export function callToolResultRow(
+  toolName: string,
+  result: unknown,
+  toolCallId?: string,
+  declaredServerKey?: string,
+): TranscriptToolResult | undefined {
+  if (!isRecord(result)) return undefined;
+  const texts = Array.isArray(result.content)
+    ? result.content.flatMap((part) =>
+        isRecord(part) && part.type === "text" && typeof part.text === "string"
+          ? [part.text]
+          : [],
+      )
+    : [];
+  const bytes = jsonBytes(result);
+  return {
+    ...(toolCallId !== undefined ? { toolCallId } : {}),
+    toolName,
+    ...(declaredServerKey !== undefined ? { declaredServerKey } : {}),
+    ...(texts.length > 0 ? { text: texts.join("\n") } : {}),
+    ...(result.structuredContent !== undefined
+      ? { structuredContent: result.structuredContent }
+      : {}),
+    ...(typeof result.isError === "boolean" ? { isError: result.isError } : {}),
+    size: {
+      bytes: bytes ?? 0,
+      basis: "raw_result",
+      complete: bytes !== undefined,
+    },
+    ...(bytes !== undefined ? { rawBytes: bytes } : {}),
+  };
+}
+
 /** One advertised tool, as a check needs to see it. */
 export type SelectionToolLike = {
   description?: unknown;
   inputSchema?: unknown;
   annotations?: unknown;
+  _mcpToolName?: unknown;
+  _connectionId?: unknown;
+  _connectionIds?: unknown;
 };
+
+/** Optional per-connection raw declarations, for multi-account inventory lookup. */
+export type ToolInventoryDeclarationsContext = {
+  toolDeclarations?: readonly TranscriptToolDeclaration[];
+  connectionKeys?: ReadonlyMap<string, string>;
+};
+
+function withoutSyntheticAccountSelectorSchema(inputSchema: unknown): unknown {
+  if (!isRecord(inputSchema)) return inputSchema;
+  const props = isRecord(inputSchema.properties)
+    ? inputSchema.properties
+    : undefined;
+  const required = Array.isArray(inputSchema.required)
+    ? inputSchema.required
+    : undefined;
+  if (!props?.link_id && !required?.includes("link_id")) return inputSchema;
+  const next: Record<string, unknown> = { ...inputSchema };
+  if (props && Object.hasOwn(props, "link_id")) {
+    const { link_id: _linkId, ...restProps } = props;
+    next.properties = restProps;
+  }
+  if (required) {
+    next.required = required.filter((field) => field !== "link_id");
+  }
+  return next;
+}
 
 /**
  * The JSON Schema BEHIND an AI SDK tool's `inputSchema`.
@@ -304,18 +435,42 @@ export function collectToolAnnotations(
 export function toTranscriptToolInventory(
   tools: Record<string, SelectionToolLike> | undefined,
   annotationsByTool?: Record<string, Record<string, unknown>> | undefined,
+  declarationsContext?: ToolInventoryDeclarationsContext,
 ): TranscriptToolInventoryEntry[] | undefined {
   if (!tools) return undefined;
+  const declarationsByServerAndName = new Map<string, TranscriptToolDeclaration>();
+  for (const decl of declarationsContext?.toolDeclarations ?? []) {
+    declarationsByServerAndName.set(`${decl.serverKey}\0${decl.name}`, decl);
+  }
   return Object.entries(tools).map(([name, tool]) => {
-    const inputSchema = unwrapInputSchema(tool?.inputSchema);
+    const bareName = serverToolName(tool, name);
+    const rawInputSchema = unwrapInputSchema(tool?.inputSchema);
+    const inputSchema = Array.isArray(tool?._connectionIds)
+      ? withoutSyntheticAccountSelectorSchema(rawInputSchema)
+      : rawInputSchema;
+    const serverKey =
+      typeof tool?._connectionId === "string"
+        ? declarationsContext?.connectionKeys?.get(tool._connectionId)
+        : undefined;
+    const matchedDecl = serverKey
+      ? declarationsByServerAndName.get(`${serverKey}\0${bareName}`)
+      : undefined;
     const annotations = isRecord(tool?.annotations)
       ? tool.annotations
-      : annotationsByTool?.[name];
+      : matchedDecl !== undefined
+        ? isRecord(matchedDecl.annotations)
+          ? matchedDecl.annotations
+          : undefined
+        : (annotationsByTool?.[name] ?? annotationsByTool?.[bareName]);
+    const description =
+      typeof matchedDecl?.description === "string"
+        ? matchedDecl.description
+        : typeof tool?.description === "string"
+          ? tool.description
+          : undefined;
     return {
       name,
-      ...(typeof tool?.description === "string"
-        ? { description: tool.description }
-        : {}),
+      ...(description !== undefined ? { description } : {}),
       ...(inputSchema !== undefined ? { inputSchema } : {}),
       ...(isRecord(annotations)
         ? {
@@ -327,36 +482,248 @@ export function toTranscriptToolInventory(
   });
 }
 
+/** Key under which a server-scoped declaration sits in `toolInventory`. */
+export function declaredServerInventoryKey(
+  serverKey: string,
+  toolName: string,
+): string {
+  return `${serverKey}\0${toolName}`;
+}
+
+function declarationToInventoryEntry(
+  tool: TranscriptToolDeclaration,
+  name: string,
+): TranscriptToolInventoryEntry {
+  return {
+    name,
+    ...(tool.description !== undefined
+      ? { description: tool.description }
+      : {}),
+    ...(tool.inputSchema !== undefined
+      ? { inputSchema: tool.inputSchema }
+      : {}),
+    ...(tool.annotations !== undefined
+      ? { annotations: tool.annotations }
+      : {}),
+  };
+}
+
+/**
+ * Project raw `tools/list` declarations into inventory entries for model-free
+ * iterations that never ran `prepareChatV2`.
+ *
+ * Each declaration with a `serverKey` is indexed under
+ * `declaredServerInventoryKey(serverKey, name)` so pinned calls match the
+ * exact server they targeted even when two selected servers share a tool name.
+ * Unambiguous tool names also keep a bare-name entry.
+ */
+export function declarationsToToolInventory(
+  declarations: readonly TranscriptToolDeclaration[] | undefined,
+): TranscriptToolInventoryEntry[] {
+  const list = declarations ?? [];
+  const nameCounts = new Map<string, number>();
+  for (const tool of list) {
+    nameCounts.set(tool.name, (nameCounts.get(tool.name) ?? 0) + 1);
+  }
+  const entries: TranscriptToolInventoryEntry[] = [];
+  for (const tool of list) {
+    if (tool.serverKey) {
+      entries.push(
+        declarationToInventoryEntry(
+          tool,
+          declaredServerInventoryKey(tool.serverKey, tool.name),
+        ),
+      );
+    }
+    if (!tool.serverKey || (nameCounts.get(tool.name) ?? 0) === 1) {
+      entries.push(declarationToInventoryEntry(tool, tool.name));
+    }
+  }
+  return entries;
+}
+
+export type PinnedCallServerLink = {
+  toolName: string;
+  declaredServerKey?: string;
+  callIndices: readonly number[];
+};
+
+/**
+ * Ensure `toolInventory` includes server-qualified entries from
+ * `toolDeclarations` for any pinned call whose `declaredServerKey` is known,
+ * so hybrid runs with two servers sharing a tool name also grade pinned calls
+ * against the server they actually targeted.
+ */
+export function withPinnedDeclarationInventory(
+  toolInventory: TranscriptToolInventoryEntry[] | undefined,
+  toolDeclarations: readonly TranscriptToolDeclaration[] | undefined,
+  pinnedCalls: readonly PinnedCallServerLink[] | undefined,
+): TranscriptToolInventoryEntry[] | undefined {
+  if (!toolInventory || !toolDeclarations?.length || !pinnedCalls?.length) {
+    return toolInventory;
+  }
+  const existingNames = new Set(toolInventory.map((entry) => entry.name));
+  const declarationsByKey = new Map<string, TranscriptToolDeclaration>();
+  for (const decl of toolDeclarations) {
+    if (decl.serverKey) {
+      declarationsByKey.set(
+        declaredServerInventoryKey(decl.serverKey, decl.name),
+        decl,
+      );
+    }
+  }
+  const additions: TranscriptToolInventoryEntry[] = [];
+  for (const pinned of pinnedCalls) {
+    if (!pinned.declaredServerKey) continue;
+    const key = declaredServerInventoryKey(
+      pinned.declaredServerKey,
+      pinned.toolName,
+    );
+    if (existingNames.has(key)) continue;
+    const decl = declarationsByKey.get(key);
+    if (!decl) continue;
+    existingNames.add(key);
+    additions.push(declarationToInventoryEntry(decl, key));
+  }
+  return additions.length > 0 ? [...toolInventory, ...additions] : toolInventory;
+}
+
+/**
+ * Stamp `inventoryKey` on in-memory tool calls so inventory checks validate:
+ * - routed model account variants (e.g. `edit__work` -> `edit`) against the
+ *   exact variant they invoked, and
+ * - pinned calls against the exact server (`declaredServerKey`) they targeted
+ *   when that server's qualified declaration is present in `toolInventory`.
+ */
+export function annotateToolCallsWithInventoryKeys(
+  toolCalls: readonly TranscriptToolCall[],
+  trace: unknown,
+  accountRouting?: AccountRouting,
+  pinnedCalls?: readonly PinnedCallServerLink[],
+  toolInventory?: readonly TranscriptToolInventoryEntry[],
+): TranscriptToolCall[] {
+  if (toolCalls.length === 0) {
+    return toolCalls as TranscriptToolCall[];
+  }
+  const pinnedByIndex = new Map<number, { toolName: string; key: string }>();
+  if (pinnedCalls?.length && toolInventory?.length) {
+    const inventoryNames = new Set(toolInventory.map((entry) => entry.name));
+    for (const pinned of pinnedCalls) {
+      if (!pinned.declaredServerKey) continue;
+      const key = declaredServerInventoryKey(
+        pinned.declaredServerKey,
+        pinned.toolName,
+      );
+      if (!inventoryNames.has(key)) continue;
+      for (const idx of pinned.callIndices) {
+        pinnedByIndex.set(idx, { toolName: pinned.toolName, key });
+      }
+    }
+  }
+
+  const byId = new Map<string, string>();
+  const byServerName = new Map<string, string[]>();
+  if (accountRouting && accountRouting.size > 0) {
+    const messages = isRecord(trace)
+      ? trace.messages
+      : Array.isArray(trace)
+        ? trace
+        : undefined;
+    if (Array.isArray(messages)) {
+      const recordModelCall = (modelToolName: string, toolCallId?: string) => {
+        const route = accountRouting.get(modelToolName);
+        if (!route || route.serverToolName === modelToolName) return;
+        if (toolCallId) {
+          if (!byId.has(toolCallId)) {
+            byId.set(toolCallId, modelToolName);
+          }
+          return;
+        }
+        const queue = byServerName.get(route.serverToolName) ?? [];
+        queue.push(modelToolName);
+        byServerName.set(route.serverToolName, queue);
+      };
+
+      for (const message of messages) {
+        if (!isRecord(message) || !Array.isArray(message.content)) continue;
+        if (message.role === "assistant") {
+          for (const part of message.content) {
+            if (!isRecord(part) || part.type !== "tool-call") continue;
+            if (typeof part.toolName !== "string") continue;
+            recordModelCall(
+              part.toolName,
+              typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+            );
+          }
+        }
+      }
+      if (byId.size === 0 && byServerName.size === 0) {
+        for (const message of messages) {
+          if (
+            !isRecord(message) ||
+            message.role !== "tool" ||
+            !Array.isArray(message.content)
+          ) {
+            continue;
+          }
+          for (const part of message.content) {
+            if (!isRecord(part) || part.type !== "tool-result") continue;
+            if (typeof part.toolName !== "string") continue;
+            recordModelCall(
+              part.toolName,
+              typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  if (pinnedByIndex.size === 0 && byId.size === 0 && byServerName.size === 0) {
+    return toolCalls as TranscriptToolCall[];
+  }
+
+  return toolCalls.map((call, idx) => {
+    const pinned = pinnedByIndex.get(idx);
+    if (
+      pinned &&
+      call.toolCallId === undefined &&
+      call.toolName === pinned.toolName
+    ) {
+      return { ...call, inventoryKey: pinned.key };
+    }
+    const byCallId =
+      call.toolCallId !== undefined ? byId.get(call.toolCallId) : undefined;
+    const modelKey = byCallId ?? byServerName.get(call.toolName)?.shift();
+    if (!modelKey || modelKey === call.toolName) return call;
+    return { ...call, inventoryKey: modelKey };
+  });
+}
+
 /** Collect original catalogs only for the selected servers, without name merging. */
 export function collectToolDeclarations(
-  manager:
-    | {
-        getCapturedToolDeclarations?: (id: string) =>
-          | {
-              tools: Array<{
-                name: string;
-                description?: string;
-                inputSchema?: unknown;
-                outputSchema?: unknown;
-                annotations?: unknown;
-              }>;
-              capture: "complete" | "partial";
-            }
-          | undefined;
-      }
-    | undefined,
+  manager: MCPClientManager | undefined,
   serverIds: readonly string[],
 ): {
   toolDeclarations?: import("@mcpjam/sdk/predicates").TranscriptToolDeclaration[];
   declarationsCaptured: "complete" | "partial" | "absent";
+  connectionKeys?: ReadonlyMap<string, string>;
 } {
   if (typeof manager?.getCapturedToolDeclarations !== "function")
     return { declarationsCaptured: "absent" };
   const toolDeclarations: import("@mcpjam/sdk/predicates").TranscriptToolDeclaration[] =
     [];
   let complete = true;
+  const groups = getManagerConnections(manager);
+  const connectionKeys = new Map<string, string>();
+  const keys = serverIds.flatMap((serverId) => {
+    const group = groups?.[serverId];
+    if (!group?.length) return [serverId];
+    for (const { connectionId, key } of group) connectionKeys.set(connectionId, key);
+    return group.map(({ key }) => key);
+  });
   try {
-    for (const serverKey of new Set(serverIds)) {
+    for (const serverKey of new Set(keys)) {
       const captured = manager.getCapturedToolDeclarations(serverKey);
       if (!captured) {
         complete = false;
@@ -388,5 +755,6 @@ export function collectToolDeclarations(
   return {
     toolDeclarations,
     declarationsCaptured: complete ? "complete" : "partial",
+    ...(connectionKeys.size ? { connectionKeys } : {}),
   };
 }

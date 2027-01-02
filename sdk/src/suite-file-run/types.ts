@@ -13,6 +13,7 @@ import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.j
 import type { BaseUrls } from "../model-factory.js";
 import type { McpjamGetAuth } from "../mcpjam-model-lease.js";
 import type { IterationStatus } from "../contract/chain.js";
+import type { EvalRunEvent } from "../eval-run-event-types.js";
 import type {
   EvalCaseVerdictAggregation,
   EvalVerdictDecision,
@@ -25,6 +26,10 @@ import type {
 import type { EvalSuiteFileToolPolicy } from "../contract/suite-file.js";
 import type { SuiteFileRunErrorCategory, SuiteFileRunPhase } from "./errors.js";
 import type { LocalEvalRunReport } from "./report.js";
+import type {
+  LocalEvalRunReporter,
+  LocalEvalRunUploadOutcome,
+} from "./upload.js";
 
 // ── options ──────────────────────────────────────────────────────────────────
 
@@ -48,6 +53,8 @@ export type McpjamInferenceConnection = {
   baseUrl: string;
   /** A concrete project id. The `default` sentinel is not accepted here. */
   projectId: string;
+  /** Human-readable project name, when resolved from the projects list. */
+  projectName?: string;
   /** Returns the CURRENT bearer; read for every mint, retry and revoke. */
   getAuth: McpjamGetAuth;
   /** Extra platform-API headers. Never sent to a provider, proxy or MCP server. */
@@ -80,6 +87,12 @@ export type SuiteFileImportApproval = {
 export type RunSuiteFileOptions = {
   surface?: "sdk" | "cli" | "vitest";
   clientVersion?: string;
+  /** Original suite file path, used only in user-facing upload guidance. */
+  filePath?: string;
+  /** Opt-in upload to MCPJam bound strictly by `suite.id`. Default: false. */
+  upload?: boolean;
+  /** @internal Test seam for injecting an eval reporter during upload. */
+  uploadReporter?: LocalEvalRunReporter;
   /** Bindings for the file's target servers, keyed by server NAME. */
   servers: Readonly<Record<string, SuiteFileServerBinding>>;
   /** Exact authored case ids. Omitted: every enabled case. */
@@ -99,6 +112,15 @@ export type RunSuiteFileOptions = {
   signal?: AbortSignal;
   /** Observer; a throwing observer is a warning, never a changed verdict. */
   onProgress?: (event: SuiteFileRunProgressEvent) => void;
+  /**
+   * Called with each event of the run, in order: setup, each case and
+   * iteration starting and finishing, and each agent's trace before grading.
+   * It gets copies with the run's known secrets removed. Its failures become
+   * warnings, and the run waits for it only once the run ends, for 10
+   * seconds at most. An iteration's status is the one grading gave it: the
+   * returned evidence can name a refusal as the cause instead.
+   */
+  onEvent?: (event: EvalRunEvent) => void | Promise<void>;
 };
 
 // ── progress ─────────────────────────────────────────────────────────────────
@@ -324,4 +346,20 @@ export type SuiteFileRunResult = {
   warnings: string[];
   issues: SuiteFileRunIssue[];
   report: LocalEvalRunReport;
+  /** Present when upload was requested (`options.upload === true`). */
+  upload?: LocalEvalRunUploadOutcome;
+  /** Non-secret target metadata for an interactive post-run upload prompt. */
+  uploadTarget?: {
+    projectId?: string;
+    projectName?: string;
+    suiteId?: string;
+    filePath?: string;
+  };
+  /**
+   * Opt-in post-run uploader (e.g. after a TTY confirmation prompt).
+   * Function-typed so secrets and raw payloads never appear in JSON serialization.
+   */
+  uploadRun?: (
+    reporter?: LocalEvalRunReporter
+  ) => Promise<LocalEvalRunUploadOutcome>;
 };

@@ -2,6 +2,7 @@ import { resolveE2BPortEndpoint } from "./e2b-port-endpoint.js";
 import {
   attachRunningSandbox,
   attachBrokerPreparedSandbox,
+  SandboxAttachmentError,
 } from "../computers/attach-sandbox.js";
 /**
  * E2B-backed `HarnessV1SandboxProvider` for running the AI SDK **Claude Code
@@ -40,9 +41,18 @@ import {
   isBridgeSpawn,
   reapHarnessBridgesCommand,
 } from "./bridge-reaper.js";
+import {
+  assertBoxMemoryForHarness,
+  stderrWithStopReason,
+} from "./box-memory.js";
 import { harnessPnpmGuardCommand } from "./harness-bake.js";
 import { closeModelProxyConnections } from "./model-proxy-connections.js";
 import { readAheadRuntime } from "./runtime-read-ahead.js";
+import {
+  bridgeReapSchedule,
+  readAheadInBackground,
+  sandboxHomeLookup,
+} from "./startup-overlap.js";
 import { HarnessInfraSetupError } from "./harness-provider-error.js";
 
 export interface E2BHarnessSandboxProviderOptions {
@@ -50,6 +60,11 @@ export interface E2BHarnessSandboxProviderOptions {
   harnessId?: string;
   /** Internal acknowledgement for this turn's box, never taken from request data. */
   connectionPreparedByBroker?: () => boolean;
+  /**
+   * True when no turn has used this box yet: no bridge can be running there,
+   * so the first bridge spawn skips the reap.
+   */
+  unusedBox?: () => boolean;
   /**
    * Fired the first time `sessionEnv` is actually merged into a command's
    * environment — i.e. when the box really receives the values, not when the
@@ -69,9 +84,6 @@ export interface E2BHarnessSandboxProviderOptions {
    *  `resolve-sandbox.ts`). The box must already be AWAKE: `ensureComputerReady`
    *  wakes it; attachment cannot wake a hibernated box. */
   sandboxId: string;
-  /** E2B API key. Defaults to the `E2B_API_KEY` env the data plane already
-   *  holds (same as `server/utils/computers/run-command.ts`). */
-  apiKey?: string;
   /** Working dir inside the sandbox. E2B's default home for the computer
    *  template. */
   defaultWorkingDirectory?: string;
@@ -303,10 +315,10 @@ export function createE2BHarnessSandboxProvider(
   const mergeEnv = (
     env: Record<string, string> | undefined,
   ): Record<string, string> | undefined => {
-    // E2B installs its egress proxy CA in the system trust store. Node uses
-    // its bundled roots, so Node-based CLIs need that CA explicitly too.
+    // Match the computer template: envd adds the egress CA to the system
+    // bundle, not necessarily to a fixed individual certificate file.
     return {
-      NODE_EXTRA_CA_CERTS: "/usr/local/share/ca-certificates/e2b-ca.crt",
+      NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
       ...sessionEnv,
       ...env,
     };
@@ -329,10 +341,19 @@ export function createE2BHarnessSandboxProvider(
       ? attachBrokerPreparedSandbox
       : attachRunningSandbox;
     const sandbox = await attach(opts.sandboxId, {
-      apiKey: opts.apiKey,
       requestTimeoutMs: opts.connectTimeoutMs,
       ...(connectSignal ? { signal: connectSignal } : {}),
     }).catch((error: unknown) => {
+      if (
+        error instanceof SandboxAttachmentError &&
+        (error.code === "sandbox_asleep" || error.httpStatus !== undefined)
+      ) {
+        throw new HarnessInfraSetupError(error.message, {
+          source: "sandbox_setup",
+          code: error.code,
+          httpStatus: error.httpStatus,
+        });
+      }
       // TYPED by the vendor SDK: the box is gone (killed on its timeout, or
       // reaped). Our sandbox layer failed — never the model, never the server
       // under test — so the eval infra classifier can exclude the trial.
@@ -347,6 +368,10 @@ export function createE2BHarnessSandboxProvider(
 
     // Mutated in place by setPorts so `session.ports` (same ref) stays live.
     const ports: number[] = [bridgePort];
+    const runInBox = (
+      command: string,
+      options: { timeoutMs: number; signal?: AbortSignal },
+    ) => sandbox.commands.run(command, options);
 
     // The harness bootstrap shells `pnpm install` BEFORE any session hook runs.
     // pnpm is baked into the computer template (mcpjam-backend
@@ -363,14 +388,28 @@ export function createE2BHarnessSandboxProvider(
     // spends a minute of retries before failing — which is why the failure is
     // spelled out below rather than surfacing as E2B's bare "exit status 1".
     try {
-      // Preparation must finish before exposing the session. The read-only
-      // hint and proxy socket cleanup are independent of the package guard.
-      const preparation = await Promise.allSettled([
+      // On its own, before the guard: a box too small for the harness fails
+      // here at once, not after the guard's install (up to its timeout).
+      // Only a harness with a floor sends a command.
+      if (!resuming) {
+        await assertBoxMemoryForHarness(
+          runInBox,
+          opts.harnessId,
+          connectSignal,
+        );
+      }
+      // The read-only page-cache hint warms the runtime on its own; the
+      // session doesn't wait for it.
+      readAheadInBackground(
         readAheadRuntime(
-          (command, options) => sandbox.commands.run(command, options),
+          runInBox,
           { harnessId: opts.harnessId, resuming },
           connectSignal,
         ),
+      );
+      // Preparation must finish before exposing the session. Proxy socket
+      // cleanup is independent of the package guard.
+      const preparation = await Promise.allSettled([
         ...(opts.skipPnpmGuard
           ? []
           : [
@@ -429,6 +468,10 @@ export function createE2BHarnessSandboxProvider(
         );
       }
     };
+    const bridgeReaps = bridgeReapSchedule({
+      reap: reapBridges,
+      ...(opts.unusedBox ? { unusedBox: opts.unusedBox } : {}),
+    });
 
     const session: HarnessV1NetworkSandboxSession = {
       id: sandbox.sandboxId,
@@ -491,6 +534,14 @@ export function createE2BHarnessSandboxProvider(
 
       // ── exec ──────────────────────────────────────────────────────────
       run: async ({ command, workingDirectory, env, abortSignal }) => {
+        // The framework asks for the box's home several times per session.
+        const home = sandboxHomeLookup({
+          sandboxId: opts.sandboxId,
+          command,
+          setsHome: env?.HOME !== undefined || sessionEnv?.HOME !== undefined,
+        });
+        if (home?.known !== undefined)
+          return { exitCode: 0, stdout: home.known, stderr: "" };
         try {
           const res = await sandbox.commands.run(command, {
             cwd: workingDirectory ?? cwd,
@@ -502,6 +553,7 @@ export function createE2BHarnessSandboxProvider(
           // actually handed to the box. A transport rejection before
           // acceptance must not mark delivery.
           markSessionEnvUsed();
+          home?.keep(res.exitCode, res.stdout);
           return {
             exitCode: res.exitCode,
             stdout: res.stdout,
@@ -516,7 +568,15 @@ export function createE2BHarnessSandboxProvider(
             return {
               exitCode: err.exitCode,
               stdout: err.stdout,
-              stderr: err.stderr,
+              stderr: await stderrWithStopReason(
+                {
+                  exitCode: err.exitCode,
+                  error: err.error,
+                  stderr: err.stderr,
+                },
+                runInBox,
+                abortSignal,
+              ),
             };
           }
           throw err;
@@ -532,7 +592,7 @@ export function createE2BHarnessSandboxProvider(
         const stateDir = isBridgeSpawn(env)
           ? bridgeStateDirOf(command)
           : undefined;
-        if (stateDir) await reapBridges(stateDir, abortSignal);
+        if (stateDir) await bridgeReaps.beforeSpawn(stateDir, abortSignal);
         let outCtl!: ReadableStreamDefaultController<Uint8Array>;
         let errCtl!: ReadableStreamDefaultController<Uint8Array>;
         let streamsClosed = false;

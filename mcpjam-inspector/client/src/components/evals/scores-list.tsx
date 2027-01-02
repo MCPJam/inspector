@@ -1,10 +1,5 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  CircleSlash,
-  MinusCircle,
-  XCircle,
-} from "lucide-react";
+import { AlertTriangle, CircleSlash, MinusCircle } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import type {
   EvaluationConfigSnapshot,
   ResolvedScoreDefinition,
@@ -20,10 +15,12 @@ import {
   HOSTED_RUBRIC_CHECKS_MODEL,
   HOSTED_RUBRIC_CHECKS_SCORER_PREFIX,
 } from "@/shared/hosted-criterion-id";
+import { CodeEvaluatorLogs } from "./code-grading/code-evaluator-logs";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import {
-  EVAL_FAILED_BADGE_STRONG_CLASS,
-  EVAL_PASSED_BADGE_STRONG_CLASS,
-} from "./constants";
+  isCodeScorerId,
+  type CodeEvaluatorLog,
+} from "./code-grading/code-evaluator-score-logs";
 import type { EvalIteration } from "./types";
 
 /**
@@ -83,7 +80,7 @@ export function parseScoreIntegrity(
   return raw === "score_integrity_invalid" ? raw : null;
 }
 
-type JoinedScore = {
+export type JoinedScore = {
   score: ScoreResult;
   definition: ResolvedScoreDefinition | null;
 };
@@ -100,7 +97,7 @@ type JoinedScore = {
  * uses @noble/hashes rather than async Web Crypto), and a snapshot holds a
  * handful of definitions, so this is cheap.
  */
-function joinScores(
+export function joinIterationScores(
   scores: ScoreResult[],
   config: EvaluationConfigSnapshot | null,
 ): JoinedScore[] {
@@ -116,6 +113,27 @@ function joinScores(
 
 function isGating(joined: JoinedScore): boolean {
   return isRequiredRole(joined.definition?.role);
+}
+
+function isCodeRow(joined: JoinedScore): boolean {
+  return joined.definition !== null && isCodeScorerId(joined.score.scorerId);
+}
+
+/**
+ * A Required code evaluator that errored, or was skipped, under a fail
+ * policy. The iteration is then an evaluator error: left out of the pass
+ * rate, never failed, as the run's verdict counts it.
+ */
+function isUnresolvedCodeRow(joined: JoinedScore): boolean {
+  if (!isCodeRow(joined) || !isGating(joined)) return false;
+  const { status } = joined.score;
+  const policy =
+    status === "error"
+      ? joined.definition?.onError
+      : status === "skipped"
+        ? joined.definition?.onSkipped
+        : undefined;
+  return policy === "fail";
 }
 
 /**
@@ -163,7 +181,7 @@ function joinOne(
   score: ScoreResult,
   config: EvaluationConfigSnapshot | null,
 ): JoinedScore {
-  return joinScores([score], config)[0];
+  return joinIterationScores([score], config)[0];
 }
 
 /** Whether this score decides the verdict — see {@link countsTowardGate}. */
@@ -194,17 +212,10 @@ function statusBadge(joined: JoinedScore) {
     };
   }
   if (status === "scored") {
-    return passed
-      ? {
-          label: "PASS",
-          icon: CheckCircle2,
-          className: EVAL_PASSED_BADGE_STRONG_CLASS,
-        }
-      : {
-          label: "FAIL",
-          icon: XCircle,
-          className: EVAL_FAILED_BADGE_STRONG_CLASS,
-        };
+    return {
+      label: passed ? "Passed" : "Failed",
+      tone: passed ? "passed" : "failed",
+    } as const;
   }
   if (status === "error") {
     return {
@@ -236,15 +247,41 @@ function formatValue(score: ScoreResult): string | null {
   return `${value} / ${threshold}`;
 }
 
-/** The header badge's three tones. `none` is muted: it asserts nothing. */
+/** Unverified or absent scores keep their own status treatment. */
 const SUMMARY_TONE = {
-  passed: { icon: CheckCircle2, className: EVAL_PASSED_BADGE_STRONG_CLASS },
-  failed: { icon: XCircle, className: EVAL_FAILED_BADGE_STRONG_CLASS },
   none: {
     icon: MinusCircle,
     className: "bg-muted text-muted-foreground border border-border/40",
   },
+  unresolved: {
+    icon: AlertTriangle,
+    className: "bg-warning/15 text-foreground border border-warning/30",
+  },
 } as const;
+
+function ScoreSummaryStatus({
+  tone,
+  label,
+}: {
+  tone: keyof typeof SUMMARY_TONE | "passed" | "failed";
+  label: string;
+}) {
+  if (tone === "passed" || tone === "failed") {
+    return (
+      <ResultBadge tone={tone} className="min-w-0 shrink whitespace-normal">
+        {label}
+      </ResultBadge>
+    );
+  }
+
+  const { icon: Icon, className } = SUMMARY_TONE[tone];
+  return (
+    <div className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${className}`}>
+      <Icon className="h-3 w-3 shrink-0" aria-hidden />
+      {label}
+    </div>
+  );
+}
 
 /**
  * Render the per-iteration score gate.
@@ -273,10 +310,13 @@ export function ScoresList({
   evaluationConfig,
   integrity,
   hideJudgeRows = false,
+  codeEvaluatorLogs,
 }: {
   scores: ScoreResult[];
   evaluationConfig: EvaluationConfigSnapshot | null;
   integrity?: "score_integrity_invalid" | null;
+  /** Each code evaluator's output, by scorer id, for its row's Logs. */
+  codeEvaluatorLogs?: Readonly<Record<string, CodeEvaluatorLog>>;
   /**
    * Hide judge values until the reviewer has labelled (or revealed) this
    * trial. Presentation only: the stored rows, `isGatingScore`, and
@@ -290,10 +330,11 @@ export function ScoresList({
   if (scores.length === 0 && integrity !== "score_integrity_invalid") {
     return null;
   }
-  const joined = joinScores(scores, evaluationConfig);
-  const gating = joined.filter(isGating);
+  const joined = joinIterationScores(scores, evaluationConfig);
+  const code = joined.filter(isCodeRow);
+  const gating = joined.filter((row) => isGating(row) && !isCodeRow(row));
   const advisory = joined.filter(
-    (row) => row.definition !== null && !isGating(row),
+    (row) => row.definition !== null && !isGating(row) && !isCodeRow(row),
   );
   const unjoinable = joined.filter((row) => row.definition === null);
 
@@ -307,6 +348,12 @@ export function ScoresList({
     .filter((row) => !(hidingJudges && isJudgeRow(row)))
     .filter(countsTowardGate);
   const countedFailures = counted.filter(failsGate).length;
+  // A Required code evaluator that errored left no verdict, so it names the
+  // iteration only when nothing else was measured to fail. A scored row below
+  // its threshold (or an unjoinable one) is a real failure and comes first.
+  const measuredFailure = counted.some(
+    (row) => failsGate(row) && !isUnresolvedCodeRow(row),
+  );
   // An integrity downgrade means the backend could not verify this iteration's
   // gating evidence and flipped its verdict. The surviving rows may all read
   // green — they are the ones that DID validate — so summarizing them as a
@@ -316,20 +363,22 @@ export function ScoresList({
   // met a gate nor missed one, and a binary badge has to lie in one direction
   // or the other: a green check claims a threshold was cleared, a red cross
   // reports a regression that did not happen. It renders neutral instead.
-  const summary: { tone: keyof typeof SUMMARY_TONE; label: string } =
+  const summary: {
+    tone: keyof typeof SUMMARY_TONE | "passed" | "failed";
+    label: string;
+  } =
     integrityInvalid
       ? { tone: "failed", label: "evaluator evidence did not verify" }
+      : counted.some(isUnresolvedCodeRow) && !measuredFailure
+      ? { tone: "unresolved", label: "unresolved, left out of the pass rate" }
       : counted.length === 0
-      ? { tone: "none", label: "no required evaluators" }
+      ? { tone: "none", label: "No Must pass results to count" }
       : {
           tone: countedFailures === 0 ? "passed" : "failed",
           label: `${counted.length - countedFailures} / ${
             counted.length
-          } required evaluators passed`,
+          } passed · ${ROLE_LEGEND.required.label}`,
         };
-  const tone = SUMMARY_TONE[summary.tone];
-  const SummaryIcon = tone.icon;
-
   return (
     <div
       role="region"
@@ -340,12 +389,7 @@ export function ScoresList({
         <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           Evaluator results{hidingJudges ? " · judge hidden" : ""}
         </div>
-        <div
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${tone.className}`}
-        >
-          <SummaryIcon className="h-3 w-3 shrink-0" aria-hidden />
-          {summary.label}
-        </div>
+        <ScoreSummaryStatus {...summary} />
       </div>
 
       {integrity === "score_integrity_invalid" ? (
@@ -361,29 +405,50 @@ export function ScoresList({
 
       {evaluationConfig === null ? (
         <div className="rounded border border-border/40 bg-background/40 p-2 text-[11px] text-muted-foreground">
-          No evaluation config was recorded for this iteration, so these scores
-          cannot be resolved to their definitions — whether each one gates is
-          unknown.
+          No evaluator definitions were saved. This iteration does not show which
+          scores count toward the verdict.
         </div>
       ) : null}
 
       <ScoreGroup
-        title="Required"
+        title={ROLE_LEGEND.required.label}
         rows={gating}
         keyPrefix="gating"
         hideJudgeRows={hidingJudges}
       />
       <ScoreGroup
-        title="Advisory"
+        title={ROLE_LEGEND.advisory.label}
         rows={advisory}
         keyPrefix="advisory"
         hideJudgeRows={hidingJudges}
       />
+      {code.length > 0 ? (
+        <section aria-label="Code evaluators" className="space-y-1.5">
+          <div className="text-[11px] font-semibold text-foreground">
+            Code evaluators
+          </div>
+          <ScoreGroup
+            title={ROLE_LEGEND.required.label}
+            rows={code.filter(isGating)}
+            keyPrefix="code-required"
+            hideJudgeRows={false}
+            logs={codeEvaluatorLogs}
+          />
+          <ScoreGroup
+            title={ROLE_LEGEND.advisory.label}
+            rows={code.filter((row) => !isGating(row))}
+            keyPrefix="code-advisory"
+            hideJudgeRows={false}
+            logs={codeEvaluatorLogs}
+          />
+        </section>
+      ) : null}
       <ScoreGroup
         title="Unresolved (no matching definition)"
         rows={unjoinable}
         keyPrefix="unjoinable"
         hideJudgeRows={hidingJudges}
+        logs={codeEvaluatorLogs}
       />
     </div>
   );
@@ -394,11 +459,13 @@ function ScoreGroup({
   rows,
   keyPrefix,
   hideJudgeRows,
+  logs,
 }: {
   title: string;
   rows: JoinedScore[];
   keyPrefix: string;
   hideJudgeRows: boolean;
+  logs?: Readonly<Record<string, CodeEvaluatorLog>>;
 }) {
   if (rows.length === 0) return null;
   return (
@@ -417,7 +484,11 @@ function ScoreGroup({
               Judge score hidden until you label this iteration
             </li>
           ) : (
-            <ScoreRow key={`${keyPrefix}-${index}`} row={row} />
+            <ScoreRow
+              key={`${keyPrefix}-${index}`}
+              row={row}
+              logs={logs?.[row.score.scorerId]}
+            />
           ),
         )}
       </ul>
@@ -438,10 +509,18 @@ function rubricCheckAnsweredBy(score: ScoreResult): string | null {
   return `Answered by ${score.model === HOSTED_RUBRIC_CHECKS_MODEL ? "Jev" : score.model}`;
 }
 
-function ScoreRow({ row }: { row: JoinedScore }) {
+function ScoreRow({
+  row,
+  logs,
+}: {
+  row: JoinedScore;
+  logs?: CodeEvaluatorLog;
+}) {
   const badge = statusBadge(row);
-  const Icon = badge.icon;
-  const failing = failsGate(row);
+  const { icon: Icon, tone } = badge;
+  const code = isCodeRow(row);
+  // Unresolved leaves the iteration out of the pass rate; it fails nothing.
+  const failing = failsGate(row) && !isUnresolvedCodeRow(row);
   const value = formatValue(row.score);
   const label = row.definition?.label ?? row.score.scorerId;
   const answeredBy = rubricCheckAnsweredBy(row.score);
@@ -454,14 +533,20 @@ function ScoreRow({ row }: { row: JoinedScore }) {
           : "border-border/40 bg-background/40"
       }`}
     >
-      <details className="group" open={failing}>
+      <details className="group" open={failing || code}>
         <summary className="flex cursor-pointer list-none items-start gap-2 p-2 [&::-webkit-details-marker]:hidden">
-          <span
-            className={`mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}
-          >
-            <Icon className="h-3 w-3" aria-hidden />
-            {badge.label}
-          </span>
+          {tone ? (
+            <ResultBadge tone={tone} className="mt-0.5">
+              {badge.label}
+            </ResultBadge>
+          ) : (
+            <span
+              className={`mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}
+            >
+              <Icon className="h-3 w-3" aria-hidden />
+              {badge.label}
+            </span>
+          )}
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="text-xs font-medium">{label}</span>
@@ -490,8 +575,12 @@ function ScoreRow({ row }: { row: JoinedScore }) {
           {row.score.error ? (
             <div className="text-warning">{row.score.error}</div>
           ) : null}
+          {code && row.score.status === "error" ? (
+            <div>Not counted as a failure.</div>
+          ) : null}
           {row.score.rationale ? <div>{row.score.rationale}</div> : null}
-          {row.score.evidence?.length ? (
+          {/* A code row's evidence is the last line of the logs below. */}
+          {row.score.evidence?.length && !logs ? (
             <ul className="list-disc space-y-0.5 pl-4">
               {row.score.evidence.map((entry, index) => (
                 <li key={index}>{entry}</li>
@@ -507,6 +596,9 @@ function ScoreRow({ row }: { row: JoinedScore }) {
           ) : null}
           {row.score.model && !answeredBy ? (
             <div>model: {row.score.model}</div>
+          ) : null}
+          {logs ? (
+            <CodeEvaluatorLogs output={logs.output} fileName={logs.fileName} />
           ) : null}
         </div>
       </details>

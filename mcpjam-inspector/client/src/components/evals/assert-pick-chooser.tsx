@@ -29,7 +29,11 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
-import type { ElementLocator, StepAssertion } from "@/shared/scripted-steps";
+import {
+  MAX_SCRIPTED_STEP_TEXT_CHARS,
+  type ElementLocator,
+  type StepAssertion,
+} from "@/shared/scripted-steps";
 import { WIDGET_ASSERTION_LABELS } from "@/shared/steps";
 
 /** What the editor captured on an assert-mode click. */
@@ -40,7 +44,23 @@ export type AssertPick = {
   toolName: string;
   /** Locator the recorder derived from the clicked element. */
   locator: ElementLocator;
+  /** The clicked element's text, if it has any. Seeds the "Text visible" field. */
+  elementText?: string;
 };
+
+/**
+ * What the "Text visible" field starts with: the clicked element's text,
+ * whitespace collapsed and cut to the check's limit, so the person confirms
+ * what they clicked instead of retyping it. The text comes from inside the
+ * app's iframe, so it is capped here rather than trusted to be.
+ */
+export function textToCheck(elementText: string | undefined): string {
+  return (elementText ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_SCRIPTED_STEP_TEXT_CHARS)
+    .trim();
+}
 
 /**
  * The assertion kinds a single clicked element can seed. `widgetToolCalled` is
@@ -106,7 +126,7 @@ export function describeLocator(locator: ElementLocator): string {
 }
 
 /**
- * Build the {@link StepAssertion} for a chosen kind. `value` is the user-typed
+ * Build the {@link StepAssertion} for a chosen kind. `value` is the field's
  * text (for `textVisible`) or expected value (for `inputValue`); ignored for the
  * value-less visible/hidden kinds.
  */
@@ -138,18 +158,21 @@ export function AssertPickChooser({
   onCancel: () => void;
 }) {
   const [kind, setKind] = useState<PickKind>("elementVisible");
-  const [value, setValue] = useState("");
+  // One field per kind, so the clicked text never becomes an input's expected
+  // value just because the person looked at "Text visible" first.
+  const [values, setValues] = useState({ text: "", equals: "" });
 
   // Reset the form each time a fresh element is picked.
   useEffect(() => {
     if (pick) {
       setKind("elementVisible");
-      setValue("");
+      setValues({ text: textToCheck(pick.elementText), equals: "" });
     }
   }, [pick]);
 
   const meta = KIND_META[kind];
   const needsValue = meta.needsValue;
+  const value = needsValue ? values[needsValue] : "";
   const description = useMemo(
     () => (pick ? describeLocator(pick.locator) : ""),
     [pick],
@@ -221,7 +244,10 @@ export function AssertPickChooser({
               id="assert-pick-value"
               autoFocus
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              maxLength={MAX_SCRIPTED_STEP_TEXT_CHARS}
+              onChange={(e) =>
+                setValues((prev) => ({ ...prev, [needsValue]: e.target.value }))
+              }
               onKeyDown={(e) => {
                 if (e.key === "Enter") confirm();
               }}

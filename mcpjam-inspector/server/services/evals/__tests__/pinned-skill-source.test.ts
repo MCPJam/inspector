@@ -4,19 +4,23 @@
  * does in the same run.
  */
 import { describe, expect, it } from "vitest";
+import { sha256HexOfText } from "@mcpjam/sdk";
 import { buildPinnedSkillSource } from "../pinned-skill-source";
+import { RunPluginSnapshotError } from "../run-plugin-snapshot";
 import {
   authoredPin,
   EVAL_PLUGIN_VERSIONS,
   pluginPin,
   preparedRunSkills,
+  SERVER_SKILL_FILE,
   serverPin,
+  serverPinWithFile,
 } from "../../../test/support/skill-delivery";
 
 describe("buildPinnedSkillSource", () => {
   it("stamps a server skill's copy with its capture, under the set's ref", async () => {
     const run = await preparedRunSkills();
-    const [library, plugin, server] = run.pinnedHarnessSkills;
+    const [library, plugin, server] = run.pinnedSkillSource.harnessSkills;
     expect(library?.server).toBeUndefined();
     expect(plugin?.server).toBeUndefined();
     expect(server?.server).toEqual({
@@ -28,10 +32,8 @@ describe("buildPinnedSkillSource", () => {
       skillUri: "skill://docs/search",
       versionNumber: 2,
       capturedAt: 1_700_000_000_000,
-      contentSha256: "hash-search",
+      contentSha256: await sha256HexOfText(serverPin().content),
     });
-    // The plan reads the same stamped copies.
-    expect(run.pinnedSkillSource.harnessSkills).toBe(run.pinnedHarnessSkills);
   });
 
   it("takes the set's ref when it had to disambiguate one", async () => {
@@ -50,25 +52,34 @@ describe("buildPinnedSkillSource", () => {
     });
     const ref = run.pinnedSkillSource.set.serverSkills[0]?.ref;
     expect(ref).toMatch(/^docs\/search~/);
-    expect(run.pinnedHarnessSkills[1]?.server?.ref).toBe(ref);
+    expect(run.pinnedSkillSource.harnessSkills[1]?.server?.ref).toBe(ref);
   });
 
   it("records each supporting file's captured size, which a read re-checks", async () => {
-    const withFile = serverPin({
-      aggregateHash: "agg-search",
-      files: [
-        {
-          path: "notes.md",
-          contentHash: "hash-notes",
-          size: 5,
-          url: `data:text/markdown;base64,${Buffer.from("notes").toString("base64")}`,
-        },
-      ],
-    });
+    const withFile = await serverPinWithFile();
     const run = await preparedRunSkills([authoredPin(), withFile]);
-    expect(run.pinnedHarnessSkills[1]?.server?.fileSizes).toEqual({
-      "notes.md": 5,
+    expect(run.pinnedSkillSource.harnessSkills[1]?.server?.fileSizes).toEqual({
+      [SERVER_SKILL_FILE.path]: Buffer.byteLength(SERVER_SKILL_FILE.content),
     });
+  });
+
+  it.each(["name", "description", "content"] as const)(
+    "rejects a captured skill with a tampered %s before preparing either runtime",
+    async (field) => {
+      const pin = await serverPinWithFile();
+      await expect(
+        preparedRunSkills([{ ...pin, [field]: "changed" }]),
+      ).rejects.toBeInstanceOf(RunPluginSnapshotError);
+    },
+  );
+
+  it("does not accept a raw body digest as a stored pin hash", async () => {
+    const pin = serverPin();
+    await expect(
+      preparedRunSkills([
+        { ...pin, contentHash: await sha256HexOfText(pin.content) },
+      ]),
+    ).rejects.toBeInstanceOf(RunPluginSnapshotError);
   });
 
   it("keeps the copies a swarm target passes in, stamping the server skill's on a copy of it", async () => {
@@ -89,18 +100,17 @@ describe("buildPinnedSkillSource", () => {
       effectiveServerIds: ["srv_docs"],
       reportsFailure: false,
     });
-    expect(run.pinnedHarnessSkills.map((copy) => copy.contentHash)).toEqual([
+    expect(run.pinnedSkillSource.harnessSkills.map((copy) => copy.contentHash)).toEqual([
       "served-summarize",
       "served-search",
     ]);
-    expect(run.pinnedHarnessSkills[0]?.server).toBeUndefined();
-    expect(run.pinnedHarnessSkills[1]?.server).toMatchObject({
+    expect(run.pinnedSkillSource.harnessSkills[0]?.server).toBeUndefined();
+    expect(run.pinnedSkillSource.harnessSkills[1]?.server).toMatchObject({
       serverSkillId: "ss_docs_search",
       serverId: "srv_docs",
       ref: "docs/search",
     });
     // The caller's copy is not stamped in place: a cached fetch is shared.
     expect(copies[1]).not.toHaveProperty("server");
-    expect(run.pinnedSkillSource.harnessSkills).toBe(run.pinnedHarnessSkills);
   });
 });

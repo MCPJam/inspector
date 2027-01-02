@@ -31,7 +31,9 @@ const mocks = vi.hoisted(() => {
 const { FakeCommandExitError } = mocks;
 const sandboxState = mocks;
 
-vi.mock("../../computers/attach-sandbox.js", () => {
+vi.mock("../../computers/attach-sandbox.js", async (importOriginal) => {
+  const { SandboxAttachmentError } =
+    await importOriginal<typeof import("../../computers/attach-sandbox.js")>();
   const connection = (id: string) => ({
         sandboxId: id,
         commands: { run: mocks.run },
@@ -39,6 +41,7 @@ vi.mock("../../computers/attach-sandbox.js", () => {
         getHost: (p: number) => `host-${p}.e2b.dev`,
       });
   return {
+    SandboxAttachmentError,
     attachRunningSandbox: async (id: string, opts?: Record<string, unknown>) => {
       await mocks.connect(id, opts);
       return connection(id);
@@ -56,6 +59,8 @@ vi.mock("e2b", () => ({
   SandboxNotFoundError: mocks.FakeSandboxNotFoundError,
 }));
 
+import { SandboxAttachmentError } from "../../computers/attach-sandbox.js";
+import { BOX_MEMORY_COMMAND } from "../box-memory.js";
 import { reapHarnessBridgesCommand } from "../bridge-reaper.js";
 import { runtimeReadAheadCommand } from "../runtime-read-ahead.js";
 import { logger } from "../../logger.js";
@@ -88,23 +93,13 @@ const provider = () => createE2BHarnessSandboxProvider({ sandboxId: "sbx_1" });
 describe("optional runtime read-ahead", () => {
   it("does not add a read-ahead call to a resumed session", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("MCPJAM_HARNESS_READ_AHEAD", undefined);
     await createE2BHarnessSandboxProvider({ sandboxId: "sbx_1", harnessId: "codex" }).resumeSession!({ sessionId: "existing" });
     expect(mocks.run).toHaveBeenCalledTimes(1);
     expect(mocks.run).toHaveBeenCalledWith(harnessPnpmGuardCommand(), expect.any(Object));
   });
 
-  it("keeps normal commands unchanged with the flag off", async () => {
+  it("starts the immutable hint beside the guard, without waiting for it or delivering session credentials", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("MCPJAM_HARNESS_READ_AHEAD", "0");
-    await createE2BHarnessSandboxProvider({ sandboxId: "sbx_1", harnessId: "codex" }).createSession();
-    expect(mocks.run).toHaveBeenCalledTimes(1);
-    expect(mocks.run).toHaveBeenCalledWith(harnessPnpmGuardCommand(), expect.any(Object));
-  });
-
-  it("overlaps the immutable hint with the guard without delivering session credentials", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("MCPJAM_HARNESS_READ_AHEAD", undefined);
     let finishHint!: () => void;
     const hint = new Promise<void>((resolve) => { finishHint = resolve; });
     mocks.run.mockImplementation(async (command: string) => {
@@ -118,13 +113,12 @@ describe("optional runtime read-ahead", () => {
       onSessionEnvUsed: delivered,
     }).createSession().then(() => { ready = true; });
     await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(2));
-    expect(ready).toBe(false);
-    expect(delivered).not.toHaveBeenCalled();
     expect(mocks.run).toHaveBeenCalledWith(runtimeReadAheadCommand("codex"), { timeoutMs: 5000 });
-    finishHint();
+    // The session is ready while the hint is still reading.
     await connecting;
     expect(ready).toBe(true);
     expect(delivered).not.toHaveBeenCalled();
+    finishHint();
   });
 });
 
@@ -139,6 +133,35 @@ describe("broker-prepared connection", () => {
     await p.resumeSession!({ sessionId: "session" });
     expect(sandboxState.brokerConnect).toHaveBeenCalledTimes(1);
     expect(sandboxState.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a settings outage as a sandbox setup failure", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_attach_failed", "unavailable", 503),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", httpStatus: 503 },
+    });
+  });
+
+  it("reports a sleeping broker box as sandbox setup without a second wake", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_asleep", "paused"),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", code: "sandbox_asleep" },
+    });
+    expect(sandboxState.connect).not.toHaveBeenCalled();
   });
 
   it("does not fall back to a wake when an acknowledged box disappears", async () => {
@@ -313,7 +336,7 @@ describe("abort plumbing", () => {
     expect(sandboxState.run).toHaveBeenLastCalledWith(
       "node client.mjs",
       expect.objectContaining({ envs: expect.objectContaining({
-        NODE_EXTRA_CA_CERTS: "/usr/local/share/ca-certificates/e2b-ca.crt",
+        NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
       }) }),
     );
     await session.run({ command: "node custom.mjs", env: {
@@ -477,6 +500,14 @@ describe("bridge spawn", () => {
     env: { BRIDGE_WS_PORT: "0", BRIDGE_CHANNEL_TOKEN: "t" },
   };
 
+  it("starts the Node bridge with the sandbox's system CA bundle", async () => {
+    const session = await provider().createSession();
+    await session.spawn(bridgeSpawn);
+    expect(sandboxState.run.mock.calls.at(-1)?.[1]).toMatchObject({
+      envs: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
+    });
+  });
+
   it("lets each bridge bind a port of its own", async () => {
     // A bridge outlives its turn. On one fixed port, a chat whose bridge is
     // paused on an approval would block every other chat on the computer —
@@ -635,6 +666,76 @@ describe("exec result normalization", () => {
       stdout: "out",
       stderr: "err",
     });
+  });
+
+  it("says why E2B stopped a command it reports as exit -1", async () => {
+    const session = await provider().createSession();
+    const killed = new FakeCommandExitError(-1, "Downloading", "");
+    Object.assign(killed, { error: "signal: killed" });
+    sandboxState.run.mockImplementation(async (command: string) => {
+      if (command === BOX_MEMORY_COMMAND) {
+        return { stdout: "MemTotal: 484444 kB\noom_kill 1\n" };
+      }
+      throw killed;
+    });
+
+    const result = await session.run({ command: "pnpm install" });
+    expect(result).toMatchObject({ exitCode: -1, stdout: "Downloading" });
+    expect(result.stderr).toMatch(
+      /killed this command \(signal: killed\).*likely ran out of memory.*473 MiB/s,
+    );
+  });
+});
+
+describe("box memory", () => {
+  const opencode = () =>
+    createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      harnessId: "opencode",
+    });
+
+  it("refuses OpenCode on a box under 1 GiB without starting the pnpm guard", async () => {
+    // The guard installs pnpm when it is missing, for up to its timeout: the
+    // refusal must not wait on it.
+    sandboxState.run.mockImplementation(async (command: string) => {
+      if (command === BOX_MEMORY_COMMAND) {
+        return { stdout: "MemTotal: 484444 kB\n" };
+      }
+      if (command === harnessPnpmGuardCommand()) {
+        return new Promise(() => {});
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const failure = await Promise.resolve(opencode().createSession()).catch(
+      (error: unknown) => error,
+    );
+    expect(harnessFailureEvidenceOf(failure)).toEqual({
+      source: "sandbox_setup",
+      code: "box_memory_too_small",
+    });
+    expect(sandboxState.run).not.toHaveBeenCalledWith(
+      harnessPnpmGuardCommand(),
+      expect.anything(),
+    );
+  });
+
+  it("starts OpenCode on a 1 GiB box, and never checks on resume", async () => {
+    sandboxState.run.mockImplementation(async (command: string) => ({
+      exitCode: 0,
+      stdout: command === BOX_MEMORY_COMMAND ? "MemTotal: 999424 kB\n" : "",
+      stderr: "",
+    }));
+    const p = opencode();
+    await p.createSession();
+    expect(sandboxState.run).toHaveBeenCalledWith(BOX_MEMORY_COMMAND, {
+      timeoutMs: 5000,
+    });
+    sandboxState.run.mockClear();
+    await p.resumeSession!({ sessionId: "session" });
+    expect(sandboxState.run).not.toHaveBeenCalledWith(
+      BOX_MEMORY_COMMAND,
+      expect.anything(),
+    );
   });
 });
 

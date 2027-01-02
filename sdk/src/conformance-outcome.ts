@@ -12,6 +12,7 @@
  */
 
 import {
+  inputBlocksVerdict,
   isMissingInputCheck,
   missingInputForCheck,
 } from "./conformance-input.js";
@@ -64,6 +65,23 @@ export function isInapplicableCheck(check: OutcomeCheckLike): boolean {
 }
 
 /**
+ * No check got a result, and nothing but the caller's setup is why: every one
+ * needs input or does not apply here, and at least one needs input.
+ */
+export function onlyNeedsInput(
+  checks: readonly Parameters<typeof isMissingInputCheck>[0][]
+): boolean {
+  return (
+    checks.some(isMissingInputCheck) &&
+    checks.every(
+      (check) =>
+        isMissingInputCheck(check) ||
+        (check.status === "skipped" && check.skipReason !== "could-not-run")
+    )
+  );
+}
+
+/**
  * The run's verdict, plus the reason when it is `incomplete`.
  *
  * `passed` requires that every SELECTED check either produced a verdict (it
@@ -82,13 +100,14 @@ export function decideConformanceOutcome(checks: OutcomeCheckLike[]): {
   // A check that only lacks a tool from setup is the caller's gap, not the
   // server's: it shows as "Not run", costs no points, and does not hold the
   // verdict back. The score and the UI still report it as needing input.
-  // A login is different: without it the server was never reached, so it
-  // costs no points but still keeps the run from passing.
-  const unrun = checks.filter(
-    (check) =>
-      isUnrunCheck(check) &&
-      (!isMissingInputCheck(check) || missingInputForCheck(check) === "login"),
-  );
+  // A login, or a protocol version the server does not speak, is different:
+  // the server was never tested at all, so it costs no points but still keeps
+  // the run from passing.
+  const unrun = checks.filter((check) => {
+    if (!isUnrunCheck(check)) return false;
+    const input = missingInputForCheck(check);
+    return input === undefined || inputBlocksVerdict(input);
+  });
   if (unrun.length === 0) {
     if (checks.length === 0) {
       return {

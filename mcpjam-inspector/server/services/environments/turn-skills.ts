@@ -23,6 +23,10 @@ import { effectiveHarnessId } from "../../../shared/harness-descriptors.js";
 import type { PinnedSkillArtifact } from "../../../shared/skill-types.js";
 import { skillCatalogOmissions } from "../../utils/computers/effective-skill-tools.js";
 import {
+  unnamedSkills,
+  type HarnessSkillDelivery,
+} from "./harness-skill-delivery.js";
+import {
   boxVerdicts,
   pinnedBox,
   sourcePlan,
@@ -36,6 +40,7 @@ import {
   type RunPinnedSkill,
 } from "../evals/run-plugin-snapshot.js";
 import type { LiveServerSkills } from "../../utils/computers/live-server-skills.js";
+import type { EvalSkillPin } from "../evals/server-skill-manifest.js";
 import {
   allEffectiveSkills,
   buildLiveEffectiveCapabilities,
@@ -124,6 +129,12 @@ export interface TurnSkills {
   /** How MCPJam's agent serves the plan; null on a harness turn, whose box
    *  gets the skills and whose server skills come as `serverSkillsVia` says. */
   agent: AgentSkillTools | null;
+  /**
+   * What a harness turn executes of this plan: the box writer's input, its
+   * supporting files and whether the turn is live. The runner carries this out
+   * rather than choosing a source of its own. Absent on MCPJam's agent turns.
+   */
+  harness?: HarnessSkillDelivery;
 }
 
 /** What happened to a plan once its turn ran. A skill that failed to arrive is
@@ -142,6 +153,7 @@ export interface PinnedSkillSource {
   kind: "pins";
   /** The pins, content joined, in pin order. */
   pins: readonly RunPinnedSkill[];
+  evalSkillPins?: readonly EvalSkillPin[];
   /** The pins as one capability set (`buildRunCapabilitySet`). */
   set: EffectiveCapabilitySet;
   /** The copies a harness writes to its box, file bodies inline: one per pin,
@@ -183,7 +195,7 @@ export function resolveTurnSkills({
   if (source.kind === "environment" || source.kind === "live") {
     return planSource(source, runtime, modelContextTokens);
   }
-  if (source.kind === "none" || source.pins.length === 0) {
+  if (source.kind === "none" || (!source.pins.length && !source.evalSkillPins?.length)) {
     return {
       runtime,
       set:
@@ -194,6 +206,16 @@ export function resolveTurnSkills({
       excluded: [],
       serverSkillsVia: "none",
       agent: null,
+      ...(runtime.kind === "harness"
+        ? {
+            // A run that froze no skills delivers none, which clears its box;
+            // a turn with no source leaves the box as it is.
+            harness:
+              source.kind === "none"
+                ? unnamedSkills()
+                : { mode: "pinned", skills: [], files: [], live: false },
+          }
+        : {}),
     };
   }
   const listedAs = refsBySkillId(source.set);
@@ -207,7 +229,13 @@ export function resolveTurnSkills({
       ...(provenance ? { provenance } : {}),
     };
   });
+  for (const skill of source.set.serverSkills) {
+    if (skill.frozenManifest) refs.push({ skillId: skill.skillId, ref: skill.ref, name: skill.name });
+  }
   if (runtime.kind === "harness") {
+    if (source.evalSkillPins?.length) {
+      throw new Error("This run requires shared server skills. Run it with MCPJam’s built-in agent.");
+    }
     return planBox(runtime, source.set, refs, pinnedBox(source.harnessSkills));
   }
   return planAgentSet(source.set, refs, { kind: "frozen" }, modelContextTokens);
@@ -246,8 +274,26 @@ export function planWithLiveServerSkills(
   modelContextTokens?: number,
 ): TurnSkills {
   const set = withLiveServerSkills(plan.set, live);
+  return {
+    ...plan,
+    set,
+    delivered: [...plan.delivered, ...liveServerSkillRefs(set, modelContextTokens)],
+  };
+}
+
+/**
+ * The connected servers' own skills a set holds once they have joined it, as
+ * the refs a plan names: the skills MCPJam will load, with the ones the
+ * prompt's skill list leaves out marked. Both engines count a live turn's
+ * server skills from this, so the agent's plan and a harness's report cannot
+ * disagree about them.
+ */
+export function liveServerSkillRefs(
+  set: EffectiveCapabilitySet,
+  modelContextTokens?: number,
+): SkillRef[] {
   const omitted = new Set(skillCatalogOmissions(set, modelContextTokens));
-  const served = (set.liveServerSkills?.skills ?? []).flatMap(
+  return (set.liveServerSkills?.skills ?? []).flatMap(
     ({ skillUri, ref, name, unloadable }): SkillRef[] =>
       unloadable
         ? []
@@ -257,7 +303,6 @@ export function planWithLiveServerSkills(
               : { skillId: skillUri, ref, name },
           ],
   );
-  return { ...plan, set, delivered: [...plan.delivered, ...served] };
 }
 
 /**
@@ -348,13 +393,17 @@ function planBox(
   refs: SkillRef[],
   box: BoxInput,
 ): TurnSkills {
-  const { reasonFor, serverSkillsVia } = boxVerdicts(runtime.harnessId, box);
+  const { reasonFor, serverSkillsVia, delivery } = boxVerdicts(
+    runtime.harnessId,
+    box,
+  );
   return {
     runtime,
     set,
     agent: null,
     ...partition(refs, reasonFor),
     serverSkillsVia,
+    harness: delivery,
   };
 }
 

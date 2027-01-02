@@ -1,16 +1,18 @@
 import { Loader2 } from "lucide-react";
+import { useId } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Switch } from "@mcpjam/design-system/switch";
 import { HostCompatContent } from "@/components/compat/HostCompatContent";
 import { ServerSettingsPanel } from "../host-workspace/ServerSettingsPanel";
 import { ConnectionAccountsSection } from "./ConnectionAccountsSection";
+import { PendingSignInNotice } from "./PendingSignInNotice";
 import { EditServerFormContent } from "./EditServerFormContent";
 import { ServerAuthSummary } from "./ServerAuthSummary";
 import { ServerHistoryContent } from "./ServerHistoryContent";
 import { ServerHistoryDriftChip } from "./ServerHistoryDriftChip";
 import { ServerInfoContent } from "./ServerInfoContent";
 import { ServerInfoToolsMetadataContent } from "./ServerInfoToolsMetadataContent";
-import { ServerUrlChangeHistory } from "./ServerUrlChangeHistory";
+import { ServerToolsTableInspectorContent } from "./ServerToolsTableInspectorContent";
 import { EffectiveProtocolVersionChip } from "./shared/EffectiveProtocolVersionChip";
 import type { ServerDetailController } from "./hooks/use-server-detail-controller";
 
@@ -92,6 +94,7 @@ export function ServerDetailConnectionControls({
         </span>
       </span>
       <Switch
+        aria-label="Server connection"
         checked={connection.isConnected}
         disabled={connection.toggleDisabled}
         onCheckedChange={connection.toggle}
@@ -110,23 +113,16 @@ export function ServerConfigTabBody({
 }) {
   const { form, protocol, projectId, hostedServerId } = controller;
   return (
-    <>
-      <EditServerFormContent
-        formState={form.state}
-        isDuplicateServerName={form.isDuplicateServerName}
-        projectId={projectId}
-        hostedServerId={hostedServerId}
-        projectXaaDefaultIdentity={projectXaaDefaultIdentity}
-        mcpProtocolVersionOverride={protocol.override}
-        hostDefaultMcpProtocolVersion={protocol.hostDefault}
-        onMcpProtocolVersionOverrideChange={protocol.onOverrideChange}
-      />
-      {/* MJ-003 AC 3: where this server has been repointed, and
-          whether that cleared credentials. Readable on every plan,
-          unlike the organization audit log. Renders nothing when
-          there is no history. */}
-      <ServerUrlChangeHistory serverId={hostedServerId} />
-    </>
+    <EditServerFormContent
+      formState={form.state}
+      isDuplicateServerName={form.isDuplicateServerName}
+      projectId={projectId}
+      hostedServerId={hostedServerId}
+      projectXaaDefaultIdentity={projectXaaDefaultIdentity}
+      mcpProtocolVersionOverride={protocol.override}
+      hostDefaultMcpProtocolVersion={protocol.hostDefault}
+      onMcpProtocolVersionOverrideChange={protocol.onOverrideChange}
+    />
   );
 }
 
@@ -135,32 +131,52 @@ export function ServerConfigTabBody({
  * server with no edits. Submits the enclosing form when saving.
  */
 export function ServerConfigSaveButton({ controller }: ControllerProps) {
-  const { form, connection } = controller;
+  const { form, connection, server } = controller;
+  const hintId = useId();
   return (
-    <Button
-      type={form.offersReconnect ? "button" : "submit"}
-      onClick={
-        form.offersReconnect
-          ? () =>
-              void connection.connect({
-                allowInteractiveOAuthFlow: false,
-              })
-          : undefined
-      }
-      disabled={form.saveBlocked}
-      size="sm"
-    >
-      {form.isSaving || connection.isReconnecting ? (
-        <>
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          {form.isSaving ? "Saving..." : "Reconnecting..."}
-        </>
-      ) : form.offersReconnect ? (
-        "Reconnect"
-      ) : (
-        "Save & Connect"
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+      <PendingSignInNotice serverName={server.name} />
+      {form.saveHint && (
+        <p
+          ref={form.saveHintRef}
+          id={hintId}
+          role="status"
+          tabIndex={-1}
+          className="text-xs text-muted-foreground"
+        >
+          {form.saveHint}
+        </p>
       )}
-    </Button>
+      <Button
+        ref={form.saveButtonRef}
+        // The modal footer changes visibility with the tab. Do not transition
+        // inherited visibility, so the button can take focus as Config opens.
+        className="transition-colors"
+        type={form.offersReconnect ? "button" : "submit"}
+        onClick={
+          form.offersReconnect
+            ? () =>
+                void connection.connect({
+                  allowInteractiveOAuthFlow: true,
+                })
+            : undefined
+        }
+        aria-describedby={form.saveHint ? hintId : undefined}
+        disabled={form.saveBlocked}
+        size="sm"
+      >
+        {form.isSaving || connection.isReconnecting ? (
+          <>
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            {form.isSaving ? "Saving..." : "Reconnecting..."}
+          </>
+        ) : form.offersReconnect ? (
+          "Reconnect"
+        ) : (
+          "Save & Connect"
+        )}
+      </Button>
+    </div>
   );
 }
 
@@ -191,18 +207,11 @@ export function ServerSettingsTabBody({ controller }: ControllerProps) {
       serverId={hostedServerId}
       serverName={server.name}
       launchProfile={settings.launchProfile}
-      launchObservation={settings.launch}
     />
   );
 }
 
-export function ServerOverviewTabBody({
-  controller,
-  evaluatedCapabilities,
-}: ControllerProps & {
-  /** The server canvas's capability names; the modal leaves this unset. */
-  evaluatedCapabilities?: readonly string[];
-}) {
+export function ServerOverviewTabBody({ controller }: ControllerProps) {
   const { server, connection, projectId, hostedServerId } = controller;
   return !connection.isConnected &&
     !server.lastError &&
@@ -216,7 +225,6 @@ export function ServerOverviewTabBody({
       server={server}
       projectId={projectId}
       hostedServerId={hostedServerId}
-      evaluatedCapabilities={evaluatedCapabilities}
     />
   );
 }
@@ -238,7 +246,9 @@ export function ServerAuthTabBody({ controller }: ControllerProps) {
         enabled={isUserReady && server.useOAuth === true}
         onAuthenticate={auth.authenticate}
         onSwitch={auth.switchAccount}
+        signInPending={auth.signInPending}
       />
+      <PendingSignInNotice serverName={server.name} />
       <ServerInfoContent
         sections="auth"
         server={server}
@@ -249,7 +259,21 @@ export function ServerAuthTabBody({ controller }: ControllerProps) {
   );
 }
 
-export function ServerToolsTabBody({ controller }: ControllerProps) {
+interface ServerToolsTabBodyProps {
+  controller: {
+    connection: Pick<ServerDetailController["connection"], "isConnected">;
+    tools: Pick<
+      ServerDetailController["tools"],
+      "data" | "error" | "isLoading"
+    >;
+  };
+  presentation?: "list" | "table-inspector";
+}
+
+export function ServerToolsTabBody({
+  controller,
+  presentation = "list",
+}: ServerToolsTabBodyProps) {
   const { connection, tools } = controller;
   if (!connection.isConnected) {
     return (
@@ -276,7 +300,11 @@ export function ServerToolsTabBody({ controller }: ControllerProps) {
       </div>
     );
   }
-  return <ServerInfoToolsMetadataContent toolsData={tools.data} />;
+  return presentation === "table-inspector" ? (
+    <ServerToolsTableInspectorContent toolsData={tools.data} />
+  ) : (
+    <ServerInfoToolsMetadataContent toolsData={tools.data} />
+  );
 }
 
 /**
@@ -301,11 +329,15 @@ export function ServerClientsTabBody({
   );
 }
 
-/** Persisted snapshot revisions; works while disconnected. */
+/** URL changes, command changes, and revisions, available while disconnected. */
 export function ServerHistoryTabBody({ controller }: ControllerProps) {
   const { projectId, hostedServerId } = controller;
   if (!projectId || !hostedServerId) return null;
   return (
-    <ServerHistoryContent projectId={projectId} serverId={hostedServerId} />
+    <ServerHistoryContent
+      key={hostedServerId}
+      projectId={projectId}
+      serverId={hostedServerId}
+    />
   );
 }

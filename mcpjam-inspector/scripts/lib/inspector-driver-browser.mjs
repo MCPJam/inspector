@@ -8,6 +8,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  assertHttpUrl,
   describeStep,
   parseSelector,
   redactStep,
@@ -35,6 +36,7 @@ const ONBOARDING_DONE = {
 };
 
 export async function openContext({ baseUrl, token, theme, fresh, headed }) {
+  assertHttpUrl(baseUrl);
   // Imported here so `surfaces`, `start` and `stop` work without Playwright.
   const { chromium } = await import("@playwright/test");
   const browser = await chromium.launch({ headless: !headed });
@@ -209,6 +211,7 @@ export async function runSteps({
   shoot,
 }) {
   const results = [];
+  const values = steps.map((step) => step.value);
   for (const [i, step] of steps.entries()) {
     const index = i + 1;
     const started = Date.now();
@@ -230,10 +233,11 @@ export async function runSteps({
         seconds: (Date.now() - started) / 1_000,
       });
     } catch (error) {
-      // Playwright errors quote the call, which can carry the fill value.
+      // Playwright errors quote the call and the element, which can carry
+      // this step's fill value or an earlier one's.
       const message = redactText(
         error instanceof Error ? error.message : String(error),
-        [step.value],
+        values,
       );
       results.push({
         ...redactStep(step),

@@ -7,11 +7,16 @@ tag: "NEW"
 
 [Skills](https://agentskills.io/what-are-skills) are an open format that provide instructions on how to use MCP tools and complete workflows. MCPJam discovers skills from your filesystem and from connected MCP servers, lets you upload new ones, and lets you use them in the Playground, either automatically based on the user's prompt or deterministically with the `/` command.
 
-## Getting Started
+<span id="getting-started" />
 
-1. **Open the Connect view** in MCPJam Inspector and select the **Skills** tab
-2. **Load skills**: MCPJam automatically discovers skills from [supported directories](#skill-directories). You can also upload skills directly through the Skills tab, or run `npx skills` to install them
-3. **Use skills in the Playground**: the LLM discovers them automatically, or you can inject them with the `/` command
+## Get started
+
+1. Open **Connect** → **Skills**. This tab is always visible in the local Inspector and appears in the hosted app where Skills has rolled out.
+2. Choose a way to load a skill:
+   - Use a skill from a [supported directory](#skill-directories) in the local Inspector.
+   - [Upload a skill](#uploading-skills) in the local Inspector.
+   - Connect a server that offers [Skills over MCP](#skills-over-mcp-server-provided-skills).
+3. Open [Playground](/inspector/playground). The model can discover relevant skills automatically, or you can choose a skill with the `/` command.
 
 <iframe
   className="w-full aspect-video rounded-xl"
@@ -211,6 +216,20 @@ Verification uses the spec's per-skill budget of 16 MiB, which the spec requires
 
 ### While a server skill is loaded
 
-Once a server-provided skill's `SKILL.md` is in the conversation, MCPJam treats the model as acting on that skill until the conversation no longer contains it. During that time, running a shell command (`bash`) and reading a resource from a saved server (`read_server_resource`) always ask for approval, whatever the Tool Approval setting says, because the spec requires the approval gate on code execution and on cross-server reads driven by skill content. The approval on `read_server_resource` shows the tool's input, which names the server being read; the spec asks it to name the skill's origin server too, and that is not yet shown. On an org provider running in the local runtime, which cannot resume a turn after an approval, such a turn is refused with `tool_approval_unsupported` instead.
+Once a server-provided skill's `SKILL.md` is in the conversation, MCPJam treats the model as acting on that skill until the conversation no longer contains it.
 
-The origin banner on a loaded skill records the digest set of the manifest it was loaded under. If the server changes the skill's files afterwards, `listSkillFiles` and `readSkillFile` refuse with `manifest_changed` until the skill is loaded again, so a file the server added later is never read as part of the skill the user saw.
+<Frame caption="How MCPJam gates shell and resource-read tools while a server-provided skill is in context.">
+  <img className="block dark:hidden" src="/images/inspector/server-skill-gate-light.svg" alt="Approval gate while a server-provided skill is loaded" />
+  <img className="hidden dark:block" src="/images/inspector/server-skill-gate-dark.svg" alt="Approval gate while a server-provided skill is loaded" />
+</Frame>
+
+- **Always-on approval gate**
+  - `bash`, `read_server_resource`, and Playground's built-in `read_mcp_resource` always ask for approval, regardless of the **Tool Approval** setting.
+  - Resource approvals show the tool input (target server); the skill's origin server is not yet shown in the approval prompt.
+- **Local org runtime behavior**
+  - Local org providers cannot resume a turn after an approval.
+  - `bash` and `read_server_resource` refuse the turn with `tool_approval_unsupported`.
+  - `read_mcp_resource` refuses at call time instead of blocking the whole turn.
+- **Manifest drift check**
+  - The loaded skill's origin banner pins the manifest digest set.
+  - If the server changes files afterwards, `listSkillFiles` and `readSkillFile` refuse with `manifest_changed` until the skill is reloaded.

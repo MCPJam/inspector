@@ -5,6 +5,23 @@ import { DescribeCaseWorkspace } from "../describe-case-workspace";
 
 describe("DescribeCaseWorkspace", () => {
   beforeEach(() => useAgentPanelStore.setState({ isOpen: false }));
+  it("draws the steps editor in place of the case form card", () => {
+    render(
+      <DescribeCaseWorkspace
+        title="Refunds"
+        onTitleChange={vi.fn()}
+        caseForm={<div>Old form</div>}
+        stepsForm={<div>Step cards</div>}
+        onAsk={vi.fn()}
+        onSave={vi.fn()}
+        saveDisabled={false}
+      />,
+    );
+    expect(screen.getByText("Step cards")).toBeVisible();
+    expect(screen.queryByText("Old form")).toBeNull();
+    expect(screen.getByLabelText("Draft case title")).toHaveValue("Refunds");
+    expect(screen.getByRole("button", { name: "Save case" })).toBeEnabled();
+  });
   it("opens the shared agent instead of mounting a second composer", () => {
     const onAsk = vi.fn();
     const onTitleChange = vi.fn();
@@ -16,6 +33,7 @@ describe("DescribeCaseWorkspace", () => {
         onAsk={onAsk}
         onSave={vi.fn()}
         saveDisabled
+        assertionBlockReason="Add an assertion to say what this case checks."
       />,
     );
     expect(screen.getByText("Case steps")).toBeVisible();
@@ -36,7 +54,14 @@ describe("DescribeCaseWorkspace", () => {
       target: { value: "Refund policy" },
     });
     expect(onTitleChange).toHaveBeenCalledWith("Refund policy");
-    expect(screen.getByRole("button", { name: "Save case" })).toBeDisabled();
+    const save = screen.getByRole("button", { name: "Save case" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(
+      "Add an assertion to say what this case checks.",
+    );
+    expect(
+      screen.getByText("Add an assertion to say what this case checks."),
+    ).toBeVisible();
   });
 
   it("offers no Ask MCPJam button when the server turns the agent off", () => {

@@ -73,6 +73,11 @@ describe("createProgressiveMetaTools", () => {
     expect(Object.keys(tools).sort()).toEqual(
       [META_TOOL_SEARCH, META_TOOL_LOAD].sort()
     );
+    // MCPJam's own tools, so a trace never counts a call to one as a call to
+    // a tool no server has.
+    for (const name of [META_TOOL_SEARCH, META_TOOL_LOAD]) {
+      expect(tools[name]).toMatchObject({ _toolOrigin: "builtin" });
+    }
   });
 
   it("search_mcp_tools returns concise matches without full schemas", async () => {

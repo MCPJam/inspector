@@ -35,12 +35,14 @@ import {
   type DirectoryReviewerFixtureEvidence,
   type DirectoryReviewerIdentityEvidence,
   type DirectoryTestCallRecord,
+  type DirectoryTestCase,
   type DirectoryTestPlan,
   type DirectoryTestPlanIssue,
   type DirectoryTestPlanTool,
   type DirectoryToolTestResult,
   type SummarizeDirectoryToolTestsInput,
 } from "@mcpjam/sdk";
+import { runEmulatorReviewerCase, reviewerScope, type RehearsalCollection } from "./emulator-rehearsal.js";
 import { logger } from "../../utils/logger.js";
 import type { ReadinessLease } from "./backend-client.js";
 import {
@@ -134,6 +136,7 @@ export interface RunDirectoryTestPlanOptions {
   /** Absent, the run drafts no arguments and cannot spend on them. */
   requestDrafts?: TestArgumentRequester;
   now?: () => number;
+  emulator?: RehearsalCollection;
 }
 
 /**
@@ -233,20 +236,31 @@ async function testPlanReport(
   const endpoint = redactSharedServerUrl(options.target);
   const timeoutMs = plan.budget.callTimeoutMs;
   let id = 1000;
+  const selected = plan.cases.length === 1 && plan.cleanup.length === 0 && plan.budget.maxCalls === 1;
+  const emulatorTool = (testCase: DirectoryTestCase) => {
+    if (!options.emulator || testCase.kind !== "valid" || !(plan.rehearseInEmulator === true || testCase.expectedVisibleValue)) return;
+    if (!plan.tools.some((entry) => entry.tool === testCase.tool && entry.effect === "read")) return;
+    const tool = tools.find((entry) => entry.name === testCase.tool);
+    if (tool?.annotations?.readOnlyHint === true && (selected || tool._meta?.ui || tool._meta?.["openai/outputTemplate"] || tool._meta?.["ui/resourceUri"])) return tool;
+  };
   const execution = await executeDirectoryTestPlan({
     plan,
     tools,
     ledger: ledger.calls,
     ...asReviewer,
-    send: (request) =>
-      dialToolCall(
-        { ...dial, timeoutMs },
-        request.tool,
-        session.initialize.sessionId,
-        id++,
-        request.arguments,
-        request.capture,
-      ),
+    clientFor: (testCase) => emulatorTool(testCase) ? { kind: "eval-run", client: "mcpjam-emulator" } : { kind: "direct-call" },
+    send: (request) => {
+      const tool = emulatorTool(request.testCase);
+      const emulator = options.emulator;
+      if (tool && emulator) {
+        return runEmulatorReviewerCase({
+          tool, testCase: request.testCase, args: request.arguments, capture: request.capture,
+          id: id++, dial: { ...dial, timeoutMs }, sessionId: session.initialize.sessionId, signal: options.signal,
+          reviewerAccountId: signedIn?.accountId, collection: emulator, selected, scope: reviewerScope(!signedIn, options.identity),
+        });
+      }
+      return dialToolCall({ ...dial, timeoutMs }, request.tool, session.initialize.sessionId, id++, request.arguments, request.capture);
+    },
     record: (call) => recordRunCall(lease, call, planRevision),
     signal: options.signal,
     casesBy: options.deadlineAt - FINALIZE_MS - CLEANUP_MS - timeoutMs,

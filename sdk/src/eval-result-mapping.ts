@@ -16,6 +16,11 @@ import type { EvaluationConfigSnapshot } from "./contract/types.js";
 import type { PromptResult } from "./PromptResult.js";
 import { finalizePassedForEval } from "./eval-tool-execution.js";
 import {
+  gradeCallerVerdict,
+  hasPlatformGateRows,
+  legacyRowsContradictVerdict,
+} from "./platform-gate-scores.js";
+import {
   evaluateToolCalls,
   resolveMatchOptions,
   type EvalMatchOptions,
@@ -285,7 +290,8 @@ function evaluatePromptSummary(params: {
 
 /**
  * Options for {@link promptsToEvalResult}. Pass/fail from your test assertion
- * (`passed`) is combined with trace/errors via {@link finalizePassedForEval}.
+ * (`passed`) becomes the `test()` score row; tool errors and the iteration
+ * error add theirs, and the uploaded `passed` is derived from all of them.
  */
 export type PromptsToEvalResultOverrides = Partial<
   Omit<EvalResultInput, "actualToolCalls" | "tokens" | "trace" | "passed">
@@ -294,6 +300,19 @@ export type PromptsToEvalResultOverrides = Partial<
   passed: boolean;
   failOnToolError?: boolean;
 };
+
+/**
+ * Join non-empty prompt-level errors from one iteration's prompts, so local
+ * `EvalTest` grading and uploaded results derive the same `iterationError`.
+ */
+export function derivePromptErrors(
+  prompts: readonly PromptResult[]
+): string | undefined {
+  const errorParts = prompts
+    .map((p) => p.getError())
+    .filter((e): e is string => typeof e === "string" && e.trim().length > 0);
+  return errorParts.length > 0 ? errorParts.join("\n") : undefined;
+}
 
 /**
  * Build one {@link EvalResultInput} from several {@link PromptResult}s (e.g. a
@@ -357,24 +376,21 @@ export function promptsToEvalResult(
 
   const durationSum = prompts.reduce((sum, p) => sum + p.e2eLatencyMs(), 0);
 
-  const errorParts = prompts
-    .map((p) => p.getError())
-    .filter((e): e is string => typeof e === "string" && e.trim().length > 0);
-  const derivedError =
-    errorParts.length > 0 ? errorParts.join("\n") : undefined;
+  const derivedError = derivePromptErrors(prompts);
   const iterationError = overrides.error ?? derivedError;
 
-  const passed = finalizePassedForEval({
-    matchPassed: overrides.passed,
+  const graded = gradeCallerVerdict({
+    passed: overrides.passed,
     trace,
     iterationError,
     failOnToolError: overrides.failOnToolError,
+    metadata: overrides.metadata,
   });
 
   return {
     caseTitle: overrides.caseTitle,
     query: overrides.query ?? first.getPrompt(),
-    passed,
+    passed: graded.passed,
     // A caller-declared status wins; otherwise the same named legacy rule, on
     // the error this mapper already derived from the prompts.
     status:
@@ -397,7 +413,7 @@ export function promptsToEvalResult(
     caseId: overrides.caseId,
     externalCaseId: overrides.externalCaseId,
     intent: overrides.intent,
-    metadata: overrides.metadata,
+    metadata: graded.metadata,
     isNegativeTest: overrides.isNegativeTest,
     advancedConfig: overrides.advancedConfig,
     widgetSnapshots:
@@ -552,8 +568,19 @@ export interface IterationToEvalResultOptions {
   model?: string;
   expectedToolCalls?: EvalExpectedToolCall[];
   promptSelector?: "first" | "last";
-  /** @see MCPJamReportingConfig.failOnToolError */
+  /**
+   * Read only for an iteration without platform rows (an older SDK's result,
+   * or one assembled by hand): with it not `false`, a tool or iteration error
+   * fails the upload, as before those rows existed. A current iteration's
+   * rows already carry the role its run set.
+   */
   failOnToolError?: boolean;
+  /**
+   * The run's evaluation config (`EvalRunResult.evaluationConfig`). When given,
+   * the iteration's score rows are uploaded with it, so the backend can check
+   * `passed` against them.
+   */
+  evaluationConfig?: EvaluationConfigSnapshot;
   /**
    * The case's DECLARED identity (`EvalTestConfig.id`), forwarded when given.
    *
@@ -618,12 +645,17 @@ export function iterationToEvalResult(
   const provider = options.provider ?? selectedPrompt?.getProvider();
   const model = options.model ?? selectedPrompt?.getModel();
 
-  const passed = finalizePassedForEval({
-    matchPassed: iteration.passed,
-    trace,
-    iterationError: iteration.error,
-    failOnToolError: options.failOnToolError,
-  });
+  // A current run graded this iteration from its score rows; send that
+  // verdict. An iteration without platform rows can't show its tool errors to
+  // the backend, so it keeps the check it had before those rows existed.
+  const passed = hasPlatformGateRows(iteration)
+    ? iteration.passed
+    : finalizePassedForEval({
+        matchPassed: iteration.passed,
+        trace,
+        iterationError: iteration.error,
+        failOnToolError: options.failOnToolError,
+      });
 
   return {
     caseTitle: options.caseTitle,
@@ -651,6 +683,13 @@ export function iterationToEvalResult(
     trace: iteration.captureError ? undefined : trace,
     widgetSnapshots: widgetSnapshots.length > 0 ? widgetSnapshots : undefined,
     metadata: {
+      ...(legacyRowsContradictVerdict(
+        iteration,
+        passed,
+        options.evaluationConfig
+      )
+        ? {}
+        : iterationScoreMetadata(iteration, options.evaluationConfig)),
       iterationNumber: index + 1,
       retryCount: iteration.retryCount ?? 0,
       ...(iteration.captureError
@@ -672,6 +711,12 @@ export interface RunToEvalResultsOptions {
   model?: string;
   expectedToolCalls?: EvalExpectedToolCall[];
   promptSelector?: "first" | "last";
+  /**
+   * Read only for an iteration without platform rows (an older SDK's result,
+   * or one assembled by hand): with it not `false`, a tool or iteration error
+   * fails the upload, as before those rows existed. A current iteration's
+   * rows already carry the role its run set.
+   */
   failOnToolError?: boolean;
   /** @see IterationToEvalResultOptions.caseId */
   caseId?: string;
@@ -695,7 +740,7 @@ export function runToEvalResults(
   run: EvalRunResult,
   options: RunToEvalResultsOptions
 ): EvalResultInput[] {
-  return run.iterationDetails.map((iteration, index) =>
+  const results = run.iterationDetails.map((iteration, index) =>
     iterationToEvalResult(iteration, index, {
       caseTitle:
         options.caseId !== undefined
@@ -706,10 +751,29 @@ export function runToEvalResults(
       expectedToolCalls: options.expectedToolCalls,
       promptSelector: options.promptSelector,
       failOnToolError: options.failOnToolError,
+      evaluationConfig: run.evaluationConfig,
       caseId: options.caseId,
       intent: options.intent,
     })
   );
+  // When one legacy iteration had to drop its rows, the whole run drops them,
+  // so its iterations upload alike.
+  const dropRows = results.some((result, index) =>
+    legacyRowsContradictVerdict(
+      run.iterationDetails[index],
+      result.passed,
+      run.evaluationConfig
+    )
+  );
+  return dropRows ? results.map(withoutScoreMetadata) : results;
+}
+
+function withoutScoreMetadata(result: EvalResultInput): EvalResultInput {
+  if (!result.metadata) return result;
+  const metadata = { ...result.metadata };
+  delete metadata.scores;
+  delete metadata.evaluationConfig;
+  return { ...result, metadata };
 }
 
 /**
@@ -721,6 +785,12 @@ export interface SuiteRunToEvalResultsOptions {
   model?: string;
   expectedToolCallsByTest?: Record<string, EvalExpectedToolCall[]>;
   promptSelector?: "first" | "last";
+  /**
+   * Read only for an iteration without platform rows (an older SDK's result,
+   * or one assembled by hand): with it not `false`, a tool or iteration error
+   * fails the upload, as before those rows existed. A current iteration's
+   * rows already carry the role its run set.
+   */
   failOnToolError?: boolean;
   /**
    * Declared case ids, keyed by test name — the same shape as
@@ -1264,7 +1334,8 @@ export function iterationsToEvalResultInputs(
   testName: string,
   iterations: IterationResult[],
   expectedToolCalls?: EvalExpectedToolCall[],
-  failOnToolError?: boolean,
+  /** Unused: the run decides each platform row's role before this maps it. */
+  _failOnToolError?: boolean,
   hostExtras?: Record<string, string | number | boolean>,
   predicates?: Predicate[],
   matchOptions?: import("./matchers.js").EvalMatchOptions,
@@ -1286,13 +1357,9 @@ export function iterationsToEvalResultInputs(
     );
     const trace = iterationTraceFromPrompts(prompts, traceMessages);
 
-    const passed = finalizePassedForEval({
-      matchPassed: iteration.passed,
-      trace,
-      iterationError: iteration.error,
-      failOnToolError,
-      predicateResults: iteration.predicateResults,
-    });
+    // The run already graded this iteration from its score rows; the upload
+    // sends that verdict rather than deriving a second one.
+    const passed = iteration.passed;
 
     const stageDerivation = deriveSdkStageResults({
       iteration,

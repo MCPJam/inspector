@@ -296,7 +296,20 @@ describe("GitHub Copilot CLI outside the warm Playground chat", () => {
   });
 
   it.each([
-    ["evals", { sourceType: "eval", evalIterationId: "iteration-1", journeyRunId: undefined }],
+    [
+      "evals",
+      {
+        sourceType: "eval",
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        evalHostConfigId: "host-config-1",
+        harnessSandboxBinding: {
+          sandboxRowId: "sandbox-row-1",
+          sandboxId: "sandbox-1",
+        },
+        journeyRunId: undefined,
+      },
+    ],
     ["User Testing", { sourceType: "scenario", scenarioId: "scenario-1", journeyRunId: undefined }],
   ])("runs the same turn in %s", async (_surface, source) => {
     const result = await run("Where is order 42?", source);

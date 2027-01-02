@@ -35,6 +35,11 @@ export const HARNESS_SCOPE_STEP_UP_CORRELATION_QUERY =
  */
 export const HARNESS_EVIDENCE_TURN_HEADER = "X-MCPJam-Harness-Turn";
 
+/** What Claude Code shows the model for one tool-name segment. */
+export function runtimeToolNameSegment(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
 /** One server, resolved to its MCPJam proxy endpoint + per-turn token. */
 export interface HarnessProxyServerInput {
   /** The MCPJam serverId (used as the key→name source for tool mapping). */
@@ -103,15 +108,16 @@ function sanitizeServerName(name: string): string {
  *  and thus Claude Code's `mcp__<key>__<tool>` names — can't drift. */
 function assignServerKeys<T extends { name: string }>(
   servers: T[],
+  maxLength?: number,
 ): Array<{ key: string; server: T }> {
   const used = new Set<string>();
   const out: Array<{ key: string; server: T }> = [];
   for (const server of servers) {
-    let key = sanitizeServerName(server.name);
-    if (used.has(key)) {
-      let i = 2;
-      while (used.has(`${key}_${i}`)) i++;
-      key = `${key}_${i}`;
+    const base = sanitizeServerName(server.name).slice(0, maxLength);
+    let key = base;
+    for (let i = 2; used.has(key); i++) {
+      const suffix = `_${i}`;
+      key = base.slice(0, maxLength && maxLength - suffix.length) + suffix;
     }
     used.add(key);
     out.push({ key, server });
@@ -189,9 +195,10 @@ function appendQueryParam(url: string, name: string, value: string): string {
  *  originating serverId (eval tool matching, trace spans, MCP App rendering). */
 export function harnessServerKeyToName(
   servers: Array<{ name: string }>,
+  maxLength?: number,
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const { key, server } of assignServerKeys(servers)) {
+  for (const { key, server } of assignServerKeys(servers, maxLength)) {
     out[key] = server.name;
   }
   return out;
@@ -334,9 +341,9 @@ export function attributeCursorToolCall(args: {
   if (typeof provider !== "string" || typeof inner !== "string" || !inner) {
     return parseHarnessToolName(rawToolName, keyToServerId);
   }
-  // The reserved host-tool channel wraps an already namespaced MCP name.
-  if (provider === "ai-sdk-harness-tools") {
-    const hosted = parseHarnessToolName(inner, keyToServerId);
+  const hostToolName = hostChannelToolName(input);
+  if (hostToolName) {
+    const hosted = parseHarnessToolName(hostToolName, keyToServerId);
     if (hosted.serverId) return hosted;
   }
   // Exact key first, THEN the `user-`-stripped form. Never the other way round.
@@ -346,4 +353,19 @@ export function attributeCursorToolCall(args: {
       ? keyToServerId[provider.slice("user-".length)]
       : undefined);
   return serverId ? { serverId, toolName: inner } : { toolName: inner };
+}
+
+/**
+ * The host tool a Cursor call names on the reserved host-tool channel, which
+ * wraps the name MCPJam registered (`mcp__<key>__<tool>`) in the call's input
+ * while the stream shows an opaque ACP name.
+ */
+export function hostChannelToolName(input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const { providerIdentifier, toolName } = input as Record<string, unknown>;
+  return providerIdentifier === ACP_RESERVED_MCP_SERVER_NAME &&
+    typeof toolName === "string" &&
+    toolName
+    ? toolName
+    : undefined;
 }

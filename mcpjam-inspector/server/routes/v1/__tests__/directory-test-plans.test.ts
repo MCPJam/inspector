@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   authorize: vi.fn(),
   execute: vi.fn(),
+  listConnection: vi.fn(),
 }));
 
 vi.mock("../../../services/guest-token.js", () => ({ validateGuestTokenDetailedAsync: mocks.guest }));
@@ -37,6 +38,7 @@ vi.mock("../../../services/readiness/worker.js", () => ({ executeHostedReadiness
 vi.mock("../../web/auth.js", async () => ({
   ...(await vi.importActual<Record<string, unknown>>("../../web/auth.js")),
   authorizeServer: mocks.authorize,
+  runEphemeralConnection: mocks.listConnection,
 }));
 
 import v1Routes from "../index.js";
@@ -135,6 +137,7 @@ beforeEach(() => {
   mocks.guest.mockResolvedValue({ valid: false });
   queries = {
     "directorySubmissions:getDirectorySubmission": () => ROW,
+    "directoryPublishingPacks:getDraft": () => null,
     "directoryTestPlans:getDirectoryTestPlan": ({ revision: named }) => (named === undefined || named === 2 ? stored(2) : null),
   };
   mutations = {};
@@ -220,6 +223,41 @@ describe("v1 directory submission test plans", () => {
       const res = await request("GET", `${ONE}/test-plan/draft`);
       expect(res.status).toBe(409);
       expect((await json(res)).message).toMatch(message);
+    });
+
+    it.each([false, true])("uses the reviewer connection when a project catalog exists: %s", async (hasProjectCatalog) => {
+      if (!hasProjectCatalog) revisions = { status: 200, body: { items: [] } };
+      const packReads = vi.fn(() => ({ revision: 1, draft: { directory: "claude", json: "{}" } }));
+      queries["directoryPublishingPacks:getDraft"] = packReads;
+      queries["directoryReviewerAttempts:listDirectoryReviewerAttempts"] = () => [{ reviewerAccountId: "reviewer-1" }];
+      mocks.listConnection.mockResolvedValueOnce([CATALOG_TOOLS[0]]);
+      const draft = await json(request("GET", `${ONE}/test-plan/draft`));
+      expect(packReads).toHaveBeenCalledWith({ projectId: PROJECT, submissionId: SUBMISSION });
+      expect(mocks.authorize).toHaveBeenCalledWith(expect.anything(), "tok", PROJECT, SERVER, { connectionId: "reviewer-1" });
+      expect(mocks.listConnection.mock.calls[0][1]).toEqual({ projectId: PROJECT, serverId: SERVER, connectionId: "reviewer-1" });
+      expect(draft.catalog).toMatchObject({ source: "live-connection", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+      expect(draft.plan.tools.map((tool: { tool: string }) => tool.tool)).toEqual(["search_docs"]);
+      expect(mocks.listConnection).toHaveBeenCalledOnce();
+
+      // This submission now uses a different reviewer. A saved plan must expose
+      // the mismatch, even if an earlier pack included the original tool.
+      queries["directoryReviewerAttempts:listDirectoryReviewerAttempts"] = () => [{ reviewerAccountId: "reviewer-2" }];
+      mocks.listConnection.mockResolvedValueOnce([CATALOG_TOOLS[1]]);
+      mutations["directoryTestPlans:saveDirectoryTestPlan"] = () => stored(3, draft.plan);
+      const saved = await json(request("PUT", `${ONE}/test-plan`, { body: { expectedRevision: 2, plan: draft.plan } }));
+      expect(mocks.listConnection.mock.calls[1][1].connectionId).toBe("reviewer-2");
+      expect(saved.catalog.sha256).not.toBe(draft.catalog.sha256);
+      expect(saved.issues.length).toBeGreaterThan(0);
+    });
+
+    it("explains why a URL-first reviewer plan could not be checked", async () => {
+      revisions = { status: 200, body: { items: [] } };
+      queries["directoryPublishingPacks:getDraft"] = () => ({ revision: 1, draft: { json: "{}" } });
+      queries["directoryReviewerAttempts:listDirectoryReviewerAttempts"] = () => [];
+      mocks.listConnection.mockRejectedValueOnce(new Error("account expired"));
+      const res = await request("GET", `${ONE}/test-plan/draft`);
+      expect(res.status).toBe(409);
+      expect((await json(res)).message).toMatch(/Reconnect the intended account/);
     });
 
     it("answers 502 when the tool list cannot be read", async () => {

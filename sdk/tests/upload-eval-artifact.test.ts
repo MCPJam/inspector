@@ -75,4 +75,59 @@ describe("uploadEvalArtifact", () => {
       })
     );
   });
+
+  it("awaits a customParser that returns a promise before reporting", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(errorResponse(404, "Not Found"));
+    global.fetch = fetchMock as any;
+
+    await expect(
+      uploadEvalArtifact({
+        apiKey: "sk_test_key",
+        artifact: {},
+        customParser: async () => [{ caseTitle: "case-1", passed: true }],
+        format: "custom",
+        suiteName: "async-parser",
+      })
+    ).rejects.toBeInstanceOf(EvalReportingError);
+    // Reporting only starts once the parsed results exist.
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("passes the reporting options it doesn't read itself on to the reporter", async () => {
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockResolvedValue(errorResponse(404, "Not Found"));
+
+    await expect(
+      uploadEvalArtifact({
+        apiKey: "sk_test_key",
+        artifact: {},
+        customParser: () => [{ caseTitle: "case-1", passed: true }],
+        format: "custom",
+        project: "proj_forwarded",
+        suiteName: "forwarded-options",
+      })
+    ).rejects.toBeInstanceOf(EvalReportingError);
+    // A dropped `project` files the run to the default project instead.
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
+      "/projects/proj_forwarded/"
+    );
+  });
+
+  it("captures once when an async customParser rejects", async () => {
+    await expect(
+      uploadEvalArtifact({
+        apiKey: "sk_test_key",
+        artifact: {},
+        customParser: async () => {
+          throw new Error("bad artifact");
+        },
+        format: "custom",
+        suiteName: "async-parse-failure",
+      })
+    ).rejects.toThrow("bad artifact");
+    expect(sentryMocks.captureEvalReportingFailure).toHaveBeenCalledTimes(1);
+  });
 });

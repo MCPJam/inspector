@@ -10,6 +10,7 @@
  * client re-exports `seedHostTemplate` from here so seed logic has one source.
  */
 
+export { retiredTemplateError } from "./retired.js";
 export {
   seedHostTemplate,
   seedFromHostTemplate,
@@ -47,3 +48,7 @@ export {
   SLACK_PLATFORM,
   getSlackStyleVariables,
 } from "./slack-style.js";
+export {
+  GITHUB_COPILOT_FONT_CSS,
+  getGithubCopilotStyleVariables,
+} from "./github-copilot-style.js";

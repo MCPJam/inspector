@@ -35,6 +35,11 @@ import type {
   MCPTasksConformanceResult,
   MCPTasksCheckResult,
 } from "./tasks-conformance/index.js";
+import type { EventsConformanceResult } from "./events-conformance/types.js";
+import {
+  createEventsConformanceReport,
+  isEventsConformanceResult,
+} from "./conformance-report-events.js";
 import {
   isDispositiveClaudeFinding,
   type ClaudeReadinessFinding,
@@ -58,6 +63,7 @@ export type ConformanceReportKind =
   | "oauth-conformance"
   | "apps-conformance"
   | "tasks-conformance"
+  | "events-conformance"
   // NOT a fifth conformance suite. Claude directory readiness grades a
   // PUBLISHER'S POLICY, not the MCP specification, so it carries no
   // `score` and is excluded from `pooledConformanceScore` by construction —
@@ -174,6 +180,22 @@ export interface ConformanceReport {
    * report, which is the property a version bump would otherwise be asserting.
    */
   advisories?: ConformanceReportAdvisory[];
+  /**
+   * SHOULD/MAY advice the run checked and the server already meets, kept apart
+   * from `advisories` so it never counts as advice to act on. Absent when
+   * there is none, and on reports saved before passes were recorded.
+   */
+  passedAdvisories?: ConformanceReportPassedAdvisory[];
+}
+
+/** One SHOULD/MAY the server met, as a saved report keeps it. */
+export interface ConformanceReportPassedAdvisory {
+  id: string;
+  title: string;
+  /** Id of the {@link ConformanceReportGroup} it was checked in. */
+  group: string;
+  /** The advice's spec strength: SHOULD, MAY or Deprecation Notice. */
+  status: string;
 }
 
 type SupportedSingleConformanceResult =
@@ -181,6 +203,7 @@ type SupportedSingleConformanceResult =
   | OAuthConformanceResult
   | MCPAppsConformanceResult
   | MCPTasksConformanceResult
+  | EventsConformanceResult
   | ClaudeReadinessResult
   | OpenAIReadinessResult
   | MuseReadinessResult;
@@ -322,12 +345,14 @@ function reportCaseFromOAuthStep(
   unscoredIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   const output = summarizeHttpAttempts(step);
+  const pending = unscoredIds?.has(step.step);
   return {
     id: step.step,
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
-    ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+    ...(pending ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -595,6 +620,7 @@ function createProtocolReport(
       ...readinessAdvisoryFields(
         result.results.map((entry, index) => ({
           readiness: entry.readiness,
+          passedAdvice: entry.passedAdvice,
           group: `mcp-${index + 1}`,
         }))
       ),
@@ -612,7 +638,11 @@ function createProtocolReport(
     durationMs: result.durationMs,
     groups: [mcpGroupFromResult(result, "MCP Protocol Conformance", 0)],
     ...readinessAdvisoryFields([
-      { readiness: result.readiness, group: "mcp-1" },
+      {
+        readiness: result.readiness,
+        passedAdvice: result.passedAdvice,
+        group: "mcp-1",
+      },
     ]),
   };
 }
@@ -635,6 +665,7 @@ function createAppsReport(
       ...readinessAdvisoryFields(
         result.results.map((entry, index) => ({
           readiness: entry.readiness,
+          passedAdvice: entry.passedAdvice,
           group: `apps-${index + 1}`,
         }))
       ),
@@ -651,7 +682,11 @@ function createAppsReport(
     durationMs: result.durationMs,
     groups: [appsGroupFromResult(result, "MCP Apps Conformance", 0)],
     ...readinessAdvisoryFields([
-      { readiness: result.readiness, group: "apps-1" },
+      {
+        readiness: result.readiness,
+        passedAdvice: result.passedAdvice,
+        group: "apps-1",
+      },
     ]),
   };
 }
@@ -700,7 +735,7 @@ function createOAuthReport(
 ): ConformanceReport {
   const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
   const unscoredIds = new Set(unscoredCheckIds);
-  const filtered = unscoredIds.size > 0;
+  const filtered = unscoredCheckIds.length > 0;
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>
@@ -732,6 +767,7 @@ function createOAuthReport(
       ...readinessAdvisoryFields(
         result.results.map((entry, index) => ({
           readiness: entry.readiness,
+          passedAdvice: entry.passedAdvice,
           group: `oauth-${index + 1}`,
         }))
       ),
@@ -758,7 +794,11 @@ function createOAuthReport(
       ),
     ],
     ...readinessAdvisoryFields([
-      { readiness: result.readiness, group: "oauth-1" },
+      {
+        readiness: result.readiness,
+        passedAdvice: result.passedAdvice,
+        group: "oauth-1",
+      },
     ]),
   };
 }
@@ -1137,6 +1177,9 @@ export function toConformanceReport(
   result: MCPTasksConformanceResult,
 ): ConformanceReport;
 export function toConformanceReport(
+  result: EventsConformanceResult,
+): ConformanceReport;
+export function toConformanceReport(
   result: ClaudeReadinessResult,
 ): ConformanceReport;
 export function toConformanceReport(
@@ -1167,6 +1210,10 @@ export function toConformanceReport(
     return createProtocolReport(result);
   }
 
+  if (isEventsConformanceResult(result)) {
+    return createEventsConformanceReport(result);
+  }
+
   if (isTasksSingleResult(result)) {
     return {
       schemaVersion: 1,
@@ -1183,7 +1230,11 @@ export function toConformanceReport(
         appsGroupFromResult(result, "MCP Tasks Conformance", 0, "tasks"),
       ],
       ...readinessAdvisoryFields([
-        { readiness: result.readiness, group: "tasks-1" },
+        {
+        readiness: result.readiness,
+        passedAdvice: result.passedAdvice,
+        group: "tasks-1",
+      },
       ]),
     };
   }

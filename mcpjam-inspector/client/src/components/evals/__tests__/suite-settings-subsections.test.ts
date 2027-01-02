@@ -11,7 +11,6 @@ describe("getSubsectionsForGroup", () => {
     isVerdictPolicyV2: true,
     showComputerEnvironment: true,
     showSchedule: true,
-    showDelete: true,
   };
 
   it("lists one entry per grading row, in the order the rows render", () => {
@@ -24,8 +23,22 @@ describe("getSubsectionsForGroup", () => {
       "Iterations",
       "Quality gate",
       "Evaluators",
+      "Grading",
     ]);
     expect(subs.some((sub) => sub.target.type === "stage")).toBe(false);
+  });
+
+  it("lists every limit row, with the case limit after the clocks", () => {
+    expect(
+      getSubsectionsForGroup("limits", base).map((sub) => sub.label),
+    ).toEqual([
+      "Per-turn timeout",
+      "Per-tool-call timeout",
+      "Per-iteration timeout",
+      "Whole-run timeout",
+      "Model call retries",
+      "Max concurrent cases",
+    ]);
   });
 
   it("keeps the same rail whichever criterion decides the suite", () => {
@@ -41,6 +54,7 @@ describe("getSubsectionsForGroup", () => {
       "Iterations",
       "Quality gate",
       "Evaluators",
+      "Grading",
     ]);
   });
 
@@ -151,7 +165,6 @@ describe("getSubsectionsForGroup", () => {
       isVerdictPolicyV2: false,
       showComputerEnvironment: true,
       showSchedule: true,
-      showDelete: true,
     }).filter((sub) => sub.id === "policy" || sub.id === "checks");
 
     expect(pickActiveSubsectionFromScroll(root, subsections)).toBe("checks");

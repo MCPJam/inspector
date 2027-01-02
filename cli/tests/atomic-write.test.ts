@@ -81,6 +81,42 @@ describe("writeFileAtomic", () => {
     });
   });
 
+  test("replace: false publishes a new file and leaves no temp sibling", async () => {
+    await withTempDir(async (dir) => {
+      const target = path.join(dir, "out.yaml");
+      await writeFileAtomic(target, "new\n", { replace: false });
+
+      assert.equal(await readFile(target, "utf8"), "new\n");
+      assert.deepEqual(await readdir(dir), ["out.yaml"]);
+    });
+  });
+
+  test("replace: false keeps an existing file and fails with EEXIST", async () => {
+    await withTempDir(async (dir) => {
+      const target = path.join(dir, "out.yaml");
+      await writeFile(target, "theirs\n", "utf8");
+
+      const error = await writeFileAtomic(target, "new\n", {
+        replace: false,
+      }).catch((caught: unknown) => caught);
+
+      assert.equal((error as NodeJS.ErrnoException).code, "EEXIST");
+      assert.equal(await readFile(target, "utf8"), "theirs\n");
+      assert.deepEqual(await readdir(dir), ["out.yaml"]);
+    });
+  });
+
+  test("replace: true, the default, still replaces an existing file", async () => {
+    await withTempDir(async (dir) => {
+      const target = path.join(dir, "out.yaml");
+      await writeFile(target, "old\n", "utf8");
+      await writeFileAtomic(target, "new\n", { replace: true });
+
+      assert.equal(await readFile(target, "utf8"), "new\n");
+      assert.deepEqual(await readdir(dir), ["out.yaml"]);
+    });
+  });
+
   test("re-throws the original failure for the caller to classify", async () => {
     await withTempDir(async (dir) => {
       // The two callers disagree about what a failed write means — the lock

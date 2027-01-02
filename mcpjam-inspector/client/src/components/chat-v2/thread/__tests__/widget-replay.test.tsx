@@ -4,8 +4,8 @@ import { WidgetReplay } from "../widget-replay";
 
 const mockDetectUIType = vi.fn();
 vi.mock("@/components/host-workspace/OwnedModelApp", () => ({
-  OwnedModelApp: ({ marker }: { marker: { instanceToken: string } }) => (
-    <div data-testid="owned-instance">{marker.instanceToken}</div>
+  OwnedModelApp: ({ marker, replay }: { marker: { instanceToken: string }; replay?: boolean }) => (
+    <div data-testid="owned-instance" data-replay={!!replay}>{marker.instanceToken}</div>
   ),
 }));
 
@@ -69,6 +69,15 @@ describe("WidgetReplay", () => {
     expect(screen.getByTestId("mcp-apps-renderer")).toBeInTheDocument();
   });
 
+  it("shows a note instead of loading an App its account could not confirm", () => {
+    mockDetectUIType.mockReturnValue("mcp-apps");
+    render(<WidgetReplay {...baseProps} resourceRefused />);
+    expect(screen.queryByTestId("mcp-apps-renderer")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/could not confirm the account it was made with/),
+    ).toBeInTheDocument();
+  });
+
   it("routes MCP-Apps-only widgets through MCPAppsRenderer", () => {
     mockDetectUIType.mockReturnValue("mcp-apps");
     render(<WidgetReplay {...baseProps} />);
@@ -96,6 +105,11 @@ describe("WidgetReplay", () => {
     view.rerender(<WidgetReplay {...props} resolveHostSupportsWidget={() => true} />);
     expect(screen.getByTestId("owned-instance")).toHaveTextContent(marker.instanceToken);
     expect(screen.queryByTestId("mcp-apps-renderer")).toBeNull();
+    expect(screen.getByTestId("owned-instance")).toHaveAttribute("data-replay", "false");
+    view.rerender(<WidgetReplay {...props} renderOverride={{ restoredChat: true }} />);
+    expect(screen.getByTestId("owned-instance")).toHaveAttribute("data-replay", "true");
+    view.rerender(<WidgetReplay {...props} renderOverride={{ restoredChat: true, readOnly: true }} />);
+    expect(screen.getByTestId("owned-instance")).toHaveAttribute("data-replay", "false");
   });
 
   it("renders nothing when detectUIType returns null", () => {

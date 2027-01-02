@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import posthog from "posthog-js";
-import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import { WebApiError } from "@/lib/apis/web/base";
+import { describeError, type MCPServerConfig } from "@mcpjam/sdk/browser";
 
 const validateHostedServerMock = vi.fn();
 
@@ -33,14 +34,20 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
 
   it("normalizes hosted project timing errors for testConnection", async () => {
     validateHostedServerMock.mockRejectedValueOnce(
-      new BootstrapNotReadyError("provisioning-project")
+      new BootstrapNotReadyError("provisioning-project", "private detail")
     );
 
     const result = await testConnection({} as MCPServerConfig, "server-1");
 
+    expect(JSON.stringify(result)).not.toContain("private detail");
     expect(result).toEqual({
       success: false,
       error: "Hosted project is still loading. Please try again in a moment.",
+      normalized: expect.objectContaining({
+        rawMessage: "Hosted project is still loading. Please try again in a moment.",
+        inspectorOnly: true,
+        connectFailure: { step: "setup", errorType: "error" },
+      }),
     });
   });
 
@@ -54,6 +61,49 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
     expect(result).toEqual({
       success: false,
       error: "Hosted server metadata is still syncing. Please retry.",
+      normalized: expect.objectContaining({
+        rawMessage: "Hosted server metadata is still syncing. Please retry.",
+        inspectorOnly: true,
+        connectFailure: { step: "setup", errorType: "error" },
+      }),
+    });
+  });
+
+  it("leaves the original credential refusal out of the displayed diagnostics", async () => {
+    validateHostedServerMock.mockRejectedValueOnce(
+      new WebApiError(403, null, "private policy detail", undefined, { exportDenied: true }),
+    );
+    const result = await testConnection({ url: "https://example.test" }, "server-1");
+    expect(result.normalized?.rawMessage).toBe(result.error);
+    expect(JSON.stringify(result)).not.toContain("private policy detail");
+  });
+
+  it("preserves a bare edge failure and the ErrorCard fallback", async () => {
+    const error = "Request failed (502)";
+    validateHostedServerMock.mockRejectedValueOnce(new WebApiError(502, null, error));
+    const result = await testConnection({ url: "https://example.test" }, "server-1");
+    expect(result).toEqual({
+      success: false,
+      error,
+      normalized: { ...describeError(new Error(error)), inspectorStatus: 502, inspectorOnly: true },
+    });
+  });
+
+  it("keeps the Inspector status alongside the upstream failure", async () => {
+    const normalized = describeError(new Error("HTTP 401 Unauthorized"));
+    validateHostedServerMock.mockRejectedValueOnce(
+      new WebApiError(
+        424,
+        "SERVER_UNREACHABLE",
+        "Connection failed",
+        normalized,
+      ),
+    );
+    expect(
+      await testConnection({ url: "https://example.test" }, "server-1"),
+    ).toMatchObject({
+      success: false,
+      normalized: { ...normalized, inspectorStatus: 424 },
     });
   });
 
@@ -65,6 +115,11 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
     expect(result).toEqual({
       success: false,
       error: "Boom",
+      normalized: expect.objectContaining({
+        rawMessage: "Boom",
+        inspectorOnly: true,
+        connectFailure: { step: "setup", errorType: "error" },
+      }),
     });
   });
 
@@ -98,7 +153,9 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
       "server-4",
       "access-token",
       undefined,
-      undefined
+      undefined,
+      undefined,
+      expect.any(Function),
     );
     expect(result).toEqual({ success: true, status: "ok" });
   });
@@ -127,7 +184,9 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
         projectId: "project-1",
         serverId: "server-doc-id",
         serverName: "Excalidraw (App)",
-      }
+      },
+      undefined,
+      expect.any(Function),
     );
     expect(result).toEqual({ success: true, status: "ok" });
   });
@@ -153,7 +212,9 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
       "Excalidraw (App)",
       undefined,
       { roots: { listChanged: true } },
-      undefined
+      undefined,
+      undefined,
+      expect.any(Function),
     );
     expect(result).toEqual({ success: true, status: "ok" });
   });
@@ -193,7 +254,9 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
         serverName: "Excalidraw (App)",
         clientInfo: { name: "chatgpt", version: "1.0.0", title: "ChatGPT" },
         supportedProtocolVersions: ["2025-11-25", "2025-06-18"],
-      })
+      }),
+      undefined,
+      expect.any(Function),
     );
   });
 

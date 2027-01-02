@@ -1,7 +1,20 @@
 import { getFunctionName } from "convex/server";
 import { ErrorCode, WebRouteError } from "../../web/errors.js";
+import { ModelResolutionRefusalError } from "../../../utils/model-resolution-local.js";
+import type { InfraFailureEvidence } from "../../../utils/infra-failure-evidence.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { registerChatStopCases, registerBrowserStop } from "./chat-turn-stop-cases.js";
+
+const stopRows = vi.hoisted(() => new Array<Record<string, unknown>>());
+vi.mock("@axiomhq/js", () => ({
+  Axiom: class {
+    ingest(_dataset: string, events: Record<string, unknown>[]) {
+      stopRows.push(...events);
+    }
+    async flush() {}
+  },
+}));
 
 /**
  * HOST TARGETING on `POST /v1/chat-sessions/messages` — which ENGINE ran.
@@ -167,7 +180,7 @@ vi.mock("../../../services/environments/skills-delivered-event.js", () => ({
   reportBoxSkillsDelivered: () => {},
 }));
 
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { APP_HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { MCPJAM_HOSTED_ORIGIN } from "../../../config.js";
 import { harnessSurfaceRefusal } from "@/shared/harness-descriptors";
 import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
@@ -175,6 +188,7 @@ import { harnessUsesExternalAccount } from "../../../utils/harness/registry.js";
 import chatSessions from "../chat-sessions.js";
 import type { TurnSkills } from "../../../services/environments/turn-skills.js";
 import { v1OnError } from "../envelope.js";
+import * as chatSendTelemetry from "../../../utils/chat-send-telemetry.js";
 import { __testing } from "../chat-session-turn.js";
 import {
   assertHarnessDispatchable,
@@ -195,9 +209,13 @@ const MODEL = "anthropic/claude-sonnet-5";
 const HOST = "host_claude_code";
 const ENVIRONMENT = "env_1";
 
-function turn(body: Record<string, unknown>) {
+function turn(body: Record<string, unknown>, apiKey = false) {
   const app = new Hono();
   app.onError(v1OnError);
+  if (apiKey) app.use(async (c, next) => {
+    c.set("authMethod", "workos_api_key");
+    await next();
+  });
   app.route("/api/v1", chatSessions);
   return app.request("/api/v1/chat-sessions/messages", {
     method: "POST",
@@ -334,7 +352,76 @@ afterEach(() => {
   __resetHostedModelCatalogForTests();
 });
 
+registerChatStopCases({
+  rows: stopRows,
+  firstTurn,
+  engine: runUnifiedAssistantTurnMock,
+  prepare: prepareChatV2Mock,
+  tools: getToolsMock,
+  runtime: resolveTurnRuntimeMock,
+  connection: createManualHostedConnectionMock,
+  harness: () => {
+    resolveEnvironmentForRuntimeMock.mockResolvedValueOnce(
+      environmentSpec({ harness: "claude-code", modelId: MODEL }),
+    );
+    return firstTurn({ environmentId: ENVIRONMENT });
+  },
+});
+
 describe("host targeting dispatches the real harness", () => {
+  it("wires a durable OpenCode API turn to capture managed MCP form input", async () => {
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "https://inspector.example.test";
+    const createShell = vi.spyOn(BrowserSessionService.prototype, "agentRequest")
+      .mockResolvedValue({ sessionId: "cs_1", chatSessionId: "runtime_session" });
+    mutationMock.mockImplementation(async (ref) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (name === "chatSessions:claimTurnLease")
+        return { status: "claimed", turnId: "turn_1", executionOwnerToken: "owner" };
+      if (name === "projectEnvironments:ensureAdhocEnvironment")
+        return { environment: { environmentId: "env_hidden" } };
+      return null;
+    });
+    queryMock.mockImplementationOnce(async (ref) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      return name === "chatSessions:getSession"
+        ? { _id: "cs_1", projectId: PROJECT, chatSessionId: "runtime_session", origin: "api", version: 1 }
+        : null;
+    });
+    const spec = environmentSpec({ harness: "opencode", modelId: MODEL });
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: { ...spec.host.runtimeConfig, hostId: HOST, selectedServerIds: ["srv_1"] },
+    });
+    resolveEnvironmentForRuntimeMock.mockResolvedValue({
+      ...spec,
+      host: { ...spec.host, hostConfigId: "saved_config" },
+    });
+
+    try {
+      const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
+      expect(await response.json()).toMatchObject({ engine: "harness:opencode" });
+      expect(createManualHostedConnectionMock).toHaveBeenCalledWith(
+        expect.anything(), expect.anything(), expect.anything(),
+        expect.objectContaining({ mrtrInputCollectorForServer: expect.any(Function) }),
+      );
+      expect(runUnifiedAssistantTurnMock).toHaveBeenCalledWith(expect.objectContaining({
+        harnessApiInput: expect.objectContaining({
+          turnId: "turn_1", hostId: HOST, hostConfigId: "saved_config", capture: expect.any(Function),
+        }),
+      }));
+    } finally {
+      createShell.mockRestore();
+    }
+  });
+
+  it("refuses a new durable approval on a private relay before starting the vendor", async () => {
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "http://localhost:6274";
+    const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
+    expect((await response.json()).details.reason).toBe("DURABLE_APPROVAL_PROXY_UNAVAILABLE");
+    expect(acquirePlaygroundHarnessBoxMock).not.toHaveBeenCalled();
+    expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
+  });
+
   it("refuses required discovery on this unqualified API route before provisioning", async () => {
     resolveEnvironmentForRuntimeMock.mockResolvedValue(environmentSpec({ harness: "claude-code", modelId: MODEL, requireNativeToolDiscovery: true }));
     const response = await turn(firstTurn({ environmentId: ENVIRONMENT }));
@@ -595,6 +682,118 @@ describe("host targeting dispatches the real harness", () => {
     expect(reportSkillsDeliveredMock).not.toHaveBeenCalled();
   });
 
+  it("returns a public configuration refusal from organization model resolution", async () => {
+    resolveTurnRuntimeMock.mockRejectedValue(new ModelResolutionRefusalError([
+      { code: "capability_missing", reason: "Configure the gateway's required API." },
+    ]));
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED", details: { code: "capability_missing" },
+    });
+    expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
+  });
+
+  it("returns the hosted model's tool refusal to CLI and API callers", async () => {
+    const message = "This model does not support tool calling. Choose a model that supports tools.";
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async ({ onEngineError }) => {
+      onEngineError({
+        message,
+        code: "capability_missing",
+        httpStatus: 400,
+        infra: { source: "backend_model", code: "capability_missing" },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED",
+      message,
+      details: { code: "capability_missing" },
+    });
+  });
+
+  it("returns a public configuration refusal from harness setup", async () => {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+      onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
+    }) => {
+      args.onEngineError({ message: "Configure the gateway's Responses API.",
+        infra: { source: "platform_setup", code: "capability_missing", httpStatus: 400 } });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED", details: { code: "capability_missing" },
+    });
+    expect(mutationMock).toHaveBeenCalledWith(
+      "chatSessions:releaseTurnLease",
+      { turnId: "turn_1" },
+    );
+  });
+
+  it("keeps the turn lease after an uncertain model failure with the same code", async () => {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+      onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
+    }) => {
+      args.onEngineError({
+        message: "The provider returned an error.",
+        infra: { source: "harness_runtime", code: "capability_missing", httpStatus: 400 },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+
+    expect((await turn(firstTurn({ hostId: HOST }))).status).toBe(500);
+    expect(mutationMock).not.toHaveBeenCalledWith(
+      "chatSessions:releaseTurnLease",
+      expect.anything(),
+    );
+  });
+
+  it.each([502, 504] as const)(
+    "maps %i gateway capacity errors to RATE_LIMITED with Retry-After and LimitRefusal v2",
+    async (httpStatus) => {
+      const refusal = {
+        version: 2,
+        code: "mcpjam_rate_limit",
+        category: "platform_capacity",
+        title: "MCPJam's models are busy",
+        summary:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        facts: { retryAfterMs: 30000 },
+        recovery: {
+          version: 2,
+          primaryAction: "retry_after_wait",
+          actor: "time",
+        },
+      };
+      runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+        onEngineError: (event: Record<string, unknown>) => void;
+      }) => {
+        args.onEngineError({
+          message:
+            "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+          code: "provider_error",
+          httpStatus,
+          isRetryable: true,
+          retryAfterMs: 30000,
+          refusal,
+        });
+        return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+      });
+      const response = await turn(firstTurn({ hostId: HOST }));
+      expect(response.status).toBe(429);
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(await response.json()).toMatchObject({
+        code: "RATE_LIMITED",
+        message:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        details: { refusal, retryAfterMs: 30000 },
+      });
+    },
+  );
+
   it("runs the harness an explicit hostId names, using the host's own servers", async () => {
     fetchHostRuntimeConfigMock.mockResolvedValue({
       ok: true,
@@ -759,7 +958,7 @@ describe("a refused box provision", () => {
     expect(body.code).toBe("RATE_LIMITED");
     expect(body.details).toMatchObject({
       reason: "PLAYGROUND_SANDBOX_PROVISION_FAILED",
-      code: "at_capacity",
+      code: "sandbox_at_capacity",
     });
     expect(response.headers.get("retry-after")).toBe("3");
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
@@ -943,7 +1142,7 @@ describe("a runtime on the customer's own account (Cursor CLI)", () => {
   });
 
   it("runs here: no runtime declares the API off", () => {
-    const ownAccount = HARNESS_IDS.filter(harnessUsesExternalAccount);
+    const ownAccount = RUNNABLE_HARNESS_IDS.filter(harnessUsesExternalAccount);
     expect(ownAccount.length).toBeGreaterThan(0);
     for (const id of ownAccount) {
       expect(harnessSurfaceRefusal(id, "api")).toBeUndefined();
@@ -1376,15 +1575,18 @@ describe("an environment's skills reach the engine that runs", () => {
     const [args] = runUnifiedAssistantTurnMock.mock.calls.at(-1) as [
       Record<string, unknown> & {
         effectiveCapabilities?: { standaloneSkills: { skillId: string }[] };
+        skillPlan?: TurnSkills;
       },
     ];
-    expect(args.runtimeSkillsOverride).toEqual([ENV_SKILL]);
+    expect(args.skillPlan?.harness?.skills?.map((s) => s.skillId)).toEqual([
+      "sk_env",
+    ]);
     expect(
       args.effectiveCapabilities?.standaloneSkills.map((s) => s.skillId),
     ).toEqual(["sk_env"]);
     expect(args.onBoxSkillsWritten).toBeTypeOf("function");
     // The environment captured its server skills; the turn is not live.
-    expect(args).not.toHaveProperty("liveTurn");
+    expect(args.skillPlan?.harness?.live).toBe(false);
     // A harness gets its skills on its box: MCPJam's agent is handed no plan,
     // so its prompt describes no skill tools the harness lacks.
     const [prepared] = prepareChatV2Mock.mock.calls.at(-1) as [
@@ -1463,9 +1665,9 @@ describe("an environment's skills reach the engine that runs", () => {
     // "This environment delivers no skills" is a real answer, and a different
     // one from "unknown". An omitted field would mean the latter.
     const [args] = runUnifiedAssistantTurnMock.mock.calls.at(-1) as [
-      Record<string, unknown>,
+      { skillPlan?: TurnSkills },
     ];
-    expect(args.runtimeSkillsOverride).toEqual([]);
+    expect(args.skillPlan?.harness).toMatchObject({ mode: "environment", skills: [] });
   });
 
   it("reads an environment that names no skills as one with none, on both engines", async () => {
@@ -1479,9 +1681,9 @@ describe("an environment's skills reach the engine that runs", () => {
     await turn(firstTurn({ environmentId: ENVIRONMENT }));
 
     const [args] = runUnifiedAssistantTurnMock.mock.calls.at(-1) as [
-      Record<string, unknown>,
+      { skillPlan?: TurnSkills },
     ];
-    expect(args.runtimeSkillsOverride).toEqual([]);
+    expect(args.skillPlan?.harness).toMatchObject({ mode: "environment", skills: [] });
   });
 
   it("gives a host's turn its client's skill selection, live on its servers", async () => {
@@ -1516,10 +1718,12 @@ describe("an environment's skills reach the engine that runs", () => {
       skillScope: "visible",
     });
     const [args] = runUnifiedAssistantTurnMock.mock.calls.at(-1) as [
-      Record<string, unknown>,
+      { skillPlan?: TurnSkills },
     ];
-    expect(args.runtimeSkillsOverride).toEqual([ENV_SKILL]);
-    expect(args.liveTurn).toBe(true);
+    expect(args.skillPlan?.harness?.skills?.map((s) => s.skillId)).toEqual([
+      "sk_env",
+    ]);
+    expect(args.skillPlan?.harness?.live).toBe(true);
   });
 });
 
@@ -1831,6 +2035,13 @@ describe("resolveChatSessionEngine", () => {
     __setHostedCatalogForTests([MODEL]);
   });
 
+  it.each(APP_HARNESS_IDS)("refuses %s before resolving an adapter", (id) => {
+    for (const config of [{ harness: id }, { agentLoop: id }]) {
+      expect(resolveChatSessionEngine({ ...base, hostTarget: hostTarget(config) }))
+        .toMatchObject({ ok: false, kind: "surface-unsupported", harness: id });
+    }
+  });
+
   it("is emulated when no host is targeted at all", () => {
     expect(resolveChatSessionEngine(base)).toEqual({
       ok: true,
@@ -2062,6 +2273,71 @@ import * as sessionBrowser from "../chat-session-browser";
 import * as browserRegistry from "../../../utils/built-in-tools/registry";
 import * as browserOutbox from "../../../services/browser-artifact-outbox";
 import { BrowserSessionService } from "../../../services/browserd/session-service";
+import * as apiTurnMrtr from "../../../utils/api-turn-mrtr-collector.js";
+import { ApiFormCommitUnconfirmedError } from "../../../utils/harness/harness-session-state.js";
+
+describe("durable public form checkpoint recovery", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(["saved", "missing", "unreadable"] as const)(
+    "checks for the form before reporting an unconfirmed checkpoint (%s)",
+    async (checkpoint) => {
+      process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "https://inspector.example.com";
+      const model = { id: "openai/gpt-5.5", provider: "openai" };
+      const config = { harness: "codex", modelId: model.id, selectedServerIds: ["srv_1"] };
+      const environment = environmentSpec(config);
+      resolveEnvironmentForRuntimeMock.mockResolvedValue({
+        ...environment,
+        host: { ...environment.host, hostConfigId: "config" },
+      });
+      fetchHostRuntimeConfigMock.mockResolvedValue({ ok: true, config: { ...config, hostId: HOST } });
+      resolveHostModelDefinitionMock.mockResolvedValue(model);
+      mutationMock.mockImplementation(async (ref) => {
+        const name = typeof ref === "string" ? ref : getFunctionName(ref);
+        if (name === "chatSessions:claimTurnLease")
+          return { status: "claimed", turnId: "turn_1", executionOwnerToken: "owner" };
+        if (name === "projectEnvironments:ensureAdhocEnvironment")
+          return { environment: { environmentId: ENVIRONMENT } };
+        return null;
+      });
+      vi.spyOn(BrowserSessionService.prototype, "agentRequest")
+        .mockResolvedValue({ sessionId: "cs_1", chatSessionId: "wire" });
+      const pending = { status: "pending", turnId: "turn_1", forms: [{ key: "first" }] };
+      queryMock.mockImplementation(async (ref) => {
+        const name = typeof ref === "string" ? ref : getFunctionName(ref);
+        if (name === "chatSessions:getSession")
+          return { _id: "cs_1", projectId: PROJECT, chatSessionId: "wire", origin: "api", sourceType: "direct", version: 1 };
+        if (name === "apiTurnInputs:get") {
+          if (checkpoint === "unreadable") throw new Error("checkpoint store unavailable");
+          return checkpoint === "saved" ? pending : null;
+        }
+        return null;
+      });
+      vi.spyOn(apiTurnMrtr, "createApiTurnMrtrRegistration").mockReturnValue({
+        capture: () => [{ continuationId: "continuation" }],
+        mrtrInputCollectorForServer: () => undefined,
+        mrtrInputOptionsForServer: () => ({ extensionClaims: ["openai/elicitation"] }),
+      });
+      runUnifiedAssistantTurnMock.mockImplementationOnce(async ({ onEngineError }) => {
+        onEngineError({
+          code: ApiFormCommitUnconfirmedError.code,
+          message: new ApiFormCommitUnconfirmedError().message,
+        });
+        return { toolCalls: [] };
+      });
+
+      const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
+      expect(await response.json()).toMatchObject(checkpoint === "saved" ? pending : {
+        code: "CONFLICT",
+        message: "Couldn't confirm that the form was saved. Check whether the tool ran before starting another turn.",
+        details: { reason: "FORM_CHECKPOINT_UNCONFIRMED", turnId: "turn_1" },
+      });
+      expect(response.status).toBe(checkpoint === "saved" ? 202 : 409);
+      expect(persistChatSessionToConvexMock).not.toHaveBeenCalled();
+      expect(mutationMock).not.toHaveBeenCalledWith("chatSessions:releaseTurnLease", expect.anything());
+    },
+  );
+});
 
 describe("browser turn integration", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -2079,6 +2355,7 @@ describe("browser turn integration", () => {
     prepareChatV2Mock.mockImplementation(async args => ({ allTools: args.builtInTools ?? {}, enhancedSystemPrompt: "system" }));
     return firstTurn({ environmentId: ENVIRONMENT, browser: { policy: { mode: "allow_all" } } });
   }
+  registerBrowserStop(stopRows, browserFixture, runUnifiedAssistantTurnMock);
   it.each(["claude-sonnet-5", "cursor/auto"])("rejects unrunnable shell model %s before claiming or provisioning", async (modelId) => {
     const input = browserFixture();
     const response = await turn({ ...input, sessionId: "cs_1", modelId });
@@ -2086,6 +2363,20 @@ describe("browser turn integration", () => {
     expect(mutationMock).not.toHaveBeenCalled();
     expect(sessionBrowser.provisionConversationBrowser).not.toHaveBeenCalled();
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
+  });
+  it("honors the client WebMCP switch when attaching the browser", async () => {
+    const input = browserFixture();
+    resolveEnvironmentForRuntimeMock.mockResolvedValue(environmentSpec({
+      builtInToolIds: ["browser"],
+      browserToolPolicy: { mode: "allow_all" },
+      modelId: MODEL,
+      mcpProfile: { profileVersion: 1, webmcp: false },
+    }));
+    expect((await turn(input)).status).toBe(200);
+    expect(browserRegistry.resolveHostTools).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ browserWebmcp: false, browserSessionHandle: expect.anything() }),
+    );
   });
   it("provisions before engine execution and strips screenshots from persistence and response", async () => {
     const input = browserFixture();
@@ -2281,6 +2572,55 @@ describe("the turn deadline after a harness turn delivered", () => {
 
 describe("environment-normalized API compatibility", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("records intent before schema rejection and marks only a persisted reply", async () => {
+    const intent = vi.spyOn(chatSendTelemetry, "recordChatSendIntent");
+    const completed = vi.spyOn(chatSendTelemetry, "markChatSendCompleted");
+    try {
+      const request = firstTurn({ serverIds: [] });
+      const rejected = { ...request, message: null };
+      expect((await turn(rejected)).status).toBe(400);
+      expect(intent).toHaveBeenCalledWith(expect.anything(), rejected);
+      expect(completed).not.toHaveBeenCalled();
+
+      persistChatSessionToConvexMock.mockResolvedValueOnce({ outcome: "failed" });
+      expect((await turn(request)).status).toBe(200);
+      expect(completed).not.toHaveBeenCalled();
+
+      expect((await turn(request)).status).toBe(200);
+      expect(completed).toHaveBeenCalledWith(expect.anything(), "cs_1");
+    } finally {
+      intent.mockRestore();
+      completed.mockRestore();
+    }
+  });
+
+  it("names the rule a refused send broke", async () => {
+    const rejected = vi.spyOn(chatSendTelemetry, "markChatSendRejected");
+    const schema = vi.spyOn(chatSendTelemetry, "markChatSendSchemaRejected");
+    const thrown = vi.spyOn(chatSendTelemetry, "markThrownChatSendRejection");
+    try {
+      const { projectId: _omitted, ...noTarget } = firstTurn();
+      expect((await turn({ ...noTarget, projectId: PROJECT })).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "first_turn_target_required");
+
+      expect((await turn({ ...firstTurn({ serverIds: [] }), message: "" })).status).toBe(400);
+      expect(schema).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ message: "" }),
+      );
+
+      const { projectId: _project, ...noProject } = firstTurn({ serverIds: [] });
+      expect((await turn(noProject)).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "project_required");
+      expect(thrown).toHaveBeenCalled();
+    } finally {
+      rejected.mockRestore();
+      schema.mockRestore();
+      thrown.mockRestore();
+    }
+  });
 
   it("refuses an older backend before selecting a runtime", async () => {
     backend.chatEnvironments = false;

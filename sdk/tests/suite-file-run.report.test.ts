@@ -125,6 +125,38 @@ describe("the local report", () => {
     );
   });
 
+  it("shows the evidence the run recorded for a passing case in HTML and JUnit", async () => {
+    const result = await run(reads);
+    expect(result.verdict).toBe("passed");
+    const html = renderStructuredRunHtml(result.report);
+    const xml = renderStructuredRunJUnitXml(result.report);
+    expect(html).toContain('<details class="case-evidence">');
+    expect(html).toContain("<code>read_note</code>");
+    expect(html).toContain("<dt>id</dt><dd>7</dd>");
+    expect(xml).toContain("<system-out>case c_read: passed · 2 iterations");
+    expect(xml).toContain("tool call read_note {&quot;id&quot;:&quot;7&quot;}");
+    for (const iteration of result.cases[0]!.iterations) {
+      const { input, output, total } = iteration.tokens;
+      const tokens = `tokens ${input} input / ${output} output / ${total} total`;
+      expect(html).toContain(`Iteration ${iteration.iterationNumber}</h4>`);
+      expect(html).toContain(tokens);
+      expect(xml).toContain(tokens);
+      expect(iteration.scores.length).toBeGreaterThan(0);
+      for (const score of iteration.scores) {
+        expect(xml).toContain(`scorer ${score.scorerId}`);
+      }
+      expect(html).toContain(
+        `source sha256 ${result.report.metadata.suite.sourceHash}`
+      );
+      expect(html).toContain("<td>Tool execution</td>");
+      expect(html).toContain("<td>Iteration error</td>");
+      expect(html).not.toContain("platform:toolExecution");
+      expect(html).not.toContain("eval-local-run");
+      expect(html).not.toContain("local-policy-v2");
+      expect(html).not.toContain("eval-case");
+    }
+  });
+
   it("uses one decision for every terminal — pass, fail, inconclusive and interrupted", async () => {
     const outcomes = {
       passed: await run(reads),
@@ -147,9 +179,20 @@ describe("the local report", () => {
       expect(renderStructuredRunJUnitXml(result.report)).toContain(
         `<property name="mcpjam.verdict" value="${verdict}"/>`
       );
-      expect(renderStructuredRunHtml(result.report)).toContain(
-        `>${verdict}</span>`
-      );
+      const htmlLabel =
+        verdict === "passed"
+          ? "Passed"
+          : verdict === "failed"
+            ? "Failed"
+            : "Inconclusive";
+      const html = renderStructuredRunHtml(result.report);
+      expect(html).toContain(`>${htmlLabel}</span>`);
+      if (verdict === "failed") {
+        // Failure cards show readable metadata, never a raw JSON dump.
+        expect(html).not.toContain('"caseId"');
+        expect(html).not.toContain('"billingPaymentId"');
+        expect(html).not.toContain('"rail"');
+      }
     }
     expect(interrupted.verdict).toBe("notEstablished");
     expect(formatLocalEvalRunSummary(interrupted.report)).toContain("PARTIAL");
@@ -191,7 +234,9 @@ describe("the local report", () => {
         : { toolCalls: [{ toolName: "read_note", rawInput: malformed }] }
     );
     expect(isLocalEvalRunReport(result.report)).toBe(true);
+    expect(fixture.methods).not.toContain("tools/call");
     for (const iteration of result.cases[0]!.iterations) {
+      expect(iteration.taskVerdict).toBe("failed");
       expect(iteration.toolCalls).toEqual([
         { toolName: "read_note", arguments: {}, rawArguments: malformed },
       ]);

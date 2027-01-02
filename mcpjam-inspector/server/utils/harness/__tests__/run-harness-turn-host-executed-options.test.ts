@@ -101,7 +101,7 @@ vi.mock("../registry.js", () => ({
 
 /** The projection itself is covered by its own file; here it is a spy. */
 const projectSpy = vi.hoisted(() =>
-  vi.fn(async (_args: Parameters<typeof import("../host-executed-mcp-tools").projectSelectedMcpServersAsHostTools>[0]) => ({ tools: {}, keyToServerId: {} }))
+  vi.fn(async (_args: Parameters<typeof import("../host-executed-mcp-tools").projectSelectedMcpServersAsHostTools>[0]) => ({ tools: {}, keyToServerId: {}, toolRegistry: new Map() }))
 );
 vi.mock("../host-executed-mcp-tools.js", async (importOriginal) => {
   const actual = await importOriginal<
@@ -192,6 +192,9 @@ import { mcpToolOptionsFor } from "../../mcp-tool-options.js";
 import { markServerVerifiedApproval } from "../../tool-approval-token.js";
 import { getHarnessAdapter } from "../registry.js";
 import { HOSTED_APPROVAL_SANDBOX_POLICY } from "../codex-appserver/hosted-sandbox-policy.js";
+import { withModelToolApprovals, withEvalNativeModelApprovals } from "../../../services/evals/model-tool-approvals";
+import { withAgentStepDecider } from "../../../services/evals/agent-step/decisions";
+import { engineApprovalMode } from "@/shared/tool-approval";
 
 function baseOptions(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
@@ -200,6 +203,18 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
       content: [{ type: "text", text: "list the open issues" }],
     } as unknown as ModelMessage,
   ];
+  const evalOwner =
+    overrides.sourceType === undefined || overrides.sourceType === "eval"
+      ? {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+          harnessSandboxBinding: {
+            sandboxRowId: "sandbox-row-1",
+            sandboxId: "sandbox-1",
+          },
+        }
+      : {};
   return {
     messages,
     modelId: "openai/gpt-5",
@@ -207,7 +222,7 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     systemPrompt: "You are Codex.",
     authHeader: "Bearer test",
     projectId: "project-1",
-    mcpClientManager: { getServerConfig: vi.fn(() => ({ url: "x" })) },
+    mcpClientManager: { getServerConfig: vi.fn(() => ({ url: "x" })), getAllToolAnnotations: vi.fn(() => ({})) },
     selectedServers: ["srv-a"],
     // Required whenever servers are selected, even on host-executed delivery
     // (the turn asserts it before it knows which arm it is on).
@@ -215,6 +230,7 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     requireToolApproval: false,
     sourceType: "eval",
     harness: "codex",
+    ...evalOwner,
     ...overrides,
   };
 }
@@ -228,6 +244,158 @@ function forwardedToolOptions() {
 }
 
 describe("runHarnessTurn forwards host tool-construction options", () => {
+  it.each([
+    { harness: "codex", hosted: false }, { harness: "opencode", hosted: false },
+    { harness: "codex", hosted: true }, { harness: "opencode", hosted: true },
+  ])("enforces a case deny on the $harness host executor without a runtime approval request (hosted=$hosted)", async ({ harness, hosted }) => {
+    const actual = await vi.importActual<typeof import("../host-executed-mcp-tools.js")>("../host-executed-mcp-tools.js");
+    projectSpy.mockImplementationOnce(actual.projectSelectedMcpServersAsHostTools);
+    const options = baseOptions({
+      harness, approvalMode: engineApprovalMode("eval"),
+      ...(hosted && { harnessMcpProxy: { plane: "web-authorized" } }),
+    });
+    const consume = vi.fn()
+      .mockResolvedValueOnce(Response.json({ answer: "denied", ruleIndex: 0, replayed: false, matched: true }))
+      .mockResolvedValueOnce(Response.json({ answer: "refused", replayed: false, matched: true }))
+      .mockResolvedValueOnce(Response.json({ answer: "approved", ruleIndex: 1, replayed: false, matched: true }));
+    if (hosted) {
+      vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+      vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+      vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) =>
+        new URL(url).pathname === "/internal/harness/case-tool-decision"
+          ? consume(url, init)
+          : Promise.resolve(new Response(null, { status: 404 })));
+    }
+    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "created" }] }));
+    const manager = {
+      ...options.mcpClientManager,
+      getToolsForAiSdk: async () => ({ create_item: { execute, needsApproval: false } }),
+    };
+    try {
+    await withModelToolApprovals({
+      rules: [
+        { server: "fixture", tool: "create_item", action: "deny", arguments: { name: "example" }, times: 1 },
+        { server: "fixture", tool: "create_item", action: "approve", arguments: { name: "control" }, times: 1 },
+      ],
+      selectedServerIds: ["srv-a"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+    }, () => withEvalNativeModelApprovals(0, async () => {
+      await runHarnessTurn({ ...options, mcpClientManager: manager } as never, "none");
+      const { tools } = agentConstruction.last as { tools: Record<string, {
+        execute(input: unknown, options: { toolCallId: string; messages: [] }): Promise<unknown>;
+      }> };
+      const entries = Object.entries(tools);
+      expect(entries.map(([name]) => name)).toEqual([expect.stringMatching(/create_item$/)]);
+      const tool = entries[0]?.[1];
+      if (!tool) throw new Error("Missing projected tool");
+      const first = await tool.execute({ name: "example" }, { toolCallId: "call-1", messages: [] });
+      if (hosted) expect(consume).toHaveBeenCalledTimes(1);
+      expect(first).toMatchObject({ mcpjamClientDenial: "denied" });
+      expect(execute).not.toHaveBeenCalled();
+      expect(await tool.execute({ name: "example" }, { toolCallId: "call-2", messages: [] }))
+        .toMatchObject({ mcpjamClientDenial: "refused", isError: true });
+      await tool.execute({ name: "control" }, { toolCallId: "call-3", messages: [] });
+    }));
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ name: "control" }, expect.anything());
+    if (hosted) {
+      expect(consume.mock.calls.map(([url, init]) => ({
+        path: new URL(url).pathname,
+        call: JSON.parse(init.body).call,
+        orderedMatchingRules: JSON.parse(init.body).orderedMatchingRules,
+        authorization: init.headers.authorization,
+      }))).toEqual(["example", "example", "control"].map((name) => ({
+        path: "/internal/harness/case-tool-decision",
+        call: {
+          serverName: "fixture",
+          tool: "create_item",
+          input: { name },
+          requireToolApproval: false,
+        },
+        orderedMatchingRules: undefined,
+        authorization: "Bearer test",
+      })));
+    }
+    } finally {
+      if (hosted) {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+      }
+    }
+  });
+  it("maps unmanaged hosted case-tool decisions to no-rule for needsApproval tools when requireToolApproval is off", async () => {
+    const actual = await vi.importActual<typeof import("../host-executed-mcp-tools.js")>("../host-executed-mcp-tools.js");
+    projectSpy.mockImplementationOnce(actual.projectSelectedMcpServersAsHostTools);
+    const options = baseOptions({
+      harness: "codex",
+      approvalMode: engineApprovalMode("eval"),
+      harnessMcpProxy: { plane: "web-authorized" },
+    });
+    const consume = vi.fn().mockResolvedValue(
+      Response.json({ answer: "unmanaged", replayed: false, matched: false }),
+    );
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+    vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) =>
+      new URL(url).pathname === "/internal/harness/case-tool-decision"
+        ? consume(url, init)
+        : Promise.resolve(new Response(null, { status: 404 })));
+
+    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "deleted" }] }));
+    const manager = {
+      ...options.mcpClientManager,
+      getToolsForAiSdk: async () => ({
+        create_item: { execute: vi.fn(async () => ({ content: [] })), needsApproval: false },
+        delete_item: { execute, needsApproval: true },
+      }),
+    };
+    const approve = vi.fn(async () => true);
+    const performClientAction = vi.fn(async () => {});
+    const onDecision = vi.fn();
+
+    try {
+      await withModelToolApprovals({
+        rules: [
+          { server: "fixture", tool: "create_item", action: "approve", times: 1 },
+        ],
+        selectedServerIds: ["srv-a"],
+        serverName: () => "fixture",
+        requireToolApproval: false,
+        browser: { performClientAction },
+        agentCanApprove: true,
+        onDecision,
+      }, () => withAgentStepDecider({
+        canApprove: true,
+        answer: vi.fn(),
+        approve,
+      }, () => withEvalNativeModelApprovals(0, async () => {
+        await runHarnessTurn({ ...options, mcpClientManager: manager } as never, "none");
+        const { tools } = agentConstruction.last as {
+          tools: Record<string, {
+            execute(input: unknown, options: { toolCallId: string; messages: [] }): Promise<unknown>;
+          }>;
+        };
+        const deleteEntry = Object.entries(tools).find(([name]) => name.endsWith("delete_item"));
+        const deleteTool = deleteEntry?.[1];
+        if (!deleteTool) throw new Error("Missing projected delete_item tool");
+        const result = await deleteTool.execute({ id: "42" }, { toolCallId: "call-unmanaged-1", messages: [] });
+        expect(result).toEqual({ content: [{ type: "text", text: "deleted" }] });
+      })));
+
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(approve).toHaveBeenCalledTimes(1);
+      expect(performClientAction).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledExactlyOnceWith({ id: "42" }, expect.anything());
+      expect(onDecision).toHaveBeenCalledWith(expect.objectContaining({
+        name: "Agent step approved the call",
+        status: "ok",
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
   it("projects the admitted app generation into actual Codex host tools", async () => {
     const entries = [{ alias: "app_01234567", bridgeId: "generation", appName: "CAD", rawName: "read_view", parentToolCallId: "parent", serverId: "server", readOnly: true }];
     await runHarnessTurn(baseOptions({ harnessAppTools: entries, chatSessionId: "chat", selectedServers: [] }) as never, "none");
@@ -379,6 +547,7 @@ describe("runHarnessTurn forwards host tool-construction options", () => {
           mcp__srv__read: { needsApproval: false },
         },
         keyToServerId: {},
+        toolRegistry: new Map(),
       } as never);
 
       await runHarnessTurn(
@@ -407,6 +576,7 @@ describe("runHarnessTurn forwards host tool-construction options", () => {
       projectSpy.mockResolvedValueOnce({
         tools: { mcp__srv__load: { needsApproval: () => false } },
         keyToServerId: {},
+        toolRegistry: new Map(),
       } as never);
 
       await runHarnessTurn(
@@ -554,15 +724,9 @@ describe("Claude Code's quiet start on hosted boxes", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("asks a hosted runtime for a quiet start when switched on", async () => {
-    vi.stubEnv("MCPJAM_HARNESS_QUIET_CLAUDE_STARTUP", "true");
+  it("asks a hosted runtime for a quiet start", async () => {
     await runHarnessTurn(baseOptions({ sourceType: "direct" }) as never, "none");
     expect(createHarnessArgs()?.quietStartup).toBe(true);
-  });
-
-  it("asks for nothing while the switch is off", async () => {
-    await runHarnessTurn(baseOptions({ sourceType: "direct" }) as never, "none");
-    expect(createHarnessArgs()).not.toHaveProperty("quietStartup");
   });
 });
 
@@ -734,7 +898,7 @@ it("keeps retained App presentation separate from saved model history", async ()
   const onConversationComplete = vi.fn();
   projectSpy.mockImplementationOnce(async args => {
     args.onRawResult?.({ toolCallId: "app-call", raw });
-    return { tools: {}, keyToServerId: {} };
+    return { tools: {}, keyToServerId: {}, toolRegistry: new Map() };
   });
   harnessState.streamParts = [
     { type: "tool-call", toolCallId: "app-call", toolName: "app", input: {} },
@@ -764,5 +928,77 @@ it("keeps retained App presentation separate from saved model history", async ()
   } finally {
     harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
     vi.unstubAllEnvs();
+  }
+});
+
+it("records a host-executed call under the identity MCPJam registered for its name", async () => {
+  // `a_b_2` is the alias MCPJam picked for `a.b` beside a real `a_b`; parsing
+  // the name alone would record the wrong tool.
+  projectSpy.mockResolvedValueOnce({
+    tools: { mcp__srv__a_b: {}, mcp__srv__a_b_2: {} },
+    keyToServerId: { srv: "srv-a" },
+    toolRegistry: new Map([
+      ["mcp__srv__a_b", { serverId: "srv-a", toolName: "a_b" }],
+      ["mcp__srv__a_b_2", { serverId: "srv-a", toolName: "a.b" }],
+    ]),
+  } as never);
+  harnessState.streamParts = [
+    { type: "tool-call", toolCallId: "call-1", toolName: "mcp__srv__a_b_2", input: {} },
+    { type: "tool-result", toolCallId: "call-1", toolName: "mcp__srv__a_b_2", output: "ok" },
+    { type: "finish", finishReason: "stop" },
+  ];
+  const onToolCall = vi.fn(async () => {});
+  const onToolResult = vi.fn(async () => {});
+  try {
+    await runHarnessTurn(baseOptions({ onToolCall, onToolResult }) as never, "none");
+    expect(onToolCall).toHaveBeenCalledWith(expect.objectContaining({ toolName: "a.b", serverId: "srv-a" }));
+    expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolName: "a.b", serverId: "srv-a" }));
+  } finally {
+    harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
+  }
+});
+
+it("puts a relayed call's MCP fields on its tool span", async () => {
+  const fields = { errorType: "tool_error", errorSource: "tool", invalidArguments: ["limit"] };
+  projectSpy.mockImplementationOnce(async args => {
+    args.onCallFields?.({ toolCallId: "call-1", fields } as never);
+    return {
+      tools: { mcp__srv__list: {} },
+      keyToServerId: { srv: "srv-a" },
+      toolRegistry: new Map([["mcp__srv__list", { serverId: "srv-a", toolName: "list" }]]),
+    } as never;
+  });
+  harnessState.streamParts = [
+    { type: "tool-call", toolCallId: "call-1", toolName: "mcp__srv__list", input: { limit: 500 } },
+    { type: "tool-result", toolCallId: "call-1", toolName: "mcp__srv__list", output: { isError: true, content: [] } },
+    { type: "finish", finishReason: "stop" },
+  ];
+  try {
+    const result = await runHarnessTurn(baseOptions() as never, "none");
+    const span = result.turnTrace?.spans.find((s: { category: string }) => s.category === "tool");
+    expect(span).toMatchObject({ toolCallId: "call-1", serverId: "srv-a", ...fields });
+  } finally {
+    harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
+  }
+});
+
+it("ignores a host-channel envelope in the input of a runtime that doesn't wrap names", async () => {
+  projectSpy.mockResolvedValueOnce({
+    tools: { mcp__srv__a_b_2: {} },
+    keyToServerId: { srv: "srv-a" },
+    toolRegistry: new Map([["mcp__srv__a_b_2", { serverId: "srv-a", toolName: "a.b" }]]),
+  } as never);
+  const input = { providerIdentifier: "ai-sdk-harness-tools", toolName: "mcp__srv__a_b_2" };
+  harnessState.streamParts = [
+    { type: "tool-call", toolCallId: "call-1", toolName: "Bash", input },
+    { type: "tool-result", toolCallId: "call-1", toolName: "Bash", output: "ok" },
+    { type: "finish", finishReason: "stop" },
+  ];
+  const onToolCall = vi.fn(async () => {});
+  try {
+    await runHarnessTurn(baseOptions({ onToolCall }) as never, "none");
+    expect(onToolCall).toHaveBeenCalledWith(expect.objectContaining({ toolName: "Bash", serverId: undefined }));
+  } finally {
+    harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
   }
 });

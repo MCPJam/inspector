@@ -163,7 +163,7 @@ export function onlyFallbackAnswered(error: unknown): boolean {
  * A combined connect failure's two attempts: the Streamable HTTP request
  * (`streamableCause`) and the SSE fallback (`cause`) beside it.
  */
-function combinedAttempts(
+export function combinedAttempts(
   error: unknown,
 ): { streamable: unknown; fallback: unknown } | undefined {
   for (const node of errorChain(error)) {
@@ -369,8 +369,17 @@ const MCP_CLIENT_ERROR_NAMES: ReadonlySet<string> = new Set([
   "UnauthorizedError",
   "MCPAuthError",
   "ProtocolVersionPinUnsupported",
+  "ModernProtocolVersionRefused",
   "BlockedEgressTargetError",
 ]);
+
+/** Refused connections, resets and unresolved names have multiple causes. */
+export function hasConnectionNetworkCode(error: unknown): boolean {
+  for (const node of errorChain(error)) {
+    if (read(node, "code") === "ENETUNREACH") return true;
+  }
+  return false;
+}
 
 /** Socket and fetch failure codes: Node's `E…` system codes and undici's. */
 const NETWORK_ERROR_CODE = /^(?:E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+)$/;
@@ -432,6 +441,28 @@ function describeVersionPinRefusal(error: unknown): string | undefined {
 }
 
 /**
+ * An unpinned connection the server answered with its own "protocol version
+ * not supported" error. The offered versions are kept only when each is a
+ * well-formed version string, as for a pin refusal.
+ */
+function describeModernVersionRefusal(error: unknown): string | undefined {
+  for (const node of errorChain(error)) {
+    if (read(node, "name") !== "ModernProtocolVersionRefused") continue;
+    const offered = read(node, "supportedVersions");
+    const versions = Array.isArray(offered)
+      ? offered
+          .slice(0, MAX_OFFERED_VERSIONS)
+          .map(parseProtocolVersion)
+          .filter((version): version is string => version !== undefined)
+      : [];
+    return `The MCP server doesn't support an MCP protocol version this client speaks.${
+      versions.length > 0 ? ` It offers ${versions.join(", ")}.` : ""
+    }`;
+  }
+  return undefined;
+}
+
+/**
  * The status-line-only account of a failed connection or operation. `logs` is
  * the hosted log envelope of the same request, consulted when the error itself
  * carries no status — a 200 answer that was not MCP, for instance.
@@ -452,6 +483,10 @@ export function describeHostedConnectFailure(
   const pinRefusal = describeVersionPinRefusal(error);
   if (pinRefusal !== undefined) {
     return { message: pinRefusal, blockedTarget: false };
+  }
+  const modernRefusal = describeModernVersionRefusal(error);
+  if (modernRefusal !== undefined) {
+    return { message: modernRefusal, blockedTarget: false };
   }
   if (statusLineFromChain(error) === undefined) {
     if (isRequestTimeout(error)) {

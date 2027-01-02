@@ -13,7 +13,10 @@ import {
   fakeSkillBox,
   type FakeSkillBox,
 } from "../../../test/support/fake-skill-box";
-import { writeTurnToBox } from "../../../test/support/skill-delivery";
+import {
+  frozenPlan,
+  writeTurnToBox,
+} from "../../../test/support/skill-delivery";
 import {
   planBoxSkills,
   writeBoxSkills,
@@ -58,7 +61,8 @@ const runTurn = (
   harnessId: string,
   box: FakeSkillBox,
   ...artifacts: PinnedSkillArtifact[]
-) => writeTurnToBox(harnessId, { pinnedHarnessSkills: artifacts }, box);
+) =>
+  writeTurnToBox(harnessId, frozenPlan(harnessId, artifacts), box);
 
 /** The adapter's own turn-time write, as `harnessId`'s adapter makes it. */
 async function adapterWrite(
@@ -387,6 +391,39 @@ describe("a box that runs more than one runtime", () => {
       await runTurn(harnessId, box, artifact("delta"));
     }
     expect(others()).toEqual(before);
+  });
+
+  it("gives a hosted box with no manifest the adapter's empty one", async () => {
+    const box = fakeSkillBox();
+    const claude = HARNESS_SKILLS["claude-code"];
+    await writeBoxSkills({
+      session: box.session,
+      descriptor: claude,
+      home: BOX_HOME,
+      plan: planBoxSkills(claude, []),
+      readFiles: async () => NO_FILES,
+      hostedBox: true,
+    });
+    expect([...box.files.keys()]).toEqual([
+      `${CLAUDE}/.ai-sdk-harness-skills.json`,
+    ]);
+    box.commands.length = 0;
+    const result = await adapterWrite("claude-code", box, []);
+    expect(result.changed).toBe(false);
+    expect(box.commands).toEqual([]);
+  });
+
+  it("leaves a local session's missing manifest alone", async () => {
+    const box = fakeSkillBox();
+    const claude = HARNESS_SKILLS["claude-code"];
+    await writeBoxSkills({
+      session: box.session,
+      descriptor: claude,
+      home: BOX_HOME,
+      plan: planBoxSkills(claude, []),
+      readFiles: async () => NO_FILES,
+    });
+    expect([...box.files.keys()]).toEqual([]);
   });
 
   it("writes nothing to a folder the turn neither delivers to nor finds MCPJam's skills in", async () => {

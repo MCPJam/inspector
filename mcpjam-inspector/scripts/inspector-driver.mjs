@@ -25,6 +25,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { tsImport } from "tsx/esm/api";
 import {
   artifactSlug,
   classifyIssues,
@@ -36,6 +37,7 @@ import {
   parseAllowlist,
   recordedToken,
   redactText,
+  redactEvents,
   redactUrl,
   resolveTarget,
   routeMismatch,
@@ -70,18 +72,14 @@ const OPTIONS = {
   help: { type: "boolean", short: "h" },
 };
 
+// Loaded through tsx because Node strips TypeScript types without a flag only
+// from 22.18.0, and the package allows 22.0.
 async function loadSurfaces() {
-  try {
-    const { listAppSurfaces } = await import("../shared/app-surfaces.ts");
-    return listAppSurfaces();
-  } catch (error) {
-    // The package allows Node 22.0, but Node only strips TypeScript types
-    // without a flag from 22.18.0.
-    if (error.code !== "ERR_UNKNOWN_FILE_EXTENSION") throw error;
-    throw new Error(
-      `Reading shared/app-surfaces.ts needs Node 22.18.0 or later (this is ${process.version}), or 22.6.0 or later with NODE_OPTIONS=--experimental-strip-types.`,
-    );
-  }
+  const { listAppSurfaces } = await tsImport("../shared/app-surfaces.ts", {
+    parentURL: import.meta.url,
+    tsconfig: false,
+  });
+  return listAppSurfaces();
 }
 
 function positiveInt(value, name, fallback) {
@@ -207,13 +205,21 @@ async function visit({ target, label, ctx, values }) {
     });
   }
   const seconds = (Date.now() - started) / 1_000;
-  const artifacts = await browserLib.captureArtifacts(page, outDir, slug);
+  // A crashed page cannot be captured; report that and keep the rest.
+  let artifacts = {};
+  let title = "";
+  try {
+    artifacts = await browserLib.captureArtifacts(page, outDir, slug);
+    title = await page.title();
+  } catch (error) {
+    events.push({ kind: "capture-failed", text: error.message });
+  }
   const report = {
     label: `OPEN ${shown}`,
     surfaceId: shown,
     requestedUrl: redactUrl(url),
     finalUrl: redactUrl(page.url()),
-    title: await page.title(),
+    title,
     seconds,
     classified: classifyIssues(events, rules),
     artifacts,
@@ -259,7 +265,8 @@ async function cmdRun(values, arg) {
   const { start, steps } = readSteps(arg);
   const all = withStartStep(steps, values.start ?? start);
   return withPage(values, async (ctx) => {
-    const { surfaces, baseUrl, rules, outDir, session, browserLib } = ctx;
+    const { surfaces, baseUrl, token, rules, outDir, session, browserLib } =
+      ctx;
     const stepTimeoutMs =
       positiveInt(values["step-timeout"], "step-timeout", 10) * 1_000;
     const loadTimeoutMs = positiveInt(values.timeout, "timeout", 30) * 1_000;
@@ -289,10 +296,12 @@ async function cmdRun(values, arg) {
       ...shots,
       ...(await browserLib.captureArtifacts(page, outDir, slug)),
     };
+    const secrets = [...all.map((step) => step.value), token];
+    redactEvents(events, secrets);
     const report = {
       label: `RUN ${all.length} steps`,
-      finalUrl: redactUrl(page.url()),
-      title: await page.title(),
+      finalUrl: redactText(page.url(), secrets),
+      title: redactText(await page.title(), secrets),
       seconds: (Date.now() - started) / 1_000,
       steps: results,
       classified: classifyIssues(events, rules),

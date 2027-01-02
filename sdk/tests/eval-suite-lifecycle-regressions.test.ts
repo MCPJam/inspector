@@ -13,19 +13,13 @@ import {
   gateInputFromRunResult,
   gateInputFromSuiteResult,
 } from "../src/gates.js";
+import { deferred } from "@mcpjam/testing/unit";
 const executor = (prompts: PromptResult[] = []): HostExecutor =>
   ({
     withOptions: () => executor(prompts),
     getPromptHistory: () => prompts,
     resetPromptHistory: () => {},
   }) as unknown as HostExecutor;
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();

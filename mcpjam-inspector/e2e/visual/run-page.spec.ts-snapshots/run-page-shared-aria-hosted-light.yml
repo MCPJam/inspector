@@ -1,0 +1,30 @@
+- complementary "App sidebar":
+  - region "Apps":
+    - heading "Apps" [level=2]
+    - list:
+      - listitem:
+        - button "Weather"
+- button "Show side panel"
+- text: What is the weather in San Francisco?
+- paragraph: App is displayed in the workspace.
+- paragraph: It is sunny and 18°C in San Francisco. A light jacket should be enough for your walk.
+- text: And in Oakland?
+- textbox "Message" [disabled]:
+  - /placeholder: Run in progress
+- button "Back to chat"
+- tablist "Open Apps":
+  - tab "get_weather" [selected]
+  - button "Close get_weather"
+- iframe
+- region "Pending client action":
+  - button "Get weather get_weather"
+  - button "Approve"
+  - button "Deny"
+  - text: Input
+  - button "Toggle root" [expanded]
+  - text: "{"
+  - button "Copy root"
+  - text: "\"city\": \"Oakland\""
+  - button "Copy root.city"
+  - text: "}"
+  - button "Expand JSON"

@@ -173,6 +173,12 @@ describe("check maps", () => {
     );
   });
 
+  it("maps the completions capability check to the capability feature", () => {
+    expect(PROTOCOL_CHECK_FEATURES["completions-capability-declared"]).toEqual([
+      "completion.capability",
+    ]);
+  });
+
   it("covers exactly the OAuth suite's check ids", () => {
     expect(Object.keys(OAUTH_CHECK_FEATURES).sort()).toEqual(
       Object.keys(CONFORMANCE_CHECK_METADATA).sort()

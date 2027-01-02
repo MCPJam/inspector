@@ -10,12 +10,16 @@ import { OAuthCallbackDelivery } from "./oauth-callback-delivery.js";
 // the #4208 path `ws-native-fallback.test.ts` pins.
 import { setAgentBrowserRendererOrigin } from "./ipc/agent-browser/agent-browser-listeners.js";
 import {
+  captureDesktopStartup,
   initDesktopSentry,
   reportDesktopStartupFailure,
 } from "./strict-sentry.js";
+import { createDesktopOperations } from "./desktop-operations.js";
 import { recordUpdateShutdown } from "./ipc/update/update-shutdown.js";
 import { installDesktopDiagnostics } from "./desktop-diagnostics-electron.js";
-import { app, BrowserWindow, shell, Menu, dialog, session, ipcMain } from "electron";
+import { app, BrowserWindow, shell, Menu, dialog, session, ipcMain, clipboard } from "electron";
+import { release } from "node:os";
+import { buildHelpMenu } from "./desktop-help-menu.js";
 import {
   registerMainProcessCrashHandlers,
 } from "./crash-reporting.js";
@@ -31,6 +35,13 @@ const installationIdentity = initializeDesktopSentryIdentity(
 );
 
 initDesktopSentry({ release: app.getVersion(), packaged: app.isPackaged, root: app.getAppPath() });
+
+declare const __MCPJAM_RELEASE_DESKTOP__: boolean;
+const officialBuild = typeof __MCPJAM_RELEASE_DESKTOP__ !== "undefined" && __MCPJAM_RELEASE_DESKTOP__;
+const operations = createDesktopOperations(app.isPackaged && officialBuild, app.getVersion(), process.platform,
+  row => captureDesktopStartup(row));
+const startup = operations.begin("desktop.start");
+let initialLaunch = true;
 
 const desktopDiagnostics = installDesktopDiagnostics();
 const desktopSentryIdentity = installDesktopSentryIdentity();
@@ -70,6 +81,15 @@ import {
   ELECTRON_HOSTED_AUTH_STATE_KEY,
   isElectronMcpCallbackUrl,
 } from "./oauth-callback-routing.js";
+import {
+  evaluateWindowOpen,
+  isSafeExternalUrl,
+  lockDownDefaultSession,
+  lockDownDenyAllSession,
+  OAUTH_POPUP_PARTITION,
+  OAuthPopupAuthorizationStore,
+  registerOAuthPopupAuthHandler,
+} from "./electron-security.js";
 // The one string the renderer's `<webview partition>`, this process's
 // `will-attach-webview` guard, and the server provider's ownership check all
 // have to agree on exactly. Three literals would drift; one constant cannot.
@@ -115,12 +135,6 @@ trustSystemCertificates(log);
 // Wire autoUpdater event handlers BEFORE polling starts, otherwise an early
 // `update-available` event could fire before our listener exists.
 setupAutoUpdaterEvents();
-
-// Poll for updates ourselves rather than through update-electron-app, whose
-// blind `setInterval` cannot be stopped. A poll that lands after a build is
-// staged makes Electron forget that build, and from then on both the Update
-// button and install-on-quit fail — see startUpdatePolling().
-startUpdatePolling();
 
 // Set app user model ID for Windows
 if (process.platform === "win32") {
@@ -244,6 +258,11 @@ function shouldForceElectronOAuthFallback(): boolean {
   );
 }
 
+/** Packaged builds bind IPv4 loopback; dev binds `localhost`, often `::1`. */
+function serverBindHost(): string {
+  return app.isPackaged ? "127.0.0.1" : "localhost";
+}
+
 function getServerUrl(): string {
   return `http://127.0.0.1:${serverPort}`;
 }
@@ -254,15 +273,6 @@ function getRendererBaseUrl(): string {
 
 function findOAuthCallbackUrl(args: string[]): string | undefined {
   return args.find((arg) => arg.startsWith("mcpjam://oauth/callback"));
-}
-
-function isSafeExternalUrl(url: string): boolean {
-  try {
-    const urlObj = new URL(url);
-    return urlObj.protocol === "http:" || urlObj.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function isHostedAuthNavigation(url: string): boolean {
@@ -386,17 +396,23 @@ function installSafeOAuthCallbackRouting(
  * only consults `navigator.permissions` would otherwise be told yes by the
  * default handler and go on to use an API it never actually got.
  */
-function lockDownWebviewPartition(): void {
-  const guestSession = session.fromPartition(WEBMCP_BROWSER_PARTITION);
-  guestSession.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false),
-  );
-  guestSession.setPermissionCheckHandler(() => false);
+const oauthPopupAuthorizations = new OAuthPopupAuthorizationStore();
+
+function lockDownSessions(): void {
+  lockDownDefaultSession(session.defaultSession, {
+    getMainWindowContents: () =>
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+    getRendererBaseUrl: () =>
+      serverPort > 0 || rendererDevServerUrl ? getRendererBaseUrl() : null,
+  });
+  lockDownDenyAllSession(session.fromPartition(WEBMCP_BROWSER_PARTITION));
+  lockDownDenyAllSession(session.fromPartition(OAUTH_POPUP_PARTITION));
 }
 
 function createSafeOAuthWindow(
   options: BrowserWindowConstructorOptions = {},
   source = "Electron fallback",
+  { isolateSession = false }: { isolateSession?: boolean } = {},
 ): BrowserWindow {
   const { webPreferences: _unsafeWebPreferences, ...safeOptions } = options;
   const authWindow = new BrowserWindow({
@@ -410,6 +426,9 @@ function createSafeOAuthWindow(
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      ...(isolateSession ? { partition: OAUTH_POPUP_PARTITION } : {}),
     },
   });
 
@@ -432,6 +451,7 @@ function openSafeOAuthWindow(
       parent: parent ?? undefined,
     },
     source,
+    { isolateSession: true },
   );
 
   void authWindow.loadURL(url).catch((error) => {
@@ -457,6 +477,7 @@ const SERVER_PORT_FALLBACK_ATTEMPTS = 10;
 let cachedProbedPort: number | null = null;
 
 async function startHonoServer(): Promise<number> {
+  const start = operations.begin("embedded.start", initialLaunch ? startup : undefined);
   try {
     // Set environment variables to tell the server it's running in Electron
     process.env.ELECTRON_APP = "true";
@@ -466,9 +487,13 @@ async function startHonoServer(): Promise<number> {
       ? process.resourcesPath
       : app.getAppPath();
     process.env.NODE_ENV = app.isPackaged ? "production" : "development";
+    // The server reads its version from here when it loads (/health, User-Agent).
+    if (!process.env.MCPJAM_INSPECTOR_VERSION?.trim()) {
+      process.env.MCPJAM_INSPECTOR_VERSION = app.getVersion();
+    }
 
     // Bind to 127.0.0.1 when packaged to avoid IPv6-only localhost issues
-    const hostname = app.isPackaged ? "127.0.0.1" : "localhost";
+    const hostname = serverBindHost();
 
     let port: number;
     if (cachedProbedPort !== null) {
@@ -650,8 +675,10 @@ async function startHonoServer(): Promise<number> {
     } else {
       log.info(`🚀 MCPJam Server started on port ${port}`);
     }
+    start.end("ok");
     return port;
   } catch (error) {
+    start.end("failed");
     log.error("Failed to start Hono server:", error);
     throw error;
   }
@@ -689,17 +716,33 @@ function createMainWindow(serverUrl: string): BrowserWindow {
     show: false, // Don't show until ready
   });
 
-  desktopDiagnostics.bind(window, rendererDevServerUrl ?? serverUrl);
+  const load = operations.begin(
+    "renderer.load",
+    initialLaunch ? startup : undefined,
+  );
+  desktopDiagnostics.bind(
+    window,
+    rendererDevServerUrl ?? serverUrl,
+    initialLaunch ? operations.firstRenderer(load) : undefined,
+  );
   desktopSentryIdentity.bind(window, rendererDevServerUrl ?? serverUrl);
 
   // Load the app
   setAgentBrowserRendererOrigin(rendererDevServerUrl ?? serverUrl);
-  window.on("closed", () => mcpCallbackDelivery.setReady(false));
+  window.on("closed", () => {
+    mcpCallbackDelivery.setReady(false);
+    oauthPopupAuthorizations.clear();
+  });
   const accessUrl = new URL(rendererDevServerUrl ?? serverUrl);
   if (localHarnessSessionToken)
     accessUrl.hash = new URLSearchParams({
       token: localHarnessSessionToken,
     }).toString();
+  window.webContents.once("did-finish-load", () => load.end("ok"));
+  window.webContents.on("did-fail-load", (_event, code, _description, _url, mainFrame) => {
+    if (mainFrame) load.end(code === -3 ? "cancelled" : "failed");
+  });
+  window.once("closed", () => load.end("cancelled"));
   window.loadURL(accessUrl.href);
 
   if (isDev) {
@@ -972,6 +1015,18 @@ function createAppMenu(): void {
           : []),
       ],
     },
+    buildHelpMenu({
+      snapshot: desktopDiagnostics.snapshot,
+      // Probe the host the server is bound to, not getServerUrl's 127.0.0.1.
+      serverUrl: () =>
+        serverPort > 0 ? `http://${serverBindHost()}:${serverPort}` : null,
+      appVersion: () => app.getVersion(),
+      electronVersion: process.versions.electron,
+      os: `${process.platform}-${release()}`,
+      writeClipboard: (text) => clipboard.writeText(text),
+      confirm: (message) =>
+        void dialog.showMessageBox({ type: "info", message }),
+    }),
   ];
 
   const menu = Menu.buildFromTemplate(template);
@@ -1174,6 +1229,10 @@ async function handleServerStartFailure(
 app.whenReady().then(async () => {
   if (!gotTheLock) return; // A quitting second instance still gets `ready`.
   try {
+    operations.observe();
+    // The first check skips when Electron isn't ready, leaving only the ten-minute timer.
+    startUpdatePolling();
+
     // Best-effort cleanup of GPU/HTTP caches when the app version changes.
     // Stale caches from a previous build can crash the renderer/GPU process
     // on launch after an auto-update.
@@ -1183,9 +1242,8 @@ app.whenReady().then(async () => {
       log.warn("pruneStaleCachesOnVersionChange threw; continuing:", err);
     }
 
-    // Before any guest can exist. The partition's session is created on first
-    // reference, so this both makes it and locks it down in one step.
-    lockDownWebviewPartition();
+    // Lock down default, WebMCP, and OAuth sessions before any window or guest exists.
+    lockDownSessions();
 
     // Start the embedded Hono server
     serverPort = await startHonoServer();
@@ -1218,8 +1276,13 @@ app.whenReady().then(async () => {
       }
     }
 
+    startup.end("ok");
+    initialLaunch = false;
     log.info("MCPJam Electron app ready");
   } catch (error) {
+    startup.end("failed");
+    initialLaunch = false;
+    void operations.flush();
     log.error("Failed to initialize app:", error);
     await handleServerStartFailure(error, {
       alreadyRetried: process.argv.includes(PORT_RETRY_ARG),
@@ -1328,13 +1391,32 @@ app.on("open-url", (event, url) => {
   void handleOAuthCallbackUrl(url);
 });
 
-// Security: Prevent new window creation, but allow OAuth popups
+registerOAuthPopupAuthHandler(ipcMain, oauthPopupAuthorizations, {
+  getMainWindowContents: () =>
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+  getRendererBaseUrl: () =>
+    serverPort > 0 || rendererDevServerUrl ? getRendererBaseUrl() : null,
+  onRejected: () =>
+    log.warn("Refusing OAuth popup authorization from untrusted frame"),
+});
+
+// Security: Prevent new window creation, allowing only main-frame-authorized OAuth popups
 app.on("web-contents-created", (_, contents) => {
   contents.setWindowOpenHandler(({ url, frameName }) => {
     try {
-      // The OAuth debugger popup explicitly names its window with the
-      // `oauth_authorization_` prefix so it can keep window.opener semantics.
-      if (frameName.startsWith("oauth_authorization_")) {
+      const decision = evaluateWindowOpen({
+        contentsId: contents.id,
+        mainWindowContentsId:
+          mainWindow && !mainWindow.isDestroyed()
+            ? mainWindow.webContents.id
+            : null,
+        url,
+        frameName,
+        consumeOAuthGrant: (name, targetUrl) =>
+          oauthPopupAuthorizations.consume(name, targetUrl),
+      });
+
+      if (decision.kind === "allow-oauth-popup") {
         return {
           action: "allow",
           createWindow: (options) => {
@@ -1351,10 +1433,10 @@ app.on("web-contents-created", (_, contents) => {
         };
       }
 
-      if (isSafeExternalUrl(url)) {
-        void shell.openExternal(url);
+      if (decision.kind === "open-external") {
+        void shell.openExternal(decision.url);
       } else {
-        log.warn("Refusing to open non-HTTP URL from window.open");
+        log.warn(`Refusing window.open (${decision.reason})`);
       }
       return { action: "deny" };
     } catch (error) {
@@ -1383,6 +1465,7 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     return;
   }
+  const cleanup = operations.begin("desktop.shutdown");
   recordUpdateShutdown("local_cleanup_started");
   shutdownLocalTerminals?.();
   shutdownWebMcpFrames?.();
@@ -1392,6 +1475,11 @@ app.on("before-quit", (event) => {
     server.close?.();
   }
   recordUpdateShutdown("local_cleanup_finished");
+  // Synchronous local cleanup only. Never hold an update or quit for network I/O.
+  if (!quittingAfterBrowserTeardown && gotTheLock) {
+    cleanup.end("ok");
+    void operations.flush();
+  }
   // The one asynchronous step in quitting. Electron will exit as soon as this
   // handler returns, so a fire-and-forget teardown loses the race with the
   // process: Chromium never releases the profile's singleton lock, and the
@@ -1416,6 +1504,8 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
 } else {
+  // Observe the primary process even if whenReady or embedded startup stalls.
+  startup.attempt();
   app.on("second-instance", (_event, argv) => {
     const protocolUrl = findOAuthCallbackUrl(argv);
     if (protocolUrl) {

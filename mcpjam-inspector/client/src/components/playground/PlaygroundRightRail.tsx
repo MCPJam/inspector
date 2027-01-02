@@ -9,35 +9,16 @@ import {
   Laptop,
   Loader2,
   PanelRightClose,
-  Plus,
   TerminalSquare,
-  X,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@mcpjam/design-system/dropdown-menu";
 import { useExtensionWorkspaceState } from "@/components/host-workspace/ExtensionWorkspaceProvider";
-import {
-  useExtensionRail,
-  type RailAppTab,
-} from "@/components/host-workspace/use-extension-rail";
-import { ExtensionIcon } from "@/components/host-workspace/ExtensionIcon";
-import {
-  entrypointIconSources,
-  usePluginIconDirectory,
-} from "@/components/host-workspace/plugin-icon-directory";
+import { useExtensionRail } from "@/components/host-workspace/use-extension-rail";
+import { AppTabButton, ClientPanelMenu } from "@/components/client-workspace/ClientPanelMenu";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
-import { LoggerView } from "@/components/logger-view";
 import { ComputerStatusChip } from "@/components/computer/ComputerStatusChip";
-import { ComputerTerminal } from "@/components/computer/ComputerTerminal";
-import { ComputerTerminalPane } from "@/components/computer/ComputerTerminalPane";
 import { PaneMessage } from "@/components/computer/PaneMessage";
 import { useComputerTerminal } from "@/components/computer/useComputerTerminal";
 import {
@@ -95,6 +76,8 @@ export function PlaygroundRightRail({
 }) {
   const computersEnabled = useComputersEnabledState();
   const browsersEnabled = useBrowserEnabledState();
+  // Logs and Shell come only from the Playground's devtools handle.
+  const LoggerView = useClientPageDevtools()?.view("logs");
   // With plugin extensions on, the rail is always the tabbed side panel: App
   // tabs live beside Logs, and their container must never be swapped out.
   const extensionsEnabled =
@@ -104,7 +87,7 @@ export function PlaygroundRightRail({
     browsersEnabled !== true &&
     !extensionsEnabled
   ) {
-    return <LoggerView onClose={onClose} />;
+    return LoggerView ? <LoggerView onClose={onClose} /> : null;
   }
   return (
     <RightRailTabbed
@@ -148,6 +131,8 @@ function RightRailTabbed({
 }) {
   const [activeTab, setActiveTab] = useState<RightRailTab>("logs");
   const leftBrowserForLogs = useRef(false);
+  const devtools = useClientPageDevtools();
+  const LoggerView = devtools?.view("logs");
   // Plugin App tabs (this chat's thread, file and quick-action Apps, and open
   // settings) share the header with the built-in panes. An App tab, when one
   // is selected, wins over `activeTab`; choosing a built-in pane deselects it
@@ -161,7 +146,10 @@ function RightRailTabbed({
   // No Shell for a harness client: it runs on a throwaway per-conversation box,
   // not the personal computer this tab would open.
   const shellAvailable =
-    computersEnabled === true && !!hostConfig?.computer && !hostConfig?.harness;
+    computersEnabled === true &&
+    !!hostConfig?.computer &&
+    !hostConfig?.harness &&
+    devtools?.view("shell") !== undefined;
   // Which engine serves this project's computer work. The rail is an INDICATOR
   // only — switching lives on the Computer tab, which owns the consent gate.
   //
@@ -305,7 +293,7 @@ function RightRailTabbed({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
-          <LoggerView onClose={onClose} />
+          {LoggerView ? <LoggerView onClose={onClose} /> : null}
         </div>
         {browserActivity}
       </div>
@@ -352,7 +340,7 @@ function RightRailTabbed({
             />
           ))}
           {rail.enabled ? (
-            <NewTabMenu
+            <ClientPanelMenu
               builtIns={[
                 { id: "logs", label: "Logs", icon: FileText },
                 ...(shellAvailable
@@ -389,7 +377,7 @@ function RightRailTabbed({
         )}
       >
         <div className="min-h-0 flex-1">
-          <LoggerView isCollapsable={false} />
+          {LoggerView ? <LoggerView isCollapsable={false} /> : null}
         </div>
         {browserActivity}
       </div>
@@ -481,142 +469,6 @@ function RightRailTabbed({
   );
 }
 
-/** One App tab: icon, title and a close button (reference: Codex side panel). */
-function AppTabButton({
-  tab,
-  isActive,
-  onSelect,
-  onClose,
-}: {
-  tab: RailAppTab;
-  isActive: boolean;
-  onSelect: () => void;
-  onClose: () => void;
-}) {
-  const themeMode = usePreferencesStore((state) => state.themeMode);
-  const theme = themeMode === "dark" ? "dark" : "light";
-  const label = tab.ambiguous ? `${tab.title} · ${tab.serverName}` : tab.title;
-  return (
-    <div
-      className={cn(
-        "group flex min-w-0 max-w-48 shrink-0 items-center rounded-md text-xs font-medium transition-colors",
-        isActive
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-      )}
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={isActive}
-        onClick={onSelect}
-        title={`${tab.title} · ${tab.serverName}`}
-        className="flex min-w-0 items-center gap-1.5 py-1 pl-2 pr-1"
-      >
-        {tab.loading ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
-        ) : (
-          <ExtensionIcon
-            kind="sidebar"
-            theme={theme}
-            size={14}
-            sources={tab.icons ?? {}}
-          />
-        )}
-        <span className="truncate">{label}</span>
-      </button>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={`Close ${tab.title}`}
-        className="mr-1 rounded p-0.5 opacity-70 hover:bg-accent hover:opacity-100"
-      >
-        <X className="h-3 w-3" />
-      </button>
-    </div>
-  );
-}
-
-/**
- * The "+" at the end of the tab strip: the built-in panes, then this chat's
- * thread entrypoints under "Plugins and MCPs".
- */
-function NewTabMenu({
-  builtIns,
-  onBuiltIn,
-  entrypoints,
-  onEntrypoint,
-}: {
-  builtIns: { id: RightRailTab; label: string; icon: typeof FileText }[];
-  onBuiltIn: (id: RightRailTab) => void;
-  entrypoints: ReturnType<typeof useExtensionRail>["entrypoints"];
-  onEntrypoint: (
-    entry: ReturnType<typeof useExtensionRail>["entrypoints"][number],
-  ) => void;
-}) {
-  const themeMode = usePreferencesStore((state) => state.themeMode);
-  const theme = themeMode === "dark" ? "dark" : "light";
-  const iconDirectory = usePluginIconDirectory();
-  const titles = new Map<string, number>();
-  for (const entry of entrypoints)
-    titles.set(
-      entry.declaration.title,
-      (titles.get(entry.declaration.title) ?? 0) + 1,
-    );
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Open a panel"
-          className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
-        {builtIns.map((item) => (
-          <DropdownMenuItem key={item.id} onSelect={() => onBuiltIn(item.id)}>
-            <item.icon className="h-3.5 w-3.5" />
-            {item.label}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
-          Plugins and MCPs
-        </DropdownMenuLabel>
-        {entrypoints.length === 0 ? (
-          <DropdownMenuItem disabled>No side panels in this chat</DropdownMenuItem>
-        ) : (
-          entrypoints.map((entry) => (
-            <DropdownMenuItem
-              key={`${entry.server.serverId}:${entry.declaration.toolName}`}
-              onSelect={() => onEntrypoint(entry)}
-            >
-              <ExtensionIcon
-                kind="sidebar"
-                theme={theme}
-                size={14}
-                sources={entrypointIconSources(
-                  iconDirectory,
-                  entry.server,
-                  entry.declaration,
-                )}
-              />
-              <span className="truncate">{entry.declaration.title}</span>
-              {(titles.get(entry.declaration.title) ?? 0) > 1 ? (
-                <span className="ms-auto truncate text-xs text-muted-foreground">
-                  {entry.server.name}
-                </span>
-              ) : null}
-            </DropdownMenuItem>
-          ))
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 /** Which machine this project's computer work runs on. Indicator only. */
 function RailEngineChip({ engine }: { engine: "local" | "cloud" }) {
   const isLocal = engine === "local";
@@ -649,6 +501,8 @@ function LocalShellBody({
   projectId: string | null;
 }) {
   const { consent, localTerminalAvailable } = engine;
+  const ComputerTerminal =
+    useClientPageDevtools()?.view("shell")?.ComputerTerminal;
   const themeMode = usePreferencesStore((state) => state.themeMode);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -702,7 +556,7 @@ function LocalShellBody({
               allow agent commands here.
             </span>
           </PaneMessage>
-        ) : showTerminal ? (
+        ) : showTerminal && ComputerTerminal ? (
           // `uploadEnabled={false}` for the same reason as the Computer tab's
           // local pane: the drag-and-drop upload posts to the CLOUD box's
           // upload route, and writing dropped files onto the user's real
@@ -754,6 +608,8 @@ function CloudShellBody({
   // One controller for the rail so the terminal session survives Logs ⇄ Shell
   // toggles (both bodies stay mounted; we only show/hide).
   const ct = useComputerTerminal({ projectId, isAuthenticated });
+  const ComputerTerminalPane =
+    useClientPageDevtools()?.view("shell")?.ComputerTerminalPane;
   // Open the terminal in the harness session workdir — but only for harness
   // hosts (plain computer hosts have no such dir → home).
   const isHarnessHost = !!hostConfig?.harness;
@@ -826,12 +682,14 @@ function CloudShellBody({
           the pane on it reconnects the terminal there as soon as the dir is
           known or a new harness session moves it. Within a conversation the
           dir is stable, so an open terminal is not disturbed between turns. */}
-      <ComputerTerminalPane
-        key={harnessCwd ?? ""}
-        controller={ct}
-        className="px-3 pb-3"
-        {...(harnessCwd ? { cwd: harnessCwd } : {})}
-      />
+      {ComputerTerminalPane ? (
+        <ComputerTerminalPane
+          key={harnessCwd ?? ""}
+          controller={ct}
+          className="px-3 pb-3"
+          {...(harnessCwd ? { cwd: harnessCwd } : {})}
+        />
+      ) : null}
     </>
   );
 }

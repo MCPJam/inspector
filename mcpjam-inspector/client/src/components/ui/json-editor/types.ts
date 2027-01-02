@@ -2,6 +2,13 @@ import type { ReactNode } from "react";
 
 export type JsonEditorMode = "view" | "edit";
 
+export type JsonSearchMatch = {
+  start: number;
+  end: number;
+  index: number;
+  active: boolean;
+};
+
 export interface JsonEditorProps {
   // Parsed value mode (default)
   value?: unknown;
@@ -9,6 +16,9 @@ export interface JsonEditorProps {
 
   // Raw string mode (for edit-only use cases like import)
   rawContent?: string;
+  ariaLabel?: string;
+  /** The id of the message that says what is wrong with the content, if any. */
+  errorId?: string;
   onRawChange?: (content: string) => void;
 
   mode?: JsonEditorMode;
@@ -52,6 +62,7 @@ export interface JsonEditorProps {
 
   // Show or hide the line number gutter
   showLineNumbers?: boolean;
+  searchMatches?: ReadonlyArray<JsonSearchMatch>;
 
   // Custom toolbar content
   toolbarLeftContent?: ReactNode;

@@ -36,6 +36,7 @@ import type { SystemPromptDefault } from "./types.js";
 import { canonicalizeHostConfigV2 } from "./canonicalize.js";
 import {
   CONFORMANCE_PROFILE_KEYS,
+  isAppHarness,
   type CanonicalHostConfigV2,
   type HostConfigInputV2,
   type HostConfigMcpProfileV1,
@@ -185,6 +186,9 @@ function serverOverridesToPublic(
  * vocabulary). No implementation names cross this boundary.
  */
 export function canonicalToPublic(c: CanonicalHostConfigV2): HostJson {
+  if (isAppHarness(c.harness) || isAppHarness(c.agentLoop)) {
+    throw new Error("This app isn't available. Choose another client.");
+  }
   const out: HostJson = {
     style: c.hostStyle,
     model: c.modelId,
@@ -206,6 +210,9 @@ export function canonicalToPublic(c: CanonicalHostConfigV2): HostJson {
   }
   if (c.respectToolVisibility !== undefined) {
     out.respectToolVisibility = c.respectToolVisibility;
+  }
+  if (c.runUnloadedToolCalls !== undefined) {
+    out.runUnloadedToolCalls = c.runUnloadedToolCalls;
   }
   if (c.modelVisibleMcpToolResults !== undefined) {
     out.modelVisibleMcpToolResults = c.modelVisibleMcpToolResults;
@@ -308,6 +315,7 @@ export class Host {
    * implement visibility).
    */
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
 
   /** Host policy for model visibility of MCP tool-result content/resources. */
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
@@ -420,6 +428,7 @@ export class Host {
     this.requireNativeToolDiscovery = cfg.requireNativeToolDiscovery;
     this.progressiveToolDiscovery = cfg.progressiveToolDiscovery;
     this.respectToolVisibility = cfg.respectToolVisibility;
+    this.runUnloadedToolCalls = cfg.runUnloadedToolCalls;
     this.modelVisibleMcpToolResults = cfg.modelVisibleMcpToolResults;
     this.mcpToolResultImageRendering = cfg.mcpToolResultImageRendering;
     this.computer = cfg.computer;
@@ -479,6 +488,11 @@ export class Host {
 
   setProgressiveToolDiscovery(enabled: boolean): this {
     this.progressiveToolDiscovery = enabled;
+    return this;
+  }
+
+  setRunUnloadedToolCalls(value: boolean): this {
+    this.runUnloadedToolCalls = value;
     return this;
   }
 
@@ -603,6 +617,7 @@ export class Host {
       requireNativeToolDiscovery: this.requireNativeToolDiscovery,
       progressiveToolDiscovery: this.progressiveToolDiscovery,
       respectToolVisibility: this.respectToolVisibility,
+      runUnloadedToolCalls: this.runUnloadedToolCalls,
       modelVisibleMcpToolResults: this.modelVisibleMcpToolResults,
       mcpToolResultImageRendering: this.mcpToolResultImageRendering,
       computer: this.computer,
@@ -639,6 +654,9 @@ export class Host {
     }
     if (snap.respectToolVisibility !== undefined) {
       input.respectToolVisibility = snap.respectToolVisibility;
+    }
+    if (snap.runUnloadedToolCalls !== undefined) {
+      input.runUnloadedToolCalls = snap.runUnloadedToolCalls;
     }
     if (snap.modelVisibleMcpToolResults !== undefined) {
       input.modelVisibleMcpToolResults = snap.modelVisibleMcpToolResults;
@@ -755,6 +773,7 @@ export function isHostJson(value: unknown): value is HostJson {
   if (!value || typeof value !== "object") return false;
   if (value instanceof Host) return false;
   const c = value as Partial<HostJson>;
+  if (isAppHarness(c.harness) || isAppHarness(c.agentLoop)) return false;
   // Require the full normalized shape — fields that `HostJson` always
   // carries (with concrete types / non-optional) but `HostInit` typically
   // leaves out. A naked init like `{ style, model, servers }` therefore

@@ -19,6 +19,7 @@ const FAILING_KINDS = new Set([
   "still-loading",
   "step-failed",
   "wrong-route",
+  "capture-failed",
 ]);
 
 export function isFailingKind(kind) {
@@ -56,6 +57,14 @@ export function resolveTarget(target, surfaces, baseUrl) {
     url: new URL(surface.canonicalPath, baseUrl).href,
     surfaceId: surface.id,
   };
+}
+
+/** `localhost:6274` parses as a URL with scheme `localhost:`, so check it. */
+export function assertHttpUrl(baseUrl) {
+  if (/^https?:\/\//i.test(baseUrl) && URL.canParse(baseUrl)) return;
+  throw new Error(
+    "--base-url (or MCPJAM_DRIVER_BASE_URL) must be a full URL, such as http://localhost:5173.",
+  );
 }
 
 /** Accepts a bare token or a whole access link (`...#token=...`). */
@@ -225,7 +234,7 @@ export function findAllowRule(rules, issue) {
 
 const SECRET_PARAM = /token|secret|key|code|session|password|signature/i;
 
-/** Query values that may carry a credential never reach the report. */
+/** URL userinfo and credential-like query values never reach a report. */
 export function redactUrl(raw) {
   if (raw.startsWith("data:")) return `${raw.slice(0, 40)}...`;
   let url;
@@ -234,25 +243,57 @@ export function redactUrl(raw) {
   } catch {
     return raw;
   }
+  url.username = "";
+  url.password = "";
   for (const key of [...url.searchParams.keys()]) {
     if (SECRET_PARAM.test(key)) url.searchParams.set(key, "REDACTED");
   }
-  if (url.hash.includes("token=")) url.hash = "REDACTED";
+  // OAuth can return its code or token in the fragment instead of the query.
+  for (const [key, value] of new URLSearchParams(url.hash.slice(1))) {
+    if (value && SECRET_PARAM.test(key)) {
+      url.hash = "REDACTED";
+      break;
+    }
+  }
   return url.href;
 }
 
 const URL_IN_TEXT = /(?:https?|wss?):\/\/[^\s"'<>`]*[^\s"'<>`.,;:)]/gi;
+
+/** A value as typed, and as a URL or a redacted URL would carry it. */
+function spellings(secret) {
+  const form = new URLSearchParams({ v: secret }).toString().slice(2);
+  return [
+    secret,
+    redactText(secret),
+    redactUrl(secret),
+    encodeURIComponent(secret),
+    form,
+  ];
+}
 
 /**
  * Free text (console lines, stacks, Playwright errors) with every URL in it
  * redacted and each of `secrets` replaced, so it can go into a report.
  */
 export function redactText(text, secrets = []) {
-  let out = String(text).replace(URL_IN_TEXT, (url) => redactUrl(url));
-  for (const secret of secrets) {
-    if (secret) out = out.split(secret).join("[redacted]");
-  }
-  return out;
+  const out = String(text).replace(URL_IN_TEXT, (url) => redactUrl(url));
+  // Longest first, so a value that contains another is replaced whole.
+  const values = secrets
+    .filter(Boolean)
+    .flatMap(spellings)
+    .sort((a, b) => b.length - a.length)
+    .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (values.length === 0) return out;
+  return out.replace(new RegExp(values.join("|"), "g"), "[redacted]");
+}
+
+/**
+ * Remove `secrets` from recorded events in place: the app can echo what a
+ * step typed in a request URL or a console line.
+ */
+export function redactEvents(events, secrets) {
+  for (const event of events) event.text = redactText(event.text, secrets);
 }
 
 /** A `goto` target (surface, /path or URL) with its credentials removed. */
@@ -301,17 +342,25 @@ export function routeMismatch({ requestedUrl, finalUrl, surface }) {
     final.origin === requested.origin &&
     (surface
       ? surface.routePatterns.some((pattern) => matchesPattern(landed, pattern))
-      : landed === logicalPath(requested.pathname));
+      : requested.pathname.startsWith("/p/")
+        ? final.pathname === requested.pathname
+        : landed === logicalPath(requested.pathname));
   if (ok) return null;
   const wanted = surface
     ? `surface ${surface.id} (${surface.canonicalPath})`
     : redactUrl(requested.href);
+  // A same-origin landing is named by path alone, so no allowlist rule written
+  // as `landed on /...` can match a landing on another instance.
+  const redacted = new URL(redactUrl(final.href));
+  const landedOn =
+    final.origin === requested.origin
+      ? `${redacted.pathname}${redacted.search}${redacted.hash}`
+      : redacted.href;
   // The project id varies per account, so an allowlist rule can match the rest.
-  const landedOn = redactUrl(final.href).replace(
-    /^([a-z]+:\/\/[^/]+)\/p\/[^/?#]+/,
+  return `asked for ${wanted}, landed on ${landedOn.replace(
+    /^([a-z]+:\/\/[^/]+)?\/p\/[^/?#]+/,
     "$1/p/<id>",
-  );
-  return `asked for ${wanted}, landed on ${landedOn}`;
+  )}`;
 }
 
 /** One line, bounded, so a report stays greppable. */

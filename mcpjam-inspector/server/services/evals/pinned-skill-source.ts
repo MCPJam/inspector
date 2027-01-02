@@ -13,10 +13,9 @@
  *     than per iteration.
  * An eval run stopped here reports its skills-delivered event as `failed`.
  *
- * An EMPTY pin set is a real answer and stays empty: `pinnedHarnessSkills` is
- * `[]` (the harness selects its pinned source by presence, and `undefined`
- * would leave the box's skills as they are), and `pinnedSkillSource`
- * holds no pins, which plans every iteration with no skills.
+ * An EMPTY pin set is a real answer and stays empty: `pinnedSkillSource`
+ * holds no pins, which plans every iteration with no skills, and a harness
+ * box clears for it (an absent source would leave the box's skills as they are).
  */
 import type { PinnedSkillArtifact } from "@/shared/skill-types";
 import type { RunPluginServer } from "../plugins/run-plugin-servers.js";
@@ -32,6 +31,8 @@ import {
   reportSkillsUndelivered,
 } from "../environments/skills-delivered-event.js";
 import { runPinnedSkillsToHarnessArtifacts } from "./run-pinned-harness-skills.js";
+import { runtimeEvalServerSkills, type EvalSkillAccess } from "./server-skill-artifacts.js";
+import type { EvalSkillPin } from "./server-skill-manifest.js";
 import {
   assertPinnedSkillFilesReachable,
   buildRunCapabilitySet,
@@ -41,12 +42,12 @@ import {
 
 export type BuiltPinnedSkillSource = {
   pinnedSkillSource: PinnedSkillSource;
-  pinnedHarnessSkills: PinnedSkillArtifact[];
 };
 
 export async function buildPinnedSkillSource(args: {
   /** The committed pins, content joined. `[]` means "delivers no skills". */
   pins: readonly RunPinnedSkill[];
+  evalServerSkills?: { pins: readonly EvalSkillPin[]; access: EvalSkillAccess };
   /**
    * The copies a harness writes to its box, one per pin in pin order, when the
    * caller fetched them itself: a swarm target's, which the swarm runner
@@ -86,14 +87,21 @@ export async function buildPinnedSkillSource(args: {
       effectiveServerIds: args.effectiveServerIds,
       ...(args.serverNames ? { serverNames: args.serverNames } : {}),
     });
-    const pinnedHarnessSkills = withServerCaptures(args.pins, downloaded, set);
+    if (args.evalServerSkills) {
+      set.serverSkills.push(...runtimeEvalServerSkills({
+        ...args.evalServerSkills,
+        set,
+        serverIds: args.effectiveServerIds,
+        serverNames: args.serverNames,
+      }));
+    }
     return {
-      pinnedHarnessSkills,
       pinnedSkillSource: {
         kind: "pins",
         pins: args.pins,
+        evalSkillPins: args.evalServerSkills?.pins,
         set,
-        harnessSkills: pinnedHarnessSkills,
+        harnessSkills: withServerCaptures(args.pins, downloaded, set),
       },
     };
   } catch (error) {

@@ -66,6 +66,15 @@ describe("playgroundHarnessBoxReason", () => {
     ).toBe("credential");
   });
 
+  it("never gives a web client a box, though it is on an external account", () => {
+    for (const harnessId of ["claude-web", "chatgpt-web"]) {
+      expect(playgroundHarnessBoxReason(turn({ harnessId }))).toBeNull();
+      expect(
+        playgroundHarnessBoxReason(turn({ harnessId, comparePane: true })),
+      ).toBeNull();
+    }
+  });
+
   it("never applies to a turn with no harness, a local target, or a scenario", () => {
     for (const overrides of [
       { harnessId: undefined, comparePane: true },
@@ -181,10 +190,12 @@ describe("describePlaygroundBoxRefusal", () => {
     const refused = describePlaygroundBoxRefusal("cursor", "credential", {
       status: 409,
       error: "The environment is archived.",
+      code: "environment_unavailable",
     });
     expect(refused.status).toBe(409);
+    expect(refused.code).toBe("environment_unavailable");
     expect(refused.message).toMatch(
-      /couldn't be started: The environment is archived\./,
+      /couldn't be started: the environment this conversation runs in is unavailable\./,
     );
     expect(
       describePlaygroundBoxRefusal("cursor", "credential", {
@@ -198,15 +209,16 @@ describe("describePlaygroundBoxRefusal", () => {
     const capacity = describePlaygroundBoxRefusal("cursor", "compare", {
       status: 503,
       error: "at capacity",
+      code: "at_capacity",
     });
     expect(capacity.status).toBe(503);
-    expect(capacity.message).toMatch(/Retry in a moment/);
+    expect(capacity.message).toMatch(/try again in a moment/);
     const other = describePlaygroundBoxRefusal("cursor", "compare", {
       status: 500,
       error: "boom",
     });
     expect(other.status).toBe(502);
-    expect(other.message).not.toMatch(/Retry/);
+    expect(other.message).toBe("Couldn't start a sandbox. Please try again.");
     expect(
       describePlaygroundBoxRefusal("cursor", "compare", undefined).status,
     ).toBe(502);
@@ -357,6 +369,24 @@ describe("acquirePlaygroundHarnessBox", () => {
     expect(plain.ok).toBe(true);
     expect(plain).not.toHaveProperty("prepared");
     if (plain.ok) await plain.box.release();
+  });
+
+  it("marks only a box taken prepared as one no turn has used", async () => {
+    const box = { sandboxRowId: "row", sandboxId: "sbx", idleMs: 5 * 60_000 };
+    provisionMock.mockResolvedValueOnce({
+      ok: true,
+      value: { ...box, prepared: true },
+    });
+    const prepared = await acquirePlaygroundHarnessBox(args);
+    if (!prepared.ok) throw new Error("expected a box");
+    expect(prepared.box.binding.unused).toBe(true);
+    await prepared.box.release();
+
+    provisionMock.mockResolvedValueOnce({ ok: true, value: box });
+    const reused = await acquirePlaygroundHarnessBox(args);
+    if (!reused.ok) throw new Error("expected a box");
+    expect(reused.box.binding).not.toHaveProperty("unused");
+    await reused.box.release();
   });
 
   it("returns the control plane's refusal untouched", async () => {

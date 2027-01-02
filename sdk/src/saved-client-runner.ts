@@ -1,4 +1,4 @@
-import { backendFetch } from "./deployment/address.js";
+import { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
 import { resolveDeployment } from "./deployment/resolve.js";
 import { PlatformApiClient } from "./platform/client.js";
 import type { MCPClientManager } from "./mcp-client-manager/MCPClientManager.js";
@@ -70,7 +70,9 @@ export class UnsupportedModelSelectionError extends Error {
           ? "an organization provider connection"
           : source === "local"
             ? "a local provider"
-            : "your own provider key only"
+            : source === "account"
+              ? "the client runtime's own account"
+              : "your own provider key only"
       }), which it cannot honour. Run this client from MCPJam, or save it with a hosted model.`
     );
     this.name = "UnsupportedModelSelectionError";
@@ -108,7 +110,7 @@ export async function createSavedClientRunner(
   const api = new PlatformApiClient({
     getAuth: () => input.apiKey,
     baseUrl: deployment.apiUrl,
-    fetch: backendFetch(),
+    fetch: nodeBackendFetch(),
   });
   const client = await abortableSetup(
     api.getClient(

@@ -21,6 +21,15 @@ const base = {
 };
 
 describe("config.toml", () => {
+  it("exposes only the managed host-tool relay directly during a durable API approval", () => {
+    const relay = { ...base, hostToolsEntrypoint: "/b/relay", relayUrl: "http://localhost", relayCredential: "example" };
+    expect(renderCodexConfigToml({ ...relay, directHostTools: true })).toContain(
+      '[features.code_mode]\ndirect_only_tool_namespaces = ["mcp__mcpjam"]',
+    );
+    expect(renderCodexConfigToml(relay)).not.toContain("direct_only_tool_namespaces");
+    expect(renderCodexConfigToml({ ...base, directHostTools: true })).not.toContain("direct_only_tool_namespaces");
+  });
+
   it("closes pilot model connections so a new turn receives its own lease", () => {
     expect(renderCodexConfigToml(base)).not.toContain("http_headers");
     expect(renderCodexConfigToml({ ...base, closeModelConnections: true }))

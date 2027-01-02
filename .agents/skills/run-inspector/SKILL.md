@@ -36,8 +36,9 @@ node mcpjam-inspector/scripts/inspector-driver.mjs stop             # stops only
   message with a `reason`; never allowlist an error your change introduced.
 - A page that lands somewhere other than what was asked for fails with
   `wrong-route`: a surface must end on one of its own route patterns, a path
-  or URL on the same path. When a redirect is the intended behaviour, add an
-  allowlist rule of kind `wrong-route` that says why.
+  or URL on the same path, and on the same project when it names one. When
+  a redirect is the intended behaviour, add an allowlist rule of kind
+  `wrong-route` that says why.
 - To drive an instance you started yourself, pass `--base-url
   http://localhost:<client-port>` and `--token '<access link>'` (or set
   `MCPJAM_DRIVER_BASE_URL` and `MCPJAM_SESSION_TOKEN`).
@@ -87,9 +88,9 @@ default output folder is created closed to other users on Linux and macOS;
 an `--out` folder, or one that already exists, keeps its own permissions, and
 Windows relies on the profile directory's ACLs.
 
-When every screen reports `no-app-shell` with a console error about the
-JWT's `kid` not matching the provider's JWKS, or `http-429` on
-`/api/web/guest-session`, guest sign-in is failing, not your change: see
+When every screen reports `no-app-shell` and its screenshot says "Could not
+start a guest session", or reports `http-429` on `/api/web/guest-session`,
+guest sign-in is failing, not your change: see
 [When guest sign-in fails](#when-guest-sign-in-fails), and stop retrying,
 because each load mints a guest and the authority rate-limits by network.
 

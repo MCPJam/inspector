@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Harness } from "@mcpjam/sdk/host-config/internal";
+import type { RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import {
   HARNESS_PINNED_VERSIONS,
   harnessNativeDiscoverySupport,
@@ -24,6 +24,7 @@ import { LOCAL_HARNESS_MANIFEST } from "../../local/compatibility";
 import { assertNativeDiscovery } from "../../native-discovery";
 import {
   CASES,
+  NO_BOX,
   OWN_MODEL,
   assertFullMatrix,
   sortKeysDeep,
@@ -44,13 +45,15 @@ const LABELS = [
 ] as const;
 
 /** Routes with a live qualification row at the current pin. */
-const QUALIFIED_DISCOVERY: Record<Harness, readonly (typeof LABELS)[number][]> =
+const QUALIFIED_DISCOVERY: Record<RunnableHarness, readonly (typeof LABELS)[number][]> =
   {
     "claude-code": [],
     codex: ["forwarded-bridge", "host-tools"],
     cursor: [],
     "copilot-cli": [],
     opencode: [],
+    "claude-web": [],
+    "chatgpt-web": [],
   };
 
 const REQUALIFY = [
@@ -115,11 +118,14 @@ function pinSites({
   const sites: Array<[string, unknown]> = [
     ["HARNESS_PINNED_VERSIONS", HARNESS_PINNED_VERSIONS[id]],
     ["adapter.pinnedRuntimeVersion", adapter.pinnedRuntimeVersion],
-    [
+  ];
+  // A runtime with no box bakes no recipe (`NO_BOX` names why).
+  if (!NO_BOX[id]) {
+    sites.push([
       "harness-bake.lock.json",
       bake.recipes.find((recipe) => recipe.harnessId === id)?.runtimeVersion,
-    ],
-  ];
+    ]);
+  }
   if (adapter.forwardingRuntime) {
     sites.push([
       "adapter.forwardingRuntime.runtimeVersion",

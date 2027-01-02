@@ -68,8 +68,9 @@ describe("authFetch bearer on the built-in tool definitions", () => {
     "/api/v1/built-in-toolsets/browser/definitions",
     "/api/v1/built-in-tools-catalog",
     // A sibling public-API surface must not inherit the UI's bearer just
-    // because this one needed it.
-    "/api/v1/projects/proj_1/servers",
+    // because this one needed it. (A project's server list has its own grant,
+    // for proposing a case from a chat: session-token.session-case.test.ts.)
+    "/api/v1/projects/proj_1/environments",
     "/api/v1/clients",
   ]) {
     it(`does NOT attach the bearer to ${path}`, async () => {

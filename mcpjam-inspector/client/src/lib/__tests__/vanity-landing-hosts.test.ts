@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CANIUSE_LANDING_HOSTS,
   isCaniuseLandingHost,
+  isCaniuseSitePage,
   isVanityLandingHost,
   shouldSkipGuestSession,
   VANITY_LANDING_HOSTS,
@@ -27,6 +28,24 @@ describe("isCaniuseLandingHost", () => {
     expect(isCaniuseLandingHost("score.mcpjam.com")).toBe(false);
     expect(isCaniuseLandingHost("app.mcpjam.com")).toBe(false);
     expect(isCaniuseLandingHost("localhost")).toBe(false);
+  });
+});
+
+describe("isCaniuseSitePage", () => {
+  it("matches the caniuse.dev root and capability pages", () => {
+    expect(isCaniuseSitePage("caniuse.dev", "/")).toBe(true);
+    expect(isCaniuseSitePage("www.caniuse.dev", "/capabilities")).toBe(true);
+    expect(isCaniuseSitePage("caniuse.dev", "/capabilities/elicitation/")).toBe(
+      true,
+    );
+  });
+
+  it("leaves other caniuse.dev paths and other hosts to the app", () => {
+    expect(isCaniuseSitePage("caniuse.dev", "/compare")).toBe(false);
+    expect(isCaniuseSitePage("caniuse.dev", "/capabilities/a/b")).toBe(false);
+    expect(isCaniuseSitePage("caniuse.dev", "/servers")).toBe(false);
+    expect(isCaniuseSitePage("app.mcpjam.com", "/")).toBe(false);
+    expect(isCaniuseSitePage("app.mcpjam.com", "/capabilities")).toBe(false);
   });
 });
 
