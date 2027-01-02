@@ -10,6 +10,7 @@
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { omitDeprecatedProperties } from "./deprecatedProperties.js";
 import { omitImpliedDialect } from "./impliedDialect.js";
+import { listedConstraints } from "./listedConstraints.js";
 import { explainMissingArguments } from "./missingArguments.js";
 
 /**
@@ -45,7 +46,9 @@ export function withListedInputSchema<S extends StandardSchemaWithJSON>(
       jsonSchema: {
         input: (options) =>
           omitImpliedDialect(
-            omitDeprecatedProperties(standard.jsonSchema.input(options))
+            omitDeprecatedProperties(
+              listedConstraints(schema, standard.jsonSchema.input(options))
+            )
           ),
         output: (options) => standard.jsonSchema.output(options),
       },
