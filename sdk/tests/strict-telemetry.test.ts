@@ -264,6 +264,7 @@ describe("XAA mint refusal tags", () => {
     });
 
     expect(event.tags).toEqual({
+      stack_state: "inapplicable",
       page_class: "routine",
       xaa_failure: "authorization_rejected",
       xaa_as_status: "400",
@@ -279,17 +280,20 @@ describe("XAA mint refusal tags", () => {
         xaa_as_error: 'bad "code"',
       },
     });
-    expect(event.tags).toEqual({});
+    expect(event.tags).toEqual({ stack_state: "inapplicable" });
 
-    expect(rebuildSentryEvent({ tags: { xaa_as_status: "999" } }).tags).toEqual({});
-    expect(rebuildSentryEvent({ tags: { xaa_as_status: "40" } }).tags).toEqual({});
+    expect(rebuildSentryEvent({ tags: { xaa_as_status: "999" } }).tags).toEqual({ stack_state: "inapplicable" });
+    expect(rebuildSentryEvent({ tags: { xaa_as_status: "40" } }).tags).toEqual({ stack_state: "inapplicable" });
     expect(
       rebuildSentryEvent({ tags: { xaa_as_error: "x".repeat(65) } }).tags
-    ).toEqual({});
-    expect(rebuildSentryEvent({ tags: { xaa_as_error: "" } }).tags).toEqual({});
+    ).toEqual({ stack_state: "inapplicable" });
+    expect(rebuildSentryEvent({ tags: { xaa_as_error: "" } }).tags).toEqual({ stack_state: "inapplicable" });
     expect(
       rebuildSentryEvent({ tags: { xaa_failure: "authorization_server_unknown" } })
         .tags
-    ).toEqual({ xaa_failure: "authorization_server_unknown" });
+    ).toEqual({
+      stack_state: "inapplicable",
+      xaa_failure: "authorization_server_unknown",
+    });
   });
 });

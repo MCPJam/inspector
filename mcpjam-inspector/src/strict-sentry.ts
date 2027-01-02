@@ -1,7 +1,10 @@
 import * as Sentry from "@sentry/electron/main";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sentryBuildMetadata } from "../shared/sentry-build-metadata.js";
+import {
+  sentryBuildChunks,
+  sentryBuildMetadata,
+} from "../shared/sentry-build-metadata.js";
 import { telemetryOptedOut } from "../shared/sentry-identity.js";
 import {
   buildElectronSentryConfig,
@@ -73,24 +76,45 @@ export function desktopTransaction(row: DesktopOperation, now: number) {
   };
 }
 
+const BUILD_DIRECTORY = ".vite/build";
+
+/**
+ * The embedded server and everything else `main.ts` shares or imports lazily
+ * run from hashed chunks beside `main.cjs`. Without their names the boundary
+ * drops every frame of an error thrown there.
+ */
+function desktopFrames(root: string) {
+  const bundles = [`${BUILD_DIRECTORY}/main.cjs`, ...sentryBuildChunks(root, BUILD_DIRECTORY)];
+  const sources = INSPECTOR_SENTRY_CATALOG.files;
+  const metadata = sentryBuildMetadata(root, bundles);
+  return {
+    ...metadata,
+    files: [...sources, ...bundles],
+    frameAliases: {
+      ...Object.fromEntries(
+        sources.flatMap((name) => [
+          [resolve(root, name), name],
+          [pathToFileURL(resolve(root, name)).href, name],
+          [`app:///${name}`, name],
+        ]),
+      ),
+      ...metadata.frameAliases,
+    },
+  };
+}
+
 export function initDesktopSentry(input: {
   release: string;
   packaged: boolean;
   root: string;
 }): void {
-  const frameAliases = Object.fromEntries(
-    INSPECTOR_SENTRY_CATALOG.files.flatMap((name) => [
-      [resolve(input.root, name), name],
-      [pathToFileURL(resolve(input.root, name)).href, name],
-      [`app:///${name}`, name],
-    ]),
-  );
-  const metadata = sentryBuildMetadata(input.root, [".vite/build/main.cjs"]);
+  // Read on the first send: most launches report nothing, and startup should
+  // not wait for the chunks to be read.
+  let frames: ReturnType<typeof desktopFrames> | undefined;
   const options = () => ({
     ...INSPECTOR_SENTRY_CATALOG,
     routes: desktopRoutes,
-    ...metadata,
-    frameAliases: { ...frameAliases, ...metadata.frameAliases },
+    ...(frames ??= desktopFrames(input.root)),
     release: input.release,
     environment: input.packaged ? ("prod" as const) : ("dev" as const),
     platform: "javascript" as const,

@@ -33,6 +33,11 @@ request body, and it does not touch exception text. So:
 - Stack frames retain verified first-party file and integer line/column locations
   only. Function labels are discarded. Unknown customer bundles have no trusted
   frame aliases and still produce finite error diagnostics.
+- The `stack_state` tag says why an event has or lacks a stack. `retained`: at
+  least one first-party frame was sent. `withheld`: frames were captured but
+  none was first-party. `missing`: an exception arrived without frames.
+  `inapplicable`: a message, so nothing was thrown. Measure stack coverage as
+  `retained` over every event except `inapplicable`, per project and release.
 - User identity is an id and an actor kind. Email and name are not sent in strict
   diagnostics. Live opt-out is checked again when a queued envelope is sent.
 
