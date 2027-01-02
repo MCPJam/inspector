@@ -693,6 +693,28 @@ describe("ServerConnectionCard", () => {
       });
     });
 
+    it("cancels the waiting sign-in from Cancel without removing the server", async () => {
+      const onCancelSignIn = vi.fn();
+      const onDisconnect = vi.fn();
+      const onReconnect = vi.fn();
+      await openSignIn("test-server");
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+          onCancelSignIn={onCancelSignIn}
+          onDisconnect={onDisconnect}
+          onReconnect={onReconnect}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cancel connecting to test-server" }),
+      );
+      expect(onCancelSignIn).toHaveBeenCalledExactlyOnceWith("test-server");
+      expect(onDisconnect).not.toHaveBeenCalled();
+      expect(onReconnect).not.toHaveBeenCalled();
+    });
+
     it("calls onReconnect when toggling on", () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockResolvedValue(undefined);

@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useElectronOAuth } from "../useElectronOAuth";
+import { toast } from "@/lib/toast";
 import { markSignInCanceled } from "@/lib/oauth/canceled-sign-ins";
 import {
   readOAuthCallbackParams,
@@ -78,4 +79,18 @@ describe("Electron MCP return", () => {
       localStorage.clear();
     },
   );
+  it("says a canceled sign-in was canceled when its answer arrives", () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("");
+    markSignInCanceled("electron_mcp:old");
+    renderHook(useElectronOAuth);
+    act(() =>
+      callback("mcpjam://oauth/callback?code=old&state=electron_mcp%3Aold"),
+    );
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      "This sign-in was canceled. To sign in, connect the server again.",
+    );
+    expect(readOAuthCallbackParams()).toBeNull();
+    info.mockRestore();
+    localStorage.clear();
+  });
 });
