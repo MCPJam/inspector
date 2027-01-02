@@ -75,9 +75,11 @@ export function PaidPlanChange(props: {
       setState(next);
       onTotals(totalsOf(next));
     } catch (caught) {
-      if (mounted.current) setError(convexErrMessage(caught, PREVIEW_ERROR));
+      if (!mounted.current) return;
+      track("upgrade_payment_failed", { reason: "quote_load_failed" });
+      setError(convexErrMessage(caught, PREVIEW_ERROR));
     }
-  }, [interval, onTotals, organizationId, preview, tier]);
+  }, [interval, onTotals, organizationId, preview, tier, track]);
 
   const startPreview = useCallback(
     (node: HTMLElement | null) => {

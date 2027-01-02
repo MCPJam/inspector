@@ -207,6 +207,9 @@ export function NewSubscriptionCheckout(props: {
             latest.current.onAlreadyPaid();
             return;
           }
+          latest.current.track("upgrade_payment_failed", {
+            reason: "form_load_failed",
+          });
           setError(getBillingErrorMessage(cause, START_FAILED));
         }
       })();
