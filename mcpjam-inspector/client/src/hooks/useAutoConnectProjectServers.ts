@@ -1,5 +1,10 @@
 import { serverCheckQueue, loadServerOrder } from "@/lib/server-check-queue";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "@/lib/toast";
 import type { EnsureServersReadyResult } from "@/hooks/use-server-state";
 import { useLogger } from "@/hooks/use-logger";
@@ -65,8 +70,25 @@ const quietScopeByProject = new Map<string, string>();
  */
 const recycleBatchByProject = new Map<
   string,
-  { toastId: string | number | undefined }
+  { toastId: string | number | undefined; interrupted: Set<string> }
 >();
+
+/**
+ * Client-switch reconnects cut off by a scenario chat or account change, as
+ * server name to whether the switch was quiet. They run again.
+ */
+const interruptedByProject = new Map<string, Map<string, boolean>>();
+
+// Tells every mounted surface that a batch left something to retry.
+let retryVersion = 0;
+const retryListeners = new Set<() => void>();
+function subscribeRetry(listener: () => void) {
+  retryListeners.add(listener);
+  return () => {
+    retryListeners.delete(listener);
+  };
+}
+const getRetryVersion = () => retryVersion;
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -88,6 +110,12 @@ function reconnectSuccessToastMessage(count: number): string {
   return count === 1
     ? "Reconnected 1 server."
     : `Reconnected ${count} servers.`;
+}
+
+function reconnectInterruptedToastMessage(count: number): string {
+  return count === 1
+    ? "Reconnect interrupted for 1 server."
+    : `Reconnect interrupted for ${count} servers.`;
 }
 
 function buildAttemptKey(hostScopeKey: string, serverNamesKey: string): string {
@@ -136,6 +164,7 @@ export function resetAutoConnectAttempts(projectId?: string): void {
     pendingRecycleScopeByProject.clear();
     quietScopeByProject.clear();
     recycleBatchByProject.clear();
+    interruptedByProject.clear();
   } else {
     const batch = recycleBatchByProject.get(projectId);
     if (batch?.toastId !== undefined) toast.dismiss(batch.toastId);
@@ -144,6 +173,7 @@ export function resetAutoConnectAttempts(projectId?: string): void {
     pendingRecycleScopeByProject.delete(projectId);
     quietScopeByProject.delete(projectId);
     recycleBatchByProject.delete(projectId);
+    interruptedByProject.delete(projectId);
   }
 }
 
@@ -229,6 +259,8 @@ export function useAutoConnectProjectServers({
   const { ensureServersReady, reconnectServer } = useServerActions();
   const logger = useLogger("AutoConnectProjectServers");
   const lastResultRef = useRef<EnsureServersReadyResult | null>(null);
+
+  const retrySignal = useSyncExternalStore(subscribeRetry, getRetryVersion);
 
   const scopeKey = hostScopeKey ?? "-";
   useEffect(() => {
@@ -320,22 +352,50 @@ export function useAutoConnectProjectServers({
   // the connected set at scope entry; servers connected later in the same scope
   // already used the current client, so they're left alone. The module-level
   // scope dedupe makes this fire exactly once even though the hook mounts on
-  // several surfaces.
+  // several surfaces. The same pass retries interrupted reconnects on the
+  // client selected by then; ordinary failures are not retried.
   useEffect(() => {
-    if (!enabled || !projectId || hostScopeKey == null) return;
+    if (!projectId) return;
+    if (!enabled) {
+      interruptedByProject.delete(projectId);
+      return;
+    }
+    if (hostScopeKey == null) return;
+    // A server disconnected or removed since its interruption stays that way.
+    const interrupted = interruptedByProject.get(projectId);
+    for (const name of interrupted?.keys() ?? []) {
+      if (
+        sharedAppState.servers[name]?.connectionStatus === "disconnected" ||
+        (catalogLoaded && !catalogNames.includes(name))
+      ) {
+        interrupted?.delete(name);
+      }
+    }
     if (suspendAutoConnect) {
       pendingRecycleScopeByProject.delete(projectId);
       return;
     }
-    const pending = pendingRecycleScopeByProject.get(projectId);
-    if (pending?.scopeKey !== scopeKey) return;
-    pendingRecycleScopeByProject.delete(projectId);
-    if (isAttempted(projectId, scopeKey, "recycle")) return;
-    markAttempted(projectId, scopeKey, "recycle");
-    const connectedNow = Object.entries(sharedAppState.servers)
-      .filter(([, server]) => server.connectionStatus === "connected")
+    let pending = pendingRecycleScopeByProject.get(projectId);
+    if (pending?.scopeKey !== scopeKey) pending = undefined;
+    if (pending) {
+      pendingRecycleScopeByProject.delete(projectId);
+      if (isAttempted(projectId, scopeKey, "recycle")) pending = undefined;
+      else markAttempted(projectId, scopeKey, "recycle");
+    }
+    const running = recycleBatchByProject.get(projectId);
+    // A new switch takes over a running batch. A retry waits for it to report.
+    if (!pending && running) return;
+    const targets = Object.entries(sharedAppState.servers)
+      .filter(
+        ([name, server]) =>
+          server.connectionStatus === "connected" &&
+          (pending !== undefined || interrupted?.has(name)),
+      )
       .map(([name]) => name);
-    if (connectedNow.length === 0) return;
+    if (targets.length === 0) return;
+    const quiet =
+      pending?.quiet ?? targets.every((name) => interrupted?.get(name));
+    for (const name of targets) interrupted?.delete(name);
 
     // Surface the client-switch recycle as one progress toast so the dev can
     // see it happening: a "Reconnecting…" spinner flips in place to
@@ -345,22 +405,27 @@ export function useAutoConnectProjectServers({
     // A quiet switch shows nothing unless it fails. One that lands while a
     // visible batch is still running takes that toast over as usual, so the
     // spinner the user is watching still ends on an outcome.
-    const running = recycleBatchByProject.get(projectId);
-    const loadingMessage = reconnectingToastMessage(connectedNow.length);
+    const loadingMessage = reconnectingToastMessage(targets.length);
     const batch = {
       toastId:
         running?.toastId !== undefined
           ? toast.loading(loadingMessage, { id: running.toastId })
-          : pending.quiet
+          : quiet
             ? undefined
             : toast.loading(loadingMessage),
+      interrupted: new Set<string>(),
     };
     const toastId = batch.toastId;
     recycleBatchByProject.set(projectId, batch);
 
-    serverCheckQueue.markAutomatic(projectId, connectedNow);
+    serverCheckQueue.markAutomatic(projectId, targets, (name) => {
+      batch.interrupted.add(name);
+      const names = interruptedByProject.get(projectId) ?? new Map();
+      names.set(name, toastId === undefined);
+      interruptedByProject.set(projectId, names);
+    });
     void Promise.allSettled(
-      connectedNow.map(async (name) => {
+      targets.map(async (name) => {
         await reconnectServer(name);
         return name;
       }),
@@ -368,19 +433,29 @@ export function useAutoConnectProjectServers({
       // Superseded by a later switch: that batch owns the toast and reports.
       if (recycleBatchByProject.get(projectId) !== batch) return;
       recycleBatchByProject.delete(projectId);
+      if (interruptedByProject.get(projectId)?.size) {
+        retryVersion += 1;
+        for (const listener of retryListeners) listener();
+      }
+      // An interrupted reconnect may resolve or reject. It is neither a
+      // success nor a failure.
       const failures = results.flatMap((result, index) => {
+        const serverName = targets[index];
         if (result.status === "fulfilled") return [];
-        return [
-          {
-            serverName: connectedNow[index],
-            error: getErrorMessage(result.reason),
-          },
-        ];
+        if (batch.interrupted.has(serverName)) return [];
+        return [{ serverName, error: getErrorMessage(result.reason) }];
       });
 
       if (failures.length === 0) {
         if (toastId === undefined) return;
-        toast.success(reconnectSuccessToastMessage(connectedNow.length), {
+        const stopped = batch.interrupted.size;
+        if (stopped > 0) {
+          toast.info(reconnectInterruptedToastMessage(stopped), {
+            id: toastId,
+          });
+          return;
+        }
+        toast.success(reconnectSuccessToastMessage(targets.length), {
           id: toastId,
         });
         return;
@@ -393,10 +468,7 @@ export function useAutoConnectProjectServers({
         id: toastId,
       });
     });
-    // `sharedAppState.servers` is read via closure but excluded from deps on
-    // purpose: this must fire only on scope transitions, not whenever the
-    // connected set changes within a scope. The dedupe gate stops re-runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // A switch is consumed once, so later changes only drive retries.
   }, [
     enabled,
     projectId,
@@ -405,6 +477,10 @@ export function useAutoConnectProjectServers({
     reconnectServer,
     logger,
     suspendAutoConnect,
+    sharedAppState.servers,
+    catalogLoaded,
+    catalogNames,
+    retrySignal,
   ]);
 
   // Connect-required: fires when the candidate set (required-but-not-yet-
