@@ -236,6 +236,10 @@ function filesNaming(names) {
   }
 }
 
+export function repositoryScope(files, isPullRequest = true) {
+  return ciScope({ isPullRequest, files, workspaces: readWorkspaces("."), filesNaming });
+}
+
 // CLI: writes `key=value` lines to $GITHUB_OUTPUT (or stdout). A pull
 // request's checkout is the merge commit, whose first parent is the base, so
 // `HEAD^1..HEAD` is exactly the PR's change. Any error exits non-zero, and the
@@ -249,12 +253,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
         .split("\n")
         .filter(Boolean)
     : [];
-  const scope = ciScope({
-    isPullRequest,
-    files,
-    workspaces: readWorkspaces("."),
-    filesNaming,
-  });
+  const scope = repositoryScope(files, isPullRequest);
   // rest_lanes is a job matrix, so JSON; test.yml's shell splits the file lists.
   const lines = Object.entries(scope).map(([k, v]) => {
     if (!Array.isArray(v)) return `${k}=${v}`;
