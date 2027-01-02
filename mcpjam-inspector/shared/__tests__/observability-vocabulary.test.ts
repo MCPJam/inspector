@@ -59,9 +59,49 @@ describe("shared observability vocabulary", () => {
       "chat_v2",
       "mcpjam_agent",
       "desktop",
+      "mcp-worker",
+      "preview-router",
+      "tunnel-edge",
+      "slack-app",
+      "discord-app",
+      "soundcheck",
+      "backstage",
+      "backend-http",
     ]);
     expect(APP_SESSION_HEADER).toBe("x-mcpjam-app-session");
     expect(REQUEST_ID_HEADER).toBe("x-request-id");
+  });
+
+  it("bounds surface values to canonical spellings", () => {
+    const surfaceValues: readonly string[] = REQUEST_ROW_RULES.surface.values;
+    const allowedSurfaces = new Set(surfaceValues);
+
+    for (const surface of [
+      "mcp-worker",
+      "preview-router",
+      "tunnel-edge",
+      "slack-app",
+      "discord-app",
+      "soundcheck",
+      "backstage",
+      "backend-http",
+    ]) {
+      expect(allowedSurfaces.has(surface)).toBe(true);
+    }
+    for (const surface of [
+      "mcp_worker",
+      "preview_router",
+      "tunnel_edge",
+      "slack_app",
+      "discord_app",
+      "sound-check",
+      "back-stage",
+      "backend_http",
+      "unknown",
+    ]) {
+      expect(allowedSurfaces.has(surface)).toBe(false);
+    }
+    expect(allowedSurfaces.size).toBe(surfaceValues.length);
   });
 
   it("keeps field names unique and snake_case except documented camelCase", () => {

@@ -54,6 +54,14 @@ export const SURFACES = [
   "chat_v2",
   "mcpjam_agent",
   "desktop",
+  "mcp-worker",
+  "preview-router",
+  "tunnel-edge",
+  "slack-app",
+  "discord-app",
+  "soundcheck",
+  "backstage",
+  "backend-http",
 ] as const;
 
 export const REQUEST_ROW_RULES = {
