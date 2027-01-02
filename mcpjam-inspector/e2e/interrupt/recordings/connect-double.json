@@ -1,11 +1,5 @@
 [
  {
-  "channel": "app",
-  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
-  "status": 0,
-  "reply": null
- },
- {
   "channel": "backend",
   "request": "POST /web/authorize-batch-local {\"includeConnections\":true,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverIds\":[\"dddddddddddddddddddddddddddddddd\"]}",
   "status": 200,
@@ -211,6 +205,63 @@
       }
      }
     ]
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 6,
+   "result": {
+    "tools": [
+     {
+      "name": "echo_alpha",
+      "description": "Echo for Alpha project",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
+  "status": 200,
+  "reply": {
+   "success": true,
+   "status": "connected",
+   "initInfo": {
+    "protocolVersion": "2025-11-25",
+    "transport": "streamable-http",
+    "serverCapabilities": {
+     "tools": {}
+    },
+    "serverVersion": {
+     "name": "Echo alpha",
+     "version": "1.0.0"
+    },
+    "clientCapabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     }
+    }
    }
   }
  }

@@ -20,7 +20,7 @@ export async function violations(
     /** The project the person should be looking at. */
     project: Project;
     /** Text of the answer to what they sent, and whose project sent it. */
-    answer?: { text: string; from: Project; shown: boolean };
+    answer?: { text: string; from: Project; storedIn?: string[] };
     /** They were warned before the draft was discarded. */
     warned?: boolean;
   },
@@ -51,6 +51,9 @@ export async function violations(
   const raw = body.match(RAW_ERROR);
   if (raw) found.push(`raw-error: ${raw[0]}`);
 
+  if (answer?.storedIn?.some((id) => id !== answer.from.id))
+    found.push("destination: the answer is stored in another project");
+
   if (answer) {
     const here = (await page.getByRole("main").first().innerText()).includes(
       answer.text,
@@ -59,10 +62,8 @@ export async function violations(
       found.push(
         `destination: ${answer.from.name}'s answer is on ${project.name}`,
       );
-    else if (here !== answer.shown)
-      found.push(
-        `destination: the answer is ${here ? "shown" : "missing"} on ${project.name}`,
-      );
+    else if (!here && project === answer.from)
+      found.push(`destination: the answer is missing on ${project.name}`);
   }
 
   const composer = page.getByPlaceholder(COMPOSER);

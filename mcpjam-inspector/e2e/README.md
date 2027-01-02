@@ -64,15 +64,29 @@ it cannot happen. The cell asserts that, then opens Alpha's address.
 
 No cell is left out. `expected.json` holds what each cell ends with, including
 rules the product breaks today. **A `broken` entry is a reported defect that
-awaits a decision, not accepted behaviour.** `draft`: the Playground's unsent
-message is discarded, with no warning, on leaving the screen, reloading or
-switching project. In the connect cells the loss already happens on the way to
-the Connect screen, before the interruption.
+awaits a decision, not accepted behaviour.**
 
-`recordings/` holds each cell's traffic. A run replays it and fails on a reply
-that differs, a request it does not hold, or one that never came. Reads
-(handshake, tool list, authorization) may repeat; the page's requests, model
-turns and tool calls are counted. Ids and clocks minted per run are ignored.
+- `draft`: the Playground's unsent message is discarded, with no warning, on
+  leaving the screen, reloading or switching project. In the connect cells the
+  loss already happens on the way to the Connect screen.
+- `destination`: the result is not on the sending project once back there. A
+  tool result is lost after back, reload or a switch. A chat turn is aborted by
+  the page (back, reload, switch), and the server hands the backend no reply to
+  keep (`stored: false`).
+- `connection`: a reload or a switch during connect drops the request, and
+  Alpha's server is not connected afterwards.
+- `failed`: switching project while a tool runs makes the server answer
+  `tools/execute` with HTTP 500.
+
+The dialog rule is proven only by its planted fault: no cell opens a dialog that
+belongs to a project, so it does not show that product dialogs are scoped.
+
+`recordings/` holds each cell's traffic, including the reply the page got from
+the real server. A run replays it and fails on a reply that differs, a request
+it does not hold, or one that never came. Reads (handshake, tool list,
+authorization) may repeat; the page's requests, model turns and tool calls are
+counted. Ids and clocks minted per run are ignored. Every action but the
+interrupted one must succeed; that one's outcome is pinned as `reply`.
 Re-record with `INTERRUPT_RECORD=1`, then review the diff.
 
 `faults.browser.ts` plants a fault for each check and fails if it is missed.

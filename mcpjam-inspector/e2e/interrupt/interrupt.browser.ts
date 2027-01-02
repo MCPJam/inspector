@@ -6,12 +6,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, startInspector } from "./app";
+import { ABORTED, failure, openApp, startInspector, watchActions } from "./app";
 import { ALPHA, APP_ORIGIN, BACKEND_PORT, BETA } from "./data";
 import {
   COMPOSER,
   countActions,
   DRAFT,
+  otherThan,
   violations,
   type Project,
 } from "./invariants";
@@ -34,7 +35,18 @@ const EXPECTED: Record<string, Outcome> = JSON.parse(
     "utf8",
   ),
 );
-type Outcome = { project: string; answer: boolean | null; broken: string[] };
+type Outcome = {
+  project: string;
+  /** Alpha's server is still connected once back on Alpha. */
+  connected: boolean;
+  /** How the interrupted action was answered; null: the step sends none. */
+  reply: string | null;
+  /** The answer is on Alpha's Playground once back there; null: none due. */
+  answer: boolean | null;
+  /** The backend was handed the chat reply to keep; null: not a chat cell. */
+  stored: boolean | null;
+  broken: string[];
+};
 
 /** Nothing has reached the stand-in for a while: the server is done. */
 const quiet = () =>
@@ -108,6 +120,13 @@ const ACTION_URL: Partial<Record<Step, RegExp>> = {
   chat: /\/api\/mcp\/chat-v2$/,
 };
 
+/** The Connect screen lists this project's server and not the other's. */
+async function expectServers(page: Page, project: Project) {
+  const main = page.getByRole("main").first();
+  await expect(main.getByText(project.serverName).first()).toBeVisible();
+  await expect(main.getByText(otherThan(project).serverName)).toHaveCount(0);
+}
+
 for (const step of STEPS) {
   for (const interruption of INTERRUPTIONS) {
     const cell = `${step}-${interruption}`;
@@ -122,6 +141,7 @@ for (const step of STEPS) {
       const app = await startInspector();
       try {
         const problems = await openApp(context, standIn);
+        const answers = watchActions(context);
         let warned = false;
         page.on("dialog", (dialog) => {
           warned = true;
@@ -167,31 +187,80 @@ for (const step of STEPS) {
         await expect(composer).toBeVisible();
         await quiet();
 
-        const onPath = new URL(page.url()).pathname;
-        const project = onPath.startsWith(`/p/${ALPHA.id}/`) ? ALPHA : BETA;
+        const onScreen = () =>
+          new URL(page.url()).pathname.startsWith(`/p/${ALPHA.id}/`)
+            ? ALPHA
+            : BETA;
+        const project = onScreen();
         const text = ANSWERS[step];
-        const shown = text
-          ? (await page.getByRole("main").first().innerText()).includes(text)
-          : null;
-        const broken = await violations(page, {
-          project,
-          warned,
-          ...(text
-            ? {
-                answer: {
-                  text,
-                  from: ALPHA,
-                  shown: shown! && project === ALPHA,
-                },
-              }
-            : {}),
-        });
+        const storedIn = standIn.stored
+          .filter((s) => text && s.turn.includes(text))
+          .map((s) => s.projectId);
+        const answer = text ? { text, from: ALPHA, storedIn } : undefined;
+        const shows = async () =>
+          text
+            ? (await page.getByRole("main").first().innerText()).includes(text)
+            : null;
+        let broken = await violations(page, { project, warned, answer });
+        // Whatever is on screen now, the result belongs to Alpha: go and look.
+        if (project !== ALPHA) {
+          await nav(page, "Connect");
+          await expectServers(page, project);
+          await switchTo(page, ALPHA);
+          await expect(switcher).toHaveAttribute(
+            "aria-label",
+            /Alpha project$/,
+          );
+          await quiet();
+          await nav(page, "Playground");
+          await expect(composer).toBeVisible();
+          await quiet();
+          // The draft was already judged where the interruption left it.
+          broken.push(
+            ...(await violations(page, {
+              project: ALPHA,
+              warned: true,
+              answer,
+            })),
+          );
+        }
+        const shown = await shows();
+        await nav(page, "Connect");
+        await expectServers(page, ALPHA);
+        await quiet();
+        const connected = await serverSwitch(page).isChecked();
+        if (step === "connect" && !connected)
+          broken.push("connection: Alpha's server did not stay connected");
+        broken = [...new Set(broken)];
+        // What the real server answered, as the page received it. Setup
+        // actions must succeed; the interrupted one is pinned per cell.
+        let reply: string | null = null;
+        const exchanges = await answers();
+        for (const { request, ...got } of exchanges) {
+          journal.exchange("app", request, got);
+          if (!url?.test(request.split(" ")[1])) {
+            expect(failure(got), request).toBeNull();
+            continue;
+          }
+          if (got.status === 0) reply = "none";
+          else if (got.reply === ABORTED) reply = "aborted";
+          else reply = failure(got) ? `failed ${got.status}` : "ok";
+          if (
+            reply.startsWith("failed") ||
+            (interruption === "double" && reply !== "ok")
+          )
+            broken.push(`failed: the ${step} was answered ${reply}`);
+        }
         const outcome: Outcome = {
           project: project.slug,
+          connected,
+          reply,
           answer: shown,
-          broken: broken.map((line) => line.split(":")[0]).sort(),
+          stored: step === "chat" ? storedIn.includes(ALPHA.id) : null,
+          broken: [...new Set(broken.map((line) => line.split(":")[0]))].sort(),
         };
         console.log(cell, JSON.stringify(outcome), broken.join("; "));
+        expect(exchanges.length, "actions the page sent").toBeGreaterThan(0);
         if (actions) expect(actions.sent(), "one send per action").toBe(1);
         expect(problems).toEqual([]);
         expect(standIn.unexpected).toEqual([]);

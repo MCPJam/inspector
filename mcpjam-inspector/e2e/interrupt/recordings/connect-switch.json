@@ -1,11 +1,5 @@
 [
  {
-  "channel": "app",
-  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
-  "status": 0,
-  "reply": null
- },
- {
   "channel": "backend",
   "request": "POST /web/authorize-batch-local {\"includeConnections\":true,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverIds\":[\"dddddddddddddddddddddddddddddddd\"]}",
   "status": 200,
@@ -61,5 +55,11 @@
     }
    }
   }
+ },
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
+  "status": 0,
+  "reply": null
  }
 ]

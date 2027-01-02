@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { BrowserContext, WebSocketRoute } from "@playwright/test";
+import type { BrowserContext, Request, WebSocketRoute } from "@playwright/test";
 import { serveConvex } from "../visual/app-network";
-import { canonical } from "./journal";
+import { canonical, type Exchange } from "./journal";
 import {
   APP_ORIGIN,
   APP_PORT,
@@ -86,6 +86,76 @@ export async function startInspector() {
 const ACTIONS =
   /^\/api\/(mcp|web)\/(connect|tools\/execute|chat-v2|servers\/reconnect)$/;
 
+/** A reply as the page got it: JSON, or the chunks of an event stream. */
+function parseReply(text: string): unknown {
+  if (text.startsWith("data:"))
+    return text
+      .split("\n")
+      .filter((line) => line.startsWith("data:") && !line.endsWith("[DONE]"))
+      .map((line) => JSON.parse(line.slice("data:".length)));
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+type Answer = Pick<Exchange, "status" | "reply">;
+const NO_ANSWER: Answer = { status: 0, reply: null };
+
+/** The page gave up on it: a status had arrived, or nothing had (status 0). */
+export const ABORTED = "aborted by the page";
+
+async function answerTo(request: Request, failed: boolean): Promise<Answer> {
+  const response = await request.response();
+  if (!response) return NO_ANSWER;
+  if (failed) return { status: response.status(), reply: ABORTED };
+  return response.text().then(
+    (text) => ({ status: response.status(), reply: parseReply(text) }),
+    () => NO_ANSWER,
+  );
+}
+
+/** The actions the page sends, each with the answer the page received. */
+export function watchActions(context: BrowserContext) {
+  const sent: { request: string; answer: Promise<Answer> }[] = [];
+  context.on("request", (request) => {
+    const { origin, pathname } = new URL(request.url());
+    if (origin !== APP_ORIGIN || request.method() !== "POST") return;
+    if (!ACTIONS.test(pathname)) return;
+    const failed = new Promise<boolean>((resolve) => {
+      context.on("requestfinished", (r) => r === request && resolve(false));
+      context.on("requestfailed", (r) => r === request && resolve(true));
+    });
+    sent.push({
+      request: `POST ${pathname} ${JSON.stringify(canonical(request.postDataJSON()))}`,
+      answer: failed.then((gaveUp) => answerTo(request, gaveUp)),
+    });
+  });
+  /** Call once the page is done. One still unanswered counts as no answer. */
+  return () =>
+    Promise.all(
+      sent.map(async ({ request, answer }) => {
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<Answer>(
+          (resolve) => (timer = setTimeout(resolve, 5_000, NO_ANSWER)),
+        );
+        const got = await Promise.race([answer, late]);
+        clearTimeout(timer);
+        return { request, ...got };
+      }),
+    );
+}
+
+/** Why an answer is not a success, or null. Recording refuses failures too. */
+export function failure({ status, reply }: Answer): string | null {
+  if (status !== 200) return `status ${status}`;
+  if (reply === ABORTED) return ABORTED;
+  const chunks = Array.isArray(reply) ? reply : [reply];
+  const bad = chunks.find((c) => c?.success === false || c?.type === "error");
+  return bad ? JSON.stringify(bad) : null;
+}
+
 /** Holds the backend's first answers about the second project on demand. */
 function holdable(
   socket: WebSocketRoute,
@@ -138,12 +208,6 @@ export async function openApp(context: BrowserContext, standIn: StandIn) {
         return route.fulfill({
           json: fixture.responses["/user_management/authenticate"],
         });
-      if (ACTIONS.test(url.pathname) && request.method() === "POST")
-        standIn.journal.exchange(
-          "app",
-          `POST ${url.pathname} ${JSON.stringify(canonical(request.postDataJSON()))}`,
-          { status: 0, reply: null },
-        );
       return route.continue();
     }
     if (url.origin === BACKEND_URL) problems.push(`Page HTTP: ${url.pathname}`);

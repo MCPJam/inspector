@@ -1,11 +1,5 @@
 [
  {
-  "channel": "app",
-  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
-  "status": 0,
-  "reply": null
- },
- {
   "channel": "backend",
   "request": "POST /web/authorize-batch-local {\"includeConnections\":true,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverIds\":[\"dddddddddddddddddddddddddddddddd\"]}",
   "status": 200,
@@ -213,12 +207,6 @@
     ]
    }
   }
- },
- {
-  "channel": "app",
-  "request": "POST /api/mcp/chat-v2 {\"accessScope\":\"chat_v2\",\"apiKey\":\"\",\"appTools\":[],\"browserEngine\":\"cloud\",\"browserScope\":\"conversation\",\"builtInToolIds\":[],\"chatSessionId\":\"<volatile>\",\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"directVisibility\":\"private\",\"harnessStartupRequestId\":\"<uuid>\",\"hostedElicitationVersion\":1,\"hostedHarnessInputVersion\":1,\"hostedMrtrVersion\":1,\"hostedPlaygroundFormConsumerVersion\":1,\"hostedTaskOwnerRequestId\":\"<volatile>\",\"hostedTaskOwnerScope\":\"[\\\"owned-task-v1\\\",\\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\\"cccccccccccccccccccccccccccccccc\\\"]\",\"hostedTaskOwnerVersion\":1,\"hostedTasksVersion\":1,\"hostId\":\"interruptclient0000000001\",\"id\":\"<volatile>\",\"localPlaygroundMrtrVersion\":1,\"messages\":[{\"id\":\"<volatile>\",\"metadata\":{\"timestampMs\":\"<volatile>\"},\"parts\":[{\"text\":\"question from alpha\",\"type\":\"text\"}],\"role\":\"user\"}],\"model\":{\"guestAllowed\":true,\"hosted\":true,\"id\":\"<volatile>\",\"name\":\"Claude Haiku 4.5\",\"provider\":\"anthropic\"},\"progressiveToolDiscovery\":false,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"requireToolApproval\":false,\"respectToolVisibility\":true,\"selectedServerIds\":[\"dddddddddddddddddddddddddddddddd\"],\"selectedServerNames\":[\"Echo alpha\"],\"systemPrompt\":\"You are a helpful assistant.\",\"trigger\":\"submit-message\"}",
-  "status": 0,
-  "reply": null
  },
  {
   "channel": "backend",
@@ -488,5 +476,68 @@
     ]
    }
   }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 10,
+   "result": {
+    "tools": [
+     {
+      "name": "echo_alpha",
+      "description": "Echo for Alpha project",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
+  "status": 200,
+  "reply": {
+   "success": true,
+   "status": "connected",
+   "initInfo": {
+    "protocolVersion": "2025-11-25",
+    "transport": "streamable-http",
+    "serverCapabilities": {
+     "tools": {}
+    },
+    "serverVersion": {
+     "name": "Echo alpha",
+     "version": "1.0.0"
+    },
+    "clientCapabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/chat-v2 {\"accessScope\":\"chat_v2\",\"apiKey\":\"\",\"appTools\":[],\"browserEngine\":\"cloud\",\"browserScope\":\"conversation\",\"builtInToolIds\":[],\"chatSessionId\":\"<volatile>\",\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"directVisibility\":\"private\",\"harnessStartupRequestId\":\"<uuid>\",\"hostedElicitationVersion\":1,\"hostedHarnessInputVersion\":1,\"hostedMrtrVersion\":1,\"hostedPlaygroundFormConsumerVersion\":1,\"hostedTaskOwnerRequestId\":\"<volatile>\",\"hostedTaskOwnerScope\":\"[\\\"owned-task-v1\\\",\\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\\"cccccccccccccccccccccccccccccccc\\\"]\",\"hostedTaskOwnerVersion\":1,\"hostedTasksVersion\":1,\"hostId\":\"interruptclient0000000001\",\"id\":\"<volatile>\",\"localPlaygroundMrtrVersion\":1,\"messages\":[{\"id\":\"<volatile>\",\"metadata\":{\"timestampMs\":\"<volatile>\"},\"parts\":[{\"text\":\"question from alpha\",\"type\":\"text\"}],\"role\":\"user\"}],\"model\":{\"guestAllowed\":true,\"hosted\":true,\"id\":\"<volatile>\",\"name\":\"Claude Haiku 4.5\",\"provider\":\"anthropic\"},\"progressiveToolDiscovery\":false,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"requireToolApproval\":false,\"respectToolVisibility\":true,\"selectedServerIds\":[\"dddddddddddddddddddddddddddddddd\"],\"selectedServerNames\":[\"Echo alpha\"],\"systemPrompt\":\"You are a helpful assistant.\",\"trigger\":\"submit-message\"}",
+  "status": 200,
+  "reply": "aborted by the page"
  }
 ]

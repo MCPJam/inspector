@@ -1,108 +1,165 @@
 {
   "connect-back": {
     "project": "alpha",
+    "connected": true,
+    "reply": "ok",
     "answer": null,
+    "stored": null,
     "broken": [
       "draft"
     ]
   },
   "connect-reload": {
     "project": "alpha",
+    "connected": false,
+    "reply": "none",
     "answer": null,
+    "stored": null,
     "broken": [
+      "connection",
       "draft"
     ]
   },
   "connect-double": {
     "project": "alpha",
+    "connected": true,
+    "reply": "ok",
     "answer": null,
+    "stored": null,
     "broken": [
       "draft"
     ]
   },
   "connect-switch": {
     "project": "beta",
+    "connected": false,
+    "reply": "none",
     "answer": null,
+    "stored": null,
     "broken": [
+      "connection",
       "draft"
     ]
   },
   "tool-back": {
     "project": "alpha",
+    "connected": true,
+    "reply": "ok",
     "answer": false,
+    "stored": null,
     "broken": [
+      "destination",
       "draft"
     ]
   },
   "tool-reload": {
     "project": "alpha",
+    "connected": true,
+    "reply": "none",
     "answer": false,
+    "stored": null,
     "broken": [
+      "destination",
       "draft"
     ]
   },
   "tool-double": {
     "project": "alpha",
+    "connected": true,
+    "reply": "ok",
     "answer": true,
+    "stored": null,
     "broken": []
   },
   "tool-switch": {
     "project": "beta",
+    "connected": false,
+    "reply": "failed 500",
     "answer": false,
+    "stored": null,
     "broken": [
-      "draft"
+      "destination",
+      "draft",
+      "failed"
     ]
   },
   "chat-back": {
     "project": "alpha",
+    "connected": true,
+    "reply": "aborted",
     "answer": false,
+    "stored": false,
     "broken": [
+      "destination",
       "draft"
     ]
   },
   "chat-reload": {
     "project": "alpha",
+    "connected": true,
+    "reply": "none",
     "answer": false,
+    "stored": false,
     "broken": [
+      "destination",
       "draft"
     ]
   },
   "chat-double": {
     "project": "alpha",
+    "connected": true,
+    "reply": "ok",
     "answer": true,
+    "stored": true,
     "broken": []
   },
   "chat-switch": {
     "project": "beta",
+    "connected": false,
+    "reply": "aborted",
     "answer": false,
+    "stored": false,
     "broken": [
+      "destination",
       "draft"
     ]
   },
   "switch-back": {
     "project": "alpha",
+    "connected": false,
+    "reply": null,
     "answer": null,
+    "stored": null,
     "broken": [
       "draft"
     ]
   },
   "switch-reload": {
     "project": "beta",
+    "connected": false,
+    "reply": null,
     "answer": null,
+    "stored": null,
     "broken": [
       "draft"
     ]
   },
   "switch-double": {
     "project": "beta",
+    "connected": false,
+    "reply": null,
     "answer": null,
+    "stored": null,
     "broken": [
       "draft"
     ]
   },
   "switch-switch": {
     "project": "alpha",
+    "connected": false,
+    "reply": null,
     "answer": null,
+    "stored": null,
     "broken": [
       "draft"
     ]

@@ -1,11 +1,5 @@
 [
  {
-  "channel": "app",
-  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
-  "status": 0,
-  "reply": null
- },
- {
   "channel": "backend",
   "request": "POST /web/authorize-batch-local {\"includeConnections\":true,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverIds\":[\"dddddddddddddddddddddddddddddddd\"]}",
   "status": 200,
@@ -215,12 +209,6 @@
   }
  },
  {
-  "channel": "app",
-  "request": "POST /api/mcp/tools/execute {\"parameters\":{\"text\":\"ping\"},\"serverId\":\"Echo alpha\",\"toolName\":\"echo_alpha\"}",
-  "status": 0,
-  "reply": null
- },
- {
   "channel": "mcp",
   "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"_meta\":{\"progressToken\":6},\"arguments\":{\"text\":\"ping\"},\"name\":\"echo_alpha\"}}",
   "status": 200,
@@ -235,6 +223,66 @@
      }
     ]
    }
+  }
+ },
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
+  "status": 200,
+  "reply": {
+   "success": true,
+   "status": "connected",
+   "initInfo": {
+    "protocolVersion": "2025-11-25",
+    "transport": "streamable-http",
+    "serverCapabilities": {
+     "tools": {}
+    },
+    "serverVersion": {
+     "name": "Echo alpha",
+     "version": "1.0.0"
+    },
+    "clientCapabilities": {
+     "extensions": {
+      "io.modelcontextprotocol/ui": {
+       "mimeTypes": [
+        "text/html;profile=mcp-app"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/tools/execute {\"parameters\":{\"text\":\"ping\"},\"serverId\":\"Echo alpha\",\"toolName\":\"echo_alpha\"}",
+  "status": 500,
+  "reply": {
+   "success": false,
+   "error": "MCP server \"Echo alpha\" was disconnected.",
+   "mcpError": {
+    "name": "AbortError",
+    "message": "MCP server \"Echo alpha\" was disconnected."
+   },
+   "normalized": {
+    "slug": "internal/unknown",
+    "title": "Unknown error",
+    "oneLine": "MCP server \"Echo alpha\" was disconnected.",
+    "likelyCauses": [
+     "Unhandled error path.",
+     "New error class the inspector hasn't been taught about yet."
+    ],
+    "nextSteps": [
+     "Open the details panel and copy the raw message.",
+     "File an issue with the raw message so we can add it to the catalog."
+    ],
+    "docsAnchor": "/troubleshooting/error-codes#unknown-error",
+    "severity": "error",
+    "origin": "ambiguous",
+    "rawMessage": "MCP server \"Echo alpha\" was disconnected."
+   },
+   "origin": "ambiguous"
   }
  }
 ]

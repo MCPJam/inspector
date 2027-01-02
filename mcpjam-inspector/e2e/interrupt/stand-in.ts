@@ -39,6 +39,11 @@ type Body = {
   method: string;
   params: { protocolVersion: string; arguments?: { text?: string } };
   messages: string | Message[];
+  sessionMessages?: Message[];
+  chatSessionId?: string;
+  turnId?: string;
+  turnTraceUpdateId?: string;
+  turnTraceExpectedPreviousUpdateId?: string | null;
 };
 type Message = { role: string; content: string | { text?: string }[] };
 
@@ -48,6 +53,8 @@ export class StandIn {
   journal = new Journal(null);
   /** Requests nothing here knows how to answer. */
   unexpected: string[] = [];
+  /** Chat turns the server handed the backend to keep. */
+  stored: { projectId: string; turn: string }[] = [];
   /** When the last request of the recording arrived, for `quiet`. */
   lastAt = 0;
   private server: Server | undefined;
@@ -59,6 +66,7 @@ export class StandIn {
   reset(journal: Journal) {
     this.journal = journal;
     this.unexpected = [];
+    this.stored = [];
     this.holds.clear();
   }
 
@@ -169,7 +177,9 @@ export class StandIn {
       return { status: 200, reply: { status: "success", value } };
     }
     if (url.pathname === "/ingest-chat") {
-      return { status: 200, reply: { ok: true } };
+      const turn = JSON.stringify(body.sessionMessages ?? []);
+      this.stored.push({ projectId: body.projectId, turn });
+      return { status: 200, reply: savedTurn(body) };
     }
     if (url.pathname === "/web/host/runtime-config") {
       const project = PROJECTS.find((p) => p.hostId === body.hostId);
@@ -291,6 +301,23 @@ export class StandIn {
         };
     }
   }
+}
+
+/** The receipt the server waits for before it calls a turn saved. */
+function savedTurn(body: Body) {
+  const sessionId = "session_scripted";
+  return {
+    ok: true,
+    sessionId,
+    version: 1,
+    turnTraceReceipt: {
+      chatSessionId: body.chatSessionId,
+      sessionId,
+      turnId: body.turnId,
+      updateId: body.turnTraceUpdateId,
+      previousUpdateId: body.turnTraceExpectedPreviousUpdateId,
+    },
+  };
 }
 
 /** What the server asks Convex for while preparing a turn. */
