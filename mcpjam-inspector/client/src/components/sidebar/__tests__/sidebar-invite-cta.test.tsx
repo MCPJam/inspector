@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCPSidebar } from "@/components/mcp-sidebar";
 
 const mockUseConvexAuth = vi.fn();
@@ -93,8 +93,13 @@ vi.mock("@/components/sidebar/nav-main", () => ({
 }));
 
 vi.mock("@/components/sidebar/sidebar-credits", () => ({
-  SidebarCredits: () => (
-    <button data-testid="sidebar-see-credits">Credits</button>
+  SidebarCredits: ({ isGuest }: { isGuest?: boolean }) => (
+    <button
+      data-testid="sidebar-see-credits"
+      data-guest={String(Boolean(isGuest))}
+    >
+      Credits
+    </button>
   ),
 }));
 
@@ -328,7 +333,7 @@ describe("sidebar invite CTA", () => {
     ).toBeTruthy();
   });
 
-  it("hides Credits from guests, who have no organization to bill", () => {
+  it("renders guest Credits for hosted guests and hides it while auth resolves", () => {
     mockUseConvexAuth.mockReturnValue({
       isAuthenticated: false,
       isLoading: false,
@@ -338,8 +343,20 @@ describe("sidebar invite CTA", () => {
     });
 
     // The organization stays set so this isolates the auth half of the gate:
-    // with it also cleared, the assertion would pass even if the
-    // `isAuthenticated && user` check were dropped entirely.
+    // hosted guests mount SidebarCredits in guest mode (no org billing) rather
+    // than the signed-in organization mode.
+    const { unmount } = renderSidebar();
+
+    expect(screen.getByTestId("sidebar-see-credits")).toHaveAttribute(
+      "data-guest",
+      "true",
+    );
+
+    unmount();
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+    });
     renderSidebar();
 
     expect(screen.queryByTestId("sidebar-see-credits")).not.toBeInTheDocument();
@@ -457,7 +474,20 @@ describe("MCPSidebar — one left margin down the rail", () => {
   });
 });
 
+function stubDesktop() {
+  vi.stubGlobal("isElectron", true);
+}
+
 describe("sidebar update pill", () => {
+  beforeEach(stubDesktop);
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the desktop update status out of the web sidebar", () => {
+    vi.stubGlobal("isElectron", false);
+    renderSidebar();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockUpdateState.status = { kind: "idle" };
@@ -477,6 +507,7 @@ describe("sidebar update pill", () => {
 
     renderSidebar();
 
+    expect(screen.getByRole("status")).toHaveTextContent("Update ready.");
     const button = screen.getByRole("button", { name: "Relaunch to update" });
     expect(button.textContent).toBe("");
     expect(button).toHaveAttribute("title", "Relaunch to update");
@@ -496,6 +527,7 @@ describe("sidebar update pill", () => {
 
     renderSidebar();
 
+    expect(screen.getByRole("status")).toHaveTextContent("Update ready.");
     const button = screen.getByRole("button", { name: "Relaunch to update" });
     expect(button).toHaveTextContent("Relaunch to update");
     expect(button).toHaveClass("w-full");
@@ -533,7 +565,7 @@ describe("sidebar update pill", () => {
   });
 
   it.each([
-    ["instructions", "Update failed"],
+    ["instructions", "Show recovery steps"],
     ["retry-download", "Retry download"],
     ["relaunch-retry", "Relaunch to retry"],
   ])("preserves collapsed failure action %s", (action, label) => {
@@ -563,7 +595,7 @@ describe("sidebar update pill", () => {
 
     renderSidebar();
 
-    fireEvent.click(screen.getByRole("button", { name: /Update failed/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Show recovery steps/ }));
 
     expect(mockUpdateState.showUpdateError).toHaveBeenCalledTimes(1);
     expect(mockUpdateState.restartAndInstall).not.toHaveBeenCalled();
@@ -572,6 +604,9 @@ describe("sidebar update pill", () => {
 });
 
 describe("sidebar update recovery", () => {
+  beforeEach(stubDesktop);
+  afterEach(() => vi.unstubAllGlobals());
+
   it("shows recovery without allowing another update click", () => {
     mockUpdateState.status = { kind: "recovering", attemptId: "attempt-1" };
     mockUpdateState.restartAndInstall.mockClear();
@@ -586,6 +621,9 @@ describe("sidebar update recovery", () => {
 });
 
 describe("sidebar download actions", () => {
+  beforeEach(stubDesktop);
+  afterEach(() => vi.unstubAllGlobals());
+
   it.each([
     ["retry-download", "Retry download"],
     ["relaunch-retry", "Relaunch to retry"],

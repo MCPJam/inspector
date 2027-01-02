@@ -32,9 +32,11 @@ import {
   emitRepeatedSignInNotice,
 } from "../../utils/auth-challenge-chat.js";
 import type { SettleSuspendedToolCall } from "../../utils/direct-chat-scope-step-up.js";
-import type {
-  MrtrEngineResume,
-  MrtrChatResumeResolution,
+import {
+  resumeTools,
+  signInPause,
+  type MrtrEngineResume,
+  type MrtrChatResumeResolution,
 } from "../../utils/mrtr-hosted-chat.js";
 
 function buildScopeStepUpErrorToolResult(
@@ -77,7 +79,7 @@ export function buildLocalScopeStepUpResume(input: {
 }): MrtrEngineResume {
   return {
     toolCallId: input.request.toolCallId,
-    resolve: async (write): Promise<MrtrChatResumeResolution> => {
+    resolve: async (write, run): Promise<MrtrChatResumeResolution> => {
       let claimed;
       try {
         claimed = claimLocalScopeStepUpContinuation({
@@ -118,6 +120,7 @@ export function buildLocalScopeStepUpResume(input: {
         };
       }
 
+      run?.paused?.(signInPause(claimed.reason, claimed.createdAt));
       let replayError: unknown;
       let replayResult: unknown;
       const execute = originalTool.execute.bind(originalTool);
@@ -183,7 +186,7 @@ export function buildLocalScopeStepUpResume(input: {
       let resultMessage: ModelMessage | undefined;
       try {
         const results = await executeToolCallsFromMessages(replayHistory, {
-          tools: { [claimed.toolName]: replayTool },
+          tools: resumeTools(run, { [claimed.toolName]: replayTool }),
           parallelToolExecution: false,
           modelVisibleMcpToolResults: input.modelVisibleMcpToolResults,
         });

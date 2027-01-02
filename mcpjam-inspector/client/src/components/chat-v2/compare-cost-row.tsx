@@ -6,7 +6,7 @@ import {
   describeRowCost,
 } from "@/components/evals/trace-cost/cost-view";
 import { CostAmount } from "@/components/evals/trace-cost/trace-cost-display";
-import { COMPARE_COST_SCOPE_LABEL, costWinnerLabel } from "./compare-cost";
+import { costWinnerLabel } from "./compare-cost";
 import type { MultiModelCardSummary } from "./model-compare-card-header";
 
 /**
@@ -42,7 +42,6 @@ export function CompareCostRow({
       ? Math.min(100, Math.max(4, (view.amountUsd / maxAmount) * 100))
       : 0;
   const notes = [
-    COMPARE_COST_SCOPE_LABEL,
     view?.completeness === "partial" ? COMPLETENESS_LABEL.partial : undefined,
     view && view.completeness !== "complete" ? view.coverage : undefined,
   ].filter((note): note is string => Boolean(note));
@@ -105,9 +104,11 @@ export function CompareCostRow({
         ))}
         {winnerLabel ? (
           <span className="flex items-center gap-x-1 font-medium text-emerald-700 dark:text-emerald-400">
-            <span aria-hidden className="font-normal text-muted-foreground">
-              ·
-            </span>
+            {notes.length > 0 ? (
+              <span aria-hidden className="font-normal text-muted-foreground">
+                ·
+              </span>
+            ) : null}
             {winnerLabel}
           </span>
         ) : null}

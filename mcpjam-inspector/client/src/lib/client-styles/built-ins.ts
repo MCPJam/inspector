@@ -1,3 +1,4 @@
+import { githubCopilotStyles } from "./github-copilot";
 import claudeLogo from "/claude_logo.png";
 import claudeDesktopLogo from "/claude-desktop-logo.png";
 import claudeCodeLogo from "/claude_code_logo.png";
@@ -7,8 +8,6 @@ import gooseLogoDark from "/goose_logo_dark.png";
 import gooseLogoLight from "/goose_logo_light.png";
 import cursorLogo from "/cursor_logo.png";
 import copilotLogo from "/copilot_logo.png";
-import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
-import githubCopilotLogoLight from "/github_copilot_logo_light.png";
 import codexLogo from "/codex-logo.svg";
 import vscodeLogo from "/vscode_logo.svg";
 import bedrockLogo from "/bedrock_logo.svg";
@@ -82,6 +81,7 @@ import { PerplexityMarkIndicator } from "./indicators/perplexity-mark";
 import { ClineMarkIndicator } from "./indicators/cline-mark";
 import { NotionShimmerIndicator } from "./indicators/notion-shimmer";
 import { MistralSpinnerIndicator } from "./indicators/mistral-spinner";
+import { CLAUDE_CODE_TERMINAL, CODEX_TERMINAL } from "./terminal-presentations";
 import type { HostStyleDefinition, HostThemeMode } from "./types";
 import { HOST_STYLE_CAPABILITIES } from "@/shared/host-style-capabilities";
 import {
@@ -90,10 +90,10 @@ import {
 } from "./openai-apps-surfaces";
 import {
   CHATGPT_DESKTOP_HOST_STYLE,
+  CHATGPT_MOBILE_HOST_STYLES,
   CHATGPT_WORK_DESKTOP_HOST_STYLE,
   CHATGPT_WORK_HOST_STYLE,
-  CLAUDE_CODE_DESKTOP_HOST_STYLE,
-  CLAUDE_CODE_WEB_HOST_STYLE,
+  CLAUDE_VARIANT_HOST_STYLES,
   CODEX_CLI_HOST_STYLE,
   GROKBOT_HOST_STYLE,
   MUSE_HOST_STYLE,
@@ -104,6 +104,7 @@ export {
   OPENAI_APPS_COPILOT_SURFACE,
   OPENAI_APPS_DESKTOP_SURFACE,
   OPENAI_APPS_FULL_SURFACE,
+  OPENAI_APPS_MOBILE_SURFACE,
 } from "./openai-apps-surfaces";
 export {
   CHATGPT_DESKTOP_HOST_STYLE,
@@ -221,6 +222,7 @@ export const CLAUDE_CODE_HOST_STYLE: HostStyleDefinition = {
     pickerDescription: "Anthropic Claude Code CLI chrome",
     logoSrc: claudeCodeLogo,
     family: "claude",
+    terminal: CLAUDE_CODE_TERMINAL,
     resolveChatBackground: (theme) => CLAUDE_DESKTOP_CHAT_BACKGROUND[theme],
     loadingIndicator: ClaudeCodeCliIndicator,
   },
@@ -447,21 +449,13 @@ export const COPILOT_HOST_STYLE: HostStyleDefinition = {
 };
 
 /**
- * OpenAI Codex host style. Codex itself is a CLI tool (no widget
- * rendering — see the Codex catalog host definition, which
- * advertises `elicitation`-only client capabilities), so this entry is
- * a playground stand-in rather than a faithful clone of a real Codex
- * surface. We mirror ChatGPT's MCP profile because Codex is OpenAI-
- * flavored: if a widget ever did land in a Codex-adjacent surface, the
- * OpenAI Apps SDK is the right protocol bucket. In practice the `mcp`
- * blob is unread (real Codex never renders an iframe).
+ * Codex is a CLI without a widget surface. We mirror ChatGPT's MCP profile
+ * because the OpenAI Apps SDK would be the right protocol for a Codex-adjacent
+ * widget surface. Codex itself never renders an iframe, so its widget profile
+ * is unused in practice.
  *
- * Chat surface reuses ChatGPT's `#212121` dark / white light colors
- * verbatim — Codex doesn't have its own published chat chrome to copy,
- * and ChatGPT's neutral palette is the closest analog to a terminal-
- * adjacent OpenAI tool. The loading indicator is the shimmering
- * "Thinking" treatment (`CodexShineIndicator`), which shares CSS with
- * Cursor's shine via a multi-selector rule in `index.css`.
+ * Codex's terminal presentation uses ChatGPT's neutral light/dark palette.
+ * Its shimmering activity indicator shares CSS with Cursor.
  */
 export const CODEX_HOST_STYLE: HostStyleDefinition = {
   id: "codex",
@@ -481,6 +475,7 @@ export const CODEX_HOST_STYLE: HostStyleDefinition = {
     pickerDescription: "OpenAI Codex CLI-style chrome",
     logoSrc: codexLogo,
     family: "chatgpt",
+    terminal: CODEX_TERMINAL,
     resolveChatBackground: (theme) => CHATGPT_CHAT_BACKGROUND[theme],
     loadingIndicator: CodexShineIndicator,
   },
@@ -748,6 +743,7 @@ export const BUILT_IN_HOST_STYLES: readonly HostStyleDefinition[] = [
   CLAUDE_HOST_STYLE,
   CHATGPT_HOST_STYLE,
   CHATGPT_DESKTOP_HOST_STYLE,
+  ...CHATGPT_MOBILE_HOST_STYLES,
   CHATGPT_WORK_HOST_STYLE,
   CHATGPT_WORK_DESKTOP_HOST_STYLE,
   MISTRAL_HOST_STYLE,
@@ -755,36 +751,13 @@ export const BUILT_IN_HOST_STYLES: readonly HostStyleDefinition[] = [
   SLACK_HOST_STYLE,
   CURSOR_HOST_STYLE,
   CURSOR_CLI_HOST_STYLE,
-  {
-    id: "copilot-cli",
-    mcp: {
-      protocolOverride: UIType.MCP_APPS,
-      platform: CHATGPT_PLATFORM,
-      fontCss: CHATGPT_FONT_CSS,
-      ...HOST_STYLE_CAPABILITIES["copilot-cli"],
-      resolveStyleVariables: getChatGPTStyleVariables,
-    },
-    chatUi: {
-      ...COPILOT_HOST_STYLE.chatUi,
-      label: "GitHub Copilot CLI",
-      shortLabel: "GitHub Copilot CLI",
-      pickerDescription: "GitHub Copilot CLI in a hosted sandbox",
-      // GitHub Copilot's own mark, not Microsoft 365 Copilot's. It is a flat
-      // silhouette, so it flips with the theme like Goose's.
-      logoSrc: githubCopilotLogoLight,
-      logoSrcByTheme: {
-        light: githubCopilotLogoLight,
-        dark: githubCopilotLogoDark,
-      },
-    },
-  },
+  ...githubCopilotStyles(COPILOT_HOST_STYLE.chatUi),
   COPILOT_HOST_STYLE,
   CODEX_HOST_STYLE,
   CODEX_CLI_HOST_STYLE,
   OPENCODE_HOST_STYLE,
   CLAUDE_CODE_HOST_STYLE,
-  CLAUDE_CODE_DESKTOP_HOST_STYLE,
-  CLAUDE_CODE_WEB_HOST_STYLE,
+  ...CLAUDE_VARIANT_HOST_STYLES,
   CLAUDE_DESKTOP_HOST_STYLE,
   VSCODE_HOST_STYLE,
   AGENTCORE_HOST_STYLE,

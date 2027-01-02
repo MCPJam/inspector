@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { describeError, describeAsSlug } from "@mcpjam/sdk";
 
@@ -13,6 +14,8 @@ import {
   markOriginCaptureHandled,
   maybeCaptureOriginError,
 } from "../error-origin-capture.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 
@@ -104,6 +107,38 @@ describe("mcpjam_internal boundary", () => {
     expect(decision.captured).toBe(true);
   });
 
+  it("does not promote a request its caller aborted", () => {
+    // A closed tab or a cancelled run reaches every reporting path as an
+    // `AbortError` that classifies `internal/unknown` (INSPECTOR-ELECTRON-107).
+    const controller = new AbortController();
+    controller.abort();
+    for (const boundary of [
+      "mcpjam_internal",
+      "mcpjam_request_construction",
+    ] as const) {
+      const decision = maybeCaptureOriginError(
+        controller.signal.reason,
+        normalizedFor("internal/unknown"),
+        { source: "mcp.chat-v2.request", boundary },
+      );
+      expect(decision, boundary).toMatchObject({
+        origin: "ambiguous",
+        captured: false,
+      });
+    }
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("still promotes a timeout, which can be our own deadline", () => {
+    const decision = maybeCaptureOriginError(
+      new DOMException("The operation timed out.", "TimeoutError"),
+      normalizedFor("internal/unknown"),
+      { source: "mcp.chat-v2.request", boundary: "mcpjam_internal" },
+    );
+
+    expect(decision.captured).toBe(true);
+  });
+
   it("does NOT overrule positive evidence about a user-owned failure", () => {
     // A boundary declaration says "the hop was ours". It must not turn an
     // ECONNREFUSED against the user's own MCP server into a page.
@@ -125,6 +160,20 @@ describe("mcpjam_internal boundary", () => {
       new Error("guest_input_too_large"),
       normalizedFor("account/guest_input_too_large"),
       { source: "mcp.chat-v2.backend-stream", boundary: "mcpjam_internal" },
+    );
+
+    expect(decision.captured).toBe(false);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("does not page a model with no private provider at this hop", () => {
+    const decision = maybeCaptureOriginError(
+      new Error("policy_no_zdr_endpoint"),
+      normalizedFor("provider/no_zdr_endpoint"),
+      {
+        source: "route:mcp.chat-v2.backend-stream",
+        boundary: "mcpjam_internal",
+      },
     );
 
     expect(decision.captured).toBe(false);

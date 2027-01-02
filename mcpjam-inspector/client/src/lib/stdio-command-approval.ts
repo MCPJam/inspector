@@ -190,8 +190,7 @@ export function obtainStdioCommandApproval(
 
 /**
  * A chat turn refused because this device has not approved a stdio server's
- * command. A plugin's local component spawns only in a chat, with no Connect
- * to ask from, so the chat asks; the user then sends again. `details` is the
+ * command. The user reviews the command, then sends again. `details` is the
  * refusal's, as the chat's error handler parsed it.
  */
 export async function askStdioCommandApprovalForChatError(
@@ -215,7 +214,8 @@ export async function reviewStdioCommandApproval(
   projectId: string,
   serverId: string,
   serverName: string,
-): Promise<void> {
+  surface: "chat" | "apps" = "chat",
+): Promise<boolean> {
   try {
     const response = await authFetch("/api/mcp/servers/command-approval", {
       method: "POST",
@@ -226,14 +226,17 @@ export async function reviewStdioCommandApproval(
     if (!response.ok) throw new Error("Could not review the command. Try again.");
     const terms = readStdioCommandApprovalTerms(body);
     if (terms) {
-      await askStdioCommandApprovalForChatError({
-        reason: STDIO_COMMAND_APPROVAL_REQUIRED_REASON, approval: terms, serverName,
-      }, projectId);
+      if (terms.serverId !== serverId) throw new Error("The server changed. Review its command again.");
+      const allowed = await obtainStdioCommandApproval({ projectId, serverName, terms });
+      if (allowed && surface === "chat") toast.success("Allowed on this device. Send your message again.");
+      return allowed;
     } else if (body && typeof body === "object" && "approved" in body && body.approved === true) {
-      toast.success("Already allowed on this device. Send your message again.");
+      if (surface === "chat") toast.success("Already allowed on this device. Send your message again.");
+      return true;
     } else throw new Error("Could not review the command. Try again.");
   } catch {
     // Keep the command unapproved and leave the original turn untouched.
     toast.error("The command could not be reviewed. Try again.");
+    return false;
   }
 }

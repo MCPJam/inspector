@@ -90,6 +90,11 @@ on:
         value: ${{ jobs.codex-summarize.outputs.conformance_version }}
   workflow_dispatch:
     inputs:
+      harnesses:
+        description: Comma-separated harnesses to test (empty runs all).
+        required: false
+        type: string
+        default: ""
       published_pack_version:
         description: Pinned published version to verify (empty builds source).
         required: false
@@ -207,10 +212,25 @@ jobs:
       # From the REPO ROOT: this is an npm workspace, so dependencies install
       # and hoist there. Installing inside the package produces a second,
       # partial tree and the adapter ends up in neither place the build looks.
+      #
+      # Up to three attempts, and every install step below runs this same
+      # script. A registry download that stalls after its response has started
+      # fails `npm ci` with EIDLETIMEOUT, and npm's own fetch retries cover
+      # only requests that have not answered yet. `npm ci` deletes
+      # node_modules first, so each attempt starts clean.
       - name: Install workspace dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: &npm-ci-with-retry |
+          for attempt in 1 2 3; do
+            status=0
+            npm ci --legacy-peer-deps || status=$?
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            echo "::warning::npm ci attempt $attempt of 3 failed with exit code $status."
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
+          done
+          echo "::error::npm ci failed on all 3 attempts."
+          exit "$status"
       # Advisory, as in lint.yml: merging publishes the pack a moved
       # fingerprint describes. The release gate is where it must match.
       - name: Report pack input fingerprints
@@ -341,7 +361,7 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
       # What `npm ci` writes outside node_modules: the telemetry catalogs.
       - name: Run the install-time generators
         if: steps.deps.outputs.cache-hit == 'true'
@@ -585,7 +605,7 @@ jobs:
       - name: Install workspace dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
 
       # The Job Object launcher is what whole-tree cleanup rests on here, so a
       # conformance run without it is not testing Windows support — it is
@@ -847,7 +867,7 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
       - name: Run the install-time generators
         if: steps.deps.outputs.cache-hit == 'true'
         run: npm run prepare
@@ -1119,7 +1139,7 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
       - name: Run the install-time generators
         if: steps.deps.outputs.cache-hit == 'true'
         run: npm run prepare
@@ -1201,7 +1221,11 @@ jobs:
       - name: Unpack the adapter build
         run: tar -xzf - < "$RUNNER_TEMP/adapter-build/adapter-build.tgz"
 
+      # One more run only when the harness never started (exit 75): no
+      # scenario ran, so nothing was asserted. Any other failure fails the leg
+      # here, and the evidence below records a retry.
       - name: Runtime conformance
+        id: runtime_conformance
         working-directory: mcpjam-inspector
         env:
           HOME: ${{ runner.temp }}/conformance/home
@@ -1209,7 +1233,14 @@ jobs:
           MCPJAM_LOCAL_HARNESS_CONFORMANCE_VERSION: ${{ github.sha }}
         run: |
           mkdir -p "$HOME"
-          npx tsx server/utils/harness/local/conformance/run-runtime-conformance.ts "$HARNESS"
+          for attempt in 1 2; do
+            status=0
+            npx tsx server/utils/harness/local/conformance/run-runtime-conformance.ts "$HARNESS" || status=$?
+            if [ "$status" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            echo "::warning::$HARNESS $TARGET never started, so its conformance ran once more. The evidence records the retry."
+            echo "start_retries=1" >> "$GITHUB_OUTPUT"
+            rm -rf "$CONFORMANCE_ROOT/workspace-$HARNESS"
+          done
 
       - name: No supervised process survived the run
         if: always() && runner.os != 'Windows'
@@ -1252,6 +1283,7 @@ jobs:
         working-directory: mcpjam-inspector
         env:
           CONFORMANCE_ROOT: ${{ runner.temp }}/conformance
+          START_RETRIES: ${{ steps.runtime_conformance.outputs.start_retries || '0' }}
         run: |
           set -euo pipefail
           set --
@@ -1262,7 +1294,8 @@ jobs:
             --harness "$HARNESS" --target "$TARGET" \
             --runtime "$CONFORMANCE_ROOT/runtime/$HARNESS" \
             --out "$CONFORMANCE_ROOT/evidence" "$@" \
-            --scenarios gateway-turn
+            --scenarios gateway-turn \
+            --start-retries "$START_RETRIES"
 
       - name: Upload conformance evidence
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

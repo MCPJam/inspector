@@ -88,9 +88,14 @@ describe("useToolExecution server routing", () => {
       });
     });
 
-    expect(mockExecuteToolApi).toHaveBeenCalledWith("srv-1", "get_weather", {
-      city: "NYC",
-    });
+    expect(mockExecuteToolApi).toHaveBeenCalledWith(
+      "srv-1",
+      "get_weather",
+      { city: "NYC" },
+      undefined,
+      undefined,
+      expect.any(Function),
+    );
     expect(outcome?.ok).toBe(true);
     expect(result.current.pendingExecution?.toolMeta?._serverId).toBe("srv-1");
   });

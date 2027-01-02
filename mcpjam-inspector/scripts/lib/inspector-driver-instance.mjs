@@ -31,6 +31,9 @@ import { redactLog, resolveNpmCli } from "./inspector-driver-core.mjs";
  */
 export const DRIVER_HOME = join(homedir(), ".mcpjam", "driver");
 
+/** How long a launcher gets to exit once it is told to stop. */
+const STOP_TIMEOUT_MS = 20_000;
+
 /** POSIX only: Windows has no uid, and its profile directory is per-user. */
 function assertPrivate(path) {
   if (typeof process.getuid !== "function") return;
@@ -197,6 +200,38 @@ function listenedPorts(ports, worker) {
   return worker ? ports : { client: ports.client, server: ports.server };
 }
 
+/** The lock file's text, or null when its holder has released it. */
+function readLock(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * Removes the lock only if it still holds `stale`. Two starts can both find
+ * the same dead holder, and the slower one must not delete the lock the faster
+ * one has since taken, so the check and the removal happen under a guard file.
+ */
+function removeStaleLock(path, stale) {
+  const guard = `${path}.takeover`;
+  try {
+    writeFileSync(guard, "", { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    throw new Error(
+      `Another \`start\` is taking over this checkout's start lock. Try again; if no \`start\` is running, delete ${guard}.`,
+    );
+  }
+  try {
+    if (readLock(path) === stale) rmSync(path, { force: true });
+  } finally {
+    rmSync(guard, { force: true });
+  }
+}
+
 /**
  * One `start` at a time per checkout, so two starts cannot both pick the
  * same free instance and overwrite each other's record. A lock left by a
@@ -212,13 +247,15 @@ function lockStart(inspectorDir, startTimeOf) {
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
     }
-    const other = JSON.parse(readFileSync(path, "utf8"));
+    const held = readLock(path);
+    if (held === null) continue;
+    const other = JSON.parse(held);
     if (isOurProcess(other, startTimeOf)) {
       throw new Error(
         `Another \`start\` (pid ${other.pid}) is already starting this checkout's instance.`,
       );
     }
-    rmSync(path, { force: true });
+    removeStaleLock(path, held);
   }
   throw new Error(`Could not take the start lock at ${path}.`);
 }
@@ -245,6 +282,7 @@ async function launch({
   prepare = true,
   envFile,
   timeoutSeconds = 300,
+  stopTimeoutMs = STOP_TIMEOUT_MS,
   log,
   startTimeOf,
 }) {
@@ -306,7 +344,9 @@ async function launch({
   );
   closeSync(logFd);
   if (!child.pid) {
-    throw new Error(`Could not start the launcher. Log tail:\n${tail(logPath)}`);
+    throw new Error(
+      `Could not start the launcher. Log tail:\n${tail(logPath)}`,
+    );
   }
   child.unref();
   try {
@@ -364,6 +404,19 @@ async function launch({
       error.message += `\nCould not stop pid ${child.pid}; stop it by hand.`;
       throw error;
     }
+    // The launcher can take a while to exit, or ignore the signal. Until it has
+    // gone the record stays, because `stop` needs it to try again.
+    const deadline = Date.now() + stopTimeoutMs;
+    const running = () => child.exitCode === null && child.signalCode === null;
+    while (running() && Date.now() < deadline) await sleep(100);
+    if (running()) {
+      error.message += `\npid ${child.pid} is still running after being told to stop. ${
+        existsSync(statePath(inspectorDir))
+          ? "Kept the record, so `stop` can try again."
+          : "It has no record, so stop it by hand."
+      }`;
+      throw error;
+    }
     rmSync(statePath(inspectorDir), { force: true });
     error.message += `\nStopped pid ${child.pid}.`;
     throw error;
@@ -387,8 +440,6 @@ function killTree(pid) {
   }
   return true;
 }
-
-const STOP_TIMEOUT_MS = 20_000;
 
 export async function stopInstance({
   inspectorDir,

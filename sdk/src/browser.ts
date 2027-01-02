@@ -430,6 +430,7 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -523,6 +524,8 @@ export {
   evaluateResourceIndicator,
   resolveResourceIndicatorValue,
 } from "./oauth/resource-policy.js";
+export { RESOURCE_HTTP_SCHEME_LOG_ID } from "./oauth/state-machines/shared/logging.js";
+export { authorizationServerEndpoints } from "./oauth-conformance/checks/oauth-as-endpoints-https.js";
 export type {
   ResourceIndicatorDecision,
   ResourceIndicatorSource,
@@ -704,6 +707,11 @@ export {
   type ToolSecuritySchemeSource,
   type UnauthorizedChallengeTrigger,
 } from "./mcp-client-manager/auth-challenge.js";
+export type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 // The unauthenticated probe's acceptance gate. Exported so the debugger UI
 // decides "is this exchange an expected challenge?" from the same rule the flow
 // advances on, rather than re-testing `status === 401` and painting an accepted
@@ -898,6 +906,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -922,6 +931,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data
@@ -951,6 +961,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
@@ -985,6 +996,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 // Redaction for reports that leave the machine that produced them (a stored,
 // shareable run). Structural drop of raw HTTP evidence plus a credential-shaped
@@ -1094,6 +1121,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,
@@ -1398,6 +1426,7 @@ export type {
   MCPTasksToolCheckId,
   MCPTasksToolSetup,
   MCPTasksCheckOverrides,
+  TaskPollCursor,
   MCPTasksRunOptions,
 } from "./tasks-conformance/types.js";
 export {
@@ -1406,9 +1435,33 @@ export {
 } from "./tasks-conformance/plan.js";
 export type { MCPTasksRunGroup } from "./tasks-conformance/plan.js";
 export {
+  combineTaskSteps,
+  unfinishedTaskChecks,
   mergeTasksConformanceResults,
   taskGroupFailure,
 } from "./tasks-conformance/report.js";
 
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
+
+export { EVENTS_CHECK_CATALOG, planEventsChecks } from "./events-conformance/catalog.js";
+export {
+  EVENTS_RULE_CHECK_CATALOG,
+  type EventsRuleCheckId,
+} from "./events-conformance/rule-checks.js";
+export { interruptedEventsResult } from "./events-conformance/interrupted.js";
+export { BETA_PROFILE_ID, DRAFT_PROFILE_ID, CHATGPT_PROFILE_ID, type EventsProfileId } from "./events/profiles.js";
+export type { EventsConformanceResult } from "./events-conformance/types.js";
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
+// Pure Events conformance action preview & auto-selection (browser-safe).
+export {
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
+  type EventsCatalogEntryLike,
+} from "./events-conformance/triggers.js";
+export type {
+  EventsConformanceActionPreview,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTrigger,
+} from "./events-conformance/types.js";

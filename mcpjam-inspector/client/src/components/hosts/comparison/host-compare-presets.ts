@@ -69,15 +69,30 @@ export function buildPresetCompareEntries(
       // `initialize` list only carries the legacy ones. Carry the catalog
       // fact so the comparison shows real support, not the handshake list.
       supportedProtocolVersions: host.supportedProtocolVersions,
+      mcpSkillsInteractiveSince: host.mcpSkillsInteractiveSince,
       // Lets a row distinguish "probed and absent" from "never probed".
       provenance: host.provenance,
       // Lets the display-mode rows stay blank for a host that shows no
       // widgets at all, instead of printing the no-claims filler.
       rendersMcpApps: host.rendersMcpApps,
+      doubleIframed: host.doubleIframed,
       // Both style themes for hosts that resolve their tokens per theme;
       // hostContext.styles can only carry the one the host announces.
       styleVariablesByTheme: host.styleVariablesByTheme,
+      // MCP extension probe results; absent means every extension is untested.
+      extensionProbeResults: host.extensionProbeResults,
     } as HostConfigDtoWithCatalogFacts;
+
+    // getCatalogTemplate returns a deep copy. Hide unconfirmed defaults
+    // only in comparisons, keeping the actual client switches off.
+    for (const tool of host.unconfirmedTools ?? []) {
+      const profile = config.mcpProfile;
+      if (tool === "webmcp") delete profile?.webmcp;
+      if (tool === "apps.appTools.mcpApps")
+        delete profile?.apps?.appTools?.mcpApps;
+      if (tool === "apps.appTools.webmcp")
+        delete profile?.apps?.appTools?.webmcp;
+    }
 
     hosts.push({
       hostId,

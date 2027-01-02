@@ -88,9 +88,9 @@ default output folder is created closed to other users on Linux and macOS;
 an `--out` folder, or one that already exists, keeps its own permissions, and
 Windows relies on the profile directory's ACLs.
 
-When every screen reports `no-app-shell` with a console error about the
-JWT's `kid` not matching the provider's JWKS, or `http-429` on
-`/api/web/guest-session`, guest sign-in is failing, not your change: see
+When every screen reports `no-app-shell` and its screenshot says "Could not
+start a guest session", or reports `http-429` on `/api/web/guest-session`,
+guest sign-in is failing, not your change: see
 [When guest sign-in fails](#when-guest-sign-in-fails), and stop retrying,
 because each load mints a guest and the authority rate-limits by network.
 

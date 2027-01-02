@@ -4,11 +4,21 @@
  * `runSuiteFile(sourceText, options)` validates, materializes and executes a
  * suite file against explicitly bound MCP servers, enforces its tool policy,
  * and decides it with the v2 verdict policy. It discovers no files, reads no
- * login store, prints nothing, writes no artifacts and never uploads.
+ * login store, prints nothing, writes no artifacts, and keeps results local
+ * unless `options.upload` is enabled.
  */
 
 export { runSuiteFile, createSuiteFileRunner } from "./run-suite-file.js";
 export type { SuiteFileRunnerRuntime } from "./run-suite-file.js";
+export type {
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineInput,
+  SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngineResult,
+  SuiteFileLocalHarness,
+  SuiteFileLocalHarnessCheck,
+} from "./case-engine.js";
+export { SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION } from "./case-engine.js";
 export {
   SuiteFileRunError,
   SUITE_FILE_RUN_ERROR_CODES,
@@ -37,6 +47,18 @@ export {
   localEvalRunMetadataSchema,
 } from "./report.js";
 export type { LocalEvalRunMetadata, LocalEvalRunReport } from "./report.js";
+export {
+  applyUploadOutcomeToReport,
+  buildEvalIterationsCommand,
+  buildEvalTraceCommand,
+  buildRegisterSuiteCommand,
+  uploadLocalEvalRun,
+} from "./upload.js";
+export type {
+  LocalEvalRunReporter,
+  LocalEvalRunUploadContext,
+  LocalEvalRunUploadOutcome,
+} from "./upload.js";
 export type {
   McpjamInferenceConnection,
   RunSuiteFileOptions,

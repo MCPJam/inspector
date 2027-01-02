@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   runEvalTestCase: vi.fn(),
   streamEvalTestCase: vi.fn(),
   resolveEnvironment: vi.fn(),
+  classifyAuthKitBearer: vi.fn(),
   convexQuery: vi.fn(),
   managers: [] as Array<{
     configs: Record<string, RecordedConfig>;
@@ -18,6 +19,11 @@ const mocks = vi.hoisted(() => ({
     connectToServer: ReturnType<typeof vi.fn>;
     hasServer(id: string): boolean;
   }>,
+}));
+
+vi.mock("../../../services/authkit-jwt.js", async (original) => ({
+  ...(await original<typeof import("../../../services/authkit-jwt.js")>()),
+  classifyAuthKitBearer: mocks.classifyAuthKitBearer,
 }));
 
 // Every run-scoped manager `createAuthorizedManager` builds, with the configs
@@ -91,6 +97,7 @@ vi.mock(
 
 import evalsRoutes from "../evals";
 import { environmentServerRefsForManager } from "../../../services/environments/resolve.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const PROJECT_SERVERS = [{ _id: "srv_linear", name: "Linear" }];
 const ACCOUNTS = [
@@ -178,14 +185,6 @@ function untouched(manager: Record<string, unknown>) {
   );
 }
 
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
 async function flushPromises() {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await Promise.resolve();
@@ -240,6 +239,7 @@ describe("local eval runs", () => {
     suiteProjects = {};
     authorizeRequests = [];
     vi.stubEnv("CONVEX_HTTP_URL", "https://convex.test");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -698,7 +698,16 @@ describe("local eval runs", () => {
     expect(untouched(uiManager)).toBe(true);
   });
 
-  it("runs an environment's servers on the run's manager", async () => {
+  it.each([
+    { credential: true, verdict: { kind: "verified", sub: "user", sid: "session" }, supportsSkills: true },
+    { credential: true, verdict: { kind: "not_authkit" }, supportsSkills: false },
+    { credential: true, verdict: { kind: "verified", sub: "agent", agent: {} }, supportsSkills: false },
+    { credential: false, verdict: { kind: "verified", sub: "user", sid: "session" }, supportsSkills: false },
+  ])("runs an environment on the authorized manager (shared skills: $supportsSkills)", async ({
+    credential, verdict, supportsSkills,
+  }) => {
+    if (credential) vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "route-test-service-token");
+    mocks.classifyAuthKitBearer.mockResolvedValue(verdict);
     const environment = {
       environmentRef: { environmentId: "env-1", name: "Staging", revision: 3 },
       hostId: "host-1",
@@ -708,12 +717,17 @@ describe("local eval runs", () => {
     mocks.resolveEnvironment.mockResolvedValueOnce(environment);
     mocks.prepareEvalRun.mockResolvedValueOnce(preparedRun("run-1"));
 
-    await post(createApp(createMockMcpClientManager()), "run", {
+    const response = await post(createApp(createMockMcpClientManager()), "run", {
       ...runSuiteBody,
       serverIds: [],
       environmentId: "env-1",
     });
 
+    expect(response.status).toBe(202);
+    expect(Boolean(mocks.resolveEnvironment.mock.calls[0]?.[1].suiteServerSkills)).toBe(supportsSkills);
+    expect(mocks.prepareEvalRun.mock.calls[0]?.[1].sharedSkillBearer).toBe(
+      supportsSkills ? runSuiteBody.convexAuthToken : undefined,
+    );
     const [manager] = mocks.managers;
     expect(authorizeRequests[0]).toMatchObject({ serverIds: ["srv_linear"] });
     expect(mocks.prepareEvalRun).toHaveBeenCalledWith(

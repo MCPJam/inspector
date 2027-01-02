@@ -33,6 +33,7 @@ describe("DescribeCaseWorkspace", () => {
         onAsk={onAsk}
         onSave={vi.fn()}
         saveDisabled
+        assertionBlockReason="Add an assertion to say what this case checks."
       />,
     );
     expect(screen.getByText("Case steps")).toBeVisible();
@@ -53,7 +54,14 @@ describe("DescribeCaseWorkspace", () => {
       target: { value: "Refund policy" },
     });
     expect(onTitleChange).toHaveBeenCalledWith("Refund policy");
-    expect(screen.getByRole("button", { name: "Save case" })).toBeDisabled();
+    const save = screen.getByRole("button", { name: "Save case" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(
+      "Add an assertion to say what this case checks.",
+    );
+    expect(
+      screen.getByText("Add an assertion to say what this case checks."),
+    ).toBeVisible();
   });
 
   it("offers no Ask MCPJam button when the server turns the agent off", () => {

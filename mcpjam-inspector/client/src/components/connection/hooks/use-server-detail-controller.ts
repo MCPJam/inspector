@@ -11,6 +11,11 @@ import { toast } from "@/lib/toast";
 import { reportCaught } from "@/lib/error-reporting";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { track } from "@/lib/analytics";
+import {
+  canShowSignInDialog,
+  showSignInDialog,
+  usePendingSignIns,
+} from "@/lib/oauth/sign-in-claims";
 import type { ServerWithName, ServerUpdateResult } from "@/hooks/use-app-state";
 import type { Project } from "@/state/app-types";
 import type { ServerFormData } from "@/shared/types.js";
@@ -26,7 +31,6 @@ import {
   isOpenAIApp,
   isOpenAIAppAndMCPApp,
 } from "@/lib/mcp-ui/mcp-apps-utils";
-import { useSettingsLaunchObservation } from "@/lib/use-extension-launch-health";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useServerSettingsAvailability } from "../../host-workspace/use-server-settings";
@@ -190,6 +194,7 @@ export interface ServerDetailController {
     isOpenAIAppAndMCPApp: boolean;
   };
   auth: {
+    signInPending: boolean;
     summary: ServerAuth;
     reveal: ServerAuthReveal;
     /** Runs an interactive OAuth flow for a connection account. */
@@ -199,7 +204,6 @@ export interface ServerDetailController {
   };
   settings: {
     availability: ReturnType<typeof useServerSettingsAvailability>;
-    launch: ReturnType<typeof useSettingsLaunchObservation>;
     scope: ThreadAppScope | null;
     launchProfile: ExtensionLaunchProfile | undefined;
     /** The Settings body mounts once visited and stays mounted. */
@@ -314,12 +318,6 @@ export function useServerDetailController({
   useEffect(() => {
     if (controlledTab === "settings") setSettingsVisited(true);
   }, [controlledTab]);
-  const settingsLaunch = useSettingsLaunchObservation(
-    JSON.stringify([extensionSettingsScope, hostedServerId]),
-    extensionLaunchProfile ?? "chatgpt",
-    isOpen && settingsVisited && !!extensionSettingsScope,
-    settings.failed
-  );
   // Any HTTP server, matching the token section's own guard rather than
   // `useOAuth`: a server that has since had OAuth turned off can still hold
   // stored tokens, or unparseable ones, and "Saved auth data is invalid" has
@@ -380,6 +378,8 @@ export function useServerDetailController({
   const focusSaveOnConfig = useRef(false);
   const [saveHint, setSaveHint] = useState<string | null>(null);
   const isConnected = server.connectionStatus === "connected";
+  const pendingSignIn = usePendingSignIns()(server.name);
+  const signInInBrowser = canShowSignInDialog(pendingSignIn);
   const focusSaveAction = useCallback(() => {
     const button = saveButtonRef.current;
     const target = button?.disabled ? saveHintRef.current : button;
@@ -545,12 +545,13 @@ export function useServerDetailController({
       else selectTab("configuration");
       return;
     }
-    // A server that needs OAuth and has no tokens can only connect through
-    // the interactive flow.
-    void handleConnect({
-      allowInteractiveOAuthFlow:
-        server.useOAuth === true && !server.oauthTokens,
-    });
+    const runConnect = () => {
+      void handleConnect({
+        allowInteractiveOAuthFlow: true,
+      });
+    };
+    if (!isConnected && showSignInDialog(server.name, runConnect)) return;
+    runConnect();
   };
 
   const handleClose = () => {
@@ -571,24 +572,34 @@ export function useServerDetailController({
    */
   const saveBlocked =
     isDuplicateServerName ||
+    // A save may still take over a connect that has not reached its sign-in.
+    (pendingSignIn !== undefined && pendingSignIn.phase !== "connecting") ||
     isSaving ||
     isReconnecting ||
     (!formState.hasChanges && !isConnected) ||
     formState.authConfigurationBlocksSubmit;
 
-  const handleConfigurationSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (activeTab !== "configuration" || saveBlocked) return;
-    void handleSave();
-  };
-
-  const showSettings = settings.available || settings.failed;
+  // A failed check proves nothing about settings unless it names a broken
+  // declaration, which its author needs to see; otherwise there is no tab.
+  const showSettings =
+    settings.available ||
+    settings.errorCode?.startsWith("PLUGIN_SETTINGS_") === true;
   const visibleTabs = SERVER_DETAIL_TAB_DEFS.filter((tab) => {
     if (tab.id === "settings") return showSettings;
     if (tab.id === "authorization") return showAuthorization;
     if (tab.id === "history") return showHistory;
     return true;
   });
+  // A deep link to a tab this server doesn't show lands on Config.
+  const shownTab = visibleTabs.some((tab) => tab.id === activeTab)
+    ? activeTab
+    : "configuration";
+
+  const handleConfigurationSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (shownTab !== "configuration" || saveBlocked) return;
+    void handleSave();
+  };
 
   return {
     server,
@@ -598,7 +609,7 @@ export function useServerDetailController({
     isUserReady,
     version: server.initializationInfo?.serverVersion?.version,
     tabs: {
-      active: activeTab,
+      active: shownTab,
       select: selectTab,
       visible: visibleTabs,
       showSettings,
@@ -610,11 +621,15 @@ export function useServerDetailController({
       isReconnecting,
       statusLabel: connectionStatusLabel,
       indicatorClassName,
+      // A sign-in waiting in the browser keeps the switch, which reopens its
+      // dialog.
       toggleDisabled:
-        isSaving ||
-        isReconnecting ||
-        server.connectionStatus === "connecting" ||
-        server.connectionStatus === "oauth-flow",
+        !(signInInBrowser && !isConnected) &&
+        (isSaving ||
+          isReconnecting ||
+          (pendingSignIn !== undefined && !isConnected) ||
+          server.connectionStatus === "connecting" ||
+          server.connectionStatus === "oauth-flow"),
       connect: handleConnect,
       disconnect: handleDisconnect,
       toggle: toggleConnection,
@@ -639,16 +654,26 @@ export function useServerDetailController({
       isOpenAIAppAndMCPApp: isOpenAIAppAndMCPApp(tools.data),
     },
     auth: {
+      signInPending: pendingSignIn !== undefined && !signInInBrowser,
       summary: serverAuth,
       reveal: serverAuthReveal,
-      authenticate: (connectionIntent) =>
-        onReconnect(server.name, { forceOAuthFlow: true, connectionIntent }),
+      authenticate: async (connectionIntent) => {
+        const runAuthenticate = () =>
+          void onReconnect(server.name, {
+            forceOAuthFlow: true,
+            connectionIntent,
+          });
+        if (showSignInDialog(server.name, runAuthenticate)) return;
+        await onReconnect(server.name, {
+          forceOAuthFlow: true,
+          connectionIntent,
+        });
+      },
       switchAccount: () =>
         onReconnect(server.name, { allowInteractiveOAuthFlow: false }),
     },
     settings: {
       availability: settings,
-      launch: settingsLaunch,
       scope: extensionSettingsScope,
       launchProfile: extensionLaunchProfile,
       showBody: Boolean(

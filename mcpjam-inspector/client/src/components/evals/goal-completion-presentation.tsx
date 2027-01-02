@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Gavel, Wrench } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
-import type { EvalSuiteRun } from "./types";
+import { isRequiredRole } from "@mcpjam/sdk/predicates";
+import type { EvalIteration, EvalSuiteRun } from "./types";
 import type { RunCaseGroup } from "./run-case-groups";
 import {
   formatScore,
@@ -34,6 +35,36 @@ export type WorkflowInsight = NonNullable<
  */
 
 export type JudgeCase = NonNullable<EvalSuiteRun["goalCompletion"]>["cases"][number];
+
+export function goalJudgeNeedsOrgModel(
+  run: Pick<
+    EvalSuiteRun,
+    "goalCompletionStatus" | "goalCompletionErrorCode"
+  > | null,
+): boolean {
+  return (
+    run?.goalCompletionStatus === "failed" &&
+    run.goalCompletionErrorCode === "org_keys_required"
+  );
+}
+
+export function goalJudgeIsRequired(
+  run: EvalSuiteRun | null,
+  iterations: readonly EvalIteration[] = [],
+): boolean {
+  const override = run?.judgeConfigOverride?.goalCompletion?.role;
+  if (override != null) return isRequiredRole(override);
+
+  // The suite snapshot may include a legacy advisory default added after launch.
+  const suiteRole = run?.configSnapshot?.judgeConfig?.goalCompletion?.role;
+  if (!iterations.length) return isRequiredRole(suiteRole);
+  return iterations.some((iteration) =>
+    isRequiredRole(
+      iteration.testCaseSnapshot?.acceptancePolicy?.goalCompletion.role ??
+        suiteRole,
+    ),
+  );
+}
 
 /**
  * Build a `caseKey → judge verdict` map from a run's goal-completion result.
@@ -328,6 +359,7 @@ export function JudgeVerdictPanel({
         // Swarms session viewer); this keeps the historical eval-shaped
         // signature.
         <JudgeVerdictCard
+          source={judgeCase.iterationId ? {iterationId:judgeCase.iterationId} : undefined}
           verdict={{
             score: judgeCase.score,
             passed: judgeCase.passed,
@@ -418,7 +450,7 @@ function TrialReviewControl({
           className="text-[11px] text-muted-foreground"
           data-testid="trial-review-not-blind"
         >
-          Not blind — won&apos;t count toward calibration.
+          This review was not blind and does not count toward calibration.
         </p>
       ) : null}
     </div>
@@ -444,11 +476,11 @@ function TrialReviewProvenance({
       <p className="text-muted-foreground">
         Judge: {review.judgeVerdict} ({formatScore(judgeCase.score)}) ·
         Reviewer: {review.reviewerVerdict}
-        {review.note ? ` — ${review.note}` : ""}
+        {review.note ? `: ${review.note}` : ""}
       </p>
       {review.blind ? null : (
         <p className="text-[11px] text-muted-foreground/60">
-          Not blind — not counted toward calibration.
+          This review was not blind and does not count toward calibration.
         </p>
       )}
       {onChange ? (
@@ -535,7 +567,7 @@ export function InlineJudgeBadge({
     reason,
   ]
     .filter(Boolean)
-    .join(" — ");
+    .join(". ");
   return (
     <span
       title={title}
@@ -601,7 +633,7 @@ export function CellInsightPanel({
             {reason?.noRubric ? (
               <span
                 className="rounded-sm bg-muted/70 px-1 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground"
-                title="No expected output or assertions — graded loosely against the request, capped at 85%."
+                title="No expected output or assertions. The judge grades against the request and caps the score at 85%."
               >
                 no expected output
               </span>

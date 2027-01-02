@@ -31,7 +31,9 @@ export function TracingTab() {
                   ? "webmcp"
                   : item.kind === "webhook"
                     ? "webhook"
-                    : "mcp-server",
+                    : item.kind === "mcp-resource-tool"
+                      ? "mcp-resource-tool"
+                      : "mcp-server",
           method: item.method,
           direction: item.direction,
           serverId: item.serverId,

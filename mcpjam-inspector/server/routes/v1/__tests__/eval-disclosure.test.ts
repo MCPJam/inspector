@@ -450,7 +450,10 @@ describe("GET /projects/:projectId/eval-suites/:suiteId/run-disclosure", () => {
     queryMock.mockResolvedValue(baseDisclosure());
     await get(`?host=${HOST_1}&runnerCapabilities=totally-made-up`);
     const args = queryMock.mock.calls[0]![1] as Record<string, unknown>;
-    expect(args.runnerCapabilities).toEqual(["harness-execution"]);
+    expect(args.runnerCapabilities).toEqual([
+      "harness-execution",
+      "case-concurrency-limit",
+    ]);
   });
 
   it("sends the SAME capability list the launch declares, so both answers agree", async () => {

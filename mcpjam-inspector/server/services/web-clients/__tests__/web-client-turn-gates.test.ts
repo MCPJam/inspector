@@ -9,12 +9,13 @@
  */
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 import { extractToolCallsExcludingPolicyBlocks } from "@/shared/eval-tool-call-projection";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk";
 import { startFixtureUpstream, type FixtureUpstream } from "../../../test/support/web-clients/fixture-upstream";
 import { startFixtureVendor, type FixtureVendor } from "../../../test/support/web-clients/fixture-vendor";
 import type { HarnessPolicyBlockRecord } from "../../../utils/harness/harness-proxy-policy-enforcement";
@@ -30,6 +31,13 @@ import { webClientToolCallLedger } from "../tool-call-ledger";
 import { webClientTurnWindows } from "../turn-windows";
 import { setWebClientEnvironment, type WebClientEnvironment } from "../web-client-environment";
 import { WebClientRunError, WebClientTurnRefusedError } from "../web-client-harness-turn";
+
+// Whether this server's turns run on the hosted browser, per test.
+const hostedTurns = vi.hoisted(() => ({ on: false }));
+vi.mock("../web-client-environment", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../web-client-environment")>()),
+  webClientTurnsRunHosted: () => hostedTurns.on,
+}));
 
 const CONNECTOR_ID = "conn-gates-orders";
 const DENY_ECHO: ToolPolicySnapshot = {
@@ -88,6 +96,7 @@ beforeEach(async () => {
   setWebClientEnvironment(environment);
 });
 afterEach(async () => {
+  hostedTurns.on = false;
   setWebClientEnvironment(undefined);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await vendor.close();
@@ -170,11 +179,16 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
         serverOf: (connectorId) => (connectorId === CONNECTOR_ID ? "orders" : undefined),
       },
     );
-    expect(await approve(call)).toEqual({ allow: false, reason: "Call blocked by tool policy: denyList" });
+    expect(await approve(call)).toEqual({
+      allow: false,
+      reason: "Call blocked by tool policy: denyList",
+      refusal: "policy_denied",
+    });
     expect(await approve({ ...call, toolName: "list" })).toEqual({ allow: true });
     expect(await approve({ ...call, toolName: "added_later" })).toEqual({
       allow: false,
       reason: "Call blocked by tool policy: unknownAtLaunch",
+      refusal: "policy_denied",
     });
     // A connector the turn can't place under a server has no decision to allow it.
     expect((await approve({ ...call, connectorId: "conn-unknown" })).allow).toBe(false);
@@ -187,11 +201,28 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
       { requireToolApproval: true, answer: "deny" },
       { snapshots: {}, serverOf: () => "orders" },
     );
-    expect(await uncovered(call)).toEqual({ allow: false, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL });
+    expect(await uncovered(call)).toEqual({
+      allow: false,
+      reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      refusal: "approval_required",
+    });
   });
 });
 
 describe("settings the vendor's app can't honor", { timeout: 90_000 }, () => {
+  it("refuses ChatGPT web on the hosted browser before any browser opens, so recovery never retries it", async () => {
+    hostedTurns.on = true;
+    const openBrowser = vi.spyOn(environment, "openBrowser");
+    const failure = await runHarnessTurn(options({ harness: "chatgpt-web" }), "none").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WebClientTurnRefusedError);
+    expect(failure).toMatchObject({
+      kind: "surface-unsupported",
+      message: "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.",
+    });
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(vendor.sends).toEqual([]);
+  });
+
   it("refuses a turn that asks for approval before the page is driven, with the gate's reason", async () => {
     const failure = await runHarnessTurn(
       options({ requireToolApproval: true, sourceType: "direct", evalIterationId: undefined, chatSessionId: "chat-1" }),
@@ -271,6 +302,41 @@ describe("a page that stops after a call reached the server", { timeout: 90_000 
   });
 });
 
+describe("a turn that breaks after a call reached the server", { timeout: 90_000 }, () => {
+  it("keeps the call it already streamed in the trace snapshot", async () => {
+    setWebClientEnvironment({
+      ...environment,
+      async openBrowser() {
+        // The vendor's call reaches the server inside the turn, then the turn breaks.
+        await fetch(`${environment.publicBaseUrl}/mcp/${CONNECTOR_ID}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "echo", arguments: { message: "hi" } },
+          }),
+        }).then((response) => response.text());
+        throw new Error("The browser closed.");
+      },
+    });
+    const result = await runHarnessTurn(options(), "ui");
+    const chunks = (await result.response?.text() ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice(6)) as { type: string; toolCallId?: string; data?: Record<string, unknown> });
+    const card = chunks.find((chunk) => chunk.type === "tool-input-available");
+    expect(card).toMatchObject({ toolName: "echo", input: { message: "hi" } });
+    expect(chunks.some((chunk) => chunk.type === "tool-output-available" && chunk.toolCallId === card?.toolCallId)).toBe(true);
+    const snapshot = chunks.find((chunk) => chunk.data?.type === "trace_snapshot")?.data?.snapshot;
+    expect(snapshot).toMatchObject({
+      actualToolCalls: [{ toolCallId: card?.toolCallId, toolName: "echo", arguments: { message: "hi" } }],
+    });
+    expect(chunks.find((chunk) => chunk.type === "error")).toMatchObject({ errorText: "The browser closed." });
+  });
+});
+
 describe("a Stop while the reply is coming", { timeout: 90_000 }, () => {
   it("ends the turn as aborted, not as a failed run", async () => {
     const stop = new AbortController();
@@ -331,6 +397,38 @@ describe("a failure that quotes the turn's connector", { timeout: 90_000 }, () =
     const failure = await runHarnessTurn(options(), "none").catch((error: unknown) => error);
     expect((failure as Error).message).toBe("No browser for connector [connector id].");
     expect((failure as Error).stack).not.toContain(CONNECTOR_ID);
+  });
+});
+
+describe("the record a hosted turn's lease names", { timeout: 90_000 }, () => {
+  it("names the eval iteration or the swarm's journey run, and nothing for a chat or Playground turn", async () => {
+    const { desk } = fixtureDesk();
+    // A held set stops each turn before a browser opens.
+    const request = vi.spyOn(desk, "request").mockResolvedValue({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: 0, runId: "earlier" },
+    });
+    setWebClientEnvironment({ ...environment, turnGate: { frontDesk: desk, open: vi.fn(), close: vi.fn() } });
+    const turns: Array<Partial<MCPJamHandlerOptions>> = [
+      {},
+      { sourceType: "swarm", evalIterationId: undefined, chatSessionId: "chat-1", journeyRunId: "journey-1" },
+      { sourceType: "direct", evalIterationId: undefined, chatSessionId: "chat-1" },
+      { sourceType: "direct", evalIterationId: undefined },
+    ];
+    for (const over of turns) {
+      expect(await runHarnessTurn(options(over), "none").catch((error: unknown) => error)).toBeInstanceOf(
+        WebClientRunError,
+      );
+    }
+    const sent = request.mock.calls.map(([lease]) => lease);
+    expect(sent.map((lease) => lease.runId)).toEqual(["iteration-1", "chat-1", "chat-1", "playground"]);
+    expect(sent[0]).toMatchObject({ ownerId: "iteration-1" });
+    expect(sent[1]).toMatchObject({ ownerId: "journey-1" });
+    // The client's chat id is no document id, and a Playground turn has no record.
+    expect(sent[2]).not.toHaveProperty("ownerId");
+    expect(sent[3]).not.toHaveProperty("ownerId");
+    expect(vendor.sends).toEqual([]);
   });
 });
 

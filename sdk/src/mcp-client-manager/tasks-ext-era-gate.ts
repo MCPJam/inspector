@@ -96,6 +96,14 @@
  * bump that re-blocks the extension fails loudly instead of shipping a dead
  * debugger surface. Delete this module once the client package stops
  * era-gating the extension's method names (or exposes a real seam).
+ *
+ * On the bump that brings upstream OpenTelemetry (`send()` injecting through
+ * the process-wide propagator, and `openTelemetry?: false` on
+ * `ProtocolOptions`), pass `openTelemetry: false` where the SDK builds a
+ * `Client`: `MCPClientManager.ts`, `managed-mcp-client-factory.ts` and
+ * `http-server-doctor.ts`. Otherwise the propagator Sentry registers replaces
+ * the `traceparent` MCPJam sends with the id of a span it never exports;
+ * `trace-context-wire.integration.test.ts` fails on that bump until then.
  */
 
 // Runtime import: `resolveTasksExtensionEraGateTarget` needs the CLASS to tell

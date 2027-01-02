@@ -126,6 +126,15 @@ describe("which conformance legs run", () => {
     expect(plan).toMatchObject({ run_claude: "false", run_codex: "true", run_windows: "false", codex_pack_version: "1.0.0" });
   });
 
+  it.each(["claude_code", "opencode, claude_code"])("rejects an unknown harness in %s", (harnesses) => {
+    expect(() => planConformance({ event: "workflow_dispatch", record, harnesses })).toThrow(/Unknown harness "claude_code".*claude-code/);
+  });
+
+  it.each(["", "   "])("uses the full default plan for a blank harness selection (%j)", (harnesses) => {
+    const options = { event: "workflow_dispatch", record };
+    expect(planConformance({ ...options, harnesses })).toEqual(planConformance(options));
+  });
+
   it("refuses a version that is not a pack semver", () => {
     expect(() => planConformance({ event: "workflow_call", codexVersion: "1.0.0; rm -rf", record })).toThrow(/not a pack version/);
   });

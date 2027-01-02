@@ -48,11 +48,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 30000,
           "unitTimeoutMs": 600000,
           "runTimeoutMs": 1800000,
           "turnRetries": 2,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "default",
             "runTimeoutMs": "default",
             "turnRetries": "default"
@@ -68,11 +70,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 120000,
           "unitTimeoutMs": 1200000,
           "runTimeoutMs": 7200000,
           "turnRetries": 2,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "default",
             "runTimeoutMs": "default",
             "turnRetries": "default"
@@ -96,11 +100,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 90000,
+          "toolCallTimeoutMs": 45000,
           "unitTimeoutMs": 120000,
           "runTimeoutMs": 1800000,
           "turnRetries": 0,
           "sources": {
             "turnTimeoutMs": "authored",
+            "toolCallTimeoutMs": "authored",
             "unitTimeoutMs": "authored",
             "runTimeoutMs": "authored",
             "turnRetries": "authored"
@@ -119,11 +125,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 30000,
           "unitTimeoutMs": 7200000,
           "runTimeoutMs": 1800000,
           "turnRetries": 2,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "authored",
             "runTimeoutMs": "default",
             "turnRetries": "default"
@@ -142,11 +150,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 120000,
           "unitTimeoutMs": 60000,
           "runTimeoutMs": 7200000,
           "turnRetries": 2,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "authored",
             "runTimeoutMs": "default",
             "turnRetries": "default"
@@ -203,11 +213,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 120000,
           "unitTimeoutMs": 300000,
           "runTimeoutMs": 3600000,
           "turnRetries": 2,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "default",
             "runTimeoutMs": "default",
             "turnRetries": "default"
@@ -227,11 +239,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 120000,
           "unitTimeoutMs": 1200000,
           "runTimeoutMs": 1800000,
           "turnRetries": 2,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "default",
             "runTimeoutMs": "authored",
             "turnRetries": "default"
@@ -265,11 +279,13 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 120000,
           "unitTimeoutMs": 7200000,
           "runTimeoutMs": 7200000,
           "turnRetries": 5,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "authored",
             "runTimeoutMs": "default",
             "turnRetries": "authored"
@@ -285,16 +301,53 @@
         "ok": true,
         "resolved": {
           "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 30000,
           "unitTimeoutMs": 600000,
           "runTimeoutMs": 1800000,
           "turnRetries": 0,
           "sources": {
             "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
             "unitTimeoutMs": "default",
             "runTimeoutMs": "default",
             "turnRetries": "authored"
           }
         }
+      }
+    },
+    {
+      "__label": "evals — maxConcurrentCases is copied when authored, with source 'authored'",
+      "__why": "It is not a clock: there is no default and no org ceiling, so an authored value is copied as written and an absent one stays absent, which every runner reads as no limit.",
+      "args": { "surface": "evals", "authored": { "maxConcurrentCases": 1 } },
+      "expect": {
+        "ok": true,
+        "resolved": {
+          "turnTimeoutMs": 360000,
+          "toolCallTimeoutMs": 30000,
+          "unitTimeoutMs": 600000,
+          "runTimeoutMs": 1800000,
+          "turnRetries": 2,
+          "maxConcurrentCases": 1,
+          "sources": {
+            "turnTimeoutMs": "default",
+            "toolCallTimeoutMs": "default",
+            "unitTimeoutMs": "default",
+            "runTimeoutMs": "default",
+            "turnRetries": "default",
+            "maxConcurrentCases": "authored"
+          }
+        }
+      }
+    },
+    {
+      "__label": "evals — maxConcurrentCases above 100 is refused, not clamped",
+      "__why": "Refuse, don't clamp: a suite must never run with a different limit from the one its author wrote.",
+      "args": { "surface": "evals", "authored": { "maxConcurrentCases": 101 } },
+      "expect": {
+        "ok": false,
+        "violations": [
+          { "field": "maxConcurrentCases", "value": 101, "ceiling": 100 }
+        ]
       }
     }
   ],
@@ -362,6 +415,16 @@
           "runTimeoutMs": 60000,
           "turnRetries": 0
         }
+      },
+      {
+        "__label": "evals — maxConcurrentCases at its floor",
+        "surface": "evals",
+        "value": { "maxConcurrentCases": 1 }
+      },
+      {
+        "__label": "evals — maxConcurrentCases at its ceiling",
+        "surface": "evals",
+        "value": { "maxConcurrentCases": 100 }
       }
     ],
     "reject": [
@@ -404,6 +467,26 @@
         "__label": "negative retries",
         "surface": "swarms",
         "value": { "turnRetries": -1 }
+      },
+      {
+        "__label": "maxConcurrentCases 0 is not a limit",
+        "surface": "evals",
+        "value": { "maxConcurrentCases": 0 }
+      },
+      {
+        "__label": "maxConcurrentCases above 100",
+        "surface": "evals",
+        "value": { "maxConcurrentCases": 101 }
+      },
+      {
+        "__label": "fractional maxConcurrentCases",
+        "surface": "evals",
+        "value": { "maxConcurrentCases": 1.5 }
+      },
+      {
+        "__label": "swarms — maxConcurrentCases is an eval word",
+        "surface": "swarms",
+        "value": { "maxConcurrentCases": 1 }
       }
     ]
   }

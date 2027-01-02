@@ -20,6 +20,7 @@ import {
  */
 const OFF_CATALOG = [
   "openai/gpt-5.1",
+  "openai/gpt-6.3-astra",
   "deepseek/deepseek-chat",
   "deepseek/deepseek-reasoner",
   "google/gemini-2.0-flash-exp",

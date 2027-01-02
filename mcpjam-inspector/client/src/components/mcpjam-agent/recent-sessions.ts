@@ -4,7 +4,7 @@
  * Stored client-side in `localStorage` so the "Recent chat" pill doesn't
  * need a server tagging field (avoids the closed-union `sourceType` /
  * `surface` cross-repo work for v1). Entries are an MRU stack capped at
- * `MAX_ENTRIES`.
+ * `MAX_ENTRIES` per project.
  */
 
 const STORAGE_KEY = "mcpjam:agent-recent-sessions";
@@ -15,6 +15,8 @@ export interface RecentMcpjamAgentSession {
   title: string;
   /** Unix ms of last interaction. */
   ts: number;
+  /** Project the chat belongs to. Missing on entries written before projects were recorded. */
+  projectId?: string;
 }
 
 function isWindowAvailable(): boolean {
@@ -32,7 +34,10 @@ function safeParse(raw: string | null): RecentMcpjamAgentSession[] {
         entry !== null &&
         typeof (entry as RecentMcpjamAgentSession).id === "string" &&
         typeof (entry as RecentMcpjamAgentSession).title === "string" &&
-        typeof (entry as RecentMcpjamAgentSession).ts === "number"
+        typeof (entry as RecentMcpjamAgentSession).ts === "number" &&
+        ["string", "undefined"].includes(
+          typeof (entry as RecentMcpjamAgentSession).projectId
+        )
     );
   } catch {
     return [];
@@ -63,7 +68,15 @@ export function appendRecentMcpjamAgentSession(
   const existing = loadRecentMcpjamAgentSessions().filter(
     (s) => s.id !== entry.id
   );
-  const next = [entry, ...existing].slice(0, MAX_ENTRIES);
+  // Cap per project, and eval chats apart from the rest, so neither another
+  // project nor a run of eval chats can evict the chat the pill offers.
+  const perBucket = new Map<string, number>();
+  const next = [entry, ...existing].filter((s) => {
+    const bucket = `${s.projectId ?? ""}|${s.id.startsWith("eval-")}`;
+    const count = perBucket.get(bucket) ?? 0;
+    perBucket.set(bucket, count + 1);
+    return count < MAX_ENTRIES;
+  });
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {

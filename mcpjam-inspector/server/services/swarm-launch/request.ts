@@ -43,6 +43,10 @@ export const swarmLaunchRequestFields = {
   iterations: iterations.optional(),
   environmentIds: environmentIds.optional(),
   expectedSponsored: z.number().int().min(0).optional(),
+  mcpTraffic: z.strictObject({
+    requestsPerMinute: z.number().int().min(1).max(600).optional(),
+    backoff: z.boolean().optional(),
+  }).optional(),
   idempotencyKey: z.string().min(1).max(MAX_IDEMPOTENCY_KEY_LENGTH).optional(),
 };
 
@@ -147,10 +151,16 @@ export function launchIdentityOf(
   request: SwarmLaunchRequest,
   source: PlanSwarmLaunchSource,
 ): LaunchIdentity {
+  const rate = request.mcpTraffic?.requestsPerMinute;
+  const backoff = request.mcpTraffic?.backoff ?? rate !== undefined;
   return {
     source,
     ...(request.goalIds ? { goalIds: [...request.goalIds] } : {}),
     ...overridesOf(request.iterations, request.environmentIds),
+    // With no rate and backoff off there is nothing to pace: no policy.
+    ...(rate !== undefined || backoff ? {
+      mcpTraffic: { ...(rate !== undefined ? { requestsPerMinute: rate } : {}), backoff },
+    } : {}),
   };
 }
 

@@ -13,6 +13,11 @@
  *
  * Dependencies are injected so tests can drive the policy with stubs.
  */
+import {
+  relayFailureCode,
+  type TunnelAttempt,
+  type TunnelStage,
+} from "@mcpjam/sdk/internal/telemetry";
 import type { CreateTunnelResult } from "@mcpjam/sdk/platform";
 import {
   CLOSE_BAD_TOKEN,
@@ -44,6 +49,7 @@ export interface TunnelSessionResult {
 }
 
 export interface TunnelSessionDeps {
+  attempt?: TunnelAttempt;
   /**
    * POST /projects/:id/tunnels — also the rotation path. The signal aborts
    * when stop() lands while the mint is in flight; implementations must
@@ -144,19 +150,29 @@ export class TunnelSession {
    * failure (after cleaning up whatever was started).
    */
   async start(): Promise<CreateTunnelResult> {
+    const { attempt } = this.deps;
+    attempt?.start();
+    let stage: TunnelStage = "grant";
     try {
       const result = await this.mintGrant();
       this.grantResult = result;
       this.assertNotStopped();
+      stage = "bridge";
       this.bridge = await this.deps.startBridge(result.grant.serverId);
       this.assertNotStopped();
+      stage = "relay";
       await this.dial(result);
       this.assertNotStopped();
       this.started = true;
+      attempt?.finish("ready");
       this.deps.onGrant?.(result, false);
       this.flushPendingPermanent();
       return result;
     } catch (error) {
+      attempt?.fail(
+        stage,
+        stage === "relay" ? relayFailureCode(error) : "failed",
+      );
       await this.cleanup();
       // The grant may already be minted with its URL persisted on the
       // server record; this session never came up, so don't leave the
@@ -213,6 +229,7 @@ export class TunnelSession {
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    this.deps.attempt?.finish("cancelled");
     // Cancel an in-flight mint right away: the request (and its timers)
     // must not outlive the session, and usually no grant gets minted at
     // all. A response that already won the race is revoked by the
@@ -365,6 +382,7 @@ export class TunnelSession {
   }
 
   private async fail(reason: string): Promise<void> {
+    if (!this.stopped) this.deps.attempt?.disconnected();
     await this.cleanup();
     this.settle({ exitCode: 1, reason });
   }

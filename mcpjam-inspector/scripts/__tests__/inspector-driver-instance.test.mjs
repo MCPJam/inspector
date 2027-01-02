@@ -1,7 +1,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -32,6 +39,14 @@ function spawnSleeper() {
   });
 }
 
+// A port nothing listens on, so the port wait ends at once. Not a fixed low
+// port: Linux refuses those to an ordinary user, which reads as "in use".
+const probe = createServer().listen(0, "127.0.0.1");
+await once(probe, "listening");
+const FREE_PORT = probe.address().port;
+probe.close();
+await once(probe, "close");
+
 function writeState(pid, processStart, extra = {}) {
   ensureDriverHome();
   writeFileSync(
@@ -40,9 +55,8 @@ function writeState(pid, processStart, extra = {}) {
       pid,
       processStart,
       instance: 0,
-      // Port 1 is never listened on, so the port wait ends at once.
-      ports: { client: 1, server: 1 },
-      baseUrl: "http://localhost:1",
+      ports: { client: FREE_PORT, server: FREE_PORT },
+      baseUrl: `http://localhost:${FREE_PORT}`,
       token: "t",
       ...extra,
     }),
@@ -168,7 +182,12 @@ test("stop waits on the worker port only when the launch ran the worker", async 
   const busy = await listenOn(0);
   t.after(() => busy.close());
   const port = busy.address().port;
-  const ports = { client: 1, server: 1, worker: port, debugger: 1 };
+  const ports = {
+    client: FREE_PORT,
+    server: FREE_PORT,
+    worker: port,
+    debugger: FREE_PORT,
+  };
   for (const worker of [false, true]) {
     const child = spawnSleeper();
     t.after(() => child.kill());
@@ -232,3 +251,96 @@ test("a second start for the same checkout waits for no one and refuses", async 
   );
   assert.equal(existsSync(lock), false);
 });
+
+test("two starts that find the same dead lock holder cannot both win", async (t) => {
+  const inspectorDir = join(home, "checkout-race");
+  const instance = 42;
+  const busy = await listenOn(computeInstancePorts(instance).client);
+  t.after(() => busy.close());
+  ensureDriverHome();
+  const lock = statePath(inspectorDir).replace(/\.json$/, ".lock");
+  const deadPid = 999_999_999;
+  writeFileSync(lock, JSON.stringify({ pid: deadPid, processStart: "t0" }));
+  const start = (startTimeOf) =>
+    startInstance({ inspectorDir, instance, log: () => {}, startTimeOf });
+  const startTimeOf = (pid) => (pid === deadPid ? null : "t0");
+  let faster;
+  // The faster start takes the lock over while the slower one is still
+  // deciding that its holder is dead.
+  const slower = start((pid) => {
+    if (pid === deadPid && !faster) {
+      faster = start(startTimeOf);
+      faster.catch(() => {});
+    }
+    return startTimeOf(pid);
+  });
+  await assert.rejects(slower, /already starting this checkout's instance/);
+  // The winner gets past the lock and is stopped by the busy port.
+  await assert.rejects(faster, /Instance 42 has client :\d+ in use/);
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(`${lock}.takeover`), false);
+});
+
+test(
+  "a failed start keeps the record until its launcher has exited",
+  { skip: process.platform === "win32" && "taskkill /F cannot be ignored" },
+  async (t) => {
+    const inspectorDir = join(home, "checkout-failed");
+    mkdirSync(inspectorDir);
+    const npmCli = join(home, "npm-cli.js");
+    const marker = join(home, "launcher-ready");
+    const before = process.env.npm_execpath;
+    process.env.npm_execpath = npmCli;
+    t.after(() => {
+      if (before === undefined) delete process.env.npm_execpath;
+      else process.env.npm_execpath = before;
+    });
+    const failStart = async (onSigterm) => {
+      rmSync(marker, { force: true });
+      writeFileSync(
+        npmCli,
+        `process.on("SIGTERM", () => { ${onSigterm} });
+         setTimeout(() => {}, 60_000);
+         require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");`,
+      );
+      let pid;
+      let message;
+      await assert.rejects(
+        startInstance({
+          inspectorDir,
+          log: () => {},
+          timeoutSeconds: 1,
+          stopTimeoutMs: 3_000,
+          startTimeOf: (of) => {
+            if (of !== process.pid && pid === undefined) {
+              pid = of;
+              t.after(() => isAlive(pid) && process.kill(pid, "SIGKILL"));
+              // Only signal a launcher whose handler is installed.
+              const deadline = Date.now() + 20_000;
+              const cell = new Int32Array(new SharedArrayBuffer(4));
+              while (!existsSync(marker) && Date.now() < deadline) {
+                Atomics.wait(cell, 0, 0, 20);
+              }
+            }
+            return liveStartTime(of);
+          },
+        }),
+        (error) => {
+          message = error.message;
+          return /Not ready after 1s/.test(message);
+        },
+      );
+      return { pid, message };
+    };
+
+    const slow = await failStart("setTimeout(() => process.exit(), 700)");
+    assert.equal(isAlive(slow.pid), false);
+    assert.match(slow.message, /Stopped pid/);
+    assert.equal(existsSync(statePath(inspectorDir)), false);
+
+    const stuck = await failStart("");
+    assert.match(stuck.message, /still running.*Kept the record/);
+    const state = JSON.parse(readFileSync(statePath(inspectorDir), "utf8"));
+    assert.equal(state.pid, stuck.pid);
+  },
+);
