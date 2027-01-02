@@ -212,6 +212,14 @@ describe("the session-termination advice", () => {
   });
 });
 
+/**
+ * The lifecycle fixture answers every request as JSON, which the spec allows,
+ * so Functional SSE Streams has no stream to grade (catalog 16.S1).
+ */
+function expectedStatus(id: MCPCheckId): "passed" | "skipped" {
+  return id === "server-sse-streams-functional" ? "skipped" : "passed";
+}
+
 describe("the checks that use the session", () => {
   const USES_SESSION: MCPCheckId[] = [
     "server-sse-streams-functional",
@@ -231,7 +239,7 @@ describe("the checks that use the session", () => {
     expect(log.indexOf(READY)).toBeLessThan(log.indexOf("POST tools/list"));
     expect(count(log, READY)).toBe(1);
     for (const id of USES_SESSION) {
-      expect([id, byId(results, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(results, id).status]).toEqual([id, expectedStatus(id)]);
     }
   });
 
@@ -243,7 +251,7 @@ describe("the checks that use the session", () => {
     );
 
     for (const id of USES_SESSION) {
-      expect([id, byId(results, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(results, id).status]).toEqual([id, expectedStatus(id)]);
     }
   });
 });
@@ -287,6 +295,25 @@ describe("Notification POST Accepted grades the handshake's notification", () =>
       skipReason: "could-not-run",
       details: { status: 503 },
     });
+  });
+
+  it("could not verify acceptance after a JSON-RPC error on HTTP 200", async () => {
+    const check = await run({ initialized: "error-200" });
+
+    // The server refused, so this is not the 202 rule's case to fail.
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { status: 200 },
+      error: { message: expect.stringContaining("refused the notification") },
+    });
+  });
+
+  it("fails a 200 whose error body is not JSON-RPC", async () => {
+    const check = await run({ initialized: "error-200-bare" });
+
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("got HTTP 200");
   });
 
   it("fails a 202 that carries a body", async () => {

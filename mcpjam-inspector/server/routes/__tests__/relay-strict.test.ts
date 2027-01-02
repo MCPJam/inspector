@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { gunzipSync } from "node:zlib";
 import { Hono } from "hono";
@@ -11,6 +12,8 @@ import {
   encodeCaptureContext,
   TELEMETRY_CONTEXT_PROPERTY,
 } from "../../../shared/telemetry-privacy";
+
+enableMockTelemetry();
 const token = "phc_dTOPniyUNU2kD8Jx8yHMXSqiZHM8I91uWopTMX6EBE9";
 afterEach(() => {
   vi.unstubAllGlobals();

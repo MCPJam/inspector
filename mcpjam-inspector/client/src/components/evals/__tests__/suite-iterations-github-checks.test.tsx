@@ -3,6 +3,7 @@ import {
   withDataRouter,
 } from "./settings-sheet-harness";
 import { render, screen } from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import { SuiteIterationsView } from "../suite-iterations-view";
 import type { EvalSuite } from "../types";
 
@@ -38,10 +39,6 @@ vi.mock("../suite-github-checks-section", () => ({
   SuiteGithubChecksSection: () => <div data-testid="github-checks-section" />,
 }));
 
-vi.mock("@/lib/error-reporting", () => ({
-  reportBoundaryError: (...args: unknown[]) =>
-    mocks.reportBoundaryError(...args),
-}));
 
 vi.mock("@/hooks/useProjectComputer", () => ({
   useEphemeralCloudAvailable: () => true,
@@ -135,7 +132,13 @@ function renderSettingsSheet() {
       projectId="project-1"
       route={{ type: "suite-edit", suiteId: "suite-1" }}
       navigation={noopNav}
-    />)
+    />),
+    // Its boundaries report through the surface's telemetry sink.
+    {
+      wrapper: withPageServices({
+        telemetry: { reportError: (...args) => mocks.reportBoundaryError(...args) },
+      }),
+    },
     );
 }
 

@@ -1,5 +1,7 @@
 import { useCallback } from "react";
 import { useMutation } from "convex/react";
+import { makeFunctionReference } from "convex/server";
+import { detectPlatform } from "@/lib/PosthogUtils";
 import type {
   PlatformFeedbackKind,
   PlatformFeedbackReceipt,
@@ -20,6 +22,19 @@ export type SendPlatformFeedbackInput = {
   idempotencyKey: string;
 };
 
+const submitFeedback = makeFunctionReference<
+  "mutation",
+  SendPlatformFeedbackInput & {
+    source: "app";
+    launcher: {
+      kind: "app";
+      client: ReturnType<typeof detectPlatform>;
+      version: string;
+    };
+  },
+  PlatformFeedbackReceipt
+>("platformFeedback:submit");
+
 /**
  * Send a platform-feedback report from the app.
  *
@@ -30,13 +45,18 @@ export type SendPlatformFeedbackInput = {
 export function useSendPlatformFeedback(): (
   input: SendPlatformFeedbackInput,
 ) => Promise<PlatformFeedbackReceipt> {
-  const submit = useMutation("platformFeedback:submit" as any);
+  const submit = useMutation(submitFeedback);
   return useCallback(
-    async (input: SendPlatformFeedbackInput) =>
-      (await submit({
+    (input: SendPlatformFeedbackInput) =>
+      submit({
         ...input,
         source: "app",
-      } as any)) as PlatformFeedbackReceipt,
+        launcher: {
+          kind: "app",
+          client: detectPlatform(),
+          version: __APP_VERSION__,
+        },
+      }),
     [submit],
   );
 }

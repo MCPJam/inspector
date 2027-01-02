@@ -8,7 +8,8 @@
 // enforcement is the caller's job and differs by surface: the debugger warns
 // and continues (so users can observe real server behavior), while connect,
 // login rejects non-`valid` decisions, and conformance additionally requires
-// `rfc9728Compliant`.
+// `rfc9728Compliant`, except for a plain-http scheme, which it grades as a
+// separate check instead of stopping the flow.
 //
 // `status` is the interoperability/security taxonomy: a URN or fragment is
 // invalid metadata, and a well-formed URL on a different origin is
@@ -71,6 +72,20 @@ export interface EvaluateResourceIndicatorInput {
   authorizationUrlResource?: string;
   /** Caller-configured override. */
   configuredResource?: string;
+}
+
+/**
+ * True when the decision is valid and strict-bound, and its one RFC 9728 gap
+ * is the `http` scheme. Origin equality is part of `valid`, so the server URL
+ * is `http` on the same origin too.
+ */
+export function isHttpOnlyGap(decision: ResourceIndicatorDecision): boolean {
+  return (
+    decision.status === "valid" &&
+    decision.strictClientCompatible &&
+    URL.canParse(decision.value) &&
+    new URL(decision.value).protocol === "http:"
+  );
 }
 
 export function canonicalizeResourceUrl(url: string): string {

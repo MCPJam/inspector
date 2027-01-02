@@ -250,9 +250,8 @@ export function requireCallbackUrl(
 
 export function insecureModeWarning(flag: string, url: string): string {
   return (
-    `WARNING: ${flag} is a NON-CONFORMANT development mode. The callback URL ${url} is plain http; ` +
-    "MCP Events requires HTTPS, so a conformant server must refuse it. " +
-    "Results from this mode never count as a conformance pass."
+    `WARNING: ${flag} uses a NON-CONFORMANT HTTP callback at ${url}. ` +
+    "Servers that require HTTPS will reject this callback."
   );
 }
 

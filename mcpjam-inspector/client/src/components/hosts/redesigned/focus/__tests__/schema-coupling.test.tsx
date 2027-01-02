@@ -80,6 +80,37 @@ describe("BehaviorTab consumes labels from the shared schema", () => {
     expect(screen.getAllByText(label).length).toBeGreaterThan(0);
   });
 
+  it("changes each visibility switch independently", async () => {
+    const user = userEvent.setup();
+    render(<StatefulBehaviorTab />);
+    const model = screen.getByRole("switch", { name: "Hide app-only tools from the model" });
+    const widget = screen.getByRole("switch", { name: "Block widgets from calling model-only tools" });
+    expect(widget).toBeChecked();
+    await user.click(widget);
+    expect(widget).not.toBeChecked();
+    expect(model).toBeChecked();
+    await user.click(model);
+    expect(model).not.toBeChecked();
+    expect(widget).not.toBeChecked();
+    await user.click(widget);
+    expect(widget).toBeChecked();
+    expect(model).not.toBeChecked();
+  });
+
+  it("disables only the widget switch when server tools are off", () => {
+    const draft = emptyHostConfigInputV2({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: { mcpAppsOverrides: { serverTools: false }, blockModelOnlyCalls: false },
+      },
+    });
+    render(<BehaviorTab draft={draft} onDraftChange={vi.fn()} attention={[]} />);
+    const widget = screen.getByRole("switch", { name: "Block widgets from calling model-only tools" });
+    expect(widget).toBeDisabled();
+    expect(widget).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Hide app-only tools from the model" })).toBeEnabled();
+  });
+
   it("uses schema labels for MCP image policy controls", () => {
     renderTab();
     for (const field of [

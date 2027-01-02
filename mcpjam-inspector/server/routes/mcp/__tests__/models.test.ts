@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -34,6 +35,8 @@ import {
   INSPECTOR_SENTRY_CATALOG,
   rebuildSentryEvent,
 } from "../../../../shared/strict-sentry.js";
+
+enableMockTelemetry();
 
 const ingestMock = vi.mocked(ingestHostedCatalogIds);
 

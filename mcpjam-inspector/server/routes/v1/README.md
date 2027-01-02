@@ -79,3 +79,22 @@ gateway-side logic. Classifying it, so future work can move the right pieces:
 
 These moves are intentionally **out of scope** for the current change — land
 them as separate, scoped PRs.
+
+## Request-row route patterns
+
+The shared request-row contract records `route` as a registered pattern, never
+the concrete path or a method-prefixed value. Inspector HTTP routes use Hono's
+registered `routePath` when matched; backend routes use their registered path
+pattern. Prefix routes keep their trailing `*`. The `method` field is separate
+and is `OTHER` when a route has no HTTP method. An unmatched HTTP request must
+still use a path-pattern value in a canonical request row.
+
+HTTP examples are `/api/v1/hosts/{id}` and `/api/web/*`.
+
+Non-HTTP handlers use `kind:name`: `tool:<name>`, `worker:<script>`,
+`cron:<name>`, `ipc:<channel>`, `cmd:<path>`, `slack:<kind>:<id>`,
+`discord:<kind>:<id>`, `proxy:preview`, `static:asset`, or
+`static:spa-fallback`.
+
+`request_id` and `app_session_id` are UUIDv4 values. Each surface mints one
+with `crypto.randomUUID()` when the inbound value is absent or malformed.

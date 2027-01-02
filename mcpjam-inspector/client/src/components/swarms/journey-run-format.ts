@@ -41,7 +41,6 @@ export function journeyRunDisplayStatus(run: {
 export function runStatusChipClass(status: string): string {
   switch (status) {
     case "completed":
-      return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
     case "partial":
     case "rate_limited":
       return "bg-muted text-muted-foreground";
@@ -86,24 +85,22 @@ export function formatSwarmAbsoluteTime(timestamp: number): string {
   return `${date} · ${time}`;
 }
 
-/** `· goal 78% avg (4 judged)` — used on journey run rows. */
-export function goalScoreAvgLabel(
-  rollup: GoalScoreRollup | undefined
-): string | null {
-  if (!rollup || rollup.gradedCount === 0 || rollup.avgScore === null) {
-    return null;
-  }
-  return `goal ${formatScore(rollup.avgScore)} avg (${
-    rollup.gradedCount
-  } judged)`;
+function goalJudgeLabel(rollup?: GoalScoreRollup): string | null {
+  if (!rollup?.gradedCount) return null;
+  const passed = `goal judge: ${rollup.passedCount}/${rollup.gradedCount} passed`;
+  return rollup.avgScore === null
+    ? passed
+    : `${passed} (${formatScore(rollup.avgScore)} avg score)`;
 }
 
-export function runSummaryLine(r: JourneyRun): string {
+export function runSummaryLine(
+  r: Pick<JourneyRun, "summary" | "goalScoreSummary">,
+): string {
   const parts = [
-    `${r.summary.succeeded}/${r.summary.total} sessions ok`,
-    r.summary.failed > 0 ? `${r.summary.failed} failed` : null,
+    `${r.summary.succeeded}/${r.summary.total} sessions completed`,
+    r.summary.failed > 0 ? `${r.summary.failed} failed to complete` : null,
     r.summary.rateLimited > 0 ? `${r.summary.rateLimited} rate-limited` : null,
-    goalScoreAvgLabel(r.goalScoreSummary),
+    goalJudgeLabel(r.goalScoreSummary),
   ].filter(Boolean);
   return parts.join(" · ");
 }

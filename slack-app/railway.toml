@@ -38,5 +38,6 @@ dockerfilePath = "slack-app/Dockerfile"
 
 [deploy]
 startCommand = "npm start --workspace @mcpjam/slack-app"
+healthcheckPath = "/health"
 restartPolicyType = "ON_FAILURE"
 numReplicas = 1

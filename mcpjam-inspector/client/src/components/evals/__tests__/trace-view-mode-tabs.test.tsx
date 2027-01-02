@@ -145,12 +145,18 @@ describe("TraceViewModeTabs — the Scorecard tab", () => {
         appearance="result"
       />,
     );
-    expect(screen.getByRole("button", { name: "Scorecard" })).toHaveClass(
+    const scorecard = screen.getByRole("button", { name: "Scorecard" });
+    expect(scorecard).toHaveClass(
       "min-h-12",
       "text-base",
+      "gap-3",
+      "px-4",
+      "py-2",
+      "rounded-lg",
       "bg-muted/50",
       "border-border",
     );
+    expect(scorecard.querySelector("svg")).toHaveClass("h-5", "w-5");
     expect(screen.getByRole("button", { name: "Chat" })).toHaveClass(
       "min-h-12",
       "text-base",
@@ -268,4 +274,21 @@ it("does not highlight Chat while the Scorecard tab is selected", () => {
   expect(screen.getByRole("button", { name: "Chat" })).not.toHaveClass(
     "bg-accent",
   );
+});
+
+it("wraps default-layout segment tabs without shrinking labels", () => {
+  const { container } = render(
+    <TraceViewModeTabs
+      mode="tools"
+      onModeChange={vi.fn()}
+      showToolsTab
+      showStepsTab
+      showScorecardTab
+      appearance="segment"
+    />,
+  );
+  expect(container.firstElementChild).toHaveClass("flex-wrap");
+  for (const button of screen.getAllByRole("button")) {
+    expect(button).toHaveClass("shrink-0");
+  }
 });

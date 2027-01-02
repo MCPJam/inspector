@@ -35,6 +35,7 @@ import {
   isRecognizedAiRefusalCode,
 } from "../../shared/ai-execution-refusal.js";
 import { ModelResolutionRefusalError } from "./model-resolution-local.js";
+import type { InfraFailureEvidence } from "./infra-failure-evidence.js";
 
 const FORBIDDEN_CODES: ReadonlySet<string> = new Set([
   "org_keys_required",
@@ -88,6 +89,20 @@ export function aiRefusalRouteError(
       new Error(`${normalizedCode}: ${message}`),
     ),
   );
+}
+
+/** The broker's typed setup refusal, before a model or tool ran. */
+export function asHarnessAiRefusalRouteError(
+  message: string,
+  evidence: InfraFailureEvidence | undefined,
+): WebRouteError | null {
+  if (
+    !evidence?.code ||
+    (evidence.source !== "platform_setup" && evidence.source !== "sandbox_setup") ||
+    !isAiConfigurationRefusalCode(evidence.code)
+  )
+    return null;
+  return aiRefusalRouteError(evidence.code, message);
 }
 
 /**

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
+  connected: vi.fn(),
   authorize: vi.fn(),
   revoke: vi.fn(),
 }));
@@ -24,12 +25,16 @@ vi.mock("../auth.js", () => ({
   createAuthorizedManager: vi.fn(),
   withManager: vi.fn(),
 }));
-vi.mock("@mcpjam/sdk", () => ({
+vi.mock("@mcpjam/sdk", async (original) => ({
+  ...(await original<typeof import("@mcpjam/sdk")>()),
   captureOpenAIProfile: mocks.capture,
   withEphemeralClient: (
-    _config: unknown,
+    config: unknown,
     fn: (manager: unknown, key: string) => unknown,
-  ) => fn({}, "server"),
+  ) => {
+    mocks.connected(config);
+    return fn({}, "server");
+  },
 }));
 import connections from "../oauth-connections.js";
 
@@ -77,6 +82,21 @@ describe("OAuth connection routes", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+  it("forwards login status without resolving an OAuth token", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ hasSavedHostedOAuthLogin: true }),
+    );
+    const response = await post("/status", body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ hasSavedHostedOAuthLogin: true });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://backend.test/web/oauth/connections/status",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer caller" }),
+      }),
+    );
+    expect(mocks.authorize).not.toHaveBeenCalled();
+  });
   it("authorizes only the selected account and forwards the capture generation", async () => {
     expect((await post("/profile")).status).toBe(200);
     expect(mocks.authorize.mock.calls[0][5]).toEqual({
@@ -89,6 +109,25 @@ describe("OAuth connection routes", () => {
       profile: { id: "B" },
     });
     expect(request!.headers).toMatchObject({ Authorization: "Bearer caller" });
+  });
+  it("captures the profile of an account whose token stays in MCPJam", async () => {
+    vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.example.test");
+    mocks.authorize.mockResolvedValue({
+      results: {
+        server: {
+          ok: true,
+          oauthAccessToken: null,
+          oauthDelivery: "hosted_proxy",
+          serverConfig: { transportType: "http", url: "https://mcp.test" },
+        },
+      },
+    });
+    expect((await post("/profile")).status).toBe(200);
+    expect(mocks.connected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://hosted.example.test/api/web/shared-mcp/project/server/account-b",
+      }),
+    );
   });
   it("never starts a stdio server to capture a profile", async () => {
     mocks.authorize.mockResolvedValue({

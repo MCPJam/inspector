@@ -6,7 +6,7 @@
  * `_meta` as an exception to the prefix rule, and requires only that their
  * VALUES follow W3C Trace Context / W3C Baggage when present. Sending them is
  * a documented convention, not a MUST, so this decorator only ever
- * PROPAGATES: it never mints a trace id or span id to fill the field.
+ * PROPAGATES the provider's context; it derives no ids of its own.
  *
  * The injection is applied ONLY WHEN both hold:
  *   (a) the provider returns a context for this server, and
@@ -16,10 +16,11 @@
  * are a 2026-07-28 convention, and a 2025 server has no reason to receive
  * them.
  *
- * MCPJam itself supplies NO provider — we do not run an OpenTelemetry tracer
- * — so by default the keys are ABSENT, which is the honest answer: absence is
- * semantic in MCP, and a fabricated span would be worse than no span. A
- * provider that returns a malformed value is likewise treated as no context;
+ * MCPJam's own apps supply no provider: their engines send `traceparent` per
+ * tool call instead, through `executeTool`'s `metadata`, with the ids of the
+ * tool span MCPJam exports (see `tool-call-metadata.ts`). Without a provider
+ * this decorator adds nothing. A provider that returns a malformed value is
+ * treated as no context;
  * see `trace-context.ts` for the validation and for why `baggage` must never
  * reach an analytics payload.
  *

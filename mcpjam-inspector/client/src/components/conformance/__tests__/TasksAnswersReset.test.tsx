@@ -1,12 +1,31 @@
 import { useState } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { TasksCheckOverride } from "../TasksCheckOverride";
 import {
   tasksRunOptions,
   type ConformanceProbes,
 } from "@/hooks/use-conformance-probes";
+
+// The answers box is a code editor, which jsdom cannot type in.
+vi.mock("@/components/events/SubscribeForm", () => ({
+  EventJsonEditor: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 
 /** A tool option: its name, then its safety badge. */
 const toolOption = (name: string, tag: string) =>
@@ -42,11 +61,9 @@ function Editor() {
     </>
   );
 }
-it("sends newly entered answers after resetting and reconfiguring the update override", async () => {
+it("sends newly entered answers after clearing and reconfiguring the update override", async () => {
   const user = userEvent.setup();
   render(<Editor />);
-  const inherit = screen.getByRole("checkbox", { name: "Use suite default" });
-  await user.click(inherit);
   await user.click(screen.getByRole("combobox"));
   await user.click(screen.getByRole("option", { name: toolOption("ask", "read-only") }));
   fireEvent.change(
@@ -55,8 +72,9 @@ it("sends newly entered answers after resetting and reconfiguring the update ove
     }),
     { target: { value: '{"name":"old"}' } },
   );
-  await user.click(inherit);
-  await user.click(inherit);
+  // A row has no "Not set" while the suite tool is set: another tool clears it.
+  await user.click(screen.getByRole("combobox"));
+  await user.click(screen.getByRole("option", { name: toolOption("finish", "read-only") }));
   await user.click(screen.getByRole("combobox"));
   await user.click(screen.getByRole("option", { name: toolOption("ask", "read-only") }));
   const answers = screen.getByRole("textbox", {

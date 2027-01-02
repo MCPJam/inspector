@@ -242,7 +242,7 @@ const reporter = createEvalRunReporter({ suiteName: "Prompt Tests", agent });
 const result = await agent.run("Add 2 and 3");
 reporter.addFromPrompt(result, {
   caseTitle: "addition",
-  passed: result.hasToolCall("add"),
+  passed: result.hasToolCall("get-sum"),
 });
 
 const output = await reporter.finalize();
@@ -256,7 +256,7 @@ const reporter = createEvalRunReporter({ suiteName: "Full Suite" });
 const test = new EvalTest({
   id: "c_addition",
   name: "addition",
-  test: async (agent) => (await agent.run("Add 2+3")).hasToolCall("add"),
+  test: async (agent) => (await agent.run("Add 2+3")).hasToolCall("get-sum"),
 });
 
 const run = await test.run(agent, { iterations: 10 });

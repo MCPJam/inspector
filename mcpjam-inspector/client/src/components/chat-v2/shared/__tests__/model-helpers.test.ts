@@ -236,6 +236,7 @@ describe("org model helpers", () => {
     const byId = new Map(models.map((m) => [String(m.id), m]));
 
     for (const id of [
+      "gpt-6.3-astra",
       "gpt-6.1-sol",
       "gpt-6-sol",
       "gpt-6-luna",

@@ -34,7 +34,7 @@ const test = new EvalTest({
   name: "addition-accuracy",
   test: async (agent) => {
     const result = await agent.run("Add 2 and 3");
-    return result.hasToolCall("add"); // Return true/false
+    return result.hasToolCall("get-sum"); // Return true/false
   },
 });
 
@@ -53,13 +53,13 @@ Test functions receive an `HostExecutor` (implemented by `HostRunner` and mock a
 // Simple: did the right tool get called?
 test: async (agent) => {
   const result = await agent.run("Add 5 and 3");
-  return result.hasToolCall("add");
+  return result.hasToolCall("get-sum");
 }
 
 // Detailed: check arguments too
 test: async (agent) => {
   const result = await agent.run("Add 10 and 20");
-  const args = result.getToolArguments("add");
+  const args = result.getToolArguments("get-sum");
   return args?.a === 10 && args?.b === 20;
 }
 
@@ -115,7 +115,7 @@ suite.add(new EvalTest({
   name: "addition",
   test: async (agent) => {
     const r = await agent.run("Add 5 and 3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 
@@ -289,7 +289,9 @@ const agent = new HostRunner({
 
 ### Handle Rate Limits
 
-Reduce concurrency for rate-limited APIs:
+On hosted MCPJam, overlapping CI jobs can run suites in parallel with one `MCPJAM_API_KEY`. Eval starts and iteration payments are exempt from the [general API key limit](/reference/api-keys) of 60 requests per minute and a burst of 10. Each `EvalSuite.run()` starts its own run, including when `mcpjam.enabled: false` keeps results local. See [eval identity and local data](/cli/local-evals#eval-identity-and-local-data) for the start request and retry window.
+
+If a model or tool API rate-limits calls during a suite, lower the number of iterations running at once:
 
 ```typescript
 await suite.run(agent, {
@@ -317,7 +319,7 @@ suite.add(new EvalTest({
   name: "handles-large-numbers",
   test: async (agent) => {
     const r = await agent.run("Add 999999999 and 1");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 ```
@@ -345,7 +347,7 @@ import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";
 const manager = new MCPClientManager();
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
 });
 
 const host = new Host({
@@ -360,9 +362,9 @@ const runtime = host.withManager(manager, {
 });
 
 const test = new EvalTest({
-  id: "c_add",
-  name: "add",
-  test: async (runner) => (await runner.run("Add 2+3")).hasToolCall("add"),
+  id: "c_get_sum",
+  name: "get-sum",
+  test: async (runner) => (await runner.run("Add 2+3")).hasToolCall("get-sum"),
 });
 await test.run(runtime, { iterations: 10 });
 ```

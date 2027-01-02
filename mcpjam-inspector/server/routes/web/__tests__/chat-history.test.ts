@@ -119,6 +119,19 @@ describe("chat-history routes", () => {
     expect(fetchMock.mock.calls[1][0]).toBe("https://convex.test/direct-chat/detail?chatSessionId=c1");
   });
 
+  it("reads only a selected turn and never caches the inventory", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, inventory: null }));
+    const res = await app.request(
+      "/chat-history/claude-inventory?sessionId=s1&turnId=t1&userId=ignored",
+      { headers: { Authorization: "Bearer test-token" } },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "https://convex.test/direct-chat/claude-inventory?sessionId=s1&turnId=t1",
+    );
+  });
+
   describe("GET /chat-history/list", () => {
     it("proxies list request to Convex backend", async () => {
       fetchMock.mockResolvedValueOnce(

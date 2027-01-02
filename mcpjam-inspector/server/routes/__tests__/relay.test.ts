@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomBytes } from "node:crypto";
@@ -19,6 +20,8 @@ import { setTelemetryPolicyQueryForTests } from "../../services/telemetry-privac
 import { securityHeadersMiddleware } from "../../middleware/security-headers.js";
 import { originValidationMiddleware } from "../../middleware/origin-validation.js";
 import { sessionAuthMiddleware } from "../../middleware/session-auth.js";
+
+enableMockTelemetry();
 
 // Lets a test hold gzip reads in flight; everything else is the real module.
 const zlibControl = vi.hoisted(() => ({

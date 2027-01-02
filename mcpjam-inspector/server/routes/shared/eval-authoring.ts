@@ -5,11 +5,14 @@ import {
   requireConvexHttpUrl,
   captureToolSnapshotForEvalAuthoring,
 } from "../../services/evals/route-helpers.js";
+import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { addResourcesForGeneration } from "../../services/evals/generation-resources.js";
 import { createAuthorizedManager, callerContextFromHono } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
 import { HOSTED_MODE } from "../../config.js";
 import { logger } from "../../utils/logger.js";
+import { serverRefusalText } from "../../utils/listing-refusal.js";
 import { getRequestLogger } from "../../utils/request-logger.js";
 import {
   ErrorCode,
@@ -30,8 +33,14 @@ import {
   environmentServerNames,
 } from "../../services/environments/resolve.js";
 
-import { NO_READ_ONLY_TOOLS_MESSAGE } from "../../../shared/eval-generation-errors.js";
-import { readOnlyGenerationSnapshot } from "../../services/eval-generation-coverage.js";
+import {
+  formatGenerationServerDiscoveryError,
+  NO_READ_ONLY_TOOLS_MESSAGE,
+} from "../../../shared/eval-generation-errors.js";
+import {
+  hasToolSnapshotCaptureError,
+  readOnlyGenerationSnapshot,
+} from "../../services/eval-generation-coverage.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
 
 const startSchema = z
@@ -206,10 +215,79 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
           manager,
           selection.serverIds,
         ));
+        toolSnapshot = await addResourcesForGeneration(
+          toolSnapshot,
+          manager,
+          () =>
+            loadSuiteHostConfig(convex, input.suiteId, environment?.hostId),
+          input.source === "markdown" ? "import" : "generate",
+        );
       } finally {
         await manager.disconnectAllServers();
       }
-      if (input.options?.toolCoverage === "read-only" && toolSnapshot) {
+      if (
+        (input.source === "generation" || input.source === "agent") &&
+        toolSnapshot
+      ) {
+        const failedServers = toolSnapshot.servers.filter((server) =>
+          Boolean(server.captureError),
+        );
+        if (failedServers.length > 0) {
+          const serverNamesById = new Map<string, string>(
+            selection.serverIds.flatMap((id, index) => {
+              const name = selection.serverNames?.[index]?.trim();
+              return name ? [[id, name] as const] : [];
+            }),
+          );
+          const unreachableServers: Array<{
+            serverId: string;
+            serverName: string;
+          }> = [];
+          const refusedServers: Array<{
+            serverId: string;
+            serverName: string;
+            reason: string;
+            cause: string;
+          }> = [];
+          for (const server of failedServers) {
+            const serverName =
+              serverNamesById.get(server.serverId) ?? server.serverId;
+            const refusal = server.captureError
+              ? serverRefusalText(new Error(server.captureError))
+              : undefined;
+            if (refusal && server.captureError) {
+              refusedServers.push({
+                serverId: server.serverId,
+                serverName,
+                reason: refusal,
+                cause: server.captureError,
+              });
+            } else {
+              unreachableServers.push({
+                serverId: server.serverId,
+                serverName,
+              });
+            }
+          }
+          throw new WebRouteError(
+            502,
+            ErrorCode.SERVER_UNREACHABLE,
+            formatGenerationServerDiscoveryError({
+              unreachableServers: unreachableServers.map((s) => s.serverName),
+              refusedServers,
+            }),
+            {
+              ...(unreachableServers.length > 0 ? { unreachableServers } : {}),
+              ...(refusedServers.length > 0 ? { refusedServers } : {}),
+            },
+          );
+        }
+      }
+      if (
+        input.options?.toolCoverage === "read-only" &&
+        toolSnapshot &&
+        !hasToolSnapshotCaptureError(toolSnapshot)
+      ) {
         try {
           toolSnapshot = readOnlyGenerationSnapshot(toolSnapshot);
         } catch (error) {

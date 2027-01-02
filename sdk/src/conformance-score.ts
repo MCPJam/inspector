@@ -54,6 +54,7 @@ import type {
 import type {
   MCPTasksConformanceResult,
 } from "./tasks-conformance/types.js";
+import type { EventsConformanceResult } from "./events-conformance/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
   type ConformanceResult as OAuthConformanceResult,
@@ -272,7 +273,7 @@ export function describeConformanceScore(score: ConformanceScore): string {
   // Named, never silent: a reader has to be able to tell "this run asked 36
   // questions and scored all of them" from "it asked 39 and scored 36".
   if ((score.pending ?? 0) > 0) {
-    parts.push(`${score.pending} pending (unscored by this profile)`);
+    parts.push(`${score.pending} pending (unscored)`);
   }
   const version = score.protocolVersion ? ` [${score.protocolVersion}]` : "";
   return `${score.score}/100 — ${parts.join(", ")}${version}`;
@@ -346,7 +347,8 @@ export function scoreFromAppsResult(
   return scoreFromWarningChecks(
     result.checks,
     result.protocolVersion,
-    undefined,
+    // The `mcp-apps` profile stamp; absent on results saved before it.
+    result.profile,
     // The typed advice channel, read like the Tasks suite's. A "Deprecation
     // Notice" costs 0 points only because it is `informational`; without
     // that flag the tier mapping below would charge it as a SHOULD.
@@ -420,13 +422,12 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = scorableOAuthIds(options?.unscoredCheckIds);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
-    const unscoredIds = new Set(unscored);
     const pending = result.steps.filter((step) =>
-      unscoredIds.has(step.step)
+      unscored.has(step.step)
     ).length;
     return scoreFromCounts(
       {
@@ -458,6 +459,47 @@ export function scoreFromOAuthResult(
         tier: warning.specStrength === "MAY" ? "may" : "should",
       })),
     result.protocolVersion,
-    unscored.length > 0 ? { pendingCheckIds: [...unscored] } : undefined
+    { pendingCheckIds: [...unscored] }
+  );
+}
+
+/**
+ * Score an Events conformance result.
+ *
+ * MUST checks map directly into passed / failed / couldNotRun / notApplicable.
+ * SHOULD warnings are recorded as advisories (0 points, never failures).
+ * A missing receiver is a setup gap. Only exercised requirements affect the grade.
+ */
+export function scoreFromEventsResult(
+  result: EventsConformanceResult,
+): ConformanceScore {
+  let passed = 0;
+  let failed = 0;
+  let couldNotRun = 0;
+  let notApplicable = 0;
+  const advisories: ScoredAdvisory[] = [];
+
+  for (const check of result.checks) {
+    if (check.status === "warned") {
+      advisories.push({ id: check.id, tier: "should" });
+      continue;
+    }
+    if (check.status === "passed") {
+      passed += 1;
+    } else if (check.status === "failed") {
+      failed += 1;
+    } else if (check.skipReason === "not-applicable") {
+      notApplicable += 1;
+    } else {
+      couldNotRun += 1;
+    }
+  }
+
+  return scoreFromCounts(
+    { passed, failed, couldNotRun, notApplicable, pending: 0 },
+    advisories,
+    result.outcome,
+    result.protocolVersion,
+    passed + failed + couldNotRun - result.checks.filter(isMissingInputCheck).length,
   );
 }

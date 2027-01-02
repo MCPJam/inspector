@@ -73,6 +73,23 @@ function resolveTsxBinary() {
   );
 }
 
+export function cliTestEnvironment(parent) {
+  // Every test process, and each CLI it spawns, starts without the IT
+  // settings file installed on this machine; see the module for why.
+  const isolation = pathToFileURL(
+    path.join(testsDir, "support", "no-managed-settings.mjs")
+  ).href;
+  return {
+    ...parent,
+    // CI is a real customer environment. Only this test tree opts out.
+    // Telemetry tests opt back in with a recording client.
+    MCPJAM_TELEMETRY_DISABLED: "1",
+    NODE_OPTIONS: [parent.NODE_OPTIONS, `--import=${isolation}`]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
 function main() {
   const files = discoverCliTestFiles();
   if (files.length === 0) {
@@ -90,20 +107,10 @@ function main() {
     process.exit(1);
   }
   const tsx = resolveTsxBinary();
-  // Every test process, and each CLI it spawns, starts without the IT
-  // settings file installed on this machine; see the module for why.
-  const isolation = pathToFileURL(
-    path.join(testsDir, "support", "no-managed-settings.mjs")
-  ).href;
   const result = spawnSync(process.execPath, [tsx, "--test", ...files], {
     cwd: root,
     stdio: "inherit",
-    env: {
-      ...process.env,
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${isolation}`]
-        .filter(Boolean)
-        .join(" "),
-    },
+    env: cliTestEnvironment(process.env),
   });
   if (result.error) {
     throw result.error;

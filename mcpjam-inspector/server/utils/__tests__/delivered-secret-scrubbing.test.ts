@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +20,8 @@ import { scrubLogText } from "../../../shared/log-scrubber.js";
 import { webError, ErrorCode } from "../../routes/web/errors.js";
 import { jsonError } from "../mcp-error-serialize.js";
 import { rpcLogBus } from "../../services/rpc-log-bus.js";
+
+enableMockTelemetry();
 
 // No `Bearer` prefix anywhere below: the shape scrubbers cannot see these.
 const TOKEN = "tok_EFTW41_SECRET_shared_account";

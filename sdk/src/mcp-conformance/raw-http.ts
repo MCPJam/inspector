@@ -38,6 +38,7 @@ import {
 import type { RawHttpCheckContext } from "./types.js";
 import {
   createCapturingFetch,
+  sseMessagePayloads,
   type RawExchange,
   type RawSseEvent,
   type DecodedBody,
@@ -98,6 +99,8 @@ export type ToolsListWalk = {
   pagesRead: number;
   /** True when a page came back without a `tools` array (malformed response). */
   malformedPage: boolean;
+  /** HTTP status of the page that failed to return a tools array. */
+  failedPageStatus?: number;
 };
 
 /**
@@ -147,8 +150,7 @@ export async function walkToolsList(options: {
     const payload = jsonRpcResult(result);
     const pageTools = payload?.tools;
     if (!Array.isArray(pageTools)) {
-      malformedPage = true;
-      break;
+      return { tools, termination, pagesRead, malformedPage: true, failedPageStatus: result.status };
     }
     for (const entry of pageTools) {
       // Entries come off the wire and can be anything; a non-object one is
@@ -213,8 +215,8 @@ export interface RawHttpRequestOptions {
   rawBody?: string;
   /** Per-request timeout. Defaults to the run's `checkTimeout`. */
   timeoutMs?: number;
-  /** Observe SSE incrementally through the deadline, keeping frames already read. */
-  observeSse?: boolean;
+  /** Observe SSE through the deadline or until a predicate matches a complete frame. */
+  observeSse?: boolean | ((frame: RawSseEvent) => boolean);
   /**
    * Decoding policy for the response body.
    *   - `"auto"` (default): parse JSON when the payload is a single JSON
@@ -241,6 +243,10 @@ export interface RawHttpRequestOptions {
    * `requestIdDeterminable` precisely so those responses can be graded — such
    * a filter would silently drop the traffic that machinery exists for. Only
    * the caller that knows it is not speaking JSON-RPC can say so.
+   *
+   * The one JSON-RPC exception: a request refused on purpose for a header,
+   * whose own check grades only the HTTP status the rule asks for
+   * (`protocol-version-header-invalid-rejected`).
    */
   record?: boolean;
 }
@@ -301,12 +307,17 @@ export function modernEnvelope(options: {
   protocolVersion: string;
   clientCapabilities?: Record<string, unknown>;
   logLevel?: string;
+  /** `_meta.progressToken` (basic/patterns/progress.mdx). Absent ⇒ not sent. */
+  progressToken?: string | number;
 }): Record<string, unknown> {
   return {
     [PROTOCOL_VERSION_META_KEY]: options.protocolVersion,
     [CLIENT_INFO_META_KEY]: { ...CONFORMANCE_CLIENT_INFO },
     [CLIENT_CAPABILITIES_META_KEY]: options.clientCapabilities ?? {},
     ...(options.logLevel ? { [LOG_LEVEL_META_KEY]: options.logLevel } : {}),
+    ...(options.progressToken !== undefined
+      ? { progressToken: options.progressToken }
+      : {}),
   };
 }
 
@@ -318,6 +329,7 @@ export function modernRequestBody(options: {
   protocolVersion: string;
   clientCapabilities?: Record<string, unknown>;
   logLevel?: string;
+  progressToken?: string | number;
 }): Record<string, unknown> {
   return {
     jsonrpc: "2.0",
@@ -590,6 +602,49 @@ export async function rawHeadersProbe(
   }
 }
 
+/**
+ * The answer with only the SSE events a client dispatches as JSON-RPC: an
+ * event cut off before its blank line was never dispatched, and a custom
+ * `event:` type is not a JSON-RPC message (only the default type, `message`,
+ * is).
+ */
+export function dispatched(result: RawHttpResult): RawHttpResult {
+  return result.sse
+    ? { ...result, sse: result.sse.filter(isDispatchedEvent) }
+    : result;
+}
+
+/** Whether a client dispatches this SSE event as a JSON-RPC message. */
+export function isDispatchedEvent(event: RawSseEvent): boolean {
+  return (
+    event.terminated &&
+    (event.event === undefined ||
+      event.event === "" ||
+      event.event === "message")
+  );
+}
+
+/**
+ * The answer with each 2025-03-26 SSE batch split into one event per message,
+ * so the readers below see every member. Only 2025-03-26 allows a batch on
+ * SSE; on any other revision the answer is returned as it came. Events a
+ * client does not dispatch are kept whole, so `dispatched` still drops them.
+ */
+export function unbatched(result: RawHttpResult): RawHttpResult {
+  const version = result.exchange.request.headers["mcp-protocol-version"];
+  if (version !== "2025-03-26" || !result.sse) return result;
+  return {
+    ...result,
+    sse: result.sse.flatMap((event) => {
+      if (!Array.isArray(event.json)) return [event];
+      const payloads = sseMessagePayloads(event, version);
+      return payloads.length === 0
+        ? [event]
+        : payloads.map((json) => ({ ...event, json }));
+    }),
+  };
+}
+
 /** Every JSON-RPC message on the response, whether it arrived as JSON or SSE. */
 export function jsonRpcMessages(result: DecodedBody): unknown[] {
   if (result.sse) {
@@ -630,6 +685,25 @@ export function jsonRpcError(
     }
   }
   return undefined;
+}
+
+/**
+ * Whether the response carries a JSON-RPC error response: a message with
+ * `jsonrpc: "2.0"` and an error object with a numeric `code` and a string
+ * `message`. Unlike `jsonRpcError`, a JSON body with an `error` field and no
+ * `jsonrpc: "2.0"` does not count, so a check that reads the answer as the
+ * server's own refusal only does so when the server spoke JSON-RPC.
+ */
+export function carriesJsonRpcError(result: DecodedBody): boolean {
+  return jsonRpcMessages(result).some((message) => {
+    const record = asRecord(message);
+    const error = asRecord(record?.error);
+    return (
+      record?.jsonrpc === "2.0" &&
+      typeof error?.code === "number" &&
+      typeof error?.message === "string"
+    );
+  });
 }
 
 /**

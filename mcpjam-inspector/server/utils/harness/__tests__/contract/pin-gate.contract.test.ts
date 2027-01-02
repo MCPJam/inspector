@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Harness } from "@mcpjam/sdk/host-config/internal";
+import type { RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import {
   HARNESS_PINNED_VERSIONS,
   harnessNativeDiscoverySupport,
@@ -45,7 +45,7 @@ const LABELS = [
 ] as const;
 
 /** Routes with a live qualification row at the current pin. */
-const QUALIFIED_DISCOVERY: Record<Harness, readonly (typeof LABELS)[number][]> =
+const QUALIFIED_DISCOVERY: Record<RunnableHarness, readonly (typeof LABELS)[number][]> =
   {
     "claude-code": [],
     codex: ["forwarded-bridge", "host-tools"],

@@ -80,7 +80,7 @@ export function AfterTheRunSection({
           data-testid="case-scorecard-replaced"
         >
           <span>
-            Suite evaluators replaced for this case —{" "}
+            Suite evaluators replaced for this case:{" "}
             {card.hiddenSuiteCount === 1
               ? "1 is not applied"
               : `${card.hiddenSuiteCount} are not applied`}
