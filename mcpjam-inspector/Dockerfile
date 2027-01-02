@@ -20,7 +20,8 @@ WORKDIR /usr/src/app
 # http-cache-semantics, brace-expansion and ip-address; npm 11.21.3 carries all
 # four. No npm release bundles tar 8 yet (npm 12 still asks for ^7.5.22), and
 # tar 8 dropped the stream API npm calls, so it cannot be overlaid. Overlay the
-# last tar 7 instead.
+# last tar 7 instead. Only self-hosted images keep this npm: the final stage
+# removes it from hosted ones.
 # Everything here is pinned, so a Railway cache hit and a cold CI build produce
 # the same bytes. Delete this step once the NODE_VERSION pin bundles npm 11.21.3
 # or later. The first command fails the build at that point, so it cannot pass
@@ -289,6 +290,13 @@ COPY --from=production-deps /usr/src/app/mcpjam-inspector/node_modules ./node_mo
 USER root
 RUN node /usr/src/app/node_modules/playwright/cli.js install --with-deps chromium \
     && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
+
+# Hosted MCPJam refuses STDIO servers and starts from `node`, so nothing in it
+# runs npm. Self-hosted images keep npm: people start STDIO servers with npx.
+ARG VITE_MCPJAM_HOSTED_MODE
+RUN if [ "$VITE_MCPJAM_HOSTED_MODE" = true ]; then \
+      rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx; \
+    fi
 USER node
 
 # Keep frequently changing application artifacts after the browser layer so

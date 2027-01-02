@@ -3,8 +3,10 @@ name: Container Scan
 # Vulnerability-scans the three Docker images this repo ships to Railway (the
 # hosted inspector, the Slack bot, the Discord bot; soundcheck deploys via
 # Railpack with no Dockerfile). Each image is built from the same Dockerfile
-# and build context Railway uses — cold, with no build args — then scanned
-# with Trivy for OS-package and bundled-dependency CVEs.
+# and build context Railway uses, cold, then scanned with Trivy for OS-package
+# and bundled-dependency CVEs. The inspector is built in hosted mode, which
+# removes npm. The self-hosted image on Docker Hub keeps npm and is not scanned
+# here.
 #
 # Findings are uploaded as SARIF so they land in GitHub code scanning (one
 # category per image) with dated, attributable history. Both the report and
@@ -73,6 +75,7 @@ jobs:
         include:
           - image: inspector-web
             dockerfile: mcpjam-inspector/Dockerfile
+            build-args: --build-arg VITE_MCPJAM_HOSTED_MODE=true
           - image: slack-app
             dockerfile: slack-app/Dockerfile
           - image: discord-app
@@ -86,11 +89,11 @@ jobs:
           # of .git/config so it cannot leak into a layer.
           persist-credentials: false
 
-      # No registry push and no build args: the VITE_*/Sentry args are all
-      # optional at build time, and the scan needs the image contents, not a
-      # configured deployment.
+      # No registry push, and only the build arg that changes which packages
+      # ship: the other VITE_*/Sentry args are optional at build time, and the
+      # scan needs the image contents, not a configured deployment.
       - name: Build image
-        run: docker build -f "${{ matrix.dockerfile }}" -t "local/${{ matrix.image }}:scan" .
+        run: docker build ${{ matrix.build-args }} -f "${{ matrix.dockerfile }}" -t "local/${{ matrix.image }}:scan" .
 
       # ignore-unfixed on the report too: every SARIF result becomes an
       # SLA-tracked code-scanning alert, and only findings with a patched
@@ -146,4 +149,4 @@ jobs:
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Scheduled container scan failed: ${{ matrix.image }}" \
-            --body "The weekly Trivy scan of the ${{ matrix.image }} image failed — likely a new fixable CRITICAL in a base image (bump NODE_VERSION or the relevant base tag; for npm's bundled dependencies, re-evaluate the npm pin and overlays in the Dockerfiles), or a broken build. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            --body "The weekly Trivy scan of the ${{ matrix.image }} image failed — likely a new fixable CRITICAL in a base image (bump NODE_VERSION or the relevant base tag; for npm's bundled dependencies, re-evaluate the npm pin and the tar overlay in the inspector Dockerfile), or a broken build. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
