@@ -115,6 +115,3 @@ export function localHarnessCapabilities(
 ): string[] {
   return [...new Set(harnessIds ?? [])].sort().map((id) => `local-harness:${id}`);
 }
-
-/** @deprecated Use {@link runnerCapabilities}, which reads the flag at call time. */
-export const RUNNER_CAPABILITIES = [HARNESS_EXECUTION] as const;
