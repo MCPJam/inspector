@@ -46,6 +46,14 @@ export const MODE_LABELS: Record<DeliveryModeKey, string> = {
 
 const ALL_MODES: readonly DeliveryModeKey[] = ["webhook", "poll", "push"];
 
+/** The modes a run here tests. Hosted cannot hold a push stream open. */
+export function testedModes(
+  hosted: boolean,
+  modes: readonly DeliveryModeKey[],
+): DeliveryModeKey[] {
+  return modes.filter((mode) => !hosted || mode !== "push");
+}
+
 export function extractServerDeliveryModes(catalog: {
   events?: Array<{ delivery?: string[] }>;
   support?: { capability?: Record<string, unknown> };
@@ -87,9 +95,7 @@ export function resolveCompatibleDeliveryModes({
   profile: EventsConformanceProfileInput;
   serverModes: readonly DeliveryModeKey[] | null;
 }): DeliveryModeKey[] {
-  const runtimeModes: readonly DeliveryModeKey[] = hosted
-    ? ["webhook", "poll"]
-    : ["webhook", "poll", "push"];
+  const runtimeModes = testedModes(hosted, ALL_MODES);
   const profileModes: readonly DeliveryModeKey[] =
     profile === "chatgpt" ? ["webhook"] : ALL_MODES;
   const checkModes = runtimeModes.filter((mode) => profileModes.includes(mode));
@@ -172,32 +178,19 @@ export function eventsInModes(
   );
 }
 
-/** What a check with a replay limit still needs, as the text at each box. */
-export interface InputNeeds {
-  event?: string;
-  limit?: string;
-  trigger?: string;
-}
-
-export function replayLimitNeeds(
+/** Whether a check with a replay limit still lacks one of its inputs. */
+export function replayLimitNeedsInput(
   draft: ModeDraft,
   savedPost: boolean,
-): InputNeeds {
+): boolean {
   const limit = parseOptionalReplayLimit(draft.replayLimit);
-  const needs: InputNeeds = {};
-  if (!draft.eventName.trim()) {
-    needs.event = "Choose the event your trigger makes.";
-  }
-  if (!limit.ok || limit.value === undefined) {
-    needs.limit = `Enter a whole number from 1 to ${MAX_REPLAY_LIMIT}.`;
-  }
-  if (draft.triggerKind === "tool" && !draft.triggerToolName.trim()) {
-    needs.trigger = "Choose a tool that makes this event.";
-  }
-  if (draft.triggerKind === "url" && !savedPost && !draft.triggerUrl.trim()) {
-    needs.trigger = "Enter a URL that makes this event.";
-  }
-  return needs;
+  return (
+    !draft.eventName.trim() ||
+    !limit.ok ||
+    limit.value === undefined ||
+    (draft.triggerKind === "tool" && !draft.triggerToolName.trim()) ||
+    (draft.triggerKind === "url" && !savedPost && !draft.triggerUrl.trim())
+  );
 }
 
 export function defaultModeDraft(

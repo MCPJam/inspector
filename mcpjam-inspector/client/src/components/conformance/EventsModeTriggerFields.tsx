@@ -1,7 +1,6 @@
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Button } from "@mcpjam/design-system/button";
-import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import {
   Select,
@@ -30,7 +29,6 @@ export function EventsModeTriggerFields({
   serverTools,
   onChange,
   canWait = true,
-  need,
 }: {
   post?: PostControls;
   /** The delivery modes, for the field names a screen reader says. */
@@ -40,14 +38,7 @@ export function EventsModeTriggerFields({
   onChange: (patch: Partial<ModeDraft>) => void;
   /** False for a check that must make the events itself, many in a row. */
   canWait?: boolean;
-  /** The missing tool or URL, shown in red. */
-  need?: string;
 }) {
-  const needId = useId();
-  const invalid = {
-    "aria-invalid": Boolean(need),
-    "aria-describedby": need && needId,
-  };
   const selectedTool = useMemo(
     () =>
       serverTools.find((tool) => tool.name === draft.triggerToolName.trim()),
@@ -123,7 +114,6 @@ export function EventsModeTriggerFields({
                   <SelectTrigger
                     className="h-8 w-full text-xs *:data-[slot=select-value]:flex-1"
                     aria-label={`${label} MCP tool`}
-                    {...(toolSelectValue ? {} : invalid)}
                   >
                     <SelectValue placeholder="Choose a tool" />
                   </SelectTrigger>
@@ -147,7 +137,6 @@ export function EventsModeTriggerFields({
                 {toolSelectValue === CUSTOM_TOOL_VALUE && (
                   <Input
                     placeholder="Tool name (e.g. publish_event)"
-                    {...invalid}
                     value={draft.triggerToolName}
                     onChange={(e) =>
                       onChange({ triggerToolName: e.target.value })
@@ -159,15 +148,11 @@ export function EventsModeTriggerFields({
             ) : (
               <Input
                 placeholder="Tool name (e.g. publish_event)"
-                {...invalid}
                 value={draft.triggerToolName}
                 onChange={(e) => onChange({ triggerToolName: e.target.value })}
                 className="h-8 w-full text-xs"
               />
             )}
-            <FieldError id={needId} className="text-xs">
-              {need}
-            </FieldError>
           </div>
 
           {draft.triggerToolName.trim() && (
@@ -256,14 +241,10 @@ export function EventsModeTriggerFields({
               )}
               <Input
                 placeholder="https://api.example.com/trigger-event"
-                {...invalid}
                 value={draft.triggerUrl}
                 onChange={(e) => onChange({ triggerUrl: e.target.value })}
                 className="h-8 w-full text-xs"
               />
-              <FieldError id={needId} className="text-xs">
-                {need}
-              </FieldError>
               <SchemaOrJsonArgsField
                 label="POST JSON body"
                 valueJson={draft.triggerUrlBodyJson}

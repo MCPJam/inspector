@@ -37,7 +37,7 @@ import {
 } from "./events-conformance-draft";
 import {
   eventsCheckSelection,
-  eventsInputNeeds,
+  eventsCheckNeedsInput,
   type EventsCheckInputs,
 } from "./events-check-selection";
 import { defaultEventsPicks, eventsProfile, type discoverEvents } from "./events-defaults";
@@ -135,7 +135,7 @@ export function eventsCheckInputs({
     const fires =
       named &&
       usesTrigger &&
-      !eventsInputNeeds(check, draft, { events, posts });
+      !eventsCheckNeedsInput(check, draft, { events, posts });
     const built = buildEventsModeTargets({
       activeModes: [mode],
       triggerModes: fires && !(check.needsReceiver && noReceiver) ? [mode] : [],

@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import { preparePosts, type PostStore } from "../SavedEventPosts";
-import { defaultModeDraft, replayLimitNeeds } from "../events-conformance-draft";
+import { defaultModeDraft, replayLimitNeedsInput } from "../events-conformance-draft";
 import { EventsModeTriggerFields } from "../EventsModeTriggerFields";
 import { savedPostUrl } from "@/shared/conformance-events-input";
 
@@ -41,9 +41,9 @@ it("shows only masks and offers replacement and deletion", () => {
   expect(remove).toHaveBeenCalledWith("old");
 });
 it("asks for a URL only when none is saved", () => {
-  const need = "Enter a URL that makes this event.";
-  expect(replayLimitNeeds(draft, false).trigger).toBe(need);
-  expect(replayLimitNeeds(draft, true).trigger).toBeUndefined();
+  const filled = { ...draft, eventName: "order", replayLimit: "2" };
+  expect(replayLimitNeedsInput(filled, false)).toBe(true);
+  expect(replayLimitNeedsInput(filled, true)).toBe(false);
 });
 it("only passes references to the run, keeping custom headers transient", async () => {
   const store: PostStore = {

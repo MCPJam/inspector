@@ -39,6 +39,7 @@ import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   savedCheckDraft,
   resolveCompatibleDeliveryModes,
+  testedModes,
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
@@ -49,7 +50,7 @@ import { NeedsInputTag } from "./ConformanceCheckRows";
 import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
-  eventsInputNeeds,
+  eventsCheckNeedsInput,
   eventsMissingInput,
 } from "./events-check-selection";
 import {
@@ -256,8 +257,6 @@ function EventsSection({
     noReceiver: blocked,
     events,
   });
-  const needsFor = (check: (typeof EVENTS_RULE_CHECK_CATALOG)[number]) =>
-    eventsInputNeeds(check, draftFor(check.id), { events, posts });
   // As in the other suites, a picked check with no input shows unticked. It
   // still goes in the run, which says what it needs and takes no points for it.
   const missingInput = new Map<string, string>();
@@ -266,7 +265,10 @@ function EventsSection({
       events: catalogEvents,
       modes: compatibleModes,
       noWebhookUrl,
-      needs: needsFor(check),
+      needsInput: eventsCheckNeedsInput(check, draftFor(check.id), {
+        events,
+        posts,
+      }),
     });
     if (hint && !disabled.has(check.id)) missingInput.set(check.id, hint);
   }
@@ -381,7 +383,7 @@ function EventsSection({
           const draft = draftFor(id);
           return (
             <EventsModeCheckCard
-              modes={entry.modes}
+              modes={testedModes(hosted, entry.modes)}
               draft={draft}
               post={posts && {
                 loading: !posts.saved,
@@ -400,7 +402,6 @@ function EventsSection({
               showTrigger={entry.usesTrigger}
               namesOffLimits={entry.namesOffLimits}
               takesReplayLimit={entry.takesReplayLimit}
-              needs={checkIds.includes(entry.id) ? needsFor(entry) : undefined}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
               serverTools={serverTools}
