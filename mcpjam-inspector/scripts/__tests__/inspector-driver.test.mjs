@@ -226,7 +226,7 @@ test("allowlist kinds match exactly, by HTTP family, or all", () => {
   );
 });
 
-test("the shipped allowlist parses and every rule says why", () => {
+test("the shipped allowlist parses, says why, and allows only known redirects", () => {
   const path = join(
     import.meta.dirname,
     "..",
@@ -234,33 +234,7 @@ test("the shipped allowlist parses and every rule says why", () => {
   );
   const rules = parseAllowlist(JSON.parse(readFileSync(path, "utf8")), path);
   for (const rule of rules) assert.ok(rule.reason.length > 10);
-  const evals = {
-    id: "evals",
-    canonicalPath: "/evals",
-    routePatterns: ["evals"],
-  };
-  const redirect = (finalUrl) => ({
-    kind: "wrong-route",
-    text: routeMismatch({
-      requestedUrl: `${BASE}/evals`,
-      finalUrl,
-      surface: evals,
-    }),
-  });
-  assert.ok(findAllowRule(rules, redirect(`${BASE}/p/abc/evaluate`)));
-  assert.equal(
-    findAllowRule(rules, redirect("http://127.0.0.1:6275/p/abc/evaluate")),
-    undefined,
-  );
-});
-
-test("climbs and reports may redirect to Servers and nowhere else", () => {
-  const path = join(
-    import.meta.dirname,
-    "..",
-    "inspector-driver.allowlist.json",
-  );
-  const rules = parseAllowlist(JSON.parse(readFileSync(path, "utf8")), path);
+  // Behind a flag, these may send the user to Servers and nowhere else.
   for (const id of ["climbs", "reports"]) {
     const landedOn = (finalUrl) =>
       findAllowRule(rules, {
@@ -284,6 +258,24 @@ test("climbs and reports may redirect to Servers and nowhere else", () => {
       assert.equal(findAllowRule(rules, { kind, text }), undefined, kind);
     }
   }
+  const evals = {
+    id: "evals",
+    canonicalPath: "/evals",
+    routePatterns: ["evals"],
+  };
+  const redirect = (finalUrl) => ({
+    kind: "wrong-route",
+    text: routeMismatch({
+      requestedUrl: `${BASE}/evals`,
+      finalUrl,
+      surface: evals,
+    }),
+  });
+  assert.ok(findAllowRule(rules, redirect(`${BASE}/p/abc/evaluate`)));
+  assert.equal(
+    findAllowRule(rules, redirect("http://127.0.0.1:6275/p/abc/evaluate")),
+    undefined,
+  );
 });
 
 test("failing kinds are errors, failed requests and 4xx/5xx, never warnings", () => {
