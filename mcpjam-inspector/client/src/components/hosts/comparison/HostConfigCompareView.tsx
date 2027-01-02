@@ -1,3 +1,4 @@
+import { useComparisonCopy } from "./use-comparison-copy";
 import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import {
   useCallback,
@@ -1435,7 +1436,6 @@ export function ShareComparisonDialog({
 }) {
   const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
 
   const shareUrl = useMemo(
@@ -1444,21 +1444,14 @@ export function ShareComparisonDialog({
     [selectedHostIds, searchQuery, fields, capabilityFieldId]
   );
 
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-    } catch {
-      // The modal still shows a selectable URL when the browser blocks clipboard access.
-      console.debug("Comparison link clipboard write failed");
-      if (copyOnShare) setOpen(true);
-      return;
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
-  }, [copyOnShare, shareUrl]);
+  const { copied, handleCopy, triggerRef } = useComparisonCopy(
+    shareUrl,
+    copyOnShare ? () => setOpen(true) : undefined,
+  );
 
   const trigger = (
       <Button
+        ref={triggerRef}
         type="button"
         variant="outline"
         size={iconOnly ? "icon" : "sm"}

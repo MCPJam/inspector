@@ -1,3 +1,4 @@
+import { hostConfigField } from "@/lib/host-config-field-schema";
 import { useCaniuseTheme } from "@/lib/use-caniuse-theme";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
@@ -398,7 +399,14 @@ export function CaniuseCapabilityPage({
                     use only the clients we tested.
                   </p>
                 )}
-                <ClientMap coverage={coverage} />
+                <ClientMap
+                  coverage={coverage}
+                  caveatField={
+                    capability.field.id === extensionFieldId("skills")
+                      ? hostConfigField("capabilities.skillsExtension")
+                      : undefined
+                  }
+                />
               </section>
             </>
           ) : (

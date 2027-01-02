@@ -19,7 +19,7 @@ import {
   usesTasksDeclaration,
 } from "./caniuse-extension-probes";
 import { sliceLabel } from "./caniuse-coverage";
-import { getSupportLevel } from "./support-level";
+import { getCapabilityCaveats, getSupportLevel } from "./support-level";
 import { SupportChip } from "./support-chip";
 import { useTouchTooltip } from "./use-touch-tooltip";
 
@@ -32,9 +32,10 @@ function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
     if (advertised != null) {
       return advertised ? "Advertised" : "Not advertised";
     }
-    return hostConfigField("capabilities.skillsExtension").read(config)
-      ? "Advertised in profile"
-      : null;
+    const field = hostConfigField("capabilities.skillsExtension");
+    const [cliNote] = getCapabilityCaveats(field, config);
+    if (cliNote) return cliNote;
+    return field.read(config) ? "Advertised in profile" : null;
   }
   if (fieldId === extensionFieldId("events")) {
     return eventModes(config)?.map(sliceLabel).join(" - ") || null;

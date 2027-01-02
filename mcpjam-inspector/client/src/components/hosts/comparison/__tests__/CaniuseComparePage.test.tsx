@@ -307,6 +307,31 @@ describe("CaniuseComparePage", () => {
     expect(screen.getByRole("listbox").scrollTop).toBe(0);
   });
 
+  it("clears the copy feedback timer when leaving the comparison", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/compare?hosts=preset:claude-code"]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    const schedule = vi.spyOn(window, "setTimeout");
+    const cancel = vi.spyOn(window, "clearTimeout");
+    try {
+      const share = screen.getByRole("button", { name: "Copy comparison link" });
+      await user.click(share);
+      expect(await within(share).findByText("Link copied")).toBeInTheDocument();
+      const index = schedule.mock.calls.findIndex(([, delay]) => delay === 2000);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const timer = schedule.mock.results[index].value;
+      expect(cancel).not.toHaveBeenCalledWith(timer);
+      unmount();
+      expect(cancel).toHaveBeenCalledWith(timer);
+    } finally {
+      schedule.mockRestore();
+      cancel.mockRestore();
+    }
+  });
+
   it("copies the exact comparison on the first click and hides gated verification", async () => {
     const query = "toolResult.content.image";
     const user = userEvent.setup();

@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { toast } from "sonner";
+import { MemoryRouter } from "react-router";
 import { ConvexError } from "convex/values";
 import { OrganizationsTab } from "../OrganizationsTab";
 import { getCurrentPlanRenewalLine } from "../organization/OrganizationCurrentPlanPanel";
@@ -293,7 +294,13 @@ function renderAutoCheckoutTab(options?: {
     );
   }
 
-  return render(<Harness />);
+  return render(
+    <MemoryRouter
+      initialEntries={["/organizations/org-1/plans?billing_from=pricing_deep_link"]}
+    >
+      <Harness />
+    </MemoryRouter>,
+  );
 }
 
 function getPlanColumn(planName: string): HTMLElement {
@@ -1208,6 +1215,7 @@ describe("OrganizationsTab billing", () => {
         billingStatus: billingStatusFixture({
           plan: "free",
           effectivePlan: "free",
+          billingInterval: null,
         }),
       }),
     );
@@ -1216,6 +1224,31 @@ describe("OrganizationsTab billing", () => {
       <OrganizationsTab organizationId="org-1" section="plans" />,
     );
     view.rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
+    expect(
+      trackMock.mock.calls.filter(([event]) => event === "billing_interval_shown"),
+    ).toEqual([
+      [
+        "billing_interval_shown",
+        expect.objectContaining({
+          entry_point: "plans_page",
+          billing_interval: "monthly",
+          can_manage_billing: true,
+        }),
+      ],
+    ]);
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
+        name: /Annual/,
+      }),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_switched",
+      expect.objectContaining({
+        entry_point: "plans_page",
+        previous_billing_interval: "monthly",
+        billing_interval: "annual",
+      }),
+    );
 
     await waitFor(() => {
       const impressions = trackMock.mock.calls.filter(
@@ -1230,6 +1263,41 @@ describe("OrganizationsTab billing", () => {
         }),
       );
     });
+  });
+
+  it("shows prices and records the interval once catalog and billing are ready", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({ isLoadingBilling: true }),
+    );
+    const view = render(
+      <OrganizationsTab organizationId="org-1" section="plans" />,
+    );
+    expect(
+      within(screen.getByTestId("compare-plans-card")).queryByRole("radio"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("compare-plans-card")).queryByRole("table"),
+    ).not.toBeInTheDocument();
+    expect(trackMock.mock.calls.some(([event]) => event === "billing_interval_shown")).toBe(false);
+
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({ billingStatus: billingStatusFixture() }),
+    );
+    view.rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
+    expect(within(screen.getByTestId("compare-plans-card")).getByRole("table")).toBeVisible();
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_shown",
+      expect.objectContaining({ billing_interval: "monthly" }),
+    );
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
+        name: /Annual/,
+      }),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_switched",
+      expect.objectContaining({ billing_interval: "annual" }),
+    );
   });
 
   it("resets paid plan comparison cadence and reports a fresh impression on organization switch", async () => {
@@ -1289,6 +1357,13 @@ describe("OrganizationsTab billing", () => {
           ([event]) => event === "billing_plans_viewed",
         ),
       ).toHaveLength(2),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_shown",
+      expect.objectContaining({
+        organization_id: "org-2",
+        billing_interval: "monthly",
+      }),
     );
   });
 
@@ -2947,6 +3022,27 @@ describe("OrganizationsTab billing", () => {
     expect(upsell.getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
   });
 
+  it("tracks a single Plans switch from the Free plan Team offer", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({ billingStatus: billingStatusFixture() }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+    const offer = within(screen.getByTestId("free-plan-team-upsell"));
+    fireEvent.click(offer.getByRole("radio", { name: /^Annual/ }));
+    expect(
+      trackMock.mock.calls.filter(([event]) => event === "billing_interval_switched"),
+    ).toEqual([
+      [
+        "billing_interval_switched",
+        expect.objectContaining({
+          entry_point: "plans_page",
+          previous_billing_interval: "monthly",
+          billing_interval: "annual",
+        }),
+      ],
+    ]);
+  });
+
   it("updates pricing when the billing interval toggle changes", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
@@ -3587,8 +3683,13 @@ describe("OrganizationsTab billing", () => {
       }),
     );
 
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
+    render(
+      <MemoryRouter
+        initialEntries={["/organizations/org-1/plans?billing_from=sidebar_credits"]}
+      >
+        <OrganizationsTab organizationId="org-1" section="plans" />
+      </MemoryRouter>,
+    );
     fireEvent.click(
       within(getPlanColumn("Pro")).getByRole("button", { name: "Downgrade" }),
     );
@@ -3615,6 +3716,10 @@ describe("OrganizationsTab billing", () => {
     });
     expect(toast.success).toHaveBeenCalledWith(
       "Plan change scheduled for renewal.",
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_flow_started",
+      expect.objectContaining({ entry_point: "sidebar_credits" }),
     );
   });
 
@@ -3660,12 +3765,115 @@ describe("OrganizationsTab billing", () => {
     expect(toasted).not.toContain("billing_plan_change_requires_support");
   });
 
+  it("keeps the Plans referrer and selected interval through /upgrade", () => {
+    openUpgradePageMock.mockClear();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "free",
+          effectivePlan: "free",
+          catalogPlanId: "free",
+          priceModel: "free",
+          billingInterval: null,
+        }),
+        planCatalog: createV2PlanCatalog(),
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/organizations/org-1/plans?billing_from=sidebar_credits"]}>
+        <OrganizationsTab organizationId="org-1" section="plans" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", { name: /Annual/ }),
+    );
+    fireEvent.click(
+      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
+    );
+    expect(openUpgradePageMock).toHaveBeenCalledWith(
+      expect.stringContaining("/upgrade?plan=team&interval=annual&source=sidebar_credits"),
+    );
+    expect(trackMock).not.toHaveBeenCalledWith(
+      "billing_handoff_succeeded",
+      expect.anything(),
+    );
+  });
+
   describe("with the upgrade-page flag off", () => {
     beforeEach(() => {
       openUpgradePageMock.mockClear();
       mockUseFeatureFlagEnabled.mockImplementation(
         (key: unknown) => key !== "upgrade-page-enabled",
       );
+    });
+
+    it("opens the plan confirmation for a billing deep link instead of checking out", async () => {
+      const startPlanChange = vi.fn().mockResolvedValue({
+        kind: "checkout",
+        checkoutUrl: "https://stripe.test/checkout",
+      });
+      mockUseOrganizationBilling.mockReturnValue(
+        createBillingHookState({
+          billingStatus: billingStatusFixture(),
+          startPlanChange,
+        }),
+      );
+
+      const { openSpy, reservedTab } = mockReservedBillingTab();
+      const navigateBillingInSameTab = vi.fn();
+      const onCheckoutIntentConsumed = vi.fn();
+
+      renderAutoCheckoutTab({
+        onCheckoutIntentConsumed,
+        navigateBillingInSameTab,
+      });
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Confirm your plan",
+      });
+      expect(within(dialog).getByText("Team")).toBeInTheDocument();
+      expect(within(dialog).getByRole("radio", { name: /Annual/ })).toBeChecked();
+      await waitFor(() => {
+        expect(onCheckoutIntentConsumed).toHaveBeenCalled();
+      });
+      expect(startPlanChange).not.toHaveBeenCalled();
+      expect(navigateBillingInSameTab).not.toHaveBeenCalled();
+      expect(openSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole("radio", { name: /Monthly/ }));
+      expect(trackMock).toHaveBeenCalledWith(
+        "plans_upgrade_confirm_interval_selected",
+        expect.objectContaining({
+          entry_point: "pricing_deep_link",
+          previous_billing_interval: "annual",
+          billing_interval: "monthly",
+        }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.queryByTestId("billing-deep-link-redirect"),
+        ).not.toBeInTheDocument();
+      });
+
+      fireEvent.click(within(dialog).getByTestId("plan-confirm-cta"));
+      await waitFor(() => {
+        expect(startPlanChange).toHaveBeenCalledWith(
+          expect.stringContaining("/organizations/org-1/billing"),
+          "team",
+          "monthly",
+          { confirmPaidPlanChange: true },
+        );
+      });
+      expect(trackMock).toHaveBeenCalledWith(
+        "billing_handoff_succeeded",
+        expect.objectContaining({
+          entry_point: "pricing_deep_link",
+          billing_interval: "monthly",
+          outcome: "checkout_handoff",
+        }),
+      );
+      expect(openSpy).toHaveBeenCalledWith("", "_blank");
+      expect(reservedTab.location.href).toBe("https://stripe.test/checkout");
+      openSpy.mockRestore();
     });
 
     it("confirms a billing deep link here, as before /upgrade", async () => {

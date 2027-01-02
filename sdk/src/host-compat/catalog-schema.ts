@@ -197,6 +197,7 @@ const hostCatalogMetadataSchema = z.object({
     .array(z.enum(["webmcp", "apps.appTools.mcpApps", "apps.appTools.webmcp"]))
     .optional(),
   supportedProtocolVersions: z.array(z.string()).optional(),
+  mcpSkillsInteractiveSince: z.string().min(1).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),
   compatibilityEvidence: hostCompatibilityEvidenceSchema.optional(),
