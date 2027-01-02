@@ -1,0 +1,6 @@
+// The runtime settings of ../../wrangler.jsonc, without its bindings.
+{
+  "name": "platform-privacy-test",
+  "compatibility_date": "2025-03-10",
+  "compatibility_flags": ["nodejs_compat"]
+}
