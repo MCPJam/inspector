@@ -29,6 +29,10 @@ const CLASSES = [
   "AbortError",
   "EvalReportingError",
 ];
+// A minified bundle can hold megabytes on one line: the desktop server chunk has
+// a line over six million characters long. A lower limit drops real columns, and
+// a frame without its column maps to the wrong source.
+const MAX_COLUMN = 100_000_000;
 const LEVELS = ["fatal", "error", "warning", "info", "debug", "log"];
 const TAGS: Record<string, readonly string[]> = {
   deployment: ["hosted", "self_hosted"],
@@ -125,7 +129,7 @@ function frames(
     const filename = catalog.frameOutputNames?.[ownedFile] ?? ownedFile;
     const lineno = bounded(frame.lineno, 1000000);
     if (lineno === undefined || !Number.isInteger(lineno) || lineno < 1) continue;
-    const column = bounded(frame.colno, 1000000);
+    const column = bounded(frame.colno, MAX_COLUMN);
     const colno = column !== undefined && Number.isInteger(column) ? column : undefined;
     kept.push({
       filename,
@@ -135,6 +139,27 @@ function frames(
     });
   }
   return { frames: kept, dropped: values.length - kept.length };
+}
+
+/**
+ * Why an event has or lacks a stack, so a report without one is not read as a
+ * lost one. `withheld`: an exception's frames arrived and none was ours to send.
+ * `missing`: it arrived without frames. `inapplicable`: nothing was thrown.
+ */
+function stackState(
+  source: Fields,
+  kept: number
+): "retained" | "withheld" | "missing" | "inapplicable" {
+  if (kept > 0) return "retained";
+  const { values } = telemetryRecord(source.exception);
+  if (!Array.isArray(values) || !values.length) return "inapplicable";
+  const arrived = values.some((value) => {
+    const stack = telemetryRecord(telemetryRecord(value).stacktrace).frames;
+    if (!Array.isArray(stack) || !stack.length) return false;
+    // The browser SDK invents one "?" frame for the page when a stack is empty.
+    return stack.length > 1 || telemetryRecord(stack[0]).function !== "?";
+  });
+  return arrived ? "withheld" : "missing";
 }
 
 function exceptions(input: unknown, catalog: TelemetryCatalog) {
@@ -259,6 +284,8 @@ export function rebuildSentryEvent<T extends object>(
         .filter(Boolean)
     : [];
   const ownedFrames = chain.values.flatMap((value) => value.stacktrace?.frames ?? []);
+  // Computed here, never read from the event's own tags.
+  safeTags.stack_state = stackState(source, ownedFrames.length);
   const facts = rebuildSentryFacts(extra, options);
   const code = typeof facts.code === "string" ? facts.code : typeof facts.slug === "string" ? facts.slug : undefined;
   const capturedBy = typeof facts.event === "string" ? facts.event : undefined;
@@ -532,7 +559,15 @@ export function rebuildSentryFrameLocations<T extends object>(input: T, catalog:
     const values = telemetryRecord(value).frames;
     return (Array.isArray(values) ? values : []).map((frame) => String(telemetryRecord(frame).filename));
   });
-  return { ...result, ...sentryProtocolMetadata(files, catalog) } as T;
+  // Spans, transactions and replays share this path and have no stack to explain.
+  const reported = source.exception !== undefined || typeof source.message === "string";
+  return {
+    ...result,
+    ...(reported
+      ? { tags: { ...telemetryRecord(source.tags), stack_state: stackState(source, files.length) } }
+      : {}),
+    ...sentryProtocolMetadata(files, catalog),
+  } as T;
 }
 
 /**

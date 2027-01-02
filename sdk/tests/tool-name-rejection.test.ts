@@ -86,7 +86,7 @@ describe("tool name rejections", () => {
       { messages: [message] }
     );
     expect(event.fingerprint).toEqual([message, "unknown", "codex", "invalid"]);
-    expect(event.tags).toEqual(tags);
+    expect(event.tags).toEqual({ ...tags, stack_state: "inapplicable" });
     expect(JSON.stringify(event)).not.toContain("private");
   });
 });
