@@ -46,6 +46,14 @@ export const MODE_LABELS: Record<DeliveryModeKey, string> = {
 
 const ALL_MODES: readonly DeliveryModeKey[] = ["webhook", "poll", "push"];
 
+/** The modes a run here tests. Hosted cannot hold a push stream open. */
+export function testedModes(
+  hosted: boolean,
+  modes: readonly DeliveryModeKey[],
+): DeliveryModeKey[] {
+  return modes.filter((mode) => !hosted || mode !== "push");
+}
+
 export function extractServerDeliveryModes(catalog: {
   events?: Array<{ delivery?: string[] }>;
   support?: { capability?: Record<string, unknown> };
@@ -87,9 +95,7 @@ export function resolveCompatibleDeliveryModes({
   profile: EventsConformanceProfileInput;
   serverModes: readonly DeliveryModeKey[] | null;
 }): DeliveryModeKey[] {
-  const runtimeModes: readonly DeliveryModeKey[] = hosted
-    ? ["webhook", "poll"]
-    : ["webhook", "poll", "push"];
+  const runtimeModes = testedModes(hosted, ALL_MODES);
   const profileModes: readonly DeliveryModeKey[] =
     profile === "chatgpt" ? ["webhook"] : ALL_MODES;
   const checkModes = runtimeModes.filter((mode) => profileModes.includes(mode));

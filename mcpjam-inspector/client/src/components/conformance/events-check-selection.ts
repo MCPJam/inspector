@@ -9,6 +9,7 @@ import {
   eventsInModes,
   parseJsonObject,
   replayLimitNeedsInput,
+  testedModes,
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
@@ -43,13 +44,14 @@ export function eventsCheckSelection(
   const disabled = new Map<string, string>();
   const catalog = listed.map((check) => {
     const { id, title, description, modes, pushOnly } = check;
+    const label = modeLabels(testedModes(hosted, modes));
     if (!modes.some((mode) => compatibleModes.includes(mode))) {
       disabled.set(
         id,
-        hosted && pushOnly ? "Local only" : `${modeLabels(modes)} unavailable`,
+        hosted && pushOnly ? "Local only" : `${label} unavailable`,
       );
     }
-    const note = disabled.get(id) ?? modeLabels(modes);
+    const note = disabled.get(id) ?? label;
     return { id, title, description, note };
   });
   return {

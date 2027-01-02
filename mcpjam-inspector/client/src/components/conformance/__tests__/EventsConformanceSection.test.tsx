@@ -161,6 +161,28 @@ describe("Push-only and SHOULD Events checks", () => {
     expect(screen.getAllByText("Local only")).toHaveLength(1);
     expect(screen.getByLabelText(should)).toBeEnabled();
   });
+
+  it.each([
+    ["Polling, Webhook", "on hosted, which never tests push", true],
+    ["Polling, Push, Webhook", "in the local app", false],
+  ])("says %s %s", async (label, _, isHosted) => {
+    hosted.mockReturnValue(isHosted);
+    vi.mocked(loadEventsCatalog).mockResolvedValue({
+      ...catalog,
+      events: [
+        { name: "polled", delivery: ["poll"] },
+        { name: "streamed", delivery: ["push"] },
+      ],
+    });
+    render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByText("Reads every mode"));
+    // On the check's row, and as the title of its form.
+    expect(await screen.findAllByText(label)).toHaveLength(2);
+    fireEvent.click(await screen.findByText("Automatic"));
+    expect(screen.getByText("polled")).toBeVisible();
+    expect(Boolean(screen.queryByText("streamed"))).toBe(!isHosted);
+  });
 });
 
 describe("What Run takes from the Events form", () => {

@@ -23,6 +23,8 @@ describe("Events picker", () => {
     const hosted = eventsCheckSelection(true, ["webhook", "poll"], all, true);
     expect(hosted.catalog.map(({ id }) => id)).toEqual([...all]);
     expect(hosted.disabled).toEqual(new Map([["events-1", "Local only"]]));
+    // Hosted never tests push, so a check with more modes does not name it.
+    expect(hosted.catalog[1]).toMatchObject({ note: "Polling, Webhook" });
     expect(hosted.checkIds).toEqual([
       "events-2",
       "events-3",
@@ -43,7 +45,7 @@ describe("Events picker", () => {
       expect(off.checkIds).toEqual(ids);
       expect(off.disabled.size).toBe(0);
     }
-    // A check with another mode keeps push among its modes.
+    // A local run does test push, so the check still names it.
     expect(
       eventsCheckSelection(false, modes, all, false).catalog[0],
     ).toMatchObject({ id: "events-2", note: "Polling, Push, Webhook" });
@@ -73,5 +75,9 @@ describe("Events picker", () => {
     expect(checkIds).toEqual(["events-2", "events-3"]);
     expect(disabled.get("events-1")).toBe("Push unavailable");
     expect(disabled.get("events-4")).toBe("Webhook unavailable");
+    const hosted = eventsCheckSelection(true, [], all, true);
+    expect(hosted.disabled.get("events-2")).toBe(
+      "Polling, Webhook unavailable",
+    );
   });
 });

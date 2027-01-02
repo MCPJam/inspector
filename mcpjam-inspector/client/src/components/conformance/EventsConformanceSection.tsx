@@ -39,6 +39,7 @@ import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   savedCheckDraft,
   resolveCompatibleDeliveryModes,
+  testedModes,
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
@@ -382,7 +383,7 @@ function EventsSection({
           const draft = draftFor(id);
           return (
             <EventsModeCheckCard
-              modes={entry.modes}
+              modes={testedModes(hosted, entry.modes)}
               draft={draft}
               post={posts && {
                 loading: !posts.saved,
