@@ -2,7 +2,15 @@
  * Every `/api/*` request leaves exactly one ending in the log: a request row
  * for an ordinary response, or an opened + closed pair for a stream.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { Hono } from "hono";
 import { stream } from "hono/streaming";
 import { cors } from "hono/cors";
@@ -90,7 +98,10 @@ describe("request completion ledger", () => {
       throw new Error("synthetic");
     });
     app.get("/api/sse", () => new Response(finite(false), { headers: sse }));
-    app.get("/api/sse-fail", () => new Response(finite(true), { headers: sse }));
+    app.get(
+      "/api/sse-fail",
+      () => new Response(finite(true), { headers: sse }),
+    );
     app.get(
       "/api/ndjson",
       () => new Response(finite(false), { headers: ndjson }),
