@@ -48,7 +48,10 @@ import {
   generateRandomString,
   generateCodeChallenge,
 } from "./shared/pkce.js";
-import { AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER } from "./shared/required-metadata.js";
+import {
+  AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
+  validateAuthorizationServerEndpoints,
+} from "./shared/required-metadata.js";
 import {
   buildInitializeRequestBody,
   resolveInitializeProtocolVersion,
@@ -514,23 +517,7 @@ export const createDebugOAuthStateMachine = (
                 AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
               );
             }
-            if (!authServerMetadata.authorization_endpoint) {
-              throw new Error(
-                "Authorization server metadata missing 'authorization_endpoint'",
-              );
-            }
-            if (!authServerMetadata.token_endpoint) {
-              throw new Error(
-                "Authorization server metadata missing 'token_endpoint'",
-              );
-            }
-            if (
-              !authServerMetadata.response_types_supported?.includes("code")
-            ) {
-              throw new Error(
-                "Authorization server does not support 'code' response type",
-              );
-            }
+            validateAuthorizationServerEndpoints(authServerMetadata, authMode);
 
             const authServerResponseData = {
               status: finalResponseData.status,

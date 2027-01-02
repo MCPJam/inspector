@@ -50,6 +50,7 @@ import {
   AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
   describePkceMetadataNonConformance,
   selectAuthorizationServerFromResourceMetadata,
+  validateAuthorizationServerEndpoints,
 } from "./shared/required-metadata.js";
 import {
   classifyAuthorizationServerMetadataResponse,
@@ -861,23 +862,7 @@ export const createDebugOAuthStateMachine = (
                 AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER
               );
             }
-            if (!authServerMetadata.authorization_endpoint) {
-              throw new Error(
-                "Authorization server metadata missing 'authorization_endpoint'"
-              );
-            }
-            if (!authServerMetadata.token_endpoint) {
-              throw new Error(
-                "Authorization server metadata missing 'token_endpoint'"
-              );
-            }
-            if (
-              !authServerMetadata.response_types_supported?.includes("code")
-            ) {
-              throw new Error(
-                "Authorization server does not support 'code' response type"
-              );
-            }
+            validateAuthorizationServerEndpoints(authServerMetadata, authMode);
 
             const authServerResponseData = {
               status: finalResponseData.status,
@@ -910,6 +895,7 @@ export const createDebugOAuthStateMachine = (
             const pkceNonConformance = describePkceMetadataNonConformance(
               supportedMethods,
               "2025-11-25",
+              authMode,
             );
 
             // The response card already shows the complete metadata document.
