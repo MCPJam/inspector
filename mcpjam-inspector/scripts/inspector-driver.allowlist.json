@@ -28,6 +28,11 @@
     },
     {
       "kind": "wrong-route",
+      "match": "^asked for surface (climbs|reports) \\(/\\1\\), landed on /p/<id>/servers$",
+      "reason": "ClimbsRoute and ReportsRoute send the user to Servers while their flags (climbs-enabled, evaluation-reports) are off. Only an explicit false from PostHog redirects."
+    },
+    {
+      "kind": "wrong-route",
       "match": "^asked for surface (events|triggers) \\(/(events|triggers)\\), landed on /p/<id>/servers$",
       "reason": "EventsRoute and EventTriggersRoute in App.tsx send the user to Servers while the events flag (useEventsEnabled) is off. Only an explicit false from PostHog redirects, and the driver's guest and dev accounts have it off."
     },
