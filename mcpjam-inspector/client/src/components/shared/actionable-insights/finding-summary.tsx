@@ -364,6 +364,7 @@ export function FindingSummary({
   provenance,
   view,
   lead = false,
+  showCopy = true,
   context,
   onOpenEvidence,
   iterationRows = {},
@@ -373,6 +374,8 @@ export function FindingSummary({
   provenance: InsightsFindingProvenance | null;
   view: FindingView;
   lead?: boolean;
+  /** Report sections omit the per-finding copy action. */
+  showCopy?: boolean;
   context?: FindingPromptContext;
   onOpenEvidence?: (locator: FindingEvidenceLocator) => void;
   /** Recorded iterations by id, for the affected list. */
@@ -465,7 +468,9 @@ export function FindingSummary({
           ) : null}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <FindingDetailsLink onOpen={openWhy} />
-            <CopyFindingPrompt finding={finding} context={context} />
+            {showCopy ? (
+              <CopyFindingPrompt finding={finding} context={context} />
+            ) : null}
           </div>
         </section>
       </div>

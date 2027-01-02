@@ -34,6 +34,19 @@ const openDetails = () =>
   fireEvent.click(screen.getByRole("button", { name: "See details" }));
 
 describe("FindingSummary", () => {
+  it("offers copy by default and lets report sections hide it", () => {
+    const props = {
+      finding: finding(),
+      provenance: null,
+      view: "deterministic" as const,
+    };
+    const { rerender } = render(<FindingSummary {...props} />);
+    const name = "Copy investigation prompt";
+    expect(screen.getByRole("button", { name })).toBeVisible();
+    rerender(<FindingSummary {...props} showCopy={false} />);
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
   it("shows no stage or count line for an eval finding", () => {
     render(
       <FindingSummary
