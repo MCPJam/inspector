@@ -252,7 +252,7 @@ describe("worker usage events", () => {
           );
           for (const { url, headers, redirect } of requests) {
             expect(headers.get("DNT")).toBe(off ? "1" : null);
-            expect(redirect).toBe(off ? "error" : undefined);
+            expect(redirect).toBe(off ? "manual" : undefined);
             if (url.endsWith("/projects")) {
               expect(JSON.parse(headers.get("x-mcpjam-client") ?? "null")).toMatchObject({ kind: "mcp" });
             }

@@ -38,6 +38,7 @@
   "devDependencies": {
     "@mcpjam/testing": "*",
     "esbuild": "0.27.0",
+    "miniflare": "5.20261023.0-beta",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^26.6.3",
     "@types/react": "^19.3.0",

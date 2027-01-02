@@ -8,6 +8,6 @@ export function platformPrivacyOptions(
   if (!optedOut) return {};
   return {
     extraHeaders: { DNT: "1" },
-    fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
+    fetch: (input, init) => fetch(input, { ...init, redirect: "manual" }),
   };
 }
