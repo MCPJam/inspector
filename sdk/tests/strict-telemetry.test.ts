@@ -291,6 +291,9 @@ describe("XAA mint refusal tags", () => {
     expect(
       rebuildSentryEvent({ tags: { xaa_failure: "authorization_server_unknown" } })
         .tags
-    ).toEqual({ xaa_failure: "authorization_server_unknown" });
+    ).toEqual({
+      stack_state: "inapplicable",
+      xaa_failure: "authorization_server_unknown",
+    });
   });
 });

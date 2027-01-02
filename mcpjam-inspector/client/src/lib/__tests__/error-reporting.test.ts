@@ -404,6 +404,7 @@ describe("query correlation", () => {
         };
         const strict = rebuildSentryEvent(event, BROWSER_SENTRY_CATALOG);
         expect(strict.tags).toEqual({
+          stack_state: "missing",
           ...(knownQuery ? { convex_function: query } : {}),
           ...(knownSource ? { source } : {}),
         });
@@ -452,6 +453,7 @@ describe("query correlation", () => {
       BROWSER_SENTRY_CATALOG,
     );
     expect(strict.tags).toEqual({
+      stack_state: "missing",
       source: "convex_query_subscription",
       convex_function: "scenarios:listScenarios",
     });
