@@ -1,19 +1,27 @@
+import { recoveryUpstream } from "./recovery-upstreams.mjs";
 // Loaded only by the isolated next start process in the auth smoke test.
 const realFetch = globalThis.fetch;
 const claimed = new Set();
 let attempt = 1;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
+  const recovery = recoveryUpstream(url, init);
+  if (recovery) return recovery;
   if (url.hostname === "slack.com") {
     if (url.pathname === "/api/reactions.get") {
+      const ts = url.searchParams.get("timestamp");
+      const restricted = ts.endsWith(".000004");
       return Response.json({
         ok: true,
         channel: "fixture-channel",
         type: "message",
         message: {
-          user: "fixture-operator",
-          ts: url.searchParams.get("timestamp"),
-          text: "The staged MCP build is the one we want in production now, <@fixture-bot>."
+          user: restricted ? "U789" : "fixture-operator",
+          team: "T123",
+          ts,
+          text: restricted
+            ? "Deploy the webapp, <@fixture-bot>."
+            : "The staged MCP build is the one we want in production now, <@fixture-bot>."
         }
       });
     }

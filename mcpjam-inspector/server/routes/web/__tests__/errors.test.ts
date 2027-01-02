@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +26,8 @@ import {
   webErrorFromRoute,
 } from "../errors.js";
 import { isOriginCaptureHandled } from "../../../utils/error-origin-capture.js";
+
+enableMockTelemetry();
 
 describe("mapRuntimeError", () => {
   it("passes WebRouteError through unchanged", () => {

@@ -75,7 +75,10 @@ describe("/api/mcp/launcher", () => {
     expect(undo.tasks).toEqual([
       expect.objectContaining({ kind: "release", decision }),
     ]);
-    expect((await post("/attach/a1/released", { tabId: "t1" })).status).toBe(200);
+    const wrong = await post("/attach/a1/released", { tabId: "t1", projectId: "other" });
+    expect(wrong.status).toBe(404);
+    const ack = await post("/attach/a1/released", { tabId: "t1", projectId: decision.projectId });
+    expect(ack.status).toBe(200);
   });
 
   it("rejects a server with both or neither of url and command", async () => {

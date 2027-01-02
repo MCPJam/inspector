@@ -5,6 +5,10 @@
  * and retries once when a 401 is received in hosted mode.
  */
 
+import { checkProperty } from "@mcpjam/testing/property";
+import { deferred } from "@mcpjam/testing/unit";
+import { itWithClock } from "@/test/clock";
+import { webPost } from "@/lib/apis/web/base";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/lib/config", () => ({
@@ -264,3 +268,170 @@ describe("authFetch hosted 401 retry", () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+itWithClock(
+  "cancels only the caller waiting for a hosted bearer, including a retry",
+  async ({ advance }) => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const retry = draw.pick([false, true]);
+        const outcome = draw.pick(["abort", "timeout", "ready", "success"]);
+        const credential = deferred<string>();
+        const credentials = vi.mocked(getApiAuthorizationHeader).mockReset();
+        const send = vi.mocked(global.fetch).mockReset();
+        const controller = new AbortController();
+        const dispatch = vi.fn();
+        if (retry) {
+          credentials.mockResolvedValueOnce("Bearer first");
+          send.mockResolvedValueOnce(
+            Response.json(
+              { code: "RATE_LIMITED" },
+              { status: 429, headers: { "Retry-After": "0" } },
+            ),
+          );
+        }
+        credentials.mockReturnValueOnce(credential.promise);
+        send.mockResolvedValueOnce(Response.json({ success: true }));
+        const pending = webPost(
+          "/api/web/servers/validate",
+          {},
+          {
+            signal: controller.signal,
+            onAttemptDispatch: dispatch,
+          },
+        );
+        const settled = vi.fn();
+        const observed = pending.then(settled, settled);
+        await advance(10);
+        expect(credentials).toHaveBeenCalledTimes(retry ? 2 : 1);
+        const reason = new DOMException(
+          "cancelled",
+          outcome === "timeout" ? "TimeoutError" : "AbortError",
+        );
+        if (outcome === "ready") {
+          // Header resolved, but authFetch has not resumed to send yet.
+          credential.resolve("Bearer last");
+          await Promise.resolve();
+        }
+        if (outcome !== "success") controller.abort(reason);
+        await advance(0);
+        const early = settled.mock.calls.length;
+        if (outcome !== "ready") credential.resolve("Bearer last");
+        await observed;
+        const sent = outcome === "success";
+        expect(send).toHaveBeenCalledTimes(Number(retry) + Number(sent));
+        expect(early).toBe(sent ? 0 : 1);
+        expect(settled).toHaveBeenCalledOnce();
+        if (sent) {
+          expect(settled).toHaveBeenCalledWith({ success: true });
+          expect(send).toHaveBeenLastCalledWith(
+            "/api/web/servers/validate",
+            expect.objectContaining({
+              headers: expect.objectContaining({
+                Authorization: "Bearer last",
+              }),
+            }),
+          );
+        } else {
+          expect(settled.mock.calls[0][0]).toBe(reason);
+        }
+        expect(dispatch.mock.calls.flat()).toEqual([
+          ...(retry ? [false, true] : []),
+          false,
+          ...(sent ? [true] : []),
+        ]);
+        draw.saw(outcome);
+        if (retry) draw.saw("retry");
+      },
+      { everyCase: true, maxCases: 8, maxMs: 1000 },
+    );
+    expect(cases).toBe(8);
+    expect(saw).toEqual({
+      abort: 2,
+      timeout: 2,
+      ready: 2,
+      success: 2,
+      retry: 4,
+    });
+  },
+);
+
+itWithClock(
+  "stops one caller waiting on a shared guest refresh without cancelling its peer",
+  async ({ advance }) => {
+    const { cases, saw } = await checkProperty(
+      async (draw) => {
+        const outcome = draw.pick(["abort", "timeout", "ready", "complete"]);
+        const token = draw.pick(["fresh", null]);
+        const refresh = deferred<string | null>();
+        const started = deferred<void>();
+        const controller = new AbortController();
+        const { signal } = controller;
+        const add = vi.spyOn(signal, "addEventListener");
+        const remove = vi.spyOn(signal, "removeEventListener");
+        const credentials = vi.mocked(getApiAuthorizationHeader);
+        credentials.mockReset().mockResolvedValue("Bearer first");
+        vi.mocked(shouldRetryApiAuth401).mockReturnValue(true);
+        const renew = vi.mocked(forceRefreshGuestSession);
+        renew.mockReset().mockImplementation(() => {
+          if (renew.mock.calls.length === 2) started.resolve();
+          return refresh.promise;
+        });
+        const send = vi.mocked(global.fetch).mockReset();
+        send.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+        send.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+        send.mockImplementation(async () => Response.json({ success: true }));
+        const path = "/api/web/servers/validate";
+        const settle = vi.fn();
+        const request = authFetch(path, { signal }).then(settle, settle);
+        const peer = authFetch(path);
+        await started.promise;
+        const reason = new DOMException(
+          "cancelled",
+          outcome === "timeout" ? "TimeoutError" : "AbortError",
+        );
+        if (outcome === "ready") {
+          refresh.resolve(token);
+          await Promise.resolve();
+        }
+        if (outcome !== "complete") controller.abort(reason);
+        await advance(0);
+        const early = settle.mock.calls.length;
+        const removedBeforeRefresh = remove.mock.calls.length;
+        if (outcome !== "ready") refresh.resolve(token);
+        const [, other] = await Promise.all([request, peer]);
+        expect(other.status).toBe(token ? 200 : 401);
+        expect(settle).toHaveBeenCalledOnce();
+        if (outcome === "complete") {
+          expect(settle.mock.calls[0][0].status).toBe(other.status);
+        } else {
+          expect(early).toBe(1);
+          expect(settle.mock.calls[0][0]).toBe(reason);
+          expect(removedBeforeRefresh).toBe(add.mock.calls.length);
+        }
+        expect(send).toHaveBeenCalledTimes(
+          2 + (token ? (outcome === "complete" ? 2 : 1) : 0),
+        );
+        expect(add.mock.calls.length).toBeGreaterThan(0);
+        for (const [type, listener] of add.mock.calls) {
+          if (type === "abort")
+            expect(remove).toHaveBeenCalledWith("abort", listener);
+        }
+        add.mockRestore();
+        remove.mockRestore();
+        draw.saw(outcome);
+        draw.saw(token ? "refreshed" : "refused");
+      },
+      { everyCase: true, maxCases: 8, maxMs: 1000 },
+    );
+    expect(cases).toBe(8);
+    expect(saw).toEqual({
+      abort: 2,
+      timeout: 2,
+      ready: 2,
+      complete: 2,
+      refreshed: 4,
+      refused: 4,
+    });
+  },
+);

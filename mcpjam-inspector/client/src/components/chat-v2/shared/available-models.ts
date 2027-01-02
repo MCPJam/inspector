@@ -1,4 +1,5 @@
 import type { ProviderTokens } from "@/hooks/use-ai-provider-keys";
+import { HOSTED_MODELS_WITHOUT_TOOLS } from "@/shared/hosted-model-ids.generated";
 import {
   hostedModelDefinitionsFromSnapshot,
   isMCPJamGuestAllowedModel,
@@ -8,6 +9,7 @@ import {
 } from "@/shared/types";
 import type { CustomProvider, ModelSelection } from "@mcpjam/sdk/browser";
 import { HOSTED_MODE } from "@/lib/config";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import {
   ORG_KEYS_MODEL_REASON,
   ORG_POLICY_LOADING_REASON,
@@ -22,6 +24,14 @@ import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import { findModelForStoredChoice, modelRowKey } from "./model-selection";
 
 export { ORG_KEYS_MODEL_REASON, ORG_POLICY_LOADING_REASON };
+
+/** Only use the snapshot for hosted rows without live catalog evidence. */
+export function lacksToolCalling(model: ModelDefinition): boolean {
+  if (model.observations?.tools || model.catalogObservedAt !== undefined) {
+    return modelObservationStatus(model, "tools") === "unsupported";
+  }
+  return model.hosted === true && HOSTED_MODELS_WITHOUT_TOOLS.has(model.id);
+}
 
 // Kept separate from model-helpers so tests can mock the per-source
 // builders (buildAvailableModels / buildAvailableModelsFromOrgConfig)
@@ -58,7 +68,7 @@ export function applyGuestModelLocks(
 }
 
 export const OUT_OF_CREDITS_MODEL_REASON =
-  "Out of MCPJam credits. View your organization's credit options or wait for your allowance to renew.";
+  `${OUT_OF_CREDITS_LABEL}. View your organization's credit options or wait for your allowance to renew.`;
 
 /**
  * Once the org/guest is out of MCPJam credits, MCPJam-provided ("free")

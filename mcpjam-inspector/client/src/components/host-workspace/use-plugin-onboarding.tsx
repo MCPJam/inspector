@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  createThreadAppApi,
-  type PluginOnboardingTarget,
-  type ThreadAppScope,
-} from "./thread-app-api";
+import type { PluginOnboardingTarget, ThreadAppScope } from "./thread-app-api";
+import { createThreadAppApi } from "./inspector-apps";
 import type {
   PluginOnboardingConversation,
   PluginOnboardingSpec,

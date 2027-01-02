@@ -22,6 +22,10 @@ import {
   type ExtensionOperationProfile,
 } from "@/lib/extension-operation-health";
 import {
+  useClientPageServices,
+  type TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
+import {
   compileComposerForm,
   logComposerFormDiagnostics,
 } from "./form-diagnostics";
@@ -145,6 +149,7 @@ export function HostedMrtrHost({
   hostProfile?: ExtensionOperationProfile;
 } = {}) {
   const isPrimary = useIsPrimaryHostedMrtrHost();
+  const { telemetry } = useClientPageServices();
   const rounds = useHostedMrtrStore((s) => s.rounds);
   const responding = useHostedMrtrStore((s) => s.responding);
   const collection = useHostedMrtrStore((s) => s.collection);
@@ -212,7 +217,7 @@ export function HostedMrtrHost({
     // rejection themselves; ordinary dialogs keep their existing error path.
     try {
       await (activeRound.pluginFormProfile
-        ? answerPluginRound(activeRound, next, answer.action, hostProfile)
+        ? answerPluginRound(activeRound, next, answer.action, hostProfile, telemetry)
         : submit(activeRound.key, next));
     } catch (err) {
       if (activeRound.pluginFormProfile) throw err;
@@ -365,6 +370,7 @@ function answerPluginRound(
   responses: Record<string, MrtrElicitationResponse>,
   action: "accept" | "decline" | "cancel",
   hostProfile: ExtensionOperationProfile | undefined,
+  telemetry: TelemetrySink,
 ) {
   return observeExtensionOperation(
     {
@@ -372,6 +378,7 @@ function answerPluginRound(
       profile: round.hostProfile ?? hostProfile,
       choice: formChoice(action),
       applied: (sent) => sent?.applied,
+      telemetry,
     },
     () => useHostedMrtrStore.getState().submit(round.key, responses),
   );
@@ -401,6 +408,7 @@ function ComposerMrtrRound({
 }) {
   const scope = round.pluginFormServiceScope!;
   const serverName = round.serverName?.trim() || round.serverId;
+  const { telemetry } = useClientPageServices();
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<
     Record<string, MrtrElicitationResponse>
@@ -444,7 +452,7 @@ function ComposerMrtrRound({
       }
     }
     // A rejected submit keeps the round (and the card) for a retry.
-    await answerPluginRound(round, next, action, hostProfile);
+    await answerPluginRound(round, next, action, hostProfile, telemetry);
   };
   const profile: PluginFormProfile = {
     ...round.pluginFormProfile!,

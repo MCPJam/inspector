@@ -237,7 +237,8 @@ function tryParseJsonPayload(value: string): BillingErrorPayload | null {
     // ignore
   }
 
-  const jsonMatch = value.match(/\{[\s\S]*\}$/);
+  // Without its closing brace the pattern would rescan from every "{".
+  const jsonMatch = value.endsWith("}") ? value.match(/\{[\s\S]*\}$/) : null;
   if (!jsonMatch) {
     return null;
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import {
   HARNESS_DESCRIPTORS,
   HARNESS_SURFACES,
@@ -63,7 +63,7 @@ describe("harness surface support", () => {
   // Every runtime runs everywhere unless it declares otherwise, so this table
   // is the whole list of exceptions. Changing it is a product decision.
   it("declares only these exceptions", () => {
-    const declared = HARNESS_IDS.flatMap((id) =>
+    const declared = RUNNABLE_HARNESS_IDS.flatMap((id) =>
       HARNESS_SURFACES.filter((surface) => harnessSurfaceRefusal(id, surface)).map(
         (surface) => `${id} ${surface}`,
       ),

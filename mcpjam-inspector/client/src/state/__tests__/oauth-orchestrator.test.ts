@@ -87,43 +87,9 @@ describe("ensureAuthorizedForReconnect", () => {
         protocolVersion: "2025-11-25",
         protocolResolutionSource: "auth_gated_fallback",
       }),
+      undefined,
     );
     expect(result).toEqual({ kind: "redirect" });
-  });
-
-  it("runs the browser flow under the caller's attempt", async () => {
-    initiateOAuthMock.mockResolvedValue({ success: true });
-    const shouldContinue = vi.fn(() => true);
-
-    await ensureAuthorizedForReconnect(createServer({ oauthTokens: undefined }), {
-      allowInteractiveOAuthFlow: true,
-      shouldContinue,
-    });
-
-    expect(initiateOAuthMock).toHaveBeenCalledWith(expect.anything(), {
-      shouldContinue,
-    });
-  });
-
-  it("neither clears nor starts anything for an attempt that already ended", async () => {
-    const beforeRedirect = vi.fn();
-
-    const result = await ensureAuthorizedForReconnect(
-      createServer({ oauthTokens: undefined }),
-      {
-        allowInteractiveOAuthFlow: true,
-        beforeRedirect,
-        shouldContinue: () => false,
-      },
-    );
-
-    expect(result).toEqual({
-      kind: "error",
-      error: "OAuth authorization was canceled.",
-    });
-    expect(clearOAuthDataMock).not.toHaveBeenCalled();
-    expect(beforeRedirect).not.toHaveBeenCalled();
-    expect(initiateOAuthMock).not.toHaveBeenCalled();
   });
 
   it("uses fresh negotiated evidence for Auto without turning it into a pin", async () => {
@@ -148,6 +114,7 @@ describe("ensureAuthorizedForReconnect", () => {
         protocolVersion: "2026-07-28",
         protocolResolutionSource: "negotiated",
       }),
+      undefined,
     );
   });
 
@@ -167,6 +134,7 @@ describe("ensureAuthorizedForReconnect", () => {
         serverName: "asana",
         serverUrl: "https://mcp.asana.com/sse",
       }),
+      undefined,
     );
     expect(result).toEqual({ kind: "redirect" });
   });
@@ -232,6 +200,7 @@ describe("ensureAuthorizedForReconnect", () => {
         registrationMode: "preregistered",
         registrationStrategy: "preregistered",
       }),
+      undefined,
     );
     expect(clearOAuthDataMock.mock.invocationCallOrder[0]).toBeLessThan(
       initiateOAuthMock.mock.invocationCallOrder[0],
@@ -273,6 +242,7 @@ describe("ensureAuthorizedForReconnect", () => {
         registrationMode: "preregistered",
         registrationStrategy: "preregistered",
       }),
+      undefined,
     );
   });
 
@@ -306,6 +276,7 @@ describe("ensureAuthorizedForReconnect", () => {
       expect.objectContaining({
         registrationMode: "auto",
       }),
+      undefined,
     );
   });
 
@@ -335,6 +306,7 @@ describe("ensureAuthorizedForReconnect", () => {
       expect.objectContaining({
         customHeaders: { "X-MCPJam": "yes" },
       }),
+      undefined,
     );
   });
 

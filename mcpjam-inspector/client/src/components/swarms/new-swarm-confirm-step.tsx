@@ -44,7 +44,10 @@ import {
 import { SWARM_QUERIES } from "@/lib/swarm-api";
 import { useSwarmFundingPreview } from "@/hooks/use-swarm-funding-preview";
 import { useSwarmSponsorshipAllowance } from "@/hooks/use-swarm-sponsorship-allowance";
-import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
+import {
+  useCreditOrganizationId,
+  useOutOfCreditsReason,
+} from "@/hooks/useCreditBalance";
 import { NewSwarmConfirmFooter } from "@/components/swarms/new-swarm-confirm-footer";
 import {
   SwarmMcpTrafficSettings,
@@ -723,7 +726,7 @@ function ReusedPersonaJourneyLoader({
       targets: journeys.map((journey) => ({
         journeyId: journey._id,
         label: `${persona.name} · ${journeyLabel(journey)}`,
-        goalLabel: journeyLabel(journey),
+        goalLabel: journey.name?.trim() || journey.goal.trim(),
         personaId: persona._id,
         personaName: persona.name,
         personaRole: persona.role,
@@ -768,6 +771,7 @@ function ReusedPersonaJourneyLoader({
  * Compact selectable row for an existing persona folded into this swarm.
  */
 export function NewSwarmConfirmStep({
+  organizationId,
   proposed,
   onProposedChange,
   reusedPersonas,
@@ -838,6 +842,7 @@ export function NewSwarmConfirmStep({
   onSaveReusedGoal: (journeyRefId: string, goal: string) => Promise<void>;
   /** The project the launch runs in; the sponsored split is read against it. */
   projectId?: string | null;
+  organizationId?: string;
   /**
    * The judge every created goal is born with. Held by the flow so a trip
    * back to Describe keeps the pick; undefined means the managed default.
@@ -1081,7 +1086,8 @@ export function NewSwarmConfirmStep({
   const previewSettling = structureLocked && fundingState.status === "loading";
   // Out of credits, a launch with no sponsored conversation could only be
   // refused, so Continue says so before the click.
-  const outOfCreditsReason = useOutOfCreditsReason();
+  const creditOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCreditsReason = useOutOfCreditsReason(creditOrganizationId);
   const sponsorshipAllowance = useSwarmSponsorshipAllowance(
     outOfCreditsReason !== null,
   );
@@ -1580,6 +1586,7 @@ export function NewSwarmConfirmStep({
           errorMessage={errorMessage}
           launching={launching}
           launchBlockedReason={launchBlockedReason}
+          organizationId={creditOrganizationId}
           launchDisabled={
             !canLaunch ||
             previewSettling ||

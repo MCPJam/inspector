@@ -14,6 +14,11 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
 // It reads Convex; its own test covers it.
 vi.mock("../run-server-groups", () => ({ RunServerGroups: () => null }));
 
+// The evidence query returns null for Journeys without a reviewed skill scope.
+vi.mock("@/hooks/use-soft-query", () => ({
+  useSoftQuery: () => ({ data: null }),
+}));
+
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({ track }));
 
@@ -97,6 +102,7 @@ describe("EvaluateRunPage", () => {
         </EvaluateRunPage>,
       );
       expect(screen.getByText("journey-run Journey eligibility for unavailable reference")).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "Live server skills" })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
       rerender(
         <EvaluateRunPage run={{
@@ -587,6 +593,40 @@ describe("run heading and scope", () => {
     const scope = within(screen.getByTestId("evaluate-run-scope"));
     expect(scope.getByText("2 test cases")).toBeVisible();
     expect(scope.getByText("3 iterations")).toBeVisible();
+  });
+
+  it.each<[(number | undefined)[], string | null]>([
+    [[1], "1 iteration had calls blocked by policy"],
+    [[1, 2], "3 iterations had calls blocked by policy"],
+    [[undefined, undefined], null],
+  ])("adds up blocked iterations %j across the launch", (counts, line) => {
+    const [run, ...relatedRuns] = counts.map((policyBlockedIterations, index) =>
+      makeRun({
+        _id: `run-${index}`,
+        runGroupId: "launch",
+        summary: { total: 3, passed: 2, failed: 1, passRate: 67, policyBlockedIterations },
+      }),
+    );
+    const anotherLaunch = makeRun({
+      _id: "earlier",
+      runGroupId: "earlier-launch",
+      summary: { total: 3, passed: 2, failed: 1, passRate: 67, policyBlockedIterations: 9 },
+    });
+    render(
+      <EvaluateRunPage
+        run={run}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        relatedRuns={[...relatedRuns, anotherLaunch]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+      >
+        <p>body</p>
+      </EvaluateRunPage>,
+    );
+
+    if (line) expect(screen.getByText(line)).toBeVisible();
+    else expect(screen.queryByText(/blocked by policy/)).toBeNull();
   });
 
   it("says nothing about scope before any iteration has arrived", () => {

@@ -97,6 +97,7 @@ vi.mock(
 
 import evalsRoutes from "../evals";
 import { environmentServerRefsForManager } from "../../../services/environments/resolve.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const PROJECT_SERVERS = [{ _id: "srv_linear", name: "Linear" }];
 const ACCOUNTS = [
@@ -182,14 +183,6 @@ function untouched(manager: Record<string, unknown>) {
   return Object.values(manager).every(
     (value) => !vi.isMockFunction(value) || value.mock.calls.length === 0,
   );
-}
-
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 async function flushPromises() {

@@ -1,8 +1,7 @@
-import { useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { MCPPrompt } from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
-import { Textarea } from "@mcpjam/design-system/textarea";
 import {
   Select,
   SelectContent,
@@ -13,16 +12,36 @@ import {
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { listPrompts } from "@/lib/apis/mcp-prompts-api";
 import type { ConformancePromptOverride } from "@/shared/conformance-settings";
+import { FIELD_BOX } from "./ArgumentFields";
+import { ConformanceToolArgs } from "./ConformanceToolArgs";
 
 // Prompt values carry a prefix, so no prompt name can equal the "none" value.
 const NONE = "none";
 const PROMPT_VALUE_PREFIX = "prompt:";
 const promptValue = (name: string) => `${PROMPT_VALUE_PREFIX}${name}`;
 
-function argumentsText(override?: ConformancePromptOverride) {
-  return override?.arguments
-    ? JSON.stringify(override.arguments, null, 2)
-    : "";
+/**
+ * A prompt's arguments as the schema the shared form reads: all strings. A
+ * saved argument the server does not list is still sent, so it gets a field.
+ */
+function argumentsSchema(
+  prompt: MCPPrompt | undefined,
+  saved: Record<string, string>,
+): Record<string, unknown> {
+  const listed = prompt?.arguments ?? [];
+  const names = new Set(listed.map((arg) => arg.name));
+  const unlisted = Object.keys(saved).filter((name) => !names.has(name));
+  return {
+    type: "object",
+    properties: Object.fromEntries([
+      ...listed.map(({ name, description }) => [
+        name,
+        { type: "string", description },
+      ]),
+      ...unlisted.map((name) => [name, { type: "string" }]),
+    ]),
+    required: listed.filter((arg) => arg.required).map((arg) => arg.name),
+  };
 }
 
 /** Prompts a run can use: a blank name is refused by the run route. */
@@ -38,28 +57,26 @@ function pickablePrompts(listed: MCPPrompt[]): MCPPrompt[] {
 export function PromptCheckOverride({
   server,
   picked,
+  opened,
   override,
   onChange,
   onInvalidChange,
 }: {
   server: ServerWithName;
   picked: boolean;
+  /** The row is open: only then is the pick's argument list needed. */
+  opened: boolean;
   override?: ConformancePromptOverride;
   onChange: (override?: ConformancePromptOverride) => void;
   onInvalidChange: (valid: boolean) => void;
 }) {
   const promptId = useId();
-  const argumentsId = useId();
   const connected = server.connectionStatus === "connected";
   const [prompts, setPrompts] = useState<MCPPrompt[]>([]);
   const [open, setOpen] = useState(false);
   const [listStatus, setListStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
-  const [argumentsDraft, setArgumentsDraft] = useState(() =>
-    argumentsText(override),
-  );
-  const [argumentsError, setArgumentsError] = useState<string | null>(null);
   const loadPrompts = () => {
     if (!connected || listStatus === "loading" || listStatus === "ready")
       return;
@@ -76,54 +93,32 @@ export function PromptCheckOverride({
       });
   };
 
+  // A prompt picked earlier needs the list to know its arguments.
+  const needsList =
+    picked && opened && connected && Boolean(override) && listStatus === "idle";
+  const loadForPick = useEffectEvent(loadPrompts);
+  useEffect(() => {
+    if (needsList) loadForPick();
+  }, [needsList]);
+
   if (!picked) return null;
 
-  const handlePromptChange = (value: string) => {
-    setArgumentsDraft("");
-    setArgumentsError(null);
-    onInvalidChange(true);
+  const handlePromptChange = (value: string) =>
     onChange(
       value.startsWith(PROMPT_VALUE_PREFIX)
         ? { promptName: value.slice(PROMPT_VALUE_PREFIX.length) }
         : undefined,
     );
-  };
-
-  const handleArgumentsChange = (value: string) => {
-    setArgumentsDraft(value);
-    const promptName = override?.promptName;
-    if (!promptName || !value.trim()) {
-      if (promptName) onChange({ promptName });
-      setArgumentsError(null);
-      onInvalidChange(true);
-      return;
-    }
-    try {
-      const parsed: unknown = JSON.parse(value);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("Arguments must be a JSON object.");
-      }
-      if (Object.values(parsed).some((entry) => typeof entry !== "string")) {
-        throw new Error("Prompt argument values must be strings.");
-      }
-      onChange({ promptName, arguments: parsed as Record<string, string> });
-      setArgumentsError(null);
-      onInvalidChange(true);
-    } catch (error) {
-      setArgumentsError(
-        error instanceof Error && error.message.startsWith("Prompt argument")
-          ? error.message
-          : "Enter a JSON object with string values.",
-      );
-      onInvalidChange(false);
-    }
-  };
 
   const current = override?.promptName;
-  const currentListed = prompts.some((prompt) => prompt.name === current);
+  const currentPrompt = prompts.find((prompt) => prompt.name === current);
+  const savedArguments = override?.arguments ?? {};
+  // Until the list lands, the form would miss the prompt's own arguments.
+  const listPending =
+    connected && (listStatus === "idle" || listStatus === "loading");
 
   return (
-    <div className="space-y-2 rounded-md border border-border/60 bg-muted/20 p-3">
+    <div className={`${FIELD_BOX} space-y-2`}>
       <div className="space-y-1">
         <Label htmlFor={promptId} className="text-xs">
           Prompt
@@ -134,10 +129,7 @@ export function PromptCheckOverride({
           onValueChange={handlePromptChange}
           onOpenChange={(nextOpen) => {
             setOpen(nextOpen);
-            if (nextOpen) {
-              if (!argumentsError) onInvalidChange(true);
-              loadPrompts();
-            }
+            if (nextOpen) loadPrompts();
           }}
           disabled={!connected}
         >
@@ -146,7 +138,7 @@ export function PromptCheckOverride({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE}>No prompt selected</SelectItem>
-            {current !== undefined && !currentListed ? (
+            {current !== undefined && !currentPrompt ? (
               // The current pick before the list loads, or one the server no
               // longer lists. It says nothing about whether it is saved.
               <SelectItem value={promptValue(current)}>
@@ -162,23 +154,24 @@ export function PromptCheckOverride({
         </Select>
         <p className="text-xs text-muted-foreground">Used only by this check.</p>
       </div>
-      {override ? (
-        <div className="space-y-1">
-          <Label htmlFor={argumentsId} className="text-xs">
-            Arguments (JSON)
-          </Label>
-          <Textarea
-            id={argumentsId}
-            value={argumentsDraft}
-            onChange={(event) => handleArgumentsChange(event.target.value)}
-            rows={3}
-            className="font-mono text-xs"
-            aria-invalid={argumentsError !== null}
-          />
-          {argumentsError ? (
-            <p className="text-xs text-destructive">{argumentsError}</p>
-          ) : null}
-        </div>
+      {override && !listPending ? (
+        // Keyed by prompt: its form, or the Raw JSON switch, starts over.
+        <ConformanceToolArgs
+          key={`${listStatus}:${override.promptName}`}
+          label="Prompt arguments"
+          stringsOnly
+          inputSchema={argumentsSchema(currentPrompt, savedArguments)}
+          value={savedArguments}
+          onChange={(next) =>
+            onChange({
+              promptName: override.promptName,
+              ...(Object.keys(next).length > 0
+                ? { arguments: next as Record<string, string> }
+                : {}),
+            })
+          }
+          onInvalidChange={(invalid) => onInvalidChange(!invalid)}
+        />
       ) : null}
       {listStatus === "loading" ? (
         <p className="text-xs text-muted-foreground">Loading prompts…</p>

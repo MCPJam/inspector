@@ -107,6 +107,13 @@ type UndocumentedGroup = { routes: readonly string[] } & (
 );
 
 const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
+  {
+    features: ["web-clients"],
+    routes: [
+      "get /projects/{projectId}/held-connectors",
+      "post /projects/{projectId}/held-connectors/settle",
+    ],
+  },
   // Plumbing: the MCP server, the CLI and the chat tools read it to decide
   // what to list. Its values are the names of per-organization betas, which
   // `docs/README.md` keeps out of the reference until each flag comes off.
@@ -135,6 +142,21 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy",
       "get /projects/{projectId}/mock-forwarding-policy",
       "put /projects/{projectId}/mock-forwarding-policy",
+    ],
+  },
+  {
+    features: ["evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-approval-status",
+      "post /projects/{projectId}/benchmark-approvals",
+      "get /projects/{projectId}/benchmark-approvals/{requestId}",
+    ],
+  },
+  {
+    features: ["session-review", "evals-preview"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/review-evidence",
+      "get /projects/{projectId}/eval-runs/{runId}/review-status",
     ],
   },
   // Review and climb routes answer to feature flags the backend checks on
@@ -564,9 +586,25 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
   },
   {
+    features: ["evals-preview", "session-review"],
+    routes: [
+      "get /projects/{projectId}/review-findings/resolution",
+      "post /projects/{projectId}/review-findings/evaluator-draft",
+    ],
+  },
+  {
     features: ["evals-preview"],
     routes: [
       "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin",
+      "post /projects/{projectId}/eval-benchmarks/plan",
+      "post /projects/{projectId}/eval-benchmarks/pin",
+      "post /projects/{projectId}/eval-benchmarks/run",
+      "get /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts",
+      "put /projects/{projectId}/eval-suites/{suiteId}/environments/{environmentId}/personas/{personaId}/accounts",
+      "get /projects/{projectId}/eval-coverage",
+      "post /projects/{projectId}/eval-goals/decide",
+      "post /projects/{projectId}/eval-goals/review",
+      "post /projects/{projectId}/eval-goals/explore",
       "get /projects/{projectId}/eval-journeys",
       "post /projects/{projectId}/eval-journeys/estimate",
       "post /projects/{projectId}/eval-journeys/run",

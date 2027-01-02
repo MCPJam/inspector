@@ -75,6 +75,11 @@ import {
   type EventRunConnection,
 } from "./executor-deps.js";
 import { HostResolutionError } from "./host-connection.js";
+import {
+  admitPresentedTools,
+  noScreenPresentation,
+  presentsClient,
+} from "../no-screen-presentation.js";
 import { isOwnerAuthorizationRefusal, pinnedConnectionIds } from "./owner-connection.js";
 import { createRunCheckpointer } from "./run-checkpointer.js";
 import { eventTriggerChatSessionId, persistEventRunTranscript } from "./run-transcript.js";
@@ -194,6 +199,11 @@ export async function executeClaimedEventRun(
       input,
       bearer,
     });
+    // Read once per run (HARN-266): the subscription's client presents itself
+    // only where `client-presentation-api` is on.
+    const presentation = (await presentsClient("events", bearer, logContext))
+      ? noScreenPresentation("events", servers.hostConfig)
+      : undefined;
     // The subscription's server with the connection it was created under
     // (C2), never the owner's current default. If that connection cannot be
     // used the run stops as `authorization_lost`, which parks the
@@ -210,6 +220,7 @@ export async function executeClaimedEventRun(
         ...(servers.serverNames ? { serverNames: servers.serverNames } : {}),
         ...(pinned ?? {}),
         ...(servers.hostConfig ? { hostConfig: servers.hostConfig } : {}),
+        ...(presentation ? { presentation } : {}),
       });
     } catch (error) {
       // Only the subscription's own server parks the subscription; a refusal
@@ -306,7 +317,10 @@ export async function executeClaimedEventRun(
     }, HEARTBEAT_MS);
     heartbeat.unref?.();
 
-    const tools = wrapToolsForEventRun(prepared.allTools, {
+    // C6 gives a run no built-in tools, so the policy drops nothing today; it
+    // keeps a Playground-only tool from a run that is given one.
+    const modelTools = admitPresentedTools(presentation, prepared.allTools);
+    const tools = wrapToolsForEventRun(modelTools, {
       journal: deps.backend,
       runId,
       token,

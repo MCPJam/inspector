@@ -1,4 +1,7 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+enableMockTelemetry();
 
 const sinks = vi.hoisted(() => ({
   ingest: vi.fn(),

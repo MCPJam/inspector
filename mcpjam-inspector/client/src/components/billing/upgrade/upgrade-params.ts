@@ -34,13 +34,14 @@ function readInterval(value: string | null): BillingInterval | null {
 
 /**
  * The interval /upgrade opens on when the link names none: the one a paying
- * org already pays, otherwise monthly, the smaller charge.
+ * org already pays, then the saved choice, then monthly.
  */
 export function defaultUpgradeInterval(
   requested: BillingInterval | null,
   paidInterval: BillingInterval | null | undefined,
+  preferredInterval: BillingInterval = "monthly",
 ): BillingInterval {
-  return requested ?? paidInterval ?? "monthly";
+  return requested ?? paidInterval ?? preferredInterval;
 }
 
 export function buildUpgradeSearch(

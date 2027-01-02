@@ -41,6 +41,7 @@ vi.mock("../../../config.js", async () => {
 // and the route see one value rather than a hard-coded `true`.
 import { LOCAL_BROWSER_ENABLED } from "../../../config.js";
 import { createComputersRoutes } from "../computers";
+import { resetComputersRuntimeConfigBootstrapForTests } from "../../../utils/computers/runtime-config.js";
 import { isLocalComputerEngineAvailable } from "../../../utils/computers/local-machine";
 import { getLocalTerminalAvailability } from "../../../utils/computers/local-pty";
 import type { BashRunner } from "../../../utils/computers/run-command";
@@ -62,6 +63,8 @@ function installFetchStub() {
     "fetch",
     vi.fn(async (url: string | URL, init?: RequestInit) => {
       const path = new URL(String(url)).pathname;
+      if (path === "/internal/v1/computers/runtime-config")
+        return new Response(null, { status: 404 });
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       fetchCalls.push({
         path,
@@ -144,6 +147,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetComputersRuntimeConfigBootstrapForTests();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();

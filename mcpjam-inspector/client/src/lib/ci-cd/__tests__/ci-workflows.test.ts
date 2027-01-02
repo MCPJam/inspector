@@ -17,6 +17,26 @@ describe("buildEvalsWorkflow", () => {
     expect(yaml).toContain("api-key: ${{ secrets.MCPJAM_API_KEY }}");
     expect(yaml).toContain('project: "proj_1"');
     expect(yaml).toContain('suite: "suite_1"');
+    expect(yaml).not.toContain("MCPJAM_API_URL");
+  });
+
+  it("includes MCPJAM_API_URL on the evals action step when apiUrl is provided", () => {
+    const { yaml } = buildEvalsWorkflow({
+      projectId: "proj_1",
+      suiteId: "suite_1",
+      apiUrl: "https://gcp.mcpjam.com/api/v1",
+    });
+    const parsed = parse(yaml);
+    const evalStep = parsed.jobs["mcp-evals"].steps[1];
+    expect(evalStep.uses).toBe("MCPJam/inspector/actions/evals@evals-v1");
+    expect(evalStep.env).toEqual({
+      MCPJAM_API_URL: "https://gcp.mcpjam.com/api/v1",
+    });
+    expect(evalStep.with).toEqual({
+      "api-key": "${{ secrets.MCPJAM_API_KEY }}",
+      project: "proj_1",
+      suite: "suite_1",
+    });
   });
 });
 

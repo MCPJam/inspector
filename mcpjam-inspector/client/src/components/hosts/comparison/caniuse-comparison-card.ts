@@ -1,7 +1,7 @@
 import type { ThemeMode } from "@/types/preferences/theme";
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel, type CaniuseSupportLevel } from "./caniuse-capability-catalog";
-import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
+import { capabilityResults, capabilitySlices, publicClientIdentity } from "./caniuse-coverage";
 import { CARD_INSET, CARD_RIGHT, prepareShareCanvas, shareTextLines } from "./caniuse-share-canvas";
 import { isSupportField } from "./support-level";
 
@@ -41,7 +41,8 @@ function supportCells(field: HostConfigFieldDef, clients: readonly HostCompariso
 export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clients: readonly HostComparisonSubject[]) {
   const rows = fields.flatMap((field) => {
     const support = isSupportField(field);
-    const slices = field.kind.kind === "mode-set" ? field.kind.modes : [undefined];
+    const breakdown = capabilitySlices(field, clients);
+    const slices = breakdown.includes("any") ? breakdown.slice(1) : [undefined];
     return slices.map((slice) => {
       const cells = support
         ? supportCells(field, clients, slice)

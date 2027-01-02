@@ -36,6 +36,7 @@ import {
 } from "../../utils/stdio-command-approvals.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { STDIO_COMMAND_APPROVAL_REQUIRED_REASON } from "../../../shared/stdio-command-approval.js";
+import { serverAddressOf } from "../../utils/shared-sign-in-proxy.js";
 import { releasePluginLease } from "../../services/plugins/local-stdio.js";
 import { HOSTED_MODE } from "../../config.js";
 import { isWebClientScope } from "../../services/web-clients/forwarding-recorder.js";
@@ -90,6 +91,9 @@ function listedServerConfig(config: unknown) {
   for (const field of LISTED_CONFIG_FIELDS) {
     if (record[field] !== undefined) listed[field] = record[field];
   }
+  // The edit form saves this back, so it is the server's own address, never
+  // the shared sign-in proxy's.
+  if (listed.url !== undefined) listed.url = serverAddressOf(config);
   if ("env" in record) listed.hasEnv = isNonEmptyRecord(record.env);
   const requestInit = record.requestInit;
   if (

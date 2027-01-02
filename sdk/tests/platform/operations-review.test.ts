@@ -1,4 +1,13 @@
+import { requestBenchmarkApprovalOperation, getBenchmarkApprovalOperation } from "../../src/platform/benchmark-approval-operations.js";
 import { describe, expect, it, vi } from "vitest";
+import { derivePermalinksFor } from "../../src/platform/permalinks.js";
+import {
+  getReviewStatusOperation,
+  getApprovalStatusOperation,
+  getExperimentDecisionOperation,
+  proposeReviewEvidenceOperation,
+  searchReviewEvidenceOperation,
+} from "../../src/platform/review-resume-operations.js";
 import {
   OPERATION_FEATURES,
   PlatformApiClient,
@@ -53,6 +62,133 @@ const run = <I, O>(op: { execute(i: I, c: never): Promise<O> }, input: I, client
 const fail = async (promise: Promise<unknown>) => String(((await promise.catch((e: unknown) => e)) as Error).message);
 
 describe("review operations", () => {
+  it.each([
+    ["running", "wait"],
+    ["failed", "stop"],
+    ["settled", "inspect_control"],
+  ])("resumes a %s control without asking for Keep or Revert", async (status, nextAction) => {
+    const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "control" };
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/climbs/c`]: {
+        climb: { id: "c", projectId: PROJECT.id, suiteId: "suite" },
+        rounds: [{ runId: "control", kind: "baseline", status }],
+      },
+    });
+    expect(await run(getExperimentDecisionOperation, input, client)).toMatchObject({ status, nextAction });
+    expect(requests.every(({ key }) => key.startsWith("GET "))).toBe(true);
+  });
+
+  it.each([
+    {
+      assessment: "regression",
+      control: { delta: { passRate: 0 }, goal: { delta: -0.25 } },
+      verdict: "kept",
+      decidedBy: "member",
+      nextAction: "check_verification_eligibility",
+    },
+    {
+      assessment: "insufficient_evidence",
+      control: { reasons: ["missing_goal_grade"], next: "repair_evidence" },
+      verdict: "not_decided",
+      decidedBy: undefined,
+      nextAction: "await_member_decision",
+    },
+    {
+      assessment: "descriptive",
+      control: {},
+      verdict: "kept",
+      decidedBy: "rule",
+      nextAction: "await_member_decision",
+    },
+  ])("keeps $assessment separate from the recorded verdict", async ({
+    assessment, control, verdict, decidedBy, nextAction,
+  }) => {
+    const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "change" };
+    const { client } = clientWith({
+      [`GET ${BASE}/climbs/c`]: {
+        climb: { id: "c", projectId: PROJECT.id, suiteId: "suite" },
+        rounds: [
+          { runId: "other", measurement: { assessment: "descriptive" } },
+          {
+            runId: "change", kind: "change", status: "settled", decidedBy, verdict,
+            measurement: { assessment, control, parent: { assessment: "descriptive" } },
+          },
+        ],
+      },
+    });
+    const result = await run(getExperimentDecisionOperation, input, client);
+    expect(result).toMatchObject({ verdict, decidedBy, nextAction });
+    expect(result).toHaveProperty("measurement", { assessment });
+  });
+
+  it("opens Review from session evidence before a finding exists", async () => {
+    const input = { project: PROJECT.id, suiteId: "suite", runId: "run", sessionId: "s" };
+    const { client } = clientWith({
+      [`GET ${BASE}/eval-runs/run/review-evidence`]: {
+        projectId: PROJECT.id, suiteId: "suite", runId: "run", current: [], previous: [],
+      },
+    });
+    const result = await run(searchReviewEvidenceOperation, input, client);
+    const [link] = derivePermalinksFor(searchReviewEvidenceOperation, result, input, {
+      appOrigin: "https://app.mcpjam.com",
+    });
+    expect(link?.path).toBe(
+      `/evaluate/suite/suite/runs/run?view=review&previewTab=benchmarks&benchmark=suite&project=${PROJECT.id}`
+    );
+  });
+
+  it("reopens only the named direct-objective round and distinguishes a rule from a member", async () => {
+    const input = { project: PROJECT.id, suiteId: "suite", climbId: "c", runId: "change" };
+    for (const [decidedBy, verdict, nextAction] of [
+      [undefined, "not_decided", "await_member_decision"],
+      ["rule", "kept", "await_member_decision"],
+      ["member", "reverted", "stop"],
+      ["member", "kept", "check_verification_eligibility"],
+    ]) {
+      const { client } = clientWith({
+        [`GET ${BASE}/climbs/c`]: {
+          climb: { id: "c", projectId: PROJECT.id, suiteId: "suite" },
+          rounds: [
+            { runId: "other", status: "running" },
+            { runId: "change", kind: "change", status: "settled", decidedBy, verdict, decisionReason: "private" },
+          ],
+        },
+      });
+      const result = await run(getExperimentDecisionOperation, input, client);
+      expect(result).toMatchObject({ nextAction, verdict, decidedBy });
+      expect(result).not.toHaveProperty("decisionReason");
+      expect(result).not.toHaveProperty("measurement");
+      expect(await run(getExperimentDecisionOperation, { ...input, runId: "missing" }, client))
+        .toEqual({ status: "stale", nextAction: "refresh_experiment" });
+    }
+  });
+
+  it.each(["active", "expired", "exhausted", "revoked"])("reloads %s approval without spending", async (status) => {
+    const ref = { project: PROJECT.id, planHash: "plan", allowanceId: "approval" };
+    const key = `GET ${BASE}/eval-approval-status`;
+    const { client, requests } = clientWith({ [key]: { status } });
+    expect(getApprovalStatusOperation.inputSchema.safeParse({ ...ref, userId: "other" }).success).toBe(false);
+    expect(await run(getApprovalStatusOperation, ref, client)).toEqual({ status });
+    expect(requests.at(-1)?.key).toBe(`${key}?planHash=plan&allowanceId=approval`);
+  });
+  it("resumes from a stored acceptance in a new client without reading notes", async () => {
+    const path = `${BASE}/eval-runs/run/review-`;
+    const scope = { project: PROJECT.id, suiteId: "suite", runId: "run" };
+    const proposal = { ...scope, title: "Repeated lookup", sessionIds: ["s"] };
+    const { client, bodyOf } = clientWith({
+      [`GET ${path}evidence`]: { result: "passed", current: [], previous: [] },
+      [`POST ${path}findings`]: { findingIds: ["f"] },
+    });
+    await run(searchReviewEvidenceOperation, { ...scope, sessionId: "s" }, client);
+    expect(proposeReviewEvidenceOperation.inputSchema.safeParse({ ...proposal, noteIds: ["n"] }).success).toBe(false);
+    const saved = await run(proposeReviewEvidenceOperation, proposal, client);
+    expect(bodyOf(`POST ${path}findings`)).toEqual({ suiteId: "suite", findings: [{ title: proposal.title, sessionIds: ["s"] }] });
+    const restarted = clientWith({ [`GET ${path}status`]: { status: "stale", nextAction: "refresh_review" } });
+    const result = await run(getReviewStatusOperation, { ...scope, findingId: saved.findingId, decidedAt: 123 }, restarted.client);
+    expect(restarted.requests.at(-1)?.key).toBe(`GET ${path}status?suiteId=suite&findingId=f&decidedAt=123`);
+    expect(result).toEqual({ status: "stale", nextAction: "refresh_review" });
+  });
+
   it("get_review_queue reads the run's queue and says first how many sessions came back", async () => {
     const queue = { total: 120, items: [{ sessionId: "s1" }, { sessionId: "s2" }] };
     const { client, requests } = clientWith({ [`GET ${BASE}/eval-runs/run-9/review-queue`]: queue });
@@ -119,7 +255,8 @@ describe("review operations", () => {
     const { client, requests } = clientWith({ [`GET ${BASE}/review-findings`]: { findings: [] } });
     expect(await fail(run(listReviewFindingsOperation, {}, client))).toContain("exactly one");
     await run(listReviewFindingsOperation, { run: "r1" }, client);
-    await run(listReviewFindingsOperation, { status: "accepted" }, client);
+    const accepted = await run(listReviewFindingsOperation, { status: "accepted" }, client);
+    expect(accepted.historyCoverage).toBe("bounded");
     expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects")).slice(-2)).toEqual([
       `GET ${BASE}/review-findings?run=r1`,
       `GET ${BASE}/review-findings?status=accepted`,
@@ -138,4 +275,37 @@ describe("review operations", () => {
     }
     expect(Object.keys(OPERATION_FEATURES).filter((name) => /accept|dismiss/.test(name) && OPERATION_FEATURES[name] === "session-review")).toEqual([]);
   });
+});
+
+it("resumes the exact Benchmark request with a new client and stops on decline", async () => {
+  const ref = { projectId: PROJECT.id, requestId: "saved" };
+  const plan = { suiteId: "suite", limitMicros: 3000000, repetitions: 1, planHash: "a".repeat(64), inputHash: "b".repeat(64) };
+  const path = `${BASE}/benchmark-approvals`;
+  const first = clientWith({ [`POST ${path}`]: ref });
+  const input = { project: PROJECT.id, ...plan };
+  expect(requestBenchmarkApprovalOperation.inputSchema.safeParse({ ...input, approve: true }).success).toBe(false);
+  for (const invalid of [{ verificationOf: "original" }, { limitMicros: -1 }, { limitMicros: 0.1 }, { limitMicros: Number.MAX_SAFE_INTEGER + 1 }]) {
+    expect(requestBenchmarkApprovalOperation.inputSchema.safeParse({ ...input, ...invalid }).success).toBe(false);
+  }
+  expect(await run(requestBenchmarkApprovalOperation, input, first.client)).toMatchObject(ref);
+  expect(first.bodyOf(`POST ${path}`)).toEqual(plan);
+  const selection = {
+    suiteId: "suite",
+    caseIds: ["b", "a"],
+    environmentIds: ["env"],
+    repetitions: 3,
+  };
+  const pins = [{ testCaseId: "b" }, { testCaseId: "a" }];
+  const saved = { project: PROJECT.id, requestId: "saved" };
+  for (const [status, nextAction] of [["pending", "await_member_decision"], ["active", "check_plan"], ["running", "wait"], ["declined", "stop"]]) {
+    const resume = status === "declined" || status === "running" ? {} : { selection, pins };
+    const fresh = clientWith({
+      [`GET ${path}/saved`]: { ...ref, ...resume, status, allowanceId: status === "active" ? "allowed" : undefined },
+    });
+    expect(await run(getBenchmarkApprovalOperation, saved, fresh.client)).toMatchObject({ ...resume, status, nextAction });
+  }
+  const missing = clientWith({
+    [`GET ${path}/saved`]: { ...ref, status: "active", allowanceId: "allowed" },
+  });
+  expect(await run(getBenchmarkApprovalOperation, saved, missing.client)).toMatchObject({ nextAction: "stop" });
 });

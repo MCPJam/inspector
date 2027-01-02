@@ -1,3 +1,4 @@
+import { hostConfigField } from "@/lib/host-config-field-schema";
 import { useCaniuseTheme } from "@/lib/use-caniuse-theme";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
@@ -251,7 +252,7 @@ export function CaniuseCapabilityPage({
                     aria-current={
                       slug === capability?.slug ? "page" : undefined
                     }
-                    className="rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+                    className="rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-accent-foreground"
                   >
                     {caniuseTitle(field)}
                   </Link>
@@ -293,7 +294,7 @@ export function CaniuseCapabilityPage({
                 <Button asChild variant="outline" size="sm" className="h-9">
                   <a
                     href={`https://app.mcpjam.com${
-                      capability.field.id === "eventsDeliveryModes"
+                      capability.field.id === extensionFieldId("events")
                         ? `${routePaths.events}?fallback=playground`
                         : routePaths.playground
                     }`}
@@ -338,7 +339,7 @@ export function CaniuseCapabilityPage({
                                 : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
                       </p>
                     </div>
-                    <div className="border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
+                    <div className="caniuse-summary-divider border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
                       <p className="text-sm font-medium text-foreground">
                         Published results
                       </p>
@@ -398,7 +399,14 @@ export function CaniuseCapabilityPage({
                     use only the clients we tested.
                   </p>
                 )}
-                <ClientMap coverage={coverage} />
+                <ClientMap
+                  coverage={coverage}
+                  caveatField={
+                    capability.field.id === extensionFieldId("skills")
+                      ? hostConfigField("capabilities.skillsExtension")
+                      : undefined
+                  }
+                />
               </section>
             </>
           ) : (

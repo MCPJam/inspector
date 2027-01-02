@@ -97,10 +97,11 @@ describe("SDK-sourced MCP Apps matrices are complete resolved surfaces", () => {
       media: true,
     });
     expect(MCP_APPS_CURSOR_SURFACE.cspResourceDomains?.media).toBe(true);
+    // Goose's paired run (AJMB-SK5W) loaded every declared origin.
     expect(MCP_APPS_GOOSE_SURFACE.cspConnectDomains).toEqual({
-      fetch: false,
-      xhr: false,
-      websocket: false,
+      fetch: true,
+      xhr: true,
+      websocket: true,
     });
     expect(MCP_APPS_FULL_SURFACE.cspConnectDomains).toBeUndefined();
   });

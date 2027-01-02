@@ -1,5 +1,6 @@
 import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
+import { taskStepSchema } from "../shared/conformance-task-step.js";
 import { z } from "zod";
 import {
   MCP_PROTOCOL_VERSIONS,
@@ -41,6 +42,10 @@ import { reportRouteFailure, readRequestJson } from "../../utils/route-error-rep
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { deliveredCredentialBinding } from "../../utils/delivered-oauth-credential.js";
 import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
+import {
+  isSharedProxyConnection,
+  sharedProxyCheckRefusal,
+} from "../../utils/shared-sign-in-proxy.js";
 
 const conformance = new Hono();
 
@@ -59,6 +64,10 @@ function resolveServerConfig(
     | undefined;
   if (!serverConfig) {
     return { error: "Server not connected", code: "notConnected" };
+  }
+  if (isSharedProxyConnection(serverConfig)) {
+    const { message, code } = sharedProxyCheckRefusal();
+    return { error: message, code };
   }
   return { config: serverConfig };
 }
@@ -297,6 +306,7 @@ const tasksSchema = z.object({
   toolArguments: z.record(z.string(), z.unknown()).optional(),
   inputResponses: conformanceInputResponsesSchema,
   checkOverrides: conformanceCheckFields.tasksCheckOverrides,
+  taskStep: taskStepSchema,
   pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
   checkIds: conformanceCheckFields.tasksCheckIds,
@@ -682,5 +692,9 @@ conformance.post("/readiness/:publisher", async (c) => {
     );
   }
 });
+
+import eventsConformanceLocal from "./conformance-events.js";
+
+conformance.route("/events", eventsConformanceLocal);
 
 export default conformance;

@@ -247,7 +247,7 @@ export function EvaluatorLibraryBrowse({
   );
 }
 
-function MethodCards({
+export function MethodCards({
   methods,
   onMethod,
 }: {

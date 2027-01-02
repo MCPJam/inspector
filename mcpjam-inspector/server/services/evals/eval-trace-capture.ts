@@ -1,4 +1,5 @@
 import { withToolNotifications } from "../chat-turn/tool-notifications.js";
+import { withRunningToolCall } from "../../utils/running-tool-call.js";
 import type { ToolNotification } from "../../../shared/tool-notification.js";
 import {
   mockAnswerSpan,
@@ -357,14 +358,14 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
                   );
                 },
               },
-              () => {
+              () => withRunningToolCall(toolCallId, () => {
                 const emit = ctx.onToolNotification;
                 return emit
                   ? withToolNotifications({ toolCallId, serverId, emit }, () =>
                       origExecute(input, sent.options),
                     )
                   : origExecute(input, sent.options);
-              },
+              }),
             ),
           );
           notRun =
@@ -1012,7 +1013,9 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
             (marks) => mockMarks.push(...marks),
             () =>
               withEngineToolStep(params.stepIndex, () =>
-                origExecute(input, sent.traceparent ? sent.options : options),
+                withRunningToolCall(toolCallId, () =>
+                  origExecute(input, sent.traceparent ? sent.options : options),
+                ),
               ),
           );
           outcome = { result };

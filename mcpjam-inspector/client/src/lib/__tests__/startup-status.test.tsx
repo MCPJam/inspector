@@ -1,3 +1,4 @@
+import { itWithClock } from "@/test/clock";
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,11 +7,12 @@ const auth = vi.hoisted(() => ({
   publicPage: false,
   workOsUser: null as { id: string } | null,
   workOsLoading: false,
+  convexLoading: false,
 }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({
-    isLoading: false,
+    isLoading: auth.convexLoading,
     isAuthenticated: auth.isAuthenticated,
   }),
 }));
@@ -48,6 +50,7 @@ import {
   APP_LOAD_STALL_MS,
   STARTUP_RECOVERY_DEADLINE_MS,
 } from "@/shared/app-load-stall";
+import { startupHeartbeat } from "@/shared/desktop-operation";
 import { resetAppLoadStallForTests } from "../app-load-stall";
 import { resetStartupTrackingForTests } from "../startup-tracking";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
@@ -67,6 +70,7 @@ describe("StartupStatusTracker", () => {
     auth.publicPage = false;
     auth.workOsUser = null;
     auth.workOsLoading = false;
+    auth.convexLoading = false;
     useSessionRefreshStore.setState({ status: "idle", kind: null });
   });
 
@@ -89,6 +93,54 @@ describe("StartupStatusTracker", () => {
     act(() => vi.advanceTimersByTime(1));
     expect(escalated()).toBe(true);
   });
+
+  it.each([
+    [0, true, true, "remaining", "provider_loading"],
+    [19_999, false, true, "remaining", "convex_loading"],
+    [20_000, false, false, "elapsed", "unresolved"],
+    [41_332, true, false, "elapsed", "provider_loading"],
+  ] as const)(
+    "records deadline at tracker mount (%i ms) and loading flags at the block",
+    (mount, provider, convex, deadline, wait) => {
+      vi.spyOn(performance, "now").mockReturnValue(mount);
+      const tracker = render(<StartupStatusTracker />);
+      const remaining = Math.max(0, STARTUP_RECOVERY_DEADLINE_MS - mount);
+      if (remaining > 0) {
+        act(() => vi.advanceTimersByTime(remaining - 1));
+      }
+      expect(escalated()).toBe(false);
+      // A delayed callback can observe a much later navigation clock.
+      vi.spyOn(performance, "now").mockReturnValue(103_065);
+      auth.workOsLoading = provider;
+      auth.convexLoading = convex;
+      tracker.rerender(<StartupStatusTracker />);
+      act(() => vi.advanceTimersByTime(remaining > 0 ? 1 : 0));
+      expect(escalated()).toBe(true);
+      auth.workOsLoading = !provider;
+      tracker.rerender(<StartupStatusTracker />);
+      act(() => reportUserReadiness(true, true));
+      const startup = analytics.track.mock.calls.filter(
+        ([event]) => event !== "app_startup_started",
+      );
+      const base = {
+        location: "app",
+        stage: "app_load/auth_pending",
+        trigger: "deadline",
+        elapsed_ms: 103_065,
+      };
+      expect(startup).toEqual([
+        [
+          "app_startup_blocked",
+          {
+            ...base,
+            deadline_at_tracker: deadline,
+            auth_wait: wait,
+          },
+        ],
+        ["app_startup_recovered", base],
+      ]);
+    },
+  );
 
   it("stays escalated while a Retry is in flight and after it clears the failure", () => {
     render(<StartupStatusTracker />);
@@ -150,6 +202,7 @@ describe("StartupStatusTracker", () => {
     act(() => vi.advanceTimersByTime(APP_LOAD_STALL_MS));
     expect(escalated()).toBe(false);
     expect(reportCaught).not.toHaveBeenCalled();
+    expect(analytics.track).not.toHaveBeenCalled();
   });
 
   it("still reports a stall when nothing is exempt", () => {
@@ -230,6 +283,71 @@ describe("StartupStatusTracker", () => {
       Reflect.deleteProperty(window, "electronAPI");
     }
   });
+
+  itWithClock(
+    "distinguishes a real block from a pending heartbeat and preserves it on recovery",
+    async ({ advance }) => {
+      desktop.record.mockClear();
+      Object.defineProperty(window, "electronAPI", {
+        value: { diagnostics: { record: vi.fn() } },
+        configurable: true,
+      });
+      try {
+        render(<StartupStatusTracker />);
+        expect(desktop.record).toHaveBeenCalled();
+        expect(desktop.record.mock.lastCall?.[0].milestone).toBeUndefined();
+        await act(() => advance(STARTUP_RECOVERY_DEADLINE_MS));
+        const block = {
+          startup_stage: "app_load/auth_pending",
+          startup_trigger: "deadline",
+        };
+        expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
+          outcome: "blocked",
+          ...block,
+        });
+        act(() => reportUserReadiness(true, true));
+        expect(desktop.record.mock.lastCall?.[0].milestone).toEqual({
+          outcome: "recovered",
+          ...block,
+        });
+      } finally {
+        Reflect.deleteProperty(window, "electronAPI");
+      }
+    },
+  );
+
+  for (const blocked of [false, true]) {
+    itWithClock(
+      `retains first readiness after auth drops (blocked=${blocked})`,
+      async ({ advance }) => {
+        Object.defineProperty(window, "electronAPI", {
+          value: { diagnostics: { record: vi.fn() } },
+          configurable: true,
+        });
+        try {
+          render(<StartupStatusTracker />);
+          if (blocked) await act(() => advance(STARTUP_RECOVERY_DEADLINE_MS));
+          act(() => reportUserReadiness(true, true));
+          const first = desktop.record.mock.lastCall?.[0];
+          expect(first.stage).toBe("ready");
+          expect(first.milestone.outcome).toBe(blocked ? "recovered" : "ready");
+          desktop.record.mockClear();
+          act(() => reportUserReadiness(false, false));
+          await act(() => advance(15_000));
+          expect(desktop.record.mock.calls.length).toBeGreaterThanOrEqual(2);
+          for (const [report] of desktop.record.mock.calls) {
+            expect(report.stage).toBe("app_load/auth_pending");
+            expect(startupHeartbeat.parse(report).milestone).toEqual({
+              ...first.milestone,
+              prior_ready: true,
+            });
+          }
+        } finally {
+          Reflect.deleteProperty(window, "electronAPI");
+        }
+      },
+    );
+  }
 
   it("does not report anything outside the desktop app", () => {
     desktop.record.mockClear();

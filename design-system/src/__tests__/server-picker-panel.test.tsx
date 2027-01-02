@@ -12,7 +12,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 
-import { ServerPickerPanel } from "../components/server-picker-panel";
+import {
+  ServerPickerPanel,
+  ServerPickerServerList,
+} from "../components/server-picker-panel";
 
 // The package has no setup file and no `globals`, so Testing Library cannot
 // register its own auto-cleanup. Do it explicitly.
@@ -57,6 +60,31 @@ async function openForm() {
 }
 
 describe("ServerPickerPanel — Servers tab", () => {
+  it("disables one server without disabling the others", () => {
+    const onConnect = vi.fn();
+    render(
+      <ServerPickerPanel
+        {...panelProps({
+          servers: ["A", "B"].map((name) => ({
+            id: name,
+            name: `Server ${name}`,
+            status: DISCONNECTED,
+            onConnect,
+            disabled: name === "A",
+          })),
+        })}
+      />,
+    );
+    expect(screen.getByText("Server A").closest("button")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Connect Server A" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Server B").closest("button")).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Connect Server B" }),
+    ).toBeEnabled();
+  });
+
   it("renders one row per server", () => {
     render(<ServerPickerPanel {...panelProps()} />);
     expect(screen.getByText("Excalidraw (App)")).toBeInTheDocument();
@@ -1034,5 +1062,99 @@ describe("ServerPickerPanel — the create form from the keyboard", () => {
     await userEvent.type(screen.getByLabelText("Group name"), "pair{Enter}");
 
     expect(onCreateGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe("ServerPickerServerList & ServerPickerPanel — search", () => {
+  it("filters servers by query, shows empty state, and clears search", async () => {
+    const user = userEvent.setup();
+    const onSelectServer = vi.fn();
+    render(
+      <ServerPickerServerList
+        servers={[
+          {
+            id: "srv_1",
+            name: "Excalidraw",
+            status: { label: "Connected", indicatorClassName: "bg-success" },
+          },
+          {
+            id: "srv_2",
+            name: "Asana",
+            status: { label: "Disconnected", indicatorClassName: "bg-muted" },
+          },
+        ]}
+        onSelectServer={onSelectServer}
+      />,
+    );
+
+    const search = screen.getByRole("searchbox", { name: "Search servers…" });
+    await user.type(search, "asa");
+    expect(screen.queryByText("Excalidraw")).toBeNull();
+    expect(screen.getByText("Asana")).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "missing");
+    expect(screen.getByText("No servers match your search.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByText("Excalidraw")).toBeInTheDocument();
+    expect(screen.getByText("Asana")).toBeInTheDocument();
+  });
+
+  it("omits search when searchable is false", () => {
+    render(
+      <ServerPickerServerList
+        servers={[
+          {
+            id: "srv_1",
+            name: "Excalidraw",
+            status: { label: "Connected", indicatorClassName: "bg-success" },
+          },
+        ]}
+        searchable={false}
+        onSelectServer={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("filters groups by group or member server name and filters the create-group checklist", async () => {
+    const user = userEvent.setup();
+    const onCreateGroup = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerPickerPanel
+        {...panelProps({
+          tab: "groups",
+          groups: [
+            { id: "g_1", name: "Design", serverNames: ["Excalidraw"] },
+            { id: "g_2", name: "Ops", serverNames: ["Asana"] },
+          ],
+          onCreateGroup,
+        })}
+      />,
+    );
+
+    const groupSearch = screen.getByRole("searchbox", {
+      name: "Search groups…",
+    });
+    await user.type(groupSearch, "asana");
+    expect(screen.queryByText("Design")).toBeNull();
+    expect(screen.getByText("Ops")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Create new group…"));
+    const checklistSearch = screen.getByRole("searchbox", {
+      name: "Search servers…",
+    });
+    await user.type(checklistSearch, "excal");
+    await user.click(screen.getByLabelText("Excalidraw (App)"));
+
+    // Filtering to another server keeps the earlier pick counted and submitted.
+    await user.clear(checklistSearch);
+    await user.type(checklistSearch, "asana");
+    expect(screen.getByText("Servers (1 picked)")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Group name"), "picked{Enter}");
+    expect(onCreateGroup).toHaveBeenCalledWith("picked", ["srv_1"]);
   });
 });

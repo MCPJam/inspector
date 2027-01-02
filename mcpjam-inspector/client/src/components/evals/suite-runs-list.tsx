@@ -64,6 +64,8 @@ export function computeRunEffectiveStats(
   const iterationResults = runIterations.map((i) =>
     computeMeasuredIterationResult(i),
   );
+  if (iterationResults.length && iterationResults.every(result => result === "setup_failed"))
+    return { effectivePassed: 0, effectiveTotal: 0, passRate: null };
   const passed = iterationResults.filter((r) => r === "passed").length;
   const failed = iterationResults.filter((r) => r === "failed").length;
   const completedTotal = passed + failed;

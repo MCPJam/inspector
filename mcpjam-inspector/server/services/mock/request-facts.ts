@@ -13,6 +13,7 @@ const MAX_BODY_BYTES = 1_048_576;
 
 export interface MockRequestFacts {
   method?: string;
+  resourceUri?: string;
   /** The revision the request names in `MCP-Protocol-Version`, if any. */
   revision?: string;
   /** Set for a `subscriptions/listen` on 2026-07-28: what the stream asked to hear. */
@@ -51,6 +52,9 @@ export async function readRequestFacts(request: Request): Promise<MockRequestFac
   }
   if (!isObject(body)) return facts;
   if (typeof body.method === "string") facts.method = body.method;
+  if (body.method === "resources/read" && isObject(body.params) && typeof body.params.uri === "string") {
+    facts.resourceUri = body.params.uri;
+  }
   if (body.method === "subscriptions/listen" && revision === MODERN_REVISION) {
     facts.listen = listenFilter(body.params);
   } else if (

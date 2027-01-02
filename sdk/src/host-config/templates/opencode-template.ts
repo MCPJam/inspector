@@ -8,6 +8,7 @@
  * follow the Claude Code and Codex CLI templates. Kept in lockstep with the
  * backend template.
  */
+import { MCPJAM_EVENTS_EXTENSION_ID } from "../events-support.js";
 import { emptyHostConfigInputV2 } from "./empty-input.js";
 import type { HostTemplate } from "./seed-host-template.js";
 
@@ -35,6 +36,7 @@ export const OPENCODE_TEMPLATE: HostTemplate = {
     base.hostCapabilitiesOverride = {};
     base.mcpProfile = {
       profileVersion: 1,
+      extensions: { [MCPJAM_EVENTS_EXTENSION_ID]: { push: true } },
       // It walked every tools/list page.
       paginationTraversal: "full",
       initialize: { clientInfo: { name: "opencode", version: "2.5.1" } },

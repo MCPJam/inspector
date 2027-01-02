@@ -8,6 +8,7 @@ const configSchema = z.object({
     .object({
       apps: z
         .object({
+          blockModelOnlyCalls: z.boolean().optional(),
           mcpAppsOverrides: z
             .object({
               serverResources: z.boolean().optional(),
@@ -39,6 +40,12 @@ function appCapabilityEnabled(
       !!capabilities.serverResources;
   }
   return !!capabilities[capability];
+}
+
+/** Only a saved host setting may relax widget tool visibility. */
+export function blocksModelOnlyCalls(config: unknown): boolean {
+  const parsed = configSchema.safeParse(config);
+  return !parsed.success || parsed.data.mcpProfile?.apps?.blockModelOnlyCalls !== false;
 }
 
 export const appResourcesEnabled = (config: unknown) =>

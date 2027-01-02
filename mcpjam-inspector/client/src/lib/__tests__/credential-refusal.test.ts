@@ -171,7 +171,7 @@ describe("withCredentialRefusal", () => {
 
 describe("a shared or uploaded account's refusal", () => {
   const SENTENCE =
-    "Local runs aren't allowed yet for this server's shared sign-in. Ask a project admin to turn on Allow local runs in the server's sharing settings.";
+    "This shared account works through MCPJam, which cannot reach a server on a private address. Sign in with your own account instead.";
 
   it("is its own kind, with its cause, on a local envelope and a hosted result", () => {
     expect(
@@ -181,14 +181,14 @@ describe("a shared or uploaded account's refusal", () => {
       readCredentialRefusal({
         exportDenied: true,
         policy: "hostedOnlyAccount",
-        cause: "not_acknowledged",
+        cause: "private_server",
       }),
-    ).toEqual({ kind: "hosted_only", cause: "not_acknowledged" });
+    ).toEqual({ kind: "hosted_only", cause: "private_server" });
     expect(
       readCredentialRefusal({
-        credentialRefusal: { kind: "hosted_only", cause: "not_acknowledged" },
+        credentialRefusal: { kind: "hosted_only", cause: "private_server" },
       }),
-    ).toEqual({ kind: "hosted_only", cause: "not_acknowledged" });
+    ).toEqual({ kind: "hosted_only", cause: "private_server" });
   });
 
   it("keeps the server's sentence instead of pointing at the export policy", () => {
@@ -198,25 +198,30 @@ describe("a shared or uploaded account's refusal", () => {
         error: SENTENCE,
         exportDenied: true,
         policy: "hostedOnlyAccount",
-        cause: "not_acknowledged",
+        cause: "private_server",
       },
       "Docs",
     ) as { error: string; normalized: NormalizedError };
     expect(result.error).toBe(SENTENCE);
     expect(result.error).not.toMatch(/organization admin/);
-    expect(result.normalized.title).toBe("Local runs not allowed yet");
+    expect(result.normalized.title).toBe(
+      "Shared account can't reach this server",
+    );
   });
 
-  it("names the admin's step when the result carries no sentence", () => {
-    const message = credentialRefusalMessage(
-      { kind: "hosted_only", cause: "not_acknowledged" },
-      "Docs",
-    );
-    expect(message).toMatch(/Allow local runs/);
-    expect(message).not.toMatch(/organization admin/);
+  it("names the kind of account when neither a sentence nor a cause came", () => {
     expect(
       credentialRefusalMessage({ kind: "hosted_only" }, "Docs"),
     ).toMatch(/shared or uploaded account/);
+  });
+
+  it("says why a shared sign-in can't reach a private server", () => {
+    expect(
+      credentialRefusalMessage(
+        { kind: "hosted_only", cause: "private_server" },
+        "Docs",
+      ),
+    ).toMatch(/"Docs" is on a private network.*your own account/);
   });
 
   it("asks for an update when the backend says this app is too old", () => {

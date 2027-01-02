@@ -46,6 +46,7 @@ import { LocalHarnessSupervisor } from "../supervisor.js";
 import { localPackTarget, LOCAL_HARNESS_POLICY_VERSION, type LocalPlatform } from "../targets.js";
 import { descendants, freePort, isLoopbackListener, running, treeListeners } from "./process-checks.js";
 import { failedRunExitCode, HarnessStartFailure, rethrowAsStartFailure } from "./start-failure.js";
+import { checkLoginLog } from "./login-log.js";
 
 const HARNESS_ID = process.argv[2] ?? "";
 const runtime = localRuntimeOf(HARNESS_ID);
@@ -236,9 +237,11 @@ async function main() {
   }
   // The CLI's own log, in the session's home: it checked the login it was
   // started with, and never opened a browser to replace it.
-  const cliLog = (await Promise.all((await filesUnder(sessionStateDir)).filter((file) => /cursor-agent-logs/.test(file)).map((file) => readFile(file, "utf8")))).join("\n");
-  if (!/login check result: false/.test(cliLog)) failures.push("the CLI never checked the login it was started with");
-  if (/Browser opened for login|Waiting for login result/.test(cliLog)) failures.push("the CLI opened a browser to sign in");
+  const loginFailures = await checkLoginLog(async () => {
+    const files = (await filesUnder(sessionStateDir)).filter((file) => /cursor-agent-logs/.test(file));
+    return Promise.all(files.map((file) => readFile(file, "utf8")));
+  }, PLATFORM, say);
+  failures.push(...loginFailures);
 
   if (bridgePid > 0) {
     const tree = [bridgePid, ...(await descendants(bridgePid))];

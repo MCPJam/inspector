@@ -305,7 +305,7 @@ function BenchmarkDetail({
               <p className="text-sm text-muted-foreground">
                 {revisions[row.evalScenarioRevisionId!] instanceof Error ||
                 revisions[row.evalScenarioRevisionId!] === null
-                  ? "Couldn't open the pinned revision. Reload to try again, or inspect the original case."
+                  ? "Couldn't open the pinned revision. Reload to try again, or open Evaluate."
                   : "Loading pinned revision…"}
               </p>
               <Button
@@ -320,13 +320,13 @@ function BenchmarkDetail({
                   )
                 }
               >
-                Open original case
+                Open in Evaluate
               </Button>
             </div>
           ))}
           {cases.some((row) => !row.evalScenarioRevisionId) && (
             <div className="space-y-2 rounded-lg border p-4">
-              <h3 className="text-sm font-semibold">Standalone cases</h3>
+              <h3 className="text-sm font-semibold">Standalone tests</h3>
               {cases
                 .filter((row) => !row.evalScenarioRevisionId)
                 .map((row) => (
@@ -348,7 +348,7 @@ function BenchmarkDetail({
                   </Button>
                 ))}
               <p className="text-xs text-muted-foreground">
-                These cases keep their existing settings and run from Evaluate.
+                These tests keep their existing settings and run from Evaluate.
               </p>
             </div>
           )}

@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   toastError: vi.fn(),
   navigate: vi.fn(),
   eligibility: vi.fn(),
+  launch: vi.fn(),
   signedIn: true,
   preview: true,
   climbs: true,
@@ -21,7 +22,12 @@ vi.mock("@/hooks/useProjects", () => ({
   useProjectServers: () => ({ servers: state.servers }),
 }));
 vi.mock("@/hooks/useEvalsPreview", () => ({ useEvalsPreview: () => state.preview }));
-vi.mock("@/hooks/use-soft-query", () => ({ useSoftQuery: state.eligibility }));
+vi.mock("@/hooks/use-soft-query", () => ({
+  useSoftQuery: (name: string, args: unknown) =>
+    name === "climbs:experimentLaunchEnabled"
+      ? state.launch(name, args)
+      : state.eligibility(name, args),
+}));
 vi.mock("@/lib/feature-flags", () => ({ useFeatureFlagEnabled: () => state.climbs }));
 vi.mock("@/lib/app-navigation", async (orig) => ({
   ...(await orig<object>()),
@@ -39,6 +45,7 @@ beforeEach(() => {
   state.toastError.mockReset();
   state.navigate.mockReset();
   state.eligibility.mockReset().mockReturnValue({});
+  state.launch.mockReset().mockReturnValue({ data: true });
   state.signedIn = state.preview = state.climbs = true;
   vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
   state.servers = [
@@ -51,18 +58,42 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("ClimbFromRunAction", () => {
+  it("hides both Preview starts without scoped launch access but keeps ordinary Climb", () => {
+    state.launch.mockReturnValue({ data: false });
+    const { rerender } = render(<ClimbFromRunAction preview projectId="p1" runId="r1" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<ClimbFromRunAction preview projectId="p1" runId="r1" findingId="accepted" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<ClimbFromRunAction projectId="p1" runId="r1" />);
+    expect(screen.getByRole("button", { name: "Climb from this run" })).toBeVisible();
+  });
+
   it("keeps the ordinary server picker and opens the created experiment in Preview", async () => {
     const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
+    state.launch.mockReturnValue({ data: true });
     state.start.mockResolvedValue("c1");
     render(<ClimbFromRunAction preview projectId={projectId} runId="r1" serverNames={["deepwiki"]} />);
     fireEvent.click(screen.getByRole("button", { name: "Climb from this run" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("reruns this Benchmark");
-    expect(state.eligibility).not.toHaveBeenCalled();
+    expect(state.launch).toHaveBeenCalledWith("climbs:experimentLaunchEnabled", { projectId });
     fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "srv-deepwiki" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: "srv-deepwiki" });
+  });
+
+  it("starts from one accepted finding without making it a score target", async () => {
+    state.launch.mockReturnValue({ data: true });
+    state.start.mockResolvedValue("c1");
+    render(<ClimbFromRunAction preview projectId="p1" runId="r1" findingId="accepted" />);
+    fireEvent.click(screen.getByRole("button", { name: "Start experiment" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Lower tokens per task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start climb" }));
+    await waitFor(() => expect(state.start).toHaveBeenCalledExactlyOnceWith({
+      projectId: "p1", baselineRunId: "r1", serverId: "srv-stateless",
+      findingId: "accepted", objective: "tokens",
+    }));
   });
 
   it("offers only the servers the run used", async () => {
@@ -99,11 +130,30 @@ describe("JourneyClimbFromRunAction", () => {
   const props = { projectId: "p1", runId: "r1", completed: true, referenceServerId: "frozen-reference" };
   const action = () => screen.queryByRole("button", { name: "Climb from this run" });
 
-  it("opens the new climb in the same Preview project after confirmation", async () => {
+  it.each([
+    ["disabled", { data: false }],
+    ["pending", {}],
+    ["errored", { data: true, error: new Error("Unavailable") }],
+  ] as const)("hides eligible Preview Journey starts when launch is %s", (_, result) => {
+    state.launch.mockReturnValue(result);
+    state.eligibility.mockReturnValue({ data: { eligible: true, serverId: "validated" } });
+    const pinned = { ...props, referenceServerId: undefined, inPreview: true };
+    const { rerender } = render(<JourneyClimbFromRunAction {...pinned} />);
+    expect(action()).toBeNull();
+    rerender(<JourneyClimbFromRunAction {...pinned} findingId="accepted" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(state.start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { referenceServerId: "frozen-reference", serverId: undefined, expected: "frozen-reference" },
+    { referenceServerId: undefined, serverId: "validated-target", expected: "validated-target" },
+  ])("confirms only $expected in the same Preview project", async ({ referenceServerId, serverId, expected }) => {
     const projectId = "jd7a7tm9rh2f1k2t0tqeywtd8h7y06qx";
-    state.eligibility.mockReturnValue({ data: { eligible: true } });
+    state.eligibility.mockReturnValue({ data: { eligible: true, serverId } });
     state.start.mockResolvedValue("c1");
-    render(<JourneyClimbFromRunAction {...props} projectId={projectId} inPreview />);
+    render(<JourneyClimbFromRunAction {...props} projectId={projectId} referenceServerId={referenceServerId} inPreview />);
+    expect(state.launch).toHaveBeenCalledWith("climbs:experimentLaunchEnabled", { projectId });
     fireEvent.click(screen.getByRole("button", { name: "Climb from this run" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("reruns this Journey");
     expect(state.start).not.toHaveBeenCalled();
@@ -111,13 +161,22 @@ describe("JourneyClimbFromRunAction", () => {
     await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(
       `/p/${projectId}/evaluate/preview?tab=experiments&climb=c1`,
     ));
-    expect(state.start).toHaveBeenCalledExactlyOnceWith({ baselineRunId: "r1", serverId: "frozen-reference" });
+    expect(state.start).toHaveBeenCalledExactlyOnceWith({ projectId, objective: "pass_rate", baselineRunId: "r1", serverId: expected });
+  });
+
+  it("does not choose between conflicting targets", () => {
+    state.eligibility.mockReturnValue({ data: { eligible: true, serverId: "different" } });
+    render(<JourneyClimbFromRunAction {...props} inPreview />);
+    expect(action()).toBeNull();
+    expect(state.start).not.toHaveBeenCalled();
   });
 
   it("uses only the eligible run and its frozen reference in the existing Climb dialog", async () => {
+    state.launch.mockReturnValue({ data: false });
     state.eligibility.mockReturnValue({ data: { eligible: true } });
     state.start.mockResolvedValue("c1");
     render(<JourneyClimbFromRunAction {...props} />);
+    expect(state.launch).toHaveBeenCalledWith("climbs:experimentLaunchEnabled", "skip");
     expect(state.eligibility).toHaveBeenCalledWith("climbs:journeySourceEligibility", {
       projectId: "p1", baselineRunId: "r1",
     });

@@ -72,6 +72,7 @@ const MCP_CORS_HEADERS: Record<string, string> = {
     "mcp-method",
     "mcp-name",
     "mcp-session-id",
+    "mcpjam-organization-id",
     "last-event-id",
   ].join(", "),
   "access-control-expose-headers": "mcp-session-id, WWW-Authenticate",
@@ -249,7 +250,7 @@ export default {
       }
 
       const guestAccess = host === "reports" ? "off" : resolveGuestAccess(env.MCPJAM_GUEST_ACCESS);
-      const analytics = createWorkerAnalytics(env, ctx);
+      const analytics = createWorkerAnalytics(env, ctx, request);
 
       // Guest tokens verify only under `mixed`, and only when a guest JWKS URL
       // is configured. Otherwise the guest issuer is absent from the
@@ -312,7 +313,7 @@ export default {
 
       if (host === "reports") {
         if (!authInfo) return new Response("Sign in to use Reports.", { status: 401 });
-        return withMcpCors(await handleHostedReports(request, env, authInfo, caller.clientName));
+        return withMcpCors(await handleHostedReports(request, env, authInfo, caller));
       }
 
       // No `parsedBody`: the analytics read above used a clone, so the handler

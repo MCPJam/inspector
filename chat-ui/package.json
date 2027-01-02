@@ -67,6 +67,7 @@
   },
   "devDependencies": {
     "@ai-sdk/react": "^4.0.140",
+    "@mcpjam/testing": "*",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19",

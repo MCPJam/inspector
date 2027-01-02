@@ -12,6 +12,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
 import { useSignOutStore } from "@/stores/sign-out-store";
 import { GUEST_LOCKED_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
@@ -21,6 +23,12 @@ import type { HostDetail } from "@/hooks/useClients";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import { savePreviewedHostId } from "@/lib/previewed-client-storage";
 import { usePluginOnboardingIntentStore } from "@/lib/plugin-onboarding-intent";
+
+/** The Playground's handle, as PlaygroundCenter passes it. */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -737,6 +745,7 @@ describe("PlaygroundMain — multi-host render path", () => {
     serverName: "test-server",
     pendingExecution: null,
     onExecutionInjected: vi.fn(),
+    devtools: PLAYGROUND_DEVTOOLS,
   };
 
   it("refuses imported plugin setup in Compare without selecting or sending to a lane", async () => {
@@ -2939,6 +2948,7 @@ describe("PlaygroundMain — environment mode", () => {
     serverName: "test-server",
     pendingExecution: null,
     onExecutionInjected: vi.fn(),
+    devtools: PLAYGROUND_DEVTOOLS,
   };
 
   const preview = {

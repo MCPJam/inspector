@@ -15,6 +15,7 @@
 
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import {
+  eventModes,
   extensionProbeNotes,
   extensionSupportLevel,
   usesTasksDeclaration,
@@ -23,6 +24,7 @@ import type { ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import {
   fieldDiverges,
   HOST_CONFIG_FIELDS,
+  hostConfigField,
   NOT_SUPPORTED,
   type HostConfigFieldDef,
   type SupportLevel,
@@ -90,6 +92,12 @@ export function getSupportLevel(
         if ((value as Record<string, unknown>).listChanged === false) {
           return "partial";
         }
+        if (
+          field.id === "capabilities.skillsExtension" &&
+          "interactiveSince" in value
+        ) {
+          return "partial";
+        }
         return "supported";
       }
       return "neutral";
@@ -105,6 +113,19 @@ export function getSupportLevel(
     case "extension-probe":
       if (field.kind.extension === "tasks" && usesTasksDeclaration(cfg)) {
         return "supported";
+      }
+      // The CLI beta supplies a profile rating only until there is a run.
+      // Keep probe evidence and its date tied to the actual result.
+      if (
+        field.kind.extension === "skills" &&
+        value === undefined &&
+        getSupportLevel(hostConfigField("capabilities.skillsExtension"), cfg) === "partial"
+      ) {
+        return "partial";
+      }
+      if (field.kind.extension === "events") {
+        const modes = eventModes(cfg);
+        if (modes) return modes.length ? "supported" : "unsupported";
       }
       return extensionSupportLevel(value as ExtensionProbeResult | undefined);
     case "mode-set": {
@@ -248,13 +269,23 @@ export function computeVisibleFieldIds(args: {
   divergingOnly: boolean;
   supportFilter: SupportFilterMode;
   searchQuery: string;
+  /**
+   * The row a `?capability=` link restored. It is shown alone when it passes
+   * the other filters, so "Events" doesn't also pull in Event delivery; a
+   * typed query, or a restored row the filters hide, matches as free text.
+   */
+  capabilityFieldId?: string | null;
 }): Set<string> {
   const q = args.searchQuery.trim().toLowerCase();
+  const passing = (args.fields ?? HOST_CONFIG_FIELDS).filter(
+    (field) =>
+      (!args.divergingOnly || fieldDiverges(field, args.configs)) &&
+      rowPassesSupportFilter(field, args.configs, args.supportFilter),
+  );
+  const restored = passing.find(({ id }) => id === args.capabilityFieldId);
+  if (restored) return new Set([restored.id]);
   const set = new Set<string>();
-  for (const field of args.fields ?? HOST_CONFIG_FIELDS) {
-    if (args.divergingOnly && !fieldDiverges(field, args.configs)) continue;
-    if (!rowPassesSupportFilter(field, args.configs, args.supportFilter))
-      continue;
+  for (const field of passing) {
     if (!fieldMatchesQuery(field, q)) continue;
     set.add(field.id);
   }
@@ -271,9 +302,11 @@ export function getCapabilityCaveats(
   cfg: HostConfigDtoV2
 ): string[] {
   if (field.kind.kind === "extension-probe") {
-    return extensionProbeNotes(
-      field.read(cfg) as ExtensionProbeResult | undefined
-    );
+    const result = field.read(cfg) as ExtensionProbeResult | undefined;
+    if (!result && field.kind.extension === "skills") {
+      return getCapabilityCaveats(hostConfigField("capabilities.skillsExtension"), cfg);
+    }
+    return extensionProbeNotes(result);
   }
   const caveats: string[] = [];
   if (field.kind.kind !== "capability") return caveats;
@@ -286,6 +319,14 @@ export function getCapabilityCaveats(
   }
   if (field.id === "capabilities.sampling" && "tools" in rec) {
     caveats.push("Supports tool use in sampling (SEP-1577).");
+  }
+  if (
+    field.id === "capabilities.skillsExtension" &&
+    typeof rec.interactiveSince === "string"
+  ) {
+    caveats.push(
+      `Beta in interactive terminal sessions on v${rec.interactiveSince} and later with supported models.`,
+    );
   }
   if (field.id === "capabilities.elicitation") {
     const modes = ["form", "url"].filter((mode) => mode in rec);

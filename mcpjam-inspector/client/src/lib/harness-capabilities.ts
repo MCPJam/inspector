@@ -49,24 +49,24 @@ import {
  * moves the runtime and the editor's claim about it in one edit.
  */
 
-/**
- * Human-facing runtime name per harness — the client's copy of the server
- * registry's `displayName`.
- *
- * Keyed by `HostConfigHarnessV2`, so adding a harness without naming it is a
- * COMPILE error. That is the point: the copy this feeds used to hardcode
- * "Claude Code", which was already wrong for a Codex host and would have been
- * wrong for two harnesses out of three.
- */
+/** Display names for saved runtimes, including those without adapters. */
 export const HARNESS_DISPLAY_NAME = {
   "claude-code": HARNESS_DESCRIPTORS["claude-code"].displayName,
   codex: HARNESS_DESCRIPTORS.codex.displayName,
-  "copilot-cli": HARNESS_DESCRIPTORS["copilot-cli"].displayName,
   cursor: HARNESS_DESCRIPTORS.cursor.displayName,
+  "copilot-cli": HARNESS_DESCRIPTORS["copilot-cli"].displayName,
   opencode: HARNESS_DESCRIPTORS.opencode.displayName,
   "claude-web": HARNESS_DESCRIPTORS["claude-web"].displayName,
   "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].displayName,
-};
+  "claude-macos-app": HARNESS_DESCRIPTORS["claude-macos-app"].displayName,
+  "chatgpt-macos-app": HARNESS_DESCRIPTORS["chatgpt-macos-app"].displayName,
+  "claude-windows-app": HARNESS_DESCRIPTORS["claude-windows-app"].displayName,
+  "chatgpt-windows-app": HARNESS_DESCRIPTORS["chatgpt-windows-app"].displayName,
+  "claude-android-app": HARNESS_DESCRIPTORS["claude-android-app"].displayName,
+  "chatgpt-android-app": HARNESS_DESCRIPTORS["chatgpt-android-app"].displayName,
+  "claude-ios-app": HARNESS_DESCRIPTORS["claude-ios-app"].displayName,
+  "chatgpt-ios-app": HARNESS_DESCRIPTORS["chatgpt-ios-app"].displayName,
+} satisfies Record<HostConfigHarnessV2, string>;
 
 /** Behavior-tab controls whose value may not cross into a harness runtime. */
 export type HarnessGatedControl =
@@ -86,22 +86,6 @@ export type HarnessControlState =
  *  identical value rather than constructing a look-alike. */
 export const ENFORCED_CONTROL: HarnessControlState = { enforced: true };
 const ENFORCED = ENFORCED_CONTROL;
-
-/** Controls owned by the harness's own agent loop — no MCPJam-side mediation
- *  can change these answers, so they are declared per harness. */
-
-
-// Keyed by harness id. A host with no harness (emulated engine) enforces
-// everything — callers pass `undefined` and get ENFORCED for every control.
-const HARNESS_LOOP_CONTROL_STATE = {
-  "claude-code": HARNESS_DESCRIPTORS["claude-code"].controls,
-  codex: HARNESS_DESCRIPTORS.codex.controls,
-  "copilot-cli": HARNESS_DESCRIPTORS["copilot-cli"].controls,
-  cursor: HARNESS_DESCRIPTORS.cursor.controls,
-  opencode: HARNESS_DESCRIPTORS.opencode.controls,
-  "claude-web": HARNESS_DESCRIPTORS["claude-web"].controls,
-  "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].controls,
-};
 
 /**
  * Whether tool-visibility filtering (SEP-1865 app-only tools) reaches this
@@ -130,7 +114,7 @@ export function harnessControlState(
   harness: HostConfigHarnessV2 | undefined,
   control: HarnessGatedControl,
 ): HarnessControlState {
-  if (!harness) return ENFORCED;
+  if (!harness || !Object.hasOwn(HARNESS_DESCRIPTORS, harness)) return ENFORCED;
   if (control === "reasoningEffort") {
     // Derived, not restated: an adapter enforces an effort exactly when the
     // SDK's evidence table lists at least one verified level for it.
@@ -147,5 +131,5 @@ export function harnessControlState(
     // not something we can reason about, so don't gray the control out.
     return delivery ? toolVisibilityState(delivery) : ENFORCED;
   }
-  return HARNESS_LOOP_CONTROL_STATE[harness]?.[control] ?? ENFORCED;
+  return HARNESS_DESCRIPTORS[harness].controls[control];
 }

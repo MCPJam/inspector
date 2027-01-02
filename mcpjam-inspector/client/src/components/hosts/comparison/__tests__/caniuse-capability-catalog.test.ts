@@ -13,6 +13,7 @@ import {
   getCaniuseSupportLabel,
   getCaniuseSupportLevel,
   caniuseFieldHasPresetData,
+  caniuseFieldsWithData,
   clientCompareFieldsWithData,
   publicCaniuseFieldsWithData,
 } from "../caniuse-capability-catalog";
@@ -23,6 +24,27 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("preserves the model filter URL and reads widget results independently", () => {
+    const model = hostConfigField("respectToolVisibility");
+    const widget = hostConfigField("blockModelOnlyCalls");
+    expect(getCaniuseCapabilityForField(model)?.slug).toBe("respect-tool-visibility");
+    expect(PUBLIC_CAN_I_USE_FIELDS).toContain(widget);
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const config = Object.values(subjects)[0]!.config;
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(widget);
+    expect(getCaniuseSupportLevel(widget, config)).toBe("untested");
+    expect(widget.read(emptyHostConfigInputV2())).toBe(true);
+    for (const value of [true, false]) {
+      const measured = {
+        ...config,
+        respectToolVisibility: !value,
+        mcpProfile: { profileVersion: 1 as const, apps: { blockModelOnlyCalls: value } },
+      };
+      expect(getCaniuseSupportLevel(widget, measured)).toBe(value ? "supported" : "neutral");
+      expect(model.read(measured)).toBe(!value);
+    }
+  });
+
   it("publishes both context directions and only reports measured delivery", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const acceptance = hostConfigField("appsCap.updateModelContext");
@@ -249,6 +271,7 @@ describe("caniuse capability catalog", () => {
       getCaniuseSupportLevel(hostConfigField("appsCap.toolInputPartial"), catalogRow)
     ).toBe("supported");
     for (const id of [
+      "blockModelOnlyCalls",
       "appsCap.toolCancelled",
       "appsCap.widgetDisplayModeRequests",
       "modelVisibleMcpToolResults.directContent.image",
@@ -549,5 +572,120 @@ describe("sortCaniusePresetHosts", () => {
       hostId,
     }));
     expect(sortCaniusePresetHosts([...ranked].reverse())).toEqual(ranked);
+  });
+});
+
+describe("app tools and WebMCP rows", () => {
+  const ids = ["webmcp", "appTools.mcpApps", "appTools.webmcp"] as const;
+  const subjects = (
+    mcpProfile: Record<string, unknown> = {},
+  ): Record<string, HostComparisonSubject> => ({
+    "preset:claude": {
+      hostName: "Claude",
+      config: {
+        ...emptyHostConfigInputV2(),
+        id: "preset:claude",
+        schemaVersion: 2,
+        mcpProfile: { profileVersion: 1, ...mcpProfile },
+      },
+    } as HostComparisonSubject,
+  });
+
+  it("has public slugs", () => {
+    expect(getCaniuseCapabilityBySlug("web-mcp")?.field.id).toBe("webmcp");
+    expect(getCaniuseCapabilityBySlug("app-tools-mcp-apps")?.field.id).toBe(
+      "appTools.mcpApps",
+    );
+    expect(getCaniuseCapabilityBySlug("app-tools-web-mcp")?.field.id).toBe(
+      "appTools.webmcp",
+    );
+  });
+
+  it("stays hidden until a published client has a value", () => {
+    for (const id of ids) {
+      const field = hostConfigField(id);
+      expect(caniuseFieldHasPresetData(field, subjects())).toBe(false);
+      expect(publicCaniuseFieldsWithData(subjects())).not.toContain(field);
+      expect(clientCompareFieldsWithData(subjects())).not.toContain(field);
+    }
+  });
+
+  it.each([
+    { expected: [], profile: {} },
+    { expected: ["webmcp"], profile: { webmcp: true } },
+    {
+      expected: ["appTools.mcpApps"],
+      profile: { apps: { appTools: { mcpApps: false } } },
+    },
+    {
+      expected: ["appTools.webmcp"],
+      profile: { apps: { appTools: { webmcp: true } } },
+    },
+  ])(
+    "ignores MCPJam and shows only external measurements $expected",
+    ({ profile, expected }) => {
+      const { mcpjam, claude } = bundledHostCompatCatalog().hostsById;
+      const { subjects: presets } = buildPresetCompareEntries({
+        hostsById: {
+          mcpjam: {
+            ...mcpjam,
+            mcpProfile: {
+              profileVersion: 1,
+              webmcp: true,
+              apps: { appTools: { mcpApps: true, webmcp: false } },
+            },
+          },
+          claude: {
+            ...claude,
+            unconfirmedTools: undefined,
+            mcpProfile: { profileVersion: 1, ...profile },
+          },
+        },
+      });
+      for (const visible of [
+        caniuseFieldsWithData,
+        publicCaniuseFieldsWithData,
+        clientCompareFieldsWithData,
+      ]) {
+        const fields = visible(presets);
+        expect(
+          ids.filter((id) => fields.includes(hostConfigField(id))),
+        ).toEqual(expected);
+      }
+    },
+  );
+
+  it("keeps default-off switches separate from measured denials", () => {
+    const catalog = bundledHostCompatCatalog();
+    const { subjects } = buildPresetCompareEntries(catalog);
+    const results = (id: string) =>
+      ids.map((key) =>
+        hostConfigField(key).read(subjects[`preset:${id}`]!.config),
+      );
+    expect(results("claude")).toEqual([undefined, true, undefined]);
+    expect(results("claude-desktop")).toEqual([undefined, true, false]);
+    expect(results("claude-code-desktop")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(results("chatgpt")).toEqual([undefined, undefined, false]);
+    expect(catalog.hostsById["claude-code-desktop"]!.mcpProfile).toMatchObject({
+      webmcp: false,
+      apps: { appTools: { mcpApps: false, webmcp: false } },
+    });
+  });
+
+  it("reads absent as not yet tested, not unsupported", () => {
+    const config = subjects()["preset:claude"]!.config;
+    for (const id of ids) {
+      expect(getCaniuseSupportLevel(hostConfigField(id), config)).toBe(
+        "untested",
+      );
+    }
+    const off = subjects({ webmcp: false })["preset:claude"]!.config;
+    expect(getCaniuseSupportLevel(hostConfigField("webmcp"), off)).not.toBe(
+      "untested",
+    );
   });
 });

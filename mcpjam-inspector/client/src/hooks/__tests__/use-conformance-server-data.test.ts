@@ -3,10 +3,11 @@ import { getFunctionName } from "convex/server";
 import { convexToJson } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { client, save, queries } = vi.hoisted(() => ({
-  client: { query: vi.fn() },
+  client: { query: vi.fn(), mutation: vi.fn() },
   save: vi.fn(),
   queries: vi.fn(),
 }));
+vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => true }));
 vi.mock("convex/react", () => ({
   useConvex: () => client,
   useMutation: () => save,
@@ -32,6 +33,15 @@ describe("useConformanceServerData", () => {
     client.query.mockResolvedValue(row);
     save.mockResolvedValue("settings_1");
   });
+  it("selects a pending Tasks server only for a matching hosted checkpoint", async () => {
+    const run = { serverId: "srv_1", _id: "a", requestedSuites: ["tasks"], source: "ui", status: "running" };
+    queries.mockImplementation((args) => args.result ? { result: [run] } : {});
+    const { result } = renderHook(() => useConformanceServerData(props));
+    client.mutation.mockResolvedValueOnce(null).mockResolvedValueOnce({ runId: "a" });
+    expect(await result.current.findPendingTask?.()).toBeUndefined();
+    expect(await result.current.findPendingTask?.()).toBe("alpha");
+    expect(client.mutation).toHaveBeenCalledWith(expect.anything(), { projectId: "proj_1", serverId: "srv_1" });
+  });
   it("loads just the target server and returns its checks, advice and inputs", async () => {
     const { result } = renderHook(() => useConformanceServerData(props));
     expect(client.query).not.toHaveBeenCalled();
@@ -53,6 +63,41 @@ describe("useConformanceServerData", () => {
       oauth: false,
       tasksAdvice: [],
     });
+  });
+  it("loads the saved POST triggers only for a picked Events check that uses one", async () => {
+    const posts = [{ checkId: "events-3", version: "v1", hasBody: false }];
+    const withEvents = (enabled: boolean) => ({
+      ...row,
+      defaultInputs: {
+        eventsInput: {
+          checkInputs: { "events-3": { enabled, trigger: { kind: "url" } } },
+        },
+      },
+    });
+    const { result } = renderHook(() => useConformanceServerData(props));
+    client.query
+      .mockResolvedValueOnce(withEvents(true))
+      .mockResolvedValueOnce(posts);
+    await act(async () => {
+      expect(await result.current.loadDefaults("alpha")).toMatchObject({
+        eventPosts: posts,
+      });
+    });
+    expect(getFunctionName(client.query.mock.calls[1][0])).toBe(
+      "conformancePosts:list",
+    );
+    expect(client.query.mock.calls[1][1]).toEqual({
+      projectId: "proj_1",
+      serverId: "srv_1",
+    });
+
+    client.query.mockClear().mockResolvedValueOnce(withEvents(false));
+    await act(async () => {
+      expect(await result.current.loadDefaults("alpha")).not.toHaveProperty(
+        "eventPosts",
+      );
+    });
+    expect(client.query).toHaveBeenCalledTimes(1);
   });
   it("reacts to another browser and follows server renames by ID", async () => {
     const hook = renderHook((args) => useConformanceServerData(args), {

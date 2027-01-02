@@ -201,6 +201,137 @@ describe("events keeper", () => {
     );
   });
 
+  it("retires the terminated slot and retries the same replacement after a lost commit", async () => {
+    const subscription = row();
+    const { fixture, stub, deps, commits } = await setup(subscription);
+    await runKeeperTick(deps, "inspector-test");
+    const old = fixture.subscriptions()[0]!;
+    await fixture.sendControl(old.id, {
+      type: "terminated",
+      error: { code: -32012, message: "Forbidden" },
+    });
+    subscription.generation++;
+    subscription.inboxId = stub.memory.inboxId;
+    subscription.slotId = String(commits[0]!.patch.slotId);
+    await runKeeperTick(deps, "inspector-test");
+    expect(stub.requests).toContainEqual(expect.objectContaining({
+      method: "POST",
+      path: `/admin/i/${subscription.inboxId}/slots/${subscription.slotId}/unbind`,
+      body: { replace: true },
+    }));
+    expect(stub.memory.slotState(subscription.slotId)?.state).toBe("expired");
+    const replacement = fixture.subscriptions()[0]!;
+    expect(replacement.id).not.toBe(old.id);
+    expect(replacement.url).not.toBe(old.url);
+    await runKeeperTick(deps, "inspector-test");
+    expect(fixture.subscriptions()).toHaveLength(1);
+    for (const commit of commits.slice(1)) {
+      expect(commit.patch).toMatchObject({
+        observedState: "active",
+        callbackUrl: replacement.url,
+        serverSubscriptionId: replacement.id,
+      });
+    }
+  });
+
+  it("parks an active row without refreshing while termination dispatch is delayed", async () => {
+    const subscription = row();
+    const { fixture, stub, deps, commits } = await setup(subscription);
+    await runKeeperTick(deps, "inspector-test");
+    Object.assign(subscription, commits[0]!.patch);
+    const marked = { ...(await stub.memory.getSecret(subscription.slotId!)), terminated: true };
+    vi.spyOn(stub.memory, "getSecret").mockResolvedValueOnce(marked);
+    await runKeeperTick(deps, "inspector-test");
+    expect(fixture.received.filter(({ method }) => method === "events/subscribe")).toHaveLength(1);
+    expect(commits[1]!.patch).toMatchObject({
+      observedState: "terminated",
+      nextActionAt: Number.MAX_SAFE_INTEGER,
+    });
+  });
+
+  it.each([true, false])("accepts early Resume delivery after Pause (terminated: %s)", async (terminated) => {
+    const subscription = row();
+    const { fixture, stub, deps, commits } = await setup(subscription);
+    const tick = async () => {
+      await runKeeperTick(deps, "inspector-test");
+      const commit = commits.at(-1)!;
+      Object.assign(subscription, commit.patch);
+      for (const field of commit.clear ?? []) Reflect.deleteProperty(subscription, field);
+      return commit;
+    };
+    await tick();
+    const old = fixture.subscriptions()[0]!;
+    const slotId = subscription.slotId!;
+    subscription.desiredState = "paused";
+    await tick();
+    expect(subscription.observedState).toBe("paused");
+    // Hosted inbox remembers a termination even when Pause unbound the slot.
+    const secret = await stub.memory.getSecret(slotId);
+    if (terminated) {
+      const marked = { ...secret, terminated };
+      vi.spyOn(stub.memory, "getSecret").mockResolvedValueOnce(marked);
+    }
+    subscription.desiredState = "active";
+    fixture.misbehave({ eventBeforeResponse: true });
+    const resume = await tick();
+    if (terminated) {
+      expect(resume).toMatchObject({
+        release: true,
+        patch: { observedState: "pending" },
+        clear: expect.arrayContaining(["callbackUrl", "serverSubscriptionId", "lastCursor"]),
+      });
+      expect(subscription.slotId).toBe(slotId);
+      expect(fixture.subscriptions()).toHaveLength(0);
+      await tick();
+      expect(subscription.callbackUrl).not.toBe(old.url);
+      expect(stub.memory.slotState(slotId)?.state).toBe("expired");
+    } else {
+      expect(subscription.callbackUrl).toBe(old.url);
+      expect(subscription.slotId).toBe(slotId);
+    }
+    expect(subscription.observedState).toBe("active");
+    expect(fixture.deliveries.find((d) => d.kind === "event")?.status).toBe(200);
+    expect(stub.memory.read(0).entries).toMatchObject([
+      { kind: "event", slotId: subscription.slotId, dispatch: "pending" },
+    ]);
+  });
+
+  it("unsubscribes a replacement whose commit lost its lease to Pause", async () => {
+    const subscription = row({ slotId: "terminated_slot" });
+    const { fixture, backend, deps, commits } = await setup(subscription);
+    backend.commitSubscription.mockRejectedValueOnce(
+      new StaleLeaseError("subscriptions/commit", "stale_generation"),
+    );
+    expect((await runKeeperTick(deps, "inspector-test")).results).toEqual(["stale"]);
+    const [replacement] = fixture.subscriptions();
+    expect(replacement).toMatchObject({ verified: true });
+
+    subscription.generation++;
+    subscription.desiredState = "paused";
+    await runKeeperTick(deps, "inspector-test");
+    expect(fixture.subscriptions()).toHaveLength(0);
+    expect(fixture.received.filter(({ method }) => method === "events/subscribe")).toHaveLength(1);
+    expect(commits[0]!.patch).toMatchObject({
+      observedState: "paused",
+      callbackUrl: replacement!.url,
+      slotId: expect.any(String),
+    });
+  });
+
+  it("pauses by callback even if the server ID was not recorded", async () => {
+    const subscription = row();
+    const { fixture, deps, commits } = await setup(subscription);
+    await runKeeperTick(deps, "inspector-test");
+    subscription.slotId = String(commits[0]!.patch.slotId);
+    subscription.callbackUrl = fixture.subscriptions()[0]!.url;
+    subscription.desiredState = "paused";
+    subscription.generation++;
+    await runKeeperTick(deps, "inspector-test");
+    expect(commits[1]!.patch.observedState).toBe("paused");
+    expect(fixture.subscriptions()).toHaveLength(0);
+    expect(fixture.received.filter(({ method }) => method === "events/subscribe")).toHaveLength(1);
+  });
+
   it("swallows a stale (409) commit and reports it", async () => {
     const { deps, backend } = await setup(row({ mode: "poll" }));
     backend.commitSubscription.mockRejectedValueOnce(

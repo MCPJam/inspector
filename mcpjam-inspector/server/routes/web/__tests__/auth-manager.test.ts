@@ -1,6 +1,6 @@
 import { admitWarmChatManager, isWarmChatManager, warmApprovalBindings } from "../../../utils/harness/warm-approval-binding";
 import { assertPendingPolicy, nativePolicyDigest, stampNativeForwardingPolicy } from "../../../utils/harness/forwarding/native-policy";
-import { getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
+import { managerServerLabel, getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../../shared/task-owner.js";
 import { taskConnectionKey } from "../../../utils/task-connection-key.js";
 import { mockTransportOf } from "../../../utils/mock-servers.js";
@@ -91,6 +91,47 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("uses the renewed member for a pinned Experiment mock and stops on revocation", async () => {
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        mock: {
+          ok: true, role: "member", accessLevel: "project_member", permissions: { chatOnly: false },
+          oauthAccessToken: "stored-token",
+          serverConfig: {
+            transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+            mock: { mockId: "mock", version: 3, contentHash: "a".repeat(64) },
+          },
+        },
+      },
+    }));
+    const caller = { authMethod: "authkit_jwt" as const, workosUserId: "member" };
+    const current = vi.fn(() => "initial");
+    const bearer = { current, last: () => "initial", onRenew: vi.fn() };
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      const result = await createAuthorizedManager(caller, bearer, "project", ["mock"], 1_000, undefined, undefined, {
+        lazyConnect: true, mockPin: { mockServerId: "mock", mockVersion: 3 },
+      });
+      const dispatch = mockTransportOf(result.authorizedServerConfigs?.mock ?? {});
+      if (!dispatch) throw new Error("Expected an in-process mock");
+      const request = () => dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      await request();
+      current.mockReturnValue("fresh");
+      await request();
+      expect(handler.mock.calls.map(([, , door]) => door.bearerToken)).toEqual(["initial", "fresh"]);
+      for (const [, , door] of handler.mock.calls) {
+        expect(door).toMatchObject({ caller, projectId: "project", pinnedVersion: 3 });
+        expect(door).not.toHaveProperty("journeyRun");
+      }
+      current.mockImplementation(() => { throw new Error("revoked"); });
+      await expect(request()).rejects.toThrow("revoked");
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
   it("forwards skill defaults only for an opted-in round on its verified mock version", async () => {
     const authorize = (version: number, advertiseSkillsExtension = false, pinned = true) => {
       global.fetch = vi.fn(async () => Response.json({
@@ -773,6 +814,7 @@ describe("web auth manager batching", () => {
       { ...(callerNames ? { serverNames: ["A", "B", "C"] } : {}), tolerateServerRefusals: true },
     );
     expect(result.serverNamesById).toEqual({ "server-a": "A", "server-b": "B", "server-c": "C" });
+    expect(managerServerLabel(result.manager, "server-a")).toBe("A");
 
     // Each refusal is the error the server's own request would have thrown.
     expect(result.refusedServers?.["server-a"]).toMatchObject({
@@ -794,6 +836,31 @@ describe("web auth manager batching", () => {
     expect(Object.keys(mcpClientManagerMock.mock.calls[0][0])).toEqual([
       "server-b",
     ]);
+  });
+
+  it("keeps healthy servers when a sibling needs an account choice only in tolerant mode", async () => {
+    const server = (name: string) => ({
+      ok: true,
+      role: "member",
+      accessLevel: "project_member",
+      permissions: { chatOnly: false },
+      serverConfig: { name, transportType: "http", url: "https://example.com/mcp" },
+    });
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        a: { ...server("A"), oauthUnavailableReason: "account_choice_required" },
+        b: server("B"),
+      },
+    })) as typeof fetch;
+    const create = (tolerateServerRefusals: boolean) =>
+      createAuthorizedManager(
+        callerContextFromHono(mockContext), "bearer-token", "project-1", ["a", "b"],
+        10_000, undefined, undefined, { tolerateServerRefusals },
+      );
+    const refusal = { status: 400, code: "VALIDATION_ERROR" };
+    await expect(create(false)).rejects.toMatchObject(refusal);
+    expect((await create(true)).refusedServers?.a).toMatchObject(refusal);
+    expect(Object.keys(mcpClientManagerMock.mock.calls[0][0])).toEqual(["b"]);
   });
 
   it("keeps only the listed servers' refusals when given a list", async () => {
@@ -1972,7 +2039,7 @@ describe("web auth manager batching", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
-        "x-mcpjam-delivery-contract": "1",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body as string)).toEqual({
         projectId: "project-1",

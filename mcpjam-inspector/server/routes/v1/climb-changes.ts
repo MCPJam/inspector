@@ -48,7 +48,7 @@ async function version(c: Context, projectId: string, round: HandOverRoundRecord
     return await readMock(c, projectId, round.mockServerId, round.mockVersion);
   } catch (error) {
     if (error instanceof WebRouteError && error.status === 404) {
-      throw new WebRouteError(404, ErrorCode.NOT_FOUND, "This climb's mock was deleted, so its changes can't be read.");
+      throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Mock changes are unavailable.");
     }
     throw error;
   }

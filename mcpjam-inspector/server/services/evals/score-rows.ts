@@ -93,6 +93,7 @@ export type HostedMatcherTurnLike = {
 
 /** The tool-call matcher's verdict, as it lands on the evaluation. */
 export type HostedEvaluationLike = HostedMatcherTurnLike & {
+  receiptError?: string;
   passed?: boolean;
   /**
    * Per turn. The extras cap is applied PER TURN by the matcher, so the
@@ -422,7 +423,9 @@ export function buildHostedScoreRows(
   }
 
   const toolMatchDefinition = byId.get(HOSTED_TOOL_MATCH_SCORER_ID);
-  if (toolMatchDefinition && inputs.evaluation) {
+  if (toolMatchDefinition && inputs.evaluation?.receiptError) {
+    rows.push(errorScoreResult(toolMatchDefinition, inputs.evaluation.receiptError));
+  } else if (toolMatchDefinition && inputs.evaluation) {
     // SELECTION only (v3): the matcher's own per-turn `missing` and extras,
     // read against the same cap it applied. Its `passed` also folds in the
     // arguments, which are `toolCalls:arguments` now; the two rows together
@@ -450,7 +453,9 @@ export function buildHostedScoreRows(
   }
 
   const argumentsDefinition = byId.get(HOSTED_TOOL_ARGUMENTS_SCORER_ID);
-  if (argumentsDefinition && inputs.evaluation) {
+  if (argumentsDefinition && inputs.evaluation?.receiptError) {
+    rows.push(errorScoreResult(argumentsDefinition, inputs.evaluation.receiptError));
+  } else if (argumentsDefinition && inputs.evaluation) {
     const outcome = toolArgumentsOutcome(
       inputs.evaluation,
       inputs.matchOptions,

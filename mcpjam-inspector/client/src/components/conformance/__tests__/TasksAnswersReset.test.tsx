@@ -1,12 +1,31 @@
 import { useState } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { TasksCheckOverride } from "../TasksCheckOverride";
 import {
   tasksRunOptions,
   type ConformanceProbes,
 } from "@/hooks/use-conformance-probes";
+
+// The answers box is a code editor, which jsdom cannot type in.
+vi.mock("@/components/events/SubscribeForm", () => ({
+  EventJsonEditor: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 
 /** A tool option: its name, then its safety badge. */
 const toolOption = (name: string, tag: string) =>

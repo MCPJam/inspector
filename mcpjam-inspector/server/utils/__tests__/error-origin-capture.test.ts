@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { describeError, describeAsSlug } from "@mcpjam/sdk";
 
@@ -13,6 +14,8 @@ import {
   markOriginCaptureHandled,
   maybeCaptureOriginError,
 } from "../error-origin-capture.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 

@@ -18,6 +18,7 @@ import { SuiteDetailOverview } from "../suite-detail-overview";
 import { useSuiteResultsPageEnabled } from "@/hooks/use-suite-results-page-enabled";
 import { SuiteRunsAsLine } from "../suite-runs-as";
 import { track } from "@/lib/analytics";
+import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { metricsByRunFromIterations } from "../../evals/run-metrics";
 import type {
   EvalCase,
@@ -26,9 +27,13 @@ import type {
   EvalSuiteRun,
 } from "../../evals/types";
 
+const { readRunPreflight } = vi.hoisted(() => ({
+  readRunPreflight: vi.fn<() => SuiteRunReviewProps["preflight"]>(),
+}));
+
 vi.mock("../suite-run-matrix", () => ({
   ConfiguredSuiteRunReview: (props: SuiteRunReviewProps) => (
-    <SuiteRunReviewContent {...props} />
+    <SuiteRunReviewContent {...props} preflight={readRunPreflight() ?? props.preflight} />
   ),
 }));
 
@@ -1698,7 +1703,7 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       onDescribeCases: vi.fn(),
       ...overrides,
     };
-    renderWithProviders(
+    const view = (updatedProps?: typeof overrides) => (
       <SuiteDetailOverview
         projectId="project-1"
         suite={makeSuite()}
@@ -1718,9 +1723,14 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
         onTestCaseClick={vi.fn()}
         rerunningSuiteId={null}
         {...props}
-      />,
+        {...updatedProps}
+      />
     );
-    return props;
+    const { rerender } = renderWithProviders(view());
+    return {
+      ...props,
+      rerender: (updatedProps: typeof overrides) => rerender(view(updatedProps)),
+    };
   }
   const headerButtons = () =>
     within(screen.getByTestId("suite-page-header"))
@@ -1858,6 +1868,88 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
     }
   });
 
+  it.each(["suite-page-header", "nav-suite-no-runs"])(
+    "opens the Run sheet from %s when the suite is already out of credits",
+    async (scope) => {
+      const user = userEvent.setup();
+      readRunPreflight.mockReturnValue({
+        disconnected: [],
+        removed: [],
+        refused: [],
+        disabledProviders: [],
+        organizationId: "org-eval",
+        serverName: (ref) => ref,
+        outOfCreditsReason: "Out of MCPJam credits · resets in 59m",
+      });
+      try {
+        renderSuitePage({
+          runs: [],
+          evalRunsDisabledReason: "Out of MCPJam credits · resets in 1h",
+        });
+
+        const run = within(screen.getByTestId(scope)).getByRole("button", {
+          name: "Run",
+        });
+        expect(run).toBeEnabled();
+        await user.click(run);
+        expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+        expect(
+          screen.getByRole("button", { name: "See credit options" }),
+        ).toBeVisible();
+      } finally {
+        readRunPreflight.mockReset();
+      }
+    },
+  );
+
+  it("keeps Run blocked while another run is in progress, even out of credits", () => {
+    renderSuitePage({
+      replayingRunId: "run-1",
+      evalRunsDisabledReason: "Out of MCPJam credits · resets in 1h",
+    });
+    expect(
+      within(screen.getByTestId("suite-page-header")).getByRole("button", {
+        name: "Run",
+      }),
+    ).toBeDisabled();
+  });
+
+  it("offers credit recovery when the suite runs out of credits with the Run sheet open", async () => {
+    const onRerun = vi.fn();
+    const user = userEvent.setup();
+    const notifyLimitHit = vi
+      .spyOn(useMCPJamLimitDialogStore.getState(), "notifyLimitHit")
+      .mockImplementation(() => {});
+    try {
+      const { rerender } = renderSuitePage({ onRerun });
+      const header = screen.getByTestId("suite-page-header");
+      await user.click(within(header).getByRole("button", { name: "Run" }));
+      const start = screen.getByRole("button", { name: "Start run" });
+      expect(start).toBeEnabled();
+
+      readRunPreflight.mockReturnValue({
+        disconnected: [],
+        removed: [],
+        refused: [],
+        disabledProviders: [],
+        organizationId: "org-eval",
+        serverName: (ref) => ref,
+        outOfCreditsReason: "Out of MCPJam credits · resets in 59m",
+      });
+      rerender({ evalRunsDisabledReason: "Out of MCPJam credits · resets in 1h" });
+
+      expect(start).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "See credit options" }));
+      expect(notifyLimitHit).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: "org-eval", userInitiated: true }),
+      );
+      expect(onRerun).not.toHaveBeenCalled();
+    } finally {
+      readRunPreflight.mockReset();
+      notifyLimitHit.mockRestore();
+    }
+  });
+
   it("keeps the Runs as you line under the name", () => {
     vi.mocked(SuiteRunsAsLine).mockImplementation(() => (
       <p data-testid="suite-runs-as">Runs as you · Asana Dummy</p>
@@ -1895,5 +1987,34 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       }),
     ).toBeVisible();
     expect(screen.getByTestId("suite-detail-test-cases")).toBeVisible();
+  });
+
+  it("labels a CLI-launched API run as CLI and prefers verified attribution over launcher", () => {
+    renderSuitePage({
+      runs: [
+        makeRun({
+          _id: "run-cli",
+          runNumber: 2,
+          source: "api",
+          launcher: { kind: "cli", client: "mcpjam-cli", version: "6.4.1" },
+          attribution: { surface: "rest", apiKeyId: "key_1234" },
+        }),
+        makeRun({
+          _id: "run-slack",
+          runNumber: 1,
+          source: "api",
+          launcher: { kind: "mcp", client: "mcpjam-slack/2.0.0" },
+          attribution: { surface: "slack", apiKeyId: "key_5678" },
+        }),
+      ],
+    });
+
+    const cliRow = screen.getByTestId("suite-run-row-run-cli");
+    expect(within(cliRow).getByText("CLI")).toBeVisible();
+    expect(within(cliRow).queryByText("API")).toBeNull();
+
+    const slackRow = screen.getByTestId("suite-run-row-run-slack");
+    expect(within(slackRow).getByText("Slack")).toBeVisible();
+    expect(within(slackRow).queryByText("MCP")).toBeNull();
   });
 });

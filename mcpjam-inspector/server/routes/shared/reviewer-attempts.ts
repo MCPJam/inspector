@@ -11,6 +11,7 @@ import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { authorizeServerAs, callerContextFromHono } from "../web/auth.js";
 import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
 import { logger } from "../../utils/logger.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import type { ReadinessReviewerAccount } from "../../services/readiness/reviewer-path.js";
 import {
   readinessMcpHeaders,
@@ -145,6 +146,7 @@ export async function authorizedReviewerAccount(
     error instanceof Error ? error.message : String(error);
   try {
     const authorized = await authorize(accountId);
+    assertCheckable(authorized);
     return authorized.oauthAccessToken
       ? { accountId, mcpHeaders: readinessMcpHeaders(authorized) }
       : {
