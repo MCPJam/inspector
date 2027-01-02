@@ -7,11 +7,10 @@ platform API client and OAuth. Entry points are the `exports` map in
 
 ## Imports
 
-- The only workspace dependency is `@mcpjam/evaluators`. Importing the inspector
-  or another workspace is not enforced; do not do it.
+- The only runtime workspace dependency is `@mcpjam/evaluators`. Do not import
+  the inspector or another workspace: not enforced.
 - No raw `@modelcontextprotocol/sdk` (v1); use the v2 `@modelcontextprotocol/*`
-  packages. Enforced by `npm run check:mcp-v1-runtime-imports` (root; CI runs it
-  in `test:checks`).
+  packages. Enforced by `npm run check:mcp-v1-runtime-imports` (root).
 - `src/platform/` and `src/deployment/address.ts` run in browsers and Workers:
   no `node:` imports, no `process.env`. Enforced by
   `npm run check:platform-runtime-safety` (and `:dist` after a build).
@@ -21,18 +20,18 @@ platform API client and OAuth. Entry points are the `exports` map in
 
 ## Rules
 
-- `app.mcpjam.com` appears only in `src/deployment/address.ts`. Enforced by
-  `npm run check:cloud-default-literals`.
+- `app.mcpjam.com` belongs only in `src/deployment/address.ts`. Enforced by
+  `npm run check:cloud-default-literals`, which skips `src/oauth/client-identity.ts`
+  and `cli/src/commands/xaa.ts`: do not add the host there either.
 - Never hand-edit `src/**/*.generated.ts`; rerun the `scripts/generate-*.ts`
-  that writes it. The eval-suite and verdict-policy schemas fail
-  `npm run test -w @mcpjam/sdk` when stale. `check:host-catalog-fallback` runs
-  only by hand.
+  that writes it. `npm run test -w @mcpjam/sdk` fails on stale eval-suite and
+  verdict-policy schemas; a stale host catalog only warns, at release.
 - Exports named in `test:packaging:assert` must keep existing. Enforced by
   `npm run test:packaging -w @mcpjam/sdk`.
 - No new `as any`, `@ts-*` suppressions, `eslint-disable` or empty catches.
   Enforced by `npm run slop:check`.
-- Add no new errors to `npm run lint -w @mcpjam/sdk` (typescript-eslint,
-  Prettier) in the files you touch.
+- Follow `eslint.config.mjs` (`npm run lint -w @mcpjam/sdk`). Not enforced while
+  `.github/workflows/lint.yml` has no SDK lint step.
 
 ## Verify
 

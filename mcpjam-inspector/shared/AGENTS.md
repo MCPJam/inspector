@@ -11,10 +11,9 @@ Allowed: other `shared/` modules (relative or `@/shared/*`), `@mcpjam/sdk` or
 its subpaths by package name, and packages that run in both browser and Node.
 
 - No relative import of `server/`, `client/` or `sdk/src/`. Enforced by
-  `no-restricted-imports` (static) and `layers/no-restricted-dynamic-imports`
-  (`import()`) in `eslint.config.js`: `npm run lint -w @mcpjam/inspector`.
-  Tests are exempt.
-- No `node:` built-ins. Same lint rules. Bare specifiers (`fs`, `path`) are not
+  `layers/no-cross-layer-imports` in `eslint.config.js`:
+  `npm run lint -w @mcpjam/inspector`. Tests are exempt.
+- No `node:` built-ins. Same lint rule. Bare specifiers (`fs`, `path`) are not
   caught: not enforced.
 - Existing violations in `sentry-build-metadata.ts` and
   `strict-server-analytics.ts` are suppressed in `eslint-suppressions.json`;
@@ -35,6 +34,7 @@ its subpaths by package name, and packages that run in both browser and Node.
 fails on any error in it. `npm run typecheck:server -w @mcpjam/inspector` is a
 ratchet over `server/` files: it fails only when a file's error count rises
 above its baseline, so a change that swaps one server error for another
-passes. `npx tsc --noEmit -p server/tsconfig.json` shows the diagnostics.
+passes. To see them, run `npx tsc --noEmit -p mcpjam-inspector/server/tsconfig.json`
+with `NODE_OPTIONS=--max-old-space-size=8192` (the default heap runs out).
 Then `npm run lint -w @mcpjam/inspector`, `npm run slop:check`, and
 `npm run test -w @mcpjam/inspector -- shared/<path>`.
