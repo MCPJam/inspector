@@ -62,6 +62,73 @@ async function expandMcpAppsDimensions(
 }
 
 describe("AppsExtensionTab — McpAppsCapabilityMatrix", () => {
+  it.each(["fullscreen", "Accept"])("keeps delivery off when clearing %s last", async (mode) => {
+    const user = userEvent.setup();
+    renderMatrix();
+    await expandMcpAppsDimensions(user);
+    await user.click(screen.getByRole("switch", { name: "Advertise MCP App support" }));
+    const acceptance = screen.getByRole("switch", { name: "ui/update-model-context (widget → host)" });
+    const delivery = screen.getByRole("switch", { name: "ui/update-model-context (host → model)" });
+    await user.click(acceptance);
+    await user.click(delivery);
+    await user.click(screen.getByRole("button", { name: mode }));
+    await user.click(acceptance);
+    await user.click(screen.getByRole("button", { name: mode === "Accept" ? "Decline" : mode }));
+    await user.click(acceptance);
+    expect(delivery).toBeEnabled();
+    expect(delivery).not.toBeChecked();
+  });
+
+  it("retains the delivery preference without advertising it to the widget", async () => {
+    const user = userEvent.setup();
+    const { draftRef } = renderMatrix();
+    await expandMcpAppsDimensions(user);
+    const acceptance = screen.getByRole("switch", { name: "ui/update-model-context (widget → host)" });
+    const delivery = screen.getByRole("switch", { name: "ui/update-model-context (host → model)" });
+    expect(acceptance).toBeChecked();
+    expect(delivery).toBeChecked();
+    await user.click(delivery);
+    const draft = draftRef.current;
+    expect(draft.mcpProfile?.apps?.mcpAppsOverrides).toEqual({ contextDelivery: false });
+    const json = appsToJson(draft);
+    expect(json.hostCapabilities?.updateModelContext).toBeDefined();
+    expect(json.hostCapabilities).not.toHaveProperty("contextDelivery");
+    expect(applyJsonToDraft(json, draft)?.mcpProfile).toEqual(draft.mcpProfile);
+    await user.click(acceptance);
+    expect(delivery).toBeDisabled();
+    expect(appsToJson(draftRef.current).hostCapabilities?.updateModelContext).toBeUndefined();
+    await user.click(acceptance);
+    expect(delivery).toBeEnabled();
+    expect(delivery).not.toBeChecked();
+    await user.click(delivery);
+    expect(draftRef.current.mcpProfile?.apps?.mcpAppsOverrides).toBeUndefined();
+  });
+
+  it("keeps widget listing independent from reads after saving and reopening", async () => {
+    const user = userEvent.setup();
+    const { draftRef, unmount } = renderMatrix();
+    await expandMcpAppsDimensions(user);
+    const listing = () => screen.getByRole("switch", { name: "resources/list(from widget)" });
+    const reads = () => screen.getByRole("switch", { name: "serverResources" });
+    const row = screen.getByTestId("mcp-apps-dimension-serverResourcesList");
+    expect(row).toHaveTextContent("resources/list(from widget)");
+    expect(row).toHaveAttribute("title", "Allow widgets to list server resources using resources/list.");
+    expect(row.previousElementSibling).toContainElement(reads());
+    expect(listing()).toBeChecked();
+    await user.click(reads());
+    expect(listing()).toBeChecked();
+    expect(reads()).not.toBeChecked();
+    unmount();
+    renderMatrix(draftRef.current);
+    await expandMcpAppsDimensions(user);
+    expect(listing()).toBeChecked();
+    expect(reads()).not.toBeChecked();
+    await user.click(listing());
+    await user.click(reads());
+    expect(listing()).not.toBeChecked();
+    expect(reads()).toBeChecked();
+  });
+
   it("round trips message declarations independently of tool results", async () => {
     const user = userEvent.setup();
     const { draftRef } = renderMatrix({ hostStyle: "chatgpt" });

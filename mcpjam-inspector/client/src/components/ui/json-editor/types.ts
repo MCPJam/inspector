@@ -16,6 +16,9 @@ export interface JsonEditorProps {
 
   // Raw string mode (for edit-only use cases like import)
   rawContent?: string;
+  ariaLabel?: string;
+  /** The id of the message that says what is wrong with the content, if any. */
+  errorId?: string;
   onRawChange?: (content: string) => void;
 
   mode?: JsonEditorMode;

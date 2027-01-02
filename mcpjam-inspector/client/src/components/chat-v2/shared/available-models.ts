@@ -1,5 +1,6 @@
 import type { ProviderTokens } from "@/hooks/use-ai-provider-keys";
 import type { OutOfCreditsLock } from "@/hooks/useCreditBalance";
+import { HOSTED_MODELS_WITHOUT_TOOLS } from "@/shared/hosted-model-ids.generated";
 import {
   hostedModelDefinitionsFromSnapshot,
   isMCPJamGuestAllowedModel,
@@ -9,6 +10,7 @@ import {
 } from "@/shared/types";
 import type { CustomProvider, ModelSelection } from "@mcpjam/sdk/browser";
 import { HOSTED_MODE } from "@/lib/config";
+import { applyOutOfCreditsLocks } from "./out-of-credits-locks";
 import {
   ORG_KEYS_MODEL_REASON,
   ORG_POLICY_LOADING_REASON,
@@ -23,6 +25,20 @@ import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import { findModelForStoredChoice, modelRowKey } from "./model-selection";
 
 export { ORG_KEYS_MODEL_REASON, ORG_POLICY_LOADING_REASON };
+export {
+  OUT_OF_CREDITS_MODEL_REASON,
+  allModelsOutOfCredits,
+  applyOutOfCreditsLocks,
+  isOutOfCreditsLocked,
+} from "./out-of-credits-locks";
+
+/** Only use the snapshot for hosted rows without live catalog evidence. */
+export function lacksToolCalling(model: ModelDefinition): boolean {
+  if (model.observations?.tools || model.catalogObservedAt !== undefined) {
+    return modelObservationStatus(model, "tools") === "unsupported";
+  }
+  return model.hosted === true && HOSTED_MODELS_WITHOUT_TOOLS.has(model.id);
+}
 
 // Kept separate from model-helpers so tests can mock the per-source
 // builders (buildAvailableModels / buildAvailableModelsFromOrgConfig)
@@ -56,91 +72,6 @@ export function applyGuestModelLocks(
       disabledReason: GUEST_LOCKED_MODEL_REASON,
     };
   });
-}
-
-export const OUT_OF_CREDITS_MODEL_REASON =
-  "Out of MCPJam credits. View your organization's credit options or wait for your allowance to renew.";
-
-/** Whether `model` is locked by {@link applyOutOfCreditsLocks}. */
-export function isOutOfCreditsLocked(
-  model: Pick<ModelDefinition, "disabledReasonCode"> | null | undefined,
-): boolean {
-  return model?.disabledReasonCode === "out_of_credits";
-}
-
-/**
- * Once the org/guest is out of MCPJam credits, MCPJam-provided ("free")
- * models can't run — show them locked (grayed + tooltip) instead of letting
- * the user pick one and only discover the limit on send. BYOK/custom and
- * org-configured provider models stay enabled (that's the way out). Mirrors
- * applyGuestModelLocks. Below the per-call minimum the rows carry the run
- * button's text, since "out of credits" is wrong while some remain.
- */
-export function applyOutOfCreditsLocks(
-  models: ModelDefinition[],
-  lock: OutOfCreditsLock | null
-): ModelDefinition[] {
-  if (!lock) return models;
-  const disabledReason = lock.belowCallMinimum
-    ? lock.reason
-    : OUT_OF_CREDITS_MODEL_REASON;
-
-  return models.map((model) => {
-    if (!isMCPJamProvidedModelMenuItem(model)) {
-      return model;
-    }
-    return {
-      ...model,
-      disabled: true,
-      disabledReason,
-      disabledReasonCode: "out_of_credits",
-    };
-  });
-}
-
-/**
- * Whether every model a run would use is locked by {@link applyOutOfCreditsLocks},
- * so the run could only be refused. A hosted row and a BYOK row can share an
- * id, so a model counts as locked only when every row it can mean is locked
- * (narrowed to its provider when one is known). A saved own-key selection
- * (org, local, legacy) never spends credits, whatever rows share its id. An
- * unresolved client selection (`selectionKnown: false`) may be one of those,
- * so it is left to the backend's launch check. No known model, or any model
- * still usable, keeps the run available.
- */
-export function allModelsOutOfCredits(
-  models: readonly {
-    model: string;
-    provider?: string;
-    selection?: { source?: string } | null;
-    selectionKnown?: boolean;
-  }[],
-  availableModels: readonly Pick<
-    ModelDefinition,
-    "id" | "provider" | "disabledReasonCode"
-  >[]
-): boolean {
-  return (
-    models.length > 0 &&
-    models.every(({ model, provider, selection, selectionKnown }) => {
-      if (selectionKnown === false) return false;
-      if (selection?.source && selection.source !== "hosted") return false;
-      // An older case can name a catalog model without its provider prefix.
-      const ids =
-        provider && !model.startsWith(`${provider}/`)
-          ? [model, `${provider}/${model}`]
-          : [model];
-      const rows = availableModels.filter((row) =>
-        ids.includes(String(row.id))
-      );
-      // A named provider with no row of its own is not one of these rows, so
-      // nothing here can say it is locked.
-      const candidates = provider
-        ? rows.filter((row) => row.provider === provider)
-        : rows;
-      return candidates.length > 0 && candidates.every(isOutOfCreditsLocked);
-    })
-  );
 }
 
 export const FREE_TIER_MODEL_REASON = "Sign in to use this model";

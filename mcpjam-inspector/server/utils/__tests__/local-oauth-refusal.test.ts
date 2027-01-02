@@ -10,18 +10,18 @@ describe("oauthRefusalFromAuthorize", () => {
         oauthAccessToken: null,
         oauthUnavailableReason: "credential_export_denied",
         oauthUnavailablePolicy: "hostedOnlyAccount",
-        oauthUnavailableCause: "not_acknowledged",
-        oauthUnavailableMessage: "Ask a project admin to allow local runs.",
+        oauthUnavailableCause: "client_upgrade_required",
+        oauthUnavailableMessage: "Update MCPJam to use this account locally.",
       },
       SERVER,
     );
     expect(refusal).toMatchObject({
       status: 403,
-      message: "Ask a project admin to allow local runs.",
+      message: "Update MCPJam to use this account locally.",
       details: {
         exportDenied: true,
         policy: "hostedOnlyAccount",
-        cause: "not_acknowledged",
+        cause: "client_upgrade_required",
         credentialRefusal: "export_denied",
         serverId: "srv-1",
       },
@@ -29,8 +29,8 @@ describe("oauthRefusalFromAuthorize", () => {
   });
 
   it.each([
-    ["not_acknowledged", /Allow local runs/],
     ["client_upgrade_required", /Update MCPJam/],
+    ["private_server", /private network.*your own account/],
     [undefined, /Run it from MCPJam instead/],
   ])(
     "words a %s refusal itself when the backend sent no sentence",

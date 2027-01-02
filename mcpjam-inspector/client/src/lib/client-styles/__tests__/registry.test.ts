@@ -248,10 +248,12 @@ describe("host-styles registry", () => {
     expect(css).toContain("font-style:normal;font-weight:700");
   });
 
-  it("enables verified Goose tool calls and text messaging", () => {
+  it("enables verified Goose tool calls, resources, logging and text messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
       serverTools: {},
+      serverResources: {},
+      logging: {},
       message: { text: {} },
     });
   });

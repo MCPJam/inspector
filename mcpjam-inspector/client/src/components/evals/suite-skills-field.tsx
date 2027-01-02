@@ -41,6 +41,7 @@ export function SuiteSkillsField({
   scopeOffered,
   allowEvalServerSkills = false,
   labelAbove = false,
+  pendingServerId = null,
   onEdit,
 }: {
   projectId: string;
@@ -57,6 +58,8 @@ export function SuiteSkillsField({
   allowEvalServerSkills?: boolean;
   /** For a form whose labels sit over their fields. */
   labelAbove?: boolean;
+  /** Bare server preselected before its solo group is created on submit. */
+  pendingServerId?: string | null;
   onEdit: (skills: SuiteSkillsEdit) => void;
 }) {
   const skillsEnabled = useSkillsEnabled();
@@ -96,6 +99,7 @@ export function SuiteSkillsField({
               serverAttachmentIds: environments.map(
                 (row) => row.serverAttachmentId ?? null,
               ),
+              pendingServerId,
               onChange: (edit) => onEdit((row) => serverChange(row, edit)),
               ...(allowEvalServerSkills || evalServer.value || evalServer.across.partialIds.size
                 ? { evalSkills: {

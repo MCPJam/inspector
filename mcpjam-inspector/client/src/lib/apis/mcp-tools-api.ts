@@ -12,6 +12,7 @@ import type {
 import { isNormalizedError } from "@mcpjam/sdk/browser";
 import type { SerializedModelRequestTool } from "@/shared/model-request-payload";
 import { authFetch } from "@/lib/session-token";
+import { HostedMrtrTerminalError } from "@/lib/apis/web/mrtr-api";
 import { WebApiError } from "@/lib/apis/web/base";
 import {
   executeHostedTool,
@@ -383,7 +384,9 @@ export async function executeToolApi(
   parameters: Record<string, unknown>,
   taskOptions?: TaskOptions,
   allowTaskResult?: boolean,
+  onRequest?: (phase: "dispatch" | "cancelled") => void,
 ): Promise<ToolExecutionResponse> {
+  const onDispatch = onRequest && (() => onRequest("dispatch"));
   return runByMode({
     hosted: async () => {
       try {
@@ -394,10 +397,14 @@ export async function executeToolApi(
             parameters,
             taskOptions: taskOptions as Record<string, unknown> | undefined,
             allowTaskResult,
+            ...(onDispatch && { onDispatch }),
           })) as ToolExecutionResponse,
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof HostedMrtrTerminalError && error.outcome === "cancelled") {
+          onRequest?.("cancelled");
+        }
         // This catch swallows the throw into a `{error}` result, so nothing
         // downstream ever reports it.
         reportPossiblyOurFailure(error, {
@@ -446,6 +453,7 @@ export async function executeToolApi(
           taskOptions,
           allowTaskResult,
         }),
+        ...(onDispatch && { onDispatch }),
       });
       let body: any = null;
       try {

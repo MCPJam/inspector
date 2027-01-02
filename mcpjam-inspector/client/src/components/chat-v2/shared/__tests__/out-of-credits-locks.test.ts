@@ -218,6 +218,14 @@ describe("allModelsOutOfCredits", () => {
     ).toBe(true);
   });
 
+  it("locks a hosted selection whose inferred provider is not the catalog's", () => {
+    const nova = { model: "amazon/nova-pro", provider: "ollama" };
+    const rows = [locked("amazon/nova-pro", "amazon")];
+    const selection = { modelId: nova.model, source: "hosted" };
+    expect(allModelsOutOfCredits([{ ...nova, selection }], rows)).toBe(true);
+    expect(allModelsOutOfCredits([nova], rows)).toBe(false);
+  });
+
   it("never blocks an inherited client selection it could not resolve", () => {
     const inherited = { model: "openai/gpt-5-mini", provider: "openai" };
     expect(

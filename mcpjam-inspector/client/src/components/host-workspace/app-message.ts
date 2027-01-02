@@ -1,4 +1,7 @@
-import { authFetch } from "@/lib/session-token";
+import type {
+  AuthFetch,
+  TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
 import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { ThreadAppScope } from "./thread-app-api";
 import type { WidgetHost } from "@mcpjam/widget-react";
@@ -27,6 +30,8 @@ export function withAppMessages(
     signal?: AbortSignal;
     /** Which client profile App messages are counted under. */
     profile?: ExtensionOperationProfile | (() => ExtensionOperationProfile);
+    /** The page's sink, which counts them. */
+    telemetry: TelemetrySink;
   },
 ): WidgetHost {
   const allowed = (
@@ -64,6 +69,7 @@ export function withAppMessages(
                       : port.profile,
                   applied: (result) =>
                     typeof result === "object" ? result.applied : undefined,
+                  telemetry: port.telemetry,
                 },
                 () => port.send(intent, port.isLive, port.signal),
                 (result) => result !== false,
@@ -113,6 +119,7 @@ export function withAppMessages(
 
 /** Called by usePluginMessage.prepareNew, before resetting the source chat. */
 export async function prepareNewAppMessage(
+  authFetch: AuthFetch,
   scope: ThreadAppScope,
   serverId: string,
   intent: PluginMessageIntent,

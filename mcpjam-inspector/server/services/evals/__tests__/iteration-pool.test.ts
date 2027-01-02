@@ -5,16 +5,7 @@ import {
   iterationConcurrencyFor,
   runIterationPool,
 } from "../iteration-pool";
-
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -136,6 +127,16 @@ describe("iterationConcurrencyFor", () => {
 
   it("uses the configured limit for a local model run", () => {
     expect(iterationConcurrencyFor(base)).toBe(3);
+    expect(
+      iterationConcurrencyFor({
+        ...base,
+        codeGrading: {
+          scripts: { iterationSetup: "true" },
+          codeEvaluators: [],
+          grading: {},
+        },
+      }),
+    ).toBe(1);
   });
 
   it("runs no more than 8 at once, whatever is configured", () => {

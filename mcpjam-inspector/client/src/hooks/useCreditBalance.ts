@@ -8,6 +8,8 @@ import { readStoredActiveOrganizationId } from "@/lib/active-organization-storag
 import {
   formatCreditResetText,
   formatMonthlyResetText,
+  NOT_ENOUGH_CREDITS_LABEL,
+  OUT_OF_CREDITS_LABEL,
 } from "@/lib/credit-usage";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
@@ -269,6 +271,13 @@ export function isOutOfCredits(
 const dailyCallMinimum = (balance: CreditBalanceState): number =>
   Math.max(1, balance.perCallMinimumCredits ?? 1);
 
+export function useCreditOrganizationId(
+  organizationId?: string | null,
+): string | undefined {
+  const { user } = useAuth();
+  return organizationId ?? readStoredActiveOrganizationId(user?.id ?? null);
+}
+
 /**
  * Convenience hook over useCreditBalance that returns just the "out of
  * credits" boolean for the active organization — used to gray out
@@ -279,17 +288,12 @@ const dailyCallMinimum = (balance: CreditBalanceState): number =>
  * locks immediately instead of waiting for the balance query to catch up.
  */
 export function useOutOfCredits(organizationId?: string | null): boolean {
-  const { user } = useAuth();
-  const resolvedOrganizationId =
-    organizationId ?? (user ? readStoredActiveOrganizationId(user.id) : null);
+  const resolvedOrganizationId = useCreditOrganizationId(organizationId);
   const { balance } = useCreditBalance({
     organizationId: resolvedOrganizationId,
     includeGuests: true,
   });
   const balanceOutOfCredits = isOutOfCredits(balance);
-  const outOfCreditsHit = useMCPJamLimitDialogStore(
-    (state) => state.outOfCreditsHit,
-  );
   const locallyLimited = useMCPJamLimitDialogStore((state) => {
     if (!state.outOfCreditsHit) return false;
     if (!state.outOfCreditsOrganizationId) return true;
@@ -300,13 +304,15 @@ export function useOutOfCredits(organizationId?: string | null): boolean {
     (state) => state.clearOutOfCreditsHit,
   );
 
+  // Waits on this organization's latch, not on any latch: a refusal here can
+  // replace another organization's, which leaves `outOfCreditsHit` unchanged.
   useEffect(() => {
-    if (!outOfCreditsHit || !balanceOutOfCredits) return;
+    if (!locallyLimited || !balanceOutOfCredits) return;
     clearOutOfCreditsHit(resolvedOrganizationId ?? null);
   }, [
     balanceOutOfCredits,
     clearOutOfCreditsHit,
-    outOfCreditsHit,
+    locallyLimited,
     resolvedOrganizationId,
   ]);
 
@@ -346,11 +352,10 @@ export interface OutOfCreditsLock {
 export function useOutOfCreditsLock(
   organizationId?: string | null,
 ): OutOfCreditsLock | null {
-  const outOfCredits = useOutOfCredits(organizationId);
-  const { user } = useAuth();
+  const resolvedOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCredits = useOutOfCredits(resolvedOrganizationId);
   const { balance } = useCreditBalance({
-    organizationId:
-      organizationId ?? (user ? readStoredActiveOrganizationId(user.id) : null),
+    organizationId: resolvedOrganizationId,
     includeGuests: true,
   });
   const lock = outOfCredits ? outOfCreditsLockFor(balance) : null;
@@ -368,7 +373,7 @@ function outOfCreditsLockFor(
   balance: CreditBalanceState | undefined,
 ): OutOfCreditsLock {
   if (!balance) {
-    return { reason: "Out of MCPJam credits", belowCallMinimum: false };
+    return { reason: OUT_OF_CREDITS_LABEL, belowCallMinimum: false };
   }
   const monthly =
     balance.billingModel === "monthly_per_seat" ||
@@ -382,12 +387,12 @@ function outOfCreditsLockFor(
   // a balance that is itself short gets the per-call minimum in its copy.
   if (!monthly && hasSome && isOutOfCredits(balance)) {
     return {
-      reason: `Not enough MCPJam credits · a model call needs at least ${dailyCallMinimum(balance)} · ${resetText}`,
+      reason: `${NOT_ENOUGH_CREDITS_LABEL} · a model call needs at least ${dailyCallMinimum(balance)} · ${resetText}`,
       belowCallMinimum: true,
     };
   }
   return {
-    reason: `Out of MCPJam credits · ${resetText}`,
+    reason: `${OUT_OF_CREDITS_LABEL} · ${resetText}`,
     belowCallMinimum: false,
   };
 }

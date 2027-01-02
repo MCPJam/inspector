@@ -24,7 +24,7 @@ import { MCPClientManager, HostRunner } from "@mcpjam/sdk";
 const manager = new MCPClientManager({
   myServer: {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-everything"],
+    args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
   },
 });
 await manager.connectToServer("myServer");
@@ -53,10 +53,10 @@ console.log(result.text);
 
 // What tools did it call?
 console.log(result.toolsCalled());
-// ["add"]
+// ["get-sum"]
 
 // What arguments did it pass?
-console.log(result.getToolArguments("add"));
+console.log(result.getToolArguments("get-sum"));
 // { a: 15, b: 27 }
 ```
 
@@ -69,9 +69,9 @@ const result = await agent.run("...");
 
 // Tool inspection
 result.toolsCalled();           // string[] - names of tools called
-result.hasToolCall("add");      // boolean - was this tool called?
-result.getToolCalls();          // detailed tool call info
-result.getToolArguments("add"); // arguments for a specific tool
+result.hasToolCall("get-sum");      // boolean - was this tool called?
+result.getToolCalls();              // detailed tool call info
+result.getToolArguments("get-sum"); // arguments for a specific tool
 
 // Performance
 result.e2eLatencyMs();          // total time
@@ -196,11 +196,11 @@ import { matchToolCalls, matchToolCallWithArgs } from "@mcpjam/sdk";
 const result = await agent.run("Add 10 and 5");
 
 // Check the right tool was called
-expect(matchToolCalls(["add"], result.toolsCalled())).toBe(true);
+expect(matchToolCalls(["get-sum"], result.toolsCalled())).toBe(true);
 
 // Check the arguments were correct
 expect(
-  matchToolCallWithArgs("add", { a: 10, b: 5 }, result.getToolCalls())
+  matchToolCallWithArgs("get-sum", { a: 10, b: 5 }, result.getToolCalls())
 ).toBe(true);
 ```
 

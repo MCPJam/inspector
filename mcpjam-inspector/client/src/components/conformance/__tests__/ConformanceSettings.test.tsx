@@ -17,6 +17,24 @@ import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
 import { ConformanceSettings } from "../ConformanceSettings";
 import { SavedRunSettings } from "../ConformanceRunActions";
 const toolsMock = vi.hoisted(() => ({ outputSchema: true }));
+// The answers box is a code editor, which jsdom cannot type in.
+vi.mock("@/components/events/SubscribeForm", () => ({
+  EventJsonEditor: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 // The update check and its answers box are behind a flag; these tests cover it.
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) =>

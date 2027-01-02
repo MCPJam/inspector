@@ -10,13 +10,19 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bearerAuthMiddleware } from "../../../middleware/bearer-auth.js";
 import { guestRateLimitMiddleware } from "../../../middleware/guest-rate-limit.js";
-import evalsRoutes from "../evals.js";
+import { previewCatalogHash } from "../../v1/climb-target.js";
+import type { BenchmarkLaunch } from "../../../services/evals/benchmark-launch.js";
+import { createConvexClient } from "../../../services/evals/route-helpers.js";
+import { evalPluginForms } from "../../../services/evals/eval-plugin-forms.js";
+vi.mock("../../../services/evals/eval-plugin-forms.js", { spy: true });
+import evalsRoutes, { startHostedEval } from "../evals.js";
 import { mapRuntimeError, webError } from "../errors.js";
 import {
   initGuestTokenSecret,
   issueGuestToken,
 } from "../../../services/guest-token.js";
 import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const {
   environmentQueryMock,
@@ -66,6 +72,9 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (configs: unknown) {
       managerConfigsMock(configs);
       return {
+        listTools: async () => ({ tools: previewTools }),
+        getInitializationInfo: () => ({ serverVersion: { version: "v1" } }),
+        restrictToolCalls: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         setElicitationCallback: vi.fn(),
         setMrtrInputCollector: vi.fn(),
@@ -225,6 +234,7 @@ const generationEndpointCases = endpointCases.filter(({ path }) =>
   path.includes("generate"),
 );
 
+const previewTools = [{ name: "lookup", annotations: { readOnlyHint: true } }];
 const runSuiteBody = {
   projectId: "project-1",
   serverIds: ["server-1"],
@@ -292,16 +302,6 @@ function postScriptedJourney(reviewedCapability: unknown) {
     { ...scriptedJourneyBody, reviewedCapability },
     token,
   );
-}
-
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 async function flushPromises() {
@@ -760,6 +760,54 @@ describe("web routes — evals", () => {
     await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
   });
 
+  it("reopens the approved preview with the renewed run identity", async () => {
+    backgroundBearer.refresh = vi.fn(async () => "refreshed-jwt");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token");
+    const { app, token } = createEvalsTestApp();
+    const benchmark: BenchmarkLaunch = {
+      review: {
+        request: { projectId: "project-1", suiteId: "suite-1", repetitions: 1 },
+        planHash: "plan", inputHash: "input", requestKey: "request",
+        allowanceId: "allowance", pins: [{ testCaseId: "case" }],
+      },
+      cellIndex: 0, subject: "member",
+      binding: { run: null, bearer: () => token },
+      admissionClient: createConvexClient(token),
+      preview: {
+        kind: "preview", serverId: "server-1", buildId: "v1",
+        catalogHash: previewCatalogHash(previewTools),
+      },
+    };
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1", runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() }, execute: () => done,
+    });
+    app.post("/api/web/evals/preview", async (c) =>
+      c.json(await startHostedEval(c, runSuiteBody, "api", benchmark)),
+    );
+    try {
+      const res = await postJson(app, "/api/web/evals/preview", {}, token);
+      expect(res.status).toBe(200);
+      const bearer = prepareEvalRunMock.mock.calls[0][1].convexAuthToken;
+      await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
+      vi.mocked(fetch).mockClear();
+      vi.mocked(createConvexClient).mockClear();
+      expect(benchmark.binding.bearer()).toBe("refreshed-jwt");
+      await benchmark.verifyCompletion!();
+      expect(createConvexClient).toHaveBeenCalledWith("refreshed-jwt");
+      const calls = vi.mocked(fetch).mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [, init] of calls) {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer refreshed-jwt");
+      }
+    } finally {
+      finish();
+    }
+  });
+
   it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
     prepareEvalRunMock.mockResolvedValueOnce({
       suiteId: "suite-1",
@@ -1106,6 +1154,7 @@ describe("web routes — evals", () => {
         model: "openai/gpt-5-mini",
         provider: "openai",
         compareRunId: "cmp_stream",
+        hostConfigOverride: { hostStyle: "chatgpt" },
         // Pins and knobs on the ONE eval route that builds its own manager
         // rather than going through the wrappers that extract them. Its
         // schema has always accepted these; until the extraction below it
@@ -1124,6 +1173,7 @@ describe("web routes — evals", () => {
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     await expect(response.text()).resolves.toContain('"type":"trace_snapshot"');
     expect(streamEvalTestCaseWithManagerMock).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(evalPluginForms).mock.calls.at(-1)?.[2]).toEqual({ hostStyle: "chatgpt" });
     expect(streamEvalTestCaseWithManagerMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         projectId: "project-1",
@@ -1257,6 +1307,9 @@ describe("web routes — evals", () => {
           token,
         );
         expect(response.status).toBe(200);
+        if (handlerMock === streamEvalTestCaseWithManagerMock) {
+          expect(vi.mocked(evalPluginForms).mock.calls.at(-1)?.[0]).toBe("delegated-jwt");
+        }
         expect(handlerMock.mock.calls[0]?.[1]).toEqual(
           expect.objectContaining({ convexAuthToken: "delegated-jwt" }),
         );

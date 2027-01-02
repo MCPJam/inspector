@@ -28,7 +28,10 @@ import type { ModelDefinition } from "@/shared/types";
 import type { SuiteCapabilities } from "@/hooks/use-suite-capabilities";
 import { SuiteScorerTable } from "./suite-scorer-table";
 import { ROLE_LEGEND } from "./suite-scorer-table-model";
-import type { SuiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
+import type {
+  SuiteCodeEvaluators,
+  SuiteGradingMode,
+} from "./evaluator-library/suite-code-evaluators";
 import type { GroundednessRunEvidence } from "./suite-judge-card";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
 
@@ -61,6 +64,7 @@ export function SuitePassOrFailSection({
   groundednessEvidence,
   judgeRubric,
   codeEvaluators,
+  gradingMode,
 }: {
   matchOptions: EvalMatchOptions | undefined;
   onMatchOptionsChange: (next: EvalMatchOptions | undefined) => void;
@@ -100,6 +104,7 @@ export function SuitePassOrFailSection({
   /** The suite's rubric; the rubric-checks card lists its criteria. */
   judgeRubric?: EvalJudgeRubric;
   codeEvaluators?: SuiteCodeEvaluators;
+  gradingMode?: SuiteGradingMode;
 }) {
   return (
     <SuiteScorerTable
@@ -122,6 +127,7 @@ export function SuitePassOrFailSection({
       groundednessEvidence={groundednessEvidence}
       judgeRubric={judgeRubric}
       codeEvaluators={codeEvaluators}
+      gradingMode={gradingMode}
     />
   );
 }

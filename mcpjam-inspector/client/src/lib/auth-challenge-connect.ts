@@ -4,6 +4,11 @@ import {
   recordChatAuthRecoveryFailure,
 } from "@/lib/chat-auth-recovery";
 import { authorizationFlowDigest } from "@/lib/oauth/flow-digest";
+import { withSignIn, type SignInClaim } from "@/lib/oauth/sign-in-claims";
+import {
+  notifySignInPending,
+  signInPendingMessage,
+} from "@/lib/oauth/sign-in-pending-notice";
 import {
   getScopeStepUpHostBridge,
   resolveCredentialBinding,
@@ -29,6 +34,7 @@ import {
   settlePendingDirectScopeStepUpReplayAfterCallback,
   type PendingDirectScopeStepUpReplay,
 } from "@/lib/scope-step-up-replay";
+import { toast } from "@/lib/toast";
 import type { ServerWithName } from "@/state/app-types";
 import {
   applyToolCallAuthChallenge,
@@ -66,6 +72,21 @@ export async function connectAuthChallenge(
   gesture: { isTrusted: boolean },
 ): Promise<AuthChallengeConnectResult> {
   if (!gesture.isTrusted || !server) return { kind: "refused" };
+  return withSignIn<AuthChallengeConnectResult>(
+    { serverName: server.name, keepsConnection: true, restart: () => {} },
+    () => {
+      notifySignInPending(server.name);
+      return { kind: "waiting", message: signInPendingMessage(server.name) };
+    },
+    (signIn) => startAuthChallengeSignIn(card, server, signIn),
+  );
+}
+
+async function startAuthChallengeSignIn(
+  card: AuthChallengeCard,
+  server: ServerWithName,
+  signIn: SignInClaim,
+): Promise<AuthChallengeConnectResult> {
   const expired = card.expiresAt <= Date.now();
 
   track("auth_challenge_connect_clicked", {
@@ -118,6 +139,20 @@ export async function connectAuthChallenge(
   const dropSavedReplay = () => {
     if (pendingReplay) clearPendingDirectScopeStepUpReplay(pendingReplay);
   };
+  signIn.update({
+    restart: () => {
+      // Hand the call back to its card, as if this sign-in never started.
+      dropSavedReplay();
+      releaseChatClick();
+      void connectAuthChallenge(card, server, { isTrusted: true }).then(
+        (result) => {
+          if (result.kind === "started" || result.kind === "expired") return;
+          useAuthChallengeCardStore.getState().show(card);
+          if (result.kind === "failed") toast.error(result.message);
+        },
+      );
+    },
+  });
   if (savedReplay && card.replay) {
     try {
       pendingReplay = savePendingDirectScopeStepUpReplay({
@@ -179,6 +214,7 @@ export async function connectAuthChallenge(
       binding.kind !== "none" ||
       (await bridge?.hasExistingGrant?.(server)) === true;
     const outcome = await applyToolCallAuthChallenge(server, card.signal, {
+      control: signIn.control,
       operation: card.operation,
       attempt: card.attempt,
       confirmed: true,

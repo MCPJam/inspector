@@ -12,7 +12,15 @@
  * `sharing: 'project'`, and it fails closed. The dialog states the outcome
  * instead of offering a decision the user may not be allowed to make.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { ClientPageServicesProvider } from "@/components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "@/lib/inspector-page-services";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -29,9 +37,22 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/apis/mcp-skills-api", () => ({
-  uploadSkillFolder: (...args: unknown[]) => mocks.uploadSkillFolder(...args),
-}));
+// The dialog uploads through its page's services, and reads the person's role
+// through the Inspector's, which ask Convex (mocked below).
+const services = {
+  ...INSPECTOR_PAGE_SERVICES,
+  skills: {
+    ...INSPECTOR_PAGE_SERVICES.skills,
+    uploadSkillFolder: (...args: unknown[]) => mocks.uploadSkillFolder(...args),
+  },
+};
+const InspectorServices = ({ children }: { children: ReactNode }) => (
+  <ClientPageServicesProvider value={services}>
+    {children}
+  </ClientPageServicesProvider>
+);
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorServices });
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({

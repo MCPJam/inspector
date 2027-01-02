@@ -1,7 +1,7 @@
 import { ErrorCard } from "@/components/ui/error-card";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { ClimbList } from "@/components/climbs/ClimbList";
-import { ClimbPage } from "@/components/climbs/ClimbPage";
+import { ClimbRouteDetail } from "@/components/climbs/ClimbRouteDetail";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
@@ -32,7 +32,7 @@ export function PreviewExperimentsPanel({
       )}
     >
       {climbId ? (
-        <ClimbPage projectId={projectId} climbId={climbId} preview />
+        <ClimbRouteDetail projectId={projectId} climbId={climbId} preview />
       ) : (
         <ClimbList projectId={projectId} preview />
       )}

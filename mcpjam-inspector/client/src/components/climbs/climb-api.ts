@@ -42,6 +42,7 @@ export type ClimbDoc = {
   serverId: string;
   // Climbs started before the backend recorded it have none.
   runContext?: RunContext;
+  objective?: "pass_rate" | "tokens";
   targets: ClimbTarget[];
   // Only on the climb itself, and only when it was started with no targets
   // named; the list leaves it out.
@@ -150,7 +151,13 @@ export const roundSkillEvidence = makeFunctionReference<
 
 export const startClimb = makeFunctionReference<
   "mutation",
-  { baselineRunId: string; serverId: string },
+  {
+    baselineRunId: string;
+    serverId: string;
+    projectId?: string;
+    objective?: "pass_rate" | "tokens";
+    findingId?: string;
+  },
   string
 >("climbs:start");
 

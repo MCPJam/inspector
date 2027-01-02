@@ -9,7 +9,6 @@ import {
   featureAvailabilityFromReport,
   isOperationAvailable,
   operationFeature,
-  type PlatformFeatureKey,
 } from "../../src/platform/index.js";
 
 /**
@@ -176,9 +175,12 @@ describe("isOperationAvailable", () => {
 });
 
 describe("disabledOperations", () => {
-  const allOn = Object.fromEntries(
-    PLATFORM_FEATURE_KEYS.map((key) => [key, true])
-  ) as Record<PlatformFeatureKey, boolean>;
+  const allOn = featureAvailabilityFromReport({
+    enabled: [...PLATFORM_FEATURE_KEYS],
+    organizations: [
+      { organizationId: "org", enabled: [...PLATFORM_FEATURE_KEYS] },
+    ],
+  });
 
   it("disables nothing when every feature is on", () => {
     expect(disabledOperations(allOn)).toEqual([]);
@@ -206,9 +208,9 @@ describe("disabledOperations", () => {
     expect(disabled).toContain("create_directory_submission");
     expect(disabled).toContain("list_directory_flows");
     expect(disabled).toContain("get_reviewer_attempt");
-    expect(disabled.every((name) => /directory|reviewer|publishing_pack/.test(name))).toBe(
-      true
-    );
+    expect(
+      disabled.every((name) => /directory|reviewer|publishing_pack/.test(name))
+    ).toBe(true);
     // A server's own readiness runs are released.
     expect(operationFeature("start_claude_readiness_run")).toBeNull();
   });
@@ -263,5 +265,78 @@ describe("featureAvailabilityFromReport", () => {
     const features = featureAvailabilityFromReport({ enabled: [] });
     expect(features).toEqual({});
     expect(isOperationAvailable("list_project_skills", features)).toBe(false);
+  });
+});
+
+describe("Preview operation discovery", () => {
+  const preview = "evals-preview";
+  const review = "session-review";
+  const launch = "eval-experiment-launch";
+  const enabled = [preview, review, launch, "climbs", "mock-servers"];
+  const availability = (...orgs: string[][]) =>
+    featureAvailabilityFromReport({
+      enabled,
+      organizations: orgs.map((keys, i) => ({
+        organizationId: String(i),
+        enabled: keys,
+      })),
+    });
+
+  it("never joins permissions across memberships or a legacy union", () => {
+    for (const features of [
+      availability([preview], [review, "climbs", launch]),
+      featureAvailabilityFromReport({ enabled }),
+    ]) {
+      expect(isOperationAvailable("get_review_queue", features)).toBe(true);
+      expect(isOperationAvailable("plan_eval_benchmark", features)).toBe(true);
+      for (const name of [
+        "search_review_evidence",
+        "propose_review_evidence",
+        "get_review_status",
+        "get_finding_resolution",
+        "propose_finding_evaluator",
+        "get_experiment_decision",
+        "start_experiment",
+        "submit_experiment_round",
+      ])
+        expect(isOperationAvailable(name, features), name).toBe(false);
+    }
+  });
+
+  it("requires mock access in the same organization only for starting an Experiment", () => {
+    const withoutMocks = enabled.filter((key) => key !== "mock-servers");
+    for (const features of [
+      availability(withoutMocks),
+      availability(withoutMocks, ["mock-servers"]),
+    ]) {
+      expect(isOperationAvailable("start_experiment", features)).toBe(false);
+      for (const name of [
+        "get_experiment_decision",
+        "get_climb",
+        "list_climbs",
+        "stop_climb",
+        "submit_experiment_round",
+      ])
+        expect(isOperationAvailable(name, features), name).toBe(true);
+    }
+    expect(isOperationAvailable("start_experiment", availability(enabled))).toBe(true);
+  });
+
+  it("allows decision reads without granting launches", () => {
+    const features = availability(
+      [preview, "climbs"],
+      [preview, review],
+      [launch]
+    );
+    expect(isOperationAvailable("get_review_status", features)).toBe(true);
+    expect(isOperationAvailable("get_experiment_decision", features)).toBe(
+      true
+    );
+    expect(isOperationAvailable("submit_experiment_round", features)).toBe(
+      false
+    );
+    expect(
+      isOperationAvailable("submit_experiment_round", availability(enabled))
+    ).toBe(true);
   });
 });

@@ -44,7 +44,12 @@ let currentActorId: string | null = null;
 /** The backend's identity answer for `currentActorId`; none yet = undefined. */
 let identityAnswer: TelemetryIdentity | undefined;
 let contentAnswer:
-  | { actor: string; context: string; content: TelemetryPolicy["content"] }
+  | {
+      actor: string;
+      context: string;
+      content: TelemetryPolicy["content"];
+      suppressClientLocation: boolean;
+    }
   | undefined;
 const identityListeners = new Set<() => void>();
 let policyUpdateDepth = 0;
@@ -185,15 +190,17 @@ export function setTelemetryCaptureContext(ids: {
 export function setTelemetryContentPolicy(
   actor: string | null,
   content: TelemetryPolicy["content"] | undefined,
+  suppressClientLocation = false,
 ): void {
   const next =
     actor && actor === currentActorId && content
-      ? { actor, context: captureContextKey(contextIds), content }
+      ? { actor, context: captureContextKey(contextIds), content, suppressClientLocation }
       : undefined;
   if (
     next?.actor === contentAnswer?.actor &&
     next?.context === contentAnswer?.context &&
-    next?.content === contentAnswer?.content
+    next?.content === contentAnswer?.content &&
+    next?.suppressClientLocation === contentAnswer?.suppressClientLocation
   ) {
     return;
   }
@@ -206,11 +213,12 @@ export function setTelemetryCaptureContextAndContent(
   ids: Parameters<typeof setTelemetryCaptureContext>[0],
   actor: string | null,
   content: TelemetryPolicy["content"] | undefined,
+  suppressClientLocation = false,
 ): void {
   policyUpdateDepth += 1;
   try {
     setTelemetryCaptureContext(ids);
-    setTelemetryContentPolicy(actor, content);
+    setTelemetryContentPolicy(actor, content, suppressClientLocation);
   } finally {
     policyUpdateDepth -= 1;
     if (
@@ -251,6 +259,9 @@ export function currentTelemetryCaptureContext(): TelemetryCaptureContext {
             recording === "full" || recording === "masked" ? recording : "off",
           identity: telemetryNamesAllowed() ? "full" : "id_only",
           content: "full",
+          ...(contentAnswer?.suppressClientLocation
+            ? { suppressClientLocation: true }
+            : {}),
         }
       : { ...CONSERVATIVE_TELEMETRY_POLICY },
   };
@@ -296,6 +307,7 @@ export function stampPostHogEvent<T extends PostHogCaptureEvent | null>(
   }
 }
 
-setTelemetryTransportPolicyReader(() =>
-  observeContentPermission() ? "full" : "strict",
-);
+setTelemetryTransportPolicyReader(() => {
+  if (!observeContentPermission()) return "strict";
+  return contentAnswer?.suppressClientLocation ? "full-no-location" : "full";
+});

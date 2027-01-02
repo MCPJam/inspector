@@ -7,10 +7,11 @@ import {
   sentryEnvelopeHeaders,
   sentryEventId,
   rebuildSentryClientReport,
-  sentryDropCategory,
+  recordSentryDrops,
   type SentryDropCounter,
   type SentryBoundaryOptions,
 } from "../../../shared/strict-sentry";
+import type { RecordingSurface } from "./session-privacy/level";
 import { sentryCapturePolicy } from "./sentry-capture-policy";
 import { filterRecordingEnvelope } from "./sentry-recording-filter";
 import {
@@ -90,6 +91,7 @@ interface Transport {
 export function withStrictSentryTransport<T extends Transport>(
   transport: T,
   fullEvent: (type: string, payload: Record<string, unknown>, names: boolean) => object | null,
+  surface: RecordingSurface,
   disabled: () => boolean | Promise<boolean> = () => false,
   onDrop?: SentryDropCounter,
 ): T {
@@ -108,6 +110,12 @@ export function withStrictSentryTransport<T extends Transport>(
       let hasEvent = false;
       for (const [header, payload] of ready[1]) {
         const type = String(header.type);
+        // Direct SDK sends bypass beforeSend. Keep eligible traces in the envelope.
+        if (type === "event" && surface === "off") continue;
+        if (
+          surface !== "hosted" &&
+          (type === "replay_event" || type === "replay_recording")
+        ) continue;
         if (type === "client_report" && payload && typeof payload === "object" && !Array.isArray(payload)) {
           const report = rebuildSentryClientReport(payload as Record<string, unknown>);
           if (report) items.push([{ type }, report]);
@@ -135,16 +143,16 @@ export function withStrictSentryTransport<T extends Transport>(
         }
         const options = { ...browserSentryOptions(), actorId: policy.actorId };
         if (type === "event") { items.push([{ type }, rebuildSentryEvent(payload, options)]); hasEvent = true; }
-        if (type === "span" && "span_id" in payload) items.push([{ type }, rebuildSentrySpan(payload, options)]);
-        if (type === "transaction") { items.push([{ type }, rebuildSentryTransaction(payload, options)]); hasEvent = true; }
+        if (type === "span" || type === "transaction") {
+          const clean = type === "span"
+            ? rebuildSentrySpan(payload, options)
+            : rebuildSentryTransaction(payload, options);
+          if (!clean) continue;
+          items.push([{ type }, clean]);
+          hasEvent ||= eventFamily;
+        }
       }
-      const kept = items.map(([header]) => String(header.type));
-      for (const [header] of envelope[1]) {
-        const type = String(header.type);
-        const index = kept.indexOf(type);
-        if (index >= 0) kept.splice(index, 1);
-        else if (type !== "client_report") onDrop?.("before_send", sentryDropCategory(type), 1);
-      }
+      if (onDrop) recordSentryDrops(envelope[1], items, onDrop);
       if (!items.length) return {};
       const event = items.find(([header]) => ["event", "transaction", "replay_event"].includes(String(header.type)))?.[1];
       const eventId = event && typeof event === "object" && "event_id" in event ? event.event_id : undefined;

@@ -1,3 +1,4 @@
+import { recovery } from "@/lib/release-recovery";
 import { botGitHub } from "@/lib/github";
 import {
   blockers,
@@ -7,12 +8,14 @@ import {
   matchesRun,
   parseOperation,
   prepareOperation,
-  workflows
+  workflows,
+  latest
 } from "@/lib/bot-actions";
 import { deployTimings, supportsTiming } from "@/lib/deploy-timings";
 import {
   matchesReleaseBotToken,
   parseBotDispatch,
+  proposeRecovery,
   claimOperatorMessage,
   authorizeReleaseMessage
 } from "@/lib/bot-release";
@@ -40,18 +43,30 @@ function settings(request: Request) {
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
+  const verifiedOnly = new Map<string, string>();
+  const restricted = process.env.RELEASE_BOT_SLACK_VERIFIED_ONLY ?? "";
+  for (const entry of restricted.split(",")) {
+    if (!entry.trim()) continue;
+    const match = /^(T[A-Z0-9]+):(U[A-Z0-9]+)$/.exec(entry.trim());
+    if (!match || verifiedOnly.has(match[2]))
+      return Response.json(
+        { error: "Invalid verified-only operator configuration." },
+        { status: 503 }
+      );
+    verifiedOnly.set(match[2], match[1]);
+  }
   if (
     !channel ||
     !botUser ||
     !slackToken ||
-    !operators.length ||
+    (!operators.length && !verifiedOnly.size) ||
     !process.env.GITHUB_PAT
   )
     return Response.json(
       { error: "Release bot setup is incomplete." },
       { status: 503 }
     );
-  return { channel, botUser, slackToken, operators };
+  return { channel, botUser, slackToken, operators, verifiedOnly };
 }
 
 export async function GET(request: Request) {
@@ -59,7 +74,7 @@ export async function GET(request: Request) {
   if (config instanceof Response) return config;
   const query = new URL(request.url).searchParams;
   if (query.size)
-    return diagnostics(query).catch(() =>
+    return diagnostics(query, config).catch(() =>
       Response.json(
         { error: "Incomplete release data. Check GitHub Actions." },
         { status: 503 }
@@ -69,7 +84,10 @@ export async function GET(request: Request) {
   return Response.json({ status: status.kind, action: releaseAction(status) });
 }
 
-async function diagnostics(q: URLSearchParams) {
+async function diagnostics(
+  q: URLSearchParams,
+  config: Parameters<typeof proposeRecovery>[1]
+) {
   const invalid = () =>
     Response.json(
       { error: "Invalid workflow, run or query." },
@@ -77,7 +95,18 @@ async function diagnostics(q: URLSearchParams) {
     );
   const workflow = q.get("workflow");
   const id = q.get("runId");
-  if (!isWorkflow(workflow) || q.size !== (id === null ? 2 : 3))
+  const thread = q.get("threadTimestamp");
+  if (
+    thread !== null &&
+    (workflow !== "release" ||
+      q.get("action") !== "blockers" ||
+      !/^\d{10}\.\d{6}$/.test(thread))
+  )
+    return invalid();
+  if (
+    !isWorkflow(workflow) ||
+    q.size !== 2 + Number(id !== null) + Number(thread !== null)
+  )
     return invalid();
   if (
     q.get("action") === "timings" &&
@@ -110,7 +139,26 @@ async function diagnostics(q: URLSearchParams) {
   if (!result) return invalid();
   const live =
     workflow === "release" ? (await readReleaseCard()).live : undefined;
-  return Response.json({ ...result, live });
+  const resume =
+    workflow === "release" && result.run?.status === "failure"
+      ? await recovery(botGitHub, {
+          runId: result.run.runId,
+          attempt: result.run.attempt,
+          expectedSha: result.run.sha
+        }).catch(() => ({
+          eligible: false,
+          reason: "Recovery evidence unavailable."
+        }))
+      : undefined;
+  const proposal =
+    thread && resume && "kind" in resume
+      ? await proposeRecovery(resume, config, thread)
+      : undefined;
+  return Response.json({
+    ...result,
+    live,
+    recovery: resume && { ...resume, proposal }
+  });
 }
 
 const pending = new Set<string>();
@@ -131,16 +179,70 @@ export async function POST(request: Request) {
     if (pending.has(key))
       return Response.json({ error: "Request in progress." }, { status: 409 });
     pending.add(key);
+    const receipt =
+      op.action === "resume" ? { ...op, confirmedReply: undefined } : op;
     const audit = {
       event: "soundcheck.release.recovery",
       dispatch_id: crypto.randomUUID(),
-      ...op
+      ...receipt
     };
     try {
       let command: Awaited<ReturnType<typeof prepareOperation>> = null;
       let user = "automatic";
-      if (op.action !== "rerun") {
-        const auth = await claimOperatorMessage(op.ts, config, async () => {
+      if (op.action === "resume") {
+        const current = await latest(botGitHub, "release");
+        if (
+          !current ||
+          current.id !== op.runId ||
+          current.run_attempt !== op.attempt ||
+          current.head_sha !== op.expectedSha ||
+          current.conclusion !== "failure"
+        )
+          return Response.json(
+            { error: "Release changed. Inspect the latest attempt." },
+            { status: 409 }
+          );
+        const auth = await claimOperatorMessage(
+          op,
+          config,
+          async () => (await recovery(botGitHub, op)).eligible,
+          undefined,
+          { op, after: Date.parse(current.updated_at) / 1000 }
+        );
+        if ("error" in auth)
+          return Response.json({ error: auth.error }, { status: auth.status });
+        user = auth.user;
+        const check = await recovery(botGitHub, op);
+        if (!check.eligible || Date.now() / 1000 - Number(op.ts) > 600)
+          return Response.json(
+            {
+              error:
+                "Eligibility changed after claim. Check Actions before retrying."
+            },
+            { status: 409 }
+          );
+        const confirmation = await claimOperatorMessage(
+          op,
+          config,
+          async () => true,
+          undefined,
+          { op, after: Date.parse(current.updated_at) / 1000, verifyOnly: true }
+        );
+        if ("error" in confirmation || confirmation.user !== user)
+          return Response.json(
+            { error: "Confirmation changed. Check Actions." },
+            { status: 409 }
+          );
+        command = {
+          path:
+            workflows.release[0] +
+            "/actions/runs/" +
+            op.runId +
+            "/rerun-failed-jobs",
+          body: null
+        };
+      } else if (op.action !== "rerun") {
+        const auth = await claimOperatorMessage(op, config, async () => {
           command = await prepareOperation(botGitHub, op);
           return !!command;
         });
@@ -166,7 +268,7 @@ export async function POST(request: Request) {
           " for " +
           op.workflow +
           ". Check Actions for completion.",
-        ...op
+        ...receipt
       });
     } catch {
       console.error(JSON.stringify({ ...audit, state: "unconfirmed" }));

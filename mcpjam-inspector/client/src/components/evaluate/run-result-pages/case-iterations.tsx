@@ -9,6 +9,7 @@ import {
 import { formatRunCaseLatencyMs } from "../../evals/run-case-groups";
 import {
   cellIterationOrder,
+  passFraction,
   resultCounts,
   type RunResultsMatrixData,
 } from "../run-results-matrix-model";
@@ -58,7 +59,7 @@ export function CaseIterations({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className={metricLabel}>Passed</span>
           <span className="text-[28px] font-bold leading-8 tracking-[-0.03em] text-card-foreground tabular-nums">
-            {counts.passed}/{items.length}
+            {passFraction(counts, items.length)}
           </span>
         </div>
         <DrawerAverage label="P50">

@@ -100,8 +100,8 @@ function isElicitAnswer(value: unknown): value is Record<string, unknown> {
   );
 }
 
-/** The configured answers this wire can send, in key order. */
-function usableAnswers(
+/** The configured answers a client can send, in key order. */
+export function usableAnswers(
   inputResponses: Record<string, unknown> | undefined
 ): [string, Record<string, unknown>][] {
   return Object.entries(inputResponses ?? {}).filter(
@@ -212,7 +212,7 @@ export class TaskInputAnswers {
  *   to say, and declaring the capability would invite questions it cannot
  *   answer.
  * - The run is pinned to 2025-11-25. On the extension wire the same answers go
- *   out with `tasks/update`, and what that wire declares is left as it is.
+ *   out with `tasks/update`, and `toolCallAnswersFor` declares the capability.
  */
 export function taskInputAnswersFor(config: {
   serverConfig: MCPServerConfig;
@@ -251,7 +251,7 @@ function hasAnswers(config: {
   return usableAnswers(config.inputResponses).length > 0;
 }
 
-function isPinnedToLegacyTasks(config: {
+export function isPinnedToLegacyTasks(config: {
   serverConfig: MCPServerConfig;
 }): boolean {
   // Only an HTTP config carries a pin. A stdio run can still land on

@@ -1,6 +1,8 @@
+import { selectReviewTargets } from "./select-review-targets";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { convexErrMessage } from "@/lib/convex-error";
+import { isCreditLockReason } from "@/lib/credit-usage";
 import {
   EvalServerConnectionError,
   launchReasonOf,
@@ -12,6 +14,7 @@ import {
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
 import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-list";
+import { CreditRecoveryButton } from "@/components/billing/CreditRecoveryButton";
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -19,32 +22,17 @@ import { isHostedMode } from "@/lib/apis/mode-client";
 import { RunIterationControl } from "./run-iteration-control";
 import { canReplayToolCalls } from "./tool-call-replay";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@mcpjam/design-system/sheet";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@mcpjam/design-system/tooltip";
-import {
-  compactModelIdTail,
-  disambiguateLabels,
-  trimOrUndefined,
-} from "@/lib/environment-label";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@mcpjam/design-system/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mcpjam/design-system/tooltip";
+import { compactModelIdTail, disambiguateLabels, trimOrUndefined } from "@/lib/environment-label";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
-import {
-  hasBlockingPreflight,
-  scopePreflightToEnvironments,
-  scopePreflightToHosts,
-  type RunPreflightState,
-} from "./suite-run-preflight";
+import { hasBlockingPreflight, scopePreflightToEnvironments, scopePreflightToHosts, type RunPreflightState } from "./suite-run-preflight";
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
 import { PreflightNotice } from "./preflight-notice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { buildProactiveCreditsRefusal, extractEvaluateLaunchLimitRefusal } from "@/lib/limit-refusal-adapter";
+import type { LimitRefusal } from "@/shared/limit-refusal";
 import { RunReviewServers } from "./run-review-servers";
 import {
   RunReviewServerConfiguration,
@@ -65,7 +53,7 @@ import {
   MockSignInPreflightNotice,
   scopeAccountPreflight,
 } from "./suite-run-account-preflight";
-import { SharedServerAccountRows } from "../evals/shared-account-pickers";
+import { runAccountIssue, SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 import {
   onlyModelFreeCases,
@@ -160,43 +148,18 @@ export function suiteReviewTargets(
   ];
 }
 
-export function selectReviewTargets(
-  suite: EvalSuite,
-  selected: readonly string[],
-): EvalSuite {
-  if (selected.length === 0)
-    throw new Error("Select at least one client and model.");
-  const filtered = suite.environmentIds?.length
-    ? {
-        ...suite,
-        environmentIds: suite.environmentIds.filter((id) =>
-          selected.includes(id),
-        ),
-      }
-    : suite.hostAttachments?.length
-      ? {
-          ...suite,
-          hostAttachments: suite.hostAttachments.filter((host) =>
-            selected.includes(host.namedHostId),
-          ),
-        }
-      : suite;
-  if (
-    (suite.environmentIds?.length && !filtered.environmentIds?.length) ||
-    (suite.hostAttachments?.length &&
-      !suite.environmentIds?.length &&
-      !filtered.hostAttachments?.length)
-  )
-    throw new Error(
-      "The selected targets are no longer attached to this suite.",
-    );
-  return filtered;
-}
-
 export function SuiteRunReview(props: SuiteRunReviewProps) {
   const projectId = props.projectId ?? props.suite.projectId;
+  // Configured runs check credits for the targets selected in the sheet.
+  const configuredDisabledReason = isCreditLockReason(props.disabledReason)
+    ? undefined
+    : props.disabledReason;
   return projectId ? (
-    <ConfiguredSuiteRunReview {...props} projectId={projectId} />
+    <ConfiguredSuiteRunReview
+      {...props}
+      projectId={projectId}
+      disabledReason={configuredDisabledReason}
+    />
   ) : (
     <SuiteRunReviewContent {...props} />
   );
@@ -271,33 +234,35 @@ export function SuiteRunReviewContent({
     useState<ServerConfigurationTarget | null>(null);
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [limitRefusal, setLimitRefusal] = useState<LimitRefusal | null>(null);
   const [connectionError, setConnectionError] =
     useState<EvalServerConnectionError | null>(null);
-  // A refused sign-in to a mock shows as a notice with its fix, not as `error`.
   const [mockSignIn, setMockSignIn] = useState<Omit<
     Parameters<typeof MockSignInPreflightNotice>[0],
     "disabled" | "realServerId"
   > | null>(null);
   const showFailure = (message: string, failure: unknown) => {
     const refusal = launchReasonOf(failure).mockSignIn;
+    const limit = refusal ? null : extractEvaluateLaunchLimitRefusal(failure, message);
     setMockSignIn(refusal ? { refusal, message } : null);
-    setError(refusal ? null : message);
+    setLimitRefusal(limit);
+    setError(refusal || limit ? null : message);
   };
   // The backend's launch refusal under the org's AI key policy lists every
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
   const [cloudOnly, setCloudOnly] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  // A failed start's reason is about that setup; a different one gets a
-  // fresh try.
   useEffect(() => {
     setError(null);
+    setLimitRefusal(null);
     setConnectionError(null);
     setMockSignIn(null);
     setLaunchProblems([]);
     setCloudOnly(false);
   }, [iterations, selected, runAccounts, matrix?.signature]);
   const lock = useRef(false);
+  const lastActionRef = useRef<"run" | "replay">("run");
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
   const activeTargets = targets.filter((target) =>
@@ -330,22 +295,35 @@ export function SuiteRunReviewContent({
     : undefined;
   const live = liveSkillsEnabled && serverId && serverId === liveServer;
   const sharedServerName = scopedPreflight?.sharedServerName;
+  const runChoices = { cases, suiteDefaults: suite.accounts, selections: runAccounts };
   const unavailableRunAccounts = runAccounts.filter((account) =>
     !sharedServers?.some((server) => server.serverId === account.serverId),
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const hasOtherBlocker =
+    blockedReason && !isCreditLockReason(blockedReason);
+  const activeLimitRefusal =
+    limitRefusal ??
+    (!blockedReason && scopedPreflight?.outOfCreditsReason
+      ? buildProactiveCreditsRefusal(scopedPreflight.outOfCreditsReason)
+      : null);
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
     Boolean(matrix?.fieldBlocked) ||
     unavailableRunAccounts.length > 0 ||
+    sharedServers?.some((server) => runAccountIssue(server, runChoices)) ||
     hasBlockingPreflight(scopedPreflight);
   const variantsPerTarget =
     modelFree || matrix || suite.environmentIds?.length
       ? cases.length
       : cases.reduce((sum, item) => sum + Math.max(1, item.models.length), 0);
   const total = validCount ? variantsPerTarget * count * selectionCount : null;
+  const cooldownBlocked = Boolean(
+    limitRefusal?.recovery.primaryAction === "retry_after_wait" &&
+      (limitRefusal.facts?.retryAfterMs ?? 0) > 0,
+  );
   const startDisabled =
     starting ||
     connecting ||
@@ -362,6 +340,7 @@ export function SuiteRunReviewContent({
     )
       return;
     lock.current = true;
+    lastActionRef.current = action;
     const modeOption: Pick<CaseRunLaunchOptions, "mode"> =
       action === "replay" ? { mode: "frozen" } : {};
     setError(null);
@@ -459,7 +438,7 @@ export function SuiteRunReviewContent({
     <Button
       className="w-full"
       variant="outline"
-      disabled={startDisabled}
+      disabled={startDisabled || cooldownBlocked || Boolean(limitRefusal)}
       onClick={() => void start("replay")}
       {...(nonReplayableCount ? { "aria-describedby": replayWarningId } : {})}
     >
@@ -622,11 +601,9 @@ export function SuiteRunReviewContent({
               <SharedServerAccountRows
                 servers={sharedServers}
                 serverName={sharedServerName}
-                selections={runAccounts}
+                {...runChoices}
                 onChange={setRunAccounts}
                 disabled={starting}
-                suiteDefaults={suite.accounts}
-                cases={cases}
               />
             </section>
           ) : null}
@@ -719,7 +696,14 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
-          {footerError ? (
+          {activeLimitRefusal ? (
+            <SurfaceLimitNotice
+              refusal={activeLimitRefusal}
+              organizationId={scopedPreflight?.organizationId}
+              activity="evaluate"
+              onRetry={() => { setLimitRefusal(null); void start(lastActionRef.current); }}
+            />
+          ) : footerError ? (
             <PreflightNotice tone="error">
               <div role="alert">
                 <p className="whitespace-pre-line">{footerError}</p>
@@ -748,9 +732,17 @@ export function SuiteRunReviewContent({
                 Choose an organization model for the flagged clients.
               </p>
             )}
+          {!limitRefusal && !hasOtherBlocker &&
+            scopedPreflight?.outOfCreditsReason &&
+            scopedPreflight.organizationId &&
+            !starting && (
+              <CreditRecoveryButton
+                organizationId={scopedPreflight.organizationId}
+              />
+            )}
           <Button
             className="w-full"
-            disabled={startDisabled}
+            disabled={startDisabled || cooldownBlocked || Boolean(activeLimitRefusal)}
             onClick={() => void start("run")}
           >
             {startingAction === "run" ? (

@@ -12,7 +12,11 @@ import { useHostedOrgModelConfig } from "@/hooks/use-hosted-org-model-config";
 import { useDetectedOllamaModels } from "@/hooks/use-detected-ollama-models";
 import { composeAvailableModels } from "@/components/chat-v2/shared/available-models";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
-import { useFreeTierOnly, useOutOfCreditsLock } from "@/hooks/useCreditBalance";
+import {
+  useCreditOrganizationId,
+  useFreeTierOnly,
+  useOutOfCreditsLock,
+} from "@/hooks/useCreditBalance";
 import { useHostedModelCatalog } from "@/hooks/use-hosted-model-catalog";
 import { useOrgModelsHandoff } from "@/hooks/use-org-models-handoff";
 import { useModelSelectionsCapability } from "@/hooks/use-project-environment-capability";
@@ -78,6 +82,7 @@ export function useAvailableModels(options?: {
   /** Why the MCPJam rows are locked ("Out of MCPJam credits · resets in
    * 3h"), or null while the org can spend. */
   outOfCreditsReason: string | null;
+  creditOrganizationId?: string;
   /**
    * The organization's key policy has not answered yet, or it is on and the
    * selections capability has not. `requireOrgKeys` reads false until then,
@@ -109,7 +114,8 @@ export function useAvailableModels(options?: {
   const { isOllamaRunning, ollamaModels } =
     useDetectedOllamaModels(getOllamaBaseUrl);
   // Why the MCPJam rows are locked ("… · resets in 3h"), or null.
-  const outOfCreditsLock = useOutOfCreditsLock(organizationId);
+  const creditOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCreditsLock = useOutOfCreditsLock(creditOrganizationId);
   const outOfCreditsReason = outOfCreditsLock?.reason ?? null;
   const freeTierOnly = useFreeTierOnly(organizationId);
   const { hostedCatalog } = useHostedModelCatalog();
@@ -171,6 +177,7 @@ export function useAvailableModels(options?: {
     availableModels: withClaudeWebRows([...baseModels, ...cursor.models], claudeWebModels),
     modelSelectionsSupported,
     outOfCreditsReason,
+    creditOrganizationId,
     requireOrgKeys,
     orgDefaultReady:
       requireOrgKeys &&

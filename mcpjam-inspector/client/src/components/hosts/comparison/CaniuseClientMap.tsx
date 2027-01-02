@@ -15,6 +15,8 @@ import {
   type CapabilityCoverage,
 } from "./caniuse-coverage";
 import { clientLogo } from "./CaniuseSite";
+import type { HostConfigFieldDef } from "@/lib/host-config-field-schema";
+import { getCapabilityCaveats } from "./support-level";
 import { useTouchTooltip } from "./use-touch-tooltip";
 
 export const RESULT_GROUPS = [
@@ -46,7 +48,7 @@ export function groupResults(coverage: CapabilityCoverage, rows = coverage.rows)
     title: coverage.messageField
       ? getCaniuseSupportLabel(group.status, coverage.messageField)
       : group.status === "untested"
-      ? group.title
+      ? coverage.isContextDelivery ? "Not yet tested" : group.title
       : capabilityResultLabel(
           group.status,
           coverage.isFrameNesting ? "sandbox.doubleIframed" : undefined,
@@ -73,7 +75,13 @@ export function clientBadges(
   return hasVariants ? [surface, mode].filter(Boolean) : [];
 }
 
-export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
+export function ClientMap({
+  coverage,
+  caveatField,
+}: {
+  coverage: CapabilityCoverage;
+  caveatField?: HostConfigFieldDef;
+}) {
   const [openClient, setOpenClient] = useState<string | null>(null);
   const mode = useCaniuseMode();
   const touchTrigger = useTouchTooltip();
@@ -87,6 +95,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
         .map(({ status, title, tint, clients }) => (
           <section
             key={status}
+            data-status={status}
             aria-label={title}
             className={cn(
               "caniuse-map-group grid items-start gap-2.5 rounded-lg border border-border/75 p-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4",
@@ -103,7 +112,8 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
               {clients.map((client) => {
                 const badges = clientBadges(client, coverage);
                 const evidence = evidenceByHost.get(client.hostId);
-                // An extension row dates its own probe run, not the catalog.
+                // An extension row dates its own probe run, never the catalog:
+                // the catalog date says nothing about an untested extension.
                 const date = evidence
                   ? [
                       evidence.clientVersion
@@ -113,9 +123,15 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : client.verifiedAt
-                    ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
-                    : "No verification date";
+                  : coverage.extensionProbe
+                    ? "No probe run yet"
+                    : client.verifiedAt
+                      ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
+                      : "No verification date";
+                const caveats = caveatField
+                  ? getCapabilityCaveats(caveatField, client.config)
+                  : [];
+                const details = [...caveats, date];
                 return (
                   <li key={client.hostId}>
                     <Tooltip
@@ -141,7 +157,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                           aria-label={[
                             client.hostName,
                             evidence?.behindFlag ? "Behind a flag" : null,
-                            date,
+                            details.join(" "),
                           ]
                             .filter(Boolean)
                             .join(". ")}
@@ -178,7 +194,11 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                         <span className="block font-semibold">
                           {client.hostName}
                         </span>
-                        <span className="block">{date}</span>
+                        {details.map((detail) => (
+                          <span key={detail} className="block">
+                            {detail}
+                          </span>
+                        ))}
                         {evidence?.notes.map((note) => (
                           <span key={note} className="block">
                             {note}

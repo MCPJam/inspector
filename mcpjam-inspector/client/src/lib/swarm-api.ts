@@ -12,6 +12,7 @@
  */
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
 import type {
+  CreditRecovery,
   SwarmSessionVerdict,
   JourneyRunVerdictSummary,
   SwarmReport,
@@ -244,6 +245,8 @@ export interface JourneyRunAttempt {
   /** Human string; historical rows may still hold a raw provider payload, so
    * render through `humanizeSwarmAttemptError`. */
   errorMessage: string | null;
+  /** A credit refusal's structured step, when the attempt stored one. */
+  recovery?: CreditRecovery | null;
   /**
    * The session's execution record — what the target model actually ran on
    * (backend `lib/executionRecord.ts`). Absent on sessions recorded before
@@ -335,6 +338,9 @@ export interface JourneySessionRow {
   personaRefId?: string;
   /** Parent journey run — required for `buildSwarmPath` session deep links. */
   journeyRunId?: string;
+  swarmRunGroupId?: string;
+  swarmName?: string;
+  runStartedAt?: number;
   journeyRefId?: string;
   status?: string;
   modelId?: string;
@@ -492,6 +498,9 @@ export interface SwarmOverviewTrendPoint {
   passRate: number;
 }
 
+/** A run's place in the backend's page order; a page reads the runs after it. */
+export type SwarmOverviewCursor = { createdAt: number; creationTime: number };
+
 export interface SwarmOverview {
   runs: SwarmOverviewRun[];
   /**
@@ -501,6 +510,11 @@ export interface SwarmOverview {
    */
   swarmRuns: SwarmOverviewSwarmRun[];
   runsConsidered: number;
+  /**
+   * `before` for the next, older page; null on the last page. Absent from a
+   * backend that predates paging, which answers one page.
+   */
+  continueBefore?: SwarmOverviewCursor | null;
   goalCompletion: {
     gradedCount: number;
     passedCount: number;
@@ -846,6 +860,13 @@ export function groupSwarmSessionsByRun(
   rows: JourneySessionRow[],
 ): SwarmSessionRunGroup[] {
   return groupSwarmSessionsByKey(rows, (row) => row.journeyRunId);
+}
+
+/** Separate legacy runs and orphan transcripts when the launch is unknown. */
+export function groupSwarmSessionsByLaunch(rows: JourneySessionRow[]) {
+  return groupSwarmSessionsByKey(rows, (row) =>
+    row.swarmRunGroupId ?? (row.journeyRunId ? `run:${row.journeyRunId}` : `thread:${row.id}`),
+  );
 }
 
 /** Cluster flat session pages by goal (`journeyRefId`, newest group first). */

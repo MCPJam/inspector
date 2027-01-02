@@ -276,7 +276,7 @@ export function ScenarioEditor({
           {!savedRevision || dirty || invalidDraft
             ? "Save the revision before pinning or running it."
             : runnableRevision
-              ? "Pin this revision to a Benchmark case before running it."
+              ? "Add this revision to a Benchmark before running it."
               : "Run requires a scripted Journey with goal grading and no simulation or rubric."}
         </p>
         <div className="flex flex-wrap items-center gap-2">

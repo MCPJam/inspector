@@ -10,6 +10,7 @@ import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import { writeApiKeysSignInReturnPath } from "@/lib/api-keys-signin-return-path";
 import { isApiKeyExpired } from "@/lib/api-key-expiry";
 import { routePaths } from "@/lib/app-navigation";
+import { getSelfHostedBaseUrl } from "@/lib/deployment-origin";
 import { useSharedAppState } from "@/state/app-state-context";
 import { findProjectByAnyId } from "@/state/app-types";
 
@@ -44,6 +45,7 @@ export MCPJAM_API_KEY=<your sk_… key from Settings → API keys> # optional: s
 export function buildSdkEvalQuickstartDotenv(
   projectId?: string | null,
   apiKey?: string | null,
+  baseUrl?: string | null,
 ): string {
   const keyLine = apiKey
     ? `MCPJAM_API_KEY=${apiKey} # Shown once. Copy it now.`
@@ -53,7 +55,7 @@ LLM_API_KEY=<your-llm-api-key>
 EVAL_MODEL=<provider/model-id> # e.g. openai/gpt-4o-mini, anthropic/claude-sonnet-4-20250514
 ${keyLine}${
     projectId ? `\nMCPJAM_PROJECT_ID=${projectId} # this project` : ""
-  }`;
+  }${baseUrl ? `\nMCPJAM_BASE_URL=${baseUrl}` : ""}`;
 }
 
 export const SDK_EVAL_QUICKSTART_DOTENV = buildSdkEvalQuickstartDotenv();
@@ -409,7 +411,11 @@ export function SdkEvalQuickstart({ projectId }: SdkEvalQuickstartProps) {
           projectId={projectId}
         />
         <CopyableCodeBlock
-          code={buildSdkEvalQuickstartDotenv(projectId, mintedKey)}
+          code={buildSdkEvalQuickstartDotenv(
+            projectId,
+            mintedKey,
+            getSelfHostedBaseUrl(),
+          )}
           copyLabel="Copy .env"
           toolbarLabel=".env"
           sensitive={mintedKey !== null}

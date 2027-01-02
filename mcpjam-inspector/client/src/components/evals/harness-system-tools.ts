@@ -1,4 +1,5 @@
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
+import { MCP_RESOURCE_TOOL_NAMES } from "@/shared/mcp-resource-tools";
 
 /**
  * A tool the case editor can assert on: an MCP-server tool (from
@@ -60,4 +61,23 @@ export function mergeSystemToolsIntoAvailableTools(
   );
   if (systemTools.length === 0) return availableTools;
   return [...availableTools, ...systemTools];
+}
+
+/**
+ * Append MCPJam's own MCP resource tools, which a run without a harness offers
+ * the model. They are marked `system` too: a case can assert on them, but not
+ * pin a call to them. A server's tool of the same name wins, as it does in a
+ * run. An empty list stays empty, because the pickers then take typed names.
+ */
+export function withMcpResourceTools(
+  availableTools: AssertableTool[],
+): AssertableTool[] {
+  if (availableTools.length === 0) return availableTools;
+  const taken = new Set(availableTools.map((tool) => tool.name));
+  return [
+    ...availableTools,
+    ...MCP_RESOURCE_TOOL_NAMES.filter((name) => !taken.has(name)).map(
+      (name) => ({ name, source: "system" as const }),
+    ),
+  ];
 }

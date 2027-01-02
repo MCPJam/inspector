@@ -39,7 +39,7 @@ export type ResolvedGoalCompletionConfig = {
 
 export const GOAL_COMPLETION_DEFAULTS: ResolvedGoalCompletionConfig = {
   enabled: true,
-  judgeModel: "openai/gpt-5.4-mini",
+  judgeModel: "anthropic/claude-haiku-5.5",
   threshold: 0.7,
   autoRun: true,
   role: "advisory",

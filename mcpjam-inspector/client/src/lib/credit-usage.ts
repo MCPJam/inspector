@@ -1,6 +1,17 @@
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
+export const OUT_OF_CREDITS_LABEL = "Out of MCPJam credits";
+/** Some credits are left, but fewer than one model call needs. */
+export const NOT_ENOUGH_CREDITS_LABEL = "Not enough MCPJam credits";
+
+/** Whether a blocked-run reason is the credit lock's, empty or short. */
+export const isCreditLockReason = (
+  reason: string | null | undefined,
+): boolean =>
+  reason?.startsWith(OUT_OF_CREDITS_LABEL) === true ||
+  reason?.startsWith(NOT_ENOUGH_CREDITS_LABEL) === true;
+
 export const formatCreditResetText = (resetAt: number): string => {
   if (!resetAt || !Number.isFinite(resetAt)) return "resets daily";
   const diffMs = resetAt - Date.now();

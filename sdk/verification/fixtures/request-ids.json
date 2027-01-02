@@ -1,0 +1,73 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "C022",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2025-11-25/basic/index.mdx",
+      "lines": "46-46",
+      "excerptSha256": "18eb2eac5567c34983a3efe19cd3f21d9e49b6f49ef590789740f67f73372310"
+    },
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/index.mdx",
+      "lines": "46-46",
+      "excerptSha256": "18eb2eac5567c34983a3efe19cd3f21d9e49b6f49ef590789740f67f73372310"
+    }
+  ],
+  "allowedKinds": ["string", "integer"],
+  "fixtures": [
+    {
+      "json": "\"probe-1\"",
+      "kind": "string",
+      "allowed": true
+    },
+    {
+      "json": "\"\"",
+      "kind": "string",
+      "allowed": true
+    },
+    {
+      "json": "7324",
+      "kind": "integer",
+      "allowed": true
+    },
+    {
+      "json": "0",
+      "kind": "integer",
+      "allowed": true
+    },
+    {
+      "json": "-3",
+      "kind": "integer",
+      "allowed": true
+    },
+    {
+      "json": "1.5",
+      "kind": "fractional",
+      "allowed": false
+    },
+    {
+      "json": "null",
+      "kind": "null",
+      "allowed": false
+    },
+    {
+      "json": "true",
+      "kind": "boolean",
+      "allowed": false
+    },
+    {
+      "json": "{}",
+      "kind": "object",
+      "allowed": false
+    },
+    {
+      "json": "[1]",
+      "kind": "array",
+      "allowed": false
+    }
+  ]
+}

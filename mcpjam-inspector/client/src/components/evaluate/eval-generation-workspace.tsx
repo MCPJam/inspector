@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@mcpjam/design-system/button";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { extractGenerationLimitRefusal } from "@/lib/limit-refusal-adapter";
 import { useAgentPanelStore } from "@/stores/agent-panel/agent-panel-store";
 import {
   evalSuiteKey,
@@ -24,6 +26,7 @@ import {
 } from "@/shared/eval-generation-errors";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 
 export function EvalGenerationWorkspace(
   props: Omit<
@@ -225,7 +228,20 @@ function MemberEvalGenerationWorkspace({
             <div className="h-3 w-4/5 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           </div>
         ))}
-        {error && (
+        {error && (() => {
+          const generationLimitRefusal = isGenerationServerDiscoveryError(error)
+            ? null
+            : extractGenerationLimitRefusal(error, errorText);
+          if (generationLimitRefusal) {
+            return (
+              <SurfaceLimitNotice
+                refusal={generationLimitRefusal}
+                activity="evaluate"
+                onRetry={start}
+              />
+            );
+          }
+          return (
           <div className="space-y-3">
             {(startError ||
               (!generation?.drafts.length && !generation?.authoringJobId)) && (
@@ -275,6 +291,15 @@ function MemberEvalGenerationWorkspace({
               >
                 Change generation settings
               </Button>
+            ) : isDeletedServerError(error) && onChangeServers ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onChangeServers}
+                disabled={busy}
+              >
+                Suite settings
+              </Button>
             ) : (
               <Button
                 variant="outline"
@@ -286,7 +311,8 @@ function MemberEvalGenerationWorkspace({
               </Button>
             )}
           </div>
-        )}
+          );
+        })()}
         {!busy && !error && !generation?.drafts.length && (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">

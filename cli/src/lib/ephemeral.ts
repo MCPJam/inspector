@@ -13,6 +13,7 @@ import { usageError } from "./output.js";
 
 export interface EphemeralManagerOptions {
   timeout?: number;
+  signal?: AbortSignal;
   rpcLogger?: RpcLogger;
   retryPolicy?: RetryPolicy;
   /**
@@ -162,6 +163,7 @@ export async function withEphemeralManager<T>(
     serverId: "__cli__",
     clientName: "mcpjam",
     timeout: options?.timeout ?? 30_000,
+    signal: options?.signal,
     rpcLogger: options?.rpcLogger,
     retryPolicy: options?.retryPolicy,
     beforeConnect: options?.beforeConnect,

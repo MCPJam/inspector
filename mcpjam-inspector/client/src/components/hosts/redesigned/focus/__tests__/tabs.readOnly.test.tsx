@@ -91,13 +91,16 @@ describe("Client editor tabs — readOnly prop wiring", () => {
       name: /require tool approval/i,
     });
     const visibility = screen.getAllByRole("switch", {
-      name: /respect tool visibility/i,
+      name: /hide app-only tools from the model/i,
     })[0];
     const toolImages = screen.getByRole("switch", {
       name: /make tool image content visible to model/i,
     });
     expect(approval).toBeDisabled();
     expect(visibility).toBeDisabled();
+    expect(
+      screen.getByRole("switch", { name: /block widgets from calling model-only tools/i }),
+    ).toBeDisabled();
     expect(toolImages).toBeDisabled();
   });
 

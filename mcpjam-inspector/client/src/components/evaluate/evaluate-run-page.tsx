@@ -32,6 +32,7 @@ import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds } from "../evals/helpers";
 import {
   ArrowUpRight,
+  Ban,
   CirclePlay,
   ListChecks,
   Repeat2,
@@ -179,6 +180,16 @@ export function EvaluateRunPage({
   const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
   const reviewTab = reviewEnabled === true && onViewChange;
   const { search } = useCurrentLocationParts();
+  const reviewParams = new URLSearchParams(search);
+  const findingId = reviewParams.get("findingId");
+  const decision =
+    preview && findingId !== null
+      ? {
+          suiteId: reviewParams.get("benchmark") ?? "",
+          findingId,
+          decidedAt: reviewParams.get("decidedAt"),
+        }
+      : undefined;
   // A URL hint can hide outcomes before access resolves, never grant Preview.
   const blindPreview =
     view === "review" && (preview || !!previewResultOrigin(search, run.suiteId));
@@ -190,8 +201,9 @@ export function EvaluateRunPage({
       ?.testCaseSnapshot?.evalScenarioRevisionId;
   const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
   const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
-  const climbAction = isJourneyRun ? (
+  const renderClimb = (findingId?: string) => isJourneyRun ? (
     <JourneyClimbFromRunAction
+      findingId={findingId}
       inPreview={preview}
       projectId={run.projectId}
       runId={run._id}
@@ -200,12 +212,14 @@ export function EvaluateRunPage({
     />
   ) : (
     <ClimbFromRunAction
+      findingId={findingId}
       preview={preview}
       projectId={(run.projectId ?? launchReview?.projectId) || undefined}
       runId={run._id}
       serverNames={run.configSnapshot?.environment?.servers}
     />
   );
+  const climbAction = renderClimb();
   const climbFromRun =
     useFeatureFlagEnabled("climbs-enabled") === true &&
     run.status === "completed";
@@ -228,6 +242,10 @@ export function EvaluateRunPage({
     : `Run ${formatRunId(targets[0]._id)}`;
   const suiteTitle = suiteName?.trim();
   const scope = runScopeSummary(targets, iterations);
+  const policyBlocked = targets.reduce(
+    (sum, target) => sum + (target.summary?.policyBlockedIterations ?? 0),
+    0,
+  );
   const targetIds = new Set<string>(targets.map((target) => target._id));
   const uncertainWrites = uncertainWriteToolNames(
     iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
@@ -303,6 +321,11 @@ export function EvaluateRunPage({
                     )}
                     <RunFact icon={Repeat2}>{plural(scope.iterations, "iteration")}</RunFact>
                   </span>
+                )}
+                {policyBlocked > 0 && (
+                  <RunFact icon={Ban}>
+                    {`${plural(policyBlocked, "iteration")} had calls blocked by policy`}
+                  </RunFact>
                 )}
                 <RunActivity runs={targets} iterations={iterations} />
               </div>
@@ -467,7 +490,9 @@ export function EvaluateRunPage({
               )}
             </div>
           </header>}
-          {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
+          {!blindPreview && (run.manualSkills || isJourneyRun) && !comparing && (
+            <ManualSkillReport runId={run._id} journey={isJourneyRun} />
+          )}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing && !blindPreview ? (
@@ -494,9 +519,13 @@ export function EvaluateRunPage({
                 ) : null}
                 {reviewTab && view === "review" ? (
                   <ReviewView
+                    decision={decision}
                     blind={blindPreview}
+                    suiteId={preview && run.status === "completed" ? run.suiteId : undefined}
+                    findingAction={preview && climbFromRun ? renderClimb : undefined}
                     runId={run._id}
                     projectId={run.projectId}
+                    preview={preview}
                     serverNames={run.configSnapshot?.environment?.servers}
                     journeyClimbAction={isJourneyRun || preview ? climbAction : undefined}
                   />

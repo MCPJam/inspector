@@ -503,10 +503,29 @@ const maxTurnsField = z.number().int().min(1).max(200);
  */
 const iterationsField = z.number().int().min(1).max(100);
 
+const GOAL_NAME_MAX_CHARS = 120;
+const GOAL_TEXT_MAX_CHARS = 1000;
+const goalNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_NAME_MAX_CHARS,
+    `name: must be at most ${GOAL_NAME_MAX_CHARS} characters`,
+  );
+const goalTextField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_TEXT_MAX_CHARS,
+    `goal: must be at most ${GOAL_TEXT_MAX_CHARS} characters`,
+  );
+
 function createSchemaFor(surface: Surface) {
   return z.strictObject({
-    name: z.string().trim().min(1).max(200).optional(),
-    goal: z.string().trim().min(1).max(4000),
+    name: goalNameField.optional(),
+    goal: goalTextField,
     personaId: z.string().trim().min(1),
     /** Authoring provenance only — which swarm container this was made in. */
     swarmId: z.string().trim().min(1).optional(),
@@ -564,8 +583,8 @@ function updateSchemaFor(surface: Surface) {
   const noun = surface.legacy ? "journey" : "goal";
   return z
     .strictObject({
-      name: z.string().trim().min(1).max(200).optional(),
-      goal: z.string().trim().min(1).max(4000).optional(),
+      name: goalNameField.optional(),
+      goal: goalTextField.optional(),
       environmentIds: z
         .union([z.array(z.string().min(1)).min(1), z.null()])
         .optional(),

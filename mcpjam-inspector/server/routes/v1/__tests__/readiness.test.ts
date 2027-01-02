@@ -78,6 +78,7 @@ vi.mock("../../web/auth.js", async () => {
 });
 
 import v1Routes from "../index.js";
+import { readinessAnalyticsActor } from "../readiness.js";
 
 function makeApp(): Hono {
   const app = new Hono();
@@ -177,6 +178,20 @@ describe("v1 directory readiness", () => {
       if (value) process.env[key] = value;
       else delete process.env[key];
     }
+  });
+
+  it("does not hand an opted-out caller's identity to detached analytics", async () => {
+    const app = new Hono();
+    app.get("/actor", (c) => {
+      c.set("guestId", "guest_caller");
+      return c.json(readinessAnalyticsActor(c, "project") ?? null);
+    });
+    const off = await app.request("/actor", { headers: { DNT: "1" } });
+    expect(await off.json()).toBeNull();
+    expect(await (await app.request("/actor")).json()).toEqual({
+      distinctId: "guest_caller",
+      projectId: "project",
+    });
   });
 
   describe("auth", () => {

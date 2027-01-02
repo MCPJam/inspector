@@ -1,3 +1,4 @@
+import { signBenchmark, type BenchmarkLaunch } from "./benchmark-launch.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   readClimbServerInstructionLabel,
@@ -23,7 +24,12 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import {
+  inputAnswersSchema,
+  type CreditRecovery,
+  type EvalRunMode,
+  type ResolvedExecutionBudgets,
+} from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -45,7 +51,10 @@ import { assertLiveSkillRowOpen, failLiveSkillStart, LiveSkillStartError } from 
 import { forgetShadowMismatchRun } from "./shadow-mismatch.js";
 import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
+import { retryIterationWrite } from "./retry-iteration-write.js";
 import { rerunRefusalError } from "./rerun-refusal.js";
+import { resumeRefusalError } from "./resume-refusal.js";
+import { launchServersChangedError } from "./launch-servers-changed.js";
 import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
@@ -133,14 +142,24 @@ type SuiteRunEnvironmentSnapshot = {
 };
 
 export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperimentLaunch & { climbId: string };
+type VerifyCompletion = (manager: import("../../routes/v1/climb-target.js").TargetManager) => Promise<void>;
+type ArmPreflight = Parameters<typeof import("./experiment-journey.js").runBoundedExperimentCell>[0]["preflight"];
+
 export type RoundLaunch = {
+  admissionClient?: ConvexHttpClient;
+  reviewed?: { hostConfig: Record<string, unknown>; caseIds: string[]; repetitions: number };
+  verifyFresh?: (confirm: VerifyCompletion) => Promise<void>;
   request: ExperimentLaunch;
   serverId: string;
   journeyReference?: import("./journey-reference-server.js").JourneyReferencePin;
-  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean }>;
+  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean; preflight?: ArmPreflight; verifyCompletion?: VerifyCompletion }>;
 };
 
 export type SuiteRunRecorder = {
+  reviewedBenchmarkCell?: true;
+  benchmarkJourney?: BenchmarkLaunch & { dispatchClient: ConvexHttpClient };
+  journeySkillTarget?: PreviewSkillTarget;
+  armExecution?: { ownsExecution: boolean; preflight?: ArmPreflight };
   runId: string;
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
@@ -182,6 +201,7 @@ export type SuiteRunRecorder = {
   }): Promise<string | undefined>;
   finishIteration(args: {
     incompleteSkillListing?: boolean;
+    incompleteToolListing?: boolean;
     iterationId?: string;
     passed: boolean;
     toolsCalled: Array<{
@@ -261,6 +281,13 @@ export type SuiteRunRecorder = {
     };
     notes?: string;
     stopReason?: RunStopReason;
+    /**
+     * The credit refusal's recovery when a credit stop finalized this run, so
+     * the backend records it on the run (`updateTestSuiteRun.creditRecovery`)
+     * and every reader gets the step without walking iterations. Forwarded
+     * as-is; the backend rebuilds the link server-side.
+     */
+    creditRecovery?: CreditRecovery;
   }): Promise<void>;
 };
 
@@ -562,16 +589,18 @@ export const createSuiteRunRecorder = ({
           trackRuntimeWrite(
             runRuntimeTelemetry(
               () =>
-                convexClient.mutation(
-                  "testSuites:recordEvalIterationRuntimeEnd" as any,
-                  {
-                    iterationId: params.iterationId,
-                    attemptId: runtimeAttempt.attemptId,
-                    executionType: runtime.executionType,
-                    executionOutcome: params.status,
-                    startOffsetMs: runtime.startOffsetMs,
-                    endOffsetMs,
-                  },
+                retryIterationWrite(() =>
+                  convexClient.mutation(
+                    "testSuites:recordEvalIterationRuntimeEnd" as any,
+                    {
+                      iterationId: params.iterationId,
+                      attemptId: runtimeAttempt.attemptId,
+                      executionType: runtime.executionType,
+                      executionOutcome: params.status,
+                      startOffsetMs: runtime.startOffsetMs,
+                      endOffsetMs,
+                    },
+                  ),
                 ),
               "[evals] Failed to record iteration runtime end",
             ),
@@ -594,7 +623,7 @@ export const createSuiteRunRecorder = ({
         },
       });
     },
-    async finalize({ status, summary, notes, stopReason }) {
+    async finalize({ status, summary, notes, stopReason, creditRecovery }) {
       // Drop this run's shadow-mismatch bookkeeping FIRST, and unconditionally.
       //
       // `shadow-mismatch.ts` keeps a per-run dedupe set so one comparison is
@@ -642,13 +671,26 @@ export const createSuiteRunRecorder = ({
           }
         }
 
+        const finalizeArgs = { runId, status, summary, notes, stopReason };
+        const update = (args: Record<string, unknown>) =>
+          convexClient.mutation("testSuites:updateTestSuiteRun" as any, args);
         try {
-          await convexClient.mutation("testSuites:updateTestSuiteRun" as any, {
-            runId,
-            status,
-            summary,
-            notes,
-            stopReason,
+          // Only present on a credit stop. A backend that predates the field,
+          // or that rejects a key inside it, refuses the whole update, so the
+          // run is finalized again without it and keeps its terminal status
+          // and the note instead of staying `running`.
+          await update(
+            creditRecovery ? { ...finalizeArgs, creditRecovery } : finalizeArgs,
+          ).catch((error: unknown) => {
+            const message = String(error);
+            if (
+              !creditRecovery ||
+              !/\bArgumentValidationError\b/.test(message) ||
+              !message.includes("creditRecovery")
+            ) {
+              throw error;
+            }
+            return update(finalizeArgs);
           });
         } catch (error) {
           const errorMessage =
@@ -720,6 +762,7 @@ export const startSuiteRunWithRecorder = async ({
   useCurrentSuiteConfig,
   rerunOfRunId,
   rerunScope,
+  resumeFromRunId,
   mode,
   environmentOverride,
   githubCheckServerOverride,
@@ -728,6 +771,8 @@ export const startSuiteRunWithRecorder = async ({
   iterationOverride,
   caseIds,
   scenarioSelection,
+  benchmark,
+  observedJourneySkills,
   journey,
   matchOptionsOverride,
   namedHostId,
@@ -743,6 +788,7 @@ export const startSuiteRunWithRecorder = async ({
   source,
   benchmarkRunId,
   idempotencyKey,
+  replayRunId,
   sourceHash,
   skillsOverride,
   toolDescriptionOverride,
@@ -774,6 +820,12 @@ export const startSuiteRunWithRecorder = async ({
    */
   rerunOfRunId?: string;
   rerunScope?: "failed_cases";
+  /**
+   * Resume a credit-stopped run: the backend narrows the new run to the source
+   * run's unfinished cases, or refuses with a `RESUME_*` code. Forwarded only
+   * when set, so ordinary launches send exactly the args they always sent.
+   */
+  resumeFromRunId?: string;
   /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
   mode?: EvalRunMode;
   environmentOverride?: {
@@ -808,6 +860,8 @@ export const startSuiteRunWithRecorder = async ({
    */
   caseIds?: string[];
   scenarioSelection?: ScriptedJourneySelection;
+  benchmark?: BenchmarkLaunch;
+  observedJourneySkills?: import("./benchmark-skill-scope.js").BenchmarkSkillScope;
   journey?: HostedJourneyLaunch;
   /**
    * One-off match-option override for this run only. Convex
@@ -879,6 +933,13 @@ export const startSuiteRunWithRecorder = async ({
    */
   idempotencyKey?: string;
   /**
+   * The run `findSuiteRunByIdempotencyKey` returned for `idempotencyKey`, sent
+   * by a launch that skipped its server preflight on that answer. The backend
+   * then only replays that run, and refuses with IDEMPOTENCY_REPLAY_STALE,
+   * creating nothing, when the key no longer names it.
+   */
+  replayRunId?: string;
+  /**
    * SHA-256 hex of the suite-file bytes that launched this run. Forwarded to
    * Convex `startTestSuiteRun.sourceHash` so a file-owned run records the
    * exact bytes it ran.
@@ -945,6 +1006,14 @@ export const startSuiteRunWithRecorder = async ({
 }) => {
   let response: any;
   try {
+    const discovery = {
+      toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
+      toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
+    };
+    if (observedJourneySkills && (!benchmark || !scenarioSelection || manualSkills || experiment ||
+      environmentId !== observedJourneySkills.environmentId ||
+      !isDeepStrictEqual(accountsAtRun, [{ serverId: observedJourneySkills.serverId, connectionIds: [] }])))
+      throw missingJourneyIsolation();
     const mutationArgs = {
       suiteId,
       notes,
@@ -953,13 +1022,17 @@ export const startSuiteRunWithRecorder = async ({
       useCurrentSuiteConfig,
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
+      ...(resumeFromRunId ? { resumeFromRunId } : {}),
       ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
-      toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
-      toolSnapshotDebug: sanitizeForConvexTransport(toolSnapshotDebug),
+      ...discovery,
       iterationOverride,
       ...(caseIds && caseIds.length ? { caseIds } : {}),
+      ...(benchmark && { benchmarkProof: signBenchmark(benchmark, {
+        ...discovery,
+        ...(observedJourneySkills && { skillScope: observedJourneySkills }),
+      }), scenarioSelection }),
       ...(scenarioSelection && journey && {
         scenarioSelection,
         journeyHostedProof: signJourneyLaunch(journey, {
@@ -988,6 +1061,12 @@ export const startSuiteRunWithRecorder = async ({
       // leased and the MCP session already opened.
       ...(benchmarkRunId ? { benchmarkRunId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
+      // A keyed credit refusal comes back as a value carrying
+      // `idempotentReplay`, which a thrown refusal cannot: the throw rolls
+      // back the record that the key was refused before. Needs a backend
+      // with mcpjam-backend#3209, which validates arguments strictly.
+      ...(idempotencyKey ? { refusalAsValue: true } : {}),
+      ...(replayRunId ? { replayRunId } : {}),
       ...(sourceHash ? { sourceHash } : {}),
       ...(skillsOverride ? { skillsOverride } : {}),
       ...(manualSkills ? { manualSkills } : {}),
@@ -1013,24 +1092,33 @@ export const startSuiteRunWithRecorder = async ({
     };
     // Journey and manual skill admission require the member's interactive
     // credential, even if the worker's delegated bearer has already renewed.
-    const startClient = journey?.admissionClient ??
+    const startClient = experiment?.admissionClient ?? benchmark?.admissionClient ?? journey?.admissionClient ??
       (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
-          ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
+          ? startClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
           : startClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
+      // A backend that predates replayRunId rejects it outright. Starting
+      // without it replays the key as before, minus the stale-run check.
+      if (replayRunId && /extra field `?replayRunId/.test(String(error))) {
+        const { replayRunId: _unsupported, ...older } = mutationArgs;
+        return start(older);
+      }
       // A backend that predates run accounts rejects the argument outright.
       // Every run carries it, so start without it there rather than fail
       // every launch; that backend has nowhere to keep it anyway.
-      if (experiment || evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
+      if (observedJourneySkills || experiment || evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
         throw error;
       }
       const { accountsAtRun: _unsupported, ...older } = mutationArgs;
       return start(older);
     });
+    // The same payload the backend throws without `refusalAsValue`, so it
+    // takes the same mapping below.
+    if (response?.status === "refused") throw new ConvexError(response.data);
   } catch (error) {
     const journeyRefusal = journey && asJourneyRefusal(error);
     if (journeyRefusal) throw journeyRefusal;
@@ -1101,8 +1189,17 @@ export const startSuiteRunWithRecorder = async ({
     if (rerunRefusal) {
       throw rerunRefusal;
     }
+    // A resume refused before anything was created: nothing unfinished to
+    // resume, a source that is missing, still running, or a scope that cannot
+    // be combined with resuming. Gated on `resumeFromRunId` so only a resume
+    // launch reclassifies these codes.
+    const resumeRefusal = resumeFromRunId ? resumeRefusalError(error) : null;
+    if (resumeRefusal) {
+      throw resumeRefusal;
+    }
     // A mock whose sign-in the person must fix: which one, and what to fix.
     throw (
+      launchServersChangedError(error) ??
       mockSignInRefusalError(error) ??
       codeEvaluatorRunRefusalError(error) ??
       error
@@ -1113,6 +1210,7 @@ export const startSuiteRunWithRecorder = async ({
   let deduped: boolean | undefined = response?.deduped;
   if (experiment && (origin?.serverId !== experiment.serverId ||
       origin.version !== experiment.request.version || origin.kind !== experiment.request.kind ||
+      !isDeepStrictEqual(origin.pair, experiment.request.pair) ||
       origin.aimKey !== experiment.request.aimKey || origin.summary !== experiment.request.summary ||
       !isDeepStrictEqual(origin.removals, experiment.request.removals) ||
       origin.mockServerId !== experiment.request.mockServerId ||
@@ -1130,28 +1228,61 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
-    liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
+    liveSkillsEnabled: manualSkills || observedJourneySkills ? true : experiment?.request.liveSkillsEnabled,
     recordClimbEvidence: Boolean(experiment),
     convexClient,
     suiteId,
     runId,
   });
+  if (benchmark && scenarioSelection) recorder.benchmarkJourney = { ...benchmark, dispatchClient: convexClient };
   if (experiment) {
     // The first writer response can be lost before anything executes.
     // Registration elects a single executor even if a retry gets there first.
-    const { number, ownsExecution } = await experiment.register(runId);
+    const { number, ownsExecution, verifyCompletion, preflight } = await experiment.register(runId);
     if (typeof ownsExecution !== "boolean" || !Number.isInteger(number)) {
       throw new Error("Check the climb before retrying. The server did not confirm who will run the round.");
     }
     deduped = !ownsExecution;
+    if (experiment.request.pair) recorder.armExecution = { ownsExecution, preflight };
     recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
       parentMockVersion: origin.parentMockVersion };
+    if (ownsExecution && experiment.request.pair && experiment.request.mockVersion === 0) {
+      const { verifyFresh } = experiment;
+      const finalize = recorder.finalize.bind(recorder);
+      recorder.finalize = async (args) => {
+        if (args.status === "completed") {
+          try {
+            if (!verifyFresh || !verifyCompletion) throw new Error("Missing build verification.");
+            await verifyFresh(verifyCompletion);
+          } catch (error) {
+            await finalize({ ...args, status: "failed", notes: "Could not confirm the registered build. Review the target before retrying." });
+            throw error;
+          }
+        }
+        return finalize(args);
+      };
+    }
     if (ownsExecution) {
       recorder.climbServerInstructionLabel = await readClimbServerInstructionLabel(
         convexClient,
         recorder.experiment,
       );
     }
+  }
+  if (benchmark?.preview && !deduped) {
+    const finalize = recorder.finalize.bind(recorder);
+    recorder.finalize = async (args) => {
+      if (args.status === "completed") {
+        try {
+          if (!benchmark.verifyCompletion) throw missingJourneyIsolation();
+          await benchmark.verifyCompletion();
+        } catch (error) {
+          await finalize({ ...args, status: "failed", notes: "Check the approved preview build and read-only tools before retrying." });
+          throw error;
+        }
+      }
+      return finalize(args);
+    };
   }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
@@ -1167,12 +1298,19 @@ export const startSuiteRunWithRecorder = async ({
         const reference = journeyReferenceSchema.safeParse(response.journeyReference);
         if (!reference.success || !isDeepStrictEqual(reference.data, journey.reference))
           throw missingJourneyIsolation();
+      } else if (benchmark?.mock && !journey) {
+        const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
+        if (!scope.success || scope.data.version !== benchmark.mock.mockVersion) throw missingJourneyIsolation();
+        benchmark.binding.run = scope.data;
+        benchmark.binding.skillScope = observedJourneySkills;
       } else if (journey) {
         const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
         if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();
         journey.binding.run = scope.data;
       }
-      if (manualSkills) {
+      if (observedJourneySkills) {
+        recorder.journeySkillTarget = liveSkillTarget(observedJourneySkills, response);
+      } else if (manualSkills) {
         if (origin || experiment || !isDeepStrictEqual(response.manualSkills, manualSkills)) {
           throw new Error("The writer did not confirm the selected skill server.");
         }
@@ -1183,6 +1321,9 @@ export const startSuiteRunWithRecorder = async ({
       await convexClient.action("testSuites:startSuiteRunIterations" as any, {
         runId,
       });
+      // Ordinary cells of a reviewed Benchmark have no Journey model driver.
+      if (benchmark || recorder.armExecution?.ownsExecution)
+        recorder.reviewedBenchmarkCell = true;
     }
   } catch (error) {
     const cause = error instanceof Error ? error.message : String(error);

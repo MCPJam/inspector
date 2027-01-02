@@ -91,11 +91,20 @@ describe("headless App server-tool admission", () => {
   it.each([{}, { serverTools: false }])(
     "does not dispatch without the host serverTools capability: %j",
     async (hostCapabilities) => {
-      const f = await fixture({ hostCapabilities });
+      const f = await fixture({ hostCapabilities, blockModelOnlyCalls: false });
       expect(await f.invoke()).toHaveProperty("error");
       expect(f.callTool).not.toHaveBeenCalled();
     },
   );
+
+  it("allows a model-only call with the explicit opt-out", async () => {
+    const f = await fixture({
+      blockModelOnlyCalls: false,
+      resolveToolVisibility: () => ["model"],
+    });
+    expect(await f.invoke()).toEqual({ result: { content: [] } });
+    expect(f.callTool).toHaveBeenCalledTimes(1);
+  });
 
   it.each([{ visibility: ["model"] }, { visibility: ["model", "model"] }] as const)(
     "refuses explicit model-only visibility $visibility",
@@ -117,7 +126,7 @@ describe("headless App server-tool admission", () => {
         resolveToolVisibility: () => visibility ? [...visibility] : undefined,
       });
       expect(await f.invoke()).toEqual({ result: { content: [] } });
-      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 }, expect.any(Function));
+      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 }, expect.any(Function), "view");
     },
   );
 

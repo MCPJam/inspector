@@ -349,6 +349,13 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
     await lastExecution;
 
     expect(resolve).toHaveBeenCalledTimes(1);
+    // The resume knows which of the model's calls it answers.
+    expect(resolve).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({
+        call: expect.objectContaining({ toolName: "do_thing", input: {} }),
+      }),
+    );
     // The model WAS called after the splice (agent loop resumed).
     expect(global.fetch).toHaveBeenCalled();
     const history = onConversationComplete.mock.calls[0][0] as any[];

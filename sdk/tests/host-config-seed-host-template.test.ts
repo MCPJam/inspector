@@ -49,6 +49,15 @@ const ALL_IDS: HostTemplateId[] = [
 ];
 
 describe("seedHostTemplate", () => {
+  it.each(["claude-ios", "claude-android"] as const)(
+    "keeps the %s template emulated",
+    (id) => {
+      const template = seedHostTemplate(id);
+      expect(template.hostStyle).toBe(id);
+      expect(template.harness).toBeUndefined();
+    }
+  );
+
   it.each([
     ["chatgpt-work", "chatgpt"],
     ["chatgpt-work-desktop", "chatgpt-desktop"],
@@ -202,9 +211,7 @@ describe("seedHostTemplate", () => {
         const serialized = JSON.parse(JSON.stringify(config));
         expect(serialized.progressiveToolDiscovery, id).toBe(expected);
         if (autoHosts.has(id)) {
-          expect(serialized, id).not.toHaveProperty(
-            "progressiveToolDiscovery"
-          );
+          expect(serialized, id).not.toHaveProperty("progressiveToolDiscovery");
         }
       }
     }
@@ -507,6 +514,43 @@ describe("seedHostTemplate", () => {
     }
   );
 
+  it.each([
+    "claude",
+    "claude-desktop",
+    "claude-code-desktop",
+    "chatgpt",
+  ] as const)(
+    "keeps the %s resource and widget probes in sync with the catalog",
+    (id) => {
+      const seed = seedHostTemplate(id, { theme: "dark" });
+      const catalog = BUNDLED_HOST_COMPAT_CATALOG.hostsById[id];
+      expect(seed.hostContext.styles).toEqual(catalog.hostContext.styles);
+      const profile = canonicalizeHostConfigV2(seed).mcpProfile;
+      expect(profile?.modelResources).toEqual(
+        catalog.mcpProfile.modelResources
+      );
+      expect(profile?.webmcp).toBe(false);
+      expect(profile?.apps?.appTools).toEqual(catalog.mcpProfile.apps.appTools);
+      expect(profile?.apps?.blockModelOnlyCalls).toBe(
+        catalog.mcpProfile.apps.blockModelOnlyCalls
+      );
+      for (const key of [
+        "serverResourcesList",
+        "contextDelivery",
+        "downloadFile",
+        "sandboxPermissions",
+        "widgetDisplayModeRequests",
+      ] as const) {
+        expect(profile?.apps?.mcpAppsOverrides?.[key]).toBe(
+          catalog.mcpProfile.apps.mcpAppsOverrides[key]
+        );
+      }
+      expect(seed.hostContext.safeAreaInsets).toEqual(
+        catalog.hostContext.safeAreaInsets
+      );
+    }
+  );
+
   it("keeps ChatGPT raw host capabilities faithful to the probe", () => {
     const config = seedHostTemplate("chatgpt", { theme: "dark" });
 
@@ -514,7 +558,7 @@ describe("seedHostTemplate", () => {
       serverResources: {},
       logging: {},
     });
-    expect(config.hostCapabilitiesOverride).not.toHaveProperty("downloadFile");
+    expect(config.hostCapabilitiesOverride).toHaveProperty("downloadFile");
     expect(config.mcpProfile?.mcpProtocolVersion).toBe("auto");
     expect(config.mcpProfile?.initialize?.supportedProtocolVersions).toEqual([
       "2025-03-26",
@@ -639,9 +683,12 @@ describe("seedHostTemplate", () => {
     const config = seedHostTemplate("goose", { theme: "dark" });
     const apps = config.mcpProfile?.apps;
 
+    // serverResources and logging were advertised.
     expect(config.hostCapabilitiesOverride).toEqual({
       openLinks: {},
       serverTools: {},
+      serverResources: {},
+      logging: {},
       message: { text: {} },
     });
     expect(apps?.sandbox?.sameOriginAppIframe).toBe(true);
@@ -659,28 +706,34 @@ describe("seedHostTemplate", () => {
           resourceLink: true,
         },
       },
-      serverResources: false,
-      logging: false,
+      serverResources: true,
+      serverResourcesList: false,
+      logging: true,
       updateModelContext: false,
       message: true,
-      sandboxPermissions: false,
-      cspFrameDomains: false,
-      cspBaseUriDomains: false,
-      cspConnectDomains: { fetch: false, xhr: false },
-      cspResourceDomains: {
-        script: false,
-        stylesheet: false,
+      messageContent: {
+        text: true,
         image: false,
-        font: false,
-        media: false,
+        audio: false,
+        resource: false,
+        resourceLink: false,
+      },
+      sandboxPermissions: false,
+      // All ten loaded only once declared in paired run AJMB-SK5W.
+      cspFrameDomains: true,
+      cspBaseUriDomains: true,
+      cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+      cspResourceDomains: {
+        script: true,
+        stylesheet: true,
+        image: true,
+        font: true,
+        media: true,
       },
       resourcePrefersBorder: true,
       downloadFile: false,
       requestTeardown: false,
     });
-    expect(apps?.mcpAppsOverrides?.cspConnectDomains).not.toHaveProperty(
-      "websocket"
-    );
   });
 
   it("keeps Slack HostContext and capabilities faithful to the raw probe", () => {

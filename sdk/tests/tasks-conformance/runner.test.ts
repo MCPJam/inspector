@@ -781,6 +781,10 @@ describe("MCPTasksConformanceTest", () => {
       "tasks-input-requests-complete": "skipped",
       "tasks-listen-no-progress-or-log": "skipped",
       "tasks-partial-update-keeps-unanswered": "skipped",
+      // Pending since mcp-tasks@2026-12-18.1 (ruling CQT-185-B). It asks about
+      // an id no server issued, so the task this fake created is not involved:
+      // the fake answers every undeclared request with -32021.
+      "tasks-undeclared-unknown-task-rejected": "passed",
     });
     // The two checks this fake cannot feed could not run, and both are
     // scored, so the run is incomplete. Nothing failed.
@@ -1862,11 +1866,16 @@ describe("undeclared task requests (-32021)", () => {
     });
 
     // Every declared read (polling + the Mcp-Name routing probe) happens
-    // first; the undeclared probes trail, cancel last of all.
+    // first; the undeclared probes trail, cancel last of all. The three that
+    // follow belong to `tasks-undeclared-unknown-task-rejected`: an unknown
+    // id, no listen probe.
     expect(order.filter((entry) => entry.startsWith("undeclared:"))).toEqual([
       "undeclared:tasks/get",
       "undeclared:tasks/update",
       "undeclared:subscriptions/listen",
+      "undeclared:tasks/cancel",
+      "undeclared:tasks/get",
+      "undeclared:tasks/update",
       "undeclared:tasks/cancel",
     ]);
     const declaredReads = order.filter((entry) =>

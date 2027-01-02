@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { BlockedButtonTooltip } from "@/components/shared/BlockedButtonTooltip";
+import { useSharedAccountCheckBlock } from "@/hooks/use-shared-account-check-block";
 import { Button } from "@mcpjam/design-system/button";
 import {
   listServerSubmissions,
@@ -62,6 +64,7 @@ export function MarketplaceOverview({
     };
   }, [projectId, serverId, directory, retry]);
   const selected = selection === "" ? undefined : rows?.find((item) => item.id === selection) ?? rows?.[0];
+  const blocked = useSharedAccountCheckBlock(projectId, selected?.serverId ?? serverId);
   const allowed = directory === "claude" || pluginsEnabled;
   async function open(mode: "automatic" | "manual" | "release" | "pack") {
     const targetServer = selected?.serverId ?? serverId;
@@ -196,13 +199,15 @@ export function MarketplaceOverview({
           <section className="space-y-3">
             <h2 className="text-lg font-semibold">Run checks</h2>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={!rows || busy || !(selected?.serverId || serverId)}
-                onClick={() => void open("automatic")}
-              >
-                Start checks
-              </Button>
+              <BlockedButtonTooltip reason={blocked}>
+                <Button
+                  variant="outline"
+                  disabled={!!blocked || !rows || busy || !(selected?.serverId || serverId)}
+                  onClick={() => void open("automatic")}
+                >
+                  Start checks
+                </Button>
+              </BlockedButtonTooltip>
               <Button
                 disabled={!rows || busy || !(selected?.serverId || serverId)}
                 variant="outline"

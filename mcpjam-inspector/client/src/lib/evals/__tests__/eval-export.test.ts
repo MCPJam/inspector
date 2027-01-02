@@ -382,4 +382,33 @@ describe("eval-export", () => {
     expect(exportedCases).toHaveLength(1);
     expect(exportedCases[0]?.title).toBe("Persisted");
   });
+
+  it("includes MCPJAM_BASE_URL in buildSdkEnvSnippet only when baseUrl is provided", () => {
+    const withoutBaseUrl = buildSdkEnvSnippet(
+      ["weather"],
+      { weather: connectedHttpServer },
+      "proj_1",
+    );
+    expect(withoutBaseUrl.snippet).not.toContain("MCPJAM_BASE_URL");
+
+    const httpsSelfHosted = buildSdkEnvSnippet(
+      ["weather"],
+      { weather: connectedHttpServer },
+      "proj_1",
+      "https://gcp.mcpjam.com",
+    );
+    expect(httpsSelfHosted.snippet).toContain(
+      "export MCPJAM_BASE_URL='https://gcp.mcpjam.com'",
+    );
+
+    const httpSelfHosted = buildSdkEnvSnippet(
+      ["weather"],
+      { weather: connectedHttpServer },
+      "proj_1",
+      "http://mcpjam.internal:6274",
+    );
+    expect(httpSelfHosted.snippet).toContain(
+      "export MCPJAM_BASE_URL='http://mcpjam.internal:6274'",
+    );
+  });
 });
