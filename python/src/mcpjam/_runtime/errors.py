@@ -86,9 +86,28 @@ class SuiteFileRunError(EngineError):
         return self._field("partialResult")
 
 
+class MCPEventsWireError(EngineError):
+    """An events request went to a server that doesn't declare MCP Events.
+    Mirrors ``MCPEventsWireError``. ``handshake_observed`` is false when the
+    connection's handshake wasn't seen, so the capability is unknown."""
+
+    @property
+    def method(self) -> str | None:
+        return self._field("method")
+
+    @property
+    def server_id(self) -> str | None:
+        return self._field("serverId")
+
+    @property
+    def handshake_observed(self) -> bool | None:
+        return self._field("handshakeObserved")
+
+
 #: Engine errors that get their own class, by their JavaScript name.
 _ENGINE_ERRORS: dict[str, type[EngineError]] = {
     "EvalReportingError": EvalReportingError,
+    "MCPEventsWireError": MCPEventsWireError,
     "SuiteFileRunError": SuiteFileRunError,
 }
 
@@ -186,6 +205,11 @@ class DriverProtocolError(DriverExitedError):
 
 class DriverNotFoundError(MCPJamError):
     """No driver bundle or Node runtime could be found."""
+
+
+class NodeStartError(DriverNotFoundError):
+    """The bundled Node couldn't start because this system is older than the
+    oldest one it runs on (glibc 2.28, macOS 13.5)."""
 
 
 class NodeVersionError(MCPJamError):

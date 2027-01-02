@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { chromium, type Browser } from "playwright";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk";
 import { startFixtureUpstream, type FixtureUpstream } from "../../../test/support/web-clients/fixture-upstream";
 import { startFixtureVendor, type FixtureVendor } from "../../../test/support/web-clients/fixture-vendor";
 import { startStandInEndpoint, type StandInEndpoint } from "../../../test/support/web-clients/stand-in-endpoint";
@@ -33,6 +34,9 @@ import {
   type TurnWindowStore,
 } from "../turn-windows";
 import { runWebClientTurn, webTurnApprover, type WebTurnApproval } from "../run-web-client-turn";
+import { createInMemoryWebReconnectBackend } from "../recovery/in-memory-backend";
+import { runRecoverableWebTurn } from "../recovery/turn-recovery";
+import { grantError, turnLeaseDeadline } from "../turn-lease";
 import {
   setWebClientEnvironment,
   type WebClientEnvironment,
@@ -93,8 +97,9 @@ function environment(): WebClientEnvironment {
 
 const ALLOW: WebTurnApproval = { requireToolApproval: false, answer: "deny" };
 
-function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = environment()) {
+function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = environment(), remainingTurnMs?: () => number) {
   return runWebClientTurn({
+    ...(remainingTurnMs ? { remainingTurnMs } : {}),
     runtimeId: "claude-web",
     projectId: "project-1",
     serverIds: ["orders"],
@@ -110,6 +115,135 @@ function turn(approval: WebTurnApproval = ALLOW, env: WebClientEnvironment = env
 }
 
 describe("runWebClientTurn", { timeout: 90_000 }, () => {
+  it("reports capacity when another poll would exhaust the eval budget", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const request = vi.spyOn(desk, "request")
+      .mockResolvedValueOnce({ outcome: "wait", reason: "connector_busy" })
+      .mockResolvedValue({ outcome: "wait", reason: "account_not_signed_in" });
+    expect(await turn(ALLOW, env, () => 1)).toMatchObject({
+      ok: false, grantFailure: { reason: "connector_busy" },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for an active connector and requests reconnect on sign-out", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const request = vi.spyOn(desk, "request")
+      .mockResolvedValueOnce({ outcome: "wait", reason: "connector_busy" })
+      .mockResolvedValue({ outcome: "wait", reason: "account_not_signed_in" });
+    expect(await turn(ALLOW, env)).toMatchObject({
+      ok: false, failure: { kind: "needs_sign_in", reason: "signed_out" },
+      grantFailure: { reason: "account_not_signed_in" },
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+  });
+
+  it("reports the shared wait without taking a window or opening a browser", async () => {
+    const { desk } = fixtureDesk();
+    const env = environment();
+    const openBrowser = vi.spyOn(env, "openBrowser");
+    const request = vi.spyOn(desk, "request").mockResolvedValue({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: 0, runId: "earlier" },
+    });
+    env.turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const result = await turn(ALLOW, env);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      version: 1,
+      servers: [{ serverId: "orders", approval: ALLOW }],
+      // The lease lasts the turn and any steps held after it, not the wait.
+      deadlineAt: turnLeaseDeadline(result.startedAt),
+    }));
+    expect(result).toMatchObject({
+      ok: false,
+      grantFailure: { reason: "connector_busy", holding: { runId: "earlier" } },
+      // The run is told which run holds the set, and who can release it.
+      failure: {
+        kind: "grant_refused",
+        message: expect.stringMatching(/^Run earlier has held these connectors for .+ Ask a project admin/),
+      },
+    });
+    expect(env.turnGate.open).not.toHaveBeenCalled();
+    expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it("resumes a confirmed send on recovery's retry under the same lease, and releases it once after the last try", async () => {
+    const fixture = fixtureDesk({ realTime: true });
+    const page = createFixtureWebPageModule(vendor.url);
+    let crashed = false;
+    const env: WebClientEnvironment = {
+      ...environment(),
+      pageModule: {
+        ...page,
+        async replySignals(driver, since) {
+          // The browser dies once, after the send was confirmed.
+          if (!crashed) {
+            crashed = true;
+            throw new RealUiError({ kind: "driver", step: "reply", message: "The browser closed." });
+          }
+          return page.replySignals(driver, since);
+        },
+      },
+      turnGate: { frontDesk: fixture.desk, open: vi.fn(), close: vi.fn() },
+    };
+    const request = vi.spyOn(fixture.desk, "request");
+    const release = vi.spyOn(fixture.desk, "release");
+    const backend = createInMemoryWebReconnectBackend([
+      { webAccountId: "account-1", projectId: "project-1", vendor: "claude", status: "ready", profileVersion: 1 },
+    ]);
+    const result = await runRecoverableWebTurn(
+      {
+        runtimeId: "claude-web",
+        projectId: "project-1",
+        serverIds: ["orders"],
+        prompt: "say hello",
+        runId: "run-1",
+        approval: ALLOW,
+        environment: env,
+        turnWindows: windows,
+        ledger,
+        stepTimeoutMs: 10_000,
+        replyTimeoutMs: 20_000,
+      },
+      { backendFor: () => backend, ledger },
+    );
+    expect(result).toMatchObject({ ok: true, page: { resumed: true } });
+    expect(result).not.toHaveProperty("releasePending");
+    expect(vendor.sends).toEqual(["say hello"]);
+    // Both tries asked as one attempt and went on under its one lease.
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(new Set(request.mock.calls.map(([lease]) => lease.attemptId)).size).toBe(1);
+    expect([...fixture.sends.values()]).toMatchObject([{ state: "sent", settledBy: "ack" }]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(fixture.holds.size).toBe(0);
+  });
+
+  it("reports an unsettled send without closing the shared connector", async () => {
+    // On the turn's own clock, so a slow browser start renews the lease rather than outlive it.
+    const { desk, holds } = fixtureDesk({ realTime: true });
+    const turnGate = { frontDesk: desk, open: vi.fn(), close: vi.fn() };
+    const env: WebClientEnvironment = {
+      ...environment(),
+      pageModule: {
+        ...createFixtureWebPageModule(vendor.url),
+        async send() { throw new Error("Disconnected during send"); },
+      },
+      turnGate,
+    };
+    const result = await turn(ALLOW, env);
+    expect(result).toMatchObject({
+      ok: false, failure: { kind: "send_ambiguous" }, releasePending: "sending",
+    });
+    expect(holds.has("conn-orders")).toBe(true);
+    expect(turnGate.close).not.toHaveBeenCalled();
+  });
+
   it("opens a window per connector, reads the ledger and matches calls by tool use id", async () => {
     const result = await turn();
     expect(result.ok).toBe(true);
@@ -130,6 +264,193 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(windows.active("conn-orders")).toBeUndefined();
     const call = upstream.received.find((r) => r.method === "tools/call");
     expect(call?.params).toMatchObject({ name: "echo", arguments: { message: "say hello" } });
+  });
+
+  it("keeps its window open until the vendor's App has drawn, so the App's own calls still reach the server", async () => {
+    const env = environment();
+    const fixture = env.pageModule!;
+    const windowOpen: boolean[] = [];
+    let reads = 0;
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        pageModule: {
+          ...fixture,
+          // The App shows after the reply, empty on the first read, drawn on the next.
+          appFrames: () => {
+            windowOpen.push(windows.active("conn-orders") !== undefined);
+            reads += 1;
+            return [{ toolName: "echo", root: { role: "Iframe", children: reads > 1 ? [{ role: "button", name: "Zoom", children: [] }] : [] } }];
+          },
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      expectsApp: () => true,
+    });
+    expect(result.ok).toBe(true);
+    expect(windowOpen).toEqual([true, true]);
+    expect(windows.active("conn-orders")).toBeUndefined();
+  });
+
+  it.each(["the page can't be read", "the run is stopped"])(
+    "keeps the reply and closes its windows when %s while it waits for the App",
+    async (how) => {
+      const env = environment();
+      const fixture = env.pageModule ?? createFixtureWebPageModule(vendor.url);
+      const stop = new AbortController();
+      const warn = vi.spyOn(logger, "warn");
+      const result = await runWebClientTurn({
+        runtimeId: "claude-web",
+        projectId: "project-1",
+        serverIds: ["orders"],
+        prompt: "say hello",
+        runId: "run-1",
+        approval: ALLOW,
+        environment: {
+          ...env,
+          pageModule: {
+            ...fixture,
+            appFrames: () => {
+              if (how === "the page can't be read") throw new Error("the page went away");
+              stop.abort();
+              return [{ toolName: "echo", root: { role: "Iframe", children: [] } }];
+            },
+          },
+        },
+        turnWindows: windows,
+        ledger,
+        stepTimeoutMs: 10_000,
+        replyTimeoutMs: 20_000,
+        signal: stop.signal,
+        expectsApp: () => true,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.page.conversation.replyText).toBe("echo said: echo: say hello");
+      expect(windows.active("conn-orders")).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "[web-clients] the vendor's App couldn't be waited for after the reply",
+        expect.objectContaining({ stopped: how === "the run is stopped" }),
+      );
+      warn.mockRestore();
+    },
+  );
+
+  it("holds its browser and window open for an eval's steps until released, once", async () => {
+    const close = vi.fn();
+    const env = environment();
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: opened.driver, close: () => (close(), opened.close()) };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      holdForSteps: true,
+    });
+    if (!result.ok || !result.held) throw new Error("expected a held turn");
+    expect(result.held.turnId).toBe(result.turnId);
+    expect(windows.active("conn-orders")?.turnId).toBe(result.turnId);
+    expect(close).not.toHaveBeenCalled();
+    expect(await result.held.driver.url()).toContain(vendor.url);
+    await Promise.all([result.held.release(), result.held.release()]);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(windows.active("conn-orders")).toBeUndefined();
+  });
+
+  it("records its window only from the send, and encodes it once the window and browser are released", async () => {
+    const env = environment();
+    const startedAt: string[] = [];
+    const videos: unknown[] = [];
+    const order: string[] = [];
+    const window = () => (windows.active("conn-orders") ? "window open" : "window closed");
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      turnId: "turn-video",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          const record = opened.driver.recordScreen!.bind(opened.driver);
+          opened.driver.recordScreen = (options) => {
+            void env.journal.read("turn-video").then((entry) => startedAt.push(entry?.state ?? "none"));
+            const real = record(options);
+            return {
+              end: async () => (await real.end(), order.push(`capture ended, ${window()}`), undefined),
+              stop: async () => {
+                order.push(`encoding, ${window()}`);
+                await real.stop();
+                return { ok: false, reason: "stopped in a test" };
+              },
+            };
+          };
+          return { driver: opened.driver, close: () => (order.push("browser closed"), opened.close()) };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(startedAt).toEqual(["sending"]);
+    expect(order).toEqual(["capture ended, window open", "browser closed", "encoding, window closed"]);
+    expect(videos).toEqual([{ ok: false, reason: "stopped in a test" }]);
+  });
+
+  it("runs the turn when its browser can't record, and says why there is no video", async () => {
+    const env = environment();
+    const videos: unknown[] = [];
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: { ...opened.driver, recordScreen: undefined }, close: opened.close };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(videos).toEqual([{ ok: false, reason: "This browser can't record the vendor's page." }]);
   });
 
   it("waits for another run's turn on the same connector, then runs", async () => {
@@ -435,6 +756,7 @@ describe("webTurnApprover", () => {
     expect(await webTurnApprover({ requireToolApproval: true, answer: "deny" })(call)).toEqual({
       allow: false,
       reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      refusal: "approval_required",
     });
     expect((await webTurnApprover({ requireToolApproval: true, answer: "person" })(call)).allow).toBe(false);
   });
@@ -475,18 +797,21 @@ describe("the harness lifecycle", { timeout: 90_000 }, () => {
       options({ onConversationComplete: (history, trace) => void persisted.push({ history, trace }) }),
       "none",
     );
-    const assistant = result.messageHistory.at(-1);
-    expect(assistant).toMatchObject({
-      role: "assistant",
-      content: [
-        expect.objectContaining({
-          type: "tool-call",
-          toolName: "echo",
-          providerOptions: { mcpjam: expect.objectContaining({ webClientMatch: "tool-use-id" }) },
-        }),
-        { type: "text", text: "echo said: echo: say hello" },
-      ],
-    });
+    // The calls, then the reply. This stand-in endpoint hands the turn no
+    // raw calls, so the call has no answer here.
+    expect(result.messageHistory.slice(-2)).toMatchObject([
+      {
+        role: "assistant",
+        content: [
+          expect.objectContaining({
+            type: "tool-call",
+            toolName: "echo",
+            providerOptions: { mcpjam: expect.objectContaining({ webClientMatch: "tool-use-id" }) },
+          }),
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "echo said: echo: say hello" }] },
+    ]);
     expect(result.turnTrace?.harnessMcpAtTurn).toMatchObject({
       upstream: "harness",
       delivery: "mcp-endpoint",
@@ -611,5 +936,16 @@ describe("a turn on a connector another run holds", () => {
     expect(webClientFailureEvidenceOf(new WebClientRunError(busy, "stopped"))).toEqual({ source: "web_client", code: "turn_running" });
     // Only a stop on the page is evidence; any other error says nothing about whose it was.
     expect(webClientFailureEvidenceOf(new Error("the server failed"))).toBeUndefined();
+  });
+
+  it("says what the front desk's refusal says, with nothing added", async () => {
+    const { webClientFailureMessage } = await import("../web-client-harness-turn");
+    const held = grantError({
+      outcome: "wait",
+      reason: "connector_busy",
+      holding: { status: "held", since: Date.now(), runId: "run-a" },
+    });
+    expect(webClientFailureMessage("Claude web", held.failure)).toBe(held.failure.message);
+    expect(webClientFailureMessage("Claude web", held.failure)).not.toContain("Wait for it to finish");
   });
 });

@@ -1,8 +1,9 @@
+import { useRef } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
-import { Textarea } from "@mcpjam/design-system/textarea";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { cn } from "@mcpjam/design-system/cn";
 import {
   describeModeRefusal,
@@ -25,7 +26,7 @@ const MODE_LABELS: Record<EventsDeliveryModeView, string> = {
 const MODE_HINTS: Record<EventsDeliveryModeView, string> = {
   poll: "MCPJam checks for new events at the server's suggested interval.",
   push: "MCPJam keeps an events/stream request open and the server pushes events on it.",
-  webhook: "The server sends each event to a callback URL MCPJam registers.",
+  webhook: "The server sends each event to a webhook URL MCPJam registers.",
 };
 
 /** The request fields MCPJam fills in itself, by mode. */
@@ -34,6 +35,51 @@ const MANAGED_FIELDS: Record<EventsDeliveryModeView, string[]> = {
   push: ["cursor", "heartbeatMs"],
   webhook: ["cursor", "delivery.url", "delivery.secret"],
 };
+
+export function EventJsonEditor({
+  label,
+  showLabel = false,
+  errorId,
+  value,
+  onChange,
+}: {
+  label: string;
+  showLabel?: boolean;
+  /** The id of the message that says what is wrong with the value, if any. */
+  errorId?: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const field = useRef<HTMLDivElement>(null);
+  const editor = (
+    <JsonEditor
+      mode="edit"
+      ariaLabel={label}
+      errorId={errorId}
+      rawContent={value}
+      showValidationErrorInStatusBar={value.trim().length > 0}
+      onRawChange={onChange}
+      height={144}
+      showToolbar={false}
+      autoFormatOnEdit={false}
+      wrapLongLinesInEdit
+      className="border border-input focus-within:ring-1 focus-within:ring-ring"
+    />
+  );
+  if (!showLabel) return editor;
+
+  // CodeMirror uses a contenteditable div, so htmlFor cannot focus it.
+  function focusEditor() {
+    field.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+  }
+
+  return (
+    <div ref={field} className="contents">
+      <Label onClick={focusEditor}>{label}</Label>
+      {editor}
+    </div>
+  );
+}
 
 /** Subscription arguments: the generated form, or raw JSON. */
 export function SubscribeParameters({ form }: { form: SubscribeForm }) {
@@ -51,13 +97,10 @@ export function SubscribeParameters({ form }: { form: SubscribeForm }) {
         </Button>
       </div>
       {form.rawMode ? (
-        <Textarea
-          aria-label="Arguments JSON"
+        <EventJsonEditor
+          label="Arguments JSON"
           value={form.rawJson}
-          onChange={(e) => form.setRawJson(e.target.value)}
-          spellCheck={false}
-          rows={5}
-          className="font-mono text-xs"
+          onChange={form.setRawJson}
         />
       ) : (
         <ParametersForm

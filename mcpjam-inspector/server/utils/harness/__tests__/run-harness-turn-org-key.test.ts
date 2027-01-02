@@ -24,7 +24,9 @@ const harnessState = vi.hoisted(() => ({
   /** Thrown by the runtime's stream after its parts, when set. */
   streamError: undefined as unknown,
   /** What the backend recorded as the proxy's refusal on the lease. */
-  recordedRefusal: undefined as { reason: string; at: number } | undefined,
+  recordedRefusal: undefined as
+    | { reason: string; at: number; recovery?: unknown }
+    | undefined,
   readRefusal: vi.fn(),
   supportsModel: vi.fn((_modelId: string, _options?: unknown) => true),
   createHarness: vi.fn((_args?: unknown) => ({ harnessId: "claude-code" })),
@@ -164,6 +166,7 @@ import { startHarnessModelBroker } from "../harness-model-broker.js";
 import { reserveHarnessBox } from "../harness-box-reservation.js";
 import { stampOrgCredentialRevision } from "../org-credential-continuity";
 import { classifyEvalInfraError } from "../../../services/evals/infra-error-classification";
+import { runStopRefusal } from "../../../../shared/credit-exhaustion";
 
 const ADAPTER_STATE = {
   type: "resume-session",
@@ -212,6 +215,7 @@ describe("runHarnessTurn on the organization's own key", () => {
       { type: "finish", finishReason: "stop" },
     ];
     harnessState.finalText = "Hi.";
+    harnessState.approvalContinuations = [];
     harnessState.createSession.mockClear();
     harnessState.createHarness.mockClear();
     harnessState.toNativeModel.mockClear();
@@ -223,6 +227,7 @@ describe("runHarnessTurn on the organization's own key", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     harnessState.claimedState = null;
+    harnessState.approvalContinuations = [];
     harnessState.leaseRevision = "rev_a";
     harnessState.streamError = undefined;
     harnessState.recordedRefusal = undefined;
@@ -321,6 +326,25 @@ describe("runHarnessTurn on the organization's own key", () => {
       });
     });
 
+    it("explains a recorded spend refusal instead of streaming the bare conflict", async () => {
+      harnessState.streamParts = [{ type: "start-step" }];
+      harnessState.streamError = new Error("409 Conflict");
+      harnessState.recordedRefusal = {
+        reason: "spend_admission",
+        at: Date.now() + 60_000,
+      };
+      const result = await runHarnessTurn(options({ modelSelection: undefined }), "ui");
+      const body = await result.response!.text();
+      const chunks = body.split("\n")
+        .filter((line) => line.startsWith("data: {"))
+        .map((line) => JSON.parse(line.slice(6)));
+      const error = chunks.find((chunk) => chunk.type === "error");
+      expect(JSON.parse(error.errorText)).toEqual({
+        message: "Couldn't run Claude Code. Your current plan doesn't cover this request with the credits available. Choose another client or ask an organization admin to review your plan and credits.",
+        code: "spend_admission",
+      });
+    });
+
     // What the hosted Claude Code bridge sends for a model call the proxy
     // answered with its refusal status: a typed provider error carrying only
     // the status — the reason never reaches the sandbox runtime.
@@ -413,6 +437,99 @@ describe("runHarnessTurn on the organization's own key", () => {
       expect(infra?.code).toBeUndefined();
     });
 
+    // A spend refusal: the proxy recorded its recovery step beside the
+    // reason, and a run stopping on the turn names that step.
+    it.each([
+      [
+        "spending_limit_reached",
+        {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "upgrade_plan",
+          actor: "caller",
+          plan: "pro",
+          url: "https://app.mcpjam.com/organizations/org_1/plans",
+        },
+      ],
+      [
+        "wallet_locked",
+        {
+          version: 1,
+          reason: "wallet_locked",
+          action: "contact_support",
+          actor: "support",
+        },
+      ],
+      [
+        "spend_budget_reached",
+        {
+          version: 1,
+          reason: "budget_reached",
+          action: "raise_budget",
+          actor: "owner_or_admin",
+          url: "https://app.mcpjam.com/organizations/org_1/budget",
+        },
+      ],
+      [
+        "spend_admission",
+        {
+          version: 1,
+          reason: "insufficient_for_request",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/organizations/org_1/billing?topup=open",
+        },
+      ],
+    ])("a %s refusal carries its recovery to the run stop", async (reason, recovery) => {
+      harnessState.streamParts = [{ type: "start-step" }];
+      harnessState.streamError = bridgeRefusalError;
+      harnessState.recordedRefusal = {
+        reason,
+        at: Date.now() + 60_000,
+        recovery,
+      };
+      const event = (await failedTurn()).at(-1)!;
+      expect(event.infra).toMatchObject({ code: reason, httpStatus: 409 });
+      expect(JSON.parse(event.rawText!)).toEqual({
+        message: "API Error: 409",
+        code: reason,
+        recovery,
+      });
+      // How the eval runner reads a failed trial (`iterationError`, then
+      // `iterationErrorDetails`).
+      expect(
+        runStopRefusal({ message: event.message, details: event.rawText }),
+      ).toEqual({ recovery });
+      expect(classifyEvalInfraError(event.infra as never)).toBeUndefined();
+    });
+
+    it("a recorded recovery off an MCPJam origin keeps its step, not its link", async () => {
+      harnessState.streamParts = [{ type: "start-step" }];
+      harnessState.streamError = bridgeRefusalError;
+      harnessState.recordedRefusal = {
+        reason: "spending_limit_reached",
+        at: Date.now() + 60_000,
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://evil.example/topup",
+        },
+      };
+      const event = (await failedTurn()).at(-1)!;
+      expect(
+        runStopRefusal({ message: event.message, details: event.rawText }),
+      ).toEqual({
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+        },
+      });
+    });
+
     it("a definite provider status stands: no lookup", async () => {
       harnessState.streamParts = [{ type: "start-step" }];
       harnessState.streamError = { ...bridgeRefusalError, httpStatus: 529 };
@@ -463,7 +580,7 @@ describe("runHarnessTurn on the organization's own key", () => {
     });
   });
 
-  it("a renamed connection (same key) resumes the session", async () => {
+  it("a normal second turn resumes the stamped state on the same org key", async () => {
     claimStampedWith("rev_a");
     const result = await runHarnessTurn(options(), "ui");
     await result.response!.text();
@@ -474,7 +591,7 @@ describe("runHarnessTurn on the organization's own key", () => {
     });
   });
 
-  it("a replaced key starts a fresh runtime session", async () => {
+  it("a replaced key starts fresh instead of resuming the stamped state", async () => {
     claimStampedWith("rev_a");
     harnessState.leaseRevision = "rev_b";
     const result = await runHarnessTurn(options(), "ui");
@@ -483,6 +600,33 @@ describe("runHarnessTurn on the organization's own key", () => {
       Record<string, unknown> | undefined;
     expect(opts?.resumeFrom).toBeUndefined();
     expect(opts?.continueFrom).toBeUndefined();
+  });
+
+  it("continues a parked approval from the stamped state on the same org key", async () => {
+    const paused = {
+      type: "continue-turn",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: { claudeSessionId: "claude-1" },
+      pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+    };
+    harnessState.claimedState = {
+      harnessSessionId: "harness-session-0",
+      computerId: "computer-1",
+      awaitingApproval: true,
+      resumeState: stampOrgCredentialRevision(paused, "rev_a"),
+    };
+    harnessState.approvalContinuations = [
+      { approvalId: "approval-1", toolCallId: "call-1", approved: true },
+    ];
+
+    const result = await runHarnessTurn(options(), "ui");
+    await result.response!.text();
+
+    expect(harnessState.createSession).toHaveBeenCalledWith({
+      sessionId: "harness-session-0",
+      continueFrom: paused,
+    });
   });
 
   it("commits the session state stamped with the lease's credential revision", async () => {

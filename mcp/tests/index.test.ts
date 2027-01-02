@@ -20,9 +20,10 @@ import {
   runPlatformOperation,
 } from "../src/tools/platformTools.js";
 import type { PlatformToolContext } from "../src/server.js";
-import { ALL_OPERATIONS, operationFeature } from "@mcpjam/sdk/platform";
-import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
+import { ALL_OPERATIONS, isOperationAvailable, operationFeature } from "@mcpjam/sdk/platform";
 import { SKILLS_BUNDLE_CONTENTS } from "../src/generated/SkillsBundle.generated.js";
+import { skillsForCaller } from "../src/tools/skillsSurface.js";
+import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
 
 const ORIGIN = "https://mcp.test";
 const CLIENT_ID = "client_test_0123456789";
@@ -102,14 +103,14 @@ afterEach(() => {
   clearCallerFeaturesCache();
 });
 
-async function authkitToken(): Promise<string> {
+async function authkitToken(audience: string | string[] = `${ORIGIN}/mcp`, subject = "user_123"): Promise<string> {
   // Audienced to this server's resource identifier — what AuthKit mints for a
   // third-party MCP client such as Claude Code.
   return new SignJWT({})
     .setProtectedHeader({ alg: "RS256", kid: "authkit" })
     .setIssuer(AUTHKIT_ISSUER)
-    .setAudience(`${ORIGIN}/mcp`)
-    .setSubject("user_123")
+    .setAudience(audience)
+    .setSubject(subject)
     .setIssuedAt()
     .setExpirationTime("1h")
     .sign(authkitKey);
@@ -149,12 +150,16 @@ function mcpRequest(
 }
 
 /** Legacy-era responses are SSE (`event: message\ndata: {…}`); unwrap them. */
-async function jsonRpcResult(response: Response): Promise<any> {
+async function jsonRpcResponse(response: Response) {
   const text = await response.text();
   const json = text.startsWith("event:")
     ? JSON.parse(text.slice(text.indexOf("data: ") + 6).split("\n")[0]!)
     : JSON.parse(text);
-  return json.result;
+  return json;
+}
+
+async function jsonRpcResult(response: Response): Promise<any> {
+  return (await jsonRpcResponse(response)).result;
 }
 
 function expectOAuthChallenge(response: Response, error?: "invalid_token") {
@@ -174,6 +179,44 @@ function expectOAuthChallenge(response: Response, error?: "invalid_token") {
     "WWW-Authenticate"
   );
 }
+
+describe("dedicated Reports connection", () => {
+  const origin = "https://reports-staging.mcpjam.com" as const;
+  const env = { ...makeEnv({ guestAccess: "mixed", serviceToken: true }), REPORTS_ORIGIN: origin } satisfies Env;
+  async function send(method: string, params: Record<string, unknown> = {}, token?: string) {
+    const req = mcpRequest(method, params, token);
+    return worker.fetch(new Request(origin + "/mcp", {
+      method: "POST", headers: req.headers, body: await req.text(),
+    }), env);
+  }
+  it("advertises its own resource and never serves a guest or general bearer", async () => {
+    stubOutboundFetch();
+    const metadata = await worker.fetch(new Request(origin + "/.well-known/oauth-protected-resource/mcp"), env);
+    expect((await metadata.json()).resource).toBe(origin + "/mcp");
+    for (const bearer of [undefined, await guestToken(), await authkitToken(), await authkitToken(CLIENT_ID), await authkitToken([origin + "/mcp", CLIENT_ID]), await authkitToken(origin + "/mcp","agent_reg_fixture")]) {
+      const denied = await send("tools/list", {}, bearer);
+      expect(denied.status).toBe(401);
+      expect(denied.headers.get("www-authenticate")).toContain(origin + "/.well-known/oauth-protected-resource/mcp");
+    }
+  });
+  it("serves the same catalog and project-authorized read to a Reports bearer", async () => {
+    stubOutboundFetch({ "https://app.example.test/api/v1/projects": { items: [{ id: "p", name: "Research" }] } });
+    const bearer = await authkitToken(origin + "/mcp");
+    const listed = await jsonRpcResult(await send("tools/list", {}, bearer));
+    expect(listed.tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(["open_report","load_report","get_report_summary"]));
+    expect(listed.tools.map((t: { name: string }) => t.name)).not.toContain("create_mock_server");
+    const opened = await jsonRpcResult(await send("tools/call", { name: "open_report", arguments: {} }, bearer));
+    expect(opened.structuredContent.projects).toEqual([{ id: "p", name: "Research" }]);
+  });
+  it("keeps the portal challenge and general server separate", async () => {
+    const path = "/.well-known/openai-apps-challenge";
+    const config = { ...env, OPENAI_APPS_CHALLENGE: "general", REPORTS_OPENAI_APPS_CHALLENGE: "reports" };
+    expect(await (await worker.fetch(new Request(origin + path), config)).text()).toBe("reports");
+    expect(await (await worker.fetch(new Request(ORIGIN + path), config)).text()).toBe("general");
+    expect((await worker.fetch(new Request(origin + path), makeEnv())).status).toBe(404);
+    expect((await worker.fetch(new Request(origin + path), { ...env, OPENAI_APPS_CHALLENGE: "only-general" })).status).toBe(404);
+  });
+});
 
 describe("/mcp when signed-in only", () => {
   for (const guestAccess of ["off", undefined] as const) {
@@ -360,6 +403,144 @@ describe("tools listed per caller", () => {
     );
   }
 
+  it("requires both persona account gates in the selected organization on every call", async () => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview", "eval-account-selection"];
+    const target = { organizationId: "a", enabled: ["evals-preview"] };
+    const projects = "https://app.example.test/api/v1/projects";
+    const project = { id: "p", name: "Example", organizationId: "b" };
+    const accounts = projects + "/p/eval-suites/s/environments/e/personas/person/accounts";
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled,
+        organizations: [target, { organizationId: "b", enabled }],
+      },
+      [projects]: { items: [project] },
+      [accounts]: { canEdit: false, servers: [] },
+    });
+    const read = "get_eval_persona_accounts";
+    const write = "set_eval_persona_account";
+    const send = async (call = false) => {
+      const req = call
+        ? mcpRequest("tools/call", {
+            name: read,
+            arguments: { project: "p", suiteId: "s", environmentId: "e", personaId: "person" },
+          }, token)
+        : mcpRequest("tools/list", {}, token);
+      req.headers.set("McpJam-Organization-Id", "a");
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    const ambiguous = await listedFor(token);
+    const disabled = await (await send()).text();
+    target.enabled = enabled;
+    const available = await (await send()).text();
+    for (const name of [read, write]) {
+      expect(ambiguous).not.toContain(name);
+      expect(disabled).not.toContain(name);
+      expect(available).toContain(name);
+    }
+    expect((await jsonRpcResult(await send(true))).isError).toBe(true);
+    expect(fetched).not.toContain(accounts);
+    project.organizationId = "a";
+    expect(await (await send(true)).text()).toContain("canEdit");
+    target.enabled = ["eval-account-selection"];
+    expect(await (await send(true)).text()).toContain(`Tool ${read} not found`);
+    expect(fetched.filter((url) => url === accounts)).toHaveLength(1);
+  });
+
+  it.each([
+    { name: "get_eval_persona_accounts", args: {}, result: { canEdit: true, servers: [] } },
+    { name: "set_eval_persona_account", args: { serverId: "srv", connectionId: "choice" }, result: { updated: true } },
+  ])("resolves duplicate project names within the selected organization for $name", async ({ name, args, result }) => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview", "eval-account-selection"];
+    const projects = "https://app.example.test/api/v1/projects";
+    const accounts = (id: string) => projects + "/" + id + "/eval-suites/s/environments/e/personas/person/accounts";
+    const organizations = ["a", "b"].map((organizationId) => ({ organizationId, enabled }));
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [projects]: {
+        items: organizations.map(({ organizationId }) => ({ id: "p" + organizationId, name: "Shared", organizationId })),
+      },
+      [accounts("pb")]: result,
+    });
+    const req = mcpRequest("tools/call", {
+      name,
+      arguments: { project: "Shared", suiteId: "s", environmentId: "e", personaId: "person", ...args },
+    }, token);
+    req.headers.set("McpJam-Organization-Id", "b");
+    const response = await worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    expect((await jsonRpcResult(response)).isError).not.toBe(true);
+    expect(fetched.filter((url) => url.endsWith("/accounts"))).toEqual([accounts("pb")]);
+  });
+
+  it.each([
+    { name: "explore_eval_goals", path: "explore", args: { personaId: "person", input: { manualGoal: "Plan" } } },
+    { name: "review_eval_goals", path: "review", args: {} },
+    { name: "decide_eval_goal", path: "decide", args: { suggestionId: "manual", decision: { action: "reject" } } },
+  ])("requires the selected organization for $name with duplicate projects", async ({ name, path, args }) => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview"];
+    const projects = "https://app.example.test/api/v1/projects";
+    const endpoint = projects + "/pb/eval-goals/" + path;
+    const organizations = ["a", "b"].map((organizationId) => ({ organizationId, enabled }));
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [projects]: {
+        items: organizations.map(({ organizationId }) => ({ id: "p" + organizationId, name: "Shared", organizationId })),
+      },
+      [endpoint]: { requestId: "draft" },
+    });
+    const send = (project: string, org?: string) => {
+      const req = mcpRequest("tools/call", {
+        name,
+        arguments: { project, requestId: "draft", ...args },
+      }, token);
+      if (org) req.headers.set("McpJam-Organization-Id", org);
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    expect(await (await send("Shared")).text()).toContain("Tool " + name + " not found");
+    expect((await jsonRpcResult(await send("pa", "b"))).isError).toBe(true);
+    expect(fetched.some((url) => url.includes("/eval-goals/"))).toBe(false);
+    expect((await jsonRpcResult(await send("Shared", "b"))).isError).not.toBe(true);
+    expect(fetched.filter((url) => url.includes("/eval-goals/"))).toEqual([endpoint]);
+  });
+
+  it("binds Coverage to a fresh membership on list and call", async () => {
+    const token = await authkitToken();
+    const enabled = ["evals-preview"];
+    const organizations = [
+      { organizationId: "a", enabled },
+      { organizationId: "b", enabled: [] },
+    ];
+    const url = "https://app.example.test/api/v1/projects";
+    const project = { id: "p", name: "Example", organizationId: "b" };
+    const coverage = url + "/p/eval-coverage";
+    stubOutboundFetch({
+      [FEATURES_URL]: { enabled, organizations },
+      [url]: { items: [project, { id: "other", name: "Example", organizationId: "b" }] },
+      [coverage]: { items: [{ goalId: "saved" }] },
+    });
+    const send = async (org: string, selector?: string) => {
+      const req = selector
+        ? mcpRequest("tools/call", { name: "get_eval_coverage", arguments: { project: selector } }, token)
+        : mcpRequest("tools/list", {}, token);
+      req.headers.set("McpJam-Organization-Id", org);
+      return worker.fetch(req, makeEnv({ guestAccess: "mixed" }));
+    };
+    expect(await listedFor(token)).not.toContain("get_eval_coverage");
+    expect(await (await send("b")).text()).not.toContain("get_eval_coverage");
+    expect(await (await send("a")).text()).toContain("get_eval_coverage");
+    expect((await jsonRpcResult(await send("a", "p"))).isError).toBe(true);
+    expect(fetched).not.toContain(coverage);
+    project.organizationId = "a";
+    expect(await (await send("a", "Example")).text()).toContain("saved");
+    organizations[0]!.enabled = [];
+    expect(await (await send("a", "Example")).text()).toContain("Tool get_eval_coverage not found");
+    expect(fetched.filter((u) => u === coverage)).toHaveLength(1);
+    expect(fetched.filter((u) => u === FEATURES_URL)).toHaveLength(6);
+  });
+
   it("lists a beta only to a caller whose organization has it", async () => {
     stubOutboundFetch({
       [FEATURES_URL]: {
@@ -388,16 +569,117 @@ describe("tools listed per caller", () => {
     expect(fetched).not.toContain(FEATURES_URL);
   });
 
-  it("are not named by any skill this worker serves", () => {
-    // Skills are served to every caller, so one that teaches a beta sends a
-    // model without it after a tool its list never offered.
-    const named = Object.entries(SKILLS_BUNDLE_CONTENTS).flatMap(
-      ([uri, text]) =>
-        GATED_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
-          (name) => `${uri}: ${name}`
-        )
-    );
-    expect(named).toEqual([]);
+  it.each([{}, { climbs: true }, { "session-review": true }])(
+    "never teaches unavailable beta tools for %j",
+    (features) => {
+      for (const skill of skillsForCaller(features)) {
+        for (const { uri } of skill.resources) {
+          const named = GATED_TOOLS.filter((name) =>
+            new RegExp(`\\b${name}\\b`).test(SKILLS_BUNDLE_CONTENTS[uri]!)
+          );
+          expect(named.filter((name) => !isOperationAvailable(name, features)), uri).toEqual([]);
+        }
+      }
+    }
+  );
+
+  it.each([
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", true],
+    ["evals-preview session-review", "resume-benchmark-review", "get_review_status", false],
+    ["evals-preview climbs eval-experiment-launch mock-servers", "run-a-versioned-experiment", "start_experiment", true],
+    ["evals-preview climbs eval-experiment-launch mock-servers", "run-a-versioned-experiment", "start_experiment", false],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", true],
+    ["evals-preview", "run-a-benchmark", "plan_eval_benchmark", false],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "request_benchmark_approval", false],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", true],
+    ["evals-preview", "run-a-benchmark", "get_benchmark_approval", false],
+    ["session-review", "review-an-mcp-run", "get_review_queue", true],
+    ["session-review", "review-an-mcp-run", "get_review_queue", false],
+    ["climbs", "climb-an-mcp-server", "get_climb", true],
+    ["climbs", "climb-an-mcp-server", "get_climb", false],
+  ] as const)("matches %s guide %s to %s (enabled: %s)", async (feature, guide, tool, enabled) => {
+    const keys = feature.split(" ");
+    if (!enabled) keys.pop();
+    const uri = `skill://mcpjam/${guide}/SKILL.md`;
+    const env = makeEnv({ guestAccess: "mixed" });
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled: keys,
+        organizations: [{ organizationId: "org-a", enabled: keys }],
+      },
+    });
+    const member = await authkitToken();
+    const guest = await guestToken();
+    for (const token of [member, guest]) {
+      const call = async (method: string, params = {}) =>
+        jsonRpcResponse(await worker.fetch(mcpRequest(method, params, token), env));
+      const tools = await listedFor(token);
+      const { result: catalog } = await call("skills/list");
+      const { result: resources } = await call("resources/list");
+      const visible = enabled && token === member;
+      expect(tools.includes(tool)).toBe(visible);
+      expect(catalog.cacheScope).toBe("private");
+      expect(catalog.skills.some((s: { uri: string }) => s.uri === uri)).toBe(visible);
+      expect(resources.resources.some((r: { uri: string }) => r.uri === uri)).toBe(visible);
+      const manifest = await call("skills/get", { uri });
+      const file = await call("resources/read", { uri });
+      if (visible) {
+        expect(manifest.result.skill.uri).toBe(uri);
+        expect(manifest.result.cacheScope).toBe("private");
+        const guideText = file.result.contents[0].text;
+        expect(guideText).toContain(tool);
+        if (guide === "climb-an-mcp-server") {
+          expect(guideText).toContain("Keeping a change selects it for review.");
+        }
+        if (guide === "resume-benchmark-review") {
+          expect(guideText).toContain("current support, not verification history");
+          expect(guideText).toContain("bounded history");
+          expect(guideText).toContain("Suggested from this finding");
+          expect(guideText).toContain("Only the member can choose **Save to Benchmark**");
+          expect(guideText).toMatch(
+            /original `runId` and exact `decidedAt`.*Set only `outcomeRunId`/s,
+          );
+          expect(guideText).toContain("advisory.iterations");
+          expect(guideText).toContain("mark the evidence incomplete");
+          expect(guideText).toContain("Only a member can verify a fix");
+        }
+        if (guide === "run-a-versioned-experiment") {
+          expect(guideText).toContain("even for registered Preview builds");
+          expect(guideText).toMatch(
+            /start_experiment.*plan_eval_benchmark.*approvedPreview.*request_benchmark_approval.*get_benchmark_approval.*submit_experiment_round.*kind: "baseline".*kind: "change"/s,
+          );
+          expect(guideText).toContain("Never pass a pair to `run_eval_benchmark`");
+          expect(guideText).toContain("original allowance");
+          expect(guideText).toContain("settled `controlRunId`");
+          const mock = guideText.split("## Compare linked mock versions")[1];
+          expect(mock).toContain("same mock `serverId`");
+          expect(mock).toContain("original allowance without `limitMicros`");
+          expect(mock).toMatch(
+            /unchanged selection.*planHash.*inputHash.*only to `request_benchmark_approval`.*approvedMock.*same requester.*get_benchmark_approval.*top-level `approvedMock`.*submit_experiment_round.*kind: "baseline".*measured control.*kind: "change".*controlRunId/s,
+          );
+        }
+        if (guide === "run-a-benchmark") {
+          expect(guideText).toContain("only on the original request");
+          expect(guideText).toContain("requestKey: originalRequestId");
+          expect(guideText).toContain("requestKey: verificationRequestId");
+          expect(guideText).toContain("Never replace an existing key");
+          expect(guideText).toContain("project alone cannot list pending requests");
+          expect(guideText).toContain('status: "running"');
+          expect(guideText).toContain('nextAction: "wait"');
+          expect(guideText).toContain("Do not re-plan or launch");
+          expect(guideText).toContain("revoked");
+          expect(guideText).toContain("original plan hash");
+          expect(guideText).toContain("new verification request ID");
+          expect(guideText).toContain("new approved plan and input hashes");
+          expect(guideText).toContain("verificationOf: originalRequestId");
+          expect(guideText).toContain("same approved spending limit");
+        }
+      } else {
+        expect(manifest.error.code).toBe(-32602);
+        expect(file.error.code).toBe(-32602);
+      }
+    }
   });
 });
 

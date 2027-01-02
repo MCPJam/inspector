@@ -286,7 +286,7 @@ test("announce: false is only used at the allowlisted Cloud call sites", () => {
   const allowlist = [
     "commands/auth.ts",
     "commands/cloud-link.ts",
-    "commands/projects.ts",
+    "commands/server-connect.ts",
     // The `readiness submission` commands that print more than one result
     // keep hosted readiness silent, as bindOperation does for the rest.
     "commands/readiness-submissions.ts",

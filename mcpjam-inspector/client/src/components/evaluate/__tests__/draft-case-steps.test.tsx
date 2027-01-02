@@ -27,6 +27,7 @@ const suite = {
 
 vi.mock("convex/react", () => ({
   useQuery: () => suite,
+  useQueries: () => ({ result: suite }),
   useMutation: () => vi.fn(),
 }));
 vi.mock("@/hooks/use-suite-harness-targets", () => ({

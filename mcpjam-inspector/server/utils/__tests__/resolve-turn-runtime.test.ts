@@ -40,6 +40,7 @@ import {
   resolveTurnRuntime,
   classifyTurnFailure,
 } from "../resolve-turn-runtime.js";
+import { McpAdmissionError } from "../mcp-backpressure.js";
 import { getEffectiveSkillToolsAndPrompt } from "../computers/effective-skill-tools.js";
 import type { UnifiedTurnResult } from "../turn-execution.js";
 
@@ -120,6 +121,40 @@ afterEach(() => {
 });
 
 describe("resolveTurnRuntime — runtime shape", () => {
+  it("carries the public Codex gateway's saved selection through to the harness", async () => {
+    const modelId = "custom:qa-gateway/gpt-5-nano";
+    const selection = {
+      source: "org" as const,
+      modelId,
+      connectionRef: { kind: "orgProvider" as const, id: "qa-connection" },
+      fallback: { provider: "none" as const, model: "none" as const },
+    };
+    resolveSyntheticModelSourceMock.mockResolvedValue({
+      source: "byok",
+      orgRuntime: { runtimeLocation: "cloud", providerKey: "custom:qa-gateway" },
+    });
+    const result = await resolveTurnRuntime(baseArgs({
+      sourceType: "direct",
+      harness: "codex",
+      modelDefinition: {
+        id: modelId,
+        name: "GPT",
+        provider: "custom",
+        customProviderName: "qa-gateway",
+      },
+      modelSelection: selection,
+    }));
+
+    expect(resolveSyntheticModelSourceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ harness: "codex", modelSelection: selection }),
+    );
+    expect(result.runtime).toMatchObject({
+      kind: "hosted",
+      harness: "codex",
+      modelSelection: selection,
+    });
+  });
+
   it("MCPJam → hosted /stream, no providerKey, no-op usage writeback", async () => {
     resolveSyntheticModelSourceMock.mockResolvedValue({ source: "mcpjam" });
 
@@ -352,6 +387,7 @@ describe("resolveTurnRuntime — runtime shape", () => {
         doStream: expect.any(Function),
       }),
       modelId: "llama3",
+      toolNameProvider: "openai",
     });
     // Byte-parity: no provider string is forwarded (spans carried none before).
     expect((rt.runtime as { provider?: string }).provider).toBeUndefined();
@@ -879,6 +915,17 @@ describe("classifyTurnFailure (exported single source of truth)", () => {
     );
     expect(classifyTurnFailure("listen EADDRINUSE 0.0.0.0:429")).toBe("failed");
     expect(classifyTurnFailure("turn took 1.429 seconds")).toBe("failed");
+  });
+
+  it("does NOT read MCPJam's own MCP queue wait as a spend cap", () => {
+    // The SDK flattens the queue's error into its connection error. Built from
+    // the real error so a reworded message cannot bring the bug back.
+    const queueWait = new McpAdmissionError("mcp_admission_wait_exhausted");
+    expect(
+      classifyTurnFailure(
+        `Failed to connect to MCP server "srv_1" using Streamable HTTP, and this server's declared transport rules out the SSE fallback. Streamable HTTP error: Version negotiation probe failed: ${queueWait.message}`,
+      ),
+    ).toBe("failed");
   });
 
   it("does NOT over-match 'capacity'/'recap'/'escape' as rate_limited", () => {

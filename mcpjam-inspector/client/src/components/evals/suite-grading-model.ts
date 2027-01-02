@@ -288,7 +288,7 @@ export const STAGE_EMPTY_COPY: Record<UserValueStage, string> = {
   // and a reader debugging a failed connection was told to look nowhere. The
   // card now lists that configuration; this line says where it comes from.
   connection:
-    "Built-in runner check — decided by the client and server connection settings",
+    "Built-in runner check based on client and server connection settings",
   discovery:
     "Built-in runner check; add assertions to check the advertised catalog",
   selection: "No evaluator",

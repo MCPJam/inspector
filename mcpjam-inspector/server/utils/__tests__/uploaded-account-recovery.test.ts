@@ -6,6 +6,7 @@ import {
   withUploadedAccountRecovery,
 } from "../uploaded-account-recovery.js";
 import { WebRouteError, ErrorCode } from "../../routes/web/errors.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const ORIGINAL_CONVEX_HTTP_URL = process.env.CONVEX_HTTP_URL;
 
@@ -31,14 +32,6 @@ function noRefreshToken() {
     oauthRequired: true,
     refreshTokenUnavailable: true,
   });
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 /** The backend answering a re-resolve of `srv` for one account. */

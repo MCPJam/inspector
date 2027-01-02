@@ -51,7 +51,7 @@ type ClientEnvironment = { id: string; name?: string };
  */
 async function clientEnvironment(
   client: PlatformApiClient,
-  project: PlatformProject,
+  project: Pick<PlatformProject, "id" | "name">,
   detail: PlatformEvalSuiteDetail | undefined,
   selector: string,
   signal: AbortSignal | undefined
@@ -114,8 +114,8 @@ async function clientEnvironment(
  */
 export async function resolveSuiteHostTargets(
   client: PlatformApiClient,
-  project: PlatformProject,
-  suite: PlatformEvalSuite,
+  project: Pick<PlatformProject, "id" | "name">,
+  suite: Pick<PlatformEvalSuite, "id" | "name">,
   detail: PlatformEvalSuiteDetail | undefined,
   selectors: string[],
   signal: AbortSignal | undefined

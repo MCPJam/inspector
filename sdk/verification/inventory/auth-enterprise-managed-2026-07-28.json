@@ -1,0 +1,42 @@
+{
+  "generatedBy": "sdk/verification/scripts/inventory.mjs from sources.lock.json",
+  "source": {
+    "id": "auth-enterprise-managed-2026-07-28",
+    "family": "auth",
+    "revision": "2026-07-28",
+    "repo": "modelcontextprotocol/ext-auth",
+    "commit": "7b5b697afaf985f029c25b70147c9689d75e0ab6"
+  },
+  "files": [
+    {
+      "path": "specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization.mdx",
+      "page": "specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization",
+      "sha256": "4e603853161fa8bf0e49c07497437fc36c5078a2c40c9c87cb7ff244d09349ce",
+      "headings": [
+        "1-introduction",
+        "11-purpose-and-scope",
+        "12-roles-and-terminology",
+        "2-identity-assertion-authorization-grant-overview",
+        "21-sequence-diagram",
+        "3-user-authentication",
+        "4-token-exchange",
+        "41-processing-rules",
+        "42-token-exchange-response",
+        "43-identity-assertion-jwt-authorization-grant",
+        "5-access-token-request",
+        "51-processing-rules",
+        "52-access-token-response",
+        "6-discovery",
+        "7-security-considerations",
+        "71-client-registration",
+        "72-scope-of-enterprise-visibility-and-policy-enforcement"
+      ]
+    }
+  ],
+  "rules": [
+    {"id":"auth-enterprise-managed-2026-07-28/specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization:1577bab0","file":"specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization.mdx","lines":"129","section":"4-token-exchange","level":"must","keywords":["MUST"],"subjectGuess":"unclassified","text":"- `audience` MUST be the issuer identifier of the Resource Authorization Server."},
+    {"id":"auth-enterprise-managed-2026-07-28/specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization:d4f2800d","file":"specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization.mdx","lines":"130","section":"4-token-exchange","level":"must","keywords":["OPTIONAL","MUST"],"subjectGuess":"unclassified","text":"- `resource` is OPTIONAL and if set, MUST be the Resource Identifier of the MCP Server as defined in RFC9728."},
+    {"id":"auth-enterprise-managed-2026-07-28/specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization:cd803c6d","file":"specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization.mdx","lines":"183","section":"43-identity-assertion-jwt-authorization-grant","level":"must","keywords":["MUST"],"subjectGuess":"unclassified","text":"In this profile, the `resource` claim MUST contain the Resource Identifier of the MCP Server if present."},
+    {"id":"auth-enterprise-managed-2026-07-28/specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization:66794926","file":"specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization.mdx","lines":"233","section":"51-processing-rules","level":"must","keywords":["MUST"],"subjectGuess":"unclassified","text":"In this profile, the issued access token MUST be audience-restricted to the MCP Server identified by the `resource` claim in the ID-JAG."}
+  ]
+}

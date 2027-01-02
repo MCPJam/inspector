@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import {
   afterEach,
   beforeEach,
@@ -8,7 +9,7 @@ import {
   vi,
 } from "vitest";
 import posthog from "posthog-js";
-import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import { describeError, type MCPServerConfig } from "@mcpjam/sdk/browser";
 
 const authFetchMock = vi.fn();
 
@@ -25,6 +26,7 @@ import {
   reconnectServer,
   testConnection,
 } from "../mcp-api";
+import { connectionOrigin } from "@/lib/connection-origin";
 import { serverCheckQueue } from "@/lib/server-check-queue";
 import { rememberOAuthFlowSummary } from "@/lib/oauth/flow-summary";
 import { useStdioCommandApprovalStore } from "@/lib/stdio-command-approval";
@@ -42,6 +44,39 @@ describe("mcp-api local-mode resolver-only path", () => {
     authFetchMock.mockResolvedValue(
       new Response(JSON.stringify({ success: true }), { status: 200 }),
     );
+  });
+
+  it("accepts only local connection diagnostics from a direct response", async () => {
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const origin = draw.pick(["user_server", "network", "mcpjam", "private.invalid"]);
+        const redirected = draw.pick([false, true]);
+        const response = Response.json(
+          {
+            success: false,
+            error: "opaque",
+            normalized: {
+              ...describeError(new Error("opaque")),
+              connectFailure: { origin, errorType: "error" },
+            },
+          },
+          { status: 500 },
+        );
+        Object.defineProperty(response, "redirected", { value: redirected });
+        authFetchMock.mockResolvedValueOnce(response);
+        const result = await testConnection({ url: "https://example.test" }, "srv", {
+          projectId: "project",
+        });
+        const expected =
+          !redirected && (origin === "network" || origin === "user_server")
+            ? origin
+            : "unknown";
+        draw.saw(expected);
+        expect(connectionOrigin(result.normalized)).toBe(expected);
+      },
+      { everyCase: true, maxCases: 8, maxMs: 100 },
+    );
+    expect(saw).toEqual({ network: 1, user_server: 1, unknown: 6 });
   });
 
   it("testConnection always sends the resolver body in local mode", async () => {
@@ -159,12 +194,45 @@ describe("mcp-api local-mode resolver-only path", () => {
       { method: "DELETE" },
     );
   });
+  it("keeps the credential prompt in place of a bare resolver refusal", async () => {
+    authFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ success: false, error: "private policy detail", exportDenied: true }),
+        { status: 403 },
+      ),
+    );
+    const result = await testConnection({ url: "https://example.test" }, "server-1", {
+      projectId: "private-project",
+    });
+    expect(result.normalized?.rawMessage).toBe(result.error);
+    expect(JSON.stringify(result)).not.toContain("private policy detail");
+  });
+
+  it("keeps the local deadline response when the resolver omits normalized", async () => {
+    const error = "Connection attempt timed out. Click Connect to retry.";
+    authFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: false, error }), { status: 504 }),
+    );
+    const result = await testConnection({ url: "https://example.test" }, "server-1", {
+      projectId: "private-project",
+    });
+    expect(result).toEqual({
+      success: false,
+      error,
+      normalized: { ...describeError(new Error(error)), inspectorStatus: 504, inspectorOnly: true },
+    });
+  });
+
   it("reports failed connection status without sending server configuration", async () => {
     const record = vi.fn();
     window.electronAPI = { diagnostics: { record } } as any;
     authFetchMock.mockResolvedValue(
       new Response(
-        JSON.stringify({ success: false, error: "private-details" }),
+        JSON.stringify({
+          success: false,
+          error: "private-details",
+          normalized: { slug: "auth/http_403", rawCode: 403 },
+        }),
         { status: 403 },
       ),
     );
@@ -175,6 +243,11 @@ describe("mcp-api local-mode resolver-only path", () => {
         { projectId: "private-project" },
       );
       expect(result.success).toBe(false);
+      expect(result.normalized).toEqual({
+        slug: "auth/http_403",
+        rawCode: 403,
+        inspectorStatus: 403,
+      });
       expect(record).toHaveBeenLastCalledWith(
         expect.objectContaining({
           kind: "connect",

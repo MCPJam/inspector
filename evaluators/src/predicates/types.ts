@@ -331,9 +331,10 @@ export type Predicate = (
    *
    * Deterministic validation, not a guess: an annotation is the server's own
    * DECLARATION. The author asserts the prompt is read-only by adding this
-   * check; the predicate only reads the hint. `status: "error"` when no tool
-   * in the inventory carries annotations at all — a pass there would read as
-   * "nothing destructive was called".
+   * check; the predicate only reads the hint. Passes when no tools were
+   * called; when a tool was called, returns `status: "error"` if no tool in
+   * the inventory carries annotations at all (or the called tool has none) —
+   * a pass there would read as "nothing destructive was called".
    */
   | { type: "noDestructiveToolCalled" }
   /**
@@ -1001,6 +1002,18 @@ export type TranscriptToolCall = {
    * in which case the join falls back to tool name and order.
    */
   toolCallId?: string;
+  /**
+   * The arguments were not read whole (cut short or redacted on the way
+   * here). The call counts as a call of its tool; no check grades its
+   * arguments.
+   */
+  inexactArguments?: boolean;
+  /**
+   * Model-visible tool key before account-variant routing (e.g. `edit__work`
+   * when `toolName` was routed to `edit`), so declaration checks look up the
+   * exact account variant's schema and annotations.
+   */
+  inventoryKey?: string;
 };
 
 /**

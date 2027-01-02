@@ -87,6 +87,7 @@ describe("ensureAuthorizedForReconnect", () => {
         protocolVersion: "2025-11-25",
         protocolResolutionSource: "auth_gated_fallback",
       }),
+      undefined,
     );
     expect(result).toEqual({ kind: "redirect" });
   });
@@ -113,6 +114,7 @@ describe("ensureAuthorizedForReconnect", () => {
         protocolVersion: "2026-07-28",
         protocolResolutionSource: "negotiated",
       }),
+      undefined,
     );
   });
 
@@ -132,6 +134,7 @@ describe("ensureAuthorizedForReconnect", () => {
         serverName: "asana",
         serverUrl: "https://mcp.asana.com/sse",
       }),
+      undefined,
     );
     expect(result).toEqual({ kind: "redirect" });
   });
@@ -197,6 +200,7 @@ describe("ensureAuthorizedForReconnect", () => {
         registrationMode: "preregistered",
         registrationStrategy: "preregistered",
       }),
+      undefined,
     );
     expect(clearOAuthDataMock.mock.invocationCallOrder[0]).toBeLessThan(
       initiateOAuthMock.mock.invocationCallOrder[0],
@@ -238,6 +242,7 @@ describe("ensureAuthorizedForReconnect", () => {
         registrationMode: "preregistered",
         registrationStrategy: "preregistered",
       }),
+      undefined,
     );
   });
 
@@ -271,6 +276,7 @@ describe("ensureAuthorizedForReconnect", () => {
       expect.objectContaining({
         registrationMode: "auto",
       }),
+      undefined,
     );
   });
 
@@ -300,6 +306,7 @@ describe("ensureAuthorizedForReconnect", () => {
       expect.objectContaining({
         customHeaders: { "X-MCPJam": "yes" },
       }),
+      undefined,
     );
   });
 
@@ -335,6 +342,22 @@ describe("ensureAuthorizedForReconnect", () => {
     expect(result).toEqual(
       expect.objectContaining({ kind: "reauth_required" }),
     );
+  });
+
+  it("leaves a tokenless Auto server ready until the person confirms OAuth", async () => {
+    const server = createServer({ authMethod: "auto", oauthTokens: undefined });
+
+    const result = await ensureAuthorizedForReconnect(server, {
+      allowInteractiveOAuthFlow: true,
+      forceInteractiveFlow: true,
+    });
+
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      kind: "ready",
+      serverConfig: server.config,
+      tokens: undefined,
+    });
   });
 
   it("does not launch OAuth for a server explicitly saved without OAuth", async () => {

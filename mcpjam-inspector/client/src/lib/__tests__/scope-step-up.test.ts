@@ -6,7 +6,8 @@
  * Prompts and Resources silently skipped: reset-on-success, drive-on-403, the
  * actionable-challenge gate, and single-flight dedup.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 
 import {
   __resetScopeStepUpInFlightForTests,
@@ -50,6 +51,8 @@ function insufficientScopeError(scope = "files:write") {
     insufficientScope: { requiredScope: scope },
   });
 }
+
+afterEach(resetSignInsForTests);
 
 describe("scope step-up lifecycle", () => {
   beforeEach(() => {
@@ -118,8 +121,7 @@ describe("scope step-up lifecycle", () => {
     expect(applyToolCallStepUp).toHaveBeenCalledTimes(1);
 
     settle?.();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // Once it settles, a later 403 may step up again.
     driveScopeStepUpFromError(server, insufficientScopeError());
     expect(applyToolCallStepUp).toHaveBeenCalledTimes(2);
@@ -148,8 +150,7 @@ describe("scope step-up lifecycle", () => {
   it("survives a rejected step-up without unhandled rejection", async () => {
     applyToolCallStepUp.mockRejectedValue(new Error("authorize failed"));
     driveScopeStepUpFromError(server, insufficientScopeError());
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // The in-flight guard must clear so a later attempt is still possible.
     driveScopeStepUpFromError(server, insufficientScopeError());
     expect(applyToolCallStepUp).toHaveBeenCalledTimes(2);
@@ -681,8 +682,7 @@ describe("chat turn step-up deferral across concurrent lanes", () => {
     // The user sends again while the persistence poll is still running.
     const second = beginChatTurnScopeStepUpHold();
     persisted?.();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // Redirecting here would abandon the new turn mid-stream.
     expect(applyToolCallStepUp).not.toHaveBeenCalled();
 

@@ -12,6 +12,7 @@
  */
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
 import type {
+  CreditRecovery,
   SwarmSessionVerdict,
   JourneyRunVerdictSummary,
   SwarmReport,
@@ -33,7 +34,7 @@ import {
   type SwarmFundingChangedDetails,
   type SwarmFundingSummary,
 } from "@/shared/swarm-sponsorship";
-import type { LaunchRecordView, SwarmLaunchReply } from "@/shared/swarm-launch";
+import type { LaunchRecordView, SwarmLaunchReply, SwarmMcpTraffic } from "@/shared/swarm-launch";
 import type { SwarmOverviewSwarmRun } from "@/lib/swarm-run-view";
 
 // ── Convex query names (string-keyed reads) ─────────────────────────────────
@@ -82,7 +83,6 @@ export const SWARM_QUERIES = {
    * Pre-run credit estimate for the next run of a journey (flag-gated UI,
    * fetched lazily on tooltip open — never as a live subscription).
    */
-  estimateJourneyRunCredits: "journeyRuns:estimateJourneyRunCredits",
   /**
    * The project's standing clustering settings, plus which tier they came
    * from. Resolved server-side through the same path the rebuild uses, so the
@@ -245,6 +245,8 @@ export interface JourneyRunAttempt {
   /** Human string; historical rows may still hold a raw provider payload, so
    * render through `humanizeSwarmAttemptError`. */
   errorMessage: string | null;
+  /** A credit refusal's structured step, when the attempt stored one. */
+  recovery?: CreditRecovery | null;
   /**
    * The session's execution record — what the target model actually ran on
    * (backend `lib/executionRecord.ts`). Absent on sessions recorded before
@@ -334,8 +336,11 @@ export interface JourneySessionRow {
   projectId: string;
   hostId: string;
   personaRefId?: string;
-  /** Parent journey run — required for `buildSwarmSessionPath` deep links. */
+  /** Parent journey run — required for `buildSwarmPath` session deep links. */
   journeyRunId?: string;
+  swarmRunGroupId?: string;
+  swarmName?: string;
+  runStartedAt?: number;
   journeyRefId?: string;
   status?: string;
   modelId?: string;
@@ -493,6 +498,9 @@ export interface SwarmOverviewTrendPoint {
   passRate: number;
 }
 
+/** A run's place in the backend's page order; a page reads the runs after it. */
+export type SwarmOverviewCursor = { createdAt: number; creationTime: number };
+
 export interface SwarmOverview {
   runs: SwarmOverviewRun[];
   /**
@@ -502,6 +510,11 @@ export interface SwarmOverview {
    */
   swarmRuns: SwarmOverviewSwarmRun[];
   runsConsidered: number;
+  /**
+   * `before` for the next, older page; null on the last page. Absent from a
+   * backend that predates paging, which answers one page.
+   */
+  continueBefore?: SwarmOverviewCursor | null;
   goalCompletion: {
     gradedCount: number;
     passedCount: number;
@@ -530,7 +543,8 @@ export type SwarmWaveDetectorId =
   | "error_recovered_pass"
   | "token_outlier"
   | "latency_outlier"
-  | "no_tools_used";
+  | "no_tools_used"
+  | "approval_unanswered";
 
 export interface SwarmWaveSignalCandidate {
   detector: SwarmWaveDetectorId;
@@ -728,6 +742,8 @@ export interface SwarmSessionMetricsPoint {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
 }
 
@@ -749,6 +765,8 @@ export interface SwarmSessionMetrics {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
   tokenSampleCount: number;
   trend: SwarmSessionMetricsPoint[];
@@ -842,6 +860,13 @@ export function groupSwarmSessionsByRun(
   rows: JourneySessionRow[],
 ): SwarmSessionRunGroup[] {
   return groupSwarmSessionsByKey(rows, (row) => row.journeyRunId);
+}
+
+/** Separate legacy runs and orphan transcripts when the launch is unknown. */
+export function groupSwarmSessionsByLaunch(rows: JourneySessionRow[]) {
+  return groupSwarmSessionsByKey(rows, (row) =>
+    row.swarmRunGroupId ?? (row.journeyRunId ? `run:${row.journeyRunId}` : `thread:${row.id}`),
+  );
 }
 
 /** Cluster flat session pages by goal (`journeyRefId`, newest group first). */
@@ -1148,6 +1173,7 @@ export interface LaunchSwarmRunArgs {
    * is held to the count the server's preview gives it.
    */
   expectedSponsored?: number;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /** What New Swarm reads of `swarmRuns:getSwarmRun`: the swarm run's launch. */

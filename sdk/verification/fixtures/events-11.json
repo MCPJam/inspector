@@ -1,0 +1,78 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-11",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "524",
+      "excerptSha256": "2ce5fd7063d12584dd3b2b111f8080a4d76980ba4018a9ef72db59fae624e5b0"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "not-sent-again-and-the-next-event-came",
+      "observation": {
+        "resent": false,
+        "retriesOthers": true,
+        "next": "arrived"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "sent-again",
+      "observation": {
+        "resent": true,
+        "retriesOthers": true,
+        "next": "arrived"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "sent-again-before-the-other-one",
+      "observation": {
+        "resent": true,
+        "retriesOthers": false,
+        "next": "none"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "subscription-dropped",
+      "observation": {
+        "resent": false,
+        "retriesOthers": true,
+        "next": "only-elsewhere"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "subscription-dropped-by-a-server-that-never-retries",
+      "observation": {
+        "resent": false,
+        "retriesOthers": false,
+        "next": "only-elsewhere"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "server-never-retries",
+      "observation": {
+        "resent": false,
+        "retriesOthers": false,
+        "next": "arrived"
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-next-event",
+      "observation": {
+        "resent": false,
+        "retriesOthers": true,
+        "next": "none"
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

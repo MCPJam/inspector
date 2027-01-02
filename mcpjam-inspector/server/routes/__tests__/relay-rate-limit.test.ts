@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -27,6 +28,8 @@ import {
   RELAY_POOLED_INGEST_LIMIT_PER_MIN,
   RELAY_UNATTESTED_INGEST_LIMIT_PER_MIN,
 } from "../relay.js";
+
+enableMockTelemetry();
 
 const ORIGINAL_FETCH = global.fetch;
 const EDGE_SECRET = "edge-secret-for-tests";

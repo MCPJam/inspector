@@ -65,6 +65,53 @@ const names = new Map([
 ]);
 
 describe("run results matrix", () => {
+  it("links failures directly to iterations within the filtered matrix target", async () => {
+    const user = userEvent.setup();
+    const claude = run("one");
+    const cursor = run("two", { namedHostId: "cursor", effectiveModelId: "opus" });
+    const props = {
+      run: claude,
+      runs: [claude, cursor],
+      iterations: [
+        iteration("failed-claude", "one", { result: "failed" }),
+        iteration("failed-cursor", "two", {
+          result: "failed",
+          testCaseSnapshot: {
+            title: "Refund order",
+            model: "opus",
+            provider: "anthropic",
+            query: "Refund the order",
+            expectedToolCalls: [],
+          },
+        }),
+      ],
+      hostNamesById: names,
+      caseResultHref: (caseKey: string, target: { key: string } | null, id?: string) =>
+        "/cases/" + caseKey + (id ? "/iterations/" + id : "") + "?target=" + (target?.key ?? ""),
+      onOpenCaseResult: vi.fn(),
+    };
+    const { rerender } = render(<RunResultsMatrix {...props} />);
+    const review = screen.getByRole("complementary", { name: "Needs review" });
+    expect(
+      review.compareDocumentPosition(screen.getByRole("table")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(review).getByRole("heading", { name: /Refund order/ })).toBeVisible();
+    expect(within(review).getAllByRole("link")).toHaveLength(2);
+    const entry = within(review).getByRole("link", { name: /Review Refund order on Claude/ });
+    const cell = screen.getByRole("link", { name: /Open Refund order on Claude/ });
+    expect(entry.getAttribute("href")).toBe(cell.getAttribute("href")?.replace("?", "/iterations/failed-claude?"));
+    await user.click(entry);
+    await user.click(cell);
+    expect(props.onOpenCaseResult).toHaveBeenCalledTimes(2);
+    expect(props.onOpenCaseResult.mock.calls[0]).toEqual(["refund", props.onOpenCaseResult.mock.calls[1][1], "failed-claude"]);
+
+    rerender(<RunResultsMatrix {...props} modelIds={["sonnet"]} />);
+    expect(within(review).getAllByRole("link")).toHaveLength(1);
+    await user.type(screen.getByLabelText("Find a test case"), "unknown");
+    expect(review).not.toBeInTheDocument();
+  });
+
   it.each([
     [[], null],
     [["passed", "passed"], "passed"],
@@ -147,7 +194,7 @@ describe("run results matrix", () => {
     ).toBeVisible();
   });
 
-  it("renders result fractions with the larger dark design treatment", () => {
+  it("shows the pass fraction alongside the outcome badge", () => {
     render(
       <RunResultsMatrix
         run={run("one")}
@@ -155,11 +202,10 @@ describe("run results matrix", () => {
         hostNamesById={names}
       />,
     );
-    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveClass(
-      "text-lg",
-      "font-semibold",
-      "text-card-foreground",
+    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveTextContent(
+      "1 of 1 passed",
     );
+    expect(screen.getByText("Passed", { exact: true })).toHaveAttribute("data-slot", "badge");
   });
 
   it("opens evaluator settings from the iteration scorecard", async () => {
@@ -280,6 +326,18 @@ describe("run results matrix", () => {
     });
     expect(queued.targets.map((target) => target.modelId)).toEqual(["sonnet"]);
   });
+  it("uses a display label without inventing a model ID for the client default", () => {
+    const matrix = buildRunResultsMatrix({
+      run: run("one", { effectiveModelId: undefined }),
+      runs: [],
+      iterations: [iteration("i", "one", { testCaseSnapshot: undefined })],
+      hostNamesById: names,
+    });
+    expect(matrix.targets).toHaveLength(1);
+    expect(matrix.targets[0].model).toBe("Client default");
+    expect(matrix.targets[0].modelId).toBeUndefined();
+  });
+
   it("scopes columns to one launch and keeps multiple models on one client separate", () => {
     const current = run("one");
     const sibling = run("two", { effectiveModelId: "opus" });
@@ -340,9 +398,11 @@ describe("run results matrix", () => {
     expect(matrix.targets[0].counts).toEqual({
       passed: 0,
       failed: 0,
+      stopped: 0,
       pending: 0,
       cancelled: 0,
       leftRecording: 0,
+      setupFailed: 0,
     });
   });
 
@@ -354,7 +414,15 @@ describe("run results matrix", () => {
         iteration("i3", "one", { result: "timed_out", status: "timed_out" }),
         iteration("i4", "one", { result: "failed", status: "left_recording" }),
       ]),
-    ).toEqual({ passed: 0, failed: 1, pending: 1, cancelled: 1, leftRecording: 1 });
+    ).toEqual({
+      passed: 0,
+      failed: 1,
+      stopped: 0,
+      pending: 1,
+      cancelled: 1,
+      setupFailed: 0,
+      leftRecording: 1,
+    });
   });
 
   it("labels a cell that left the recording apart from a failure", () => {
@@ -460,7 +528,7 @@ describe("run results matrix", () => {
         name: "Inspect Refund order on Claude · sonnet",
       }),
     );
-    expect(cell.queryByText("1 failed")).toBeNull();
+    expect(cell.getByText("1 failed")).toBeVisible();
     const bar = cell.getByRole("img", {
       name: "1 passed, 1 failed, 0 in progress, 0 cancelled",
     });
@@ -469,12 +537,14 @@ describe("run results matrix", () => {
       [...bar.children].map((segment) => (segment as HTMLElement).style.width),
     ).toEqual(["50%", "50%"]);
     expect(cell.queryByText("50%")).toBeNull();
-    expect(cell.getByText("1/2")).toBeVisible();
-    expect(cell.getByText("Fail", { exact: true })).toBeVisible();
+    expect(cell.getByLabelText("1 of 2 iterations passed")).toHaveTextContent(
+      "1 of 2 passed",
+    );
+    expect(cell.getByText("1 failed")).toHaveAttribute("data-slot", "badge");
     expect(cell.queryByText("P50")).toBeNull();
     expect(screen.getByRole("radio", { name: "Results" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Metrics" }));
-    expect(cell.queryByText("Fail", { exact: true })).toBeNull();
+    expect(cell.queryByText("Failed", { exact: true })).toBeNull();
     expect(cell.queryByRole("img")).toBeNull();
     expect(cell.getByText("P50")).toBeVisible();
     expect(cell.getByText("P95")).toBeVisible();
@@ -499,8 +569,9 @@ describe("run results matrix", () => {
     ).toBeNull();
     expect(screen.queryByLabelText(/loaded iterations/)).toBeNull();
     expect(screen.queryByTestId("result-count-bar")).toBeNull();
-    expect(screen.queryByText("1 passed")).toBeNull();
-    expect(screen.queryByText("1 failed")).toBeNull();
+    const table = within(screen.getByRole("table"));
+    expect(table.queryByText("1 passed")).toBeNull();
+    expect(table.queryByText("1 failed")).toBeNull();
     expect(screen.queryByText("Failures first")).toBeNull();
     expect(
       screen.queryByText(/Showing recorded iterations from this run/),
@@ -521,7 +592,7 @@ describe("run results matrix", () => {
     expect(screen.queryByRole("button", { name: "In progress" })).toBeNull();
   });
 
-  it("keeps unfinished and cancelled iterations distinct in the result bar", () => {
+  it("fills the result bar for cancelled iterations and leaves running iterations on the track", () => {
     render(
       <RunResultsMatrix
         run={run("one")}
@@ -552,7 +623,7 @@ describe("run results matrix", () => {
     });
     expect(
       [...bar.children].map((segment) => (segment as HTMLElement).style.width),
-    ).toEqual(["25%", "25%", "25%", "25%"]);
+    ).toEqual(["25%", "25%", "25%"]);
   });
 
   it("does not treat a whitespace-only search as an active filter", async () => {
@@ -613,12 +684,58 @@ describe("run results matrix", () => {
     await user.click(screen.getByRole("option", { name: "Passed" }));
     expect(screen.queryByText("Refund order")).toBeNull();
     expect(screen.getByText("Clean case")).toBeVisible();
+    expect(
+      screen.queryByRole("complementary", { name: "Needs review" }),
+    ).toBeNull();
     await user.click(
       screen.getByRole("combobox", { name: "Filter by status" }),
     );
     await user.click(screen.getByRole("option", { name: "Failures" }));
-    expect(screen.getByText("Refund order")).toBeVisible();
+    expect(
+      screen.getByRole("rowheader", { name: "Refund order" }),
+    ).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Needs review" }),
+      ).getAllByRole("button", { name: /Review Refund order/ }),
+    ).toHaveLength(2);
     expect(screen.queryByText("Clean case")).toBeNull();
+  });
+
+  it("filters review shortcuts by each model's status within the same case", async () => {
+    const user = userEvent.setup();
+    const passed = iteration("sonnet-pass", "one");
+    const failed = iteration("haiku-fail", "one", {
+      result: "failed",
+      testCaseSnapshot: {
+        ...passed.testCaseSnapshot!,
+        model: "haiku",
+      },
+    });
+    render(
+      <RunResultsMatrix
+        run={run("one", { effectiveModelId: undefined })}
+        iterations={[passed, failed]}
+        hostNamesById={names}
+      />,
+    );
+
+    const haikuShortcut = { name: "Review Refund order on Claude · haiku, iteration 1" };
+    const statusFilter = screen.getByRole("combobox", {
+      name: "Filter by status",
+    });
+    expect(screen.getByRole("button", haikuShortcut)).toBeVisible();
+
+    await user.click(statusFilter);
+    await user.click(screen.getByRole("option", { name: "Passed" }));
+    expect(screen.getByRole("rowheader", { name: "Refund order" })).toBeVisible();
+    expect(
+      screen.queryByRole("complementary", { name: "Needs review" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(statusFilter);
+    await user.click(screen.getByRole("option", { name: "Failures" }));
+    expect(screen.getByRole("button", haikuShortcut)).toBeVisible();
   });
 
   it("filters cases and opens the correct evidence when switching client/model in the drawer", async () => {
@@ -639,6 +756,14 @@ describe("run results matrix", () => {
       />,
     );
     expect(screen.getAllByRole("columnheader")).toHaveLength(3);
+    const cursorHeader = within(
+      screen.getByRole("columnheader", { name: /Cursor gpt/ }),
+    );
+    expect(cursorHeader.getByTitle("gpt")).toHaveAttribute(
+      "data-slot",
+      "badge",
+    );
+    expect(cursorHeader.getByText("gpt")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     await user.type(
       screen.getByRole("textbox", { name: "Find a test case" }),
@@ -674,12 +799,30 @@ describe("run results matrix", () => {
     );
     expect(
       drawer.getByRole("button", { name: "Back to test case iterations" }),
-    ).toHaveTextContent("Refund order › Run #3");
+    ).toHaveTextContent("Refund order › excalidraw #3");
     expect(
-      drawer.getByRole("heading", { name: "#1 excalidraw" }),
+      drawer.getByRole("heading", { name: "Iteration #1" }),
     ).toBeVisible();
-    expect(drawer.getByText("Failed")).toBeVisible();
+    expect(drawer.getByText("Cursor", { exact: true })).toBeVisible();
+    expect(drawer.getByText("Model", { exact: true })).toBeVisible();
+    expect(drawer.getByText("gpt", { exact: true })).toBeVisible();
+    expect(drawer.getByTestId("iteration-result-timestamp")).toHaveClass(
+      "text-muted-foreground",
+    );
+    const details = drawer.getByTestId("iteration-result-details");
+    expect(details).not.toHaveAttribute("open");
+    expect(
+      within(details).getByRole("button", { name: "Copy iteration ID" }),
+    ).toBeInTheDocument();
+    const summary = within(details).getByText("Details").closest("summary");
+    expect(summary).not.toBeNull();
+    expect(summary).toHaveAttribute("aria-label", "Iteration details");
+    await user.click(summary!);
+    expect(details).toHaveAttribute("open");
+    expect(drawer.getByTestId("iteration-verdict-label")).toHaveTextContent("Failed");
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
+    expect(drawer.getByRole("tab", { name: "Evaluator results" })).toBeVisible();
+    expect(drawer.getByRole("tab", { name: "User-value chain" })).toBeVisible();
   });
 
   it.each([

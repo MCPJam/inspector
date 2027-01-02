@@ -29,7 +29,7 @@ env:
   # launches Electron, so skip the (occasionally flaky) Electron binary download.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-# The checks run as five jobs at once, and the `Build and Test` job at the end
+# The scoped checks run as five jobs at once, and the `Build and Test` job at the end
 # reports them under the required check's name, so the ruleset, Release's gate
 # and Dependabot auto-merge still read one check. One job running every step in
 # turn took 4.5-5.9 min, the slowest required check on a PR.
@@ -85,11 +85,17 @@ jobs:
       - name: Verify Docker workspace dependency manifests
         run: node --test .github/scripts/docker-workspaces.test.mjs
 
-      - name: Verify MCP deploy workflow path filters
-        run: node --test .github/scripts/mcp-workflow-paths.test.mjs
+      - name: Verify MCP deploy and dogfood workflows
+        run: node --test .github/scripts/mcp-workflow-paths.test.mjs .github/scripts/mcp-dogfood-evals.test.mjs
+
+      - name: Verify every pull request runs the text checks
+        run: node --test .github/scripts/text-checks-workflow.test.mjs
 
       - name: Verify the node_modules cache warmer matches its consumers
         run: node --test .github/scripts/warm-node-modules.test.mjs
+
+      - name: Dependency intake script tests
+        run: node --test .github/scripts/dependency-intake.test.mjs
 
       # The scripts behind prepare-release.yml, main-push-guard.yml,
       # release-trigger.yml, main-tests.yml's report and
@@ -100,10 +106,13 @@ jobs:
           node --test \
             .github/scripts/unpublished-versions.test.mjs \
             .github/scripts/release-plan.test.mjs \
+            .github/scripts/python-release-checks.test.mjs \
+            .github/scripts/python-release-bots.test.mjs \
             .github/scripts/release-commit.test.mjs \
             .github/scripts/release-trigger.test.mjs \
             .github/scripts/ci-scope.test.mjs \
             .github/scripts/release-evidence.test.mjs \
+            .github/scripts/github-rate-limit.test.mjs \
             .github/scripts/daily-release.test.mjs \
             .github/scripts/local-harness-bot-pr.test.mjs \
             .github/scripts/check-workos-loopback.test.mjs \
@@ -133,6 +142,9 @@ jobs:
         name: Install workspace dependencies
         if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
+
+      - name: Verify dogfood promotion properties
+        run: node --test .github/scripts/mcp-dogfood-evals.property.test.mjs
 
       - name: Test telemetry catalog generation
         run: node --test scripts/__tests__/telemetry-route-catalog.test.mjs scripts/__tests__/telemetry-catalogs.test.mjs
@@ -222,6 +234,11 @@ jobs:
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
 
+      # The run page's own files: esbuild bundles them without checking types,
+      # and the server typecheck excludes them.
+      - name: Typecheck the run page
+        run: npm run typecheck:harness -w @mcpjam/inspector
+
   # Its own job: the server typecheck builds the whole SDK first (some server
   # imports resolve through its declarations), which is most of its time.
   typecheck-server:
@@ -290,9 +307,91 @@ jobs:
 
   # The required check. `!cancelled()` so it reports after any job fails,
   # which means it must check each result itself: a failed need does not fail
-  # it. Skipped jobs pass, which is what a docs-only PR should get.
+  # it. Skipped jobs pass, which is what a docs-only PR should get, except
+  # `Text checks`, which every pull request runs.
+  # Plans the next release from every pending changeset, the way Start
+  # release (prepare-release.yml) does, so a changeset it would refuse fails
+  # the pull request that adds it. Changesets rejects one that names an
+  # ignored package next to a released one. Runs on every scope: a
+  # changeset-only PR is docs to ci-scope.mjs.
+  #
+  # `changeset status` also fails when packages changed and no changeset is
+  # pending at all, which is every code PR right after a release. With none
+  # pending there is nothing to plan, so it doesn't run. It finds what changed
+  # from the merge base with a local `main`, hence the full (treeless) history.
+  changesets:
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 5
+    name: Pending changesets
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: tree:0
+          persist-credentials: false
+
+      # No npm cache: nothing here runs `npm ci`.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The CLI version the lockfile pins, without installing the workspace.
+      - name: Plan the next release
+        run: |
+          if [ -z "$(find .changeset -maxdepth 1 -name '*.md' ! -name README.md -print -quit)" ]; then
+            echo "No pending changesets."
+            exit 0
+          fi
+          git rev-parse --verify --quiet refs/heads/main >/dev/null || git branch main origin/main
+          version="$(node -p "require('./package-lock.json').packages['node_modules/@changesets/cli'].version")"
+          npx --yes "@changesets/cli@$version" status
+
+  # The em dash and agent parity checks read source, docs and map files from
+  # disk, so neither ci-scope.mjs nor `vitest --changed` can tell which change
+  # breaks them. No `needs` and no `if`: every pull request runs both, forks and
+  # docs-only included. Install scripts stay off, and nothing here reads a
+  # secret, so fork code gets only a read-only token.
+  # text-checks-workflow.test.mjs holds this wiring.
+  text-checks:
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 10
+    name: Text checks
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci --ignore-scripts --legacy-peer-deps
+
+      # Agent parity imports @mcpjam/sdk/platform from source, which re-exports
+      # the evaluators package through its built `dist`.
+      - name: Build what agent parity imports
+        run: npm run build -w @mcpjam/evaluators
+
+      - name: Em dash ratchet
+        run: npm exec -w @mcpjam/inspector -- vitest run src/lib/__tests__/em-dash-ratchet.test.ts
+
+      # Its own step, so a failure above still reports this one.
+      - name: Agent parity
+        if: ${{ !cancelled() }}
+        run: npm exec -w @mcpjam/inspector -- vitest run routes/v1/__tests__/agent-parity.test.ts
+
   build-and-test:
-    needs: [checks, typecheck, typecheck-client, typecheck-server, build]
+    needs: [checks, typecheck, typecheck-client, typecheck-server, build, changesets, text-checks]
     if: ${{ !cancelled() }}
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
@@ -306,6 +405,8 @@ jobs:
           TYPECHECK_CLIENT: ${{ needs.typecheck-client.result }}
           TYPECHECK_SERVER: ${{ needs.typecheck-server.result }}
           BUILD: ${{ needs.build.result }}
+          CHANGESETS: ${{ needs.changesets.result }}
+          TEXT_CHECKS: ${{ needs.text-checks.result }}
         shell: bash
         run: |
           failed=0
@@ -320,4 +421,10 @@ jobs:
           check "Typecheck Inspector client" "$TYPECHECK_CLIENT"
           check "Typecheck Inspector server" "$TYPECHECK_SERVER"
           check "Build Inspector" "$BUILD"
+          check "Pending changesets" "$CHANGESETS"
+          # Runs on every pull request, so here `skipped` is not a pass.
+          if [ "$TEXT_CHECKS" != success ]; then
+            echo "::error::Text checks finished as '$TEXT_CHECKS'."
+            failed=1
+          fi
           exit "$failed"

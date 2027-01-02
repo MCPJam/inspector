@@ -15,6 +15,7 @@ vi.mock("@/lib/apis/web/context", () => ({
 }));
 
 import { authoringRequest } from "../eval-authoring-api";
+import { subscribeServerOAuthRequired } from "@/lib/server-oauth-required";
 
 function respond(status: number, body: unknown) {
   authFetchMock.mockResolvedValueOnce(
@@ -42,6 +43,35 @@ describe("authoringRequest", () => {
       message: "This suite has multiple environments; name the one to use.",
       status: 400,
     });
+  });
+
+  it("keeps the route's details and reports a server whose sign-in is gone", async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeServerOAuthRequired(listener);
+    const details = {
+      oauthRequired: true,
+      oauthUnavailableReason: "refresh_token_unavailable",
+      serverId: "srv_1",
+      serverName: "linden-omega",
+    };
+    respond(401, {
+      code: "UNAUTHORIZED",
+      message: 'Your sign-in to "linden-omega" expired.',
+      details,
+    });
+
+    await expect(
+      authoringRequest({ operation: "start", suiteId: "suite-1" }),
+    ).rejects.toMatchObject({ status: 401, details });
+    unsubscribe();
+
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serverId: "srv_1",
+        reason: "refresh_token_unavailable",
+        message: 'Your sign-in to "linden-omega" expired.',
+      }),
+    );
   });
 
   it("surfaces an error string passed through from Convex", async () => {

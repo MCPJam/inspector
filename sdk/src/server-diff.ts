@@ -12,6 +12,8 @@ import {
   type ServerSnapshotTool,
 } from "./server-snapshot.js";
 
+export { diffRoundSkills } from "./mocks/skill-evidence.js";
+
 export type SnapshotDiffClassification = StructuredCaseClassification;
 export type SnapshotDiffEntityType =
   | "tools"

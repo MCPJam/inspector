@@ -201,7 +201,13 @@ export default defineConfig((env) => {
       // is running it; `hotRestart` supplies the missing half.
       ...(isDevRun ? [hotRestart("main")] : []),
     ],
-    define: { __MCPJAM_CLAUDE_ADAPTER_VERSION__: JSON.stringify(JSON.parse(readFileSync(createRequire(import.meta.url).resolve("@ai-sdk/harness-claude-code/package.json"), "utf8")).version) },
+    define: {
+      __MCPJAM_RELEASE_DESKTOP__: JSON.stringify(
+        process.env.GITHUB_WORKFLOW_REF ===
+          "MCPJam/inspector/.github/workflows/release.yml@refs/heads/main" &&
+          process.env.GITHUB_EVENT_NAME === "workflow_dispatch",
+      ),
+      __MCPJAM_CLAUDE_ADAPTER_VERSION__: JSON.stringify(JSON.parse(readFileSync(createRequire(import.meta.url).resolve("@ai-sdk/harness-claude-code/package.json"), "utf8")).version) },
     resolve: {
       alias: { ...ALIASES },
       mainFields: ["module", "jsnext:main", "jsnext"],

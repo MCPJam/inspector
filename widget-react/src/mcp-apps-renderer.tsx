@@ -1,3 +1,4 @@
+import { AdmissionTransport } from "./admission-transport";
 import { useSandboxReadyDeadline, SANDBOX_READY_TIMEOUT_MS } from "./use-sandbox-ready-deadline";
 import { createAppToolDiscovery } from "./app-tool-discovery";
 import { useFullscreenDismissal } from "./use-fullscreen-dismissal";
@@ -44,7 +45,6 @@ import {
 } from "@mcpjam/sdk/browser";
 import {
   AppBridge,
-  PostMessageTransport,
   type McpUiHostContext,
   type McpUiResourceCsp,
   type McpUiResourcePermissions,
@@ -814,7 +814,14 @@ export function MCPAppsRenderer(props: MCPAppsRendererProps) {
   return <PersistentMCPAppsRendererRegistration {...props} />;
 }
 
-export function MCPAppsRendererSurface({
+export function MCPAppsRendererSurface(props: MCPAppsRendererProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <MCPAppsRendererSurfaceAttempt key={attempt} {...props} retrying={attempt > 0} retryAdmission={() => setAttempt(n => n + 1)} />;
+}
+
+function MCPAppsRendererSurfaceAttempt({
+  retryAdmission,
+  retrying,
   appToolSourceLabel,
   hostInputPending = false,
   chatSessionId,
@@ -867,7 +874,7 @@ export function MCPAppsRendererSurface({
   hostManagedPresentation = false,
   persistentSurfaceId,
   persistentSurfaceInitialToolCallId,
-}: MCPAppsRendererProps) {
+}: MCPAppsRendererProps & { retryAdmission: () => void; retrying: boolean }) {
   const sandboxRef = useRef<SandboxedIframeHandle>(null);
 
   // Replay (host → guest): pending step requests keyed by a monotonic id. The
@@ -958,6 +965,10 @@ export function MCPAppsRendererSurface({
   // minimal projections it inspects (sandbox overrides + hostInfo override).
   const activeMcpProfileKey = environment.profileKey;
   const profileSandbox = environment.profileSandbox;
+  // Which ways of offering app-provided tools this client supports. Read once
+  // per bridge by discovery; keyed on the profile so a change rebuilds it.
+  const appToolsMcpApps = environment.profileAppTools?.mcpApps !== false;
+  const appToolsWebmcp = environment.profileAppTools?.webmcp !== false;
   const profileHostInfo = environment.profileHostInfo;
   const hostCapabilitiesOverrideKey = useMemo(
     () => resolvers.stableStringifyJson(hostCapabilitiesOverride ?? null),
@@ -1831,6 +1842,7 @@ export function MCPAppsRendererSurface({
   const displayWidgetIdRef = useRef(displayWidgetId);
   const pipWidgetIdRef = useRef(pipWidgetId);
   const ownsPipDisplayModeRef = useRef(ownsPipDisplayMode);
+  const blockModelOnlyCallsRef = useRef(environment.blockModelOnlyCalls);
   const toolsMetadataRef = useRef(toolsMetadata);
   const onModelContextUpdateRef = useRef(onModelContextUpdate);
 
@@ -2381,7 +2393,8 @@ export function MCPAppsRendererSurface({
     onError: error => logWidgetDebug("ui-to-host", "debug/app-tools-list-failed", {
       error: error instanceof Error ? error.message : String(error),
     }),
-  }), [appToolsRegistry, chatSessionId, readModelChatSessionId, logWidgetDebug, readAppToolPresentation]);
+    policy: () => ({ mcpApps: appToolsMcpApps, webmcp: appToolsWebmcp }),
+  }), [appToolsRegistry, chatSessionId, readModelChatSessionId, logWidgetDebug, readAppToolPresentation, appToolsMcpApps, appToolsWebmcp]);
   const refreshAppProvidedTools = useCallback((bridge: AppBridge, bridgeId: string, options: {
     force?: boolean; surface?: "inline" | "modal";
     getIframeElement?: () => HTMLIFrameElement | null; isLive?: () => boolean;
@@ -3378,6 +3391,7 @@ export function MCPAppsRendererSurface({
     displayWidgetIdRef.current = displayWidgetId;
     pipWidgetIdRef.current = pipWidgetId;
     ownsPipDisplayModeRef.current = ownsPipDisplayMode;
+    blockModelOnlyCallsRef.current = environment.blockModelOnlyCalls;
     toolsMetadataRef.current = toolsMetadata;
     onModelContextUpdateRef.current = onModelContextUpdate;
     onRequestTeardownRef.current = onRequestTeardown;
@@ -3399,6 +3413,7 @@ export function MCPAppsRendererSurface({
     pipWidgetId,
     ownsPipDisplayMode,
     toolsMetadata,
+    environment.blockModelOnlyCalls,
     onModelContextUpdate,
     onRequestTeardown,
     onConfirmDownload,
@@ -3415,6 +3430,7 @@ export function MCPAppsRendererSurface({
       registerHostBridgeHandlers(bridge, {
         effectiveHostCapabilities,
         getMatrix: () => mcpAppsCapabilitiesRef.current,
+        getBlockModelOnlyCalls: () => blockModelOnlyCallsRef.current,
         getToolMetadata: (name) => toolsMetadataRef.current?.[name],
         getToolCallId: () => toolCallIdRef.current,
         nextInvocationSequence: () => appToolInvocationSequenceRef.current++,
@@ -3508,6 +3524,7 @@ export function MCPAppsRendererSurface({
               // the user hasn't dismissed fullscreen, and this is one-shot.
               if (
                 appCaps?.tools &&
+                (appToolsMcpApps || appToolsWebmcp) &&
                 !hasAutoPromotedForAppToolsRef.current &&
                 !userPreferInlineRef.current &&
                 declaredAppModes?.includes("fullscreen")
@@ -3883,6 +3900,8 @@ export function MCPAppsRendererSurface({
       setIsReady,
       logWidgetDebug,
       refreshAppProvidedTools,
+      appToolsMcpApps,
+      appToolsWebmcp,
       hasResourceReadV2,
       effectiveHostCapabilitiesKey,
       hasOwnedModelContext,
@@ -3975,7 +3994,7 @@ export function MCPAppsRendererSurface({
     const pendingRpcMethods = new Map<string | number, string>();
 
     const transport = new LoggingTransport(
-      new PostMessageTransport(iframe.contentWindow, iframe.contentWindow),
+      new AdmissionTransport(() => !sandboxRef.current || Boolean(sandboxRef.current?.blocked?.()), iframe.contentWindow),
       {
         onSend: (message) => {
           const method = extractMethod(message, "mcp-apps");
@@ -4681,7 +4700,10 @@ export function MCPAppsRendererSurface({
     <SandboxedIframe
       ref={sandboxRef}
       html={bridgeTransportReady ? widgetHtml : null}
+      onRetryAdmission={retryAdmission}
       viewAdmission={host.services.prepareSandboxView ? {
+        retrying,
+        reportRecovery: host.services.reportRecovery,
         services: host.services,
         request: {
           source: sandboxSource, sourceReceipt,
@@ -4693,7 +4715,7 @@ export function MCPAppsRendererSurface({
       } : undefined}
       // A new bridge always gets a freshly loaded guest to initialize it.
       reloadKey={bridgeGeneration}
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
       // Browser-enforced CSP / Permission Policy MUST receive the resolved
       // values, not the raw resource declaration. `effectiveSandbox` runs the
       // shared resolver (mode → restrictTo intersect → hosted-mode clamp);

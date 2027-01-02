@@ -1,6 +1,6 @@
 # Converted from promptfooconfig.yaml by an agent following the
 # mcpjam-eval-import skill. Validated offline with:
-#   npx mcpjam cloud eval validate --file suite.yaml --format human
+#   npx @mcpjam/cli cloud eval validate --file suite.yaml --format human
 schemaVersion: "1"
 mode: agentWorkflow
 reportingMode: standard

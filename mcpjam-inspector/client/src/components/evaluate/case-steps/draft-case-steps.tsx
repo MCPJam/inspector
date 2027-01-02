@@ -7,11 +7,11 @@
  *   to suite.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "convex/react";
 import type { CaseSaveForm } from "@/components/evals/case-save-payload";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import type { EvalSuite } from "@/components/evals/types";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import {
   useSuiteCapabilities,
   type SuiteCapabilities,
@@ -179,10 +179,10 @@ export function GeneratedDraftSteps({
   readOnly: boolean;
 }) {
   const canQuery = useActorCanQuery();
-  const suite = useQuery(
-    "testSuites:getTestSuite" as never,
-    canQuery ? ({ suiteId: scope.suiteId } as never) : "skip",
-  ) as EvalSuite | null | undefined;
+  const { data: suite } = useSoftQuery<EvalSuite | null>(
+    "testSuites:getTestSuite",
+    canQuery ? { suiteId: scope.suiteId } : "skip",
+  );
   const capabilities = useSuiteCapabilities(scope.suiteId).capabilities;
   const { draft, onDraftChange } = useGeneratedDraftSteps(scope, generated);
   if (!suite) return null;

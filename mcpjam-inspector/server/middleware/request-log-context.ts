@@ -7,8 +7,14 @@ import {
   resolveRelease,
   type RequestLogContext,
 } from "../utils/log-events.js";
+import { HOSTED_MODE } from "../config.js";
+import { captureProjectsTransaction } from "../utils/projects-transaction.js";
+import { recordDesktopResponse } from "../../shared/desktop-response.js";
+import { createRequestTrace } from "../utils/request-trace.js";
 import { getRequestLogger } from "../utils/request-logger.js";
 import { logger } from "../utils/logger.js";
+import { withRequestAnalytics } from "../utils/request-analytics.js";
+import { legacyLogContext } from "../utils/legacy-log-context.js";
 import { classifyError } from "../utils/error-classify.js";
 import { describeError } from "@mcpjam/sdk";
 import { maybeCaptureOriginError } from "../utils/error-origin-capture.js";
@@ -154,6 +160,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
     release: resolveRelease(),
     component: "http",
     requestId,
+    ...(HOSTED_MODE ? createRequestTrace() : {}),
     route: "pending",
     method: c.req.method,
     authType: "unknown",
@@ -164,7 +171,13 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
 
   let thrown: unknown = null;
   try {
-    await next();
+    const pattern = matchedRoutes(c)
+      .slice(c.req.routeIndex + 1)
+      .find((route) => !route.path.endsWith("*"))?.path;
+    await legacyLogContext.run(
+      { route: pattern ?? "unmatched", method: c.req.method, requestId },
+      () => withRequestAnalytics(c, next),
+    );
   } catch (err) {
     thrown = err;
   }
@@ -229,6 +242,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
         if (closedEmitted) return;
         closedEmitted = true;
         const durationMs = Date.now() - startedAt;
+        recordDesktopResponse(targetRoute ?? route, status, durationMs, outcome);
         // Guarded extraction: a rejection reason can be a value whose
         // message getter or string coercion throws (Proxy trap, null-proto
         // object). Letting that escape here would swallow the closed row AND
@@ -294,6 +308,8 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
       : 500
     : status;
 
+  recordDesktopResponse(targetRoute ?? route, effectiveStatus, durationMs);
+  captureProjectsTransaction(enriched, startedAt, durationMs, effectiveStatus);
   recordV1Usage(c, {
     route: targetRoute ?? route,
     status: effectiveStatus,

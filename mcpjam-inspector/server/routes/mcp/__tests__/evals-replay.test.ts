@@ -11,6 +11,7 @@ const {
   startSuiteRunWithRecorderMock,
   runEvalSuiteWithAiSdkMock,
   disconnectAllServersMock,
+  classifyAuthKitBearerMock,
 } = vi.hoisted(() => ({
   convexQueryMock: vi.fn(),
   captureToolSnapshotForEvalAuthoringMock: vi.fn(),
@@ -19,6 +20,12 @@ const {
   startSuiteRunWithRecorderMock: vi.fn(),
   runEvalSuiteWithAiSdkMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
+  classifyAuthKitBearerMock: vi.fn(),
+}));
+
+vi.mock("../../../services/authkit-jwt.js", async (original) => ({
+  ...(await original<typeof import("../../../services/authkit-jwt.js")>()),
+  classifyAuthKitBearer: classifyAuthKitBearerMock,
 }));
 
 vi.mock("@mcpjam/sdk", async () => {
@@ -76,6 +83,7 @@ function createApp() {
 describe("mcp replay route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
     convexQueryMock.mockResolvedValue({
       suiteId: "suite-1",
       hasServerReplayConfig: true,
@@ -138,6 +146,26 @@ describe("mcp replay route", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("opts a verified desktop session into exact replay without an observation", async () => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "route-test-service-token");
+    classifyAuthKitBearerMock.mockResolvedValueOnce({
+      kind: "verified", sub: "user", sid: "session",
+    });
+    const response = await createApp().request("/api/mcp/evals/replay-run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runId: "source-run", convexAuthToken: "token-123" }),
+    });
+    expect(response.status).toBe(200);
+    expect(startSuiteRunWithRecorderMock).toHaveBeenCalledWith(
+      expect.objectContaining({ replayedFromRunId: "source-run", suiteServerSkills: true }),
+    );
+    expect(startSuiteRunWithRecorderMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "evalServerSkillObservationId",
+    );
   });
 
   it("stores replay config on the new run and executes with replay-config server ids", async () => {

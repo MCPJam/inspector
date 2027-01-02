@@ -13,7 +13,8 @@ import {
  * host-denial 403, which gets `NetworkAccessError` instead.
  *
  * Self-contained inline styles for the same reason as NetworkAccessError: this
- * renders before the app/providers (and their CSS) mount.
+ * renders before the app/providers mount. The app CSS, Tailwind's preflight
+ * included, is already loaded, so the logo is a block box and needs auto margins.
  */
 export function GenericBootstrapError() {
   return (
@@ -42,7 +43,12 @@ export function GenericBootstrapError() {
         <img
           src="/mcp_jam.svg"
           alt="MCPJam Logo"
-          style={{ width: "120px", height: "auto", marginBottom: "1.5rem" }}
+          style={{
+            width: "120px",
+            height: "auto",
+            display: "block",
+            margin: "0 auto 1.5rem",
+          }}
         />
         <h1 style={{ color: "#dc2626", marginBottom: "0.5rem" }}>
           MCPJam couldn't start

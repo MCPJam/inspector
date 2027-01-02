@@ -74,8 +74,10 @@ describe("web routes — mcpjam-agent is UI-only", () => {
     // The platform tools mutate the workspace server-side and invisibly —
     // exactly what a surface whose premise is "you can watch me work" must
     // not do.
-    await postAgentTurn();
+    const args = await postAgentTurn();
     expect(Object.keys(managerConfigs[0])).toEqual(["mcpjam-docs", "mcp-spec"]);
+    expect(args.runtime).toMatchObject({ isGuest: false, hostedMode: true });
+    expect(args.runtime.maxSteps).toBeGreaterThan(0);
   });
 
   it("selects both read-only knowledge servers", async () => {

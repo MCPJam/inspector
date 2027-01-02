@@ -30,7 +30,34 @@ describe("OAuthAuthorizationModal", () => {
     vi.restoreAllMocks();
   });
 
-  it("closes immediately after Electron opens the system browser", async () => {
+  it.each([true, false])(
+    "declines non-web destinations (desktop: %s)",
+    (desktop) => {
+      window.isElectron = desktop;
+      const popup = vi.spyOn(window, "open").mockReturnValue(null);
+      const onOpenChange = vi.fn();
+      const onInvalidUrl = vi.fn();
+      render(
+        <OAuthAuthorizationModal
+          open
+          authorizationUrl="urn:example:placeholder"
+          onOpenChange={onOpenChange}
+          onInvalidUrl={onInvalidUrl}
+        />,
+      );
+      expect(openExternal).not.toHaveBeenCalled();
+      expect(popup).not.toHaveBeenCalled();
+      expect(onInvalidUrl).toHaveBeenCalledWith(
+        expect.stringMatching(/HTTP or HTTPS/),
+      );
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    },
+  );
+
+  it.each([
+    "https://auth.example.com/authorize",
+    "http://localhost:4200/authorize",
+  ])("closes after Electron opens %s", async (authorizationUrl) => {
     const onOpenChange = vi.fn();
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
 
@@ -40,14 +67,12 @@ describe("OAuthAuthorizationModal", () => {
       <OAuthAuthorizationModal
         open={true}
         onOpenChange={onOpenChange}
-        authorizationUrl="https://auth.example.com/authorize"
+        authorizationUrl={authorizationUrl}
       />,
     );
 
     await waitFor(() => {
-      expect(openExternal).toHaveBeenCalledWith(
-        "https://auth.example.com/authorize",
-      );
+      expect(openExternal).toHaveBeenCalledWith(authorizationUrl);
     });
     await waitFor(() => {
       expect(onOpenChange).toHaveBeenCalledWith(false);

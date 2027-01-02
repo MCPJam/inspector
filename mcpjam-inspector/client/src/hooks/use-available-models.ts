@@ -1,4 +1,6 @@
+import { hasReadyOrgDefault } from "@/components/chat-v2/shared/org-ai-policy";
 import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { useMemo } from "react";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import type { ModelDefinition } from "@/shared/types";
@@ -11,6 +13,7 @@ import { useDetectedOllamaModels } from "@/hooks/use-detected-ollama-models";
 import { composeAvailableModels } from "@/components/chat-v2/shared/available-models";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
+  useCreditOrganizationId,
   useFreeTierOnly,
   useOutOfCreditsReason,
 } from "@/hooks/useCreditBalance";
@@ -55,6 +58,7 @@ export function useAvailableModels(options?: {
    * the list holds only organization models (and may be empty).
    */
   requireOrgKeys: boolean;
+  orgDefaultReady: boolean;
   /**
    * Opens the scoped organization's AI providers. Present only while the
    * organization requires its own keys and the viewer may manage its
@@ -78,6 +82,7 @@ export function useAvailableModels(options?: {
   /** Why the MCPJam rows are locked ("Out of MCPJam credits · resets in
    * 3h"), or null while the org can spend. */
   outOfCreditsReason: string | null;
+  creditOrganizationId?: string;
   /**
    * The organization's key policy has not answered yet, or it is on and the
    * selections capability has not. `requireOrgKeys` reads false until then,
@@ -109,7 +114,8 @@ export function useAvailableModels(options?: {
   const { isOllamaRunning, ollamaModels } =
     useDetectedOllamaModels(getOllamaBaseUrl);
   // Why the MCPJam rows are locked ("… · resets in 3h"), or null.
-  const outOfCreditsReason = useOutOfCreditsReason(organizationId);
+  const creditOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCreditsReason = useOutOfCreditsReason(creditOrganizationId);
   const outOfCredits = outOfCreditsReason !== null;
   const freeTierOnly = useFreeTierOnly(organizationId);
   const { hostedCatalog } = useHostedModelCatalog();
@@ -162,11 +168,20 @@ export function useAvailableModels(options?: {
   const pending =
     hostedOrgModelConfig?.pending === true ||
     (requireOrgKeys && modelSelectionsCapability === undefined);
+  const claudeWeb = options?.harnessTargets?.some((target) => target?.harnessId === "claude-web") === true;
+  const claudeWebModels = useMemo(
+    () => (claudeWeb ? claudeWebModelRows(savedModelIds) : []),
+    [claudeWeb, savedModelIds],
+  );
   return {
-    availableModels: [...baseModels, ...cursor.models],
+    availableModels: withClaudeWebRows([...baseModels, ...cursor.models], claudeWebModels),
     modelSelectionsSupported,
     outOfCreditsReason,
+    creditOrganizationId,
     requireOrgKeys,
+    orgDefaultReady:
+      requireOrgKeys &&
+      hasReadyOrgDefault(hostedOrgModelConfig?.aiReadiness?.operations),
     pending: pending || cursor.pending,
     ...(requireOrgKeys && manageOrgProviders
       ? { onManageOrgProviders: manageOrgProviders }

@@ -253,6 +253,13 @@ describe("validateField", () => {
     expect(validateField(f, "abc")).toBeNull();
   });
 
+  it("counts Unicode code points for JSON Schema length bounds", () => {
+    const f = field({ minLength: 2, maxLength: 2 });
+    expect(validateField(f, "😀")).toBe("f must be at least 2 characters");
+    expect(validateField(f, "😀a")).toBeNull();
+    expect(validateField(f, "😀ab")).toBe("f must be at most 2 characters");
+  });
+
   it("enforces patterns with a non-backtracking engine", () => {
     expect(validateField(field({ pattern: "^ab" }), "xy")).toBe(
       "f does not match the required pattern",

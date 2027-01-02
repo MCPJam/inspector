@@ -192,6 +192,7 @@ export type JudgeSecondPassIterationRow = {
    * guessed one.
    */
   authoredCase?: {
+    acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     isNegativeTest?: boolean;
     expectedOutput?: string;
     expectedToolCalls?: readonly unknown[];

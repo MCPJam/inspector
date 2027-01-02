@@ -1,53 +1,43 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@mcpjam/design-system/popover";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Textarea } from "@mcpjam/design-system/textarea";
-import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
+import { readEnvironmentErrorPayload } from "@/lib/environment-error";
 import { toast } from "@/lib/toast";
-import {
-  JourneyEnvironmentsEditor,
-  JourneyGradingEditor,
-  type JourneyListJourney,
-} from "./journey-list";
+import type { JourneyListJourney } from "./journey-list";
+import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
+
+const DEFAULT_SAVE_ERROR = "Couldn’t save goal changes. Try again.";
+
+function editGoalErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "data" in error) {
+    return readEnvironmentErrorPayload(error.data, DEFAULT_SAVE_ERROR).message;
+  }
+  return DEFAULT_SAVE_ERROR;
+}
+
+type PersonaGoal = Pick<JourneyListJourney, "_id" | "goal">;
 
 export function SwarmPersonaGoals({
   journeys,
-  projectId,
-  environments = [],
-  environmentsEnabled,
   onSave,
 }: {
-  journeys: JourneyListJourney[];
-  projectId: string;
-  environments?: ProjectEnvironmentView[];
-  environmentsEnabled: boolean;
+  journeys: PersonaGoal[];
   onSave: (id: string, goal: string) => Promise<void>;
 }) {
   if (!journeys.length) {
     return (
-      <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         No goals yet.
       </p>
     );
   }
   return (
-    <ul className="divide-y divide-border/40 border-y border-border/40">
+    <ul className="divide-y divide-border/40">
       {journeys.map((journey) => (
-        <li key={journey._id} className="flex items-center gap-2 py-2">
-          <p className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
-            {journey.goal}
-          </p>
-          <EditGoal journey={journey} onSave={onSave}>
-            {environmentsEnabled && Boolean(journey.environmentIds?.length) && (
-              <JourneyEnvironmentsEditor restoreFocus {...{ projectId, journey, environments }} />
-            )}
-            <JourneyGradingEditor restoreFocus {...{ journey, projectId }} />
-          </EditGoal>
+        <li key={journey._id} className="py-2">
+          <EditGoal journey={journey} onSave={onSave} />
         </li>
       ))}
     </ul>
@@ -57,51 +47,99 @@ export function SwarmPersonaGoals({
 function EditGoal({
   journey,
   onSave,
-  children,
 }: {
-  journey: JourneyListJourney;
+  journey: PersonaGoal;
   onSave: (id: string, goal: string) => Promise<void>;
-  children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string>();
+  // The goal text the editor opened with. Save compares against this, not the
+  // live `journey.goal`: a teammate's rename while the editor is open must not
+  // make the untouched draft look like an edit and write the old text back.
+  const [opened, setOpened] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const restoreFocus = useRef(false);
+  const errorId = useId();
+  const close = () => {
+    restoreFocus.current = true;
+    setError(null);
+    setDraft(undefined);
+  };
+  if (draft === undefined) {
+    return (
+      <Button
+        variant="ghost"
+        className="h-auto min-h-8 w-full justify-between px-2 text-left whitespace-normal"
+        ref={(trigger) => {
+          if (trigger && restoreFocus.current) {
+            trigger.focus();
+            restoreFocus.current = false;
+          }
+        }}
+        aria-label={`Edit goal: ${journey.goal}`}
+        onClick={() => {
+          setOpened(journey.goal);
+          setDraft(journey.goal);
+        }}
+      >
+        <span className="min-w-0 [overflow-wrap:anywhere]">{journey.goal}</span>
+        <Pencil className="text-muted-foreground" />
+      </Button>
+    );
+  }
+  const goal = draft.trim();
+  const limitError = textLimitError(draft, GOAL_MAX_CHARS);
+  const fieldError = limitError ?? error;
   return (
-    <Popover open={open} onOpenChange={(next) => !saving && setOpen(next)}>
-      <PopoverTrigger asChild>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-7 shrink-0"
-          aria-label={`Edit goal: ${journey.goal}`}
-        >
-          <Pencil />
+    <form
+      aria-label="Edit goal"
+      className="space-y-2"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (saving || !goal || goal === opened || limitError) return;
+        setSaving(true);
+        setError(null);
+        try {
+          await onSave(journey._id, goal);
+          close();
+        } catch (err) {
+          const message = editGoalErrorMessage(err);
+          setError(message);
+          toast.error(message);
+        } finally {
+          setSaving(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !saving) close();
+      }}
+    >
+      <Textarea
+        aria-label="Goal"
+        autoFocus
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          if (error) setError(null);
+        }}
+        readOnly={saving}
+        required
+        aria-invalid={fieldError !== null}
+        aria-describedby={fieldError ? errorId : undefined}
+      />
+      <FieldError id={errorId}>{fieldError}</FieldError>
+      <div className="flex justify-end gap-2">
+        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={close}>
+          Cancel
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Edit goal">
-        <form
-          className="space-y-2"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            const goal = String(new FormData(event.currentTarget).get("goal") ?? "").trim();
-            if (saving || !goal) return;
-            setSaving(true);
-            try {
-              if (goal !== journey.goal) await onSave(journey._id, goal);
-              setOpen(false);
-            } catch {
-              toast.error("Couldn’t save goal changes. Try again.");
-            } finally {
-              setSaving(false);
-            }
-          }}
+        <Button
+          type="submit"
+          size="sm"
+          disabled={saving || !goal || goal === opened || limitError !== null}
         >
-          <Textarea aria-label="Goal" name="goal" defaultValue={journey.goal} disabled={saving} required />
-          <div className="flex justify-end">
-            <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
-          </div>
-        </form>
-        <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">{children}</div>
-      </PopoverContent>
-    </Popover>
+          {saving ? "Saving…" : "Save changes"}
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -48,6 +48,17 @@ export {
   type HostCompatCatalogEnvelope,
 } from "./catalog-schema.js";
 export {
+  EXTENSION_KEYS,
+  EXTENSION_SUPPORT_LEVELS,
+  extensionProbeResultSchema,
+  PROBER_RUN_HOSTS,
+  proberRunUrl,
+  type ExtensionCheck,
+  type ExtensionKey,
+  type ExtensionProbeResult,
+  type ExtensionSupportLevel,
+} from "./extension-probe-result.js";
+export {
   fetchHostCompatCatalog,
   type FetchHostCompatCatalogOptions,
   type FetchHostCompatCatalogResult,
