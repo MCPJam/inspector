@@ -1,6 +1,7 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { initialAppState } from "@/state/app-types";
+import { initialAppState, type AppAction } from "@/state/app-types";
+import { ErrorCard } from "@/components/ui/error-card";
 import { writePendingQuickConnect } from "@/lib/quick-connect-pending";
 import {
   captureOAuthCallbackFromUrl,
@@ -513,4 +514,55 @@ describe("useAppState pending OAuth marker org preference", () => {
 
     expect(result.current.activeOrganizationId).toBe("org-other");
   });
+});
+
+it("titles the card Sign-in cancelled when Back leaves a hosted sign-in", async () => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  window.history.replaceState({}, "", "/servers");
+  loadAppStateMock.mockReturnValue(createLoadedAppState());
+  saveAppStateMock.mockResolvedValue(undefined);
+  useProjectStateMock.mockReturnValue(projectStateValue);
+  let dispatch: (action: AppAction) => void = () => {};
+  useServerStateMock.mockImplementation((args) => {
+    dispatch = args.dispatch;
+    return serverStateValue;
+  });
+  localStorage.setItem(
+    "mcp-hosted-oauth-pending",
+    JSON.stringify({
+      surface: "project",
+      serverName: "demo-server",
+      serverUrl: "https://example.com/mcp",
+      startedAt: Date.now(),
+    }),
+  );
+  renderHook(() =>
+    useAppState({
+      currentUserId: "user-1",
+      currentActorKey: "user-1",
+      routeOrganizationId: undefined,
+      hasOrganizations: false,
+      isLoadingOrganizations: false,
+      validOrganizations: [],
+    }),
+  );
+  act(() =>
+    dispatch({
+      type: "CONNECT_REQUEST",
+      name: "demo-server",
+      config: { url: "https://example.com/mcp" },
+      select: true,
+    }),
+  );
+  const pageShow = new Event("pageshow");
+  Object.defineProperty(pageShow, "persisted", { value: true });
+  act(() => void window.dispatchEvent(pageShow));
+
+  const server =
+    useProjectStateMock.mock.calls.at(-1)?.[0].appState.servers["demo-server"];
+  expect(server.connectionStatus).toBe("failed");
+  render(<ErrorCard error={server.lastNormalizedError} density="row" />);
+  expect(screen.getByText("Sign-in cancelled")).toBeInTheDocument();
+  expect(screen.queryByText("Connection error")).toBeNull();
 });
