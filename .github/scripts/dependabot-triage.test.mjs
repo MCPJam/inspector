@@ -10,7 +10,15 @@ const approval = { user: human, commit_id: SHA, state: 'APPROVED' };
 const green = (name) => ({ name, app: { id: 15368 }, head_sha: SHA, status: 'completed', conclusion: 'success' });
 const core = ['Run Tests', 'Build and Test', 'Dependency intake'];
 const lanes = ['cli', 'sdk-1', 'sdk-2', 'sdk-3'].map((l) => green(`Package tests (${l})`));
-const checks = [...core, 'Package tests (rest)'].map(green);
+const checks = [
+  ...core,
+  'Package tests (rest)',
+  'Lint and repo checks',
+  'Typecheck packages',
+  'Typecheck Inspector client',
+  'Typecheck Inspector server',
+  'Build Inspector',
+].map(green);
 const python = [
   'Python SDK',
   'Python SDK (macos-latest, 3.11)',
@@ -579,4 +587,14 @@ test('the commits API limit never admits an incomplete history', async () => {
   const { results, writes } = await decide({ pr: pull({ commits: 251 }), commits });
   assert.equal(results[0].action, 'hold');
   assert.deepEqual(writes, []);
+});
+
+test('canary verification fails unless that exact revision reaches the final gate', async () => {
+  const verify = { dryRun: true, requireReady: true, canarySha: SHA };
+  await assert.rejects(decide({}, { ...verify, canarySha: OTHER }), /canary/i);
+  await assert.rejects(decide({ finalRules: [] }, verify), /canary/i);
+  await assert.rejects(decide({ finalReviews: [] }, verify), /canary/i);
+  const { results, writes } = await decide({}, verify);
+  assert.deepEqual(writes, []);
+  assert.equal(results[0].outcome, 'eligible (dry run)');
 });

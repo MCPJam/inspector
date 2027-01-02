@@ -157,6 +157,15 @@ function coveringChecks(pr, changes) {
     return null;
   const scope = repositoryScope(files);
   const required = [...CORE, ...scope.rest_lanes.map((l) => `Package tests (${l})`)];
+  if (scope.build) {
+    required.push(
+      'Lint and repo checks',
+      'Typecheck packages',
+      'Typecheck Inspector client',
+      'Typecheck Inspector server',
+      'Build Inspector',
+    );
+  }
   if (files.some((file) => file.startsWith('examples/'))) required.push('Build examples');
   for (let n = 1; n <= scope.inspector_shards; n++) {
     required.push(n <= 6 ? `Inspector Tests ${n}/6` : `Inspector Tests (shard ${n}/18)`);
@@ -366,6 +375,10 @@ export async function run({
       // A lost response could conceal a completed merge. Never try a second PR.
       if (!dryRun) break;
     }
+  }
+  if (requireReady && dryRun && canarySha &&
+      !results.some(r => r.sha === canarySha && r.outcome === 'eligible (dry run)')) {
+    throw Error('Selected canary was missing or ineligible. Check the triage results above.');
   }
   return results;
 }
