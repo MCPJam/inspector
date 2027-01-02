@@ -7,9 +7,14 @@ import { verifyAttestation } from "../../../../../scripts/local-harness-publicat
 
 // A stand-in `gh` on PATH. It records overlapping runs (mkdir is atomic), and
 // answers by the asset's name: `init-*` fails to start the verifier on its
-// first call, `bad-*` is a real verdict, anything else verifies.
+// first call, `limit-*` hits the GitHub quota and `bad-*` is a real verdict.
 const FAKE_GH = `#!/usr/bin/env bash
 dir="$FAKE_GH_DIR"
+if [ "$1" = api ] && [ "$2" = rate_limit ]; then
+  echo checked >> "$dir/quota"
+  echo "$FAKE_GH_QUOTA"
+  exit 0
+fi
 echo "$3" >> "$dir/calls"
 if ! mkdir "$dir/lock" 2>/dev/null; then echo overlap >> "$dir/overlaps"; fi
 sleep 0.05
@@ -20,6 +25,12 @@ case "$name" in
     if [ ! -f "$dir/init-seen-$name" ]; then
       touch "$dir/init-seen-$name"
       echo "Error: failed to choose verifier based on provided bundle issuer: public good verifier is not available (initialization may have failed)" >&2
+      exit 1
+    fi ;;
+  limit-*)
+    if [ ! -f "$dir/rate-seen-$name" ]; then
+      touch "$dir/rate-seen-$name"
+      echo "Error: HTTP 403: API rate limit exceeded for installation. (https://api.github.com/repos/MCPJam/inspector/attestations/sha256:test)" >&2
       exit 1
     fi ;;
   bad-*) echo "Error: verifying with issuer: no matching attestation" >&2; exit 1 ;;
@@ -38,11 +49,13 @@ describe("verifyAttestation", () => {
     path = process.env.PATH;
     process.env.PATH = `${dir}:${path}`;
     process.env.FAKE_GH_DIR = dir;
+    process.env.FAKE_GH_QUOTA = "1\t1";
   });
 
   afterEach(() => {
     process.env.PATH = path;
     delete process.env.FAKE_GH_DIR;
+    delete process.env.FAKE_GH_QUOTA;
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -67,8 +80,29 @@ describe("verifyAttestation", () => {
   });
 
   it("reports a real verdict without retrying it", async () => {
-    const failure = await verifyAttestation(join(dir, "bad-d.tar.gz"), options, { backoffMs: 1 });
+    const failure = await verifyAttestation(join(dir, "bad-d.tar.gz"), options, {
+      backoffMs: 1,
+      rateLimitDeadline: Date.now() + 60_000,
+    });
     expect(failure).toMatch(/no matching attestation/);
     expect(read("calls")).toHaveLength(1);
+    expect(read("quota")).toEqual([]);
+  });
+
+  it("retries the same attestation when the GitHub quota has reset", async () => {
+    const asset = join(dir, "limit-a.tar.gz");
+    const failure = await verifyAttestation(asset, options, { rateLimitDeadline: Date.now() + 60_000 });
+    expect(failure).toBeNull();
+    expect(read("calls")).toEqual([asset, asset]);
+    expect(read("quota")).toEqual(["checked"]);
+  });
+
+  it("keeps the rate-limit failure when the reset is outside the retry budget", async () => {
+    process.env.FAKE_GH_QUOTA = `0\t${Math.ceil(Date.now() / 1000) + 700}`;
+    const asset = join(dir, "limit-b.tar.gz");
+    const failure = await verifyAttestation(asset, options, { rateLimitDeadline: Date.now() + 60_000 });
+    expect(failure).toMatch(/API rate limit exceeded for installation/);
+    expect(read("calls")).toEqual([asset]);
+    expect(read("quota")).toEqual(["checked"]);
   });
 });

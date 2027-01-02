@@ -45,6 +45,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { rateLimitWaitMs } from "../../.github/scripts/github-rate-limit.mjs";
 import { computeHarnessPackInputs } from "./check-local-harness-inputs.mjs";
 import { listPackHarnessIds, packAssetStem, packReleaseTag } from "./local-harness-pack-harnesses.mjs";
 import { PACK_TABLE_TARGETS, readAdvertisedTargets, readRuntimeCompat } from "./local-harness-pack-tables.mjs";
@@ -179,6 +180,25 @@ const execFileAsync = promisify(execFile);
  * collide while initializing it.
  */
 const SIGSTORE_INIT_FAILURE = /verifier is not available|no valid Sigstore verifiers|initialization may have failed/i;
+const INSTALLATION_RATE_LIMIT = /HTTP 403: API rate limit exceeded for installation\b/i;
+const ATTESTATION_RATE_LIMIT_DEADLINE =
+  Date.now() + Number(process.env.MCPJAM_ATTESTATION_RATE_LIMIT_WAIT_MS ?? 0);
+
+async function attestationRateLimitWaitMs(message) {
+  let headers = {};
+  try {
+    const { stdout } = await execFileAsync(
+      "gh", ["api", "rate_limit", "--jq", "[.resources.core.remaining, .resources.core.reset] | @tsv"],
+      { timeout: 10_000 },
+    );
+    const [remaining, reset] = stdout.trim().split("\t");
+    if (Number(remaining) > 0) return 0;
+    headers = { "x-ratelimit-reset": reset };
+  } catch (error) {
+    process.stderr.write(`Could not read the GitHub quota reset; using a fallback delay (${error?.code ?? "unknown"}).\n`);
+  }
+  return rateLimitWaitMs({ status: 403, message, response: { headers } });
+}
 
 async function verifyAttestationOnce(path, options) {
   try {
@@ -195,16 +215,29 @@ let verifyQueue = Promise.resolve(null);
 /**
  * Runs `gh attestation verify`; resolves to null when verified, else why not.
  * One at a time, so no two runs initialize the shared trust-root cache at
- * once, and an initialization failure is retried: it says nothing about the
- * bytes. Any other failure is the answer.
+ * once. Verifier initialization failures and opted-in GitHub quota waits
+ * are retried; neither is a verdict on the bytes.
  */
-export function verifyAttestation(path, options, { attempts = 3, backoffMs = 2000 } = {}) {
+export function verifyAttestation(
+  path,
+  options,
+  { attempts = 3, backoffMs = 2000, rateLimitDeadline = ATTESTATION_RATE_LIMIT_DEADLINE } = {},
+) {
   const run = verifyQueue.then(async () => {
     let failure = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       failure = await verifyAttestationOnce(path, options);
-      if (failure === null || !SIGSTORE_INIT_FAILURE.test(failure) || attempt === attempts) return failure;
-      await new Promise((resolve) => setTimeout(resolve, backoffMs * attempt));
+      if (failure === null || attempt === attempts) return failure;
+      if (INSTALLATION_RATE_LIMIT.test(failure) && Date.now() < rateLimitDeadline) {
+        const waitMs = await attestationRateLimitWaitMs(failure);
+        if (Date.now() + waitMs >= rateLimitDeadline) return failure;
+        process.stderr.write(`GitHub attestation API rate limit reached; retrying in ${Math.ceil(waitMs / 1000)} s.\n`);
+        if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      } else if (SIGSTORE_INIT_FAILURE.test(failure)) {
+        await new Promise((resolve) => setTimeout(resolve, backoffMs * attempt));
+      } else {
+        return failure;
+      }
     }
     return failure;
   });
