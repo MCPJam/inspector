@@ -683,7 +683,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   "auth/sign_in_cancelled": entry(
     "auth/sign_in_cancelled",
     "Sign-in cancelled",
-    "Authorization was cancelled before this server was approved.",
+    "Sign-in was cancelled before this server was approved.",
     ["You left the sign-in page before approving the request."],
     ["Connect again and approve the request in your browser."],
     "consent-required",
