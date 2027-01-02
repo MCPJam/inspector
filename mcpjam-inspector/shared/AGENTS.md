@@ -18,8 +18,10 @@ its subpaths by package name, and packages that run in both browser and Node.
   from the running Node's `builtinModules`, so an npm package that shares one
   (`events`, `buffer`, `url`) fails too.
 - No raw `@modelcontextprotocol/sdk`; use `@mcpjam/sdk`. Enforced by
-  `layers/no-raw-mcp-sdk-imports`. The three existing imports are suppressed
-  under that id in `eslint-suppressions.json`; do not add entries.
+  `layers/no-raw-mcp-sdk-imports`.
+  Take MCP zod schemas from `@modelcontextprotocol/core`, not
+  `@mcpjam/sdk/browser`: that entry pulls the model providers into the browser
+  harness bundle, and `upload-route-ratchet.test.ts` fails on their upload URLs.
 
 ## Rules
 
