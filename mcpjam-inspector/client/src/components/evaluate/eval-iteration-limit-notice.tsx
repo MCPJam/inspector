@@ -38,7 +38,7 @@ export function RunDisabledNotice({
   onClose,
 }: {
   reason: string;
-  onClose: () => void;
+  onClose: (options: { preserveDraft: boolean }) => void;
 }) {
   const limit = useContext(EvalIterationLimitContext);
   if (limit?.reason !== reason) {
@@ -48,7 +48,7 @@ export function RunDisabledNotice({
     <EvalIterationLimitNotice
       limit={limit}
       onOpen={() => {
-        onClose();
+        onClose({ preserveDraft: true });
         limit.open();
       }}
     />

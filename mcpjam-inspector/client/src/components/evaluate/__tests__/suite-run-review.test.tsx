@@ -218,6 +218,7 @@ describe("suite run review", () => {
       })).toBeDisabled();
       await userEvent.click(screen.getByRole("button", { name: "See upgrade options" }));
       expect(onClose).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledWith({ preserveDraft: true });
       expect(limit.open).toHaveBeenCalledOnce();
       expect(onStart).not.toHaveBeenCalled();
     },
