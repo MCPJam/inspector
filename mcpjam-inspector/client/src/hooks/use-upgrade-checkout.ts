@@ -12,11 +12,19 @@ import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { isUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import { track } from "@/lib/analytics";
+import type { BillingEntryPoint } from "@/lib/billing-entry-point";
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 /** Which wall the user was standing at. Drives the return confirmation copy. */
 export type UpgradeOrigin = "evals" | "credits" | "native_harness" | "sidebar";
+
+const UPGRADE_ENTRY_POINT: Record<UpgradeOrigin, BillingEntryPoint> = {
+  evals: "evals",
+  credits: "credit_limit",
+  native_harness: "native_harness",
+  sidebar: "sidebar_pro_card",
+};
 
 /**
  * Marks a hosted-checkout return so the confirmation lands on the surface the
@@ -316,6 +324,7 @@ export function useUpgradeCheckout({
 
   const selectInterval = useCallback(
     (nextInterval: BillingInterval) => {
+      if (nextInterval === interval) return;
       // The product choice happens first; telemetry is best-effort and cannot
       // prevent the selection even if the analytics SDK is unavailable.
       if (rememberInterval) setPreference(nextInterval);
@@ -325,6 +334,8 @@ export function useUpgradeCheckout({
         organization_id: organizationId,
         limit_kind: limitKind,
         origin,
+        entry_point: UPGRADE_ENTRY_POINT[origin],
+        previous_billing_interval: interval,
         billing_interval: nextInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
@@ -338,6 +349,7 @@ export function useUpgradeCheckout({
       canManageBilling,
       currentPlan,
       effectivePlan,
+      interval,
       limitKind,
       monthlySupported,
       organizationId,
@@ -384,6 +396,7 @@ export function useUpgradeCheckout({
     back.searchParams.set(UPGRADE_RETURN_ORIGIN_PARAM, origin);
 
     track("plan_limit_upgrade_clicked", {
+      entry_point: UPGRADE_ENTRY_POINT[origin],
       location: "plan_limit_dialog",
       organization_id: organizationId,
       limit_kind: limitKind,

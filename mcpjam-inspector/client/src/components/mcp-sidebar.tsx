@@ -83,6 +83,7 @@ import {
   isHostedTabBlocked,
   normalizeHostedHashTab,
 } from "@/lib/hosted-tab-policy";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { buildOrganizationPath, useAppNavigate, useCurrentPathname } from "@/lib/app-navigation";
 import { useLearnMore } from "@/hooks/use-learn-more";
 import {
@@ -893,7 +894,7 @@ export function MCPSidebar({
               }
               onExplorePlans={() =>
                 appNavigate(
-                  buildOrganizationPath(activeOrganizationId, "plans"),
+                  buildPlansEntryPath(activeOrganizationId, "sidebar_credits"),
                 )
               }
               onUpgradePlan={(tier) =>
