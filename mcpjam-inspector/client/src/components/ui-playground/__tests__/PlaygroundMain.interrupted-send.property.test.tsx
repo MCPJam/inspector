@@ -215,6 +215,16 @@ const settle = (work: () => void = () => {}) =>
   });
 
 const PROMPTS = { composer: "typed prompt", starter: "Starter chip prompt" };
+// The notices late replies are known to raise (use-chat-session.ts).
+const TARGET_CHANGED =
+  "The chat target changed while this message was being prepared. Send it again to run it against the current selection.";
+const CHAT_CHANGED =
+  "The chat changed while this message was being prepared. Send it again to run it in the current thread.";
+const knownNotices = (connection: string): Record<string, string[]> => ({
+  "server ids reply lands": [TARGET_CHANGED, CHAT_CHANGED],
+  "server ids reply fails": ["no server ids"],
+  "connection reply fails": [`Couldn't connect to ${connection}.`],
+});
 const devtools = createPlaygroundTools("playground", PLAYGROUND_TOOL_VIEWS);
 
 /** What the chat would post. Only these fields say where a turn lands. */
@@ -325,11 +335,16 @@ type Sent = {
   project: string;
   thread: string;
   switched: boolean;
-  /** Its own connection was disconnected while it waited. */
+  /** Its own connection was disconnected. */
   cut: boolean;
   allWorked: boolean;
 };
-type Late = { composerChanged: boolean; noticed: boolean };
+/** What one reply that completed after a switch did to the open project. */
+type Late = {
+  reply: string;
+  wrote: string | undefined;
+  notices: string[];
+};
 
 /** One order of events. `judge` names the rule it broke, if any. */
 async function runOrder(
@@ -357,7 +372,8 @@ async function runOrder(
       for (const reply of app.waiting) {
         for (const works of [true, false]) {
           steps.push(async () => {
-            draw.note(`${reply.what} reply ${works ? "lands" : "fails"}`);
+            const label = `${reply.what} reply ${works ? "lands" : "fails"}`;
+            draw.note(label);
             const before = {
               text: composer().value,
               toasts: world.toasts.length,
@@ -368,9 +384,11 @@ async function runOrder(
             await settle(() => reply.land(works));
             if (send!.switched) {
               draw.saw("completion after a switch");
+              const { value } = composer();
               late.push({
-                composerChanged: composer().value !== before.text,
-                noticed: world.toasts.length > before.toasts,
+                reply: label,
+                wrote: value === before.text ? undefined : value,
+                notices: world.toasts.slice(before.toasts),
               });
             }
           });
@@ -486,7 +504,7 @@ it("lands an interrupted send only where it was sent from, in every order", asyn
               .join()
           )
             return "a turn carries only its own project's servers";
-          if (!send.cut && request.selectedServerNames.join() !== connection)
+          if (request.selectedServerNames.join() !== connection)
             return "a turn reaches the connection it was sent from";
           draw.saw(`arrived through ${connection} in ${send.project}`);
         }
@@ -497,15 +515,21 @@ it("lands an interrupted send only where it was sent from, in every order", asyn
           if (composer !== PROMPTS[send.entry])
             return "a prompt dropped while the user stayed is in the composer";
         }
-        // How far the two known bugs reach. Counted here, judged below.
-        if (late.some((l) => l.composerChanged))
-          draw.saw(`bug: late reply wrote the ${send.entry} prompt`);
-        if (late.some((l) => l.noticed))
-          draw.saw("bug: late reply raised a notice");
-        // The starter chip breaks this one: see the failing rules below. Its
-        // fix drops the `entry` condition and judges notices here too.
-        if (send.entry === "composer" && late.some((l) => l.composerChanged))
-          return "a late completion leaves the composer as it was";
+        // Only known bugs are excused, each by exactly what it does: see the
+        // failing rules below. Their fixes drop these excuses.
+        const known = knownNotices(connection);
+        for (const { reply, wrote, notices } of late) {
+          if (wrote !== undefined) {
+            if (send.entry !== "starter" || wrote !== PROMPTS.starter)
+              return "a late completion leaves the composer as it was";
+            draw.saw("bug: late reply wrote the starter prompt");
+          }
+          for (const notice of notices) {
+            if (!known[reply]?.includes(notice))
+              return "a late completion raises no notice";
+            draw.saw(`bug: ${reply}: ${notice.split(/[.:]/)[0]}`);
+          }
+        }
       }),
     everyOrder,
   );
@@ -537,7 +561,7 @@ it.fails(
     await checkProperty(
       (draw) =>
         runOrder(draw, ({ late }) =>
-          late.some((l) => l.composerChanged)
+          late.some((l) => l.wrote !== undefined)
             ? "a late completion leaves the composer as it was"
             : undefined,
         ),
@@ -546,15 +570,24 @@ it.fails(
   },
 );
 
-// composer send on alpha, send, switch to second, server ids reply lands
-it.fails("shows nothing in the newly open project (Q-22329)", async () => {
+// Each is a composer send on alpha. The starter chip raises the same notices.
+it.fails.each([
+  // send, switch to second, server ids reply lands
+  { notice: TARGET_CHANGED, replay: [0, 0, 0, 2, 0] },
+  // send, switch to second, server ids reply fails
+  { notice: "no server ids", replay: [0, 0, 0, 2, 1] },
+  // send, switch to second, switch to first, server ids reply lands
+  { notice: CHAT_CHANGED, replay: [0, 0, 0, 2, 2, 0] },
+  // switch to second, send, switch to first, connection reply fails
+  { notice: "Couldn't connect to alpha.", replay: [0, 0, 1, 0, 2, 1] },
+])("raises no late notice: $notice (Q-22329)", async ({ notice, replay }) => {
   await checkProperty(
     (draw) =>
       runOrder(draw, ({ late }) =>
-        late.some((l) => l.noticed)
+        late.some((l) => l.notices.includes(notice))
           ? "a late completion raises no notice"
           : undefined,
       ),
-    { replay: [0, 0, 0, 2, 0] },
+    { replay },
   );
 });
