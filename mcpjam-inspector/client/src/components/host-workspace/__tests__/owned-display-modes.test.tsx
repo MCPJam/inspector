@@ -40,6 +40,8 @@ vi.mock("@mcpjam/widget-react", async (importOriginal) => ({
 vi.mock("@/components/chat-v2/thread/mcp-apps/use-widget-host", () => ({
   useWidgetHost: () => ({
     environment: {},
+    // The owned App's document is admitted through the host's own fetch.
+    services: { authFetch: vi.fn() },
     surface: {},
     resolvers: {
       resolveEffectiveMcpAppsCapabilities: () => ({

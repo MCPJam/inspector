@@ -169,6 +169,9 @@ import {
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,
@@ -203,6 +206,7 @@ import {
   exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
   deleteServerAccountOperation,
   PlatformApiClient,
   readServerResourceOperation,
@@ -306,6 +310,7 @@ import {
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import {
+  creditRefusalOf,
   describeOperationError,
   errorStructuredContent,
   MCP_RESULT_PROJECTIONS,
@@ -322,6 +327,7 @@ import {
   tagPlatformWidgetPayload,
   type PlatformWidgetView,
 } from "../shared/platform-widgets.js";
+import { platformPrivacyOptions } from "../platformPrivacy.js";
 import type { PlatformToolContext } from "../server.js";
 import type { SessionToolRegistrar } from "./sessionToolRegistrar.js";
 import {
@@ -389,6 +395,9 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,
@@ -431,6 +440,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   // exist is refused, so the delete never moves runs onto another account.
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
   deleteServerAccountOperation,
   callServerToolOperation,
   renderServerWidgetOperation,
@@ -746,6 +756,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
 
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
+  settle_held_send:
+    "A project admin must check the chat before settling a send. Use the CLI, SDK or REST.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
@@ -1044,6 +1056,7 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
 
   const client = new PlatformApiClient({
     baseUrl: context.runtimeEnv.PLATFORM_API_URL,
+    ...platformPrivacyOptions(context.telemetryOptedOut),
     getAuth: () => token,
     userAgent: "mcpjam-mcp-worker/0.2.0",
     // Declared on every eval-run launch this call may make, so a run started
@@ -1082,11 +1095,9 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
         // A dropped link is otherwise invisible: derivation never fails the
         // operation, so without this a broken policy or a malformed origin
         // silently removes every permalink and nothing anywhere says so.
-        onError: (error, operationName) => {
-          console.error(
-            `[platform-tools] could not build a permalink for ${operationName}:`,
-            error instanceof Error ? error.message : String(error)
-          );
+        onError: (_error, operationName) => {
+          const name = allOperationNames.has(operationName) ? operationName : "unknown";
+          console.error(`[platform-tools] could not build a permalink for ${name}`);
         },
       }
     );
@@ -1107,9 +1118,10 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
     }
     return response;
   } catch (error) {
+    const creditRefusal = creditRefusalOf(error, operation.name, input);
     return toolError(
-      describeOperationError(error),
-      errorStructuredContent(error)
+      describeOperationError(error, creditRefusal),
+      errorStructuredContent(error, creditRefusal)
     );
   }
 }

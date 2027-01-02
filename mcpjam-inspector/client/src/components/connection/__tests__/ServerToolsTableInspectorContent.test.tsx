@@ -53,6 +53,11 @@ describe("ServerToolsTableInspectorContent", () => {
       />,
     );
 
+    const inputHeading = screen.getByRole("heading", { name: "Input schema" });
+    expect(inputHeading).toHaveTextContent(/^Input schema$/);
+    expect(inputHeading.nextElementSibling?.textContent?.trim()).not.toBe(
+      "object",
+    );
     expect(screen.getByText("Path to inspect.")).toBeInTheDocument();
     expect(screen.getByText("integer | null")).toBeInTheDocument();
     expect(screen.getByText("Yes")).toBeInTheDocument();
@@ -63,6 +68,60 @@ describe("ServerToolsTableInspectorContent", () => {
       '"additionalProperties": false',
     );
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"$defs"');
+  });
+
+  it("shows output properties below the input table and keeps raw JSON available", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServerToolsTableInspectorContent
+        toolsData={makeToolsData([
+          makeTool("lookup", {
+            inputSchema: {
+              type: "object",
+              properties: { q: { type: "string" } },
+            },
+            outputSchema: {
+              type: "object",
+              properties: {
+                matches: { type: "array", items: { type: "string" } },
+                cursor: { type: "string" },
+              },
+              required: ["matches"],
+            },
+          }),
+        ])}
+      />,
+    );
+
+    const input = screen.getByRole("heading", { name: "Input schema" });
+    const output = screen.getByRole("heading", { name: "Output schema" });
+    expect(
+      input.compareDocumentPosition(output) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getAllByRole("columnheader", { name: "Parameter" }),
+    ).toHaveLength(2);
+    expect(screen.getByRole("row", { name: "matches array Yes" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "cursor string No" })).toBeVisible();
+
+    await user.click(screen.getByText("Raw output schema"));
+    expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
+      '"matches"',
+    );
+  });
+
+  it.each([
+    { type: "array", items: { type: "string" } },
+    { type: "string" },
+    { type: "object", properties: {} },
+  ])("shows raw JSON directly for a $type output without fields", (schema) => {
+    render(<SchemaSummary schema={schema} kind="output" />);
+
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByTestId("raw-output-schema")).toBeVisible();
+    expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
+      `"type": "${schema.type}"`,
+    );
   });
 
   it("labels only root-level required fields in composed schemas", async () => {
@@ -82,31 +141,19 @@ describe("ServerToolsTableInspectorContent", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(screen.queryByText("Optional")).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/root schema's required list.*raw schema/i),
-    ).toBeInTheDocument();
 
     await user.click(screen.getByText("Raw input schema"));
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"allOf"');
   });
 
-  it("renders descriptions as safe Markdown and copies the exact raw text", async () => {
+  it("shows the description string as plain text and copies that string", async () => {
     const user = userEvent.setup();
     const description = [
       "## Search",
       "",
       "Use `filter` to match names.",
       "",
-      "- First item",
-      "",
-      "```ts",
-      "const value = 1;",
-      "```",
-      "",
-      "![metrics pixel](https://thirdparty.example/pixel)",
-      "",
       "<img src=x onerror=alert(1)>",
-      "  final\tline",
     ].join("\n");
     const { container } = render(
       <ServerToolsTableInspectorContent
@@ -115,21 +162,12 @@ describe("ServerToolsTableInspectorContent", () => {
     );
 
     await user.click(screen.getByRole("tab", { name: "Description" }));
-    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
-    expect(screen.getByText("First item")).toBeInTheDocument();
-    expect(screen.getByText("filter").tagName).toBe("CODE");
-    expect(container.querySelector("pre code")?.textContent).toContain(
-      "const value = 1;",
-    );
+    expect(screen.getByTestId("tool-description").textContent).toBe(description);
     expect(
-      screen.getByText("metrics pixel (https://thirdparty.example/pixel)"),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Search" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Raw description")).not.toBeInTheDocument();
     expect(container.querySelector("img")).not.toBeInTheDocument();
-
-    await user.click(screen.getByText("Raw description"));
-    expect(screen.getByTestId("tool-description").textContent).toBe(
-      description,
-    );
 
     copyMock.mockClear();
     await user.click(screen.getByRole("button", { name: "Copy description" }));
@@ -232,12 +270,18 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(
       screen.getByText("No input schema was provided."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input schema" }),
+    ).toBeInTheDocument();
 
     rerender(
       <ServerToolsTableInspectorContent
         toolsData={makeToolsData([makeTool("plain_tool")])}
       />,
     );
+    expect(
+      screen.getByText("No output schema was provided."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Annotations" }));
     expect(
       screen.getByText("No annotations were provided for this tool."),

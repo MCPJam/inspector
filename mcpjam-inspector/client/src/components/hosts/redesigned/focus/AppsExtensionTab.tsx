@@ -42,6 +42,7 @@ import type { HostAttentionIssue, SandboxConfigSubKey } from "../types";
 import { HostStyleTokens } from "./HostStyleTokens";
 import { MessageContentCard } from "./MessageContentCard";
 import { SameOriginAppIframeCard } from "./SameOriginAppIframeCard";
+import { AppToolsCard } from "./AppToolsCard";
 import {
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
   PLUGIN_EXTENSION_CAPABILITY_LABELS,
@@ -55,6 +56,7 @@ import { parseModelContextPolicyDoc } from "@/lib/client-config-v2-model-context
 
 interface AppsExtensionTabProps {
   draft: HostConfigInputV2;
+  savedDraft?: HostConfigInputV2;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2
   ) => void;
@@ -983,6 +985,11 @@ export function applyJsonToDraft(
   if (nextModelContextPolicy !== undefined) {
     appsBlock.modelContextPolicy = nextModelContextPolicy;
   }
+  // Owned by the App-provided tools card, not this JSON doc: carry it over
+  // so a JSON edit never drops the client's app-tools switches.
+  if (prevProfile?.apps?.appTools !== undefined) {
+    appsBlock.appTools = prevProfile.apps.appTools;
+  }
   const hasApps = Object.keys(appsBlock).length > 0;
 
   const baseProfile: HostConfigMcpProfileV1 = prevProfile ?? {
@@ -1009,7 +1016,7 @@ export function applyJsonToDraft(
  * collapse to undefined so editing back to preset values cleanly clears
  * the override.
  */
-function setCompatRuntimeOnDraft(
+export function setCompatRuntimeOnDraft(
   prev: HostConfigInputV2,
   next: {
     openaiApps?: boolean;
@@ -1042,21 +1049,15 @@ function setCompatRuntimeOnDraft(
       ? { ...prevAppsWithoutCompat, compatRuntime: compatBlock }
       : prevAppsWithoutCompat;
   const hasApps = Object.keys(nextApps).length > 0;
-  const hasInitialize =
-    prevProfile.initialize !== undefined &&
-    (prevProfile.initialize.clientInfo !== undefined ||
-      (prevProfile.initialize.supportedProtocolVersions &&
-        prevProfile.initialize.supportedProtocolVersions.length > 0));
-  const profileEmpty = !hasApps && !hasInitialize && !prevProfile.extensions;
-  if (profileEmpty) {
-    return { ...prev, mcpProfile: undefined };
-  }
+  const nextProfile: HostConfigMcpProfileV1 = {
+    ...prevProfile,
+    apps: hasApps ? nextApps : undefined,
+  };
+  // The shared check, not a local one: a profile holding only a setting from
+  // another tab (`webmcp: false`, say) must survive a compat toggle here.
   return {
     ...prev,
-    mcpProfile: {
-      ...prevProfile,
-      apps: hasApps ? nextApps : undefined,
-    },
+    mcpProfile: isMcpProfileEmpty(nextProfile) ? undefined : nextProfile,
   };
 }
 
@@ -2247,6 +2248,7 @@ function PluginExtensionsCard({
 }
 
 export function AppsExtensionTab({
+  savedDraft,
   draft,
   onDraftChange,
   focusSubKey: _focusSubKey,
@@ -2290,6 +2292,11 @@ export function AppsExtensionTab({
         <BrowserStorageCard draft={draft} onDraftChange={onDraftChange} />
         <SameOriginAppIframeCard
           draft={draft}
+          onDraftChange={onDraftChange}
+        />
+        <AppToolsCard
+          draft={draft}
+          savedDraft={savedDraft}
           onDraftChange={onDraftChange}
         />
         <MessageContentCard draft={draft} onDraftChange={onDraftChange} />

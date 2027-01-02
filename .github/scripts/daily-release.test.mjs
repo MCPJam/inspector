@@ -53,6 +53,55 @@ const context = {
   eventName: "schedule", runId: 42, ref: "refs/heads/main", repo: { owner: "MCPJam", repo: "inspector" },
 };
 const since = "2026-12-16T00:50:00Z";
+const green = { head_sha: sha, run_attempt: 1, id: 7, status: "completed", conclusion: "success", html_url: "run" };
+const smoke = ["deploy", "smoke / smoke", "smoke / e2e"].map((name) => ({ name, head_sha: sha, run_attempt: 1, conclusion: "success" }));
+
+test("verified webapp releases require successful jobs, not just a green staging parent", async () => {
+  const workflow = readFileSync(new URL("../workflows/release.yml", import.meta.url), "utf8");
+  const gate = workflow.split("\n  staging:")[1].split("\n  preflight:")[0];
+  assert.match(gate, /await selectStagingRun\(github, context.repo, runs, headSha, versionParent\)/);
+  const { selectStagingRun } = await import("./staging-gate.mjs");
+  for (const conclusion of ["failure", "cancelled", "skipped", null, "missing"]) {
+    const jobs = smoke.slice(0, 2);
+    if (conclusion !== "missing") jobs.push({ ...smoke[2], conclusion });
+    const { github } = fixture({ jobs });
+    const result = await selectStagingRun(github, context.repo, [green], sha);
+    assert.equal(result.green, undefined);
+    assert.match(result.ownFailure, /smoke \/ e2e/);
+    const parent = await selectStagingRun(github, context.repo, [green], "version");
+    assert.equal(parent.ownFailure, undefined);
+    assert.equal(parent.green, undefined);
+  }
+});
+
+test("a superseded push fails promptly, even beside a green replacement", async () => {
+  const { selectStagingRun } = await import("./staging-gate.mjs");
+  for (const conclusion of ["cancelled", "skipped", "stale", "timed_out"]) {
+    const runs = [{ ...green, head_sha: "later" }, { ...green, conclusion }, green];
+    const { github } = fixture({ staging: runs });
+    const result = await selectStagingRun(github, context.repo, runs, sha, "later");
+    assert.equal(result.green, undefined);
+    assert.match(result.ownFailure, new RegExp(conclusion));
+    const daily = await checkDaily(fixture({ staging: runs }));
+    assert.equal(daily.sha, undefined);
+    assert.match(daily.reason, new RegExp(conclusion));
+  }
+  const { github } = fixture();
+  const running = { ...green, status: "in_progress", conclusion: null };
+  assert.deepEqual(await selectStagingRun(github, context.repo, [running, green], sha), {});
+});
+
+test("only the checked SHA or its proven version parent counts", async () => {
+  const { selectStagingRun } = await import("./staging-gate.mjs");
+  const { github } = fixture();
+  const runs = [{ ...green, id: 8, head_sha: "later" }, green];
+  assert.equal((await selectStagingRun(github, context.repo, runs, sha)).green, green);
+  assert.equal((await selectStagingRun(github, context.repo, runs, "version", sha)).green, green);
+  assert.equal((await selectStagingRun(github, context.repo, runs, "earlier")).green, undefined);
+  const failed = { ...green, conclusion: "failure" };
+  assert.match((await selectStagingRun(github, context.repo, [failed], sha)).ownFailure, /run/);
+});
+
 const schedule = {
   id: 42, created_at: since, path: ".github/workflows/daily-release.yml",
   event: "schedule", head_branch: "main", run_attempt: 1, status: "completed", conclusion: "success",
@@ -66,8 +115,6 @@ function completion(changes = {}) {
     } },
   };
 }
-const green = { head_sha: sha, id: 7, status: "completed", conclusion: "success", html_url: "run" };
-const smoke = ["deploy", "smoke / smoke", "smoke / e2e"].map((name) => ({ name, conclusion: "success" }));
 
 function fixture({ tip = sha, tests = [green], staging = [green], jobs = smoke, starts = [], releases = [] } = {}) {
   const calls = [];
@@ -145,6 +192,9 @@ test("keeps the request pending if the tip or its checks change during planning"
     fixture({ tests: [{ ...green, status: "in_progress", conclusion: null }, green] }),
     fixture({ tests: [{ ...green, conclusion: "failure" }] }),
     fixture({ staging: [] }),
+    fixture({ jobs: [...smoke, smoke[0]] }),
+    fixture({ jobs: smoke.map(j => ({ ...j, run_attempt: 2 })) }),
+    ...smoke.map(job => fixture({ jobs: smoke.map(j => j === job ? { ...j, head_sha: "old" } : j) })),
     fixture({ jobs: smoke.slice(0, 2) }),
     fixture({ jobs: smoke.map(j => j.name.endsWith("e2e") ? { ...j, conclusion: "failure" } : j) }),
   ]) {
@@ -229,11 +279,37 @@ test("a stale completion or missing, superseded, cancelled or rerun schedule can
   assert.deepEqual(input.calls, []);
 });
 
+test("metadata updates to old runs do not retire a held schedule", async () => {
+  const old = {
+    ...green, head_sha: "b".repeat(40), created_at: "2026-09-10T05:05:24Z",
+    run_started_at: "2026-09-10T05:05:24Z", updated_at: "2026-12-16T08:33:52Z",
+  };
+  for (const history of [{ starts: [old] }, { releases: [old] }]) {
+    const input = fixture({ ...history, tests: [{ ...green, conclusion: "failure" }] });
+    input.context = completion({ path: ".github/workflows/deploy-staging.yml" });
+    const hold = await checkDaily(input);
+    assert.match(hold.reason, /Main Tests failure/);
+    assert.equal(hold.retire, undefined);
+    assert.equal(input.artifacts.length, 1);
+    assert.deepEqual(input.calls, []);
+
+    input.runs["main-tests.yml"] = [green];
+    input.context = completion();
+    const checked = await checkDaily(input);
+    assert.deepEqual(checked, { requestId: 42, sha });
+    await startDaily({ ...input, ...checked });
+    assert.equal(input.calls.length, 1);
+    assert.equal(input.calls[0].inputs.skip_verify, "false");
+    assert.deepEqual(await checkDaily(input), {});
+  }
+});
+
 test("an empty plan or operator takeover closes the request permanently", async () => {
   for (const input of [
     { ...fixture(), ready: false },
     fixture({ starts: [{ status: "queued", html_url: "other" }] }),
     fixture({ releases: [{ ...green, created_at: since }] }),
+    fixture({ releases: [{ ...green, run_attempt: 2, created_at: "2026-12-15", run_started_at: since }] }),
     fixture({ releases: [{ ...green, created_at: "2026-12-15", updated_at: since }] }),
   ]) {
     input.context = completion();

@@ -1,9 +1,22 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NativeSettingsController } from "@/shared/plugin-settings-controller";
 import { settingsFixture } from "@/shared/__tests__/plugin-settings-fixture";
 const f = vi.hoisted(() => ({ open: vi.fn(), track: vi.fn() }));
-vi.mock("@/lib/analytics", () => ({ track: f.track }));
+// The page's telemetry sink records each launch.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => f.track(...args) },
+    }),
+  });
 vi.mock("../server-settings-api", () => ({
   createServerSettingsApi: () => ({ open: f.open }),
 }));

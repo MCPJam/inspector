@@ -94,17 +94,18 @@ export function TasksSuiteDefaults({
           onChange(next);
         }}
         onValidChange={(valid) => onValidChange("tasksProbe", valid)}
-      />
-      {probes.tasksProbe?.toolName && (
-        <TaskAnswersField
-          key={probes.tasksProbe.toolName}
-          probe={probes.tasksProbe}
-          onChange={(probe) => onChange({ ...probes, tasksProbe: probe })}
-          onInvalidChange={(invalid) =>
-            onValidChange("tasksProbeAnswers", !invalid)
-          }
-        />
-      )}
+      >
+        {probes.tasksProbe?.toolName && (
+          <TaskAnswersField
+            key={probes.tasksProbe.toolName}
+            probe={probes.tasksProbe}
+            onChange={(probe) => onChange({ ...probes, tasksProbe: probe })}
+            onInvalidChange={(invalid) =>
+              onValidChange("tasksProbeAnswers", !invalid)
+            }
+          />
+        )}
+      </ConformanceProbeField>
     </div>
   );
 }
@@ -169,17 +170,18 @@ function SelectedTaskOverride({
         keepAnswers={taskCheckUsesInput(checkId)}
         onOverrideChange={setOverride}
         onValidChange={(valid) => onValidChange(checkId, valid)}
-      />
-      {taskCheckUsesInput(checkId) && override?.toolName ? (
-        <TaskAnswersField
-          key={override.toolName}
-          probe={override}
-          onChange={setOverride}
-          onInvalidChange={(invalid) =>
-            onValidChange(`${checkId}:answers`, !invalid)
-          }
-        />
-      ) : null}
+      >
+        {taskCheckUsesInput(checkId) && override?.toolName ? (
+          <TaskAnswersField
+            key={override.toolName}
+            probe={override}
+            onChange={setOverride}
+            onInvalidChange={(invalid) =>
+              onValidChange(`${checkId}:answers`, !invalid)
+            }
+          />
+        ) : null}
+      </CheckToolField>
     </div>
   );
 }

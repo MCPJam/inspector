@@ -2,6 +2,7 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { usePlanCheckoutReturn } from "@/hooks/usePlanCheckoutReturn";
 import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
@@ -47,7 +48,7 @@ import { TrialDecisionDialog } from "./components/billing/TrialDecisionDialog";
 import { ReturningGuestDialog } from "./components/auth/returning-guest-prompt";
 import { AnnouncementQueueProvider } from "./components/announcement-slot";
 import { StdioCommandApprovalDialog } from "./components/connection/StdioCommandApprovalDialog";
-import { AutoOAuthAuthorizationDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
+import { AutoOAuthAuthorizationDialog, PendingSignInDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
 import { LauncherProjectChoiceDialog } from "./components/connection/LauncherProjectChoiceDialog";
 import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
@@ -298,6 +299,7 @@ import { useRegisterUiTools } from "./lib/webmcp/use-register-ui-tools";
 import { usePublishNativeUiTools } from "./lib/webmcp/use-publish-native-ui-tools";
 import { waitForUiCommit } from "./lib/wait-for-ui-commit";
 import { subscribeToOAuthDebuggerRequests } from "./lib/oauth/oauth-debugger-navigation";
+import { buildPlansEntryPath } from "./lib/billing-entry-point";
 import {
   clearBillingSignInReturnPath,
   clearCheckoutIntentFromUrl,
@@ -428,7 +430,6 @@ import type { HostFocusTabId } from "./components/hosts/redesigned/types";
 import {
   buildConformanceRunPath,
   buildHostsPath,
-  buildOrganizationPath,
   buildOrganizationSwitchTarget,
   buildProjectSettingsTarget,
   buildProjectSwitchTarget,
@@ -444,6 +445,8 @@ import {
   useAppNavigate,
   useCurrentOrgRoute,
 } from "./lib/app-navigation";
+import { EventReturnSession } from "./components/playground/events/event-return";
+import { lastEventsServer } from "./components/events/use-events-selection";
 import { ScopedNavigate } from "./components/routing/scoped-navigate";
 import { HostedBrowserScopeProvider } from "./hooks/useHostedBrowserAvailability";
 import {
@@ -1658,7 +1661,11 @@ export function ToolsRoute() {
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
-    <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
+    <ActiveHostCapsResolverScope
+      activeHost={activeHost}
+      hostStyle={hostStyle}
+      servers={appState.servers}
+    >
       <div className="h-full overflow-hidden">
         <ProjectScopedToolsTab
           projectId={convexProjectId ?? null}
@@ -1749,7 +1756,7 @@ export function ConformanceRoute() {
     saveTimeout,
     inputsByServer,
     loadDefaults,
-    lastRunByServer,
+    lastRunByServer, findPendingTask,
     saveDefaults,
   } = useConformanceServerData({
     projectId: convexProjectId,
@@ -1810,6 +1817,7 @@ export function ConformanceRoute() {
         onSelectServer={setSelectedServer}
         onConnectServer={connectServer}
         onEditServer={editServer}
+        serverIdFor={(name) => serversByName.get(name)}
         persist={
           convexProjectId
             ? { projectId: convexProjectId, serverId: savedServerId }
@@ -1831,7 +1839,7 @@ export function ConformanceRoute() {
         onLoadServerDefaults={loadDefaults}
         isSavedServer={(name) => serversByName.has(name)}
         onSaveServerDefaults={saveDefaults}
-        lastRuns={lastRunByServer}
+        lastRuns={lastRunByServer} findPendingTask={findPendingTask}
         projectServerNames={projectServers?.map(
           (server: { name: string }) => server.name,
         )}
@@ -3037,6 +3045,7 @@ export function HomeRoute() {
 export default function App() {
   const activeTab = useActiveTab();
   const currentOrgRoute = useCurrentOrgRoute();
+  usePlanCheckoutReturn(currentOrgRoute?.orgId ?? null);
   const billingLocation = useCurrentLocationParts();
   const navigate = useAppNavigate();
   const [hostsTabSelectedHostId, setHostsTabSelectedHostId] = useState<
@@ -4865,6 +4874,16 @@ export default function App() {
       activeTab === "compatibility";
     if (!needsServer || selectedMCPConfig) return;
 
+    if (activeTab === "events") {
+      const previous = lastEventsServer(actorKey, convexProjectId ?? activeProjectId, HOSTED_MODE);
+      const status = previous && projectServers[previous]?.connectionStatus;
+      if (status === "connecting") return;
+      if (previous && status === "connected") {
+        setSelectedServer(previous);
+        return;
+      }
+    }
+
     const firstConnected = Object.entries(projectServers).find(
       ([, server]) => (server as any).connectionStatus === "connected",
     );
@@ -4883,6 +4902,9 @@ export default function App() {
       }
     }
   }, [
+    actorKey,
+    activeProjectId,
+    convexProjectId,
     activeTab,
     selectedMCPConfig,
     projectServers,
@@ -5083,6 +5105,7 @@ export default function App() {
       },
       telemetryPrivacy.actor,
       telemetryPrivacy.answered ? telemetryPrivacy.policy?.content : undefined,
+      telemetryPrivacy.policy?.suppressClientLocation,
     );
   });
   // Identity answers belong to this actor; missing answers stay id-only.
@@ -5368,6 +5391,7 @@ export default function App() {
     appState.servers,
   ]);
   useApiContext({
+    sessionUserId: workOsUser?.id,
     taskOwnerId:
       typeof currentUser?._id === "string" ? currentUser._id : undefined,
     projectId: convexProjectId,
@@ -5920,7 +5944,7 @@ export default function App() {
     // The current route is the retry guard. If another redirect wins after
     // this navigation, the changed route reruns the effect and resumes the
     // handoff instead of leaving a lifetime ref latched until reload.
-    navigate(buildOrganizationPath(orgId, "plans"), { replace: true });
+    navigate(buildPlansEntryPath(orgId, "pricing_deep_link"), { replace: true });
   }, [
     activeOrganizationId,
     activeProject?.organizationId,
@@ -6903,7 +6927,9 @@ export default function App() {
                 ) : null}
                 <AppRouteReactContext.Provider value={routeContext}>
                   {locationContext ? (
-                    <Outlet context={routeContext} />
+                    <EventReturnSession actor={actorKey}>
+                      <Outlet context={routeContext} />
+                    </EventReturnSession>
                   ) : (
                     <NoRouterRouteBody activeTab={activeTab} />
                   )}
@@ -7060,7 +7086,10 @@ export default function App() {
             activeHost={activeHost}
             activeHostId={activeHostId}
             isActiveHostSelectionHydrated={isActiveHostSelectionHydrated}
-            suspendAutoConnect={shouldSuspendFirstRunBackgroundConnections}
+            suspendAutoConnect={
+              shouldSuspendFirstRunBackgroundConnections ||
+              (HOSTED_MODE && isHostedChatRoute)
+            }
           />
           <AppReadyProvider
             isLoadingAppState={isLoading}
@@ -7077,6 +7106,7 @@ export default function App() {
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />
+            <PendingSignInDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
               isAuthenticated={isMemberAuthenticated}

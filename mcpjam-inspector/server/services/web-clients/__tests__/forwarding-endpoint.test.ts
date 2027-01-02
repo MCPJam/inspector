@@ -309,7 +309,7 @@ describe("forwarding endpoint: the turn gate", () => {
   });
 
   it("refuses a denied call with the approval's reason, and the server receives nothing", async () => {
-    const { app, ledger, openTurn } = setup();
+    const { app, ledger, frames, openTurn } = setup();
     openTurn(false);
     const vendor = vendorClient(app, { path: PATH });
     const response = await vendor.post(vendor.callToolRaw(4, "echo", "no"));
@@ -323,6 +323,7 @@ describe("forwarding endpoint: the turn gate", () => {
       },
     });
     expect(fixture.received).toHaveLength(0);
+    expect(frames.map((frame) => frame.ledgerEntryId)).toEqual([undefined, undefined]);
     expect(ledger.find({ connectorId: CONNECTOR_ID })).toHaveLength(0);
   });
 

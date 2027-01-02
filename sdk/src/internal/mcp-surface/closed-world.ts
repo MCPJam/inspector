@@ -32,6 +32,7 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   // Not `delete_server_account`: it asks the token's issuer to revoke it.
   "list_server_accounts",
   "get_server_account",
+  "list_held_connectors",
   "list_eval_cases",
   "get_eval_case",
   "create_eval_case",
@@ -57,6 +58,8 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "estimate_eval_journey",
   "adopt_eval_journey",
   "get_eval_coverage",
+  "review_eval_goals",
+  "decide_eval_goal",
   "get_eval_iteration_origin",
   "get_eval_gate_waiver",
   "get_eval_run_steps",

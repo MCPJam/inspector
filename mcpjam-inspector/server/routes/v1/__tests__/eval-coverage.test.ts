@@ -5,9 +5,10 @@ import { getFunctionName } from "convex/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
 import v1Routes from "../index.js";
 
-const { query, action, setAuth } = vi.hoisted(() => ({
+const { query, action, mutation, setAuth } = vi.hoisted(() => ({
   query: vi.fn(),
   action: vi.fn(),
+  mutation: vi.fn(),
   setAuth: vi.fn(),
 }));
 
@@ -16,7 +17,7 @@ vi.mock("../../../services/guest-token.js", () => ({
 }));
 vi.mock("convex/browser", () => ({
   ConvexHttpClient: vi.fn(function () {
-    return { query, action, setAuth };
+    return { query, action, mutation, setAuth };
   }),
 }));
 
@@ -157,4 +158,28 @@ describe("GET project Coverage", () => {
     expect(res.status).toBe(400);
     expect(query).not.toHaveBeenCalled();
   });
+});
+
+it("keeps exploration and review separate from explicit goal decisions", async () => {
+  const sdk = client();
+  const requestId = "one";
+  const body = { requestId, personaId: "a".repeat(32), input: { manualGoal: "Plan" } };
+  action.mockResolvedValue({ requestId });
+  await sdk.exploreEvalGoals({ projectId, body });
+  expect(getFunctionName(action.mock.calls[0][0])).toBe("journeys:exploreGoals");
+  expect(action.mock.calls[0][1]).toEqual({ projectId, ...body });
+  query.mockResolvedValue({
+    personaId: body.personaId, outcome: "manual", inventory: "unknown",
+    matching: "unknown", observations: [], goals: [], sources: [], decisions: [],
+    suggestions: [{ id: "manual", goal: "Plan", matches: [], sources: [] }],
+    privateNotes: "not part of review",
+  });
+  const review = await sdk.reviewEvalGoals({ projectId, body: { requestId } });
+  expect(review).not.toHaveProperty("privateNotes");
+  expect(mutation).not.toHaveBeenCalled();
+  mutation.mockResolvedValue({ goalId: "saved" });
+  const selection = { requestId, suggestionId: "manual", decision: { action: "accept" as const, goal: "Edited" } };
+  expect(await sdk.decideEvalGoal({ projectId, body: selection })).toEqual({ goalId: "saved" });
+  expect(mutation.mock.calls[0][1]).toEqual({ projectId, ...selection });
+  expect(getFunctionName(mutation.mock.calls[0][0])).toBe("journeys:decideGoalDiscovery");
 });

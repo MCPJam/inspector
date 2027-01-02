@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
+import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk";
 import {
   exportWebAccountProfile,
   sessionBrowserTransport,
@@ -249,6 +250,29 @@ describe("the per-turn hosted environment", () => {
     vi.stubEnv("BASE_URL", "");
     const factory = createHostedWebClientEnvironmentFactory({ service })!;
     await expect(factory(turn)).rejects.toThrow(/public HTTPS address/);
+  });
+
+  it("passes only the raw token to the QA relay", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://backend.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token-for-tests");
+    const { webClientsRelay } = await import("../public-origin");
+    const relay = vi.spyOn(webClientsRelay, "ensureOrigin").mockResolvedValue("https://relay.example");
+    try {
+      const factory = createHostedWebClientEnvironmentFactory({
+        service,
+        env: {
+          ENVIRONMENT: "local",
+          VITE_MCPJAM_HOSTED_MODE: "true",
+          MCPJAM_FEATURE_FLAGS_FILE: "flags.json",
+          MCPJAM_QA_FIXTURE_VENDOR: "3456",
+        },
+        frontDesk: async () => fixtureDesk().desk,
+      })!;
+      await factory(turn);
+      expect(relay).toHaveBeenCalledWith("t");
+    } finally {
+      relay.mockRestore();
+    }
   });
 
   it("is what each turn reads once set at startup", async () => {

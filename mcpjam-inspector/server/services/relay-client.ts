@@ -21,6 +21,8 @@
 
 import http from "node:http";
 import { WebSocket } from "ws";
+import { CLIENT_DECLARATION_HEADER } from "@mcpjam/sdk/platform";
+import { serverOptsOutOfTelemetry } from "../utils/telemetry-environment.js";
 import { logger } from "../utils/logger";
 import { relayProxyAgent } from "./relay-proxy-agent";
 
@@ -175,7 +177,12 @@ export class RelayConnection {
     if (this.closedByUs || this.permanent) return;
     const attempt = new AbortController();
     const ws = new WebSocket(this.options.relayWsUrl, RELAY_SUBPROTOCOL, {
-      headers: { Authorization: `Bearer ${this.options.connectToken}` },
+      headers: {
+        Authorization: `Bearer ${this.options.connectToken}`,
+        ...(serverOptsOutOfTelemetry()
+          ? {}
+          : { [CLIENT_DECLARATION_HEADER]: JSON.stringify({ kind: "ui" }) }),
+      },
       // Through HTTPS_PROXY when one is set; undefined dials directly.
       agent: relayProxyAgent(
         this.options.relayWsUrl,

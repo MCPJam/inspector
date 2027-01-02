@@ -19,6 +19,7 @@ function renders(args: { activeHost: Partial<HostConfigDtoV2> | null; hostStyle:
     <ActiveHostCapsResolverScope
       activeHost={args.activeHost as HostConfigDtoV2 | null}
       hostStyle={args.hostStyle}
+      servers={null}
       webClientApps={args.webClientApps}
     >
       <Probe />
@@ -57,8 +58,8 @@ describe("a web client's MCP Apps", () => {
 describe("a Compare pane's own client scope", () => {
   function nested(outer: boolean | undefined) {
     const { getByTestId, unmount } = render(
-      <ActiveHostCapsResolverScope activeHost={null} hostStyle="claude" webClientApps={outer}>
-        <ActiveHostCapsResolverScope activeHost={claudeWeb as HostConfigDtoV2} hostStyle="web-claude">
+      <ActiveHostCapsResolverScope activeHost={null} hostStyle="claude" servers={null} webClientApps={outer}>
+        <ActiveHostCapsResolverScope activeHost={claudeWeb as HostConfigDtoV2} hostStyle="web-claude" servers={null}>
           <Probe />
         </ActiveHostCapsResolverScope>
       </ActiveHostCapsResolverScope>,

@@ -27,7 +27,8 @@ If applicable, add screenshots to help explain your problem.
 
 # Platform
 
-- `npx` / Docker / Mac App
+- Where did this happen? Web, `npx`, Docker, desktop (macOS or Windows), CLI, MCP server, SDK, Slack bot, Discord bot, or not sure.
+- Which MCPJam version were you using? Include the app or package version if known.
 
 # Additional Context
 

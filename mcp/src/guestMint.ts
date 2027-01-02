@@ -71,27 +71,21 @@ export async function mintGuestToken(
       body: "{}",
       signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
     });
-  } catch (error) {
-    return fail(
-      { reason: "unavailable" },
-      `could not reach ${url}: ${errorText(error)}`
-    );
+  } catch {
+    return fail({ reason: "unavailable" }, "Could not reach the guest service.");
   }
 
   if (!response.ok) {
-    return fail(
-      failureForStatus(response.status),
-      statusDetail(url, response.status)
-    );
+    return fail(failureForStatus(response.status), statusDetail(response.status));
   }
 
   let data: unknown;
   try {
     data = await response.json();
-  } catch (error) {
+  } catch {
     return fail(
       { reason: "invalid_response", status: response.status },
-      `${url} returned a body that is not JSON: ${errorText(error)}`
+      "The guest service returned a body that is not JSON."
     );
   }
   if (
@@ -103,7 +97,7 @@ export async function mintGuestToken(
   ) {
     return fail(
       { reason: "invalid_response", status: response.status },
-      `${url} returned no token.`
+      "The guest service returned no token."
     );
   }
   return {
@@ -149,20 +143,18 @@ function failureForStatus(status: number): GuestMintFailure {
   return { reason: "unavailable", status };
 }
 
-function statusDetail(url: string, status: number): string {
+function statusDetail(status: number): string {
   if (status === 401 || status === 403) {
     // The one failure only configuration fixes, so the log names both sides.
-    return `${url} refused the service token (${status}). MCPJAM_INSPECTOR_SERVICE_TOKEN must match that Inspector's INSPECTOR_SERVICE_TOKEN; a local Inspector accepts the dev sentinel only with ALLOW_LOCAL_DEV_SERVICE_TOKEN=true (set by \`npm run dev:server\`).`;
+    return `The guest service refused the service token. MCPJAM_INSPECTOR_SERVICE_TOKEN must match INSPECTOR_SERVICE_TOKEN on the Inspector configured by MCPJAM_GUEST_MINT_URL. A local Inspector accepts the dev sentinel only with ALLOW_LOCAL_DEV_SERVICE_TOKEN=true (set by \`npm run dev:server\`).`;
   }
-  return `${url} answered ${status}.`;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return "The guest service returned an HTTP error.";
 }
 
 function fail(failure: GuestMintFailure, detail: string): GuestMintResult {
-  console.error(`[mcp] guest mint failed (${failure.reason}): ${detail}`);
+  // Fetch and JSON errors can quote the endpoint or the response body.
+  const status = failure.status === undefined ? "" : `, HTTP ${failure.status}`;
+  console.error(`[mcp] guest mint failed (${failure.reason}${status}): ${detail}`);
   return { ok: false, failure };
 }
 

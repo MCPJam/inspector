@@ -51,7 +51,7 @@ describe("CheckRow", () => {
     expect(screen.getByText("Task ID:")).toBeInTheDocument();
     expect(screen.getByText("Requests tested:")).toBeInTheDocument();
     expect(screen.queryByText("Probes:")).toBeNull();
-    expect(screen.getByText(/"method": "tasks\/get"/).textContent).toBe(
+    expect(screen.getByText("Requests tested:").nextElementSibling?.textContent).toBe(
       JSON.stringify(probes, null, 2),
     );
 

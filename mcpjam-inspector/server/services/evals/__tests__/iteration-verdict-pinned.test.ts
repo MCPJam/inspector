@@ -48,6 +48,8 @@ const modulePath = join(
 const ALLOWED_IMPORTS = [
   "./types",
   "@/shared/eval-matching",
+  // Reads input evidence only: missing receipts must not pass negative expectations.
+  "@/shared/eval-tool-call-projection",
   "@mcpjam/sdk",
   // ADDED DELIBERATELY (plan step C3), per the note above.
   //

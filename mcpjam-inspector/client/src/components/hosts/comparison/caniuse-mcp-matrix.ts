@@ -166,7 +166,12 @@ function getSupport(
           ? new Date(subject.verifiedAt).toISOString()
           : null,
         ...(isProbe
-          ? { probe: evidence }
+          ? {
+              probe: evidence,
+              ...(!evidence && status === "partial"
+                ? { notes: getCapabilityCaveats(field, subject.config) }
+                : {}),
+            }
           : {
               value:
                 value === NOT_SUPPORTED || value === undefined ? null : value,

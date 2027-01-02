@@ -144,7 +144,7 @@ const result = await runEventsConformance({
 console.log(result.outcome, result.summary); // MUST failures fail; SHOULD violations warn
 ```
 
-A plain-http receiver is allowed only as a labelled override (`overrides: ["insecure-local-receiver"]`), and such a run never passes.
+A plain-http receiver is allowed only as a labelled override (`overrides: ["insecure-local-receiver"]`). A conformant server refuses it, so use an https receiver to test delivery.
 
 ## Event-triggered turns in evals
 

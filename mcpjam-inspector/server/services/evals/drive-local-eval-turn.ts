@@ -1,5 +1,7 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
 import { bindEvalModelToolApprovals } from "./model-tool-approvals";
+import { emulatedCaseApprovalResult } from "../../utils/emulated-approval-trace.js";
+import { replaceActingServerSkillGateWithRefusal } from "../../utils/server-skill-acting-gate.js";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { cloneTraceValue } from "../../utils/live-chat-trace-stream";
 import { buildResolvedModelRequestPayload } from "../../utils/model-request-payload";
@@ -10,6 +12,7 @@ import {
 import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
 import {
   NoOutputGeneratedError,
+  type LanguageModel,
   type ModelMessage,
   type Tool as AiTool,
   type ToolChoice,
@@ -34,7 +37,6 @@ import {
   type UnifiedTurnResult,
 } from "../../utils/turn-execution.js";
 import { describeTurnResult } from "../../utils/turn-result.js";
-import type { createLlmModel } from "../../utils/chat-helpers.js";
 import { createDirectCallPricer } from "../../utils/call-cost/direct-call-pricer.js";
 import {
   withCallCosts,
@@ -206,7 +208,7 @@ export type DriveLocalEvalTurnParams = {
     pinned: NonNullable<PromptTurn["pinnedToolCall"]>
   ) => string | undefined;
   prepared: PrepareChatV2Result | null;
-  llmModel: ReturnType<typeof createLlmModel> | null;
+  llmModel: LanguageModel | null;
   test: {
     model: string;
     provider: string;
@@ -252,7 +254,7 @@ export type DriveLocalEvalTurnParams = {
   beforeModelCall?: (workload: {
     tools: ToolSet;
     messages: ModelMessage[];
-  }) => Promise<ReturnType<typeof createLlmModel>>;
+  }) => Promise<LanguageModel>;
   toolPolicyGate?: ToolPolicyGate | null;
   extractToolCalls: (params: {
     steps?: ReadonlyArray<any>;
@@ -376,7 +378,12 @@ export async function driveLocalEvalTurn(
 
   const promptInputLength = acc.activePromptInputMessages.length;
   const mergedTools = {
-    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
+    // Nobody can approve a call here. One that would ask because a server's
+    // skill is loaded is refused, and fails, as on the hosted path.
+    ...replaceActingServerSkillGateWithRefusal(
+      bindEvalModelToolApprovals(prepared.allTools, promptIndex),
+      () => emulatedCaseApprovalResult("refused"),
+    ),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, toolPolicyGate),
   } as ToolSet;

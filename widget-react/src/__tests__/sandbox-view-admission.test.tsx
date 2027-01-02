@@ -6,16 +6,12 @@ import type { PreparedSandboxView, PrepareSandboxViewRequest } from "@mcpjam/sdk
 import { SandboxedIframe, type SandboxedIframeHandle } from "../sandboxed-iframe";
 import { useSandboxView, type SandboxViewAdmission } from "../use-sandbox-view";
 import { SandboxViewAdmissionError } from "../sandbox-view-error";
+import { deferred } from "@mcpjam/testing/unit";
 
 const first: PreparedSandboxView = {
   admissionId: "first", proxyUrl: "http://127.0.0.1:64001/admitted",
   htmlSha256: "a".repeat(64), expiresAt: Date.now() + 2 * 60 * 60_000,
 };
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
 function setup() {
   const prepare = vi.fn<(request: PrepareSandboxViewRequest, signal?: AbortSignal) => Promise<PreparedSandboxView>>();
   const release = vi.fn().mockResolvedValue(undefined);

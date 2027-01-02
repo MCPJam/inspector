@@ -53,6 +53,7 @@ import {
 } from "./utils/outbound-user-agent.js";
 import { initElicitationCallback } from "./routes/mcp/elicitation.js";
 import { rpcLogBus } from "./services/rpc-log-bus.js";
+import { countToolDispatches } from "../shared/desktop-tool-dispatch.js";
 import { progressStore } from "./services/progress-store.js";
 import { reportToolProgress } from "./services/chat-turn/tool-notifications.js";
 import { cacheEventLogger } from "./utils/cache-events.js";
@@ -284,6 +285,7 @@ export async function createHonoApp() {
       negotiationOutcomeLogger: negotiationTelemetryLogger("local-inspector"),
     },
   );
+  countToolDispatches(mcpClientManager);
 
   // Initialize elicitation callback immediately so tasks/result calls work
   // without needing to hit the elicitation endpoints first

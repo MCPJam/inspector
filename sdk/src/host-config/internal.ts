@@ -23,7 +23,10 @@ export {
 } from "./canonicalize.js";
 export { sha256Hex, computeHostConfigHashV2 } from "./hash.js";
 export {
+  APP_HARNESS_IDS,
   HARNESS_IDS,
+  RUNNABLE_HARNESS_IDS,
+  isAppHarness,
   HOST_CONFIG_SCHEMA_VERSION_V2,
   isHarness,
   OAUTH_AUTH_MODELS,
@@ -34,7 +37,9 @@ export {
   SEP_1865_PERMISSION_FEATURES,
 } from "./types.js";
 export type {
+  AppHarness,
   Harness,
+  RunnableHarness,
   HostConfigModelContextPolicyV1,
   HostConfigPluginExtensionsV1,
   PluginExtensionCapabilityKey,

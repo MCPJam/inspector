@@ -13,6 +13,7 @@ import backlog from "./agent-parity/backlog.json";
 import { checkParity, type ParityInputs } from "./agent-parity/check.js";
 import {
   BACKLOG_MAX,
+  HELD_CONNECTOR_OPERATIONS,
   COVERED,
   NOT_BACKEND_PREFIXES,
   NOT_EXPOSED,
@@ -59,6 +60,14 @@ describe("agent parity", () => {
       "client/src/components/conformance/InsufficientScopeField.tsx",
     );
   });
+
+  it.each(Object.entries(HELD_CONNECTOR_OPERATIONS))(
+    "exposes %s through v1 and %s without requiring a UI caller",
+    (fn, operation) => {
+      expect(reachable.has(fn)).toBe(true);
+      expect(ALL_OPERATIONS.some((op) => op.name === operation)).toBe(true);
+    },
+  );
 
   it("accounts for every backend function the app calls", () => {
     const problems = checkParity({

@@ -1,7 +1,10 @@
+import { enableMockTelemetry } from "../../../test/support/mock-telemetry.js";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import audioTranscriptions from "../audio-transcriptions.js";
 import { hashGuestSpendIp } from "../../../utils/guest-spend-ip.js";
+
+enableMockTelemetry();
 
 vi.mock("../../../utils/guest-spend-ip.js", async (importActual) => ({
   ...(await importActual<typeof import("../../../utils/guest-spend-ip.js")>()),

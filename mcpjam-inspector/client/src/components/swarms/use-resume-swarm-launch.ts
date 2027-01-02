@@ -21,49 +21,52 @@ import { LaunchSwarmRunError, resumeSwarmRun } from "@/lib/swarm-api";
 const RESUME_FAILED = "Couldn't resume the launch. Try again.";
 
 interface ResumeState {
-  /** The swarm run the state is about. */
-  key: string;
   resuming: boolean;
   error: string | null;
+}
+
+const IDLE: ResumeState = { resuming: false, error: null };
+
+// The detail page remounts on every run change. Its parent owns pending
+// requests so returning to the same run cannot start a duplicate.
+export function useResumeRequests() {
+  const [states, setStates] = useState<Record<string, ResumeState>>({});
+  // A ref as well as state: a second click can land before the re-render
+  // that disables the button.
+  const inFlight = useRef(new Set<string>());
+
+  return { states, setStates, inFlight };
 }
 
 export function useResumeSwarmLaunch(
   projectId: string | null,
   swarmRunId: string | null,
+  requests?: ReturnType<typeof useResumeRequests>,
 ) {
-  const key = `${projectId}:${swarmRunId}`;
-  const [state, setState] = useState<ResumeState>({
-    key,
-    resuming: false,
-    error: null,
-  });
-  // A ref as well as state: a second click can land before the re-render
-  // that disables the button.
-  const inFlight = useRef<string | null>(null);
-
+  const local = useResumeRequests();
+  const { states, setStates, inFlight } = requests ?? local;
+  const key = JSON.stringify([projectId, swarmRunId]);
   const resume = useCallback(async () => {
-    if (!projectId || !swarmRunId || inFlight.current === key) return;
-    inFlight.current = key;
-    const settle = (error: string | null) =>
-      setState((current) =>
-        current.key === key ? { key, resuming: false, error } : current,
-      );
-    setState({ key, resuming: true, error: null });
+    if (!projectId || !swarmRunId || inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    const show = (state: ResumeState) =>
+      setStates((current) => ({ ...current, [key]: state }));
+    show({ resuming: true, error: null });
     try {
       await resumeSwarmRun({ projectId, swarmRunId });
-      settle(null);
+      setStates((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     } catch (reason) {
       const refused = reason instanceof LaunchSwarmRunError;
-      settle(refused && reason.limitDialogRaised ? null : RESUME_FAILED);
+      const answered = refused && reason.limitDialogRaised;
+      show({ resuming: false, error: answered ? null : RESUME_FAILED });
     } finally {
-      if (inFlight.current === key) inFlight.current = null;
+      inFlight.current.delete(key);
     }
-  }, [key, projectId, swarmRunId]);
+  }, [inFlight, key, projectId, setStates, swarmRunId]);
 
-  const mine = state.key === key ? state : null;
-  return {
-    resume,
-    resuming: mine?.resuming ?? false,
-    error: mine?.error ?? null,
-  };
+  return { resume, ...(states[key] ?? IDLE) };
 }

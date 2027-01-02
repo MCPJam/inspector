@@ -1644,6 +1644,26 @@ describe("agent op registry", () => {
     expect(description).toContain("on mailer");
   });
 
+  it("shows the selected account before approving a tool call", () => {
+    const description = proposalMetaFor(callServerToolOperation.name).description({
+      toolName: "whoami",
+      account: "Support",
+      parameters: { a: "a".repeat(100), b: "b".repeat(100), c: "c".repeat(100) },
+      server: "mailer".repeat(12),
+    });
+    expect(description).toContain("using account Support");
+    expect(description).toContain("whoami");
+  });
+
+  it("keeps the tool and arguments visible after a long account name", () => {
+    const description = proposalMetaFor(callServerToolOperation.name).description({
+      account: "a".repeat(300),
+      toolName: "send_email",
+      parameters: { to: "alice@example.com" },
+    });
+    expect(description).toContain('…: send_email(to: "alice@example.com")');
+  });
+
   it("orders preview arguments so the same call always reads the same way", () => {
     const one = proposalMetaFor(callServerToolOperation.name).description({
       toolName: "t",
@@ -2308,6 +2328,14 @@ describe("tier derives from operation.risk", () => {
     request_benchmark_approval: {
       tier: "excluded",
       reason: EXCLUDED_FROM_AGENT.request_benchmark_approval,
+    },
+    explore_eval_goals: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.explore_eval_goals,
+    },
+    decide_eval_goal: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.decide_eval_goal,
     },
     run_eval_benchmark: {
       tier: "excluded",

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { interruptedEventsResult, DRAFT_PROFILE_ID } from "@mcpjam/sdk/browser";
 import { render, waitFor } from "@testing-library/react";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { useConformanceRun } from "@/hooks/use-conformance-run";
@@ -42,6 +43,7 @@ function snapshot(overrides: Partial<RunSnapshot> = {}): RunSnapshot {
     protocol: idleSuite(),
     apps: idleSuite(),
     tasks: idleSuite(),
+    events: { status: "unavailable", notSelected: true },
     oauth: idleSuite(),
     versionPin: "auto",
     setVersionPin: vi.fn(),
@@ -267,6 +269,145 @@ describe("PersistConformanceRun", () => {
         expect.objectContaining({ suiteKind: "oauth", status: "completed" }),
       ),
     );
+  });
+
+  it("saves a protocol-only run when setup consumes the deadline before the first render", async () => {
+    const skipped = { status: "unavailable" as const, notSelected: true };
+    const error = "Run timed out after 10 seconds";
+    renderPersist(snapshot({
+      runVersion: 2, runTimeoutSeconds: 10,
+      apps: skipped, tasks: skipped, oauth: skipped,
+      protocol: { status: "error", verdict: "incomplete", error },
+    }));
+    await waitFor(() => expect(finalizeRun).toHaveBeenCalledTimes(1));
+    expect(startRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      requestedSuites: ["protocol"], runTimeoutSeconds: 10,
+    }));
+    expect(upsertReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      suiteKind: "protocol",
+      report: expect.objectContaining({ outcome: "incomplete", incompleteReason: error }),
+    }));
+  });
+
+  it.each([
+    ["timeout", "Events run timed out."],
+    ["cancel", "Events run cancelled."],
+    ["stream", "Events result stream interrupted."],
+  ])("saves prior evidence before a running render (%s)", async (cause, incompleteReason) => {
+    const streamFailed = cause === "stream";
+    const result = interruptedEventsResult({
+      timedOut: cause === "timeout",
+      streamFailed,
+      target: "server",
+      durationMs: 1_000,
+      profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-3", "events-4", "events-5"],
+      startedIds: new Set(["events-3", "events-4"]),
+      partial: {
+        profile: DRAFT_PROFILE_ID, target: "server", outcome: "passed",
+        passed: true, overrides: [], durationMs: 100,
+        summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+        checks: [{
+          id: "events-3", title: "Poll", strength: "MUST",
+          status: "passed", message: "Verified", durationMs: 100,
+        }],
+      },
+    });
+    const skipped = { status: "unavailable" as const, notSelected: true };
+    renderPersist(snapshot({
+      runVersion: 2, runTimeoutSeconds: 1,
+      apps: skipped, tasks: skipped, protocol: skipped, oauth: skipped,
+      events: { status: streamFailed ? "error" : "done", verdict: "incomplete", result },
+    }));
+    await waitFor(() => expect(finalizeRun).toHaveBeenCalledWith({ runId: "run_1" }));
+    expect(startRun).toHaveBeenCalledWith(expect.objectContaining({
+      requestedSuites: ["events"], runTimeoutSeconds: 1,
+    }));
+    expect(upsertReport.mock.calls[0][0]).toMatchObject({
+      suiteKind: "events", status: streamFailed ? "failed" : "completed",
+      report: {
+        outcome: "incomplete", passed: false, incompleteReason,
+        groups: [{ cases: [
+          { id: "events-3", status: "passed" },
+          { id: "events-4", status: "skipped", details: { interruption: "interrupted" } },
+          { id: "events-5", status: "skipped", details: { interruption: "not started" } },
+        ] }],
+      },
+    });
+  });
+
+  it("saves Events in the same run as the other suites", async () => {
+    const persist = { projectId: "proj_1", serverId: "srv_1" };
+    const { rerender } = renderPersist(
+      snapshot({ runVersion: 1, isRunning: false }),
+    );
+    const show = (overrides: Partial<RunSnapshot>) =>
+      rerender(
+        <PersistConformanceRun
+          persist={persist}
+          server={httpServer()}
+          snapshot={snapshot({ runVersion: 2, ...overrides })}
+        />,
+      );
+    show({
+      isRunning: true,
+      protocol: { status: "running" },
+      events: { status: "running" },
+    });
+    await waitFor(() =>
+      expect(upsertReport).toHaveBeenCalledWith(
+        expect.objectContaining({ suiteKind: "events", status: "running" }),
+      ),
+    );
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect(startRun.mock.calls[0]![0].requestedSuites).toEqual(
+      expect.arrayContaining(["protocol", "events"]),
+    );
+
+    show({
+      isRunning: false,
+      protocol: { status: "error", error: "Protocol stopped" },
+      events: {
+        status: "done",
+        verdict: "passed",
+        result: {
+          profile: "draft@28ec35e",
+          target: "https://example.com/mcp",
+          outcome: "passed",
+          passed: true,
+          overrides: [],
+          durationMs: 1,
+          summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+          checks: [
+            {
+              id: "events-3",
+              title: "Polls for an event",
+              status: "passed",
+              strength: "MUST",
+              message: "Poll verified",
+              durationMs: 1,
+            },
+          ],
+        },
+      },
+    });
+    await waitFor(() =>
+      expect(upsertReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: "run_1",
+          suiteKind: "events",
+          status: "completed",
+          report: expect.objectContaining({
+            kind: "events-conformance",
+            outcome: "passed",
+          }),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(finalizeRun).toHaveBeenCalledWith({ runId: "run_1" }),
+    );
+    expect(startRun).toHaveBeenCalledTimes(1);
   });
 
   it("closes out an OAuth suite that settles as not applicable", async () => {

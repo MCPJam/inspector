@@ -320,12 +320,15 @@ export type EvalTraceBrowserAction =
   | "wait";
 
 export type EvalTraceBrowserStepNote =
-  "no_rendered_widget" | "step_budget_exceeded" | "screenshot_budget_exceeded";
+  "no_rendered_widget" | "step_budget_exceeded" | "screenshot_budget_exceeded" | "outside_app";
 
+// `outside_app` (the run page refused a model action outside its App) is accepted by
+// the backend from HARN-266's backend PR, MCPJam/mcpjam-backend#3762, which ships first.
 const EVAL_TRACE_BROWSER_STEP_NOTES: ReadonlySet<string> = new Set([
   "no_rendered_widget",
   "step_budget_exceeded",
   "screenshot_budget_exceeded",
+  "outside_app",
 ]);
 
 /**

@@ -6,6 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
 import { Hono } from "hono";
@@ -16,8 +17,17 @@ import {
   startEventsFixture,
   type EventsFixtureHandle,
 } from "../../../../../sdk/tests/support/events-fixture.js";
+import * as hostedInbox from "../../../services/events/conformance-receiver.js";
+import { eventsConformanceBodySchema, executeHostedEventsConformance } from "../../shared/conformance-events.js";
+import { executeLocalEventsConformance } from "../conformance-events.js";
+import { openLocalConformanceReceiver } from "../../../services/events/local-conformance-receiver.js";
+import eventsConformanceLocal from "../conformance-events.js";
 import { createLocalEventsRouter } from "../events.js";
 import { sessionAuthMiddleware } from "../../../middleware/session-auth.js";
+
+vi.mock("../../../utils/conformance-events-rollout.js", () => ({
+  resolveConformanceEventsRollout: async () => true,
+}));
 
 const SERVER_ID = "events-fixture";
 
@@ -25,6 +35,7 @@ let fixture: EventsFixtureHandle;
 let manager: MCPClientManager;
 let server: ServerType;
 let base: string;
+let posts = 0;
 
 beforeAll(async () => {
   fixture = await startEventsFixture({ allowInsecureCallbacks: true, nextPollMs: 1000 });
@@ -36,7 +47,13 @@ beforeAll(async () => {
     c.mcpClientManager = manager;
     await next();
   });
+  app.post("/api/mcp/events/test-emit", async c => {
+    posts++;
+    await fixture.emit("comment.created",{document_id:"post",comment_id:String(posts),text:"test"});
+    return c.json({ok:true});
+  });
   app.use("*", sessionAuthMiddleware);
+  app.route("/api/mcp/conformance/events", eventsConformanceLocal);
   app.route(
     "/api/mcp/events",
     createLocalEventsRouter({
@@ -116,6 +133,236 @@ async function openStream(query: string) {
   };
   return { response, frames, readUntil, close: () => controller.abort() };
 }
+
+describe("conformance on the local Events listener", () => {
+  it.each(["local", "hosted"])("runs a separate POST per check in %s Inspector", async (runtime) => {
+    const prefix = `${base}/api/mcp/events/hooks`;
+    const target = {
+      eventName: "comment.created", arguments: {document_id:"post"},
+      trigger: { kind:"url", url:base + "/api/mcp/events/test-emit", headers:{Authorization:"secret-value"} },
+    };
+    const body = eventsConformanceBodySchema.parse({
+      checkIds:["events-delivery-signature","events-delivery-content-type","events-poll-delivery"],
+      checkInputs:{"events-delivery-signature":target,"events-delivery-content-type":target},
+      publicOrigin:prefix, insecureLocalReceiver:true, waitForEventMs:1500,
+    });
+    expect(eventsConformanceBodySchema.safeParse({...body, targets:{}}).success).toBe(false);
+    const before = posts;
+    // Exercise the hosted runner with a loopback inbox in place of the deployed Worker.
+    const configured = vi.spyOn(hostedInbox,"isHostedEventsConformanceReceiverConfigured").mockReturnValue(true);
+    const factory = vi.spyOn(hostedInbox,"createHostedEventsConformanceReceiver").mockImplementation(() => ({
+      ...openLocalConformanceReceiver(manager, SERVER_ID, prefix + "/" + SERVER_ID), inboxId:"test",
+    }));
+    try {
+      const result = runtime === "local"
+        ? await executeLocalEventsConformance({manager,serverId:SERVER_ID,body})
+        : await executeHostedEventsConformance({serverConfig:{url:fixture.url},body,mcpFetch:fetch,triggerFetch:fetch});
+      expect(posts - before).toBe(2);
+      expect(result.triggers).toHaveLength(2);
+      expect(result.outcome).toBe("passed");
+      expect(result.checks[0]?.details?.missingInput).toBe("eventsEvent");
+      expect(JSON.stringify(result)).not.toContain("secret-value");
+      expect(result.byCheck?.["events-delivery-signature"]?.delivery?.eventId).toBeTruthy();
+      expect(result.byCheck?.["events-delivery-content-type"]?.delivery?.eventId)
+        .not.toEqual(result.byCheck?.["events-delivery-signature"]?.delivery?.eventId);
+      expect(factory).toHaveBeenCalledTimes(runtime === "local" ? 0 : 1);
+    } finally {
+      configured.mockRestore();
+      factory.mockRestore();
+    }
+  });
+
+  it("lists events at the selected revision without changing the active session", async () => {
+    const current = manager.getNegotiatedProtocolVersion(SERVER_ID);
+    const result = await call("POST", "/list", {
+      serverId: SERVER_ID,
+      protocolVersion: "2025-11-25",
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.protocolVersion).toBe("2025-11-25");
+    expect(manager.getNegotiatedProtocolVersion(SERVER_ID)).toBe(current);
+  });
+
+  it.each(["local", "hosted"])("respects a protocol pin in %s Events checks", async runtime => {
+    const current = manager.getNegotiatedProtocolVersion(SERVER_ID);
+    const body = eventsConformanceBodySchema.parse({
+      protocolVersion: "2025-11-25", checkIds: ["events-capability-declared"],
+      waitForEventMs: 150000,
+    });
+    const result = runtime === "local"
+      ? await executeLocalEventsConformance({ manager, serverId: SERVER_ID, body })
+      : await executeHostedEventsConformance({ serverConfig: { url: fixture.url }, body, mcpFetch: fetch, triggerFetch: fetch });
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(manager.getNegotiatedProtocolVersion(SERVER_ID)).toBe(current);
+  });
+
+  it("requires HTTP consent on the local API", async () => {
+    const response = await fetch(`${base}/api/mcp/conformance/events`, {
+      method: "POST",
+      headers: {
+        "X-MCP-Session-Auth": `Bearer ${await sessionToken()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        serverId: SERVER_ID,
+        publicOrigin: `${base}/api/mcp/events/hooks`,
+        checkIds: ["events-delivery-signature"],
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining("HTTP") });
+  });
+
+  it("keeps refusers, redirects and removed slots inside the run", async () => {
+    const prefix = `${base}/api/mcp/events/hooks/${SERVER_ID}`;
+    const rx = openLocalConformanceReceiver(manager, SERVER_ID, prefix);
+    const allocate = (key: string) => rx.allocateSlot({ logicalSubscriptionId: key, idempotencyKey: key });
+    try {
+      const redirect = await allocate("redirect");
+      const refuse = await allocate("refuse");
+      await rx.redirect(redirect.slotId);
+      await rx.refuseChallenge(refuse.slotId);
+      const post = (url: string, body = "{}") => fetch(url, { method: "POST", redirect: "manual", body });
+      const redirected = await post(redirect.callbackUrl);
+      expect(redirected.status).toBe(307);
+      const trap = redirected.headers.get("location")!;
+      expect(trap.startsWith(prefix + "/i/")).toBe(true);
+      expect((await post(trap)).status).toBe(200);
+      expect(await rx.getRedirectHits(redirect.slotId)).toHaveLength(1);
+      // A server that follows a 302 sends a GET.
+      expect((await fetch(trap)).status).toBe(200);
+      expect(await rx.getRedirectHits(redirect.slotId)).toHaveLength(2);
+      expect((await fetch(refuse.callbackUrl)).status).toBe(404);
+      expect(await rx.getRedirectHits(refuse.slotId)).toHaveLength(0);
+      const refused = await post(refuse.callbackUrl, '{"type":"verification","challenge":"hello"}');
+      expect(await refused.json()).toEqual({ challenge: "not-the-challenge" });
+      expect((await post(refuse.callbackUrl, "x".repeat(262145))).status).toBe(413);
+      expect(await rx.getRejections(refuse.slotId)).toContainEqual(
+        expect.objectContaining({ reason: "body_too_large" }),
+      );
+      expect(await rx.getRejections(redirect.slotId)).toHaveLength(0);
+      expect((await post(redirect.callbackUrl.replace(SERVER_ID, "other"))).status).toBe(404);
+      await rx.removeSlot!(redirect.slotId);
+      expect((await post(redirect.callbackUrl)).status).toBe(404);
+      expect((await post(trap)).status).toBe(404);
+    } finally {
+      await rx.close();
+    }
+  });
+
+  it("lets a check see a delivery that is too large, up to a limit", async () => {
+    const prefix = `${base}/api/mcp/events/hooks/${SERVER_ID}`;
+    const rx = openLocalConformanceReceiver(manager, SERVER_ID, prefix);
+    const large = JSON.stringify({ eventId: "evt_1", data: { note: "x".repeat(300_000) } });
+    const post = async (url: string, body: string) => (await fetch(url, { method: "POST", body })).status;
+    try {
+      const accepts = await rx.allocateSlot({ logicalSubscriptionId: "a", idempotencyKey: "a" });
+      const asks = await rx.allocateSlot({ logicalSubscriptionId: "b", idempotencyKey: "b" });
+      await rx.answerEvents!(asks.slotId, { status: 503 }, "every-event");
+      expect(await post(accepts.callbackUrl, large)).toBe(413);
+      expect(await rx.getObservations(accepts.slotId)).toEqual([
+        expect.objectContaining({ bodyKind: "event", eventId: "evt_1", bodyBytes: large.length, status: 413 }),
+      ]);
+      expect(await post(asks.callbackUrl, large)).toBe(503);
+
+      // Past the run's own limit nothing is read, and the refusal is noted.
+      const declared = await new Promise<number | undefined>((resolve, reject) => {
+        const request = http.request(accepts.callbackUrl, {
+          method: "POST", headers: { "content-length": "5000000" },
+        }, (response) => {
+          resolve(response.statusCode);
+          request.destroy();
+        });
+        request.on("error", reject);
+        request.flushHeaders();
+      });
+      expect(declared).toBe(413);
+      expect(await rx.getObservations(accepts.slotId)).toHaveLength(1);
+      expect(await rx.getRejections(accepts.slotId)).toHaveLength(2);
+
+      // A URL of no run of this server keeps the limit of a delivery.
+      const wrongServer = accepts.callbackUrl.replace(`/hooks/${SERVER_ID}/`, "/hooks/other/");
+      expect(await post(wrongServer, large)).toBe(413);
+      expect(await rx.getRejections(accepts.slotId)).toHaveLength(2);
+    } finally {
+      await rx.close();
+    }
+  });
+
+  it("answers a delivery with the status line, header and body the check set", async () => {
+    const rx = openLocalConformanceReceiver(
+      manager, SERVER_ID, `${base}/api/mcp/events/hooks/${SERVER_ID}`,
+    );
+    try {
+      const slot = await rx.allocateSlot({ logicalSubscriptionId: "own", idempotencyKey: "own" });
+      await rx.answerEvents!(slot.slotId, {
+        status: 500,
+        statusText: "own-status-line",
+        headers: { "x-own": "own-header" },
+        body: { error: "own-body" },
+      }, "every-event");
+      const response = await fetch(slot.callbackUrl, { method: "POST", body: '{"eventId":"evt_1"}' });
+      expect(response.status).toBe(500);
+      expect(response.statusText).toBe("own-status-line");
+      expect(response.headers.get("x-own")).toBe("own-header");
+      expect(await response.json()).toEqual({ error: "own-body" });
+    } finally {
+      await rx.close();
+    }
+  });
+
+  it("isolates two runs from a live subscription, including cancellation and late callbacks", async () => {
+    const document_id = "doc_shared";
+    const eventName = "comment.created";
+    const created = await call("POST", "/subscriptions", {
+      serverId: SERVER_ID, eventName, arguments: { document_id }, mode: "webhook",
+      host: null, overrides: ["insecure-local-receiver"],
+    });
+    const live = created.body.subscription;
+    const current = () => fixture.subscriptions().filter((sub) => sub.arguments.document_id === document_id);
+    await vi.waitFor(() => expect(current().filter(s => s.active)).toHaveLength(1));
+    const liveUrl = current()[0]!.url;
+    const run = (signal: AbortSignal) => executeLocalEventsConformance({
+      serverId: SERVER_ID,
+      manager,
+      signal,
+      body: {
+        profile: "draft",
+        publicOrigin: `${base}/api/mcp/events/hooks`,
+        insecureLocalReceiver: true,
+        checkIds: ["events-delivery-signature", "events-receiver-consent"],
+        targets: { webhook: { eventName, arguments: { document_id }, trigger: { kind: "wait" } } },
+        runTimeoutSeconds: 5,
+      },
+    });
+    const first = new AbortController();
+    const second = new AbortController();
+    const cancelled = run(first.signal);
+    const completed = run(second.signal);
+    try {
+      await vi.waitFor(() => expect(current().filter(s => s.active)).toHaveLength(3), { timeout: 3000 });
+      const callbacks = current().map(s => s.url).filter(url => url !== liveUrl);
+      expect(new Set(callbacks).size).toBe(2);
+      first.abort();
+      expect((await cancelled).cancelled).toBe(true);
+      expect(current()).toHaveLength(2);
+      await fixture.emit(eventName, { document_id, comment_id: "only_one", text: "hey" });
+      const result = await completed;
+      expect(result.checks.map(c => c.status)).toEqual(["passed", "passed"]);
+      expect(current().map(s => s.url)).toEqual([liveUrl]);
+      for (const url of callbacks) {
+        expect((await fetch(url, { method: "POST", body: "{}" })).status).toBe(404);
+      }
+      const entries = (await feed()).filter(entry => entry.eventId === result.deliveries?.webhook?.eventId);
+      expect(entries.map(entry => entry.logicalSubscriptionId)).toEqual([live.id]);
+    } finally {
+      first.abort();
+      second.abort();
+      await Promise.allSettled([cancelled, completed]);
+      await call("POST", `/subscriptions/${live.id}/state`, { desiredState: "paused" });
+    }
+  }, 12000);
+});
 
 describe("local events routes", () => {
   it("requires a session everywhere except the development receiver", async () => {
@@ -218,6 +465,18 @@ describe("local events routes", () => {
     const paused = await call("POST", `/subscriptions/${id}/state`, { desiredState: "paused" });
     expect(paused.body.subscription.desiredState).toBe("paused");
     expect(paused.body.subscription.generation).toBe(2);
+    await vi.waitFor(async () => {
+      const rows = (await call("GET", "/subscriptions")).body.subscriptions;
+      expect(rows.find((row: EventsSubscriptionView) => row.id === id).observedState).toBe("paused");
+    });
+    await fixture.emit("build.failed", { branch: "main", buildId: "first-resumed" });
+    const resumed = await call("POST", `/subscriptions/${id}/state`, { desiredState: "active" });
+    expect(resumed.body.subscription.observedState).toBe("pending");
+    await vi.waitFor(async () => {
+      expect((await feed()).filter((entry) =>
+        entry.logicalSubscriptionId === id && entry.data?.buildId === "first-resumed",
+      )).toHaveLength(1);
+    }, { timeout: 6000 });
   });
 
   it("accepts every registered profile id, the historical ChatGPT one included", async () => {
@@ -299,7 +558,7 @@ describe("local events routes", () => {
     );
   });
 
-  it("records the client, and refuses the same subscription under another one", async () => {
+  it("creates independent subscriptions for two clients and reuses a retry", async () => {
     const mcpjam = {
       id: "host_1",
       name: "Team MCPJam",
@@ -325,12 +584,23 @@ describe("local events routes", () => {
       mode: "poll",
       host: null,
     });
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe("EVENTS_CONFLICT");
-    // Named, so the user can find the subscription that holds the event.
-    expect(again.body.message).toBe(
-      "build.failed is already subscribed under Team MCPJam with the same arguments. Remove that subscription in the Events tab, then subscribe again.",
-    );
+    expect(again.status).toBe(200);
+    expect(again.body.subscription.id).not.toBe(created.body.subscription.id);
+    const retry = await call("POST", "/subscriptions", {
+      serverId: SERVER_ID,
+      eventName: "build.failed",
+      arguments: { branch: "hosts" },
+      mode: "poll",
+      host: mcpjam,
+    });
+    expect(retry.body.subscription.id).toBe(created.body.subscription.id);
+    for (const subscription of [created.body.subscription, again.body.subscription]) {
+      const simulated = await call("POST", "/simulate", {
+        subscriptionId: subscription.id,
+        event: { data: { branch: "hosts" } },
+      });
+      expect(simulated.body.entry.logicalSubscriptionId).toBe(subscription.id);
+    }
   });
 
   it("simulates into the simulation namespace", async () => {
@@ -538,7 +808,7 @@ describe("local events routes", () => {
       receiver: { kind: "custom", baseUrl: "https://user:pass@example.com/hooks" },
     });
     expect(invalid.status).toBe(400);
-    expect(invalid.body.message).toBe("Remove the credentials from the callback URL.");
+    expect(invalid.body.message).toBe("Remove the credentials from the webhook URL.");
 
     const custom = {
       kind: "custom",
@@ -780,6 +1050,24 @@ describe("local events routes", () => {
 
   // LAST: it wipes the connection's capability capture.
   it("answers list for an undeclared server with 200 and refuses poll", async () => {
+    // Earlier tests leave poll subscriptions running. Clearing the capture stops
+    // their next poll, but one already on its way would still land after `before`.
+    // Remove them all; "removed" means the subscription's last poll is answered.
+    const livePolls = async (): Promise<EventsSubscriptionView[]> => {
+      const lists = await Promise.all(
+        ["", "&projectId=proj_a", "&projectId=proj_b"].map((scope) =>
+          call("GET", `/subscriptions?serverId=${SERVER_ID}${scope}`),
+        ),
+      );
+      return lists
+        .flatMap((list): EventsSubscriptionView[] => list.body.subscriptions)
+        .filter((row) => row.mode === "poll" && row.observedState !== "removed");
+    };
+    for (const { id } of await livePolls()) {
+      await call("POST", `/subscriptions/${id}/state`, { desiredState: "removed" });
+    }
+    await vi.waitFor(async () => expect(await livePolls()).toEqual([]), { timeout: 5_000 });
+
     (manager as unknown as { eventsCapabilityCapture: { clear(id: string): void } })
       .eventsCapabilityCapture.clear(SERVER_ID);
     const before = fixture.received.length;
@@ -789,12 +1077,14 @@ describe("local events routes", () => {
     const poll = await call("POST", "/poll", {
       serverId: SERVER_ID,
       name: "build.failed",
-      arguments: {},
+      arguments: { branch: "undeclared" },
       cursor: null,
     });
     expect(poll.status).toBe(400);
     expect(poll.body.code).toBe("EVENTS_UNDECLARED");
-    // Neither reached the wire.
-    expect(fixture.received.slice(before).filter((row) => row.method.startsWith("events/"))).toEqual([]);
+    // Neither reached the wire. A poll an earlier test left on its way still can.
+    expect(fixture.received.slice(before).filter((row) =>
+      row.method === "events/list" || JSON.stringify(row).includes("undeclared"),
+    )).toEqual([]);
   });
 });

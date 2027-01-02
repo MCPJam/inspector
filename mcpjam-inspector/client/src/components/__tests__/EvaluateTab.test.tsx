@@ -14,7 +14,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import * as errorReporting from "@/lib/error-reporting";
+import { withPageServices } from "@/test/page-services";
 import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
 import { readSurfaceSnapshot } from "@/lib/webmcp/surface-snapshot-registry";
@@ -1338,9 +1338,8 @@ describe("EvaluateTab", () => {
     "error loading dynamically imported module: https://app.mcpjam.com/assets/trace-timeline-old.js",
   ])("reloads the page for a rejected module: %s", (message) => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const reportBoundaryError = vi
-      .spyOn(errorReporting, "reportBoundaryError")
-      .mockImplementation(() => {});
+    // The boundary reports through its surface's telemetry sink.
+    const reportBoundaryError = vi.fn();
     const error = new TypeError(message);
     const reload = vi.fn();
     vi.stubGlobal("location", { ...window.location, reload });
@@ -1349,7 +1348,11 @@ describe("EvaluateTab", () => {
       mocks.useEvalQueries.mockImplementation(() => {
         throw error;
       });
-      render(<EvaluateTab projectId="project-1" />);
+      render(<EvaluateTab projectId="project-1" />, {
+        wrapper: withPageServices({
+          telemetry: { reportError: reportBoundaryError },
+        }),
+      });
 
       expect(
         screen.getByRole("heading", { name: "Please refresh the page" }),
@@ -1367,12 +1370,10 @@ describe("EvaluateTab", () => {
       expect(reportBoundaryError).toHaveBeenCalledTimes(1);
       expect(reportBoundaryError).toHaveBeenCalledWith(
         error,
-        expect.any(Object),
-        undefined,
+        expect.objectContaining({ source: "react_boundary" }),
       );
     } finally {
       consoleError.mockRestore();
-      reportBoundaryError.mockRestore();
       vi.unstubAllGlobals();
     }
   });

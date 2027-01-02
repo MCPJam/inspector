@@ -3,7 +3,6 @@ import { isLiveChatPreviewSpanId } from "@/shared/live-chat-trace-preview";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import {
   lazy,
-  Suspense,
   useMemo,
   useState,
   useEffect,
@@ -11,7 +10,7 @@ import {
   type ComponentProps,
 } from "react";
 import type { ContentBlock } from "@modelcontextprotocol/client";
-import { Loader2, Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { StickToBottom } from "use-stick-to-bottom";
 import { Button } from "@mcpjam/design-system/button";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
@@ -29,6 +28,7 @@ import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import type { HostSnapshot } from "@/lib/host-snapshot";
 import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { DisplayMode } from "@/stores/ui-playground-store";
@@ -66,6 +66,7 @@ import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
 import type { ToolCallComparisonOptions } from "./tool-call-payload-data";
 import { TraceViewerLegacyTools } from "./trace-viewer-legacy-tools";
+import { TraceTimelineBoundary } from "./trace-timeline-boundary";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import {
   buildStepRunEvidence,
@@ -79,6 +80,9 @@ import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
 import type { IterationCostContext } from "./trace-cost/iteration-model-calls";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
 import type {
   HostConfigDtoV2,
   McpToolResultImageRendering,
@@ -105,6 +109,9 @@ const TRANSCRIPT_NAVIGATION_AT_REST: TranscriptNavigation = {
   highlightedMessageIds: [],
   navigationKey: 0,
 };
+
+/** Trace views and replays show the registry's review set. */
+const REPLAY_DEVTOOLS = createPlaygroundTools("replays", REPLAY_TOOL_VIEWS);
 
 /** Adds the rows in `rowIds` not seen before; keeps `open` when there are none. */
 function withNewRowsOpen(
@@ -476,6 +483,7 @@ export function TraceViewer({
   // activeHost-only capability scope and ambient presentation (PR #2169).
   const shouldInstallTraceScope =
     hostSnapshot === undefined && activeHost !== undefined;
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
   const [viewMode, setViewMode] = useState<
     "timeline" | "chat" | "raw" | "tools" | "browser" | "steps"
@@ -1079,13 +1087,7 @@ export function TraceViewer({
         )}
 
         {effectiveViewMode === "timeline" && (
-          <Suspense
-            fallback={
-              <div className="flex justify-center py-8">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            }
-          >
+          <TraceTimelineBoundary>
             <div
               className={cn(
                 flexFillChrome &&
@@ -1140,7 +1142,7 @@ export function TraceViewer({
                 iterationCost={iterationCost}
               />
             </div>
-          </Suspense>
+          </TraceTimelineBoundary>
         )}
 
         {effectiveViewMode === "chat" &&
@@ -1211,6 +1213,7 @@ export function TraceViewer({
                   <ActiveHostCapsResolverScope
                     activeHost={activeHost ?? null}
                     hostStyle={DEFAULT_TRACE_HOST_STYLE_FALLBACK}
+                    servers={appServers}
                   >
                     {threadEl}
                   </ActiveHostCapsResolverScope>
@@ -1277,14 +1280,18 @@ export function TraceViewer({
     </div>
   );
 
-  // The transcript's tool cards name the account their call ran on.
+  // The transcript's tool cards name the account their call ran on and
+  // carry a replay's review tools, the debug tabs among them.
   const labelled = (
-    <TraceToolCallAccounts spans={recordedSpans}>{content}</TraceToolCallAccounts>
+    <ClientPageDevtoolsProvider value={REPLAY_DEVTOOLS}>
+      <TraceToolCallAccounts spans={recordedSpans}>{content}</TraceToolCallAccounts>
+    </ClientPageDevtoolsProvider>
   );
   return hostSnapshot !== undefined ? (
     <HostStyledShell
       hostSnapshot={hostSnapshot}
       activeHost={activeHost ?? null}
+      servers={appServers}
       className={cn(flexFillChrome && "flex min-h-0 min-w-0 flex-1 flex-col")}
     >
       {labelled}

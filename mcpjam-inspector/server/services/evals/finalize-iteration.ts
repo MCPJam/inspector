@@ -391,6 +391,9 @@ function narrowEvaluation(
       ? { passed: evaluation.passed }
       : {}),
     ...narrowMatcherTurn(evaluation),
+    ...(typeof evaluation.receiptError === "string"
+      ? { receiptError: evaluation.receiptError }
+      : {}),
     ...(promptSummaries?.length ? { promptSummaries } : {}),
   };
 }

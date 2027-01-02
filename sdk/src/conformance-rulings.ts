@@ -82,6 +82,21 @@ export const CONFORMANCE_RULINGS = [
       profileVersion: "2026-12-18.1",
     },
   },
+  {
+    id: "CQT-185-B",
+    checkId: "tasks-undeclared-unknown-task-rejected",
+    question:
+      "When a client that did not declare the Tasks extension asks for a task id the server does not have, must tasks/get, tasks/update and tasks/cancel answer -32021 (missing capability) or -32602 (invalid params)?",
+    currentReading: "capability-first",
+    alternative: "either-on-get",
+    decision: {
+      decidedOn: "2026-12-18",
+      reading: "either-on-get",
+      reason:
+        "tasks/get has two MUSTs the spec does not order, so -32021 or -32602 passes there. On tasks/update and tasks/cancel -32602 is only a SHOULD and -32021 a MUST, so -32021 is required.",
+      profileVersion: "2026-12-18.1",
+    },
+  },
 ] as const satisfies readonly ConformanceRuling[];
 
 export type ConformanceRulingId = (typeof CONFORMANCE_RULINGS)[number]["id"];

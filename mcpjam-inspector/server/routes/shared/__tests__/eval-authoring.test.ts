@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
       servers: [] as Array<{
         serverId: string;
         tools: unknown[];
+        initialize?: { capabilities: Record<string, unknown> };
         captureError?: string;
       }>,
     },
@@ -50,7 +51,8 @@ vi.mock("../../../utils/v1-convex-token.js", () => ({
   getConvexBearerForRequest: async () => "hosted-token",
 }));
 vi.mock("../../../utils/logger.js", () => ({ logger: { warn: mocks.warn } }));
-vi.mock("../../../utils/request-logger.js", () => ({
+vi.mock("../../../utils/request-logger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/request-logger.js")>()),
   getRequestLogger: () => ({ event: mocks.event }),
 }));
 import { handleEvalAuthoring } from "../eval-authoring.js";
@@ -189,6 +191,142 @@ it("reports no read-only tools as a validation error", async () => {
   expect(response.status).toBe(400);
   expect(await response.text()).toContain(NO_READ_ONLY_TOOLS_MESSAGE);
   expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("drafts read-only cases for a server that only has resources", async () => {
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_docs",
+          tools: [],
+          initialize: { capabilities: { resources: {} } },
+        },
+      ],
+    },
+  });
+  const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+  const disconnectAllServers = vi.fn(async () => {});
+  const listResources = vi.fn(async () => {
+    expect(disconnectAllServers).not.toHaveBeenCalled();
+    return { resources: [resource] };
+  });
+  mocks.createAuthorizedManager.mockResolvedValueOnce({
+    manager: { listResources, disconnectAllServers } as never,
+  });
+  // The suite's client: it lists and reads resources, but not templates.
+  mocks.query.mockImplementation(async (name: string) =>
+    name === "hostConfigsV2:getSuiteConfig"
+      ? { mcpProfile: { modelResources: { list: true, read: true } } }
+      : {},
+  );
+  mocks.fetch.mockResolvedValue(
+    Response.json({ jobId: "job" }, { status: 202 }),
+  );
+  const response = await post(
+    JSON.stringify({
+      ...start,
+      input: {
+        ...start.input,
+        source: "generation",
+        options: { toolCoverage: "read-only" },
+      },
+    }),
+  );
+  expect(response.status).toBe(202);
+  const { toolSnapshot } = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
+  expect(toolSnapshot.servers[0].resources).toEqual([resource]);
+  expect(
+    toolSnapshot.builtInTools.map((tool: { name: string }) => tool.name),
+  ).toEqual(["list_mcp_resources", "read_mcp_resource"]);
+});
+
+it.each([
+  ["generation", false],
+  ["markdown", true],
+])("next to tools, a %s job covers resources: %s", async (source, covered) => {
+  const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_shop",
+          tools: [{ name: "find_order" }],
+          initialize: { capabilities: { resources: {} } },
+        },
+      ],
+    },
+  });
+  mocks.createAuthorizedManager.mockResolvedValueOnce({
+    manager: {
+      listResources: async () => ({ resources: [resource] }),
+      listResourceTemplates: async () => ({ resourceTemplates: [] }),
+      disconnectAllServers: async () => {},
+    } as never,
+  });
+  mocks.fetch.mockResolvedValue(
+    Response.json({ jobId: "job" }, { status: 202 }),
+  );
+  const response = await post(
+    JSON.stringify({ ...start, input: { ...start.input, source } }),
+  );
+  expect(response.status).toBe(202);
+  const { toolSnapshot } = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
+  expect(toolSnapshot.servers[0].resources).toEqual(
+    covered ? [resource] : undefined,
+  );
+});
+
+it("skips read-only filtering on markdown import when tool capture failed so backend returns the refusal", async () => {
+  mocks.fetchSuiteRunServerSelection.mockResolvedValue({
+    serverIds: ["srv_broken"],
+    serverNames: ["broken-mcp"],
+  });
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_broken",
+          tools: [],
+          captureError: "HTTP 502 Bad Gateway",
+        },
+      ],
+    },
+  });
+  mocks.fetch.mockResolvedValue(
+    Response.json(
+      {
+        code: "tool_snapshot_capture_failed",
+        error:
+          "Couldn't list tools for broken-mcp: HTTP 502 Bad Gateway. Check the server connection and try again.",
+        failedServers: [
+          {
+            serverId: "srv_broken",
+            serverName: "broken-mcp",
+            error: "HTTP 502 Bad Gateway",
+          },
+        ],
+      },
+      { status: 400 },
+    ),
+  );
+  const response = await post(
+    JSON.stringify({
+      ...start,
+      input: {
+        ...start.input,
+        source: "markdown",
+        options: { toolCoverage: "read-only" },
+      },
+    }),
+  );
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.code).toBe("tool_snapshot_capture_failed");
+  expect(body.error).toContain("broken-mcp");
+  expect(body.error).toContain("HTTP 502 Bad Gateway");
+  expect(body.error).not.toContain(NO_READ_ONLY_TOOLS_MESSAGE);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
 it.each(["read-only", "read-write"] as const)(

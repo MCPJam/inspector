@@ -19,6 +19,24 @@ describe("useServerForm", () => {
     vi.mocked(hasOAuthConfig).mockReturnValue(false);
   });
 
+  it("validates and builds the resolved URL before blur", () => {
+    const { result } = renderHook(() => useServerForm());
+    act(() => {
+      result.current.setName("Local");
+      result.current.setType("http");
+      result.current.setUrl("localhost:3000/mcp");
+    });
+    act(() => {
+      expect(result.current.validateForm()).toBeNull();
+      expect(result.current.buildFormData().url).toBe(
+        "http://localhost:3000/mcp",
+      );
+    });
+    expect(result.current.url).toBe("http://localhost:3000/mcp");
+    act(() => result.current.setUrl("ftp://example.com"));
+    expect(result.current.validateForm()).not.toBeNull();
+  });
+
   it("keeps a draft through status changes and reloads when the saved URL changes", () => {
     const server = createServer({
       config: { url: new URL("https://example.com/mcp") },
@@ -127,10 +145,10 @@ describe("useServerForm", () => {
 
     act(() => {
       result.current.setName("Test server");
-      result.current.setUrl("foo");
+      result.current.setUrl("not a host");
     });
 
-    expect(result.current.validateForm()).toBe("Enter a complete server URL, such as https://example.com/mcp.");
+    expect(result.current.validateForm()).toMatch(/http:\/\/ or https:\/\//);
   });
 
   it("allows valid HTTP URLs when HTTPS is not required", () => {

@@ -21,7 +21,7 @@ function fixture(authorization = async () => "fixture") {
     evidence,
   );
   const send = (body: unknown) =>
-    capture.observeLocal(Buffer.from(JSON.stringify(body)));
+    capture.observeLocal(Buffer.from(JSON.stringify(body)), "anthropic");
   return { driver, writer, capture, send, evidence };
 }
 afterEach(() => {

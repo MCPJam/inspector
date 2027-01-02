@@ -13,6 +13,7 @@
  * pinned contract and offers a server-fix prompt, and a section header never
  * says "fix your MCP server" over mixed ownership.
  */
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useMemo, useState } from "react";
 import { ChevronRight, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -250,7 +251,7 @@ function FindingRow({
               ) : null}
               {target.currentDefinition?.inputSchemaJson ? (
                 <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] text-muted-foreground">
-                  {target.currentDefinition.inputSchemaJson}
+                  <JsonText text={target.currentDefinition.inputSchemaJson} />
                 </pre>
               ) : null}
               {/* An output_schema repair needs the output schema in front of
@@ -258,7 +259,7 @@ function FindingRow({
                   incomplete for exactly the finding that targets it. */}
               {target.currentDefinition?.outputSchemaJson ? (
                 <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] text-muted-foreground">
-                  {target.currentDefinition.outputSchemaJson}
+                  <JsonText text={target.currentDefinition.outputSchemaJson} />
                 </pre>
               ) : null}
               <div className="mt-1 font-mono text-[10px] text-muted-foreground/70">

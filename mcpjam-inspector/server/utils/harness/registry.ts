@@ -7,10 +7,10 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
  * declared CAPABILITIES (MCP delivery, tool-name attribution, file-change
  * naming, approval, skills) rather than hardcoding per-harness behavior.
  *
- * Adding a future harness (pi, …) is a new entry here + the SDK `HARNESS_IDS`
+ * Adding a future harness (pi, …) is a new entry here + the SDK `RUNNABLE_HARNESS_IDS`
  * widening + hostConfig/UI + tests — NOT a copy of the claim/lease/commit/stream
  * machinery. `HARNESS_ADAPTERS` is typed `Record<HarnessId, …>` where
- * `HarnessId` is the SDK's `Harness` union, so a persistence-layer id without an
+ * `HarnessId` is the SDK's `RunnableHarness` union, so a runnable id without an
  * adapter is a COMPILE error.
  */
 import type { ForwardingRuntimeContract } from "./forwarding/runtime-contract.js";
@@ -51,7 +51,7 @@ import type {
 import { asSchema } from "ai";
 import {
   HARNESS_REASONING_EFFORTS,
-  type Harness,
+  type RunnableHarness,
 } from "@mcpjam/sdk/host-config/internal";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
 import {
@@ -91,12 +91,12 @@ import { chatgptWebAdapter, claudeWebAdapter } from "./web-client-adapters.js";
 import type { WebClientVendor } from "@/shared/web-clients";
 
 /** A harness id this inspector has a runtime adapter for. Derived from the SDK's
- *  portable `Harness` union (the persistence-contract source of truth), so the
+ *  portable `RunnableHarness` union, so the
  *  registry can't accept an id the storage layer would reject. `HARNESS_ADAPTERS`
  *  is typed `Record<HarnessId, …>`, so a new SDK id without an adapter here is a
  *  COMPILE error — parity is enforced by the type, and a test asserts the keys
- *  match `HARNESS_IDS` at runtime too. */
-export type HarnessId = Harness;
+ *  match `RUNNABLE_HARNESS_IDS` at runtime too. */
+export type HarnessId = RunnableHarness;
 
 /** Auth the inspector hands an adapter — BROKER-ONLY (COMP-23): dummy
  *  credentials pointed at the model proxy. The REAL lease is injected by E2B

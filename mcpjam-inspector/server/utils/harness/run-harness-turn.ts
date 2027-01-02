@@ -186,6 +186,7 @@ import { withWarmBridgeRuntime } from "./warm-bridge-runtime.js";
 import { withWarmBridgeBootstrap } from "./warm-bridge-files.js";
 import { warmBridgeWindowMs, warmRetentionFor } from "./warm-retention.js";
 import { OrgLeaseTurn } from "./org-lease-turn.js";
+import { failedTurnErrorText } from "./harness-org-lease.js";
 import {
   harnessBrokerDeliveryEnabled,
   nativeForwardingEnabled,
@@ -218,7 +219,7 @@ import {
   projectSelectedMcpServersAsHostTools,
   type HostExecutedMcpProjection,
 } from "./host-executed-mcp-tools.js";
-import { identifyHarnessTool } from "./harness-tool-names.js";
+import { gatewayToolNameTarget, identifyHarnessTool } from "./harness-tool-names.js";
 import {
   logPluginSkillDelivery,
   pluginVersionsFingerprint,
@@ -286,6 +287,7 @@ import {
 } from "./external-account-plan-wall.js";
 import { resolveOrgKeyCredentialPlan } from "./external-account-credentials.js";
 import {
+  capturesModelDispatch,
   harnessSurfaceOfSource,
   harnessSurfaceRefusal,
 } from "@/shared/harness-descriptors";
@@ -1091,13 +1093,13 @@ export async function runHarnessTurn(
       ? harnessRequestId
       : undefined;
   const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
-    harnessAdapter.id === "claude-code" && !options.harnessApiInput && !options.harnessApiApproval &&
+    capturesModelDispatch(harnessAdapter.id) && !options.harnessApiInput && !options.harnessApiApproval &&
     options.isGuest === false && authHeader && chatSessionId && projectId &&
     !scenarioId && !evalIterationId && !journeyRunId &&
     (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
     ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId: interruptedRequestId ?? turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
     : undefined;
-  // A captured Claude turn uses that request ID from the start. Live Raw and
+  // A captured turn uses that request ID from the start. Live Raw and
   // every save of the turn, including a Stop save, then agree on one turn.
   const traceTurnId = claudeCapture ? interruptedRequestId ?? turnId : turnId;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
@@ -2053,7 +2055,9 @@ export async function runHarnessTurn(
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
-              toolNameTarget: { provider, modelId, harness: harnessAdapter.id },
+              toolNameTarget: org.upstreamProfile === "org-gateway"
+                ? gatewayToolNameTarget(harnessAdapter.id)
+                : { provider, modelId, harness: harnessAdapter.id },
               manager: mcpClientManager,
               selectedServerIds: selectedServers ?? [],
               serverDisplayNames: Object.fromEntries(
@@ -5534,7 +5538,8 @@ export async function runHarnessTurn(
         : harnessFailureMessageOf(err);
       if (!livenessFailed) reportToolNameRejection(err, provider, harnessAdapter.id);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
-      const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
+      const failedTurn = await org.failedTurnEvidence(evidence, modelInvoked);
+      const typedEvidence = failedTurn.evidence;
       const errorText = !livenessFailed && sourceType === "direct" &&
         modelEndpoint === "platform" && typedEvidence?.source === "harness_runtime" &&
         typedEvidence.code === "spend_admission"
@@ -5569,9 +5574,12 @@ export async function runHarnessTurn(
       // Close any open text block so the UI stream stays balanced.
       closeReasoning();
       if (textId !== undefined) emitTextEnd(writer, textId);
-      emitError(writer, failureEvidence?.code
-        ? JSON.stringify({ message: errorText, code: failureEvidence.code })
-        : errorText);
+      const failureText = failedTurnErrorText(
+        errorText,
+        failureEvidence?.code,
+        failedTurn.recovery,
+      );
+      emitError(writer, failureText.streamText);
       // A mid-stream failure still gets a final snapshot + turn_finish so the
       // Trace tab renders what happened (parity with runChatEngineLoop). Guarded
       // by the driver's `traceStarted` so a pre-stream failure emits no phantom
@@ -5588,7 +5596,7 @@ export async function runHarnessTurn(
       }
       onEngineError?.({
         message: errorText,
-        rawText: rawErrorText,
+        rawText: failedTurn.recovery ? failureText.rawText : rawErrorText,
         ...(unconfirmedCheckpoint ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws

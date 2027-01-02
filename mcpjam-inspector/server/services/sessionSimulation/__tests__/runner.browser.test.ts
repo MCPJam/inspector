@@ -2578,6 +2578,49 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(notice.message).toMatch(/simulated \(swarm\) sessions/);
   });
 
+  it.each(["swarm", "scenario"])("offers MCP resource tools to a %s session", async (origin) => {
+    createBrowserSessionContextMock.mockReturnValue(
+      buildFakeBrowserContext({ computerUse: false }),
+    );
+    const modelResources = { list: true, templates: false, read: true, omitUiFromLists: true };
+
+    await runSyntheticHostSession(
+      baseAdapter({
+        runtime: { modelResources },
+        persist: { sourceType: origin, origin },
+      }) as never,
+    );
+
+    expect(prepareChatV2Mock.mock.calls[0]![0]).toMatchObject({
+      mcpResourceTools: true,
+      modelResources,
+    });
+  });
+
+  it("gives the model a swarm server's name, and still saves its id", async () => {
+    createBrowserSessionContextMock.mockReturnValue(
+      buildFakeBrowserContext({ computerUse: false }),
+    );
+    const args = baseAdapter();
+
+    await runSyntheticHostSession({
+      ...args,
+      // A swarm reports its servers' names here, not with the manager.
+      startupServerLabels: () => ["Harbor Docs"],
+      managerFactory: async () => ({
+        ...(await args.managerFactory()),
+        connectedServerNames: undefined,
+      }),
+    } as never);
+
+    expect(prepareChatV2Mock.mock.calls[0]![0]).toMatchObject({
+      serverNames: { "server-1": "Harbor Docs" },
+    });
+    expect(persistChatSessionToConvexMock.mock.calls[0]![0]).toMatchObject({
+      resumeConfig: { selectedServers: ["server-1"] },
+    });
+  });
+
   it("wires Cloud Skills on the emulated synthetic path (member, no harness)", async () => {
     const fake = buildFakeBrowserContext({ computerUse: false });
     createBrowserSessionContextMock.mockReturnValue(fake);

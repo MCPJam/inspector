@@ -222,6 +222,7 @@ describe("ToolsTab selection across a list refresh", () => {
       {},
       { ttl: 10_000 },
       undefined,
+      expect.any(Function),
     );
   });
 

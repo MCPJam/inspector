@@ -26,7 +26,8 @@ interface UseJsonTreeStateReturn {
 const MAX_COLLAPSE_SCAN_DEPTH = 100;
 
 // Whether a container holds anything, without materializing its entries.
-function hasEntry(value: object): boolean {
+export function hasJsonChildren(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
   for (const key in value) {
     if (Object.prototype.hasOwnProperty.call(value, key)) return true;
   }
@@ -52,7 +53,7 @@ function getPathsAtDepth(value: unknown, requestedDepth: number): string[] {
     // At the cap the children are never visited, so only collapsibility is
     // still in question — answer it without enumerating a wide container.
     if (node.depth >= MAX_COLLAPSE_SCAN_DEPTH) {
-      if (node.depth >= maxDepth && hasEntry(node.value)) {
+      if (node.depth >= maxDepth && hasJsonChildren(node.value)) {
         paths.push(node.path);
       }
       continue;
@@ -81,7 +82,7 @@ function getPathsAtDepth(value: unknown, requestedDepth: number): string[] {
 }
 
 // "Collapse everything" is the same walk with an expand depth of zero.
-function getAllPaths(value: unknown): string[] {
+export function getCollapsiblePaths(value: unknown): string[] {
   return getPathsAtDepth(value, 0);
 }
 
@@ -135,7 +136,7 @@ export function useJsonTreeState({
 
   const collapseAll = useCallback(
     (value: unknown) => {
-      const allPaths = getAllPaths(value);
+      const allPaths = getCollapsiblePaths(value);
       const newCollapsed = new Set(allPaths);
       setCollapsedPaths(newCollapsed);
       onCollapseChange?.(newCollapsed);

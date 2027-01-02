@@ -1,0 +1,197 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-8",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "477",
+      "excerptSha256": "b45db9d605c6b84ec61f78e7a7a5dc38ccb5610322cd85200670aeda707f3447"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "786",
+      "excerptSha256": "02d89231aed9651e406fc4a58af44bb992fbc55c3c4561bd216582fa403061da"
+    }
+  ],
+  "probes": [
+    {
+      "method": "events/subscribe",
+      "login": false,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 32
+      }
+    },
+    {
+      "method": "events/unsubscribe",
+      "login": false,
+      "scheme": "https",
+      "secret": null
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "both-forbidden",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "unsubscribe": {
+          "kind": "refused",
+          "code": -32024
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "both-forbidden-and-the-event-is-hidden",
+      "observation": {
+        "valid": false,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "unsubscribe": {
+          "kind": "refused",
+          "code": -32024
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "subscribe-accepted",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "accepted"
+        },
+        "unsubscribe": {
+          "kind": "accepted"
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "subscribe-asks-the-callback",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "unsubscribe": {
+          "kind": "refused",
+          "code": -32023
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "both-refused-with-another-code",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32600
+        },
+        "unsubscribe": {
+          "kind": "refused",
+          "code": -32600
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "unsubscribe-looks-it-up",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "unsubscribe": {
+          "kind": "refused",
+          "code": -32023
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "unsubscribe-accepted",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "unsubscribe": {
+          "kind": "accepted"
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "the-event-is-not-offered-without-a-login",
+      "observation": {
+        "valid": false,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32023
+        },
+        "unsubscribe": {
+          "kind": "refused",
+          "code": -32023
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "accepted-although-not-offered",
+      "observation": {
+        "valid": false,
+        "subscribe": {
+          "kind": "accepted"
+        },
+        "unsubscribe": {
+          "kind": "accepted"
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-login-wall-answers",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "unclear"
+        },
+        "unsubscribe": {
+          "kind": "unclear"
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "one-answer-is-unclear",
+      "observation": {
+        "valid": true,
+        "subscribe": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "unsubscribe": {
+          "kind": "unclear"
+        }
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

@@ -22,9 +22,10 @@ import {
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
+import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
-import { AddPlaygroundEvent } from "./AddPlaygroundEvent";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { bindingStatus } from "./binding-status";
 import { EventConnectionCard } from "./EventConnectionCard";
 import {
@@ -34,6 +35,10 @@ import {
 
 export function PlaygroundEventsPane() {
   const runtime = usePlaygroundEvents();
+  // Connect event comes only from the Playground's devtools handle.
+  const AddPlaygroundEvent = useClientPageDevtools()?.view(
+    "event-test-connections",
+  );
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<{
     binding: PlaygroundEventBinding;
@@ -49,8 +54,9 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={runtime.subscriptionStatusUnavailable}
+          disabled={!!runtime.unavailable || !runtime.enabled || !AddPlaygroundEvent}
           onClick={() => {
+            void runtime.refresh();
             setAdding(true);
           }}
         >
@@ -59,13 +65,17 @@ export function PlaygroundEventsPane() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {runtime.subscriptionStatusUnavailable ? (
+        {runtime.unavailable ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {runtime.unavailable}
+          </p>
+        ) : runtime.subscriptionStatusUnavailable ? (
           <p role="status" className="text-xs text-muted-foreground">
             Couldn't load event subscriptions. Reload the page to try again.
           </p>
         ) : null}
         {runtime.bindings.length === 0 &&
-        !runtime.subscriptionStatusUnavailable ? (
+        !runtime.subscriptionStatusUnavailable && !runtime.unavailable ? (
           <p className="py-3 text-xs text-muted-foreground">
             Connect a server event to see how your agent responds.
           </p>
@@ -113,13 +123,11 @@ export function PlaygroundEventsPane() {
       </div>
       {runtime.bindings.length > 0 ? (
         <p className="border-t p-3 text-[11px] text-muted-foreground">
-          New event turns stop when you leave Playground. Events received while
-          the agent is busy are skipped.
+          Leaving Playground or switching clients pauses automatic replies. Server subscriptions stay active.
         </p>
       ) : null}
-      {runtime.enabled && adding ? (
+      {runtime.enabled && adding && AddPlaygroundEvent ? (
         <AddPlaygroundEvent
-          key={runtime.host?.id}
           runtime={runtime}
           onClose={() => setAdding(false)}
         />
@@ -204,16 +212,24 @@ function BindingDialog({
               : `${binding.eventName} · ${binding.serverName}`}
           </DialogDescription>
         </DialogHeader>
-        <Label htmlFor="event-value">
-          {mode === "test" ? "Test event data" : "Instructions"}
-        </Label>
-        <Textarea
-          id="event-value"
-          rows={7}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          className={mode === "test" ? "font-mono text-xs" : ""}
-        />
+        {mode === "test" ? (
+          <EventJsonEditor
+            label="Test event data"
+            showLabel
+            value={value}
+            onChange={setValue}
+          />
+        ) : (
+          <>
+            <Label htmlFor="event-value">Instructions</Label>
+            <Textarea
+              id="event-value"
+              rows={7}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </>
+        )}
         {mode === "edit" ? (
           <details className="text-xs">
             <summary className="cursor-pointer py-2">

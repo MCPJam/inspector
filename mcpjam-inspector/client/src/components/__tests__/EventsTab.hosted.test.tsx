@@ -27,6 +27,8 @@ const queryNames = new Set<string>();
 let access: EventsAccess | Error | null;
 let hostedRows: unknown[] | Error | undefined = [];
 
+vi.mock("@/hooks/use-actor-key", () => ({ useActorKey: () => "actor-a" }));
+
 vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadEventsCatalog: (...args: unknown[]) => mockLoadEventsCatalog(...args),
@@ -193,6 +195,7 @@ function subscribeButton() {
 
 describe("EventsTab (hosted)", () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.clearAllMocks();
     mutations.clear();
     queryNames.clear();
@@ -326,6 +329,21 @@ describe("EventsTab (hosted)", () => {
     );
   });
 
+  it("restores the selected hosted subscription once its registry row loads", async () => {
+    const tab = <EventsTab serverConfig={serverConfig()} serverName="github" projectId="proj_1" />;
+    const first = render(tab);
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
+    first.unmount();
+    hostedRows = undefined;
+    const next = render(tab);
+    await screen.findByTestId("events-activity");
+    expect(screen.queryByTestId("subscription-sub_convex_1")).toBeNull();
+    hostedRows = [hostedRow];
+    next.rerender(<EventsTab serverConfig={serverConfig()} serverName="github" projectId="proj_1" />);
+    expect(await screen.findByTestId("subscription-sub_convex_1")).toBeVisible();
+  });
+
   it("renders subscription arguments and delivery status as structured JSON", async () => {
     const tripId = "a".repeat(180);
     hostedRows = [
@@ -374,13 +392,9 @@ describe("EventsTab (hosted)", () => {
         name: /issue\.created/,
       }),
     );
-    // Hosted webhooks need no acknowledgement: they use the public inbox.
+    // Hosted webhooks use the public HTTPS inbox.
     fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
-    expect(
-      screen.queryByRole("checkbox", {
-        name: /Allow plain HTTP for local development/,
-      }),
-    ).toBeNull();
+    expect(screen.queryByRole("radio", { name: "This machine" })).toBeNull();
     fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;

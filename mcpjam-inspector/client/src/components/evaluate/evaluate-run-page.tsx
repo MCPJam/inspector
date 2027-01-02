@@ -32,6 +32,7 @@ import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds } from "../evals/helpers";
 import {
   ArrowUpRight,
+  Ban,
   CirclePlay,
   ListChecks,
   Repeat2,
@@ -241,6 +242,10 @@ export function EvaluateRunPage({
     : `Run ${formatRunId(targets[0]._id)}`;
   const suiteTitle = suiteName?.trim();
   const scope = runScopeSummary(targets, iterations);
+  const policyBlocked = targets.reduce(
+    (sum, target) => sum + (target.summary?.policyBlockedIterations ?? 0),
+    0,
+  );
   const targetIds = new Set<string>(targets.map((target) => target._id));
   const uncertainWrites = uncertainWriteToolNames(
     iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
@@ -316,6 +321,11 @@ export function EvaluateRunPage({
                     )}
                     <RunFact icon={Repeat2}>{plural(scope.iterations, "iteration")}</RunFact>
                   </span>
+                )}
+                {policyBlocked > 0 && (
+                  <RunFact icon={Ban}>
+                    {`${plural(policyBlocked, "iteration")} had calls blocked by policy`}
+                  </RunFact>
                 )}
                 <RunActivity runs={targets} iterations={iterations} />
               </div>

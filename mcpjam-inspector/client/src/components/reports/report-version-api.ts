@@ -4,7 +4,8 @@ import {
   evaluationReportSchema,
   type EvaluationReport,
 } from "@mcpjam/sdk/contract";
-import { fetchArtifact, useArtifactQuery } from "@/lib/artifact-urls";
+import { fetchArtifact } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 
 export type ReportVersion = {
   reportId: string;

@@ -70,7 +70,7 @@ import {
  *     DOES accept is `uiTools` (WebMCP UI tools, validated at the boundary):
  *     the agent panel is the primary surface for driving the inspector UI.
  */
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
   MCPClientManager,
@@ -99,6 +99,7 @@ import { injectOpenAICompat } from "../../utils/widget-helpers.js";
 import { resolveUiResourceMeta } from "../../utils/ui-resource-meta.js";
 import { viewOriginLabel } from "../../utils/view-origin-label.js";
 import { logger } from "../../utils/logger.js";
+import { platformMcpPrivacyFetch } from "../../utils/platform-mcp-privacy.js";
 import { resolvePlatformMcpUrl } from "../../utils/platform-mcp-url.js";
 import { MCPJAM_PLATFORM_SERVER_ID } from "../../../shared/mcpjam-agent-widgets";
 import { buildAppAtlas } from "../../../shared/app-surfaces";
@@ -259,9 +260,11 @@ function buildSpecConfig(): HttpServerConfig {
   );
 }
 
-function buildPlatformConfig(bearerToken: string): HttpServerConfig {
+function buildPlatformConfig(c: Context, bearerToken: string): HttpServerConfig {
+  const url = resolvePlatformMcpUrl();
   return {
-    url: resolvePlatformMcpUrl(),
+    url,
+    baseFetch: platformMcpPrivacyFetch(c, url),
     timeout: 30_000,
     // The caller's own AuthKit bearer — the worker verifies it against the
     // shared issuer and executes platform operations with the caller's
@@ -357,7 +360,7 @@ mcpjamAgent.post("/", async (c) => {
         [DOCS_SERVER_ID]: buildDocsConfig(),
         [SPEC_SERVER_ID]: buildSpecConfig(),
         ...(platformToolsEnabled
-          ? { [PLATFORM_SERVER_ID]: buildPlatformConfig(bearerToken) }
+          ? { [PLATFORM_SERVER_ID]: buildPlatformConfig(c, bearerToken) }
           : {}),
       },
       {
@@ -668,7 +671,7 @@ mcpjamAgent.post("/widget-content", async (c) => {
     }
 
     manager = new MCPClientManager(
-      { [PLATFORM_SERVER_ID]: buildPlatformConfig(bearerToken) },
+      { [PLATFORM_SERVER_ID]: buildPlatformConfig(c, bearerToken) },
       {
         defaultTimeout: WEB_STREAM_TIMEOUT_MS,
         baseFetch: hostedMcpBaseFetch(),

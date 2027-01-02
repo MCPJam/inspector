@@ -72,7 +72,7 @@ const { hostsRef, projectServersRef } = vi.hoisted(() => ({
     current: [
       { hostId: "host-1", name: "Claude" },
       { hostId: "host-2", name: "Cursor" },
-    ] as Array<{ hostId: string; name: string; serverCount?: number }>,
+    ] as Array<{ hostId: string; name: string; serverCount?: number; runtime?: string }>,
   },
   projectServersRef: {
     current: [] as Array<{
@@ -3792,6 +3792,39 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     expect(
       screen.queryByTestId("new-swarm-confirm-env-moves"),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps saved web clients but not apps while the web flag loads", async () => {
+    hostsRef.current = [
+      { hostId: "web", name: "Browser", runtime: "claude-web" },
+      { hostId: "app", name: "Native", runtime: "claude-ios-app" },
+    ];
+    const targetState = emptyComposerState();
+    targetState.customized = true;
+    targetState.stack.hostIds = ["web", "app"];
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "",
+      reusedIds: [],
+      targetState,
+    });
+    setEnvironments([]);
+    render(createFlowTab());
+    await waitFor(() =>
+      expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent("Browser"),
+    );
+    expect(screen.getByTestId("new-swarm-clients-picker")).not.toHaveTextContent("Native");
+  });
+
+  it("skips an unavailable app when seeding the first client", async () => {
+    hostsRef.current = [
+      { hostId: "app", name: "Native", runtime: "claude-ios-app" },
+      { hostId: "host-1", name: "Claude" },
+    ];
+    setEnvironments([]);
+    render(createFlowTab());
+    await waitFor(() =>
+      expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent("Claude"),
+    );
   });
 
   it("re-seeds the target once hosts and environments land", async () => {

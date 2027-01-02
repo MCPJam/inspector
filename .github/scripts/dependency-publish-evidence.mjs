@@ -48,13 +48,16 @@ function didNotPublish(jobs, attempt) {
       })
     );
   }
+  // GitHub often records a job canceled before a runner took it as completed
+  // one second before it started. Both are UTC ISO strings, so they sort.
   return (
     job.conclusion === "skipped" ||
     (job.conclusion === "cancelled" &&
       job.runner_id === null &&
       job.runner_name === null &&
       Boolean(job.started_at) &&
-      job.started_at === job.completed_at)
+      Boolean(job.completed_at) &&
+      job.completed_at <= job.started_at)
   );
 }
 

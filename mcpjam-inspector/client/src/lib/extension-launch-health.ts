@@ -1,4 +1,4 @@
-import { track } from "./analytics";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 
 export type ExtensionLaunchKind =
   | "thread"
@@ -41,19 +41,22 @@ const UNOBSERVED: ExtensionLaunchObservation = {
  * would turn a cached reopen into a second launch. At capacity only telemetry is
  * skipped; product actions must remain available.
  */
+/** Records each launch's outcome through the page's telemetry sink. */
+export function trackLaunchOutcome(telemetry: TelemetrySink) {
+  return (outcome: ExtensionLaunchOutcome) =>
+    telemetry.track("extension_launch_completed", {
+      ...outcome,
+      location: "host_workspace",
+    });
+}
+
 export class ExtensionLaunchHealth {
   private readonly launches = new Map<string, ExtensionLaunchObservation>();
   private readonly pending = new Set<ExtensionLaunchObservation>();
   private disposed = false;
 
   constructor(
-    private readonly emit: (outcome: ExtensionLaunchOutcome) => void = (
-      outcome,
-    ) =>
-      track("extension_launch_completed", {
-        ...outcome,
-        location: "host_workspace",
-      }),
+    private readonly emit: (outcome: ExtensionLaunchOutcome) => void,
     private readonly readinessTimeoutMs = 30_000,
     private readonly capacity = 4096,
   ) {}

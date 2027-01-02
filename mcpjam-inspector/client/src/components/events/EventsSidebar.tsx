@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState } from "react";
 import { PanelLeftClose, RefreshCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -192,7 +193,9 @@ export function EventsSidebar({
                 <li key={subscription.id}>
                   <EventsListItem
                     title={subscription.eventName}
-                    description={safeJson(subscription.arguments)}
+                    description={
+                      <JsonText text={safeJson(subscription.arguments)} />
+                    }
                     meta={
                       <span className="text-[11px] text-muted-foreground">
                         {subscription.mode} ·{" "}
