@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -33,6 +33,17 @@ test("a standalone offline CLI install can grade suites without Inspector", asyn
     );
   };
   const [packed] = JSON.parse(npm("pack", cli, "--ignore-scripts", "--json"));
+  const verify = (integrity: string) =>
+    spawnSync(process.execPath, ["scripts/verify-release.mjs"], {
+      cwd: cli,
+      env: { ...env, MCPJAM_CLI_INTEGRITY: integrity },
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+  const verified = verify(packed.integrity);
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.match(verify("").stderr, /Missing packed CLI smoke test integrity/);
+  assert.match(verify("wrong").stderr, /CLI contents changed/);
   const paths = packed.files.map((file: { path: string }) => file.path);
   assert.ok(paths.includes("dist/report-app.html"));
   assert.ok(paths.includes("dist/THIRD-PARTY-NOTICES.txt"));
@@ -100,4 +111,11 @@ test("a standalone offline CLI install can grade suites without Inspector", asyn
   const damaged = run("--format", "json", "test", ".mcpjam/evals/example.yaml");
   assert.equal(damaged.status, 4, damaged.stderr);
   assert.match(damaged.stdout + damaged.stderr, /EVAL_ENGINE_UNAVAILABLE/);
+  writeFileSync(
+    engine,
+    "export const EVAL_ENGINE_CONTRACT_VERSION = -1; export function runSuiteFileCase() { throw Error('ran case'); }"
+  );
+  const mismatch = run("--format", "json", "test", ".mcpjam/evals/example.yaml");
+  assert.equal(mismatch.status, 4, mismatch.stderr);
+  assert.match(mismatch.stdout + mismatch.stderr, /EVAL_ENGINE_MISMATCH/);
 });

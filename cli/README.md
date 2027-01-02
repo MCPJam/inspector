@@ -351,3 +351,13 @@ MCPJAM_CONFORMANCE_EVENTS_ENABLED=1 mcpjam events conformance --url https://exam
 ```
 
 In the SDK, keep the existing `targets` option for shared actions. To migrate, replace it with `checkInputs` using the same JSON object. Keep `checkIds` for the selection. Read each result in `result.byCheck[checkId]`. Missing or blank names need input, even when there is only one compatible event. An empty map disables automatic selection. Do not combine the map with legacy targets, event arguments or shared triggers.
+
+## Maintaining the standalone package
+
+The CLI bundles the SDK, providers and Inspector's shared evaluation engine at
+build time. Existing installs keep those versions until the CLI is upgraded.
+Include an `@mcpjam/cli` changeset when an SDK, provider or Inspector-only fix
+affects code shipped in the CLI, including security fixes. Rebuild the SDK
+first, then run `npm run test:fast -w @mcpjam/cli` from the repository root.
+The release workflow smoke-tests the tarball and checks its integrity again
+before publishing. A mismatch requires a new build and smoke test.

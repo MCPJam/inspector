@@ -26,7 +26,7 @@
     "test:fast": "node scripts/run-tests.mjs",
     "test:prove:engine": "node scripts/prove-eval-engine.mjs",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "node scripts/verify-release.mjs"
   },
   "devDependencies": {
     "@mcpjam/sdk": "^12.14.0",
