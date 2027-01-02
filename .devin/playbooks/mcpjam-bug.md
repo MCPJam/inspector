@@ -33,7 +33,7 @@ The evidence rules are in
 7. Open a PR titled in Conventional Commits form (`fix(client): ...`). The
    description says what was wrong, why, and how you verified the fix, with
    the failure before and the passing check after. Captures of anything
-   visible are attached on GitHub and name the commit they were taken on.
+   visible are attached on GitHub.
 8. Watch CI. On a red check, use the `fix-ci` skill.
 
 ## Specifications

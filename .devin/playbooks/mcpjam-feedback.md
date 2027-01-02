@@ -20,21 +20,21 @@ is ready to merge. The evidence rules are in
 3. Make the changes, one commit per logical fix, with Conventional Commit
    messages.
 4. Run the checks from the `verify-before-pr` skill for the files you touched.
-5. If a commit changes what a screen shows, recapture the evidence on the new
-   head commit, attach it on GitHub and name that commit.
+5. If a commit changes what a screen shows, recapture the evidence and
+   attach it on GitHub.
 6. Reply to each comment with what you changed, or why you did not.
 7. Push, then fix any red checks with the `fix-ci` skill.
 8. Update the PR description if the change in scope or behavior makes it stale.
 9. After 3 review rounds, stop before pushing again. Reread the whole diff
-   against the task and acceptance criteria, and recapture the evidence on the
-   head commit.
+   against the task and acceptance criteria, and recapture any evidence
+   that no longer matches what the screen shows.
 
 ## Specifications
 
 - Every review comment has a reply.
 - CI is green, or each remaining failure is explained as pre-existing or unrelated.
-- The evidence in the PR names the head commit, or a later commit that
-  changed nothing on screen.
+- The evidence in the PR matches what the screen shows now. A commit that
+  changed nothing on screen needs no recapture.
 - Any acceptance criterion you couldn't check is marked "unverified" with the
   reason, and its box stays unticked.
 

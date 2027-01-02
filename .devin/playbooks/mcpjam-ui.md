@@ -5,7 +5,7 @@ Macro: `!mcpjam-ui`
 ## Overview
 
 Implement a UI or copy change in the MCPJam Inspector and prove it with
-evidence from the PR's head commit, in light and dark. The evidence rules are
+evidence in light and dark. The evidence rules are
 in [`.github/agent-pr-definition-of-done.md`](../../.github/agent-pr-definition-of-done.md).
 
 ## What's Needed From User
@@ -25,22 +25,21 @@ in [`.github/agent-pr-definition-of-done.md`](../../.github/agent-pr-definition-
 4. Make the change with role tokens and design-system primitives.
 5. Update or add the component test in the nearest `__tests__/` directory.
 6. Run `npm run typecheck:client -w @mcpjam/inspector` and the matching tests.
-7. Commit, then capture the same screen and state on that commit in light and
+7. Capture the same screen and state after the change, in light and
    dark, at desktop width and at a narrow width if the screen is used on small
    windows. Record the flow, under 60 seconds, for any interaction, loading or
    error state.
 8. Open a PR. Attach the images and recordings on GitHub, in the PR
-   description or a PR comment, and name the commit SHA they were taken on.
+   description or a PR comment.
 9. Watch CI. On a red check, use the `fix-ci` skill.
 10. After any later commit that changes what the screen shows, recapture and
-    replace the evidence, and update the SHA.
+    replace the evidence.
 
 ## Specifications
 
 - No literal color values. Only role tokens.
 - Readable in both themes.
-- Before and after of the same screen and state, in light and dark, taken on
-  the PR's head commit with that commit named next to them.
+- Before and after of the same screen and state, in light and dark.
 - A recording under 60 seconds for any interaction, loading or error state.
 - Images and recordings hosted on GitHub. Devin-hosted links
   (`app.devin.ai/...`) and local paths (`/home/ubuntu/...`) don't count.

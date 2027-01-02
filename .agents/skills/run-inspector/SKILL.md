@@ -81,8 +81,8 @@ QA profile or member sign-in is unavailable, report which checks are blocked.
    Both themes must read correctly.
 4. Check the browser console for new errors.
 5. Attach the screenshots to the PR on GitHub, in the description or a
-   comment, and name the commit they were taken on. A Kestral link on its own
-   doesn't count as evidence. See `.github/agent-pr-definition-of-done.md`.
+   comment. A Kestral link on its own doesn't count as evidence. See
+   `.github/agent-pr-definition-of-done.md`.
 
 ## Something to connect to
 
