@@ -280,11 +280,3 @@ export function RunCaseListWithSections({
     </>
   );
 }
-
-/** @deprecated Use RunCaseListWithSections column headers directly. */
-export function RunCaseListHeaders(props: {
-  headerEnd?: ReactNode;
-  trailingGutter?: boolean;
-}) {
-  return <RunCaseListColumnHeaders {...props} />;
-}
