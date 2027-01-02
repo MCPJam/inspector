@@ -149,6 +149,9 @@ for (const step of STEPS) {
             await page.goto(`${APP_ORIGIN}/p/${ALPHA.id}/playground`);
           } else await switchTo(page, BETA);
         }
+        // The reply is to arrive after the switch has landed, not during it.
+        if (interruption === "switch" && step !== "switch")
+          await expect(switcher).toHaveAttribute("aria-label", /Beta project$/);
         hold.release();
         // A reload or a new address drops the old page's request with it.
         const dropped =
