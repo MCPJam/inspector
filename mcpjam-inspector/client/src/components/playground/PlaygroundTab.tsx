@@ -1,14 +1,15 @@
+import { PlaygroundEventsProvider } from "./events/PlaygroundEventsProvider";
 import { LocalBrowserOnboarding } from "@/components/browser/LocalBrowserOnboarding";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConvexAuth } from "convex/react";
-import { track } from "@/lib/analytics";
 import {
   PlaygroundStateProvider,
   usePlaygroundState,
 } from "@/components/ui-playground/hooks/use-playground-state";
 import LoadingScreen from "@/components/LoadingScreen";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -25,6 +26,7 @@ import type { ImperativePanelHandle } from "react-resizable-panels";
 import { CollapsedPanelStrip } from "@/components/ui/collapsed-panel-strip";
 import { PlaygroundRightRail } from "@/components/playground/PlaygroundRightRail";
 import { ExtensionWorkspaceProvider } from "@/components/host-workspace/ExtensionWorkspaceProvider";
+import { PlaygroundTerminalPresentationProvider } from "@/contexts/playground-terminal-presentation";
 import {
   ExtensionRailBridge,
   readRightRailSize,
@@ -49,9 +51,14 @@ import {
   MIN_BROWSER_PANEL_SIZE,
   useBrowserWorkspaceStore,
 } from "@/stores/browser-workspace-store";
+import { useWebClientPaneOpening } from "@/components/web-clients/WebClientPane";
 import { PlaygroundCenter } from "./PlaygroundCenter";
 import { PlaygroundPreviewedClientSync } from "./PlaygroundPreviewedClientSync";
 import { PlaygroundLeftRail } from "./PlaygroundLeftRail";
+import { usePlaygroundTabViewed } from "./use-playground-tab-viewed";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 import type { ProjectHostContextDraft } from "@/lib/client-config";
 import type { ServerFormData } from "@/shared/types.js";
@@ -70,7 +77,17 @@ import { focusChatComposer } from "@/components/chat-v2/chat-input/composer-focu
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/**
+ * Every Playground tool, as the Playground's registry entry lists them. The
+ * rails, the center and the side panel's Apps all draw them from this handle.
+ */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
+
 interface PlaygroundTabProps {
+  activeHostId?: string | null;
   activeProjectId?: string | null;
   /**
    * Shared (Convex) project id for the active project, when synced. Used as
@@ -137,27 +154,9 @@ interface PlaygroundTabProps {
  */
 export function PlaygroundTab(props: PlaygroundTabProps) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
-  const hasCapturedViewRef = useRef(false);
-  useEffect(() => {
-    // Wait until auth is settled so the boolean flags reflect the user's
-    // real state, not a pre-hydration false. After that, fire exactly once
-    // per mount.
-    if (hasCapturedViewRef.current) return;
-    if (props.isWorkOsAuthLoading) return;
-    hasCapturedViewRef.current = true;
-    track("playground_tab_viewed", {
-      location: "playground_tab",
-      has_active_project: !!props.activeProjectId,
-      has_shared_project: !!props.sharedProjectId,
-      is_signed_in: !!props.isSignedInWithWorkOs,
-    });
-  }, [
-    props.activeProjectId,
-    props.sharedProjectId,
-    props.isSignedInWithWorkOs,
-    props.isWorkOsAuthLoading,
-  ]);
+  usePlaygroundTabViewed(props);
 
   // Resolve the previewed host once at the tab root so the host-config-
   // derived providers (Active MCP Profile, hostStyle, capabilities override,
@@ -339,18 +338,30 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
   // TRI-STATE, kept as one: `undefined` is "PostHog has not answered", which
   // is not the same as "no" and must not close a panel on its own.
   const workspaceState = useBrowserWorkspaceEnabledState();
+  // Claude web and ChatGPT web are a vendor's page, so the pane is the client.
+  const webClientVendor = useWebClientPaneOpening({
+    hostConfig: effectiveHostConfig,
+    hostId: previewedHostId,
+    conversationId,
+    signedIn: isConvexAuthenticated,
+  });
+  const webClientPane = webClientVendor !== undefined;
+  // A web client's pane skips the workspace flag, but not the backend's
+  // hosted-browser availability: its page still runs in a hosted browser.
   const canBrowseResolved =
-    workspaceState !== undefined && browsersEnabled !== undefined;
+    browsersEnabled !== undefined &&
+    (webClientPane || workspaceState !== undefined);
   const canBrowse =
-    workspaceState === true &&
     browsersEnabled === true &&
-    browserPanelAvailable({
-      sessionHasBrowser,
-      hostHasBrowser: !!browserToolIds?.includes("browser"),
-      selectedEngine: browserEngine.selectedEngine,
-      isAuthenticated: isConvexAuthenticated,
-      localBrowserRunning,
-    });
+    (webClientPane ||
+      (workspaceState === true &&
+        browserPanelAvailable({
+          sessionHasBrowser,
+          hostHasBrowser: !!browserToolIds?.includes("browser"),
+          selectedEngine: browserEngine.selectedEngine,
+          isAuthenticated: isConvexAuthenticated,
+          localBrowserRunning,
+        })));
   const showBrowser = browserOpen && canBrowse;
 
   // The browser takes its room from the Sessions rail, ONCE. Doing it on every
@@ -479,14 +490,21 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
       !railShouldOpenForBrowse({
         conversationId,
         revealConversationId: browseRevealId,
-        workspacePanelVisible: workspaceState === true,
+        // A web client's pane shows even with the workspace flag off.
+        workspacePanelVisible: workspaceState === true || webClientPane,
       })
     ) {
       return;
     }
     pendingRailReveal.current = true;
     setIsRightRailVisible(true);
-  }, [browseRevealSeq, browseRevealId, conversationId, workspaceState]);
+  }, [
+    browseRevealSeq,
+    browseRevealId,
+    conversationId,
+    workspaceState,
+    webClientPane,
+  ]);
 
   useEffect(() => {
     if (!isRightRailVisible || !pendingRailReveal.current) return;
@@ -505,7 +523,13 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
   }
 
   return (
+    <ClientPageDevtoolsProvider value={PLAYGROUND_DEVTOOLS}>
     <PlaygroundStateProvider value={playgroundState}>
+      <PlaygroundEventsProvider
+        projectId={projectScope}
+        hostId={previewedHostId ?? props.activeHostId ?? null}
+        host={effectiveHostConfig}
+      >
       <HostStyledShell
         hostSnapshot={{
           hostStyle,
@@ -515,6 +539,9 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         }}
         // Keep the render gate aligned with the host used for initialize.
         activeHost={effectiveHostConfig}
+        servers={appServers}
+        // The Playground draws a web client's Apps from the call's result.
+        webClientApps
         themeMode={themeMode}
         className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >
@@ -622,20 +649,22 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
               browserExpanded && showBrowser && "hidden",
             )}
           >
-            <PlaygroundCenter
-              activeProjectId={props.activeProjectId}
-              serverName={props.serverName}
-              enableMultiModelChat={true}
-              onSaveHostContext={props.onSaveHostContext}
-              ensureServersReady={props.ensureServersReady}
-              playgroundServerSelectorProps={
-                props.playgroundServerSelectorProps
-              }
-              evalChatHandoff={props.evalChatHandoff}
-              onEvalChatHandoffConsumed={props.onEvalChatHandoffConsumed}
-              firstRunPrompt={props.firstRunPrompt}
-              onFirstRunPromptConsumed={props.onFirstRunPromptConsumed}
-            />
+            <PlaygroundTerminalPresentationProvider value>
+              <PlaygroundCenter
+                activeProjectId={props.activeProjectId}
+                serverName={props.serverName}
+                enableMultiModelChat={true}
+                onSaveHostContext={props.onSaveHostContext}
+                ensureServersReady={props.ensureServersReady}
+                playgroundServerSelectorProps={
+                  props.playgroundServerSelectorProps
+                }
+                evalChatHandoff={props.evalChatHandoff}
+                onEvalChatHandoffConsumed={props.onEvalChatHandoffConsumed}
+                firstRunPrompt={props.firstRunPrompt}
+                onFirstRunPromptConsumed={props.onFirstRunPromptConsumed}
+              />
+            </PlaygroundTerminalPresentationProvider>
           </ResizablePanel>
           {showBrowser ? (
             <>
@@ -672,6 +701,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
                   // metered box awake.
                   visible={showBrowser}
                   onClose={closeBrowser}
+                  webClientVendor={webClientVendor}
                 />
               </ResizablePanel>
             </>
@@ -760,6 +790,8 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         </div>
         </ExtensionWorkspaceProvider>
       </HostStyledShell>
+      </PlaygroundEventsProvider>
     </PlaygroundStateProvider>
+    </ClientPageDevtoolsProvider>
   );
 }

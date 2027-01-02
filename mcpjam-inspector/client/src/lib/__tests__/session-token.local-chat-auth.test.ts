@@ -15,6 +15,7 @@ vi.mock("@/lib/apis/web/context", () => ({
 }));
 vi.mock("@/lib/guest-session", () => ({
   forceRefreshGuestSession: vi.fn(),
+  getGuestBearerToken: vi.fn(),
 }));
 vi.mock("@/lib/convex-site-url", () => ({
   getConvexSiteUrl: vi.fn(() => null),

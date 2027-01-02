@@ -314,6 +314,15 @@ describe("App document admission route authority", () => {
     expect(calls.prepare).not.toHaveBeenCalled();
   });
 
+  it("rejects a malformed body before authorization", async () => {
+    const response = await app(true).request("/api/web/apps/mcp-apps/view-admissions", {
+      method: "POST", headers: headers(), body: "{",
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ details: { admissionReason: "invalid_request" } });
+    expect(calls.authorize).not.toHaveBeenCalled();
+  });
+
   it("keeps retryable service failure distinct from a terminal admission refusal", async () => {
     const instance = app();
     calls.prepare.mockRejectedValueOnce(
@@ -335,6 +344,7 @@ describe("App document admission route authority", () => {
       body: JSON.stringify(body()),
     });
     expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ details: { admissionReason: "unexpected" } });
   });
 
   it("derives cleanup authority from the current actor rather than request fields", async () => {

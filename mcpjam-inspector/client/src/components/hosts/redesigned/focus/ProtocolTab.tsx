@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { toast } from "sonner";
 import { JsonEditor, type JsonEditorMode } from "@/components/ui/json-editor";
 import { hostConfigField } from "@/lib/host-config-field-schema";
@@ -22,7 +22,6 @@ import {
   MCP_PROTOCOL_VERSIONS,
   MCP_SKILLS_EXTENSION_ID,
   protocolVersionLabel,
-  readEventsHostSetting,
   readTasksPolicy,
   readXaaEnterprisePolicy,
   setTasksPolicy,
@@ -53,7 +52,7 @@ import {
   ProtocolAuthChallengeSection,
   type AuthChallengeKnob,
 } from "./ProtocolAuthChallengeSection";
-import { EventsHostSupportSection } from "./EventsHostSupportSection";
+import { ProtocolModelResourcesSection } from "./ProtocolModelResourcesSection";
 
 /**
  * "auto" is a stored selection policy, NOT a wire literal. The SDK negotiates
@@ -265,6 +264,8 @@ type ProtocolDoc = {
     listens?: boolean;
     refetches?: boolean;
   };
+  /** Which MCP resource requests the model can make. */
+  modelResources?: HostConfigMcpProfileV1["modelResources"];
   /**
    * Mid-session sign-in knobs. Absent → the SDK default for each, written
    * back as absence for the same hash reason as the knobs above. Map onto
@@ -359,6 +360,9 @@ export function protocolToJson(draft: HostConfigInputV2): ProtocolDoc {
   const toolListChanged = draft.mcpProfile?.toolListChanged;
   if (toolListChanged && Object.keys(toolListChanged).length > 0) {
     doc.toolListChanged = { ...toolListChanged };
+  }
+  if (draft.mcpProfile?.modelResources !== undefined) {
+    doc.modelResources = draft.mcpProfile.modelResources;
   }
 
   // Same only-when-set rule for the mid-session sign-in knobs.
@@ -687,6 +691,21 @@ export function applyJsonToDraft(
     if (Object.keys(next).length > 0) toolListChangedParsed = next;
   }
 
+  let modelResources: HostConfigMcpProfileV1["modelResources"];
+  if (isPlainObject(parsed.modelResources)) {
+    for (const key of [
+      "list",
+      "templates",
+      "read",
+      "omitUiFromLists",
+    ] as const) {
+      const value = parsed.modelResources[key];
+      if (typeof value === "boolean") {
+        modelResources = { ...modelResources, [key]: value };
+      }
+    }
+  }
+
   // capabilities — pass through verbatim as Record<string, unknown> only if
   // the user supplied an object. Absence vs `{}` is preserved: missing key
   // clears clientCapabilities; explicit `{}` advertises nothing but keeps
@@ -760,6 +779,7 @@ export function applyJsonToDraft(
       mrtrSupport,
       toolCallCancellation,
       toolListChanged: toolListChangedParsed,
+      modelResources,
       unauthorizedChallenge,
       unauthorizedChallengeTrigger,
       toolResultAuthChallenge,
@@ -969,7 +989,11 @@ export function ProtocolTab({
   };
 
   const setConformanceKnob = <
-    K extends "paginationTraversal" | "mrtrSupport" | AuthChallengeKnob,
+    K extends
+      | "paginationTraversal"
+      | "mrtrSupport"
+      | "modelResources"
+      | AuthChallengeKnob,
   >(
     key: K,
     next: HostConfigMcpProfileV1[K] | undefined,
@@ -1050,11 +1074,6 @@ export function ProtocolTab({
   // is stranded with tasks disabled and no UI left to re-enable them.
   const tasksFlagEnabled = useFeatureFlagEnabled("mcp-tasks");
   const showTasksPolicy = tasksFlagEnabled === true || tasksPolicy !== "unset";
-  // Shown with Events, and always once a setting is saved, so a client is
-  // never left with a delivery setting nobody can see or change.
-  const eventsFlagEnabled = useFeatureFlagEnabled("mcp-events-enabled");
-  const showEventsDelivery =
-    eventsFlagEnabled === true || readEventsHostSetting(draft).kind !== "unset";
   const fTasksPolicy = hostConfigField("tasksPolicy");
   const setTasksPolicyChoice = (next: TasksPolicyChoice) => {
     onDraftChange((prev) =>
@@ -1380,6 +1399,14 @@ export function ProtocolTab({
             </div>
           </div>
         </div>
+        {/* A harness runs its own resource tools and ignores this setting. */}
+        {!(draft.agentLoop ?? draft.harness) && (
+          <ProtocolModelResourcesSection
+            profile={draft.mcpProfile}
+            onChange={(next) => setConformanceKnob("modelResources", next)}
+            readOnly={readOnly}
+          />
+        )}
         <ProtocolAuthChallengeSection
           profile={draft.mcpProfile}
           onChange={setConformanceKnob}
@@ -1456,13 +1483,6 @@ export function ProtocolTab({
               </SelectContent>
             </Select>
           </div>
-        )}
-        {showEventsDelivery && (
-          <EventsHostSupportSection
-            draft={draft}
-            onDraftChange={onDraftChange}
-            readOnly={readOnly}
-          />
         )}
         <div className="mt-2.5 border-t border-border/50 pt-2.5">
           <div className="flex items-center justify-between gap-3">

@@ -1,8 +1,10 @@
+import type { OnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stream.js";
 import { buildLocalExecutionRecord, type LocalExecutionAttempt } from "./local-execution-record.js";
 import { inspectorAiRequestHeaders } from "./ai-request-headers.js";
 import type { ModelCallCostEvidence } from "@mcpjam/sdk";
+import { appendCurrentMcpToolResults } from "./harness/forwarding/native-transcript.js";
 import {
   MAX_WRITEBACK_CALLS,
   localUsageCallsBody,
@@ -57,6 +59,7 @@ import {
   type PersistedTurnTrace,
 } from "./chat-ingestion";
 import { handleMCPJamFreeChatModel } from "./mcpjam-stream-handler.js";
+import type { ToolTraceContextPlan } from "../services/trace-context/tool-trace-context.js";
 import {
   admitEachLocalOrgAttempt,
   localOrgAttemptRefusal,
@@ -85,12 +88,12 @@ import {
 import {
   type DirectChatTurnPersistEvent,
 } from "./direct-chat-turn.js";
-import { appendDedupedModelMessages } from "@/shared/eval-trace";
 import {
   formatProviderOverloadError,
   isProviderOverloadError,
 } from "./provider-error-normalization.js";
 import { type LiveChatTraceUsage } from "@/shared/live-chat-trace";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import {
   type ProgressiveToolPlan,
   type ToolDiscoveryState,
@@ -99,6 +102,8 @@ import type { MrtrEngineResume } from "./mrtr-hosted-chat.js";
 import type { SettleSuspendedToolCall } from "./direct-chat-scope-step-up.js";
 
 export interface OrgModelHandlerOptions {
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
   turnAuthorization?: TurnAuthorization;
   projectId: string;
   providerKey: string;
@@ -106,6 +111,9 @@ export interface OrgModelHandlerOptions {
   progressivePlan?: ProgressiveToolPlan;
   discoveryState?: ToolDiscoveryState;
   modelId: string;
+  contextWindowTokens?: number;
+  hostedMode?: boolean;
+  isGuest?: boolean;
   modelSelection?: ModelSelection & { source: "org" };
   modelSelectionOrigin?: "backfill";
   /**
@@ -118,6 +126,8 @@ export interface OrgModelHandlerOptions {
   sourceType?: string;
   messages: ModelMessage[];
   systemPrompt: string;
+  /** See `MCPJamHandlerOptions.serverInstructions`. */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort for this turn. Sent to `/stream/org` as the top-level
@@ -153,10 +163,14 @@ export interface OrgModelHandlerOptions {
     fullHistory: ModelMessage[],
     turnTrace: PersistedTurnTrace
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  /** Forwarded; see `MCPJamHandlerOptions.onPartialTurn`. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: () => Promise<void> | void;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
   }) => void;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  eventAtTurn?: EventAtTurn;
   onLiveTextDelta?: (delta: string) => void;
   /**
    * The end user's Authorization header from the inbound request. Forwarded
@@ -315,6 +329,8 @@ export function formatLocalStreamError(error: unknown): string {
 
 export interface OrgLocalModelHandlerOptions {
   turnAuthorization?: TurnAuthorization;
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
   /** The resolved local provider config (from /stream/org/resolve). */
   provider: OrgProviderResolvedConfig;
   /**
@@ -362,10 +378,14 @@ export interface OrgLocalModelHandlerOptions {
     fullHistory: ModelMessage[],
     turnTrace: PersistedTurnTrace
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  /** Forwarded; see `MCPJamHandlerOptions.onPartialTurn`. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: () => Promise<void> | void;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
   }) => void;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  eventAtTurn?: EventAtTurn;
   onLiveTextDelta?: (delta: string) => void;
   /**
    * Inbound request abort signal. Passed to streamText so a client
@@ -599,9 +619,19 @@ export function handleLocalOrgChatModel(
   // conversation. The second names what the user can do about it.
   const actingSkillRefusal =
     "A server-provided skill is loaded in this conversation, so running a shell command or reading a saved server's resource would ask for approval, and tool approval is not supported for local-runtime org providers yet. Start a new conversation, or switch this provider to cloud runtime.";
-  const unsupportedApproval = hasUnsupportedLocalApprovalGate(tools)
+  // Swap `read_mcp_resource` to a call-time refusal before checking for
+  // whole-turn refusals so only `bash` and `read_server_resource` block the
+  // entire turn up front, as before.
+  const toolsWithResourceRefusal = replaceActingServerSkillGateWithRefusal(
+    tools,
+    actingSkillRefusal,
+    ["read_mcp_resource"],
+  );
+  const unsupportedApproval = hasUnsupportedLocalApprovalGate(
+    toolsWithResourceRefusal,
+  )
     ? "Tool approval is not supported for local-runtime org providers yet. Disable tool approval or switch this provider to cloud runtime."
-    : actingServerSkillGateCanFire(tools, messages)
+    : actingServerSkillGateCanFire(toolsWithResourceRefusal, messages)
       ? actingSkillRefusal
       : undefined;
   if (unsupportedApproval !== undefined) {
@@ -626,7 +656,7 @@ export function handleLocalOrgChatModel(
   // A skill loaded during the turn: the gated tools refuse in `execute`
   // rather than raise an approval this runtime cannot resume.
   const turnTools = replaceActingServerSkillGateWithRefusal(
-    tools,
+    toolsWithResourceRefusal,
     actingSkillRefusal,
   );
 
@@ -681,6 +711,7 @@ export function handleLocalOrgChatModel(
     turnAuthorization: options.turnAuthorization,
     llmModel,
     modelId,
+    toolNameProvider: provider.providerKey,
     messageHistory: messages,
     systemPrompt,
     temperature,
@@ -688,9 +719,11 @@ export function handleLocalOrgChatModel(
     tools: turnTools,
     progressivePlan: options.progressivePlan,
     discoveryState: options.discoveryState,
+    toolTraceContext: options.toolTraceContext,
     abortSignal: options.abortSignal,
     maxSteps: resolvedMaxSteps,
     onLiveTextDelta,
+    ...(options.eventAtTurn ? { eventAtTurn: options.eventAtTurn } : {}),
     onEngineError: () => { streamErrored = true; },
     ...(historyPresentation ? {
       transformStepMessages: (stepMessages) =>
@@ -711,6 +744,7 @@ export function handleLocalOrgChatModel(
     onStreamWriterReady,
     onStreamComplete,
     chatSessionId: options.chatSessionId,
+    onPartialTurn: options.onPartialTurn,
     scopeStepUpResume: options.scopeStepUpResume,
     settleSuspendedHistoryToolCall: options.settleSuspendedHistoryToolCall,
     shouldPauseAfterStep: options.shouldPauseAfterStep,
@@ -809,8 +843,11 @@ function buildLocalOrgOnPersist(params: {
     // Usage is recorded even when a partial transcript cannot be persisted.
     if (isStreamErrored() || !onConversationComplete) return;
 
-    const fullHistory: ModelMessage[] = [...options.messages];
-    appendDedupedModelMessages(fullHistory, event.responseMessages);
+    const fullHistory = appendCurrentMcpToolResults(
+      options.messages,
+      event.responseMessages,
+      event.toolResults,
+    );
     const outcome = await onConversationComplete(
       fullHistory,
       await withLocalUsageCost(event.turnTrace, event.calls, usageCost),
@@ -964,13 +1001,20 @@ export async function handleHostedOrgChatModel(
 
   return handleMCPJamFreeChatModel({
     turnAuthorization: options.turnAuthorization,
+    toolTraceContext: options.toolTraceContext,
     messages: options.messages,
     modelId: options.modelId,
+    contextWindowTokens: options.contextWindowTokens,
+    hostedMode: options.hostedMode,
+    isGuest: options.isGuest,
     modelSelection: options.modelSelection,
     modelSelectionOrigin: options.modelSelectionOrigin,
     chatSessionId: options.chatSessionId,
     sourceType: options.sourceType,
     systemPrompt: options.systemPrompt,
+    ...(options.serverInstructions
+      ? { serverInstructions: options.serverInstructions }
+      : {}),
     temperature: options.temperature,
     ...(options.reasoningEffort !== undefined
       ? { reasoningEffort: options.reasoningEffort }
@@ -992,8 +1036,10 @@ export async function handleHostedOrgChatModel(
       ? { historyPresentation: options.historyPresentation }
       : {}),
     onConversationComplete: options.onConversationComplete,
+    onPartialTurn: options.onPartialTurn,
     onStreamComplete: options.onStreamComplete,
     onStreamWriterReady: options.onStreamWriterReady,
+    ...(options.eventAtTurn ? { eventAtTurn: options.eventAtTurn } : {}),
     onLiveTextDelta: options.onLiveTextDelta,
     clientIp: options.clientIp,
     abortSignal: options.abortSignal,

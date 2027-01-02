@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
   buildProjectServerPath,

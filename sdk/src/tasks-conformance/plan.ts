@@ -1,6 +1,7 @@
 import {
   MCP_TASKS_CHECK_IDS,
   isTasksToolCheck,
+  taskCheckUsesInput,
   type MCPTasksCheckOverrides,
   type MCPTasksCheckId,
   type MCPTasksRunOptions,
@@ -17,11 +18,22 @@ export function validateTaskOverrides(value: unknown): MCPTasksCheckOverrides {
       throw new Error(`Invalid tool override for ${id}`);
     if (
       Object.keys(setup).some(
-        (key) => key !== "toolName" && key !== "toolArguments"
+        (key) =>
+          key !== "toolName" &&
+          key !== "toolArguments" &&
+          !(key === "inputResponses" && taskCheckUsesInput(id))
       )
     )
       throw new Error(`Unknown tool override field for ${id}`);
-    const { toolName, toolArguments } = setup;
+    const { toolName, toolArguments, inputResponses } = setup;
+    if (
+      inputResponses !== undefined &&
+      (!inputResponses ||
+        typeof inputResponses !== "object" ||
+        Array.isArray(inputResponses) ||
+        JSON.stringify(inputResponses).length > 10_000)
+    )
+      throw new Error(`Invalid input responses for ${id}`);
     if (typeof toolName !== "string" || !toolName.trim())
       throw new Error(`A tool name is required for ${id}`);
     if (toolName.trim().length > 256)
@@ -44,6 +56,7 @@ export function validateTaskOverrides(value: unknown): MCPTasksCheckOverrides {
       );
     result[id] = {
       toolName: toolName.trim(),
+      ...(inputResponses ? { inputResponses } : {}),
       ...(toolArguments === undefined ? {} : { toolArguments }),
     };
   }
@@ -51,7 +64,7 @@ export function validateTaskOverrides(value: unknown): MCPTasksCheckOverrides {
 }
 
 /** Object key order is irrelevant; array order and primitive types are not. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value)
@@ -65,6 +78,8 @@ function kind(id: MCPTasksCheckId): string {
   if (id === "tasks-undeclared-creation-refused") return "undeclared-creation";
   if (id === "tasks-update-ack-shape") return "update";
   if (id === "tasks-cancel-ack-shape") return "cancel";
+  if (id === "tasks-partial-update-keeps-unanswered") return "partial-update";
+  if (id === "tasks-listen-no-progress-or-log") return "listen";
   if (
     id === "tasks-undeclared-capability-rejected" ||
     id === "tasks-undeclared-capability-names-requirements"
@@ -89,17 +104,25 @@ export function planTasksConformance(
     const setup = isTasksToolCheck(id)
       ? (overrides[id] ?? {
           toolName: options.toolName,
+          inputResponses: options.inputResponses,
           toolArguments: options.toolArguments,
         })
       : {};
+    const flow = kind(id);
     const answers =
-      id === "tasks-update-ack-shape" &&
-      options.inputResponses &&
-      Object.keys(options.inputResponses).length > 0
-        ? options.inputResponses
+      ["observation", "update", "partial-update"].includes(flow) &&
+      setup.inputResponses &&
+      Object.keys(setup.inputResponses).length > 0
+        ? setup.inputResponses
         : undefined;
+    // With no answers these checks can only skip, so they share the observed
+    // task instead of making one of their own.
     const subject =
-      id === "tasks-update-ack-shape" && !answers ? "observation" : kind(id);
+      (id === "tasks-update-ack-shape" ||
+        id === "tasks-partial-update-keeps-unanswered") &&
+      !answers
+        ? "observation"
+        : flow;
     const key = canonical([
       subject,
       setup.toolName ?? null,
@@ -107,30 +130,19 @@ export function planTasksConformance(
       answers ?? null,
     ]);
     const existing = groups.get(key);
-    if (existing) existing.checkIds.push(id);
-    else
-      groups.set(key, {
-        checkIds: [id],
-        ...(options.protocolVersion
-          ? { protocolVersion: options.protocolVersion }
-          : {}),
-        readinessIds: options.readinessIds,
-        ...(setup.toolName ? { toolName: setup.toolName } : {}),
-        ...(setup.toolArguments ? { toolArguments: setup.toolArguments } : {}),
-        ...(answers ? { inputResponses: answers } : {}),
-      });
-  }
-  const discovery = groups.get(canonical(["discovery", null, {}, null]));
-  if (
-    groups.size > 1 &&
-    discovery?.checkIds.every((id) => id === "tasks-declaration-hygiene")
-  )
-    groups.delete(canonical(["discovery", null, {}, null]));
-  // Hygiene observes every group's traffic, but is reported once by the merger.
-  if (selected.has("tasks-declaration-hygiene")) {
-    for (const group of groups.values())
-      if (!group.checkIds.includes("tasks-declaration-hygiene"))
-        group.checkIds.push("tasks-declaration-hygiene");
+    const group: MCPTasksRunGroup = existing ?? {
+      checkIds: [],
+      ...(options.protocolVersion
+        ? { protocolVersion: options.protocolVersion }
+        : {}),
+      readinessIds: options.readinessIds,
+      ...(setup.toolName ? { toolName: setup.toolName } : {}),
+      ...(setup.toolArguments ? { toolArguments: setup.toolArguments } : {}),
+    };
+    group.checkIds.push(id);
+    // Passive checks can observe the same task without creating an extra one.
+    if (answers && taskCheckUsesInput(id)) group.inputResponses = answers;
+    groups.set(key, group);
   }
   return [...groups.values()];
 }

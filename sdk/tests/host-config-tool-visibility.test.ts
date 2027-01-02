@@ -1,3 +1,4 @@
+import { isWidgetToolBlocked } from "../src/widget-runtime/tool-visibility";
 import {
   filterAppOnlyTools,
   applyVisibilityPolicyAndCountSignals,
@@ -168,6 +169,26 @@ describe("applyVisibilityPolicyAndCountSignals", () => {
       },
     });
   }
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("separates model filtering (%s) from widget blocking (%s)", (hide, block) => {
+    const tools = makeTools();
+    const source = makeSource();
+    applyVisibilityPolicyAndCountSignals(tools, source, {
+      ...basePolicy,
+      respectToolVisibility: hide,
+    });
+    expect("app_tool" in tools).toBe(!hide);
+    expect(tools).toHaveProperty("model_tool");
+    const meta = source.getAllToolsMetadata("srv");
+    expect(isWidgetToolBlocked(meta.model_tool, block)).toBe(block);
+    expect(isWidgetToolBlocked(meta.both_tool, block)).toBe(false);
+    expect(isWidgetToolBlocked(meta.app_tool, block)).toBe(false);
+  });
 
   it("applies the filter when respectToolVisibility is undefined (spec default)", () => {
     const tools = makeTools();

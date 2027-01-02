@@ -68,6 +68,14 @@ function serverMetrics(partial: Partial<EvalRunMetrics> = {}): EvalRunMetrics {
 }
 
 describe("runMetricsFromIterations", () => {
+  it("keeps explicit failed verdicts while excluding an ungraded setup failure", () => {
+    const rows = ["pending", "failed"] as const;
+    const metrics = runMetricsFromIterations(rows.map(result =>
+      iteration({ status: "setup_failed", resultSource: "reported", result }),
+    ));
+    expect(metrics.results).toMatchObject({ pending: 0, failed: 1, setupFailed: 1 });
+  });
+
   // Same scenario as the backend fold's test (`convex/__tests__/
   // evalRunMetrics.test.ts`): the two sides must count alike.
   it("maps results the way the backend fold does", () => {
@@ -97,6 +105,14 @@ describe("runMetricsFromIterations", () => {
       infraError: 0,
     });
     expect(metrics.iterationCount).toBe(8);
+  });
+
+  it("counts a left_recording row in its own bucket, ahead of its reported failure", () => {
+    const metrics = runMetricsFromIterations([
+      iteration({}),
+      iteration({ status: "left_recording", result: "failed", resultSource: "reported" }),
+    ]);
+    expect(metrics.results).toMatchObject({ passed: 1, failed: 0, leftRecording: 1 });
   });
 
   it("counts an infra-error row in its own bucket and in no verdict", () => {

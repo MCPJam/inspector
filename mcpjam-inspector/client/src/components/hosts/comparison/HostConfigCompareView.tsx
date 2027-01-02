@@ -1,3 +1,5 @@
+import { useComparisonCopy } from "./use-comparison-copy";
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import {
   useCallback,
   useEffect,
@@ -13,6 +15,7 @@ import {
   Copy,
   Filter,
   Flag,
+  Link2,
   Loader2,
   Moon,
   Share2,
@@ -39,6 +42,7 @@ import {
   DropdownMenuTrigger,
 } from "@mcpjam/design-system/dropdown-menu";
 import { Textarea } from "@mcpjam/design-system/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mcpjam/design-system/tooltip";
 import {
   Command,
   CommandEmpty,
@@ -53,6 +57,7 @@ import { useCodexHostEnabled } from "@/hooks/useCodexHostEnabled";
 import { useCopilotCliEnabled } from "@/hooks/useCopilotCliEnabled";
 import { useCursorHostEnabled } from "@/hooks/useCursorHostEnabled";
 import { useOpenCodeHostEnabled } from "@/hooks/useOpenCodeHostEnabled";
+import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 import {
   excludedFlagGatedHostIds,
@@ -133,34 +138,12 @@ function sameStringArray(a: ReadonlyArray<string>, b: ReadonlyArray<string>) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-function normalizeSearchParamValue(value: string): string {
-  return value.trim().toLowerCase();
+/** The row a `?capability=` link names, shown alone until the user types. */
+export function capabilityFieldIdFromParams(searchParams: URLSearchParams) {
+  return getCaniuseCapabilityBySlug(searchParams.get(CAPABILITY_QUERY_PARAM))?.field.id ?? null;
 }
 
-function capabilityForSearchQuery(
-  query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
-) {
-  const normalized = normalizeSearchParamValue(query);
-  if (!normalized) return null;
-
-  for (const field of fields) {
-    const capability = getCaniuseCapabilityForField(field);
-    if (!capability) continue;
-    const shortFieldId = field.id.replace(/^capabilities\./, "");
-    const exactMatches = [
-      field.label,
-      capability.slug,
-      field.id,
-      shortFieldId,
-    ].map(normalizeSearchParamValue);
-    if (exactMatches.includes(normalized)) return capability;
-  }
-
-  return null;
-}
-
-function fieldSearchQueryFromParams(searchParams: URLSearchParams): string {
+export function fieldSearchQueryFromParams(searchParams: URLSearchParams): string {
   const capability = getCaniuseCapabilityBySlug(
     searchParams.get(CAPABILITY_QUERY_PARAM)
   );
@@ -168,23 +151,23 @@ function fieldSearchQueryFromParams(searchParams: URLSearchParams): string {
   return searchParams.get(SEARCH_QUERY_PARAM) ?? "";
 }
 
+/**
+ * `?capability=` names one row, so only a row restored from such a link
+ * writes it; every typed search, even an exact name, is `?q=`.
+ */
 function writeFieldSearchParams(
   next: URLSearchParams,
   query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
+  fields: ReadonlyArray<HostConfigFieldDef>,
+  capabilityFieldId: string | null
 ) {
   const trimmed = query.trim();
   next.delete(CAPABILITY_QUERY_PARAM);
   next.delete(SEARCH_QUERY_PARAM);
-  if (!trimmed) return;
-
-  const capability = capabilityForSearchQuery(trimmed, fields);
-  if (capability) {
-    next.set(CAPABILITY_QUERY_PARAM, capability.slug);
-    return;
-  }
-
-  next.set(SEARCH_QUERY_PARAM, trimmed);
+  const restored = fields.find(({ id }) => id === capabilityFieldId);
+  const capability = restored ? getCaniuseCapabilityForField(restored) : null;
+  if (capability) next.set(CAPABILITY_QUERY_PARAM, capability.slug);
+  else if (trimmed) next.set(SEARCH_QUERY_PARAM, trimmed);
 }
 
 /**
@@ -193,16 +176,17 @@ function writeFieldSearchParams(
  * clean), a shared link always pins the exact clients — so it opens the same
  * comparison for the recipient even if the default set changes later.
  */
-function buildShareComparisonUrl(
+export function buildShareComparisonUrl(
   hostIds: ReadonlyArray<string>,
   query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
+  fields: ReadonlyArray<HostConfigFieldDef>,
+  capabilityFieldId: string | null = null
 ): string {
   const params = new URLSearchParams();
   if (hostIds.length > 0) {
     params.set(HOSTS_QUERY_PARAM, hostIds.join(","));
   }
-  writeFieldSearchParams(params, query, fields);
+  writeFieldSearchParams(params, query, fields, capabilityFieldId);
   const search = params.toString();
   if (typeof window === "undefined") {
     return search ? `?${search}` : "";
@@ -258,6 +242,7 @@ export function HostConfigCompareView({
   const copilotCliEnabled = useCopilotCliEnabled();
   const cursorCliEnabled = useCursorHostEnabled();
   const openCodeEnabled = useOpenCodeHostEnabled();
+  const webClientsEnabled = useWebClientsEnabled();
   // Claude Code and Codex are always useful as read-only reference data here,
   // like on caniuse.dev. Their creation flags still gate the New Client picker
   // and every mutation path. Other gated hosts keep their existing rollout.
@@ -269,11 +254,12 @@ export function HostConfigCompareView({
       copilotCli: copilotCliEnabled === true,
       cursorCli: cursorCliEnabled,
       openCode: openCodeEnabled,
+      webClients: webClientsEnabled,
     });
     excluded.delete("claude-code");
     excluded.delete("codex");
     return excluded;
-  }, [claudeCodeEnabled, codexEnabled, cursorCliEnabled, copilotCliEnabled, openCodeEnabled, presetOnly]);
+  }, [claudeCodeEnabled, codexEnabled, cursorCliEnabled, copilotCliEnabled, openCodeEnabled, webClientsEnabled, presetOnly]);
   // Public caniuse still displays flag-gated hosts as reference data, but must
   // not offer their verify links because those links auto-create a host, and
   // the app refuses to create one until the rollout flag is on. The flags
@@ -353,6 +339,12 @@ export function HostConfigCompareView({
   const [fieldSearchQuery, setFieldSearchQuery] = useState(() =>
     fieldSearchQueryFromParams(searchParams)
   );
+  const [capabilityFieldId, setCapabilityFieldId] = useState(() =>
+    capabilityFieldIdFromParams(searchParams)
+  );
+  const fieldSearchQueryRef = useRef(fieldSearchQuery);
+  // The URL this view last wrote, so reading it back restores nothing.
+  const writtenSearchParamsRef = useRef<string | null>(null);
   const [viewMode, setViewMode] = useState<CompareViewMode>(() =>
     getInitialCompareViewMode()
   );
@@ -407,11 +399,22 @@ export function HostConfigCompareView({
   }, [presetOnly]);
 
   useEffect(() => {
+    // Typing writes the URL too; only a navigation changes the query here.
+    const written = writtenSearchParamsRef.current;
+    writtenSearchParamsRef.current = null;
+    if (searchParams.toString() === written) return;
+    // `?q=Message` and `?capability=…-message` share text but not the row.
+    setCapabilityFieldId(capabilityFieldIdFromParams(searchParams));
     const nextQuery = fieldSearchQueryFromParams(searchParams);
-    setFieldSearchQuery((previous) =>
-      previous === nextQuery ? previous : nextQuery
-    );
+    if (nextQuery === fieldSearchQueryRef.current) return;
+    fieldSearchQueryRef.current = nextQuery;
+    setFieldSearchQuery(nextQuery);
   }, [searchParams]);
+  const handleFieldSearchQueryChange = useCallback((query: string) => {
+    fieldSearchQueryRef.current = query;
+    setCapabilityFieldId(null);
+    setFieldSearchQuery(query);
+  }, []);
 
   useEffect(() => {
     if (!presetOnly && !projectId) return;
@@ -481,10 +484,12 @@ export function HostConfigCompareView({
       next.set(HOSTS_QUERY_PARAM, selectedHostIds.join(","));
     }
 
-    writeFieldSearchParams(next, fieldSearchQuery, compareFields);
+    writeFieldSearchParams(next, fieldSearchQuery, compareFields, capabilityFieldId);
     if (next.toString() === searchParams.toString()) return;
+    writtenSearchParamsRef.current = next.toString();
     setSearchParams(next, { replace: true });
   }, [
+    capabilityFieldId,
     compareFields,
     fieldSearchQuery,
     selectedHostIds,
@@ -596,6 +601,8 @@ export function HostConfigCompareView({
   }, []);
 
   const handleResetCompareView = useCallback(() => {
+    fieldSearchQueryRef.current = "";
+    setCapabilityFieldId(null);
     setFieldSearchQuery("");
     setSupportFilter("all");
   }, []);
@@ -697,7 +704,7 @@ export function HostConfigCompareView({
           <>
             <CompareSearchBar
               query={fieldSearchQuery}
-              onQueryChange={setFieldSearchQuery}
+              onQueryChange={handleFieldSearchQueryChange}
               fields={compareFields}
               mobileOptimized={presetOnly}
               onReset={handleResetCompareView}
@@ -714,6 +721,7 @@ export function HostConfigCompareView({
                       selectedHostIds={selectedHostIds}
                       searchQuery={fieldSearchQuery}
                       fields={compareFields}
+                      capabilityFieldId={capabilityFieldId}
                     />
                     <ThemeToggleButton />
                   </div>
@@ -781,6 +789,7 @@ export function HostConfigCompareView({
                       divergingOnly={divergingOnly}
                       supportFilter={effectiveSupportFilter}
                       searchQuery={fieldSearchQuery}
+                      capabilityFieldId={capabilityFieldId}
                       showDescriptions={showDescriptions}
                       themeMode={themeMode}
                       mobileOptimized={presetOnly}
@@ -798,6 +807,7 @@ export function HostConfigCompareView({
                     divergingOnly={divergingOnly}
                     supportFilter={effectiveSupportFilter}
                     searchQuery={fieldSearchQuery}
+                    capabilityFieldId={capabilityFieldId}
                     themeMode={themeMode}
                     mobileOptimized={presetOnly}
                   />
@@ -840,7 +850,8 @@ function ThemeToggleButton() {
   );
 }
 
-function NotifyButton() {
+export function NotifyButton({ footer = false }: { footer?: boolean }) {
+  const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<
@@ -883,17 +894,17 @@ function NotifyButton() {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <Button
         type="button"
-        variant="outline"
+        variant={footer ? "link" : "outline"}
         size="sm"
         aria-label="Notify me of client changes"
         title="Notify me of client changes"
-        className={cn("gap-1.5", CANIUSE_ACTION_BUTTON_CLASS)}
+        className={footer ? "h-9 px-0 text-muted-foreground" : cn("gap-1.5", CANIUSE_ACTION_BUTTON_CLASS)}
         onClick={() => setOpen(true)}
       >
-        <Bell className="size-3.5" />
-        <span>Notify</span>
+        {!footer && <Bell className="size-3.5" />}
+        <span>{footer ? "Notify Me" : "Notify"}</span>
       </Button>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent className={cn("sm:max-w-[420px]", footer && [mode, "caniuse-dialog border-0 text-foreground"])}>
         {status === "succeeded" ? (
           <>
             <DialogHeader>
@@ -955,7 +966,8 @@ function NotifyButton() {
   );
 }
 
-function ReportInconsistencyDialog() {
+export function ReportInconsistencyDialog({ footer = false }: { footer?: boolean }) {
+  const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<
@@ -996,20 +1008,17 @@ function ReportInconsistencyDialog() {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <Button
         type="button"
-        variant="outline"
+        variant={footer ? "link" : "outline"}
         size="sm"
         aria-label="Report inconsistency"
         title="Report inconsistency"
-        className={cn(
-          "gap-1.5",
-          CANIUSE_ACTION_BUTTON_CLASS
-        )}
+        className={footer ? "h-9 px-0 text-muted-foreground" : cn("gap-1.5", CANIUSE_ACTION_BUTTON_CLASS)}
         onClick={() => setOpen(true)}
       >
-        <Flag className="size-3.5" />
+        {!footer && <Flag className="size-3.5" />}
         <span>Report</span>
       </Button>
-      <DialogContent className="sm:max-w-[440px]">
+      <DialogContent className={cn("sm:max-w-[440px]", footer && [mode, "caniuse-dialog border-0 text-foreground"])}>
         {status === "succeeded" ? (
           <>
             <DialogHeader>
@@ -1025,14 +1034,14 @@ function ReportInconsistencyDialog() {
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className={footer ? "space-y-5" : "space-y-4"}>
             <DialogHeader>
               <DialogTitle>Report inconsistency</DialogTitle>
-              <DialogDescription>
+              <DialogDescription className={footer ? "sr-only" : undefined}>
                 Tell us what looks inconsistent.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-2">
+            <div className="grid gap-2">
               <label
                 htmlFor="caniuse-report-message"
                 className="text-sm font-medium text-foreground"
@@ -1410,53 +1419,75 @@ function CompareSearchBar({
   );
 }
 
-function ShareComparisonDialog({
+export function ShareComparisonDialog({
   selectedHostIds,
   searchQuery,
   fields,
+  capabilityFieldId = null,
+  copyOnShare = false,
+  iconOnly = false,
 }: {
   selectedHostIds: ReadonlyArray<string>;
   searchQuery: string;
   fields: ReadonlyArray<HostConfigFieldDef>;
+  capabilityFieldId?: string | null;
+  copyOnShare?: boolean;
+  iconOnly?: boolean;
 }) {
+  const mode = useCaniuseMode();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
 
   const shareUrl = useMemo(
-    () => buildShareComparisonUrl(selectedHostIds, searchQuery, fields),
-    [selectedHostIds, searchQuery, fields]
+    () =>
+      buildShareComparisonUrl(selectedHostIds, searchQuery, fields, capabilityFieldId),
+    [selectedHostIds, searchQuery, fields, capabilityFieldId]
   );
 
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-    } catch {
-      // Clipboard blocked (e.g. insecure context) — the URL stays visible in
-      // the field, so the user can still select and copy it manually.
-      return;
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
-  }, [shareUrl]);
+  const { copied, handleCopy, triggerRef } = useComparisonCopy(
+    shareUrl,
+    copyOnShare ? () => setOpen(true) : undefined,
+  );
+
+  const trigger = (
+      <Button
+        ref={triggerRef}
+        type="button"
+        variant="outline"
+        size={iconOnly ? "icon" : "sm"}
+        aria-label={copyOnShare ? "Copy comparison link" : "Share"}
+        title={copyOnShare ? undefined : "Share"}
+        onClick={() => (copyOnShare ? void handleCopy() : setOpen(true))}
+        className={cn(
+          "gap-1.5",
+          CANIUSE_ACTION_BUTTON_CLASS,
+          iconOnly && "size-8 px-0",
+        )}
+      >
+        {copyOnShare && copied ? (
+          <Check className="size-3.5" />
+        ) : copyOnShare ? (
+          <Link2 className="size-3.5" />
+        ) : (
+          <Share2 className="size-3.5" />
+        )}
+        <span aria-live="polite" className={iconOnly ? "sr-only" : undefined}>
+          {copyOnShare && copied ? "Link copied" : iconOnly ? "" : "Share"}
+        </span>
+      </Button>
+  );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-label="Share"
-        title="Share"
-        onClick={() => setOpen(true)}
-        className={cn(
-          "gap-1.5",
-          CANIUSE_ACTION_BUTTON_CLASS
-        )}
-      >
-        <Share2 className="size-3.5" />
-        <span>Share</span>
-      </Button>
-      <DialogContent className="sm:max-w-[460px]">
+      {copyOnShare ? (
+        <Tooltip open={!open && (copied || tooltipOpen)} onOpenChange={setTooltipOpen}>
+          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6} variant="muted" className={mode}>
+            {copied ? "Link copied" : "Copy a link to this exact comparison"}
+          </TooltipContent>
+        </Tooltip>
+      ) : trigger}
+      <DialogContent className={cn("sm:max-w-[460px]", copyOnShare && [mode, "caniuse-dialog border-0 text-foreground"])}>
         <DialogHeader>
           <DialogTitle>Share this comparison</DialogTitle>
           <DialogDescription>

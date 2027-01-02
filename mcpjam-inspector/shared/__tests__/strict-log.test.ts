@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { describe, expect, it } from "vitest";
 import {
   buildLegacyLogRow,
@@ -5,9 +6,59 @@ import {
   strictLogFieldRule,
 } from "../strict-log";
 import catalog from "../telemetry-catalog.generated.json";
+import { expectTelemetryFields } from "./explain-telemetry";
 
 describe("strict log boundary", () => {
-  it.each(["timeout", "transport_failed", "model_reported_missing"])(
+  it("groups list-tools failures by the logger template without a server identifier", () => {
+    const row = buildLegacyLogRow("Failed to list tools for server PRIVATE", {
+      serverId: "PRIVATE",
+      statusCode: 503,
+    });
+    expect(row).toMatchObject({
+      message: "Failed to list tools for server {}",
+      event: expect.stringMatching(/^log\.[0-9a-f]{16}$/),
+      statusCode: 503,
+    });
+    expect(JSON.stringify(row)).not.toContain("PRIVATE");
+  });
+
+  it("retains only complete static fragments and never the interpolations", async () => {
+    const result = await checkProperty(
+      (draw) => {
+        const value = "PRIVATE" + draw.many(30, () => draw.pick(["a", "\n", "}", " ", "ms"])).join("");
+        const complete = draw.pick([true, false]);
+        const level = draw.pick(["debug", "warn", "error", "info"]);
+        const allowed = complete && level !== "debug";
+        draw.saw(allowed ? "known" : "unknown");
+        if (complete && level === "debug") draw.saw("debugOverlap");
+        const message = `[harness][snapshot] save ${value} in ${value}${complete ? "ms" : "s!"}`;
+        const row = buildLegacyLogRow(message, { level });
+        if (allowed) {
+          expect(row.message).toBe("[harness][snapshot] save {} in {}ms");
+        } else {
+          expect(row.event).toBe("log.unknown");
+          expect(row).not.toHaveProperty("message");
+        }
+        expect(JSON.stringify(row)).not.toContain("PRIVATE");
+      },
+      { runs: 100, seed: 2644, maxMs: 100 },
+    );
+    expect(result.saw.debugOverlap).toBeGreaterThan(0);
+    expect(result.saw.known).toBeGreaterThan(0);
+    expect(result.saw.unknown).toBeGreaterThan(0);
+  });
+
+  it("keeps only bounded admission diagnostics", () => {
+    const fields = { admissionReason: "admission_inactive", admissionPhase: "renew", leaseState: "expired" };
+    expect(buildStrictLogRow("http.request.completed", fields)).toMatchObject(fields);
+    expect(buildStrictLogRow("http.request.failed", { admissionReason: "private text" })).not.toHaveProperty("admissionReason");
+  });
+  it.each([
+    "timeout",
+    "transport_failed",
+    "model_failed",
+    "model_reported_missing",
+  ])(
     "retains the bounded swarm setup reason %s",
     (setupReason) => {
       const row = buildLegacyLogRow(
@@ -23,6 +74,16 @@ describe("strict log boundary", () => {
       { setupReason: "PRIVATE_SENTINEL" },
     );
     expect(row).not.toHaveProperty("setupReason");
+  });
+  it("retains a catalogued error slug and drops any other text", () => {
+    const failed =
+      "[swarm.runner] target worker failed; finalizing its attempts";
+    expect(
+      buildLegacyLogRow(failed, { slug: "transport/econnrefused" }).slug,
+    ).toBe("transport/econnrefused");
+    expect(
+      buildLegacyLogRow(failed, { slug: "PRIVATE_SENTINEL" }),
+    ).not.toHaveProperty("slug");
   });
 
   it.each(["fetch_failed", "invalid_catalog"])(
@@ -88,6 +149,55 @@ describe("strict log boundary", () => {
     expect(injected).not.toHaveProperty("message");
   });
 
+  it.each(["chat.session.persist.failed", "chat.session.persist.skipped"])(
+    "keeps the chat surface on %s",
+    (log) => {
+      // Under `origin` these values were dropped: that name is the ErrorOrigin
+      // enum. Also fails if `chatOrigin` goes back to the `ChatOrigin` alias,
+      // which the catalog generator cannot read.
+      expectTelemetryFields(
+        { log, payload: { sourceType: "direct", chatOrigin: "playground" } },
+        ["sourceType", "chatOrigin"],
+      );
+    },
+  );
+  it("keeps the ingest's status on a failed chat save", () => {
+    // A streamed turn's context already holds the route's 200, and context
+    // wins over the payload, so the ingest's status needs its own name.
+    const sample = {
+      log: "chat.session.persist.failed",
+      context: { statusCode: 200 },
+      payload: { failureKind: "http_error", ingestStatusCode: 503 },
+    };
+    expect(expectTelemetryFields(sample, ["ingestStatusCode"])).toMatchObject({
+      statusCode: 200,
+      ingestStatusCode: 503,
+    });
+  });
+  it("keeps a deployment name and host only from server context", () => {
+    const deployment = {
+      deploymentName: "pr-8030",
+      deploymentHost: "mcp-inspector-pr-8030.up.railway.app",
+    };
+    expect(
+      buildStrictLogRow("http.request.completed", deployment),
+    ).toMatchObject(deployment);
+    const fromPayload = buildStrictLogRow(
+      "http.request.completed",
+      {},
+      deployment,
+    );
+    expect(fromPayload).not.toHaveProperty("deploymentName");
+    expect(fromPayload).not.toHaveProperty("deploymentHost");
+  });
+  it("drops a deployment name or host that is not one", () => {
+    const row = buildStrictLogRow("http.request.completed", {
+      deploymentName: "pr-1 PRIVATE_SENTINEL",
+      deploymentHost: "https://user:pass@example.com/path",
+    });
+    expect(row).not.toHaveProperty("deploymentName");
+    expect(row).not.toHaveProperty("deploymentHost");
+  });
   it("retains the typed unattested-IP containment signal", () => {
     expect(buildStrictLogRow("llm_spend_unattested_ip_pooled", { environment: "prod" }))
       .toMatchObject({ event: "llm_spend_unattested_ip_pooled", environment: "prod" });

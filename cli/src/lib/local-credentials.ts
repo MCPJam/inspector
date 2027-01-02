@@ -229,6 +229,7 @@ export function createMcpjamConnectionResolver(
     return {
       baseUrl: built.appBaseUrl,
       projectId: resolution.project.id,
+      projectName: resolution.project.name,
       getAuth: () => credential.getAuth(),
       ...(headers ? { headers } : {}),
     };

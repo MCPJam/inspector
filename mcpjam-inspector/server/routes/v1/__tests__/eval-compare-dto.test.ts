@@ -31,7 +31,7 @@ import {
  * one change.
  */
 const EVAL_RUN_COMPARE_PARITY_SHA256 =
-  "f5a2f1a0b5f1bb706ba44fb3cd1a0d9ebd2ad6a48c3885256c9683b9061bb970";
+  "c66191c13f38891445b2ba4a18db6a65d8b9ea6daff05240551a98cb34f6d267";
 
 const FIXTURE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -43,6 +43,7 @@ const FIXTURE_PATH = join(
 const raw = readFileSync(FIXTURE_PATH, "utf8");
 const fixture = JSON.parse(raw) as {
   expectedDiff: Record<string, unknown>;
+  expectedEnvironmentSummary: Record<string, unknown>;
   expectedBaselineNotFound: unknown;
   __meta: { mirror: string };
 };
@@ -67,6 +68,31 @@ describe("eval compare fixture parity", () => {
     expect(fixture.__meta.mirror).toBe(
       "mcpjam-inspector/server/routes/v1/__fixtures__/eval-run-compare-parity.json",
     );
+  });
+});
+
+describe("optional environment summary", () => {
+  it("projects the pinned summary with an allowlist of evidence statuses", () => {
+    const summary = toRunCompareDto(fixture.expectedDiff, BASELINE, {
+      ...fixture.expectedEnvironmentSummary,
+      rawConfiguration: { accountId: "fixture-account", prompt: "fixture-prompt" },
+    });
+    expect(summary).toEqual({
+      ...dto(),
+      environmentSummary: fixture.expectedEnvironmentSummary,
+    });
+  });
+
+  it("omits absent or malformed summaries", () => {
+    expect(dto()).not.toHaveProperty("environmentSummary");
+    for (const invalid of [
+      null,
+      {},
+      { ...fixture.expectedEnvironmentSummary, accounts: "changed" },
+      { ...fixture.expectedEnvironmentSummary, model: "fixture-model-id" },
+    ]) {
+      expect(toRunCompareDto(fixture.expectedDiff, BASELINE, invalid)).toEqual(dto());
+    }
   });
 });
 

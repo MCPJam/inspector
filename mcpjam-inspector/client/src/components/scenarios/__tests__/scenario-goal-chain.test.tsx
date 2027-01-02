@@ -19,6 +19,7 @@
  */
 
 import { render, screen, waitFor } from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { USER_VALUE_STAGES, type UserValueStage } from "@mcpjam/sdk/contract";
@@ -50,9 +51,6 @@ vi.mock("@/hooks/useUsageInsights", () => ({
   useUsageInsights: (...args: unknown[]) => mockUseUsageInsights(...args),
 }));
 
-vi.mock("@/lib/error-reporting", () => ({
-  reportBoundaryError: (...args: unknown[]) => mockReportBoundaryError(...args),
-}));
 
 // Analyze now is offered to members only; the check is a Convex query.
 vi.mock("@/hooks/use-is-member-actor", () => ({
@@ -258,6 +256,14 @@ describe("ScenarioGoalChain", () => {
         goalId="cluster-export"
         onResolved={onResolved}
       />,
+      // Its boundary reports through the surface's telemetry sink.
+      {
+        wrapper: withPageServices({
+          telemetry: {
+            reportError: (...args) => mockReportBoundaryError(...args),
+          },
+        }),
+      },
     );
 
     expect(onResolved).toHaveBeenCalledWith("cluster-export", null);

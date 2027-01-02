@@ -1,12 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../readiness.js", () => ({ ensureLocalHarnessTarget: vi.fn() }));
 import { withLocalHarnessSlot, assertLocalHarnessCapabilities } from "../run-resources.js";
+import { deferred } from "@mcpjam/testing/unit";
 
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>(done => { resolve = done; });
-  return { promise, resolve };
-};
 describe("shared local scheduler", () => {
   it("limits concurrent work to two and removes cancelled waiters without consuming a slot", async () => {
     const hold = deferred();
@@ -37,5 +33,11 @@ describe("shared local scheduler", () => {
       expect(() => assertLocalHarnessCapabilities(capability)).toThrow(/cloud computer features/);
     }
     expect(() => assertLocalHarnessCapabilities({})).not.toThrow();
+  });
+  it("rejects code grading that needs the agent's cloud sandbox", () => {
+    expect(() => assertLocalHarnessCapabilities({ codeGradingFeatures: ["iteration setup and cleanup scripts", "Required code evaluators"], harnessId: "claude-code" })).toThrow(
+      "This suite's iteration setup and cleanup scripts and Required code evaluators need a cloud sandbox for the agent. Local Claude Code runs on your machine, so run this suite with a cloud client.",
+    );
+    expect(() => assertLocalHarnessCapabilities({ codeGradingFeatures: [] })).not.toThrow();
   });
 });

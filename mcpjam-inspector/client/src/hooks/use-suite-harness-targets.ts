@@ -8,24 +8,18 @@
  * the same rule the composer's shared model axis uses.
  */
 import { useMemo } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
-import { makeFunctionReference } from "convex/server";
+import { useConvexAuth } from "convex/react";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useHostHarnessTargets } from "@/hooks/use-host-harness-targets";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import type { HarnessModelTarget } from "@/lib/harness-model-locks";
 
 type SuiteClients = {
   environmentIds?: string[];
   hostAttachments?: { namedHostId: string }[];
 };
-
-const getTestSuiteQuery = makeFunctionReference<
-  "query",
-  { suiteId: string },
-  SuiteClients | null
->("testSuites:getTestSuite");
 
 /** The client ids a suite runs on, from its attachments or environments. */
 export function suiteClientHostIds(
@@ -47,8 +41,8 @@ export function useSuiteHarnessTargets(
 ): ReadonlyArray<HarnessModelTarget | null | undefined> {
   const { isAuthenticated } = useConvexAuth();
   const isUserReady = useDbUserReady();
-  const suite = useQuery(
-    getTestSuiteQuery,
+  const { data: suite } = useSoftQuery<SuiteClients | null>(
+    "testSuites:getTestSuite",
     isAuthenticated && isUserReady && shouldQueryProjectId(projectId) && suiteId
       ? { suiteId }
       : "skip",

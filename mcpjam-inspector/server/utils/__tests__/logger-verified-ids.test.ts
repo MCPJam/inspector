@@ -1,4 +1,7 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+enableMockTelemetry();
 
 const ingest = vi.hoisted(() => vi.fn());
 vi.mock("@axiomhq/js", () => ({

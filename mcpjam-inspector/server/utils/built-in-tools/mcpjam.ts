@@ -44,6 +44,7 @@
  */
 import { tool, type ToolSet } from "ai";
 import { needsApprovalFor, type ApprovalFloor } from "@/shared/tool-approval";
+import { MODEL_OUTPUT_CAP } from "@/shared/mcp-resource-tools";
 import {
   isToolApprovalSigningAvailable,
   markServerVerifiedApproval,
@@ -130,6 +131,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -163,6 +172,9 @@ import {
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -188,6 +200,11 @@ import {
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   type PlatformApiClient,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
@@ -249,6 +266,14 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -354,6 +379,9 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -388,6 +416,13 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  // Evaluation reports (beta). Starting one and answering its checkpoints
+  // change state, so chat asks before each; the reads never ask.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
 ];
 
 /**
@@ -402,6 +437,58 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  request_benchmark_approval:
+    "Only the hosted workflow sends an exact plan to a member for approval.",
+  get_benchmark_approval:
+    "Member decisions are resumed by request ID through hosted Preview.",
+  get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Goal discovery is available through hosted Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Goal discovery is available through hosted Preview.",
+  plan_eval_benchmark:
+    "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
+  run_eval_benchmark:
+    "Spending requires a reviewed Benchmark plan and its dedicated allowance.",
+  pin_eval_benchmark_journey:
+    "Only the explicit Preview authoring flow should change a saved Journey pin.",
+  search_review_evidence:
+    "Session evidence belongs in the project-scoped hosted Review flow.",
+  propose_review_evidence:
+    "Finding proposals require the hosted Review workflow and member handoff.",
+  get_review_status:
+    "Resume the exact finding in hosted Review, not from the general tool catalog.",
+  get_approval_status:
+    "Allowance reads are scoped to a reviewed plan in hosted Preview.",
+  get_experiment_decision:
+    "The exact round decision is part of hosted Experiment recovery.",
+  propose_finding_evaluator:
+    "The draft needs the accepted finding reference from hosted Review.",
+  get_finding_resolution:
+    "Checking linked evaluator evidence belongs to hosted Review.",
+  start_experiment:
+    "Versioned experiments use the dedicated hosted control and candidate workflow.",
+  submit_experiment_round:
+    "Round spending requires explicit authorization and matching versioned targets.",
+  get_eval_persona_accounts:
+    "Test account choices are limited to authorized Evals Preview launchers on hosted surfaces.",
+  set_eval_persona_account:
+    "Changing test account mappings requires a confirmed selection in Evals Preview.",
+  list_eval_journeys:
+    "Evals Preview and its gated agent APIs own saved Journey discovery within a selected project.",
+  get_eval_journey_revision:
+    "Evals Preview and its gated agent APIs show the frozen persona, goal and grading settings of a selected revision.",
+  save_eval_journey:
+    "Evals Preview owns scripted authoring, and its gated agent APIs save against an explicit Journey head revision.",
+  get_eval_journey_pin:
+    "Evals Preview and its gated agent APIs show which exact Journey revision a Benchmark case uses.",
+  estimate_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  run_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  adopt_eval_journey:
+    "Evals Preview and its gated agent APIs require the current case revision and previous pin before replacing a Benchmark case pin.",
+  get_eval_iteration_origin:
+    "The Evals preview limits source session lookup to the iteration view and agent APIs.",
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
     "The requester opens the sign-in link from the Readiness page. A chat tool would put that single-use link in the conversation.",
   // A person in the app reports through the Send feedback form, which shows
@@ -417,6 +504,14 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Launching spends model credits across a whole fan-out. The Swarms tab puts the journey, its targets and its session count in front of you first; a chat tool would start all of it from an id.",
   cancel_goal_run:
     "The Swarms tab has a Stop control with the run in front of you; a chat tool would cancel by id with none of that context.",
+  launch_swarm_run:
+    "Launching spends model credits on every goal of a swarm run. The swarm run page's Run again starts it with the run in front of you; a chat tool would start every goal from an id.",
+  stop_swarm_run:
+    "The swarm run page's Stop control shows the run being stopped; a chat tool would stop every goal run by id with none of that context.",
+  resume_swarm_run:
+    "Resuming spends model credits on the goals a stopped launch did not start; a chat tool would start them from an id with none of the run in view.",
+  request_swarm_run_judge:
+    "Grading again spends model credits on every session without a verdict; a chat tool would start those grades from an id with none of the run in view.",
   // Swarms authoring writes that REMOVE or SPEND. The reversible half of
   // authoring (create/update persona, journey, swarm) is advertised above —
   // you can see the result in the tab and undo it. These cannot be undone by
@@ -438,6 +533,10 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Same as create_secret: a rotation carries the new plaintext as an argument, with the same exposure before any approval.",
   delete_secret:
     "Revokes a credential permanently; the Secrets section names the environments that stop delivering it before you do.",
+  settle_held_send:
+    "Settlement is an audited project admin decision after verifying the chat, not a workspace chat action.",
+  list_held_connectors:
+    "Admin recovery requires checking the external chat. Use the paired list and settle commands in the CLI, SDK or REST.",
   // SERVER ACCOUNTS. The server's Authorization tab already lists them with
   // their controls; the upload carries a token as an argument, like
   // `create_secret` above.
@@ -519,6 +618,34 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads back a session this toolset cannot create; the Sessions tab renders the transcript with its context.",
   get_chat_session_trace:
     "Paired with the read above; the Sessions tab renders the same spans in the trace viewer.",
+  // Session exports follow the transcript reads out, for the same privacy
+  // reason, and a ready export's bearer links would sit in this chat.
+  request_session_export:
+    "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  get_tool_errors:
+    "Quotes arguments and errors from session transcripts, which this toolset keeps out for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
+  // Export destinations: bucket credentials and control of where an
+  // organization's transcripts land do not belong in a chat.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would reach model context and this chat's transcript before anything could approve them. Available on REST/SDK/CLI.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments, and switching a destination decides where exports can go.",
+  delete_export_destination:
+    "Removes an organization's bucket configuration and its stored credentials, an admin's decision.",
+  test_export_destination:
+    "Writes into the organization's own bucket on its credentials; bucket control is an admin task.",
+  list_export_destinations:
+    "Organization bucket configuration is an admin surface, not a chat concern. Available on REST/SDK/CLI.",
+  get_export_destination:
+    "Paired with the list above: bucket configuration for an admin.",
+  summarize_recorded_app_actions:
+    "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
+  propose_eval_case:
+    "Reads another session's stored transcript and decisions. Use Save as test case in the chat; also available through the SDK, CLI and platform MCP.",
+  propose_eval_cases:
+    "Reads other sessions' stored transcripts and decisions. Available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",
@@ -670,6 +797,52 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Skill IDs are load-bearing on the agent catalog, not in in-app chat: the /skills surface lists the same rows with each one's pinnability inline, which is the half of the answer an id alone leaves out. Available on REST/CLI/MCP.",
   get_project_skill:
     "Paired with the list above; /skills renders the SKILL.md body next to the aggregateHash that says which version it is, and the body is mutable so that pairing is the point.",
+
+  open_mock_run:
+    "Starts a test run of a mock and returns its URL for a test harness. Runs belong to the harness that opens and closes them, not to a chat turn.",
+  reset_mock_run:
+    "Discards a run's records so a harness can start over. The harness that holds the run calls it; a chat turn does not own one.",
+  close_mock_run:
+    "Ends a test run and releases its records. Run lifecycle belongs to whoever opened the run.",
+  list_mock_sign_ins:
+    "Lists who signed in to a mock and from which client, for an agent testing a client's sign-in. A climb's page shows the same list in the app.",
+  expire_mock_sign_in:
+    "Expires a sign-in's access token so an agent can check its client refreshes. A chat turn tests no client.",
+  end_mock_sign_in:
+    "Ends a sign-in so its client must sign in again on the consent page. An agent testing a client does this; a chat turn tests no client.",
+
+  patch_mock_server:
+    "Changes one path of a mock and saves a version. It is an agent-surface edit that reports binding errors by path; chat has no place to show them.",
+  refresh_mock_server:
+    "Re-reads the real server and proposes changes to a mock. It dials the real server and returns a change list, which an agent surface reviews before saving.",
+
+  // Mock servers: authoring and the forwarding policy belong to the API, CLI and
+  // MCP agent surfaces, which hold the tier and the flag. Chat gets no mock tool.
+  create_mock_server:
+    "Authors a saved server that answers for a real one. The API, CLI and MCP agent surfaces carry it behind the backend's tier and flag check; chat would add a second door onto the same write.",
+  update_mock_server:
+    "Saves a new version of a mock from a full definition. Authoring goes through the agent surfaces, where a failed save reports the exact paths that were refused.",
+  get_mock_server:
+    "Reads a mock in bounded pages: a summary, then names and entries a page at a time, because a mock can hold hundreds of tools. Agents page through it on the API, CLI and MCP; a chat turn would spend its context on the pages.",
+  get_mock_forwarding_policy:
+    "The forwarding policy is read with the set call below on the agent surfaces; chat does not offer the pair.",
+  set_mock_forwarding_policy:
+    "Decides whether every mock in a workspace may call its real server, so who can reach those servers. It is gated on the agent catalog behind a person's approval, which chat does not have for this call.",
+
+  // Review and climbs: the app has its own screens, and a coding agent drives them through the API, CLI and MCP.
+  get_review_queue: "The Review tab shows the queue with the session beside it; agents read it on the API, CLI and MCP.",
+  list_session_notes: "The Review tab lists notes next to their sessions; agents read them on the API, CLI and MCP.",
+  add_session_note: "Notes are written in the Review tab; an agent's notes arrive as suggestions through the API, CLI and MCP.",
+  update_session_note: "Notes are edited in the Review tab; an agent edits its own notes through the API, CLI and MCP.",
+  remove_session_note: "Notes are removed in the Review tab; an agent removes its own notes through the API, CLI and MCP.",
+  propose_findings: "Findings are proposed in the Review tab or by a coding agent; a member decides on them in the app.",
+  list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
+  start_climb: "A climb is started from the Climbs page; agents start one on the API, CLI and MCP.",
+  get_climb: "The Climbs page shows a climb and its rounds; agents read it on the API, CLI and MCP.",
+  get_climb_changes: "The Climbs page shows what each round changed and the changes to make in the server; agents read them on the API, CLI and MCP.",
+  list_climbs: "The Climbs page lists climbs; agents read them on the API, CLI and MCP.",
+  submit_climb_round: "A round starts a paid eval run on a mock; a coding agent submits it on the API, CLI and MCP, behind an approval.",
+  stop_climb: "A climb is stopped from the Climbs page; agents stop one on the API, CLI and MCP.",
 };
 
 const OPERATIONS_BY_ID = new Map(
@@ -888,11 +1061,6 @@ export interface McpjamToolOptions {
    */
   requireToolApproval?: boolean;
 }
-
-// Cap on serialized result size before it reaches model context. Doctor
-// reports and resource contents are unbounded upstream; a tool list with
-// large schemas can be too.
-const MODEL_OUTPUT_CAP = 24_000;
 
 /**
  * Pass small results through untouched; large ones degrade to a truncated

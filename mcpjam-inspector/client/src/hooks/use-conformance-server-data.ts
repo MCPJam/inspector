@@ -1,21 +1,31 @@
 /** Project/server scoped defaults, loaded only for servers the operator opens. */
 import { useCallback, useMemo, useState } from "react";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import { useConvex, useMutation, useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { ConformanceSelection } from "@/hooks/use-conformance-run";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import {
+  storedSelection,
+} from "@/shared/conformance-settings";
+import {
   decodeStoredProbes,
   encodeStoredProbes,
-  storedSelection,
   type StoredConformanceProbes,
-} from "@/shared/conformance-settings";
+} from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
+import {
+  savedEventPostsQuery,
+  type SavedEventPost,
+} from "@/components/conformance/SavedEventPosts";
 
 export type ConformanceDefaults = {
+  runTimeoutSeconds?: number;
   selection: ConformanceSelection;
   inputs: ConformanceProbes;
+  /** The POST triggers saved for the Events checks that use one, on hosted. */
+  eventPosts?: SavedEventPost[];
 };
 type ServerSettingsRow = {
   serverId: string;
@@ -75,6 +85,23 @@ export function useConformanceServerData({
     "conformanceRuns:latestRunPerServer",
     projectId ? { projectId } : "skip",
   );
+  // Overview may open on another device with no remembered server.
+  // Only the owner's matching login can load a checkpoint.
+  const findPendingTask = useCallback(async () => {
+    if (!projectId || !latestRuns || !isHostedMode()) return;
+    const candidates = latestRuns.filter((run) =>
+      run.source === "ui" && (run.status === "running" || run.status === "queued") &&
+      run.requestedSuites.includes("tasks") && run.serverId
+    ).sort((a,b) => b.createdAt - a.createdAt);
+    for (const run of candidates) {
+      const serverId = run.serverId!;
+      const saved = await client.mutation(
+        makeFunctionReference<"mutation", {projectId: string; serverId: string}, {runId: string} | null>("conformanceTaskProgress:load"),
+        { projectId, serverId },
+      );
+      if (saved?.runId === run._id) return serversById.get(serverId);
+    }
+  }, [client, latestRuns, projectId, serversById]);
   const saveSettings = useMutation(
     makeFunctionReference<"mutation">("conformanceSettings:setServerSettings"),
   );
@@ -114,10 +141,19 @@ export function useConformanceServerData({
       const row = await client.query(settingsQuery, args);
       const inputs = decodeStoredProbes(row?.defaultInputs);
       if (inputs instanceof Error) throw inputs;
+      const usesPost = Object.values(inputs.eventsInput?.checkInputs ?? {}).some(
+        (check) => check?.enabled && check.trigger?.kind === "url",
+      );
+      const eventPosts =
+        usesPost && isHostedMode()
+          ? await client.query(savedEventPostsQuery, args)
+          : undefined;
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
         selection: storedSelection(row),
+        runTimeoutSeconds: row?.runTimeoutSeconds,
         inputs,
+        ...(eventPosts ? { eventPosts } : {}),
       };
     },
     [client, projectId, serversByName, serversLoading],
@@ -165,6 +201,7 @@ export function useConformanceServerData({
     inputsByServer: Object.fromEntries(inputs),
     loadDefaults,
     lastRunByServer,
+    findPendingTask: latestRuns && !serversLoading ? findPendingTask : undefined,
     saveDefaults: projectId ? saveDefaults : undefined,
   };
 }

@@ -63,9 +63,7 @@
         "cancel",
         "resume",
         "report",
-        "flows",
-        "submission",
-        "reviewer"
+        "submission"
       ]
     },
     "resources": {

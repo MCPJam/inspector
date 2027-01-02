@@ -12,14 +12,11 @@ import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 
 import { useId } from "react";
 import {
-  CheckCircle2,
+  Bot,
   Gavel,
-  Loader2,
   MessageSquare,
-  MinusCircle,
   MousePointerClick,
   Wrench,
-  XCircle,
 } from "lucide-react";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -30,7 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import type { ElementLocator } from "@/shared/scripted-steps";
 import {
   isWidgetAssertion,
@@ -80,51 +76,21 @@ export const STEP_META: Record<
     Icon: MousePointerClick,
     tint: "text-amber-600 dark:text-amber-400",
   },
+  agent: {
+    label: "Agent",
+    Icon: Bot,
+    tint: "text-primary",
+  },
   assert: {
     // A neutral "ruling" icon — NOT a green check. The check shape + emerald
     // tint read as "passed", so a failing assertion looked passed regardless of
-    // its verdict. Verdict is carried by `StepStatusBadge` (✓/✗) instead; the
+    // its verdict. Verdict is carried by the status badge instead; the
     // type icon must stay verdict-neutral.
     label: "Assertion",
     Icon: Gavel,
     tint: "text-indigo-600 dark:text-indigo-400",
   },
 };
-
-/** Live status pip shown in a step card header during a quick run. */
-export function StepStatusBadge({ status }: { status: EvalStepStatus }) {
-  if (status === "running") {
-    return (
-      <Loader2
-        className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground"
-        aria-label="Step running"
-      />
-    );
-  }
-  if (status === "ok") {
-    return (
-      <CheckCircle2
-        className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-        aria-label="Step passed"
-      />
-    );
-  }
-  if (status === "skipped") {
-    // Fail-fast never ran this step — greyed, distinct from fail (red).
-    return (
-      <MinusCircle
-        className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60"
-        aria-label="Step skipped"
-      />
-    );
-  }
-  return (
-    <XCircle
-      className="h-3.5 w-3.5 shrink-0 text-destructive"
-      aria-label="Step failed"
-    />
-  );
-}
 
 /**
  * One line for a collapsed step.
@@ -651,6 +617,8 @@ export function blankStepOfKind(
         toolName: "",
         action: { kind: "click", target: { testId: "" } },
       };
+    case "agent":
+      return { id: newStepId("agent"), kind: "agent", instruction: "" };
     case "assert":
       return {
         id: newStepId("assert"),

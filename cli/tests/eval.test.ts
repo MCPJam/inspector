@@ -11,7 +11,9 @@ import {
   evalRunDecisionSummarySchema,
 } from "@mcpjam/sdk";
 import { evalStageAnalyticsSchema } from "@mcpjam/sdk/contract";
+import type { PlatformRunCompare } from "@mcpjam/sdk/platform";
 import { main } from "../src/index.js";
+import { formatDisclosureNotice } from "../src/lib/disclosure-notice.js";
 
 /**
  * One materialized stage-analytics document, read from the SHARED golden
@@ -288,8 +290,16 @@ interface EvalFixtureOptions {
     hosts?: Array<{ id: string; name: string }>;
   };
   /** Target ids the grouped-launch endpoint should report as failures. */
-  groupFailures?: Record<string, { code: string; message: string }>;
+  groupFailures?: Record<
+    string,
+    { code: string; message: string; recovery?: unknown }
+  >;
   runCaseResult?: "passed" | "failed" | "inconclusive" | null;
+  /** The `creditRecovery` a credit stop left on `run-case`. */
+  runCaseCreditRecovery?: Record<string, unknown>;
+  /** The cases the backend would resume on `run-case`. */
+  runCaseResumeSelection?: { caseIds: string[]; totalCaseCount: number };
+  runCaseResumeRefusal?: { reason: string };
   /** The execution record `run-case`'s iteration carries (absent: none). */
   runCaseExecution?: Record<string, unknown>;
   /** Non-terminal keeps `--wait` polling until its deadline. */
@@ -364,6 +374,9 @@ interface EvalFixtureOptions {
   runOneGateWaiver?: Record<string, unknown>;
   /** Makes the run-disclosure endpoint answer 422 contract_unavailable. */
   disclosureUnavailable?: boolean;
+  disclosureDigest?: () => string;
+  /** Overrides the JSON body returned by the run-disclosure endpoint. */
+  disclosurePayload?: Record<string, unknown>;
   /**
    * Drives `GET /eval-runs/run-1/compare` for `eval gate --baseline` /
    * `eval compare` tests. Absent means the endpoint is never hit.
@@ -375,6 +388,7 @@ interface EvalFixtureOptions {
     baseTotal?: number;
     comparePassed?: number;
     compareTotal?: number;
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /** Adds a `new_case` row, breaking the population rule. */
     caseSetChanged?: boolean;
     /**
@@ -393,7 +407,13 @@ interface EvalFixtureOptions {
    */
   groupRunOverrides?: Record<
     string,
-    { status?: string; result?: string | null }
+    {
+      status?: string;
+      result?: string | null;
+      creditRecovery?: Record<string, unknown>;
+      /** The launch returns this run as one a keyed retry already started. */
+      deduped?: boolean;
+    }
   >;
   /**
    * `"launch"` — the launch POST (single-target `/eval-runs`, grouped
@@ -836,11 +856,15 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
         );
         return;
       }
+      if (options.disclosurePayload) {
+        res.end(JSON.stringify(options.disclosurePayload));
+        return;
+      }
       res.end(
         JSON.stringify({
           contractVersion: 1,
           computedAt: 1_700_000_000_000,
-          digest: "deadbeef",
+          digest: options.disclosureDigest ? options.disclosureDigest() : "deadbeef",
           execution: {
             engine: "emulated",
             sandbox: { engaged: false, because: "no sandbox needed" },
@@ -965,10 +989,14 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           return { target, status: "failed", error: failure };
         }
         started += 1;
+        const runId = `run-group-${index + 1}`;
         return {
           target,
           status: "started",
-          runId: `run-group-${index + 1}`,
+          runId,
+          ...(options.groupRunOverrides?.[runId]?.deduped
+            ? { deduped: true }
+            : {}),
           runStatus: "running",
           servers: [{ id: "srv-ready", name: "Ready Server" }],
           environment: null,
@@ -1091,6 +1119,15 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           createdAt: 10,
           completedAt: 20,
           ...(options.runAccounts ? { accounts: options.runAccounts } : {}),
+          ...(options.runCaseCreditRecovery
+            ? { creditRecovery: options.runCaseCreditRecovery }
+            : {}),
+          ...(options.runCaseResumeSelection
+            ? { resumeSelection: options.runCaseResumeSelection }
+            : {}),
+          ...(options.runCaseResumeRefusal
+            ? { resumeRefusal: options.runCaseResumeRefusal }
+            : {}),
           ...(policy2
             ? {
                 verdictPolicyVersion: 2,
@@ -1182,6 +1219,9 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           notes: null,
           createdAt: 10,
           completedAt: 20,
+          ...(override?.creditRecovery
+            ? { creditRecovery: override.creditRecovery }
+            : {}),
         })
       );
       return;
@@ -1519,6 +1559,7 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
       res.end(
         JSON.stringify({
           suite: { id: "suite-1", name: "Smoke" },
+          environmentSummary: cmp.environmentSummary,
           baseline:
             baseCommitSha !== null
               ? {
@@ -2228,6 +2269,66 @@ test("eval cases run starts a persisted single-case run with caseIds", async () 
   }
 });
 
+test("eval cases run --mode frozen starts a frozen run", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "cases",
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--case",
+            "case-1",
+            "--mode",
+            "frozen"
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    const runBody = fixture.createBodies.at(-1) as { mode?: string };
+    assert.equal(runBody.mode, "frozen");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval run refuses a --mode other than live or frozen before launching", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--mode",
+          "replay"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.notEqual(run.result.exitCode, 0);
+    assert.match(run.stderr, /live, frozen/);
+    assert.equal(fixture.runBodies.length, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("eval run --environment resolves the name and reports the pinned revision", async () => {
   // ATTACHED to the suite, because the op checks attachment client-side now:
   // a fan-out issues one launch per target, so an unattached one has to fail
@@ -2685,10 +2786,8 @@ test("eval run appends a View link in human format", async () => {
 
     assert.equal(run.result.exitCode, 0);
     const lines = run.stdout.trimEnd().split("\n");
-    // The link comes AFTER the payload, on its own line, so a human reader
-    // can act on the upload they just made without leaving the terminal.
     assert.equal(
-      lines.at(-1),
+      lines[lines.length - 1],
       "View: http://127.0.0.1:" +
         new URL(fixture.baseUrl).port +
         "/evaluate/suite/suite-1/runs/run-case?project=proj-alpha"
@@ -2769,10 +2868,12 @@ test("eval status renders an actionable decision summary for failed runs", async
       run.stdout,
       /Next action: review the authored arguments against the tool input schema/
     );
-    // The evidence pointer names the stage it came from and where to read more.
+    // The evidence pointer links straight to the iteration in the app.
     assert.match(
       run.stdout,
-      /Trace: \/projects\/proj-alpha\/eval-runs\/run-failed\/iterations\//
+      new RegExp(
+        `Trace: http://127\\.0\\.0\\.1:${new URL(fixture.baseUrl).port}/evaluate/suite/suite-1/runs/run-failed\\?iteration=iter-failed&project=proj-alpha`
+      )
     );
     assert.match(run.stdout, /View: /);
     assert.equal(run.stderr.includes("Decision summary:"), false);
@@ -3414,88 +3515,76 @@ test("eval run --format json emits exactly one document, containing disclosure",
   }
 });
 
-test("eval run prints the disclosure block in human mode, before the run link", async () => {
-  const fixture = await startEvalFixture();
+async function withTempAuthFile<T>(
+  fn: (configDir: string) => Promise<T>
+): Promise<T> {
+  const prevAuthFile = process.env.MCPJAM_AUTH_FILE;
+  const configDir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-eftw64-cfg-"));
+  process.env.MCPJAM_AUTH_FILE = path.join(configDir, "auth.json");
   try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          ...evalArgv(
-            fixture.baseUrl,
-            "run",
-            "--project",
-            "proj-alpha",
-            "--suite",
-            "suite-1"
-          ),
-          "--format",
-          "human",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    const disclosureIndex = run.stdout.indexOf("Pre-run disclosure:");
-    const viewIndex = run.stdout.indexOf("View:");
-    assert.notEqual(disclosureIndex, -1);
-    assert.notEqual(viewIndex, -1);
-    assert.ok(disclosureIndex < viewIndex);
-    assert.match(run.stdout, /Execution: emulated/);
-    // Each firing touchpoint gets its OWN destination line — pooling them
-    // under the first touchpoint's destination would misattribute where the
-    // others' evidence goes.
-    assert.match(
-      run.stdout,
-      /Goal-completion judge.*OpenRouter \(openrouter\.ai\)/
-    );
-    assert.match(
-      run.stdout,
-      /Run insights report.*A wholly different destination/
-    );
-    assert.ok(
-      !/Goal-completion judge.*A wholly different destination/.test(run.stdout)
-    );
-    // Capture/redaction facts are the human's only pre-launch view of what
-    // happens to content once it exists (the standalone disclosure command
-    // is excluded) — a consequential setting like a non-DLP redaction module
-    // must not be silently absent from the printed block.
-    assert.match(run.stdout, /Capture: full · reporting standard/);
-    assert.match(
-      run.stdout,
-      /Redaction: credential-shaped — NOT a DLP system \(not DLP\)/
-    );
-    assert.match(
-      run.stdout,
-      /Export defaults: excludes content \(redacted by default\)/
-    );
-    // Printed when the backend sends it, read off the flags, with what the
-    // policy does not cover NAMED rather than left out.
-    assert.match(
-      run.stdout,
-      /Analysis providers: zero data retention and no training required on platform-key analysis calls — NOT applied to: customer Playground chat/
-    );
-    // "fires automatically" vs "fires only if asked" are different consent
-    // stories — the fixture's goalCompletion touchpoint is
-    // explicit-request-only, runInsights is auto-on-completion, and this
-    // renderer must not flatten that distinction just because both "fire".
-    assert.match(
-      run.stdout,
-      /Goal-completion judge fires only if explicitly requested/
-    );
-    assert.match(
-      run.stdout,
-      /Run insights report fires automatically on completion/
-    );
-    // The raw enum plus policy days beside it can read as self-contradictory
-    // for an org whose policy number isn't enforced — "kept-indefinitely
-    // (30d policy)" makes the 30 the number a reader takes away. Print the
-    // humanized claim only, matching the UI's already-correct phrasing.
-    assert.match(run.stdout, /Retention: swept after 30 day\(s\)/);
-    assert.equal(run.stdout.includes("kept-indefinitely"), false);
+    return await fn(configDir);
   } finally {
-    await fixture.close();
+    if (prevAuthFile === undefined) delete process.env.MCPJAM_AUTH_FILE;
+    else process.env.MCPJAM_AUTH_FILE = prevAuthFile;
   }
+}
+
+test("eval run prints the disclosure block in human mode, before the run link", async () => {
+  await withTempAuthFile(async () => {
+    const fixture = await startEvalFixture();
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          [
+            ...evalArgv(
+              fixture.baseUrl,
+              "run",
+              "--project",
+              "proj-alpha",
+              "--suite",
+              "suite-1"
+            ),
+            "--format",
+            "human",
+          ],
+          { telemetry: telemetryDisabled }
+        )
+      );
+
+      assert.equal(run.result.exitCode, 0);
+      const viewIndex = run.stdout.indexOf("View:");
+      const disclosureIndex = run.stdout.indexOf("Pre-run disclosure:");
+      assert.notEqual(viewIndex, -1);
+      assert.notEqual(disclosureIndex, -1);
+      // Pre-run disclosure prints before the launch (and therefore before View:).
+      assert.ok(disclosureIndex < viewIndex);
+      assert.match(run.stdout, /Execution: emulated · your own machine/);
+      assert.match(
+        run.stdout,
+        /Model: openai\/gpt-5\.4-mini — gateway or openrouter \(currently: gateway\)/
+      );
+      assert.match(run.stdout, /Capture: full · reporting standard/);
+      assert.match(run.stdout, /Redaction: credential-shaped — NOT a DLP system/);
+      assert.match(
+        run.stdout,
+        /Analysis providers: zero data retention and no training required on platform-key analysis calls — NOT applied to: customer Playground chat/
+      );
+      assert.match(run.stdout, /Export defaults: excludes content/);
+      assert.match(
+        run.stdout,
+        /Analysis: Goal-completion judge fires only if explicitly requested, may send evidence to OpenRouter \(openrouter\.ai\)/
+      );
+      assert.match(
+        run.stdout,
+        /Analysis: Run insights report fires automatically on completion, may send evidence to A wholly different destination/
+      );
+      assert.match(run.stdout, /Retention: swept after 30 day\(s\)/);
+      assert.match(run.stdout, /Region: not stated/);
+      assert.equal(run.stdout.includes("kept-indefinitely"), false);
+    } finally {
+      await fixture.close();
+    }
+  });
 });
 
 test("eval run --host prints a disclosure block, forwarding the host (G4c)", async () => {
@@ -3504,47 +3593,49 @@ test("eval run --host prints a disclosure block, forwarding the host (G4c)", asy
   // renderer never needed a change — it prints whatever comes back — so this
   // asserts the un-refusal end to end: the host reaches the query, and the
   // block appears for a host-targeted launch exactly as for an ordinary one.
-  const fixture = await startEvalFixture({
-    suiteDetail: { hosts: [{ id: "host-claude", name: "Claude" }] },
-  });
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          ...evalArgv(
-            fixture.baseUrl,
-            "run",
-            "--project",
-            "proj-alpha",
-            "--suite",
-            "suite-1",
-            "--host",
-            "Claude"
-          ),
-          "--format",
-          "human",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
+  await withTempAuthFile(async () => {
+    const fixture = await startEvalFixture({
+      suiteDetail: { hosts: [{ id: "host-claude", name: "Claude" }] },
+    });
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          [
+            ...evalArgv(
+              fixture.baseUrl,
+              "run",
+              "--project",
+              "proj-alpha",
+              "--suite",
+              "suite-1",
+              "--host",
+              "Claude"
+            ),
+            "--format",
+            "human",
+          ],
+          { telemetry: telemetryDisabled }
+        )
+      );
 
-    assert.equal(run.result.exitCode, 0);
-    assert.equal(fixture.disclosureRequests.length, 1);
-    assert.equal(fixture.disclosureRequests[0]?.host, "host-claude");
-    // ONE AXIS — never a host and an environment in the same query.
-    assert.equal(fixture.disclosureRequests[0]?.environmentId, null);
-    assert.equal(fixture.disclosureRequests[0]?.environmentIds, null);
-    assert.notEqual(run.stdout.indexOf("Pre-run disclosure:"), -1);
-    assert.match(run.stdout, /Execution: emulated/);
-    // WHAT WAS DISCLOSED IS WHAT RAN. Asserting only the disclosure query
-    // would still pass if the launch dropped the host or picked a different
-    // one — the exact divergence this contract exists to rule out.
-    const launched = fixture.runBodies.at(-1) as Record<string, unknown>;
-    assert.equal(launched.namedHostId, "host-claude");
-    assert.equal(launched.environmentId, undefined);
-  } finally {
-    await fixture.close();
-  }
+      assert.equal(run.result.exitCode, 0);
+      assert.equal(fixture.disclosureRequests.length, 1);
+      assert.equal(fixture.disclosureRequests[0]?.host, "host-claude");
+      // ONE AXIS — never a host and an environment in the same query.
+      assert.equal(fixture.disclosureRequests[0]?.environmentId, null);
+      assert.equal(fixture.disclosureRequests[0]?.environmentIds, null);
+      assert.notEqual(run.stdout.indexOf("Pre-run disclosure:"), -1);
+      assert.match(run.stdout, /Execution: emulated · your own machine/);
+      // WHAT WAS DISCLOSED IS WHAT RAN. Asserting only the disclosure query
+      // would still pass if the launch dropped the host or picked a different
+      // one — the exact divergence this contract exists to rule out.
+      const launched = fixture.runBodies.at(-1) as Record<string, unknown>;
+      assert.equal(launched.namedHostId, "host-claude");
+      assert.equal(launched.environmentId, undefined);
+    } finally {
+      await fixture.close();
+    }
+  });
 });
 
 test("eval run prints a disclosure-unavailable line in human mode when the fetch fails", async () => {
@@ -3685,45 +3776,318 @@ test("eval run --format human --reporter redirects the disclosure block to stder
   // anyone consumes it — fully suppressing the block would leave them no
   // route to it at all. stderr keeps stdout a single parseable document
   // while still surfacing the disclosure somewhere visible.
-  const fixture = await startEvalFixture({ runCaseResult: "failed" });
-  const directory = await mkdtemp(path.join(os.tmpdir(), "mcpjam-eval-run-"));
-  const jsonPath = path.join(directory, "report.json");
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        evalArgv(
+  await withTempAuthFile(async () => {
+    const fixture = await startEvalFixture({ runCaseResult: "failed" });
+    const directory = await mkdtemp(path.join(os.tmpdir(), "mcpjam-eval-run-"));
+    const jsonPath = path.join(directory, "report.json");
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--wait",
+            "--reporter",
+            "json-summary",
+            "--out",
+            jsonPath,
+            "--format",
+            "human"
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+
+      // A completed run with a failed verdict is the sole producer of exit 1
+      // under --wait's six-code contract (E1) — unrelated to this test's own
+      // concern (where the disclosure block gets routed).
+      assert.equal(run.result.exitCode, 1);
+      assert.equal(run.stdout.includes("Pre-run disclosure:"), false);
+      JSON.parse(await readFile(jsonPath, "utf8"));
+      assert.match(run.stderr, /Pre-run disclosure:/);
+      assert.match(run.stderr, /Execution: emulated · your own machine/);
+    } finally {
+      // A nonzero exit code otherwise leaks into `process.exitCode` for
+      // whichever `main()` call in this file runs last.
+      process.exitCode = 0;
+      await fixture.close();
+    }
+  });
+});
+
+test("eval run --wait --format human prints verdict and View link first, Trace as an app URL, and omits raw JSON", async () => {
+  await withTempAuthFile(async () => {
+    const fixture = await startEvalFixture({ runCaseResult: "failed" });
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          [
+            ...evalArgv(
+              fixture.baseUrl,
+              "run",
+              "--project",
+              "proj-alpha",
+              "--suite",
+              "suite-1",
+              "--wait"
+            ),
+            "--format",
+            "human",
+          ],
+          { telemetry: telemetryDisabled }
+        )
+      );
+
+      assert.equal(run.result.exitCode, 1);
+      const verdictIndex = run.stdout.indexOf("Decision summary:");
+      const viewIndex = run.stdout.indexOf("View:");
+      const disclosureIndex = run.stdout.indexOf("Pre-run disclosure:");
+      assert.notEqual(verdictIndex, -1);
+      assert.notEqual(viewIndex, -1);
+      assert.notEqual(disclosureIndex, -1);
+      // Pre-run disclosure prints ahead of launch; post-run output leads with
+      // verdict before the View link.
+      assert.ok(
+        disclosureIndex < verdictIndex,
+        "pre-run disclosure must precede verdict"
+      );
+      assert.ok(verdictIndex < viewIndex, "verdict must precede View link");
+      // Human output must not dump raw JSON payload.
+      assert.equal(run.stdout.includes('"launch":'), false);
+      // Trace line must be a clickable app URL, not an API-relative path.
+      const port = new URL(fixture.baseUrl).port;
+      assert.match(
+        run.stdout,
+        new RegExp(
+          `Trace: http://127\\.0\\.0\\.1:${port}/evaluate/suite/suite-1/runs/run-case\\?iteration=iter-case&project=proj-alpha`
+        )
+      );
+    } finally {
+      process.exitCode = 0;
+      await fixture.close();
+    }
+  });
+});
+
+test("eval run --wait --format human shows the data-handling notice once per disclosure digest", async () => {
+  await withTempAuthFile(async () => {
+    let currentDigest = "digest-v1";
+    const fixture = await startEvalFixture({
+      disclosureDigest: () => currentDigest,
+    });
+    try {
+      const argv = [
+        ...evalArgv(
           fixture.baseUrl,
           "run",
           "--project",
           "proj-alpha",
           "--suite",
           "suite-1",
-          "--wait",
-          "--reporter",
-          "json-summary",
-          "--out",
-          jsonPath,
-          "--format",
-          "human"
+          "--wait"
         ),
-        { telemetry: telemetryDisabled }
-      )
-    );
+        "--format",
+        "human",
+      ];
+      const first = await captureProcessOutput(() =>
+        main(argv, { telemetry: telemetryDisabled })
+      );
+      assert.equal(first.result.exitCode, 0);
+      assert.match(first.stdout, /Pre-run disclosure:/);
+      assert.match(first.stdout, /Execution: emulated · your own machine/);
+      assert.ok(
+        first.stdout.indexOf("Pre-run disclosure:") <
+          first.stdout.indexOf("Decision summary:")
+      );
 
-    // A completed run with a failed verdict is the sole producer of exit 1
-    // under --wait's six-code contract (E1) — unrelated to this test's own
-    // concern (where the disclosure block gets routed).
-    assert.equal(run.result.exitCode, 1);
-    assert.equal(run.stdout.includes("Pre-run disclosure:"), false);
-    JSON.parse(await readFile(jsonPath, "utf8"));
-    assert.match(run.stderr, /Pre-run disclosure:/);
-    assert.match(run.stderr, /Execution: emulated/);
-  } finally {
-    // A nonzero exit code otherwise leaks into `process.exitCode` for
-    // whichever `main()` call in this file runs last.
-    process.exitCode = 0;
-    await fixture.close();
-  }
+      const second = await captureProcessOutput(() =>
+        main(argv, { telemetry: telemetryDisabled })
+      );
+      assert.equal(second.result.exitCode, 0);
+      assert.equal(second.stdout.includes("Pre-run disclosure:"), false);
+      assert.equal(second.stdout.includes("Execution: emulated"), false);
+      assert.ok(second.stdout.startsWith("Decision summary:"));
+
+      // When the disclosure digest changes, the full block shows once for the new version.
+      currentDigest = "digest-v2";
+      const third = await captureProcessOutput(() =>
+        main(argv, { telemetry: telemetryDisabled })
+      );
+      assert.equal(third.result.exitCode, 0);
+      assert.match(third.stdout, /Pre-run disclosure:/);
+      assert.match(third.stdout, /Execution: emulated · your own machine/);
+
+      const fourth = await captureProcessOutput(() =>
+        main(argv, { telemetry: telemetryDisabled })
+      );
+      assert.equal(fourth.result.exitCode, 0);
+      assert.equal(fourth.stdout.includes("Pre-run disclosure:"), false);
+    } finally {
+      await fixture.close();
+    }
+  });
+});
+
+test("formatDisclosureNotice prints 'Retention: not stated' when retention days are missing", () => {
+  const rendered = formatDisclosureNotice({
+    contractVersion: 1,
+    computedAt: 1_700_000_000_000,
+    digest: "digest-missing-days",
+    executionAbsence: { kind: "ingested-run", reason: "ingested locally" },
+    capture: {
+      captureLevel: "full",
+      reportingMode: "standard",
+      tiersImplemented: false,
+      redaction: {
+        kind: "credential-shaped",
+        module: "credential-shaped-ingest-redaction",
+        isDlp: false,
+        limitation: "not DLP",
+        appliesTo: [],
+      },
+      exportDefaults: {
+        includeContent: false,
+        ruleLocation: "trace-export-redaction",
+        note: "redacts content by default",
+      },
+    },
+    analysis: [],
+    retention: {
+      planName: "free",
+      policyDays: null,
+      source: "Organization plan entitlements",
+      enforced: true,
+      enforcementBlockers: [],
+      effectiveToday: "swept-after-policy-days",
+      evidentiaryClasses: [],
+      backupStatement: {
+        vendor: "Convex",
+        capturedAt: "2026-08-23",
+        sourceUrl: "https://docs.convex.dev/database/backup-restore",
+        statements: [],
+      },
+    },
+    region: { stated: false, reason: "not configured" },
+    subprocessors: [
+      {
+        vendor: "OpenRouter",
+        role: "Model routing",
+        dataCategories: ["prompts"],
+        capturedAt: "2026-08-23",
+        sourceUrl: "https://openrouter.ai/privacy",
+        statements: [],
+        engaged: true,
+        because: "used by run",
+      },
+    ],
+  });
+  assert.match(rendered, /Retention: not stated/);
+  assert.match(rendered, /Subprocessors: OpenRouter/);
+  assert.equal(rendered.includes("? day(s)"), false);
+});
+
+test("eval run survives a malformed disclosure payload, prints fallback, exits 0, and prints View:", async () => {
+  await withTempAuthFile(async () => {
+    const fixture = await startEvalFixture({
+      disclosurePayload: {
+        contractVersion: 1,
+        computedAt: 1_700_000_000_000,
+        digest: "malformed-digest",
+      },
+    });
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          [
+            ...evalArgv(
+              fixture.baseUrl,
+              "run",
+              "--project",
+              "proj-alpha",
+              "--suite",
+              "suite-1"
+            ),
+            "--format",
+            "human",
+          ],
+          { telemetry: telemetryDisabled }
+        )
+      );
+
+      assert.equal(run.result.exitCode, 0);
+      assert.match(
+        run.stdout,
+        /Pre-run disclosure unavailable: the disclosure could not be displayed/
+      );
+      assert.match(run.stdout, /View: http:\/\//);
+    } finally {
+      await fixture.close();
+    }
+  });
+});
+
+test("eval run --format human fails open on corrupt or unwritable disclosure-seen.json", async () => {
+  await withTempAuthFile(async (configDir) => {
+    await writeFile(
+      path.join(configDir, "disclosure-seen.json"),
+      "{not valid json",
+      "utf8"
+    );
+    const fixture = await startEvalFixture();
+    try {
+      const corruptRun = await captureProcessOutput(() =>
+        main(
+          [
+            ...evalArgv(
+              fixture.baseUrl,
+              "run",
+              "--project",
+              "proj-alpha",
+              "--suite",
+              "suite-1"
+            ),
+            "--format",
+            "human",
+          ],
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(corruptRun.result.exitCode, 0);
+      assert.match(corruptRun.stdout, /Pre-run disclosure:/);
+      assert.match(corruptRun.stdout, /View: http:\/\//);
+
+      // Point MCPJAM_AUTH_FILE under a regular file so writing disclosure-seen.json fails even as root.
+      const blockingFile = path.join(configDir, "not-a-dir");
+      await writeFile(blockingFile, "block", "utf8");
+      process.env.MCPJAM_AUTH_FILE = path.join(blockingFile, "auth.json");
+      const unwritableRun = await captureProcessOutput(() =>
+        main(
+          [
+            ...evalArgv(
+              fixture.baseUrl,
+              "run",
+              "--project",
+              "proj-alpha",
+              "--suite",
+              "suite-1"
+            ),
+            "--format",
+            "human",
+          ],
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(unwritableRun.result.exitCode, 0);
+      assert.match(unwritableRun.stdout, /Pre-run disclosure:/);
+      assert.match(unwritableRun.stdout, /View: http:\/\//);
+    } finally {
+      await fixture.close();
+    }
+  });
 });
 
 // The record stays on the iteration, but `--wait` no longer prints it.
@@ -4782,6 +5146,7 @@ test("eval compare --format json carries the compare side's decision summary", a
 
     const document = JSON.parse(run.stdout.trim());
     assert.ok(document.compare, "the gate report still leads the document");
+    assert.equal(Object.hasOwn(document, "environmentSummary"), false);
     assert.equal(typeof document.exitCode, "number");
     assert.ok(document.decisionSummary, "expected a decisionSummary beside it");
     assert.equal(
@@ -4800,6 +5165,40 @@ test("eval compare --format json carries the compare side's decision summary", a
   } finally {
     process.exitCode = 0;
     await fixture.close();
+  }
+});
+
+test("eval compare emits the preview summary without changing the CI decision", async () => {
+  const environmentSummary = {
+    client: "same",
+    model: "changed",
+    serverVersions: "unknown",
+    skillPins: "same",
+    accounts: "redacted",
+  } satisfies PlatformRunCompare["environmentSummary"];
+  const released = await startEvalFixture({});
+  const preview = await startEvalFixture({ compare: { environmentSummary } });
+  const compare = (baseUrl: string) =>
+    captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(baseUrl, "compare", "--project", "proj-alpha", "--run", "run-1", "--gate-regressions"),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+  try {
+    const oldOutput = JSON.parse((await compare(released.baseUrl)).stdout);
+    const oldExitCode = process.exitCode;
+    const newOutput = JSON.parse((await compare(preview.baseUrl)).stdout);
+    assert.equal(process.exitCode, oldExitCode);
+    assert.equal(newOutput.exitCode, 1);
+    assert.deepEqual(newOutput, { ...oldOutput, environmentSummary });
+  } finally {
+    process.exitCode = 0;
+    await Promise.all([released.close(), preview.close()]);
   }
 });
 
@@ -6178,8 +6577,9 @@ test("eval update refuses both iteration flags rather than preferring one", asyn
       run.stderr,
       /Use either --min-iterations or --iterations, not both/
     );
-    // A floor RAISES a case's own count and a default REPLACES it, so a case at
-    // 7 resolves to 7 under a floor of 3 and to 3 under a default of 3.
+    // A floor RAISES a case's own count and a case's own count overrides a
+    // default, so a case at 2 resolves to 3 under a floor of 3 and to 2 under a
+    // default of 3.
     assert.match(run.stderr, /raises a case's own count/);
     assert.equal(fixture.createBodies.length, 0);
   } finally {
@@ -6622,6 +7022,605 @@ test("eval run exits non-zero and names each failure on a partial fan-out", asyn
   }
 });
 
+test("eval run --wait exits 6 and replays the group for its credit-refused target", async () => {
+  const fixture = await startEvalFixture({
+    suiteDetail: {
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    },
+    groupFailures: {
+      "host-chatgpt": {
+        code: "FORBIDDEN",
+        message: "Out of credits.",
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--all-targets",
+          "--wait",
+          "--idempotency-key",
+          "k1",
+          "--format",
+          "human"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    // The launch was partial (4 alone), but the failure is one a person can
+    // clear, so the block wins.
+    assert.equal(run.result.exitCode, 6);
+    assert.match(
+      run.stdout,
+      /Recovery: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/
+    );
+    assert.match(
+      run.stdout,
+      /Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --client host-claude --client host-chatgpt --wait --idempotency-key k1 --resume\n/
+    );
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --wait --reporter prints a credit stop's resume on stderr", async () => {
+  const fixture = await startEvalFixture({
+    runCaseStatus: "failed",
+    runCaseResult: "failed",
+    runCaseCreditRecovery: {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--wait",
+          "--reporter",
+          "json-summary"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    assert.equal(JSON.parse(run.stdout).kind, "eval-run");
+    assert.match(
+      run.stderr,
+      /Recovery: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/
+    );
+    assert.match(
+      run.stderr,
+      /Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --wait --reporter json-summary --idempotency-key resume:run-case --resume --resume-from run-case\n/
+    );
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+for (const reporter of ["json-summary", "junit-xml"] as const) {
+  test(`eval run --wait --reporter ${reporter} keeps a non-resumable credit stop`, async () => {
+    const fixture = await startEvalFixture({
+      runCaseStatus: "failed",
+      runCaseResult: "failed",
+      runCaseCreditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+      runCaseResumeRefusal: { reason: "RESUME_SOURCE_TOO_LARGE" },
+    });
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--wait",
+            "--reporter",
+            reporter
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(run.result.exitCode, 6, run.stderr);
+      assert.match(
+        run.stderr,
+        /Recovery: Buy credits to keep going: .*\/billing/
+      );
+      assert.match(run.stderr, /Can't resume run run-case: .*smaller run/);
+      assert.doesNotMatch(run.stderr, /Resume:/);
+      assert.doesNotMatch(run.stdout, /Recovery: Buy credits|Can't resume run/);
+      if (reporter === "json-summary") {
+        const report = JSON.parse(run.stdout);
+        assert.equal(report.kind, "eval-run");
+        const [block] = report.metadata.creditBlocks;
+        assert.equal(block.creditRecovery.action, "buy_credits");
+        assert.equal(block.resumeWithheld.reason, "RESUME_SOURCE_TOO_LARGE");
+        assert.equal(block.resumeCommand, undefined);
+        assert.equal(block.resumeArgv, undefined);
+      } else {
+        assert.match(run.stdout, /^<\?xml[\s\S]*<\/testsuites>\s*$/);
+      }
+    } finally {
+      process.exitCode = 0;
+      await fixture.close();
+    }
+  });
+}
+
+test("eval run --resume refused again drops the per-target resume call too", async () => {
+  const fixture = await startEvalFixture({
+    suiteDetail: {
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    },
+    groupFailures: {
+      "host-chatgpt": {
+        code: "FORBIDDEN",
+        message: "Out of credits.",
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  const launch = (...extra: string[]) =>
+    captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--client",
+          "host-claude",
+          "--client",
+          "host-chatgpt",
+          "--idempotency-key",
+          "k1",
+          ...extra,
+          "--format",
+          "json"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+  type Payload = {
+    targets: Array<{ status: string; resume?: unknown }>;
+    creditBlocks: Array<{ stillBlocked?: true; resumeCommand?: string }>;
+  };
+  const refusedTarget = (payload: Payload) =>
+    payload.targets.find((target) => target.status === "failed")!;
+  try {
+    const first = await launch();
+    assert.equal(first.result.exitCode, 6, first.stderr);
+    assert.ok(refusedTarget(JSON.parse(first.stdout) as Payload).resume);
+
+    const again = await launch("--resume");
+    assert.equal(again.result.exitCode, 6, again.stderr);
+    const payload = JSON.parse(again.stdout) as Payload;
+    assert.equal(payload.creditBlocks[0]!.stillBlocked, true);
+    assert.equal(payload.creditBlocks[0]!.resumeCommand, undefined);
+    assert.equal(refusedTarget(payload).resume, undefined);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --wait offers no resume when nothing is left to run", async () => {
+  // Every unfinished case was deleted: the backend's selection is empty and
+  // it would refuse the resume with RESUME_NOTHING_TO_RESUME, as `eval status`
+  // already knows.
+  const fixture = await startEvalFixture({
+    runCaseStatus: "failed",
+    runCaseResult: "failed",
+    runCaseCreditRecovery: {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    },
+    runCaseResumeSelection: { caseIds: [], totalCaseCount: 1 },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--wait",
+          "--format",
+          "human"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    assert.match(run.stdout, /No unfinished cases are left to resume/);
+    assert.match(
+      run.stdout,
+      /Recovery: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/
+    );
+    assert.doesNotMatch(run.stdout, /Resume:/);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --suite refused for credits prints the key the SDK minted", async () => {
+  const fixture = await startEvalFixture({
+    singleRunLaunchError: {
+      code: "FORBIDDEN",
+      message: "Out of credits.",
+      status: 403,
+      details: {
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--format",
+          "json"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    const document = JSON.parse(run.stdout) as {
+      error: { code: string; details?: { recovery?: unknown } };
+      resumeCommand: string;
+      resumeArgv: string[];
+    };
+    // The structured error keeps its details (and any request id in them).
+    assert.equal(document.error.code, "FORBIDDEN");
+    assert.ok(document.error.details?.recovery, run.stdout);
+    // Without the minted key, two pastes of the command would start two runs.
+    const [flag, key, resume] = document.resumeArgv.slice(-3);
+    assert.equal(flag, "--idempotency-key");
+    assert.match(String(key), /^[0-9a-f-]{36}$/);
+    assert.equal(resume, "--resume");
+    assert.ok(
+      document.resumeCommand.endsWith(`--idempotency-key ${key} --resume`),
+      document.resumeCommand
+    );
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --all-targets refused on a bare suite does not replay onto later attachments", async () => {
+  const refusal = {
+    code: "FORBIDDEN",
+    message: "Out of credits.",
+    status: 403,
+    details: {
+      recovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    },
+  };
+  const bare = await startEvalFixture({ singleRunLaunchError: refusal });
+  let resumeArgv: string[];
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          bare.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--all-targets",
+          "--format",
+          "json"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    resumeArgv = (JSON.parse(run.stdout) as { resumeArgv: string[] })
+      .resumeArgv;
+    assert.ok(
+      resumeArgv.includes("--require-no-attachments"),
+      resumeArgv.join(" ")
+    );
+    assert.ok(!resumeArgv.includes("--all-targets"), resumeArgv.join(" "));
+  } finally {
+    process.exitCode = 0;
+    await bare.close();
+  }
+
+  // Two environments attached before the user runs the printed command.
+  const attached = await startEvalFixture({
+    suiteDetail: { environmentIds: ["env-stg", "env-prod"] },
+  });
+  try {
+    const replay = await captureProcessOutput(() =>
+      main(evalArgv(attached.baseUrl, ...resumeArgv.slice(3)), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.notEqual(replay.result.exitCode, 0);
+    assert.match(replay.stderr, /has an environment or client attached now/);
+    assert.equal(attached.runBodies.length, 0);
+    assert.equal(attached.groupBodies.length, 0);
+  } finally {
+    process.exitCode = 0;
+    await attached.close();
+  }
+});
+
+test("eval run --resume-from refuses --case before any request", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--case",
+          "case-1",
+          "--resume-from",
+          "run-original"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 2);
+    assert.match(run.stderr, /--resume-from cannot be combined with --case/);
+    assert.equal(fixture.runBodies.length, 0);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --resume-from refuses several targets before any request", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    for (const selectors of [
+      ["--environment", "env-a", "--environment", "env-b"],
+      ["--environment", "env-a", "--client", "host-claude"],
+      ["--all-targets"],
+    ]) {
+      const run = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            ...selectors,
+            "--resume-from",
+            "run-original"
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(run.result.exitCode, 2, selectors.join(" "));
+      assert.match(run.stderr, /--resume-from cannot be combined with/);
+    }
+    assert.equal(fixture.runBodies.length, 0);
+    assert.equal(fixture.groupBodies.length, 0);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --resume --wait does not report a replayed target's earlier stop", async () => {
+  // The replay returns the target that had started as its earlier run, which
+  // still carries the first launch's credit stop. The first launch reported
+  // that stop; the resume must not call itself still blocked over it.
+  const fixture = await startEvalFixture({
+    suiteDetail: {
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    },
+    groupRunOverrides: {
+      "run-group-1": {
+        status: "failed",
+        result: null,
+        deduped: true,
+        creditRecovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--client",
+          "host-claude",
+          "--client",
+          "host-chatgpt",
+          "--wait",
+          "--idempotency-key",
+          "k1",
+          "--resume",
+          "--format",
+          "human"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.doesNotMatch(run.stdout + run.stderr, /Still blocked/);
+    // The earlier run has no verdict (5); it is not a new block (6).
+    assert.equal(run.result.exitCode, 5, run.stdout + run.stderr);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --resume-from refused for credits is still blocked and starts nothing", async () => {
+  const fixture = await startEvalFixture({
+    singleRunLaunchError: {
+      code: "FORBIDDEN",
+      message: "Out of credits.",
+      status: 403,
+      details: {
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--idempotency-key",
+          "launch-1",
+          "--resume-from",
+          "run-original",
+          "--format",
+          "human"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    assert.match(
+      run.stderr,
+      /Still blocked: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/
+    );
+    assert.doesNotMatch(run.stderr, /Resume:/);
+
+    const launch = async (...flags: string[]) => {
+      const json = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            ...flags,
+            "--format",
+            "json"
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      return JSON.parse(json.stdout) as {
+        stillBlocked?: true;
+        error: { details: { resume?: unknown; recovery?: unknown } };
+      };
+    };
+    assert.ok((await launch()).error.details.resume);
+    const again = await launch("--resume");
+    assert.equal(again.stillBlocked, true);
+    assert.ok(again.error.details.recovery);
+    assert.equal(again.error.details.resume, undefined);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
 test("eval run maps every knob flag onto the request body", async () => {
   const fixture = await startEvalFixture();
   try {
@@ -6647,7 +7646,9 @@ test("eval run maps every knob flag onto the request body", async () => {
             "--match-options",
             '{"toolCallOrder":"exact"}',
             "--idempotency-key",
-            "key-1"
+            "key-1",
+            "--mode",
+            "frozen"
           ),
           "--format",
           "json",
@@ -6666,6 +7667,7 @@ test("eval run maps every knob flag onto the request body", async () => {
       notes: "nightly",
       passCriteria: { minimumPassRate: 80 },
       idempotencyKey: "key-1",
+      mode: "frozen",
     });
   } finally {
     await fixture.close();
@@ -7138,138 +8140,8 @@ test("eval run --compose-secret still needs --compose-client", async () => {
 });
 
 /**
- * The version-skew probe for credential grants.
- *
- * `secretSelection` is a field an older deployment has never heard of, and an
- * unknown argument dies in a Convex validator with a message that names
- * neither the field nor a remedy. `modelId` has had a capability probe since
- * it shipped; this is the same probe for the same reason, and the refusal is
- * the half worth pinning — it is the behaviour a user meets.
- */
-test("environments ensure-adhoc --secret refuses a deployment that cannot grant", async () => {
-  const fixture = await startEvalFixture();
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--secret",
-          "secret-vercel-token",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.notEqual(run.result.exitCode, 0);
-    assert.match(run.stderr, /does not support environment secret grants/);
-    // Refused BEFORE the write: nothing was composed against a backend that
-    // would have dropped or rejected the grant.
-    assert.equal(fixture.composeBodies.length, 0);
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("environments ensure-adhoc --secret sends the grant when the deployment publishes the flag", async () => {
-  const fixture = await startEvalFixture({ environmentSecretGrants: true });
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--secret",
-          "secret-vercel-token",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-          "--format",
-          "json",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(fixture.composeBodies.at(-1), {
-      hostId: "host-claude",
-      secretSelection: {
-        mode: "explicit",
-        secretIds: ["secret-vercel-token"],
-      },
-    });
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("environments ensure-adhoc pays for no preflight when it sends no grant", async () => {
-  // The probe costs a round trip, so it must only be spent by the calls that
-  // need it — the same rule the model-override probe follows.
-  const fixture = await startEvalFixture();
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-          "--format",
-          "json",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    assert.equal(
-      fixture.requests.filter((path) => path.endsWith("/capabilities")).length,
-      0
-    );
-  } finally {
-    await fixture.close();
-  }
-});
-
-/**
- * The same version-skew probe, on the LAUNCH paths.
- *
- * These were left unprobed on the argument that a launch should not pay for a
- * preflight round-trip, matching `--compose-model`. Neither half holds:
- * `--compose-model` IS probed on this path (`composeLaunchPolicy`), and the
- * read it probes with — `probeComposeCapabilities` — is one the composed
- * launch already performs before it mints anything. `secretGrants` comes back
- * on that same response, so the check is a field read, not a request.
+ * Composed launches check secret-grant support using the same capability
+ * response they already read for model overrides.
  *
  * The failure it replaces is the worst kind: the backend's rejection of an
  * unknown `secretSelection` is a bare argument-validator error, NOT a
@@ -7491,7 +8363,12 @@ test("eval run --compose-model variadic launches one group without attaching", a
     assert.equal(run.result.exitCode, 0);
     assert.equal(fixture.composeBodies.length, 2);
     assert.equal(fixture.attachBodies.length, 0);
-    assert.deepEqual(fixture.groupBodies.at(-1), {
+    // A keyless fan-out is given a key, so a refused target's replay dedupes.
+    const { idempotencyKey, ...groupBody } = fixture.groupBodies.at(-1) as {
+      idempotencyKey?: unknown;
+    };
+    assert.match(String(idempotencyKey), /^[0-9a-f-]{36}$/);
+    assert.deepEqual(groupBody, {
       suiteId: "suite-1",
       ephemeralEnvironment: true,
       targets: [

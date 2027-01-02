@@ -15,6 +15,7 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.5.14",
+		"@mcpjam/testing": "*",
 		"typescript": "^7.0.2"
 	}
 }

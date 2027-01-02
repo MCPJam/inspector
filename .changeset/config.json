@@ -12,12 +12,17 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  },
   "ignore": [
     "@mcpjam/soundcheck",
     "@mcpjam/mcp",
     "@mcpjam/design-system",
     "@mcpjam/slack-app",
     "@mcpjam/surface-core",
+    "@mcpjam/testing",
     "@mcpjam/discord-app"
   ]
 }

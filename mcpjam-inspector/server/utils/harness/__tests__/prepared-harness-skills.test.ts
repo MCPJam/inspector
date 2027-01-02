@@ -15,13 +15,12 @@ import {
   resolveTurnSkills,
   type TurnSkills,
 } from "../../../services/environments/turn-skills";
-import { sha256 } from "../../../test/support/server-skill-wire";
 import {
   authoredPin,
   evalEnvironment,
   pluginPin,
   preparedRunSkills,
-  serverPin,
+  serverPinWithFile,
 } from "../../../test/support/skill-delivery";
 import { harnessServerSkills } from "../harness-server-skills";
 import { getHarnessAdapter } from "../registry";
@@ -176,17 +175,7 @@ describe.each(HARNESSES)("%s runs its turn's skill plan", (harnessId) => {
     const run = await preparedRunSkills([
       authoredPin(),
       pluginPin(),
-      serverPin({
-        contentHash: await sha256("# Search"),
-        files: [
-          {
-            path: "docs/guide.md",
-            contentHash: "hash-guide",
-            size: 7,
-            url: `data:text/markdown;base64,${Buffer.from("# Guide").toString("base64")}`,
-          },
-        ],
-      }),
+      await serverPinWithFile(),
     ]);
     const plan = resolveTurnSkills({
       source: run.pinnedSkillSource,

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   bundledHostCompatCatalog,
   getCatalogHosts,
+  getCatalogTemplate,
   type HostCompatCatalog,
 } from "@mcpjam/sdk/host-compat";
+import { MCP_SKILLS_EXTENSION_ID } from "@mcpjam/sdk/browser";
 import {
   PRESET_HOST_ID_PREFIX,
   buildPresetCompareEntries,
@@ -13,10 +15,52 @@ import {
   remapShadowedSelection,
   resolveCompareHostStyle,
 } from "../host-compare-presets";
+import { hostConfigField } from "@/lib/host-config-field-schema";
+import { capabilityCoverage } from "../caniuse-coverage";
+import { getCapabilityCaveats } from "../support-level";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 describe("host-compare-presets", () => {
+  it("reports interactive CLI skills without adding them to the Agent SDK config", () => {
+    const catalog = bundledHostCompatCatalog();
+    const { subjects } = buildPresetCompareEntries(catalog);
+    const field = hostConfigField("capabilities.skillsExtension");
+    const config = subjects[`${PRESET_HOST_ID_PREFIX}claude-code`].config;
+    const coverage = capabilityCoverage(field, Object.values(subjects));
+    expect(coverage.rows).toContainEqual({
+      subject: subjects[`${PRESET_HOST_ID_PREFIX}claude-code`],
+      status: "partial",
+      evidence: null,
+    });
+    expect(getCapabilityCaveats(field, config)).toEqual([
+      "Beta in interactive terminal sessions on v2.1.331 and later with supported models.",
+    ]);
+    expect(getCatalogTemplate(catalog, "claude-code")?.clientCapabilities).toEqual({
+      roots: { listChanged: true },
+      elicitation: { form: {} },
+    });
+    expect(getCatalogTemplate(catalog, "claude-code")).not.toHaveProperty(
+      "mcpSkillsInteractiveSince",
+    );
+  });
+
+  it("reads the wire Skills extension ahead of the catalog's interactive CLI fact", () => {
+    const field = hostConfigField("capabilities.skillsExtension");
+    const config = buildPresetCompareEntries(bundledHostCompatCatalog())
+      .subjects[`${PRESET_HOST_ID_PREFIX}claude-code`].config;
+    const wire = { digest: "sha256" };
+    expect(
+      field.read({
+        ...config,
+        clientCapabilities: {
+          ...config.clientCapabilities,
+          extensions: { [MCP_SKILLS_EXTENSION_ID]: wire },
+        },
+      }),
+    ).toBe(wire);
+  });
+
   it("builds one preset host + subject per catalog host, in catalog order", () => {
     const catalog = bundledHostCompatCatalog();
     const catalogHosts = getCatalogHosts(catalog);

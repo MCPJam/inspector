@@ -9,7 +9,16 @@ import { AboutSettings } from "./settings/AboutSettings";
 import { EmptyState } from "./ui/empty-state";
 
 import { Button } from "@mcpjam/design-system/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@mcpjam/design-system/select";
+import { Switch } from "@mcpjam/design-system/switch";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+import { THEME_PRESET_OPTIONS } from "@/types/preferences/theme";
 
 import { track } from "@/lib/analytics";
 import { Info, KeyRound, Sun, Moon, Monitor } from "lucide-react";
@@ -23,6 +32,52 @@ interface SettingsTabProps {
   onNavigate?: (section: string) => void;
 }
 
+function DeveloperThemePreset() {
+  const preset = usePreferencesStore((state) => state.themePreset);
+  const setPreset = usePreferencesStore((state) => state.setThemePreset);
+
+  return (
+    <div className="space-y-2">
+      <label
+        className="block text-sm font-medium"
+        htmlFor="developer-theme-preset"
+      >
+        Theme preset
+      </label>
+      <p
+        id="developer-theme-preset-description"
+        className="text-sm text-muted-foreground"
+      >
+        Choose Dark to preview every preset.
+      </p>
+      <Select
+        value={preset}
+        onValueChange={(value) => {
+          const option = THEME_PRESET_OPTIONS.find(
+            (preset) => preset.value === value,
+          );
+          if (option) setPreset(option.value);
+        }}
+      >
+        <SelectTrigger
+          id="developer-theme-preset"
+          aria-describedby="developer-theme-preset-description"
+          className="min-w-40"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {THEME_PRESET_OPTIONS.map(({ value, label }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 export function SettingsTab({
   activeOrganizationId,
   onNavigate,
@@ -30,6 +85,12 @@ export function SettingsTab({
   const about = useCurrentPathname() === "/settings/about";
   const themePreference = usePreferencesStore((s) => s.themePreference);
   const setThemePreference = usePreferencesStore((s) => s.setThemePreference);
+  const autoCollapseSidebar = usePreferencesStore(
+    (s) => s.autoCollapseSidebarEnabled,
+  );
+  const setAutoCollapseSidebar = usePreferencesStore(
+    (s) => s.setAutoCollapseSidebarEnabled,
+  );
   const byokAllowed = useByokAllowed();
   const { signIn } = useInspectorAuth();
 
@@ -46,7 +107,7 @@ export function SettingsTab({
 
       {!about && (
         <>
-          <div className="w-full space-y-8 text-accent-foreground">
+          <div className="w-full space-y-8 text-foreground">
             <header className="space-y-1">
               <h1 className="text-2xl font-semibold">Appearance</h1>
               <SettingsPageDescription>
@@ -108,6 +169,30 @@ export function SettingsTab({
                   </label>
                 ))}
               </div>
+              {import.meta.env.DEV && <DeveloperThemePreset />}
+            </fieldset>
+            <fieldset className="space-y-4">
+              <legend className="text-base font-semibold">Sidebar</legend>
+              <label className="flex cursor-pointer items-start justify-between gap-4">
+                <span className="space-y-1">
+                  <span className="block text-sm font-medium">
+                    Auto-collapse sidebar
+                  </span>
+                  <span
+                    id="auto-collapse-sidebar-description"
+                    className="block text-sm text-muted-foreground text-pretty"
+                  >
+                    Collapse the sidebar on pages that need more room for
+                    detail, like Playground and Evaluate.
+                  </span>
+                </span>
+                <Switch
+                  checked={autoCollapseSidebar}
+                  onCheckedChange={setAutoCollapseSidebar}
+                  aria-label="Auto-collapse sidebar"
+                  aria-describedby="auto-collapse-sidebar-description"
+                />
+              </label>
             </fieldset>
           </div>
 

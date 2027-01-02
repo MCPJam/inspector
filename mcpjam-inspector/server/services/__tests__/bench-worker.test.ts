@@ -16,6 +16,7 @@ import {
   type BenchmarkRosterEntry,
   type ClaimedBenchmarkJob,
 } from "../bench-worker";
+import { deferred } from "@mcpjam/testing/unit";
 
 const CLAIMED_BY = "inspector-bench-test";
 const DEFINITION_HASH = "def-hash-1";
@@ -202,14 +203,6 @@ function harness(options?: {
   };
 
   return { deps, recorded };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 describe("assertClaimExecutable", () => {

@@ -1,32 +1,36 @@
-/**
- * Auto-negotiation outcome TELEMETRY wiring.
- *
- * Bridges the SDK's per-connection {@link NegotiationOutcomeLogger} (a local
- * provenance callback the `MCPClientManager` fires once per connect attempt)
- * to the existing Axiom system-event pipeline via `getSystemLogger`. It does
- * NOT invent a parallel pipeline — it forwards the SDK-supplied dimensions
- * (configured mode, negotiated era/version, transport, outcome, failure class)
- * and stamps the `surface` the connection was made from.
- *
- * The SDK guards the callback (it never throws into connect); this layer also
- * swallows its own errors so telemetry can never disturb a connection.
- */
-
-import type { NegotiationOutcomeLogger } from "@mcpjam/sdk";
+import type {
+  NegotiationOutcomeEvent,
+  NegotiationOutcomeLogger,
+} from "@mcpjam/sdk";
+import { rebuildNegotiationFailure } from "@mcpjam/sdk/internal/telemetry";
+import { serverOptsOutOfTelemetry } from "./telemetry-environment.js";
+import type { NegotiationSurface } from "../../shared/strict-log.js";
 import { getSystemLogger } from "./request-logger.js";
 
-/**
- * The MCPJam entry point a connection was made from. Stamped onto every
- * negotiation-outcome event so the checklist "surface" dimension is honest
- * per construction site.
- */
-export type NegotiationSurface =
-  | "local-inspector"
-  | "hosted-direct"
-  | "hosted-chat"
-  | "evals";
+export type { NegotiationSurface };
 
 const negotiationSystemLogger = getSystemLogger("mcp-negotiation");
+
+// A callback can supply an unreadable optional field. Keep the attempt and
+// discard its evidence before handing anything to the system logger.
+function failureOf(
+  event: NegotiationOutcomeEvent,
+): NonNullable<NegotiationOutcomeEvent["failure"]> {
+  try {
+    return rebuildNegotiationFailure(event.failure, event.transport === "http");
+  } catch {
+    return { cause: "unknown" };
+  }
+}
+
+function eraOf(event: NegotiationOutcomeEvent) {
+  try {
+    const era = event.negotiatedEra;
+    return era === "legacy" || era === "modern" ? { negotiatedEra: era } : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Build a {@link NegotiationOutcomeLogger} bound to a surface. Wire it into
@@ -34,25 +38,19 @@ const negotiationSystemLogger = getSystemLogger("mcp-negotiation");
  * site. Emits one `mcp.connection.negotiated` Axiom event per attempt.
  */
 export function negotiationTelemetryLogger(
-  surface: NegotiationSurface
+  surface: NegotiationSurface,
 ): NegotiationOutcomeLogger {
   return (event) => {
     try {
+      // The manager can outlive a change in telemetry settings.
+      if (serverOptsOutOfTelemetry()) return;
       negotiationSystemLogger.event("mcp.connection.negotiated", {
         surface,
-        serverId: event.serverId,
         transport: event.transport,
         configuredMode: event.configuredMode,
         outcome: event.outcome,
-        ...(event.negotiatedEra !== undefined
-          ? { negotiatedEra: event.negotiatedEra }
-          : {}),
-        ...(event.negotiatedProtocolVersion !== undefined
-          ? { negotiatedProtocolVersion: event.negotiatedProtocolVersion }
-          : {}),
-        ...(event.failureClass !== undefined
-          ? { failureClass: event.failureClass }
-          : {}),
+        ...(event.outcome === "connected" ? eraOf(event) : {}),
+        ...(event.outcome === "failed" ? { failure: failureOf(event) } : {}),
       });
     } catch {
       // Telemetry must never disturb connection control flow.

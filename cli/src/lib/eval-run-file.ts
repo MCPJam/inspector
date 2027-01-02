@@ -8,11 +8,19 @@
  * offline and still exits 1 for a contract-invalid file.
  */
 
+import {
+  declaredCodeGrading,
+  staleCodeGrading,
+} from "./eval-run-file-code-grading.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  creditRecoveryOfRefusal,
   declareEvalSuiteFileValidity,
   formatSuiteFileFindings,
+  incompleteCasesOfIterations,
+  isCreditBlock,
   loadEvalSuiteFile,
+  parseResumeSelection,
   type ResolvedEvalSuiteFileCase,
   type SuiteFileLoadFailure,
 } from "@mcpjam/sdk";
@@ -21,6 +29,7 @@ import {
   MAX_IMPORT_NOTE_CHARS,
 } from "@mcpjam/sdk/contract";
 import {
+  isPlatformApiError,
   projectResolutionError,
   resolveProject,
   runEvalSuiteOperation,
@@ -28,6 +37,7 @@ import {
   updateEvalSuiteOperation,
   type PlatformApiClient,
   type PlatformEvalCase,
+  type PlatformEvalRun,
   type PlatformEvalRunDisclosure,
   type RunEvalSuiteInput,
   type RunEvalSuiteResult,
@@ -37,6 +47,8 @@ import {
   validateImportToolReferences,
   type ImportToolFinding,
 } from "./eval-import-live-validation.js";
+import { refuseTargetProblems } from "./eval-import-targets.js";
+import { fetchAllIterations } from "./eval-iterations.js";
 import {
   CASE_WIRE_KEYS,
   caseFromWire,
@@ -45,12 +57,51 @@ import {
   type EvalVocabulary,
 } from "./eval-vocabulary.js";
 import { CliError, cliError, normalizeCliError, usageError } from "./output.js";
+import { toCliError } from "./platform-client.js";
 
 /** Hosted runs refuse more than this many iterations — named, not clamped. */
 export const HOSTED_ITERATIONS_CAP = 10;
 
 /** Invalid file on `eval run --file`. Distinct from validate's exit 1. */
 export const SUITE_FILE_RUN_INVALID_EXIT_CODE = 2;
+
+/**
+ * A sync step the platform turned away for the caller's request rate. The
+ * suite file is fine and a retry in a moment works, so a sync that failed
+ * only this way must not exit as an invalid file.
+ */
+function isRateLimited(error: unknown): boolean {
+  return (
+    isPlatformApiError(error) &&
+    (error.code === "RATE_LIMITED" || error.status === 429)
+  );
+}
+
+/**
+ * The error for a sync that failed: an invalid file (exit 2) unless every
+ * failure was a rate limit, which exits 1 so `--wait` reads it as the setup
+ * failure it is (4) rather than a file to fix.
+ */
+function caseSyncError(
+  message: string,
+  failed: Array<{ rateLimited?: boolean }>,
+  details: Record<string, unknown>
+): CliError {
+  if (failed.length > 0 && failed.every((entry) => entry.rateLimited)) {
+    return cliError(
+      "CASE_SYNC_FAILED",
+      `${message} The platform rate-limited the sync, so the file is fine: retry in a moment.`,
+      1,
+      { ...details, retryable: true }
+    );
+  }
+  return cliError(
+    "CASE_SYNC_FAILED",
+    message,
+    SUITE_FILE_RUN_INVALID_EXIT_CODE,
+    details
+  );
+}
 
 export function sha256HexOfBuffer(buffer: Uint8Array): string {
   return createHash("sha256").update(buffer).digest("hex");
@@ -169,6 +220,15 @@ export function fileCaseToCreateBody(
     // here" and "imported, claim unknown" are different facts, and once a case
     // is persisted nothing downstream can tell them apart again.
     ...(testCase.import ? { import: testCase.import } : {}),
+    // The replies the run gives a server's question; omitted when none.
+    ...(testCase.inputAnswers?.length
+      ? { inputAnswers: testCase.inputAnswers }
+      : {}),
+    // The approval rules, sent whenever the file has them: an empty list is
+    // a policy too, one that denies every call that needs approval.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
   };
 }
 
@@ -180,7 +240,9 @@ export function fileCaseToCreateBody(
 export function fileCaseToUpdateBody(
   testCase: ResolvedEvalSuiteFileCase,
   previousSuppression?: readonly string[],
-  vocabulary: EvalVocabulary = 1
+  vocabulary: EvalVocabulary = 1,
+  previousInputAnswers?: readonly unknown[],
+  previousToolApprovals?: readonly unknown[]
 ): Record<string, unknown> {
   return {
     judge: testCase.judge ?? null,
@@ -208,6 +270,21 @@ export function fileCaseToUpdateBody(
     // block would otherwise leave a stale claim describing a conversion that
     // is no longer being asserted.
     import: testCase.import ?? null,
+    // A file that dropped its replies must clear them, but `null` is sent
+    // only when the hosted case has some: an Inspector that predates the field
+    // refuses an unknown key, and that would fail every sync of every file.
+    ...(testCase.inputAnswers?.length
+      ? { inputAnswers: testCase.inputAnswers }
+      : previousInputAnswers?.length
+        ? { inputAnswers: null }
+        : {}),
+    // The same for approval rules: a file that dropped them clears the
+    // hosted case's, or a deny rule would outlive the file that removed it.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals }
+      : previousToolApprovals !== undefined
+        ? { toolApprovals: null }
+        : {}),
     // A file sync clears a removed scenario; ordinary PATCH callers can omit
     // the field to preserve the existing value.
     scenario: testCase.scenario ?? null,
@@ -226,7 +303,7 @@ function refuseEmptyEnabledSet(loaded: {
   }
 }
 
-function refuseUnsupportedHostedSemantics(loaded: {
+export function refuseUnsupportedHostedSemantics(loaded: {
   authored: {
     defaults: {
       toolPolicy?: unknown;
@@ -247,7 +324,7 @@ function refuseUnsupportedHostedSemantics(loaded: {
   }
 }
 
-function refuseRepetitions(loaded: {
+export function refuseRepetitions(loaded: {
   resolved: {
     defaults: { iterations: number };
     cases: ResolvedEvalSuiteFileCase[];
@@ -275,7 +352,7 @@ function refuseRepetitions(loaded: {
   }
 }
 
-function suiteFileLoadError(label: string, loaded: SuiteFileLoadFailure) {
+export function suiteFileLoadError(label: string, loaded: SuiteFileLoadFailure) {
   const summary =
     loaded.findings.length === 1
       ? `${label}: invalid (1 finding)`
@@ -583,6 +660,7 @@ export async function syncFileOwnedCases(
     declaredId?: string;
     code: string;
     message: string;
+    rateLimited?: boolean;
   }> = [];
   const createdCases: Array<{ id: string; declaredId: string; title: string }> =
     [];
@@ -631,6 +709,7 @@ export async function syncFileOwnedCases(
         ...(chunk[0] ? { declaredId: chunk[0].id } : {}),
         code: "CREATE_FAILED",
         message: error instanceof Error ? error.message : String(error),
+        ...(isRateLimited(error) ? { rateLimited: true } : {}),
       });
     }
   }
@@ -646,7 +725,9 @@ export async function syncFileOwnedCases(
             ...fileCaseToUpdateBody(
               file,
               row.suppressedSuiteStandardCheckIds,
-              vocabulary
+              vocabulary,
+              row.inputAnswers,
+              row.toolApprovals
             ),
             declaredSuiteId: params.declaredSuiteId,
           },
@@ -660,15 +741,15 @@ export async function syncFileOwnedCases(
         declaredId: file.id,
         code: "UPDATE_FAILED",
         message: error instanceof Error ? error.message : String(error),
+        ...(isRateLimited(error) ? { rateLimited: true } : {}),
       });
     }
   }
 
   if (failed.length > 0) {
-    throw cliError(
-      "CASE_SYNC_FAILED",
+    throw caseSyncError(
       `Failed to sync ${failed.length} case(s) from the suite file; the run was not started.`,
-      SUITE_FILE_RUN_INVALID_EXIT_CODE,
+      failed,
       {
         failed,
         created: createdCases.length,
@@ -697,15 +778,15 @@ export async function syncFileOwnedCases(
         ...(row.declaredId ? { declaredId: row.declaredId } : {}),
         code: "DELETE_FAILED",
         message: error instanceof Error ? error.message : String(error),
+        ...(isRateLimited(error) ? { rateLimited: true } : {}),
       });
     }
   }
 
   if (failed.length > 0) {
-    throw cliError(
-      "CASE_SYNC_FAILED",
+    throw caseSyncError(
       `Failed to remove ${failed.length} stale case(s) from the suite file; the run was not started.`,
-      SUITE_FILE_RUN_INVALID_EXIT_CODE,
+      failed,
       {
         failed,
         created: createdCases.length,
@@ -890,10 +971,12 @@ export function mapApprovalsToHostedCases(params: {
 }
 
 export type EvalRunFileKnobs = {
+  accounts?: RunEvalSuiteInput["accounts"];
   server?: string[];
   environment?: string[];
   host?: string[];
   allTargets?: boolean;
+  requireNoAttachments?: boolean;
   /** The configured count for this run only. */
   iterations?: number;
   /** Legacy spelling of `iterations`. */
@@ -905,7 +988,10 @@ export type EvalRunFileKnobs = {
   minPassRate?: number;
   matchOptions?: RunEvalSuiteInput["matchOptions"];
   idempotencyKey?: string;
+  /** Resume a credit-stopped run: run only its unfinished cases. */
+  resumeFromRunId?: string;
   compose?: RunEvalSuiteInput["compose"];
+  mode?: RunEvalSuiteInput["mode"];
   /**
    * Per-run approval of `approximated` imported cases, by AUTHORED case id.
    *
@@ -985,6 +1071,30 @@ function selectEnabledRunCases(
 }
 
 /**
+ * Whether a resume of `run` reruns the hosted case. The backend's selection is
+ * exact. A run read can omit it (an older deployment, or a bounded read that
+ * came back incomplete); then only a case with an unfinished trial is kept.
+ * A case with no trial may not be in the source run's snapshot, and the
+ * backend rejects the launch over an approval outside its selection, so an
+ * approved snapshot case that never got a trial is left for the backend to
+ * refuse as unapproved.
+ */
+async function resumeRerunsCase(
+  client: PlatformApiClient,
+  signal: AbortSignal,
+  projectId: string,
+  run: PlatformEvalRun
+): Promise<(testCaseId: string) => boolean> {
+  const selection = parseResumeSelection(run.resumeSelection);
+  if (selection) return (testCaseId) => selection.caseIds.includes(testCaseId);
+  const { items } = await fetchAllIterations(client, signal, projectId, run.id);
+  return (testCaseId) => {
+    const trials = items.filter((trial) => trial.testCaseId === testCaseId);
+    return incompleteCasesOfIterations(trials).cases.length > 0;
+  };
+}
+
+/**
  * Auth has already happened: the caller invoked this inside
  * `runPlatformCommand` so the first network request is project resolution.
  */
@@ -995,6 +1105,8 @@ export async function executeEvalRunFromFile(
     onDisclosure?: (disclosure: PlatformEvalRunDisclosure) => void;
     onDisclosureUnavailable?: (reason: string) => void;
     onIdempotencyKey?: (key: string) => void;
+    /** The case rows this launch runs: the file's enabled cases, or `--case`. */
+    onRunCases?: (caseIds: string[]) => void;
   },
   params: {
     source: { text: string; bytes: number; buffer: Uint8Array };
@@ -1051,6 +1163,16 @@ export async function executeEvalRunFromFile(
   const sourceHash = sha256HexOfBuffer(params.source.buffer);
   const authored = loaded.authored;
 
+  // A resume runs on the source run's own target and reruns only its
+  // unfinished cases, so the live check and the approvals both read it.
+  const sourceRun = knobs.resumeFromRunId
+    ? await negotiated.client.getEvalRun(
+        { projectId: project.id, runId: knobs.resumeFromRunId },
+        { signal: context.signal }
+      )
+    : undefined;
+  const sourceEnvironmentId = sourceRun?.environment?.id;
+
   // MANDATORY, and BEFORE the first write.
   //
   // Not opt-in: a converted case whose deterministic tool does not exist fails
@@ -1058,11 +1180,14 @@ export async function executeEvalRunFromFile(
   // rather than a conversion that lost a name. Placed above the suite write so
   // a refusal costs nothing and leaves nothing half-synced.
   const liveCheck = await validateImportToolReferences(context.client, {
-    projectId: project.id,
+    project,
     resolved: loaded.resolved,
-    knobs,
+    knobs: sourceEnvironmentId
+      ? { ...knobs, environment: [sourceEnvironmentId] }
+      : knobs,
     signal: context.signal,
   });
+  refuseTargetProblems(liveCheck.targetFindings);
   const selection = selectedAuthoredCaseIds(loaded.resolved.cases, knobs.case);
   const outgoingCases = applyUnresolvedReferences({
     cases: loaded.resolved.cases,
@@ -1091,6 +1216,7 @@ export async function executeEvalRunFromFile(
       projectId: project.id,
       body: {
         judge: authored.defaults.judge ?? null,
+        ...declaredCodeGrading(authored.defaults),
         declaredSuiteId: authored.suite.id,
         name: authored.suite.name,
         ...(authored.suite.description !== undefined
@@ -1136,6 +1262,14 @@ export async function executeEvalRunFromFile(
     },
     { signal: context.signal }
   );
+  // EFTW-90: clear what the file no longer declares (see the module).
+  const staleGrading = staleCodeGrading(authored.defaults, syncedOnWire.suite);
+  if (staleGrading) {
+    await negotiated.client.syncFileOwnedEvalSuite(
+      { projectId: project.id, body: { declaredSuiteId: authored.suite.id, name: authored.suite.name, sourceHash, ...staleGrading } },
+      { signal: context.signal }
+    );
+  }
   const synced = {
     ...syncedOnWire,
     suite: suiteDetailFromWire(negotiated.vocabulary, syncedOnWire.suite),
@@ -1153,12 +1287,16 @@ export async function executeEvalRunFromFile(
     signal: context.signal,
   });
 
+  // A resume runs on the source run's own target, so the file's target is
+  // neither written to the suite nor sent beside it.
   const hasExplicitTarget = Boolean(
     knobs.environment?.length ||
       knobs.host?.length ||
       knobs.allTargets ||
+      knobs.requireNoAttachments ||
       knobs.server?.length ||
-      knobs.compose
+      knobs.compose ||
+      knobs.resumeFromRunId
   );
   const fileEnvironment =
     !hasExplicitTarget && authored.target.environment
@@ -1202,11 +1340,26 @@ export async function executeEvalRunFromFile(
     outgoingCases,
     knobs.case
   );
+  context.onRunCases?.(runCases);
 
-  const importApprovals = mapApprovalsToHostedCases({
+  const mappedApprovals = mapApprovalsToHostedCases({
     approvals: knobs.approvals,
     enabledCases: syncedCases.enabledCases,
   });
+  // A resume reruns only the source run's unfinished cases, and the backend
+  // refuses an approval for a case the run will not execute.
+  const resumeReruns =
+    mappedApprovals && sourceRun
+      ? await resumeRerunsCase(
+          negotiated.client,
+          context.signal,
+          project.id,
+          sourceRun
+        )
+      : undefined;
+  const importApprovals = resumeReruns
+    ? mappedApprovals?.filter((approval) => resumeReruns(approval.testCaseId))
+    : mappedApprovals;
 
   const idempotencyKey = resolveFileRunIdempotencyKey(knobs.idempotencyKey);
 
@@ -1222,6 +1375,7 @@ export async function executeEvalRunFromFile(
         sourceHash,
         idempotencyKey,
         ...(knobs.server ? { servers: knobs.server } : {}),
+        ...(knobs.accounts ? { accounts: knobs.accounts } : {}),
         ...(knobs.environment?.length === 1
           ? { environment: knobs.environment[0] }
           : knobs.environment?.length
@@ -1239,10 +1393,13 @@ export async function executeEvalRunFromFile(
           ? { hosts: fileHosts }
           : {}),
         ...(knobs.allTargets ? { allAttached: true } : {}),
+        ...(knobs.requireNoAttachments ? { requireNoAttachments: true } : {}),
         ...(knobs.iterations !== undefined || knobs.repetitions !== undefined
           ? { iterations: knobs.iterations ?? knobs.repetitions }
           : {}),
-        cases: runCases,
+        // A resume runs the source run's unfinished cases, and the backend
+        // refuses a case list beside it.
+        ...(knobs.resumeFromRunId ? {} : { cases: runCases }),
         ...(knobs.excludeSkills ? { excludeSkills: true } : {}),
         ...(knobs.refreshSnapshot ? { refreshSnapshot: true } : {}),
         ...(knobs.notes !== undefined ? { notes: knobs.notes } : {}),
@@ -1250,8 +1407,12 @@ export async function executeEvalRunFromFile(
           ? { minPassRate: knobs.minPassRate }
           : {}),
         ...(knobs.matchOptions ? { matchOptions: knobs.matchOptions } : {}),
+        ...(knobs.resumeFromRunId
+          ? { resumeFromRunId: knobs.resumeFromRunId }
+          : {}),
         ...(knobs.compose ? { compose: knobs.compose } : {}),
-        ...(importApprovals ? { importApprovals } : {}),
+        ...(knobs.mode ? { mode: knobs.mode } : {}),
+        ...(importApprovals?.length ? { importApprovals } : {}),
       },
       {
         client: negotiated.client,
@@ -1261,21 +1422,34 @@ export async function executeEvalRunFromFile(
       }
     );
   } catch (error) {
-    const normalized = normalizeCliError(error);
+    // A platform refusal keeps its wire code (RATE_LIMITED, FORBIDDEN, ...),
+    // its retry hint and `details`, where a credit refusal carries its
+    // recovery: the generic normalizer files every one as INTERNAL_ERROR.
+    const normalized = isPlatformApiError(error)
+      ? toCliError(error, { command: "cloud eval run" })
+      : normalizeCliError(error);
+    // The suite is already written, so a resume names it by id rather than
+    // reading the file (or consumed stdin) again.
+    const launch = { idempotencyKey, suiteId: synced.suite.id };
     const details =
       normalized.details &&
       typeof normalized.details === "object" &&
       !Array.isArray(normalized.details)
-        ? { ...normalized.details, idempotencyKey }
+        ? { ...normalized.details, ...launch }
         : {
-            idempotencyKey,
+            ...launch,
             ...(normalized.details !== undefined
               ? { cause: normalized.details }
               : {}),
           };
+    // A credit block prints its own one step and resume command; retry advice
+    // beside it would be a second action.
+    const retryAdvice = isCreditBlock(creditRecoveryOfRefusal(details))
+      ? ""
+      : `\nRetry this launch with --idempotency-key ${idempotencyKey}.`;
     throw new CliError(
       normalized.code,
-      `${normalized.message}\nRetry this launch with --idempotency-key ${idempotencyKey}.`,
+      `${normalized.message}${retryAdvice}`,
       normalized.exitCode,
       details
     );

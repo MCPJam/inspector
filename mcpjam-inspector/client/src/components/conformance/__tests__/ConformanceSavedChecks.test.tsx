@@ -110,6 +110,24 @@ describe.each(["history", "shared"] as const)("%s check design", (page) => {
     },
   );
 
+  it("explains an unscored Events receiver after reloading a report", async () => {
+    await showCases([
+      ...cases,
+      {
+        id: "events-delivery-signature",
+        title: "Webhook signature",
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "eventsWebhookReceiver" },
+      },
+    ]);
+    const row = screen.getByRole("button", { name: /Webhook signature/ });
+    expect(within(row).getByText("Needs setup")).toBeVisible();
+    fireEvent.click(row);
+    expect(screen.getByText("Set up an HTTPS receiver to test delivery.")).toBeVisible();
+    expect(screen.queryByText(/eventsWebhookReceiver/)).toBeNull();
+  });
+
   it("hides nested input markers and keeps supplemental report evidence", async () => {
     await showCases([
       ...cases,

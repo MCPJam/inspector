@@ -246,7 +246,7 @@ function standsIn(
   );
 }
 
-function matchesFormat(format: DirectoryFieldFormat, value: string): boolean {
+export function matchesFormat(format: DirectoryFieldFormat, value: string): boolean {
   switch (format) {
     case "https-url":
       return protocolOf(value) === "https:";

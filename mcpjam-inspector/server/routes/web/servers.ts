@@ -1,3 +1,6 @@
+import { mockDialForRequest } from "./mock-dial.js";
+import type { ConnectAttempt } from "../../utils/connect-failure.js";
+import { mockTransportOf } from "../../utils/mock-servers.js";
 import { Hono } from "hono";
 import {
   runServerDoctor,
@@ -54,6 +57,7 @@ import {
   redactHostedDoctorTransportDetail,
 } from "../../utils/hosted-doctor-redaction.js";
 import { projectHostedConnectFailureLogs } from "../../utils/hosted-connect-failure.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import { ErrorCode, WebRouteError } from "./errors.js";
 import { resolveEffectiveAuthMethod } from "../../utils/effective-auth.js";
 
@@ -67,8 +71,9 @@ const validateServerSchema = projectServerSchema.extend({
 // Hosted, a failure is reported like every other MCP route's (MJ-001; see
 // `withEphemeralConnection`), and a successful connect's log envelope reports
 // received frames by their envelope as well.
-servers.post("/validate", async (c) =>
-  withEphemeralConnection(
+servers.post("/validate", async (c) => {
+  const attempt: ConnectAttempt = { step: "setup", inProcessMock: false };
+  return withEphemeralConnection(
     c,
     validateServerSchema,
     // Hosted, bounded by the Connect button's own deadline (counted from the
@@ -76,18 +81,19 @@ servers.post("/validate", async (c) =>
     // connection's cleanup stops the stuck connect.
     (manager, body) =>
       withinToolListingBudget(
-        validateServerCore(c, manager, body),
+        validateServerCore(c, manager, body, attempt),
         remainingServerCheckBudget(c.get("serverCheckStartedAt")),
         () => `"${body.serverId}"`,
       ),
     {
+      connectAttempt: attempt,
       timeoutMs: WEB_CONNECT_TIMEOUT_MS,
       ...(HOSTED_MODE
         ? { redactSuccessLogs: projectHostedConnectFailureLogs }
         : {}),
     },
-  ),
-);
+  );
+});
 
 /**
  * What is left of `WEB_SERVER_CHECK_DEADLINE_MS` for a check that reached the
@@ -118,22 +124,33 @@ export async function validateServerCore(
     projectId: string;
     serverId: string;
     oauthFlowSummary?: OAuthFlowSummary;
-  }
+  },
+  attempt?: ConnectAttempt,
 ) {
+  if (attempt) attempt.step = "connect";
   const bearer: string | undefined = c.req.header("authorization");
   // Asked now so the answer is ready when the tools are listed.
   const canvasRollout = resolveServerCanvasRollout(bearer);
   // The doctor's target check, so a stored URL the hosted inspector will not
   // dial is answered as the caller's to fix (400) rather than as a failed
   // connection. A no-op outside hosted mode.
-  const configuredUrl = manager.getServerConfig?.(body.serverId)?.url;
+  const config = manager.getServerConfig?.(body.serverId);
+  // A mock's address is a placeholder that resolves nowhere: it is reached
+  // through the in-process door as the caller, so there is no target to judge
+  // and nothing downstream may read the address.
+  const isMock = Boolean(config && mockTransportOf(config));
+  if (attempt) attempt.inProcessMock = isMock;
+  const configuredUrl = isMock ? undefined : config?.url;
   if (typeof configuredUrl === "string" || configuredUrl instanceof URL) {
+    if (attempt) attempt.step = "reach";
     await assertHostedServerTarget(String(configuredUrl));
   }
   // The Connect button's own listing is not observed use.
+  if (attempt) attempt.step = "list_tools";
   await suppressFeatureObservation(manager, body.serverId, () =>
     manager.getToolsForAiSdk([body.serverId]),
   );
+  if (attempt) attempt.step = "connect";
   // Captured before returning: the ephemeral manager disconnects as soon as
   // this function does. Only the Convex write runs after the response. A shared
   // or uploaded account's identity is captured beside the inspection, while
@@ -295,7 +312,7 @@ servers.post("/canvas/refresh", async (c) => {
       projectServerSchema,
       async (manager) => {
         const config = manager.getServerConfig(body.serverId);
-        if (config && "url" in config && config.url) {
+        if (config && "url" in config && config.url && !mockTransportOf(config)) {
           await assertHostedServerTarget(String(config.url));
         }
         // Claimed once authorized, so only a caller with access joins a run.
@@ -388,6 +405,8 @@ export async function runHostedDoctor(
     }
   );
 
+  // The doctor probes the server's own address, which the proxy can't stand in for.
+  assertCheckable(auth);
   // The same rule as the connect builder: a reason the backend gave for
   // withholding the saved token is not something the body's token answers.
   const config = toHttpConfig(
@@ -399,14 +418,21 @@ export async function runHostedDoctor(
         resolveEffectiveAuthMethod(auth.serverConfig),
         body.oauthAccessToken
       ),
-    body.clientCapabilities
+    body.clientCapabilities,
+    undefined,
+    undefined,
+    undefined,
+    mockDialForRequest(c, bearerToken, body.projectId, body.serverId, body)
   );
 
   // Judge the target once, before either leg runs — the same check the
   // conformance routes make, and a no-op outside hosted mode. This is the
   // caller-facing refusal: a stored URL that is already a private address gets
   // a 400 naming the host they typed, rather than a transport error.
-  await assertHostedServerTarget(config.url);
+  // A mock is reached through its in-process door as the caller: no target to
+  // judge, and the probes and the connection use the door, never the network.
+  const mockDoor = mockTransportOf(config);
+  if (!mockDoor) await assertHostedServerTarget(config.url);
 
   // THE DOCTOR'S TWO LEGS, ON ONE TRANSPORT.
   //
@@ -417,7 +443,7 @@ export async function runHostedDoctor(
   // into the socket, and re-run all of it on every redirect hop. One transport
   // rather than two so the probe and the connection cannot disagree about what
   // is dialable.
-  const doctorFetch = hostedMcpBaseFetch();
+  const doctorFetch = mockDoor ?? hostedMcpBaseFetch();
 
   const result = await runServerDoctor({
     // A hosted doctor run is not SDK usage, so the SDK sends nothing for it.

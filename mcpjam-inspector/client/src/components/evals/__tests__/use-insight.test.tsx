@@ -16,6 +16,8 @@ beforeEach(() => {
 });
 
 import { useInsight, __resetAutoRequestClaims } from "../use-insight";
+import { useServerQuality } from "../use-server-quality";
+import { useGoalCompletion } from "../use-goal-completion";
 import type { EvalSuiteRun } from "../types";
 
 type GoalRun = EvalSuiteRun & {
@@ -43,6 +45,24 @@ const config = {
   requestMutation: "goalCompletion:requestGoalCompletion",
   cancelMutation: "goalCompletion:cancelGoalCompletion",
 };
+
+describe("eval Findings", () => {
+  it("only requests Findings on an explicit action, even after switching runs", () => {
+    const { result, rerender } = renderHook(
+      (run) => useServerQuality(run),
+      { initialProps: makeRun() },
+    );
+    rerender(makeRun({ _id: "another-run" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    act(() => result.current.requestFindings(true, { mode: "findings" }));
+    expect(requestMutationMock).toHaveBeenCalledExactlyOnceWith({
+      suiteRunId: "another-run",
+      force: true,
+      mode: "findings",
+    });
+  });
+});
 
 describe("useInsight auto-request de-duplication (CONVEX-AR)", () => {
   it("fires ONCE when several components observe the same run", async () => {
@@ -534,5 +554,37 @@ describe("useInsight sign-in refusals", () => {
 
     expect(result.current.unavailable).toBe(true);
     expect(result.current.signInRequired).toBe(false);
+  });
+});
+
+describe("manual judge requests", () => {
+  it("sends failed scope without any override", () => {
+    const { result } = renderHook(() => useGoalCompletion(makeRun()));
+    act(() => result.current.requestGoalCompletion({ scope: "failed" }, true));
+    expect(requestMutationMock.mock.calls).toStrictEqual([
+      [{ suiteRunId: "run-1", force: true, scope: "failed" }],
+    ]);
+  });
+
+  it("retains the saved settings on a full regrade", () => {
+    const runOverride = {
+      role: "advisory",
+      severity: "warn",
+      enabled: true,
+      threshold: 0.9,
+      judgeModel: "anthropic/claude-sonnet-4.5",
+      judgeSelection: {
+        modelId: "anthropic/claude-sonnet-4.5",
+        source: "org",
+        connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+        nativeModelId: "claude-sonnet-4-5",
+        fallback: { provider: "none", model: "none" },
+      },
+    } as const;
+    const { result } = renderHook(() => useGoalCompletion(makeRun()));
+    act(() => result.current.requestGoalCompletion({ runOverride }, true));
+    expect(requestMutationMock.mock.calls).toStrictEqual([
+      [{ suiteRunId: "run-1", force: true, runOverride }],
+    ]);
   });
 });

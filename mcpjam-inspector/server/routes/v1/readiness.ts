@@ -34,6 +34,8 @@
  * cannot write into the attempt that replaced it.
  */
 
+import { refuseMockServer } from "../../utils/mock-servers.js";
+
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { ConvexHttpClient } from "convex/browser";
@@ -42,6 +44,7 @@ import { authorizeServer, parseWithSchema } from "../web/auth.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { captureServerEvent } from "../../utils/analytics.js";
+import { requestOptsOutOfAnalytics } from "../../utils/request-analytics.js";
 import type { ServerAnalyticsActor } from "../../utils/analytics.js";
 import type { RequestLogContext } from "../../utils/log-events.js";
 import { getInternalBackendConfig } from "../../services/internal-backend.js";
@@ -205,6 +208,7 @@ export function readinessAnalyticsActor(
   c: Context,
   projectId: string,
 ): ServerAnalyticsActor | undefined {
+  if (requestOptsOutOfAnalytics(c)) return undefined;
   const ctx = c.var?.requestLogContext as RequestLogContext | undefined;
   const distinctId =
     ctx?.userExternalId ?? ctx?.guestExternalId ?? c.get?.("guestId") ?? null;
@@ -244,6 +248,10 @@ async function startRun(
     convexAuthToken,
     projectId,
     serverId,
+  );
+  refuseMockServer(
+    authorized,
+    "Directory readiness does not take mock servers. A mock is served only to you, so a host cannot reach it. Run readiness on the server the mock is based on.",
   );
 
   const receipt = await startHostedReadinessRun({

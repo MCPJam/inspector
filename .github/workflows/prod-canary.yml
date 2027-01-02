@@ -268,7 +268,7 @@ jobs:
            steps.v1.outputs.status == 'credential_rejected' ||
            steps.mcp.outputs.status == 'failed')
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
+          SLACK_INFRA_WEBHOOK_URL: ${{ secrets.SLACK_INFRA_WEBHOOK_URL }}
           APP_FAILURES: ${{ steps.app.outputs.failures }}
           APP_DETAILS: ${{ steps.app.outputs.details }}
           ORIGIN_5XX_RAY: ${{ steps.app.outputs.origin_5xx_ray }}
@@ -340,10 +340,10 @@ jobs:
           } > /tmp/message.txt
           body=$(cat /tmp/message.txt)
 
-          if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+          if [ -z "${SLACK_INFRA_WEBHOOK_URL:-}" ]; then
             # Fail loudly in the run rather than silently swallowing an alert:
             # a canary whose delivery is misconfigured must not look healthy.
-            echo "::error::Canary detected a failure but SLACK_ALERTS_WEBHOOK_URL is not set."
+            echo "::error::Canary detected a failure but SLACK_INFRA_WEBHOOK_URL is not set."
             echo "$body"
             exit 1
           fi
@@ -352,7 +352,7 @@ jobs:
           # the run would claim it posted an alert that was never delivered.
           if ! jq -n --arg text "$body" '{text: $text}' \
             | curl -fsS --max-time 20 --retry 2 -X POST -H 'Content-Type: application/json' \
-                -d @- "$SLACK_WEBHOOK_URL"; then
+                -d @- "$SLACK_INFRA_WEBHOOK_URL"; then
             echo "::error::Canary detected a failure AND could not deliver the Slack alert."
             echo "$body"
             exit 1

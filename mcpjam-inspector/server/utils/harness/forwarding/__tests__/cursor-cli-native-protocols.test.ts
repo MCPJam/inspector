@@ -21,6 +21,7 @@ import {
   createAuthorizedManager,
   toHttpConfig,
 } from "../../../../routes/web/auth.js";
+import { withMrtrCollectorSupport } from "../../../../routes/web/managed-mrtr-support.js";
 import { buildHostConnectionPins } from "../../../../services/host-connection-pins.js";
 import {
   HOSTED_APP_HANDLERS,
@@ -114,17 +115,24 @@ async function connect(
 }
 
 /** A hosted turn's own connection to the server, built from the profile. */
-async function turnConnection(profile: Profile, url: string) {
+async function turnConnection(
+  profile: Profile,
+  url: string,
+  supportsMrtr?: boolean,
+) {
   const pins = buildHostConnectionPins(profile, WEB_STREAM_TIMEOUT_MS);
+  const config = toHttpConfig(
+    { serverConfig: { transportType: "http", url } },
+    pins.timeoutMs,
+    undefined,
+    profile.clientCapabilities,
+    undefined,
+    pins.initializePins,
+  );
   return connect(
-    toHttpConfig(
-      { serverConfig: { transportType: "http", url } },
-      pins.timeoutMs,
-      undefined,
-      profile.clientCapabilities,
-      undefined,
-      pins.initializePins,
-    ),
+    supportsMrtr === false
+      ? withMrtrCollectorSupport(config, undefined)
+      : config,
   );
 }
 
@@ -229,10 +237,14 @@ describe("Cursor CLI client protocol negotiation", () => {
 
   it("T3: a 2026-only server's -32022 refusal moves it to 2026-07-28, which pass-through cannot carry yet", async () => {
     const fixture = await serve("modern");
-    const manager = await turnConnection(cursorCli(), fixture.url);
+    const manager = await turnConnection(cursorCli(), fixture.url, false);
     expect(manager.getInitializationInfo("server")?.protocolVersion).toBe(
       "2026-07-28",
     );
+    expect(manager.getServerConfig("server")?.supportsMrtr).toBe(false);
+    expect(
+      manager.getInitializationInfo("server")?.clientCapabilities,
+    ).not.toHaveProperty("elicitation");
     expect(fixture.wire.slice(0, 2)).toEqual([
       "POST initialize 2025-11-25",
       "POST server/discover",
@@ -241,7 +253,10 @@ describe("Cursor CLI client protocol negotiation", () => {
     // only from a 2025-11-25 connection.
     expect(
       nativeForwardingGaps({ manager, ...turnFacts(cursorCli(), "cursor") }).sort(),
-    ).toEqual(["capability-overrides", "client-capabilities", "unqualified-protocol"]);
+    ).toEqual([
+      "capability-overrides",
+      "unqualified-protocol",
+    ]);
   });
 
   it("T4: a generic refusal of initialize ends the connection, as it does for the CLI", async () => {

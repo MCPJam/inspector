@@ -4,6 +4,7 @@
  * Pure function: (manager, serverId) → export payload.
  */
 
+import { snapshotCaptureError } from "./listing-refusal.js";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { logger } from "./logger.js";
 
@@ -47,17 +48,28 @@ export type ServerToolSnapshotInitialize = {
   instructions?: string;
 };
 
+export type SnapshotListing = {
+  name: string;
+  description?: string;
+  mimeType?: string;
+};
+
 export type ServerToolSnapshotServer = {
   serverId: string;
   tools: ServerToolSnapshotTool[];
   initialize?: ServerToolSnapshotInitialize;
   captureError?: string;
+  /** Case generation only (`addResourcesForGeneration`), like the next field. */
+  resources?: Array<SnapshotListing & { uri: string }>;
+  resourceTemplates?: Array<SnapshotListing & { uriTemplate: string }>;
 };
 
 export type ServerToolSnapshot = {
   version: number;
   capturedAt: number;
   servers: ServerToolSnapshotServer[];
+  /** Case generation only: MCPJam's own tools, which no server lists. */
+  builtInTools?: ServerToolSnapshotTool[];
 };
 
 export type DiscoveredTool = {
@@ -528,7 +540,7 @@ export async function exportConnectedServerToolSnapshotForEvalAuthoring(
           ...(initialize ? { initialize } : {}),
         } satisfies ServerToolSnapshotServer;
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = snapshotCaptureError(error);
         logger.warn(
           `[${logPrefix}] Failed to export tools for eval authoring`,
           {

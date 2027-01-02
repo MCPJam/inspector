@@ -123,7 +123,14 @@ beforeEach(() => {
     "directoryReviewerAttempts:listDirectoryReviewerAttempts": () => attempts,
   };
   const mutations: Record<string, () => unknown> = {
-    "directoryReviewerAttempts:createDirectoryReviewerAttempt": () => ATTEMPT,
+    "directoryReviewerAttempts:createDirectoryReviewerAttempt": () => ({
+      ...ATTEMPT,
+      runLease: {
+        runId: "runxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        jobId: "job_1",
+        reused: false,
+      },
+    }),
     "claudeReadinessRuns:requestReadinessRun": () => ({
       runId: "runxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       jobId: "job_1",

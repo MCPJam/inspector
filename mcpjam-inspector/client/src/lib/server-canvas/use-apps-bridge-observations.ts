@@ -4,7 +4,7 @@
  * its tallies and its flush timer are shared.
  */
 import { useCallback } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { HOSTED_MODE } from "@/lib/config";
 import { authFetch } from "@/lib/session-token";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";

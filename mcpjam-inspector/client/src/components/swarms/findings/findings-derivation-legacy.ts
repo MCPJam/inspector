@@ -55,6 +55,8 @@ export interface StageEvidence {
   personaScoped?: boolean;
   /** Worst exemplar session, when the detector named one. */
   sessionId?: string;
+  /** The detector that mined this evidence, when one did. */
+  detector?: SwarmWaveDetectorId;
 }
 
 export interface GoalStageModel {
@@ -141,6 +143,7 @@ export const DETECTOR_STAGE_MAP: Record<
 > = {
   hallucinated_tool: { stage: "discovery", tone: "fail" },
   no_tools_used: { stage: "selection", tone: "warn" },
+  approval_unanswered: { stage: "call", tone: "fail" },
   tool_errors: { stage: "response", tone: "fail" },
   target_failures: { stage: "response", tone: "fail" },
   error_recovered_pass: { stage: "response", tone: "warn" },
@@ -236,7 +239,7 @@ function runNeverLaunched(run: SwarmOverviewRun): boolean {
 
 /** The launch-outcome caveat every connection row carries, verbatim. */
 export const CONNECTION_CAVEAT =
-  "Launch outcomes — not a finding about the server";
+  "Launch outcomes, not server findings";
 
 // ── Per-goal evidence ───────────────────────────────────────────────────────
 
@@ -318,6 +321,7 @@ function detectorEvidence(
         "session",
       )}${opts.personaScoped ? " · persona-scoped" : ""}`,
       ...(opts.personaScoped ? { personaScoped: true } : {}),
+      detector: candidate.detector,
       ...(candidate.exemplarSessionIds[0]
         ? { sessionId: candidate.exemplarSessionIds[0] }
         : {}),
@@ -326,6 +330,27 @@ function detectorEvidence(
 }
 
 // ── Sentiment + diagnosis ───────────────────────────────────────────────────
+
+/** A goal's sentiment when it stopped for want of an approver. */
+export const NEEDS_APPROVAL_LABEL = "Needs approval";
+
+/** What a reader can do about a goal that needed an approver nobody gave. */
+export const MISSING_APPROVER_NEXT_STEP =
+  "Turn off Require tool approval for this client, or run it in the Playground.";
+
+/**
+ * Whether this goal stopped because a tool needed human approval and no one
+ * was present to give it. That is the run's setup, not the server failing.
+ */
+export function goalNeededApprover(goal: {
+  diagnosisStage: JourneyStageId | null;
+  stages: Record<JourneyStageId, GoalStageModel>;
+}): boolean {
+  if (goal.diagnosisStage === null) return false;
+  return goal.stages[goal.diagnosisStage].evidence.some(
+    (item) => item.tone === "fail" && item.detector === "approval_unanswered",
+  );
+}
 
 function goalSentiment(
   stages: Record<JourneyStageId, GoalStageModel>,
@@ -483,6 +508,9 @@ function personaIssue(goals: readonly GoalFindingsModel[]): string {
         journeyStageIndex(b.diagnosisStage!),
     );
   const worst = failing[0];
+  if (worst && goalNeededApprover(worst)) {
+    return `"${worst.title}" needed human approval, but no approver was present. ${MISSING_APPROVER_NEXT_STEP}`;
+  }
   if (worst) {
     const stageWord = journeyStageTitle(worst.diagnosisStage!).toLowerCase();
     return `"${worst.title}" broke at ${stageWord} before it could deliver.`;
@@ -623,12 +651,14 @@ export function deriveSwarmFindingsModel(args: {
           title: run.journeyName,
           sessions: run.summary.total,
           notRun,
-          sentiment: goalSentiment(
-            stages,
-            notRun,
-            demoVariant,
-            personaIndex + goalIndex,
-          ),
+          sentiment: goalNeededApprover({ diagnosisStage, stages })
+            ? { label: NEEDS_APPROVAL_LABEL, tone: "fail" }
+            : goalSentiment(
+                stages,
+                notRun,
+                demoVariant,
+                personaIndex + goalIndex,
+              ),
           stages,
           diagnosisStage,
           diagnosis,

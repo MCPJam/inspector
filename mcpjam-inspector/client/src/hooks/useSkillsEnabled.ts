@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 /**
  * PostHog rollout gate for hosted Cloud Skills (the Skills nav tab + route and

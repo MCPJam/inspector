@@ -233,6 +233,87 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
           },
           additionalProperties: false,
         },
+        codeEvaluators: {
+          maxItems: 10,
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: {
+                type: "string",
+                pattern: "^[A-Za-z0-9_-]{1,64}$",
+                description: "Stable id; the score row is code:<id>.",
+              },
+              name: { type: "string", minLength: 1, maxLength: 100 },
+              fileName: {
+                type: "string",
+                pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\.(sh|py|ts|js)$",
+                description: "The extension picks the interpreter.",
+              },
+              script: {
+                type: "string",
+                description:
+                  'Reads the iteration from $MCPJAM_ITERATION and writes {"score": 0 to 1, "reason": "..."} to $MCPJAM_RESULT.',
+              },
+              role: {
+                description:
+                  "Required gates the iteration; advisory only reports. Default advisory.",
+                type: "string",
+                enum: ["required", "advisory"],
+              },
+              threshold: {
+                description: "The score an iteration needs to pass. Default 1.",
+                type: "number",
+                exclusiveMinimum: 0,
+                maximum: 1,
+              },
+              evaluator: {
+                type: "object",
+                properties: {
+                  id: { type: "string", minLength: 1, maxLength: 64 },
+                  version: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 9007199254740991,
+                  },
+                },
+                required: ["id", "version"],
+                additionalProperties: false,
+              },
+            },
+            required: ["id", "fileName", "script"],
+            additionalProperties: false,
+          },
+        },
+        scripts: {
+          type: "object",
+          properties: {
+            runSetup: { type: "string" },
+            iterationSetup: { type: "string" },
+            iterationCleanup: { type: "string" },
+            runCleanup: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+        grading: {
+          type: "object",
+          properties: {
+            files: {
+              description:
+                "Files or folders from the agent's box to copy into the grading box.",
+              maxItems: 20,
+              type: "array",
+              items: { type: "string" },
+            },
+            network: {
+              description:
+                "none (default): evaluators can't reach the network.",
+              type: "string",
+              enum: ["none", "web"],
+            },
+          },
+          additionalProperties: false,
+        },
         passThreshold: { type: "number", minimum: 0, maximum: 1 },
         validity: {
           type: "object",
@@ -327,6 +408,24 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                     id: { type: "string" },
                     kind: { type: "string", const: "prompt" },
                     prompt: { type: "string" },
+                    recordedToolCalls: {
+                      maxItems: 20,
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          serverName: { type: "string", minLength: 1 },
+                          toolName: { type: "string", minLength: 1 },
+                          arguments: {
+                            type: "object",
+                            propertyNames: { type: "string" },
+                            additionalProperties: {},
+                          },
+                        },
+                        required: ["serverName", "toolName", "arguments"],
+                        additionalProperties: false,
+                      },
+                    },
                   },
                   required: ["id", "kind", "prompt"],
                   additionalProperties: false,
@@ -343,6 +442,12 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       type: "object",
                       propertyNames: { type: "string" },
                       additionalProperties: {},
+                    },
+                    approval: { type: "string", enum: ["approve", "deny"] },
+                    expectedQuestions: {
+                      type: "integer",
+                      minimum: 1,
+                      maximum: 20,
                     },
                     renderTimeoutMs: {
                       type: "integer",
@@ -374,6 +479,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                             target: {
                               type: "object",
                               properties: {
+                                scope: { type: "string", const: "host" },
                                 role: {
                                   type: "object",
                                   properties: {
@@ -416,6 +522,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                             target: {
                               type: "object",
                               properties: {
+                                scope: { type: "string", const: "host" },
                                 role: {
                                   type: "object",
                                   properties: {
@@ -494,6 +601,28 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                   type: "object",
                   properties: {
                     id: { type: "string" },
+                    kind: { type: "string", const: "agent" },
+                    instruction: {
+                      type: "string",
+                      minLength: 1,
+                      maxLength: 2000,
+                    },
+                    toolName: { type: "string", minLength: 1 },
+                    maxActions: { type: "integer", minimum: 1, maximum: 20 },
+                    timeoutMs: {
+                      type: "integer",
+                      minimum: 1000,
+                      maximum: 180000,
+                    },
+                    canApprove: { type: "boolean" },
+                  },
+                  required: ["id", "kind", "instruction"],
+                  additionalProperties: false,
+                },
+                {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
                     kind: { type: "string", const: "assert" },
                     assertion: {
                       anyOf: [
@@ -524,6 +653,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -566,6 +696,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -605,6 +736,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -680,6 +812,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -704,6 +853,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -720,6 +886,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -736,6 +919,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -752,6 +952,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -768,6 +985,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -805,6 +1039,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolName", "args"],
                             },
@@ -822,6 +1073,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolName"],
                             },
@@ -839,6 +1107,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolName"],
                             },
@@ -859,6 +1144,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolNames"],
                             },
@@ -873,6 +1175,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolName"],
                             },
@@ -901,6 +1220,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "reference", "maxDistance"],
                             },
@@ -919,6 +1255,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "needle"],
                             },
@@ -936,6 +1289,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "pattern"],
                             },
@@ -949,6 +1319,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -965,6 +1352,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -986,6 +1390,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "tokens"],
                             },
@@ -1003,8 +1424,110 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
+                            },
+                            {
+                              type: "object",
+                              properties: {
+                                kind: { not: {} },
+                                type: { type: "string", const: "serverAsked" },
+                                server: { type: "string", minLength: 1 },
+                                messageContains: {
+                                  type: "string",
+                                  minLength: 1,
+                                  maxLength: 500,
+                                },
+                                minCount: {
+                                  type: "integer",
+                                  exclusiveMinimum: 0,
+                                  maximum: 9007199254740991,
+                                },
+                                role: {
+                                  type: "string",
+                                  enum: ["gating", "advisory", "required"],
+                                },
+                                severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
+                              },
+                              required: ["type", "messageContains"],
+                            },
+                            {
+                              type: "object",
+                              properties: {
+                                kind: { not: {} },
+                                type: {
+                                  type: "string",
+                                  const: "approvalDecided",
+                                },
+                                server: { type: "string", minLength: 1 },
+                                toolName: { type: "string", minLength: 1 },
+                                decision: {
+                                  type: "string",
+                                  enum: ["approved", "denied"],
+                                },
+                                minCount: {
+                                  type: "integer",
+                                  exclusiveMinimum: 0,
+                                  maximum: 9007199254740991,
+                                },
+                                role: {
+                                  type: "string",
+                                  enum: ["gating", "advisory", "required"],
+                                },
+                                severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
+                              },
+                              required: ["type", "toolName", "decision"],
                             },
                             {
                               type: "object",
@@ -1025,6 +1548,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "ms"],
                             },
@@ -1042,6 +1582,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1063,6 +1620,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "turns"],
                             },
@@ -1079,6 +1653,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1101,6 +1692,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "ms"],
                             },
@@ -1124,6 +1732,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "needle"],
                             },
@@ -1135,13 +1760,40 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   type: "string",
                                   const: "toolResultMatchesSchema",
                                 },
-                                schema: {},
+                                schema: {
+                                  anyOf: [
+                                    { type: "string", const: "declared" },
+                                    {
+                                      type: "object",
+                                      propertyNames: { type: "string" },
+                                      additionalProperties: {},
+                                    },
+                                    { type: "boolean" },
+                                  ],
+                                },
                                 toolName: { type: "string", minLength: 1 },
                                 role: {
                                   type: "string",
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "schema"],
                             },
@@ -1164,6 +1816,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "maxBytes"],
                             },
@@ -1181,6 +1850,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1236,6 +1922,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolName", "patterns"],
                             },
@@ -1291,6 +1994,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "patterns"],
                             },
@@ -1308,6 +2028,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1330,6 +2067,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "count"],
                             },
@@ -1351,6 +2105,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type", "toolName", "beforeToolName"],
                             },
@@ -1367,6 +2138,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1383,6 +2171,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1400,6 +2205,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1417,6 +2239,23 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                   enum: ["gating", "advisory", "required"],
                                 },
                                 severity: { type: "string", const: "warn" },
+                                evaluator: {
+                                  type: "object",
+                                  properties: {
+                                    id: {
+                                      type: "string",
+                                      minLength: 1,
+                                      maxLength: 64,
+                                    },
+                                    version: {
+                                      type: "integer",
+                                      exclusiveMinimum: 0,
+                                      maximum: 9007199254740991,
+                                    },
+                                  },
+                                  required: ["id", "version"],
+                                  additionalProperties: false,
+                                },
                               },
                               required: ["type"],
                             },
@@ -1450,6 +2289,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1470,6 +2322,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1482,6 +2347,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1494,6 +2372,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1509,6 +2400,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1521,6 +2425,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1554,6 +2471,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName", "args"],
                 },
@@ -1567,6 +2497,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName"],
                 },
@@ -1580,6 +2523,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName"],
                 },
@@ -1596,6 +2552,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolNames"],
                 },
@@ -1609,6 +2578,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName"],
                 },
@@ -1629,6 +2611,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "reference", "maxDistance"],
                 },
@@ -1643,6 +2638,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "needle"],
                 },
@@ -1656,6 +2664,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "pattern"],
                 },
@@ -1668,6 +2689,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1683,6 +2717,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1700,6 +2747,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "tokens"],
                 },
@@ -1713,8 +2773,90 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
+                },
+                {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", const: "serverAsked" },
+                    server: { type: "string", minLength: 1 },
+                    messageContains: {
+                      type: "string",
+                      minLength: 1,
+                      maxLength: 500,
+                    },
+                    minCount: {
+                      type: "integer",
+                      exclusiveMinimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    role: {
+                      type: "string",
+                      enum: ["gating", "advisory", "required"],
+                    },
+                    severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
+                  },
+                  required: ["type", "messageContains"],
+                },
+                {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", const: "approvalDecided" },
+                    server: { type: "string", minLength: 1 },
+                    toolName: { type: "string", minLength: 1 },
+                    decision: { type: "string", enum: ["approved", "denied"] },
+                    minCount: {
+                      type: "integer",
+                      exclusiveMinimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    role: {
+                      type: "string",
+                      enum: ["gating", "advisory", "required"],
+                    },
+                    severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
+                  },
+                  required: ["type", "toolName", "decision"],
                 },
                 {
                   type: "object",
@@ -1731,6 +2873,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "ms"],
                 },
@@ -1744,6 +2899,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1761,6 +2929,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "turns"],
                 },
@@ -1773,6 +2954,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1791,6 +2985,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "ms"],
                 },
@@ -1806,6 +3013,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "needle"],
                 },
@@ -1813,13 +3033,36 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                   type: "object",
                   properties: {
                     type: { type: "string", const: "toolResultMatchesSchema" },
-                    schema: {},
+                    schema: {
+                      anyOf: [
+                        { type: "string", const: "declared" },
+                        {
+                          type: "object",
+                          propertyNames: { type: "string" },
+                          additionalProperties: {},
+                        },
+                        { type: "boolean" },
+                      ],
+                    },
                     toolName: { type: "string", minLength: 1 },
                     role: {
                       type: "string",
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "schema"],
                 },
@@ -1838,6 +3081,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "maxBytes"],
                 },
@@ -1851,6 +3107,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1890,6 +3159,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName", "patterns"],
                 },
@@ -1929,6 +3211,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "patterns"],
                 },
@@ -1942,6 +3237,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1960,6 +3268,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "count"],
                 },
@@ -1974,6 +3295,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName", "beforeToolName"],
                 },
@@ -1986,6 +3320,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -1998,6 +3345,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2011,6 +3371,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2024,6 +3397,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2073,6 +3459,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2093,6 +3492,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2105,6 +3517,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2117,6 +3542,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2132,6 +3570,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2144,6 +3595,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2177,6 +3641,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName", "args"],
                 },
@@ -2190,6 +3667,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName"],
                 },
@@ -2203,6 +3693,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName"],
                 },
@@ -2219,6 +3722,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolNames"],
                 },
@@ -2232,6 +3748,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName"],
                 },
@@ -2252,6 +3781,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "reference", "maxDistance"],
                 },
@@ -2266,6 +3808,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "needle"],
                 },
@@ -2279,6 +3834,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "pattern"],
                 },
@@ -2291,6 +3859,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2306,6 +3887,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2323,6 +3917,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "tokens"],
                 },
@@ -2336,8 +3943,90 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
+                },
+                {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", const: "serverAsked" },
+                    server: { type: "string", minLength: 1 },
+                    messageContains: {
+                      type: "string",
+                      minLength: 1,
+                      maxLength: 500,
+                    },
+                    minCount: {
+                      type: "integer",
+                      exclusiveMinimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    role: {
+                      type: "string",
+                      enum: ["gating", "advisory", "required"],
+                    },
+                    severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
+                  },
+                  required: ["type", "messageContains"],
+                },
+                {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", const: "approvalDecided" },
+                    server: { type: "string", minLength: 1 },
+                    toolName: { type: "string", minLength: 1 },
+                    decision: { type: "string", enum: ["approved", "denied"] },
+                    minCount: {
+                      type: "integer",
+                      exclusiveMinimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    role: {
+                      type: "string",
+                      enum: ["gating", "advisory", "required"],
+                    },
+                    severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
+                  },
+                  required: ["type", "toolName", "decision"],
                 },
                 {
                   type: "object",
@@ -2354,6 +4043,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "ms"],
                 },
@@ -2367,6 +4069,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2384,6 +4099,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "turns"],
                 },
@@ -2396,6 +4124,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2414,6 +4155,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "ms"],
                 },
@@ -2429,6 +4183,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "needle"],
                 },
@@ -2436,13 +4203,36 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                   type: "object",
                   properties: {
                     type: { type: "string", const: "toolResultMatchesSchema" },
-                    schema: {},
+                    schema: {
+                      anyOf: [
+                        { type: "string", const: "declared" },
+                        {
+                          type: "object",
+                          propertyNames: { type: "string" },
+                          additionalProperties: {},
+                        },
+                        { type: "boolean" },
+                      ],
+                    },
                     toolName: { type: "string", minLength: 1 },
                     role: {
                       type: "string",
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "schema"],
                 },
@@ -2461,6 +4251,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "maxBytes"],
                 },
@@ -2474,6 +4277,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2513,6 +4329,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName", "patterns"],
                 },
@@ -2552,6 +4381,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "patterns"],
                 },
@@ -2565,6 +4407,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2583,6 +4438,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "count"],
                 },
@@ -2597,6 +4465,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type", "toolName", "beforeToolName"],
                 },
@@ -2609,6 +4490,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2621,6 +4515,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2634,6 +4541,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2647,6 +4567,19 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       enum: ["gating", "advisory", "required"],
                     },
                     severity: { type: "string", const: "warn" },
+                    evaluator: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", minLength: 1, maxLength: 64 },
+                        version: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                      },
+                      required: ["id", "version"],
+                      additionalProperties: false,
+                    },
                   },
                   required: ["type"],
                 },
@@ -2660,6 +4593,56 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
           },
           expectedOutput: { type: "string" },
           isNegativeTest: { type: "boolean" },
+          inputAnswers: {
+            maxItems: 20,
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                server: { type: "string", minLength: 1, maxLength: 200 },
+                tool: { type: "string", minLength: 1, maxLength: 256 },
+                message: { type: "string", minLength: 1, maxLength: 500 },
+                action: {
+                  type: "string",
+                  enum: ["accept", "decline", "cancel"],
+                },
+                content: {
+                  type: "object",
+                  propertyNames: { type: "string" },
+                  additionalProperties: {
+                    anyOf: [
+                      { type: "string" },
+                      { type: "number" },
+                      { type: "boolean" },
+                      { type: "array", items: { type: "string" } },
+                    ],
+                  },
+                },
+              },
+              required: ["action"],
+              additionalProperties: false,
+            },
+          },
+          toolApprovals: {
+            maxItems: 20,
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                server: { type: "string", minLength: 1, maxLength: 200 },
+                tool: { type: "string", minLength: 1, maxLength: 256 },
+                arguments: {
+                  type: "object",
+                  propertyNames: { type: "string" },
+                  additionalProperties: {},
+                },
+                action: { type: "string", enum: ["approve", "deny"] },
+                times: { type: "integer", minimum: 1, maximum: 100 },
+              },
+              required: ["tool", "action"],
+              additionalProperties: false,
+            },
+          },
           model: { type: "string", minLength: 1 },
           repetitions: { type: "integer", minimum: 1, maximum: 100 },
           passThreshold: { type: "number", minimum: 0, maximum: 1 },

@@ -35,14 +35,14 @@ it("clears the busy state when sign-in is blocked on an HTTP host", async () => 
   );
   window.history.replaceState({}, "", "/connect/server/handoff-token-abc");
   render(<ServerConnectionHandoff />);
-  const button = await screen.findByRole("button", { name: "Sign in" });
+  const button = await screen.findByRole("button", { name: "Sign in to MCPJam" });
   vi.stubGlobal(
     "location",
     new URL("http://devhub.htb:6274/connect/server/handoff-token-abc"),
   );
   fireEvent.click(button);
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Sign in to MCPJam" })).toBeEnabled(),
   );
   expect(signIn).not.toHaveBeenCalled();
   expect(useWorkosAuthUnavailableStore.getState().open).toBe(true);
