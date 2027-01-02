@@ -1,0 +1,110 @@
+{
+  "connect-back": {
+    "project": "alpha",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "connect-reload": {
+    "project": "alpha",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "connect-double": {
+    "project": "alpha",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "connect-switch": {
+    "project": "beta",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "tool-back": {
+    "project": "alpha",
+    "answer": false,
+    "broken": [
+      "draft"
+    ]
+  },
+  "tool-reload": {
+    "project": "alpha",
+    "answer": false,
+    "broken": [
+      "draft"
+    ]
+  },
+  "tool-double": {
+    "project": "alpha",
+    "answer": true,
+    "broken": []
+  },
+  "tool-switch": {
+    "project": "beta",
+    "answer": false,
+    "broken": [
+      "draft"
+    ]
+  },
+  "chat-back": {
+    "project": "alpha",
+    "answer": false,
+    "broken": [
+      "draft"
+    ]
+  },
+  "chat-reload": {
+    "project": "alpha",
+    "answer": false,
+    "broken": [
+      "draft"
+    ]
+  },
+  "chat-double": {
+    "project": "alpha",
+    "answer": true,
+    "broken": []
+  },
+  "chat-switch": {
+    "project": "beta",
+    "answer": false,
+    "broken": [
+      "draft"
+    ]
+  },
+  "switch-back": {
+    "project": "alpha",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "switch-reload": {
+    "project": "beta",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "switch-double": {
+    "project": "beta",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  },
+  "switch-switch": {
+    "project": "alpha",
+    "answer": null,
+    "broken": [
+      "draft"
+    ]
+  }
+}

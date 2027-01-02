@@ -1,0 +1,189 @@
+[
+ {
+  "channel": "app",
+  "request": "POST /api/mcp/servers/reconnect {\"_serverCheck\":{\"intent\":\"manual\",\"requestId\":\"<uuid>\",\"resumed\":false},\"connectionDefaults\":{\"clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"timeoutMs\":10000},\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverId\":\"dddddddddddddddddddddddddddddddd\",\"serverName\":\"Echo alpha\"}",
+  "status": 0,
+  "reply": null
+ },
+ {
+  "channel": "backend",
+  "request": "POST /web/authorize-batch-local {\"includeConnections\":true,\"projectId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"serverIds\":[\"dddddddddddddddddddddddddddddddd\"]}",
+  "status": 200,
+  "reply": {
+   "organizationId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "isAnonymous": false,
+   "results": {
+    "dddddddddddddddddddddddddddddddd": {
+     "ok": true,
+     "role": "admin",
+     "accessLevel": "project_member",
+     "permissions": {
+      "chatOnly": false
+     },
+     "serverConfig": {
+      "transportType": "http",
+      "url": "http://127.0.0.1:6297/mcp/alpha",
+      "headers": {},
+      "useOAuth": false
+     }
+    }
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"io.modelcontextprotocol/clientInfo\":{\"name\":\"Echo alpha\",\"version\":\"1.0.0\"},\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": "server-discover-probe-1",
+   "error": {
+    "code": -32601,
+    "message": "Method not found"
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"capabilities\":{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}},\"clientInfo\":{\"name\":\"Echo alpha\",\"version\":\"1.0.0\"},\"protocolVersion\":\"2025-11-25\"}}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 0,
+   "result": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+     "tools": {}
+    },
+    "serverInfo": {
+     "name": "Echo alpha",
+     "version": "1.0.0"
+    }
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+  "status": 202,
+  "reply": null
+ },
+ {
+  "channel": "mcp",
+  "request": "GET /mcp/alpha null",
+  "status": 405,
+  "reply": null
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "tools": [
+     {
+      "name": "echo_alpha",
+      "description": "Echo for Alpha project",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 2,
+   "result": {
+    "tools": [
+     {
+      "name": "echo_alpha",
+      "description": "Echo for Alpha project",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 3,
+   "result": {
+    "tools": [
+     {
+      "name": "echo_alpha",
+      "description": "Echo for Alpha project",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "channel": "mcp",
+  "request": "POST /mcp/alpha {\"id\":\"<volatile>\",\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}",
+  "status": 200,
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 4,
+   "result": {
+    "tools": [
+     {
+      "name": "echo_alpha",
+      "description": "Echo for Alpha project",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+]
