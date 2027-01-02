@@ -131,11 +131,17 @@ test("an Inspector-only change runs the Inspector tests it affects on every shar
     inspector_shards: 18,
     rest: "checks",
     rest_tests: [],
-    rest_lanes: ["rest"],
+    rest_lanes: ["rest", "cli"],
     python: false,
     code: true,
     build: true,
   });
+});
+
+test("the standalone CLI includes Inspector engine and shared source changes", () => {
+  for (const file of ["server/eval-engine.ts", "shared/evals.ts"]) {
+    assert.ok(pr([`mcpjam-inspector/${file}`]).rest_lanes.includes("cli"));
+  }
 });
 
 test("a changeset beside an Inspector change adds nothing", () => {

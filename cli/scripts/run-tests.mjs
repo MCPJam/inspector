@@ -21,8 +21,8 @@
  * It does NOT skip the CLI's own build. The subprocess tests spawn
  * `cli/dist/index.js` rather than running `src/index.ts` under tsx, so
  * `pretest:fast` builds the CLI first. Unlike the SDK's, that build is safe to
- * run from this lane: `cli/dist` is read only by these tests, so `clean: true`
- * in cli/tsup.config.ts cannot empty it under a sibling.
+ * run from this lane: `cli/dist` is read only by these tests, so cleaning
+ * the CLI output cannot empty it under a sibling.
  *
  * Invoke this script through `npm run test:fast`, not directly — running
  * `node scripts/run-tests.mjs` bypasses `pretest:fast` and would test whatever

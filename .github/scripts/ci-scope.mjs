@@ -200,7 +200,8 @@ export function ciScope({ isPullRequest, files, workspaces, filesNaming }) {
     inspector_shards: { changed: ALL_SHARDS, named: 1, skip: 0 }[inspector],
     rest,
     rest_tests: rest === "full" ? [] : tests.filter((f) => !isInspectorTest(f)),
-    rest_lanes: lanes(rest),
+    // The CLI bundles Inspector source directly, outside the npm dependency graph.
+    rest_lanes: rest === "checks" && changed.has(INSPECTOR) ? ["rest", "cli"] : lanes(rest),
     python: dirs.has("python") && affects("python"),
     code: changed.size > 0,
     build: build || changed.size > 0,

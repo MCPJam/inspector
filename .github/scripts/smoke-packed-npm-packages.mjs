@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -34,10 +34,7 @@ const packageSpecs = {
   },
 };
 
-if (
-  !packageSpecs.sdk.publish &&
-  (packageSpecs.cli.publish || packageSpecs.inspector.publish)
-) {
+if (!packageSpecs.sdk.publish && packageSpecs.inspector.publish) {
   packageSpecs.sdk.publish = true;
 }
 
@@ -57,7 +54,37 @@ try {
   const packDir = path.join(tmpRoot, "packs");
   mkdirSync(packDir, { recursive: true });
 
-  const tarballs = packagesToPack.map((pkg) => packWorkspace(pkg, packDir));
+  // Install the CLI alone. Sibling packages could mask a missing dependency.
+  if (packageSpecs.cli.publish) {
+    const cliDir = path.join(tmpRoot, "standalone");
+    mkdirSync(cliDir);
+    const archive = packWorkspace(packageSpecs.cli, packDir);
+    run("npm", ["init", "-y"], { cwd: cliDir });
+    run("npm", [
+      "install", "--offline", "--cache", path.join(tmpRoot, "cache"),
+      "--ignore-scripts", "--no-audit", "--no-fund", archive,
+    ], { cwd: cliDir });
+    run("node", ["node_modules/@mcpjam/cli/dist/index.js", "--help"], {
+      cwd: cliDir,
+      env: { ...process.env, MCPJAM_TELEMETRY_DISABLED: "1" },
+    });
+    await smokeLocalTest(cliDir, tmpRoot);
+  }
+  const tarballs = packagesToPack
+    .filter((pkg) => pkg !== packageSpecs.cli)
+    .map((pkg) => packWorkspace(pkg, packDir));
+  if (tarballs.length) smokePackages(tarballs);
+  if (packageSpecs.inspector.publish) {
+    const installDir = path.join(tmpRoot, "install");
+    await assertPackedServerBytes(installDir);
+    await smokeInspectorStartup(installDir);
+    await smokeAskMcpjam(installDir);
+  }
+} finally {
+  rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+function smokePackages(tarballs) {
   const installDir = path.join(tmpRoot, "install");
 
   mkdirSync(installDir, { recursive: true });
@@ -77,22 +104,6 @@ try {
       ],
       { cwd: installDir },
     );
-
-  if (packageSpecs.cli.publish) {
-    run("npx", ["--no-install", "mcpjam", "--help"], {
-      cwd: installDir,
-      env: { ...process.env, MCPJAM_TELEMETRY_DISABLED: "1" },
-    });
-    await smokeLocalTest(installDir, tmpRoot);
-  }
-
-  if (packageSpecs.inspector.publish) {
-    await assertPackedServerBytes(installDir);
-    await smokeInspectorStartup(installDir);
-    await smokeAskMcpjam(installDir);
-  }
-} finally {
-  rmSync(tmpRoot, { recursive: true, force: true });
 }
 
 /**
@@ -106,12 +117,8 @@ async function smokeLocalTest(installDir, tmpRoot) {
   const { runLocalTestSmoke } = await import(
     path.join(rootDir, "cli", "tests", "support", "local-test-smoke.mjs")
   );
-  // The fixture server resolves its MCP imports from the install, not the repo.
-  const fixturePath = path.join(installDir, "policy-target-server.mjs");
-  copyFileSync(
-    path.join(rootDir, "cli", "tests", "fixtures", "policy-target-server.mjs"),
-    fixturePath,
-  );
+  // The separate target process needs the MCP SDK. Keep it out of the CLI install.
+  const fixturePath = path.join(rootDir, "cli", "tests", "fixtures", "policy-target-server.mjs");
   const workDir = path.join(tmpRoot, "local-test");
   mkdirSync(workDir, { recursive: true });
   await runLocalTestSmoke({
@@ -201,6 +208,9 @@ function packWorkspace(pkg, packDir) {
     pkg.workspace,
   ]);
   const [packed] = JSON.parse(output);
+  if (pkg === packageSpecs.cli && process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `cli_integrity=${packed.integrity}\n`);
+  }
   const filename = packed.filename;
   const tarball = path.isAbsolute(filename)
     ? filename

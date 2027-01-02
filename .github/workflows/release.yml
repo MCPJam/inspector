@@ -945,6 +945,7 @@ jobs:
       # that configuration. No account or secret is involved, so unlike the
       # gates above it is not behind `skip_verify`.
       - name: Smoke packed npm packages
+        id: packed
         run: node .github/scripts/smoke-packed-npm-packages.mjs
         env:
           PUBLISH_EVALUATORS: ${{ needs.preflight.outputs.publish_evaluators }}
@@ -1122,6 +1123,7 @@ jobs:
           npm pkg set private=true --json --workspace evaluators --workspace sdk
           npx changeset publish
         env:
+          MCPJAM_CLI_INTEGRITY: ${{ steps.packed.outputs.cli_integrity }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Upload SDK sourcemaps
