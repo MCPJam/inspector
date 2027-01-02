@@ -45,6 +45,8 @@ jobs:
     name: Build scope
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       build: ${{ steps.scope.outputs.build }}
     steps:
@@ -63,6 +65,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
     name: Lint and repo checks
+    permissions:
+      contents: read
 
     steps:
       - &checkout
@@ -184,6 +188,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
     name: Typecheck packages
+    permissions:
+      contents: read
 
     steps:
       - *checkout
@@ -216,6 +222,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
     name: Typecheck Inspector client
+    permissions:
+      contents: read
 
     steps:
       - *checkout
@@ -246,6 +254,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
     name: Typecheck Inspector server
+    permissions:
+      contents: read
 
     steps:
       - *checkout
@@ -269,6 +279,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
     name: Build Inspector
+    permissions:
+      contents: read
 
     steps:
       - *checkout
@@ -320,6 +332,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     name: Pending changesets
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
@@ -393,6 +407,8 @@ jobs:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     name: Build and Test
+    # Reads only the other jobs' results, so the token needs nothing.
+    permissions: {}
 
     steps:
       - name: Check every job passed
