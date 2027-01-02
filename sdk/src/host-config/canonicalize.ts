@@ -27,13 +27,14 @@ import {
 } from "../mcp-client-manager/auth-challenge.js";
 import { VERSION_NEGOTIATION_PREFERENCES } from "../mcp-client-manager/version-negotiation.js";
 import {
-  HARNESS_IDS,
+  RUNNABLE_HARNESS_IDS,
   HOST_CONFIG_SCHEMA_VERSION_V2,
   isHarness,
   OAUTH_AUTH_MODELS,
   OAUTH_PROFILE_EVIDENCE_STATUSES,
   OAUTH_SCOPE_REQUEST_MODES,
   OAUTH_TOKEN_ENDPOINT_AUTH_METHODS,
+  MODEL_RESOURCES_KEYS,
   MRTR_SUPPORT_MODES,
   PAGINATION_TRAVERSAL_MODES,
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
@@ -118,12 +119,15 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "openLinks",
   "serverTools",
   "serverResources",
+  "serverResourcesList",
   "logging",
   "updateModelContext",
+  "contextDelivery",
   "message",
   "sandboxPermissions",
   "cspFrameDomains",
   "cspBaseUriDomains",
+  "messageContent",
   "cspConnectDomains",
   "cspResourceDomains",
   "resourceCacheTtl",
@@ -1069,6 +1073,28 @@ function canonicalizeMcpProfile(
     }
   }
 
+  // Per-client WebMCP switch. Like `sameOriginAppIframe`, an explicit `true`
+  // is kept: it is a measured fact, distinct from "not yet tested" (absent).
+  const webmcp: unknown = input.webmcp;
+  if (webmcp !== undefined) {
+    if (typeof webmcp !== "boolean") {
+      throw new Error("hostConfigV2: mcpProfile.webmcp must be a boolean");
+    }
+    out.webmcp = webmcp;
+  }
+
+  // Model access to resources. Explicit `true` and `false` are both kept.
+  if (input.modelResources !== undefined) {
+    const modelResources = canonicalBooleanCapabilityRecord(
+      "mcpProfile.modelResources",
+      input.modelResources,
+      MODEL_RESOURCES_KEYS
+    );
+    if (Object.keys(modelResources).length > 0) {
+      out.modelResources = modelResources;
+    }
+  }
+
   // A legacy pin must be one of the versions accepted by initialize. Derive a
   // missing list because initialize needs one. Modern pins use server/discover
   // and are deliberately separate from the legacy initialize accept-list.
@@ -1470,6 +1496,13 @@ function canonicalizeMcpProfile(
             MCP_APPS_DISPLAY_MODE_VALUES.filter((m) =>
               seen.has(m)
             ) as McpAppsCapabilities["availableDisplayModes"];
+        } else if (key === "messageContent") {
+          const content = canonicalBooleanCapabilityRecord(
+            "mcpProfile.apps.mcpAppsOverrides.messageContent",
+            value,
+            ["text", "image", "audio", "resource", "resourceLink"]
+          );
+          if (Object.keys(content).length) mcpAppsOverridesOut.messageContent = content;
         } else if (key === "cspConnectDomains") {
           const domains = canonicalBooleanCapabilityRecord(
             "mcpProfile.apps.mcpAppsOverrides.cspConnectDomains",
@@ -1574,6 +1607,23 @@ function canonicalizeMcpProfile(
       appsOut.pluginExtensions = canonicalizePluginExtensions(
         (input.apps as { pluginExtensions?: unknown }).pluginExtensions
       );
+    }
+    const appToolsIn: unknown = input.apps.appTools;
+    if (appToolsIn !== undefined) {
+      const appTools = canonicalBooleanCapabilityRecord(
+        "mcpProfile.apps.appTools",
+        appToolsIn,
+        ["mcpApps", "webmcp"]
+      );
+      if (Object.keys(appTools).length > 0) appsOut.appTools = appTools;
+    }
+    const blockModelOnlyCalls = readOptionalBoolean(
+      input.apps,
+      "blockModelOnlyCalls",
+      "mcpProfile.apps"
+    );
+    if (blockModelOnlyCalls !== undefined) {
+      appsOut.blockModelOnlyCalls = blockModelOnlyCalls;
     }
     const modelContextPolicy = (input.apps as { modelContextPolicy?: unknown })
       .modelContextPolicy;
@@ -2712,7 +2762,7 @@ export function canonicalizeHostConfigV2(
   // normalizer.
   if (input.harness !== undefined && !isHarness(input.harness)) {
     throw new Error(
-      `hostConfigV2: harness must be one of ${HARNESS_IDS.map(
+      `hostConfigV2: harness must be one of ${RUNNABLE_HARNESS_IDS.map(
         (h) => `"${h}"`
       ).join(", ")} when set`
     );

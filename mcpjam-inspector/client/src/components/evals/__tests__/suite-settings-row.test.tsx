@@ -146,12 +146,12 @@ describe("SuiteSettingsRow", () => {
     ).toBeTruthy();
   });
 
-  it("renders hint copy under the section title", () => {
+  it("renders hint behind an info button beside the section title", () => {
     render(
       <SuiteSettingsRow settingKey="policy" chained={false} hint="How each case is decided.">
         <div>body</div>
       </SuiteSettingsRow>,
     );
-    expect(screen.getByText("How each case is decided.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^About / })).toBeTruthy();
   });
 });

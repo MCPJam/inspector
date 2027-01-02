@@ -346,7 +346,9 @@ describe("a merge where both sides changed the same file", () => {
     Array.from({ length: lines }, (_, i) => plain(`${name}${i}`)).join("");
   const write = (files) => {
     for (const [path, text] of Object.entries(files)) {
-      writeFileSync(join(repo, "sdk/src", path), text);
+      const file = join(repo, "sdk/src", path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
     }
     git("add", ".");
   };
@@ -422,6 +424,31 @@ describe("a merge where both sides changed the same file", () => {
     assert.equal(blocked.code, 1);
     assert.match(blocked.stderr, /sdk\/src\/conflict\.ts`: as-any \+1/);
     assert.match(blocked.stderr, /sdk\/src\/shared\.ts`: as-any \+1/);
+  });
+
+  it("gives test advice only for what the resolution adds", () => {
+    const dir = "../../mcpjam-inspector/client/src/__tests__";
+    const now = (name) => `export const ${name} = Date.now();\n`;
+    startMerge({
+      base: { [`${dir}/shared.test.ts`]: middle },
+      ours: { [`${dir}/shared.test.ts`]: now("a") + middle },
+      theirs: {
+        [`${dir}/shared.test.ts`]: middle + now("b"),
+        [`${dir}/theirs.test.ts`]: now("c"),
+      },
+    });
+    write({ "conflict.ts": plain("resolved") });
+    const ratchet = () =>
+      execFileSync("node", ["scripts/slop/ratchet.mjs", "--staged"], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    assert.doesNotMatch(ratchet(), /Test advice/);
+    const merged = git("show", ":mcpjam-inspector/client/src/__tests__/shared.test.ts");
+    write({ [`${dir}/shared.test.ts`]: merged + now("extra") });
+    const report = ratchet();
+    assert.match(report, /shared\.test\.ts` clock \+1/);
+    assert.doesNotMatch(report, /theirs\.test\.ts/);
   });
 
   it("charges only the resolution for crossing the line budget", () => {

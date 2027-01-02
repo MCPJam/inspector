@@ -10,7 +10,6 @@ import { withMcpAppsRendering } from "@/lib/host-capabilities";
 import { WEB_CLIENT_TEMPLATE_IDS } from "@/shared/web-clients";
 import { webClientVendorOfHost } from "@/lib/web-accounts/clients";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
-import { useOptionalSharedAppState } from "@/state/app-state-context";
 
 /**
  * Resolver returning the effective `clientCapabilities` blob the render
@@ -72,10 +71,22 @@ export function useActiveHostCapsResolver(): ActiveHostCapsResolver {
 const WebClientAppsContext = createContext(false);
 
 /**
+ * Saved servers by id. A server's own capability settings beat the host's in
+ * `initialize`, so the gate reads the same configs the connect path did.
+ */
+export type CapsResolverServers = Readonly<
+  Record<
+    string,
+    | { config: { clientCapabilities?: unknown; capabilities?: unknown } }
+    | undefined
+  >
+>;
+
+/**
  * Convenience wrapper that builds the resolver and provides it.
  *
  * Resolution:
- *   1. Looks up the tool's server config from `appState.servers`.
+ *   1. Looks up the tool's server config in `servers`.
  *   2. Passes `{ host, serverConfig }` to `resolveEffectiveClientCapabilities` —
  *      same call as the connect path, so the render gate and `initialize`
  *      always evaluate the same capability blob.
@@ -95,11 +106,18 @@ const WebClientAppsContext = createContext(false);
 export function ActiveHostCapsResolverScope({
   activeHost,
   hostStyle,
+  servers,
   webClientApps: webClientAppsProp,
   children,
 }: {
   activeHost?: HostConfigDtoV2 | null;
   hostStyle: string;
+  /**
+   * From the caller, so the scope reads no app-wide state: the Playground
+   * passes app state's servers. Null resolves the host alone, as on the run
+   * page, which saves no servers.
+   */
+  servers: CapsResolverServers | null;
   /**
    * Render a web client's MCP Apps here (the Playground only). Eval and
    * Sessions views leave it off, so a recorded run never mounts a second,
@@ -109,14 +127,8 @@ export function ActiveHostCapsResolverScope({
   webClientApps?: boolean;
   children: ReactNode;
 }) {
-  // Optional: surfaces like isolated test mounts may render the scope
-  // without an AppStateProvider. When absent, per-server overrides are
-  // unavailable (resolver evaluates host-level caps only); the gate
-  // still works for the host axis.
   const inheritedWebClientApps = useContext(WebClientAppsContext);
   const webClientApps = webClientAppsProp ?? inheritedWebClientApps;
-  const appState = useOptionalSharedAppState();
-  const servers = appState?.servers ?? null;
   const catalogState = useHostCatalog();
 
   // Effective host. When the surface has no persisted active host

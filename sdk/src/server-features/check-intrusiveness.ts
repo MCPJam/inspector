@@ -149,6 +149,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Calls the same tool with a progress token (audit-23a).
   "progress-token-from-active-request": "side-effecting",
   "progress-only-while-in-progress": "side-effecting",
+  // Calls the operator's tool call with one changed header (S124).
+  "modern-param-header-mismatch-rejected": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   // Calls the tool the user names for it, or a tool fixture (S129).
@@ -223,6 +225,8 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-undeclared-capability-names-requirements": "side-effecting",
   "tasks-partial-update-keeps-unanswered": "side-effecting",
   "tasks-listen-no-progress-or-log": "side-effecting",
+  // Sends tasks/update and tasks/cancel for an id the server never issued.
+  "tasks-undeclared-unknown-task-rejected": "side-effecting",
 } as const satisfies TasksIntrusiveness;
 
 /** Events suite. Every webhook check is side-effecting by type. */
@@ -232,6 +236,7 @@ export const EVENTS_CHECK_INTRUSIVENESS = {
   // Needs event arguments the user supplies, and polling can start
   // server-side state for the cursor.
   "events-poll-null-cursor": "side-effecting",
+  "events-poll-delivery": "side-effecting",
   "events-subscribe-rejects-http-callback": "side-effecting",
   "events-subscribe-rejects-invalid-secret": "side-effecting",
   "events-subscribe-result-shape": "side-effecting",
@@ -250,6 +255,7 @@ export const EVENTS_CHECK_INTRUSIVENESS = {
   "events-delivery-body-size": "side-effecting",
   "events-unsubscribe-twice": "side-effecting",
   // Opens a push stream.
+  "events-push-delivery": "side-effecting",
   "events-push-heartbeat": "side-effecting",
   "chatgpt-readiness-webhook-listed": "passive",
   "chatgpt-readiness-protocol-version": "passive",
@@ -281,6 +287,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_resource_metadata_challenge: "read-only",
   oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
+  // Reads the URLs discovery already used.
+  oauth_resource_urls_https: "read-only",
   // Reads the metadata responses discovery already fetched.
   oauth_as_metadata_json_object: "read-only",
   // Reads the metadata response discovery already fetched.

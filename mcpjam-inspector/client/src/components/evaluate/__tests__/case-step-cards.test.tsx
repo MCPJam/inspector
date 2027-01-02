@@ -330,7 +330,7 @@ describe("AssertionEditor", () => {
     const onChange = mount({ type: "toolCalledAtLeastOnce", toolName: "x" });
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Advisory" }));
+      .click(screen.getByRole("button", { name: "Report only" }));
     expect(onChange.mock.calls[0]![0]).toStrictEqual(
       assertStep({
         type: "toolCalledAtLeastOnce",
@@ -672,14 +672,14 @@ describe("RoleControl", () => {
   const with_ = (role: string) => ({ ...assertion, role }) as Predicate;
 
   it.each<[string, Predicate, string]>([
-    ["no role", assertion, "Required"],
-    ["advisory", with_("advisory"), "Advisory"],
-    ["gating", with_("gating"), "Required"],
-    ["required", with_("required"), "Required"],
-    ["a misspelled role", with_("advsory"), "Required"],
+    ["no role", assertion, "Must pass"],
+    ["advisory", with_("advisory"), "Report only"],
+    ["gating", with_("gating"), "Must pass"],
+    ["required", with_("required"), "Must pass"],
+    ["a misspelled role", with_("advsory"), "Must pass"],
   ])("selects the stored role: %s", (_name, predicate, selected) => {
     mount(predicate);
-    for (const name of ["Required", "Advisory"])
+    for (const name of ["Must pass", "Report only"])
       expect(screen.getByRole("button", { name })).toHaveAttribute(
         "aria-pressed",
         String(name === selected),
@@ -690,7 +690,7 @@ describe("RoleControl", () => {
     const onChange = mount(assertion);
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Advisory" }));
+      .click(screen.getByRole("button", { name: "Report only" }));
     expect(onChange.mock.calls[0]![0]).toStrictEqual(with_("advisory"));
   });
 
@@ -698,7 +698,7 @@ describe("RoleControl", () => {
     const onChange = mount(with_("advisory"));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Required" }));
+      .click(screen.getByRole("button", { name: "Must pass" }));
     expect(onChange.mock.calls[0]![0]).toStrictEqual(assertion);
   });
 
@@ -708,20 +708,20 @@ describe("RoleControl", () => {
       role: "advisory",
     } as Predicate;
     const onChange = mount(observation);
-    expect(screen.getByRole("button", { name: "Required" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Must pass" })).toBeDisabled();
     expect(
       screen.getByRole("group", { name: "If this assertion misses" })
         .parentElement,
     ).toHaveAttribute("title", "This assertion can only warn.");
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Advisory" }));
+      .click(screen.getByRole("button", { name: "Report only" }));
     expect(onChange).toHaveBeenCalled();
   });
 
   it("disables both in a read-only view", () => {
     mount(assertion, true);
-    for (const name of ["Required", "Advisory"])
+    for (const name of ["Must pass", "Report only"])
       expect(screen.getByRole("button", { name })).toBeDisabled();
   });
 });

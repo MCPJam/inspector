@@ -8,11 +8,9 @@ import {
   isKnownProtocolVersion,
   MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_CHECK_CATEGORIES,
+  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
-  NEW_MCP_APPS_CHECK_IDS,
-  visibleMcpCheckIds,
 } from "@mcpjam/sdk";
-import { newChecksEnabled } from "./new-checks-flag.js";
 import { usageError } from "./output.js";
 import {
   VALID_PROTOCOL_VERSIONS,
@@ -203,11 +201,7 @@ export function validateFixtures(
 function validateProtocolRun(run: JsonObject, label: string): void {
   validateOptionalString(run.label, `${label}.label`);
   validateEnumArray(run.categories, MCP_CHECK_CATEGORIES, `${label}.categories`);
-  validateEnumArray(
-    run.checkIds,
-    visibleMcpCheckIds(newChecksEnabled()),
-    `${label}.checkIds`,
-  );
+  validateEnumArray(run.checkIds, MCP_CHECK_IDS, `${label}.checkIds`);
   validateFixtures(run.fixtures, `${label}.fixtures`);
   if (run.protocolVersion !== undefined) {
     if (
@@ -287,18 +281,8 @@ function validateAppsTarget(value: unknown, label: string): void {
 
 function validateAppsRun(run: JsonObject, label: string): void {
   validateOptionalString(run.label, `${label}.label`);
-  validateEnumArray(
-    run.checkIds,
-    [
-      ...MCP_APPS_SELECTABLE_CHECK_IDS,
-      ...(newChecksEnabled() ? NEW_MCP_APPS_CHECK_IDS : []),
-    ],
-    `${label}.checkIds`,
-  );
-  // An Apps run calls tools only. Behind the flag, like the check that uses it.
-  if (run.fixtures !== undefined && !newChecksEnabled()) {
-    throw usageError(`${label}.fixtures is not a setting of an Apps run`);
-  }
+  validateEnumArray(run.checkIds, MCP_APPS_SELECTABLE_CHECK_IDS, `${label}.checkIds`);
+  // An Apps run calls tools only.
   validateFixtures(run.fixtures, `${label}.fixtures`, APPS_FIXTURE_COLLECTIONS);
 }
 

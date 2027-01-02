@@ -9,7 +9,7 @@ The `tasks` commands give the CLI a manual-testing loop for MCP Tasks: create a 
 For judging a server's *conformance* to the tasks spec, see [MCP Tasks Conformance](/cli/tasks-conformance). These commands do the opposite job: they assume the server works and let you drive it.
 
 <Note>
-  Every task command connects directly to the server you name, exactly like `tools call`. Tasks are not available in hosted mode.
+  Every task command connects directly to the server you name, exactly like `tools call`.
 </Note>
 
 ## The two wires
@@ -28,11 +28,12 @@ mcpjam tasks capabilities --url https://your-server.com/mcp
 
 | | `legacy` (2025-11-25) | `extension` (SEP-2663, 2026-07-28) |
 |---|---|---|
-| Created by | `params.task` on `tools/call` | a per-call `CreateTaskResult` opt-in |
+| Created by | `params.task` on `tools/call` | server-directed (client declares the Tasks extension; server decides whether to return a `CreateTaskResult` or answer synchronously) |
 | Client-set TTL | yes (`--task-ttl`) | no: the server owns it |
 | `tasks list` | yes | no (removed by SEP-2663) |
 | Result | separate `tasks result` call | inline on `tasks get` |
 | `input_required` | out-of-band elicitation | `inputRequests` on `tasks get`, answered by `tasks update` |
+| Tool result with `isError: true` | task finishes `failed` | task finishes `completed` (error carried in `task.result.isError`) |
 
 Pass `--wire legacy` or `--wire extension` to any command to assert the wire you expect; a mismatch exits `1` rather than quietly running against the other one.
 
@@ -42,7 +43,7 @@ Pass `--wire legacy` or `--wire extension` to any command to assert the wire you
 
 ## Creating a task
 
-Add `--task` to a normal `tools call`. The CLI picks the right opt-in for the resolved wire:
+Add `--task` to a normal `tools call`. On the legacy wire this sends `params.task`; on the `2026-07-28` Tasks extension it declares that a task response is acceptable and lets the server decide:
 
 ```bash
 mcpjam tools call \
@@ -59,7 +60,7 @@ mcpjam tools call \
 }
 ```
 
-If the server decides the call is cheap enough to answer synchronously, legal on the extension wire, you get the ordinary tool result instead, plus a note on stderr that no task materialized. A synchronous answer keeps the ordinary `tools call` exit contract: a result with `isError: true` exits `1`, exactly as it would without `--task`. The 0-on-`isError` rule below applies only to a task that completed.
+If the server decides the call is cheap enough to answer synchronously, legal on the extension wire, you get the ordinary tool result instead, plus a note on stderr that no task materialized. A synchronous answer keeps the ordinary `tools call` exit contract: a result with `isError: true` exits `1`, exactly as it would without `--task`. The 0-on-`isError` rule below applies only to a task that completed on the `2026-07-28` Tasks extension.
 
 `--task-ttl <ms>` requests a TTL. It applies only to the legacy wire; on the extension wire it is a usage error (exit `2`), because SEP-2663 gives the client no say in the TTL.
 
@@ -152,6 +153,6 @@ Ctrl-C (or `SIGTERM`) aborts the watch cleanly: you still get an envelope, with 
 | `7` | `timeout`, `--duration-ms` elapsed first |
 | `130` | `aborted`, interrupted by a signal |
 
-A completed task whose result carries `isError: true` still exits `0`: the task finished, and the tool's error is in the envelope. Branch on `task.result.isError` if you need to fail on it.
+On the `2026-07-28` Tasks extension, a tool call returning `isError: true` finishes `completed` and exits `0`: the task finished, and the tool's error is in the envelope (branch on `task.result.isError` if you need to fail on it). On `2025-11-25`, a tool call returning `isError: true` finishes `failed` and exits `1`.
 
 Outcomes that collapse onto `1` are still distinguishable; `outcome` is always in the envelope.

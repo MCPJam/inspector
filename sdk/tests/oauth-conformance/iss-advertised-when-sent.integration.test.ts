@@ -6,8 +6,6 @@ import {
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
-import { NEW_OAUTH_CHECK_IDS } from "../../src/conformance-new-check-ids.js";
 import {
   MCP_PROTOCOL_VERSIONS,
   type McpProtocolVersion,
@@ -69,6 +67,43 @@ const ROWS: Array<{
     message:
       "Sign-in did not get back to the callback, so there was no authorization response to read. Fix the failed step and run again.",
   },
+  // An error callback fails sign-in, but it is still an authorization
+  // response, so its iss is graded like any other.
+  {
+    row: "P1: an error callback has iss and the metadata says true",
+    server: {
+      authorizeFailure: "error-redirect",
+      authorizationResponseIss: true,
+      authorizationServerMetadata: { [FIELD]: true },
+    },
+    modern: "Pass",
+  },
+  {
+    row: "F1: an error callback has iss and the metadata has no field",
+    server: {
+      authorizeFailure: "error-redirect",
+      authorizationResponseIss: true,
+    },
+    modern: "Fail",
+    message: `The authorization response had iss, but the authorization server metadata has no ${FIELD}. Set it to true.`,
+  },
+  {
+    row: "F1: an error callback has iss and the metadata says false",
+    server: {
+      authorizeFailure: "error-redirect",
+      authorizationResponseIss: true,
+      authorizationServerMetadata: { [FIELD]: false },
+    },
+    modern: "Fail",
+    message: `The authorization response had iss, but the authorization server metadata sets ${FIELD} to false. Set it to true.`,
+  },
+  {
+    row: "S1: an error callback has no iss",
+    server: { authorizeFailure: "error-redirect" },
+    modern: "Skip",
+    message:
+      "The authorization response had no iss, so this rule does not apply.",
+  },
 ];
 
 // The OAuth fake runs over TLS: from 2025-06-18 on, sign-in stops at an
@@ -88,11 +123,7 @@ const startServer = (
         https: certificate,
       });
 
-async function run(
-  server: FakeMcpServer,
-  protocolVersion: McpProtocolVersion,
-  newChecks = true
-) {
+async function run(server: FakeMcpServer, protocolVersion: McpProtocolVersion) {
   try {
     return await new OAuthConformanceTest({
       serverUrl: server.serverUrl,
@@ -103,7 +134,6 @@ async function run(
       oauthConformanceChecks: true,
       readinessIds: [],
       fetchFn,
-      ...(newChecks ? { __newChecks: true } : {}),
     }).run();
   } finally {
     await server.close();
@@ -118,11 +148,6 @@ function gradeOf(step: { status: string; skipReason?: string } | undefined) {
 }
 
 describe("S306: iss in the authorization response is advertised in metadata", () => {
-  it("is behind the conformance-new-checks flag and unscored", () => {
-    expect(NEW_OAUTH_CHECK_IDS).toContain(CHECK);
-    expect(isAlwaysUnscoredOAuthStep(CHECK)).toBe(true);
-  });
-
   describe.each(MCP_PROTOCOL_VERSIONS)("%s", (protocolVersion) => {
     const isModern = protocolVersion === "2026-07-28";
 
@@ -155,32 +180,42 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
       } else if (server.authorizeFailure) {
         expect(authorize.length, trace).toBeGreaterThan(0);
         expect(token).toEqual([]);
+        // Grading the callback never rescues the sign-in.
+        const signIn = result.steps.find(
+          ({ step }) => step === "received_authorization_code"
+        );
+        expect(signIn?.status, trace).toBe("failed");
+        if (server.authorizeFailure === "error-redirect") {
+          expect(signIn?.error?.message).toBe(
+            "Authorization server redirected to the callback URL without a code parameter"
+          );
+        }
       } else {
         // Sign-in went through: the row is about the callback, not a
         // sign-in that stopped early.
         expect(token.length, trace).toBeGreaterThan(0);
       }
 
-      // Unscored: a graded row is pending and never changes the score.
       const reported = toConformanceReport(result).groups[0]?.cases.find(
         ({ id }) => id === CHECK
       );
-      const graded = isModern && (modern === "Pass" || modern === "Fail");
-      expect(reported?.pending).toBe(graded ? true : undefined);
+      expect(reported?.pending).toBeUndefined();
+      if (isModern && modern === "Fail") expect(result.outcome).toBe("failed");
     });
 
-    it("leaves no step when the flag is off", async () => {
+    it("scores the metadata requirement only on versions where it applies", async () => {
       const fake = await startServer(
         { authorizationResponseIss: true },
         protocolVersion
       );
-      const result = await run(fake, protocolVersion, false);
-      expect(result.steps.some(({ step }) => step === CHECK)).toBe(false);
-      expect(
-        toConformanceReport(result).groups.flatMap(({ cases }) =>
-          cases.filter(({ id }) => id === CHECK)
-        )
-      ).toEqual([]);
+      const result = await run(fake, protocolVersion);
+      expect(result.steps.filter(({ step }) => step === CHECK)).toHaveLength(1);
+      const reported = toConformanceReport(result).groups.flatMap(
+        ({ cases }) => cases.filter(({ id }) => id === CHECK)
+      );
+      expect(reported).toHaveLength(1);
+      expect(reported[0]?.status).toBe(isModern ? "failed" : "skipped");
+      expect(reported[0]?.pending).toBeUndefined();
     });
   });
 
@@ -202,7 +237,6 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
           oauthConformanceChecks: true,
           readinessIds: [],
           fetchFn,
-          __newChecks: true,
         },
         {
           completeHeadlessAuthorization: async () => ({

@@ -14,6 +14,7 @@
 import type { Command } from "commander";
 import { MCPJAM_CLOUD_API_URL } from "@mcpjam/sdk/internal/deployment";
 import {
+  isPlatformApiError,
   PlatformApiError,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
@@ -237,9 +238,17 @@ export async function runPlatformOperation<TOutput>(
       throw toCliError(controller.signal.reason, { command: extras.command });
     }
     const mapped = toCliError(error, { command: extras.command });
+    // The SDK request can reach its own deadline before the command timer.
+    const message =
+      extras.timeoutAdvice &&
+      isPlatformApiError(error) &&
+      error.status === 0 &&
+      error.code === "TIMEOUT"
+        ? `${mapped.message}. ${extras.timeoutAdvice}`
+        : mapped.message;
     throw new CliError(
       mapped.code,
-      appendProjectLinkHint(mapped.message, extras.projectScope),
+      appendProjectLinkHint(message, extras.projectScope),
       mapped.exitCode,
       mapped.details
     );

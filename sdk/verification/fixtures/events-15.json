@@ -1,0 +1,47 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-15",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "646",
+      "excerptSha256": "a0e4f159a457a7b32a5dd24d1163f1bdc32c9673d379db466c8002ffceb49ba6"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "not-sent-again",
+      "observation": {
+        "resent": false,
+        "retriesOthers": true
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "sent-again",
+      "observation": {
+        "resent": true,
+        "retriesOthers": true
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "sent-again-before-the-other-one",
+      "observation": {
+        "resent": true,
+        "retriesOthers": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "server-never-retries",
+      "observation": {
+        "resent": false,
+        "retriesOthers": false
+      },
+      "expected": "not-applicable"
+    }
+  ]
+}

@@ -6,20 +6,18 @@
  */
 import type { MCPAppsConformanceConfig } from "@mcpjam/sdk";
 import type { z } from "zod";
-import type { ConformanceCheckFields } from "./conformance-new-checks.js";
+import { conformanceCheckFields } from "./conformance-check-fields.js";
 import { conformanceProbeFields } from "./conformance-probes.js";
 
 /** The same shape as every other tool an operator names. */
 const uiToolResultProbe = conformanceProbeFields.toolCallProbe;
 
-/** The request fields, for one flag answer. */
-export function appsRunFields(fields: ConformanceCheckFields) {
-  return {
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: fields.appsCheckIds,
-    uiToolResultProbe,
-  };
-}
+/** The request fields both routes add to an Apps run request. */
+export const appsRunFields = {
+  /** Run only these checks, as picked before Run; absent ⇒ all of them. */
+  checkIds: conformanceCheckFields.appsCheckIds,
+  uiToolResultProbe,
+};
 
 /** The SDK config for a parsed request. Nothing is called without a named tool. */
 export function appsRunSelection(parsed: {

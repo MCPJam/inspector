@@ -1,5 +1,5 @@
-import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import {
+  MCP_TASKS_CHECK_IDS,
   isTasksToolCheck,
   taskCheckUsesInput,
   type MCPTasksCheckOverrides,
@@ -96,13 +96,10 @@ export function planTasksConformance(
   options: MCPTasksRunOptions
 ): MCPTasksRunGroup[] {
   const overrides = validateTaskOverrides(options.checkOverrides ?? {});
-  const visible: readonly MCPTasksCheckId[] = visibleMcpTasksCheckIds(
-    options.newChecks
-  );
-  const selected = new Set(options.checkIds ?? visible);
+  const selected = new Set(options.checkIds ?? MCP_TASKS_CHECK_IDS);
   const groups = new Map<string, MCPTasksRunGroup>();
   for (const id of selected) {
-    if (!visible.includes(id))
+    if (!MCP_TASKS_CHECK_IDS.includes(id))
       throw new Error(`Unknown MCP Tasks check: ${id}`);
     const setup = isTasksToolCheck(id)
       ? (overrides[id] ?? {
@@ -118,8 +115,14 @@ export function planTasksConformance(
       Object.keys(setup.inputResponses).length > 0
         ? setup.inputResponses
         : undefined;
+    // With no answers these checks can only skip, so they share the observed
+    // task instead of making one of their own.
     const subject =
-      id === "tasks-update-ack-shape" && !answers ? "observation" : flow;
+      (id === "tasks-update-ack-shape" ||
+        id === "tasks-partial-update-keeps-unanswered") &&
+      !answers
+        ? "observation"
+        : flow;
     const key = canonical([
       subject,
       setup.toolName ?? null,

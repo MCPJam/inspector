@@ -52,6 +52,7 @@ import { planSwarmLaunch, type PlanSwarmLaunchArgs } from "./plan.js";
 export type SwarmItemParams = FundedGoal & { kind: "swarm" };
 
 export interface SwarmLaunchDeps extends RunGroupLaunchDeps {
+  bindJourneyBearer?: LaunchJourneyRunDeps["bindJourneyBearer"];
   /** Resolved from the live request; the runs' XAA servers fail closed without it. */
   xaaIssuer: string;
   callerContext: ManagerCallerContext;
@@ -120,6 +121,7 @@ export function swarmLaunchAdapter(args: {
         {
           bearerToken: bearer,
           getRunBearer: deps.getRunBearer,
+          ...(deps.bindJourneyBearer ? { bindJourneyBearer: deps.bindJourneyBearer } : {}),
           xaaIssuer: deps.xaaIssuer,
           callerContext: deps.callerContext,
           localHarness,

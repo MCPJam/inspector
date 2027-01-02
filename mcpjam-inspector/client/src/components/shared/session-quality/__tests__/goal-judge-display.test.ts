@@ -72,6 +72,11 @@ describe("goalJudgeDisplay", () => {
       "skipped",
     ],
     ["grading nobody requested", { status: "not_requested" }, "notRun"],
+    [
+      "a judge job at its limit",
+      { status: "error", errorCode: "judge_job_cap_reached" },
+      "jobCapReached",
+    ],
     ["grading that has not started", { status: "queued" }, "notRun"],
     ["grading in progress", { status: "running", reason: null }, "judging"],
     ["a re-grade", { status: "running", reason: "regrade" }, "judging"],

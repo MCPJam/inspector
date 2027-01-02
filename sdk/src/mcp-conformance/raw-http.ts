@@ -243,6 +243,10 @@ export interface RawHttpRequestOptions {
    * `requestIdDeterminable` precisely so those responses can be graded — such
    * a filter would silently drop the traffic that machinery exists for. Only
    * the caller that knows it is not speaking JSON-RPC can say so.
+   *
+   * The one JSON-RPC exception: a request refused on purpose for a header,
+   * whose own check grades only the HTTP status the rule asks for
+   * (`protocol-version-header-invalid-rejected`).
    */
   record?: boolean;
 }
@@ -681,6 +685,25 @@ export function jsonRpcError(
     }
   }
   return undefined;
+}
+
+/**
+ * Whether the response carries a JSON-RPC error response: a message with
+ * `jsonrpc: "2.0"` and an error object with a numeric `code` and a string
+ * `message`. Unlike `jsonRpcError`, a JSON body with an `error` field and no
+ * `jsonrpc: "2.0"` does not count, so a check that reads the answer as the
+ * server's own refusal only does so when the server spoke JSON-RPC.
+ */
+export function carriesJsonRpcError(result: DecodedBody): boolean {
+  return jsonRpcMessages(result).some((message) => {
+    const record = asRecord(message);
+    const error = asRecord(record?.error);
+    return (
+      record?.jsonrpc === "2.0" &&
+      typeof error?.code === "number" &&
+      typeof error?.message === "string"
+    );
+  });
 }
 
 /**

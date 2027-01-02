@@ -1,13 +1,13 @@
 /**
- * The arguments a conformance check sends with its tool. When the tool's
+ * The arguments a conformance check sends with its tool or prompt. When the
  * input schema lists its arguments, they are filled in as a form, one field
- * per argument, like the Playground and the Tools tab; nobody has to know the
+ * per argument, as in the Events checks; nobody has to know the
  * names or write JSON. A tool whose schema takes no arguments shows nothing;
  * one with no schema at all (a saved tool the server no longer lists), or
  * saved arguments the schema does not list, keep the free-form editor.
  */
-import { useEffect, useRef, useState } from "react";
-import { ParametersForm } from "@/components/ui-playground/ParametersForm";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { ToolCallArgsEditor } from "@/components/evals/checks-section";
 import {
   applyParametersToFields,
@@ -15,6 +15,8 @@ import {
   generateFormFieldsFromSchema,
   type FormField,
 } from "@/lib/tool-form";
+import { ArgumentFields, ArgumentsBlock, pickedEmpty } from "./ArgumentFields";
+import { formatOptionalJson, parseJsonObject } from "./events-conformance-draft";
 
 function listedArguments(schema: Record<string, unknown> | undefined) {
   const properties = schema?.properties;
@@ -43,6 +45,8 @@ function unparsable(field: FormField): boolean {
 }
 
 export function ConformanceToolArgs({
+  label = "Tool arguments",
+  stringsOnly = false,
   inputSchema,
   argProperties,
   value,
@@ -50,6 +54,9 @@ export function ConformanceToolArgs({
   onChange,
   onInvalidChange,
 }: {
+  label?: string;
+  /** Prompt arguments are always strings, so Raw JSON takes nothing else. */
+  stringsOnly?: boolean;
   inputSchema?: Record<string, unknown>;
   argProperties?: Record<string, unknown>;
   value: Record<string, unknown>;
@@ -57,6 +64,7 @@ export function ConformanceToolArgs({
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
+  const [raw, setRaw] = useState(false);
   const listed = listedArguments(inputSchema);
   const saved = Object.keys(value);
   // A tool whose schema takes no arguments gets nothing to fill in. One that
@@ -72,38 +80,82 @@ export function ConformanceToolArgs({
   )
     return null;
   // Saved arguments the form has no field for would still be sent, so the
-  // free-form editor stays until they are renamed or removed.
-  if (listed.length === 0 || saved.some((key) => !listed.includes(key))) {
+  // free-form editor stays until they are renamed or removed. Not while one
+  // is being typed as Raw JSON: that editor must not change mid-word.
+  if (
+    listed.length === 0 ||
+    (!raw && saved.some((key) => !listed.includes(key)))
+  ) {
     return (
-      <ToolCallArgsEditor
-        value={value}
-        onChange={onChange}
-        argProperties={argProperties}
-        onInvalidChange={onInvalidChange}
-      />
+      <ArgumentsBlock label={label}>
+        <ToolCallArgsEditor
+          value={value}
+          onChange={onChange}
+          argProperties={argProperties}
+          onInvalidChange={onInvalidChange}
+        />
+      </ArgumentsBlock>
     );
   }
   return (
     <SchemaArgsForm
+      label={label}
+      stringsOnly={stringsOnly}
       inputSchema={inputSchema!}
       value={value}
       includeOptionalDefaults={includeOptionalDefaults}
+      raw={raw}
+      onRawChange={setRaw}
       onChange={onChange}
       onInvalidChange={onInvalidChange}
     />
   );
 }
 
+/**
+ * The schema's fields holding `value`. A tool just picked also shows its
+ * schema defaults; after that, an argument missing from `value` was left out,
+ * so its field is empty.
+ */
+function fieldsFor(
+  inputSchema: Record<string, unknown>,
+  value: Record<string, unknown>,
+  defaults: { required: boolean; optional: boolean },
+): FormField[] {
+  return applyParametersToFields(
+    generateFormFieldsFromSchema(inputSchema).map((field) => {
+      const shown = field.required
+        ? defaults.required
+        : defaults.optional && field.isSet;
+      return shown ? field : { ...field, value: "", isSet: false };
+    }),
+    value,
+  );
+}
+
+const NO_DEFAULTS = { required: false, optional: false };
+
+const jsonOf = (value: Record<string, unknown>) =>
+  formatOptionalJson(Object.keys(value).length > 0 ? value : undefined);
+
 function SchemaArgsForm({
+  label,
+  stringsOnly,
   inputSchema,
   value,
   includeOptionalDefaults,
+  raw,
+  onRawChange,
   onChange,
   onInvalidChange,
 }: {
+  label: string;
+  stringsOnly: boolean;
   inputSchema: Record<string, unknown>;
   value: Record<string, unknown>;
   includeOptionalDefaults: boolean;
+  raw: boolean;
+  onRawChange: (raw: boolean) => void;
   onChange: (next: Record<string, unknown>) => void;
   onInvalidChange: (invalid: boolean) => void;
 }) {
@@ -113,45 +165,69 @@ function SchemaArgsForm({
   // (a reset, another row's choice) re-derive the fields, as
   // `RawArgsJsonEditor` does with its text.
   const valueKey = JSON.stringify(value);
-  const fromValue = () => {
-    const fields = generateFormFieldsFromSchema(inputSchema);
-    return applyParametersToFields(
-      includeOptionalDefaults
-        ? fields
-        : fields.map((field) =>
-            field.required ? field : { ...field, isSet: false },
-          ),
-      value,
-    );
-  };
-  const [draft, setDraft] = useState(() => ({
-    fields: fromValue(),
+  const draftFor = (defaults = NO_DEFAULTS) => ({
+    fields: fieldsFor(inputSchema, value, defaults),
+    text: jsonOf(value),
     forValue: valueKey,
-  }));
-  if (draft.forValue !== valueKey) {
-    setDraft({ fields: fromValue(), forValue: valueKey });
-  }
-  const fields = draft.forValue === valueKey ? draft.fields : fromValue();
-  const onInvalidChangeRef = useRef(onInvalidChange);
-  useEffect(() => {
-    onInvalidChangeRef.current = onInvalidChange;
   });
-  const invalid = fields.some(unparsable);
+  const [saved, setDraft] = useState(() =>
+    draftFor(
+      Object.keys(value).length === 0
+        ? { required: true, optional: includeOptionalDefaults }
+        : NO_DEFAULTS,
+    ),
+  );
+  const draft = saved.forValue === valueKey ? saved : draftFor();
+  if (draft !== saved) setDraft(draft);
+  const { fields, text } = draft;
+  const reportInvalid = useEffectEvent(onInvalidChange);
+  const errorId = useId();
+  const invalidField = fields.find(unparsable);
+  const readText = (source: string) => {
+    const parsed = parseJsonObject(source, label);
+    const strings =
+      !stringsOnly ||
+      !parsed.ok ||
+      Object.values(parsed.value ?? {}).every((v) => typeof v === "string");
+    const error = "Prompt argument values must be strings.";
+    return strings ? parsed : { ok: false as const, error };
+  };
+  const typed = readText(text);
+  const invalid = raw ? !typed.ok : invalidField !== undefined;
   useEffect(() => {
-    onInvalidChangeRef.current(invalid);
+    reportInvalid(invalid);
   }, [invalid]);
-  useEffect(() => () => onInvalidChangeRef.current(false), []);
+  useEffect(() => () => reportInvalid(false), []);
 
   // An empty box is not an answer: a required one left empty stays out, so
   // the check keeps saying it needs input instead of sending "". A box that
-  // does not parse stays out too, rather than going out as raw text.
-  const argsFrom = (next: FormField[]) =>
-    buildParametersFromFields(
+  // does not parse stays out too, rather than going out as raw text. An ""
+  // given on purpose (picked from a list, or saved as Raw JSON) stays until
+  // its own field changes.
+  const argsFrom = (next: FormField[]) => ({
+    ...Object.fromEntries(
+      next
+        .filter((field) => field.isSet && field.value === "")
+        .filter((field) => pickedEmpty(field) || value[field.name] === "")
+        .map((field) => [field.name, ""]),
+    ),
+    ...buildParametersFromFields(
       next.filter((field) => field.value !== "" && !unparsable(field)),
-    );
+    ),
+  });
   const update = (next: FormField[]) => {
     const args = argsFrom(next);
-    setDraft({ fields: next, forValue: JSON.stringify(args) });
+    setDraft({ ...draft, fields: next, forValue: JSON.stringify(args) });
+    onChange(args);
+  };
+  const updateText = (next: string) => {
+    const parsed = readText(next);
+    if (!parsed.ok) {
+      setDraft({ ...draft, text: next });
+      return;
+    }
+    const args = parsed.value ?? {};
+    setDraft({ ...draft, text: next, forValue: JSON.stringify(args) });
     onChange(args);
   };
   // A tool picked with nothing saved shows its schema defaults as set, so
@@ -165,24 +241,43 @@ function SchemaArgsForm({
   }, []);
 
   return (
-    <ParametersForm
-      fields={fields}
-      onFieldChange={(name, fieldValue) =>
-        update(
-          fields.map((field) =>
-            field.name === name
-              ? { ...field, value: fieldValue, isSet: true }
-              : field,
-          ),
-        )
-      }
-      onToggleField={(name, isSet) =>
-        update(
-          fields.map((field) =>
-            field.name === name ? { ...field, isSet } : field,
-          ),
-        )
-      }
-    />
+    <ArgumentsBlock
+      label={label}
+      raw={{
+        on: raw,
+        disabled: invalid,
+        onToggle: () => {
+          // Only the side in view follows the edits, so the other starts over.
+          setDraft(draftFor());
+          onRawChange(!raw);
+        },
+      }}
+    >
+      {raw ? (
+        <>
+          <EventJsonEditor
+            label={label}
+            errorId={typed.ok ? undefined : errorId}
+            value={text}
+            onChange={updateText}
+          />
+          {!typed.ok && (
+            <p id={errorId} className="text-[11px] text-destructive">
+              {typed.error}
+            </p>
+          )}
+        </>
+      ) : (
+        <ArgumentFields
+          fields={fields}
+          invalidField={
+            invalidField?.type === "array" || invalidField?.type === "object"
+              ? invalidField.name
+              : undefined
+          }
+          onChange={update}
+        />
+      )}
+    </ArgumentsBlock>
   );
 }

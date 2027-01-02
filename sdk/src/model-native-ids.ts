@@ -114,6 +114,12 @@ const OPENAI_MODEL_PAGE =
 
 export const OPENAI_NATIVE_MODEL_IDS: readonly NativeModelIdMapping[] = [
   {
+    canonicalId: "openai/gpt-6.3-astra",
+    nativeId: "gpt-6.3-astra",
+    evidence:
+      "SUPPORTED_MODELS row sent verbatim to api.openai.com by createLlmModel; id from OpenAI's model page (developers.openai.com/api/docs/models/gpt-6.3-astra), read 2026-12-11, not yet seen in GET /v1/models or the hosted catalog",
+  },
+  {
     canonicalId: "openai/gpt-6.1-sol",
     nativeId: "gpt-6.1-sol",
     evidence: OPENAI_MODEL_PAGE,

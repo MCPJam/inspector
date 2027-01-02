@@ -1,5 +1,14 @@
+import { PendingSignInDialog } from "../AutoOAuthAuthorizationDialog";
 import { serverCheckQueue } from "@/lib/server-check-queue";
-import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
+import {
+  afterEach,
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  type Mock,
+} from "vitest";
 import {
   render,
   screen,
@@ -7,8 +16,14 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
+import { track } from "@/lib/analytics";
 import { toast } from "sonner";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import {
+  finishSignIn,
+  resetSignInsForTests,
+  withSignIn,
+} from "@/lib/oauth/sign-in-claims";
 
 // Mock the agent brief generator to avoid @mcpjam/sdk dependency
 vi.mock("@/lib/generate-agent-brief", () => ({
@@ -97,7 +112,26 @@ const mockClipboard = {
 };
 Object.assign(navigator, { clipboard: mockClipboard });
 
+/** Leaves `serverName` waiting for approval in the browser. */
+async function openSignIn(serverName: string, restart = vi.fn()) {
+  await act(() =>
+    withSignIn(
+      { serverName, restart },
+      () => undefined,
+      async ({ control }) => {
+        control.onStart?.(vi.fn());
+        control.onAuthorizationState?.(`state-${serverName}`);
+        control.onBrowserOpened?.();
+        return undefined;
+      },
+    ),
+  );
+  return restart;
+}
+
 describe("ServerConnectionCard", () => {
+  afterEach(resetSignInsForTests);
+
   const createServer = (
     overrides: Partial<ServerWithName> = {}
   ): ServerWithName => ({
@@ -470,6 +504,195 @@ describe("ServerConnectionCard", () => {
       expect(onDisconnect).toHaveBeenCalledWith("test-server");
     });
 
+    it("reopens the pending sign-in from the switch and retries it once", async () => {
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      const restart = await openSignIn("test-server");
+      const other = createServer({
+        name: "other-server",
+        connectionStatus: "disconnected",
+      });
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "oauth-flow" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+          <ServerConnectionCard
+            server={other}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+        </>,
+      );
+
+      const [toggle, otherToggle] = screen.getAllByRole("switch");
+      expect(otherToggle).toBeEnabled();
+
+      render(<PendingSignInDialog />);
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /sign-in|authorizing/i }),
+      ).toBeNull();
+      fireEvent.click(toggle);
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      expect(toggle).not.toBeChecked();
+      expect(onReconnect).not.toHaveBeenCalled();
+      expect(restart).not.toHaveBeenCalled();
+      const retry = screen.getByRole("button", { name: /Restart sign-in/ });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(onReconnect).not.toHaveBeenCalled();
+    });
+
+    it("returns focus to the switch when the dialog is dismissed", async () => {
+      await openSignIn("test-server");
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+        />,
+      );
+      render(<PendingSignInDialog />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
+
+      const toggle = screen.getByRole("switch");
+      toggle.focus();
+      fireEvent.click(toggle);
+      expect(screen.getByRole("alertdialog")).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
+
+      await waitFor(() => expect(toggle).toHaveFocus());
+    });
+
+    it("reopens a connected server's sign-in from Reconnect", async () => {
+      const onReconnect = vi.fn();
+      const onDisconnect = vi.fn();
+      await openSignIn("test-server");
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "connected" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+            onDisconnect={onDisconnect}
+          />
+          <PendingSignInDialog />
+        </>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
+
+      const menu = screen.getByRole("button", {
+        name: "Open actions menu for test-server",
+      });
+      menu.focus();
+      fireEvent.keyDown(menu, { key: "Enter" });
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reconnect" }));
+
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
+      await waitFor(() => expect(menu).toHaveFocus());
+      expect(onReconnect).not.toHaveBeenCalled();
+      expect(onDisconnect).not.toHaveBeenCalled();
+    });
+
+    it("closes the dialog when the browser answers", async () => {
+      await openSignIn("test-server");
+      render(<PendingSignInDialog />);
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      act(() => { finishSignIn("state-test-server")(); });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("removes retry while the next attempt starts", async () => {
+      const start = () =>
+        void withSignIn(
+          { serverName: "test-server", restart: vi.fn() },
+          () => undefined,
+          () => new Promise<undefined>(() => {}),
+        );
+      await openSignIn("test-server", vi.fn(start));
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+        />,
+      );
+
+      render(<PendingSignInDialog />);
+      fireEvent.click(screen.getByRole("button", { name: /Restart sign-in/ }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getByRole("switch")).toBeDisabled();
+    });
+
+    it("shows the other-tab modal on Connect before starting OAuth, supporting Finish in other tab and Switch to this tab", () => {
+      const now = Date.now();
+      localStorage.setItem(
+        "mcp-active-sign-ins",
+        JSON.stringify([
+          {
+            claimId: "tab1-claim",
+            tabId: "other-tab",
+            projectId: null,
+            serverId: null,
+            serverName: "test-server",
+            phase: "browser",
+            keepsConnection: false,
+            state: "tab1-state",
+            startedAt: now,
+            expiresAt: now + 10 * 60 * 1000,
+          },
+        ]),
+      );
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "disconnected" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+          <PendingSignInDialog />
+        </>,
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+      expect(screen.getByRole("alertdialog")).toHaveTextContent(
+        "Sign-in already in progress in another tab.",
+      );
+      expect(onReconnect).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in other tab" }),
+      );
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(onReconnect).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("switch"));
+      fireEvent.click(
+        screen.getByRole("button", { name: /Switch to this tab/ }),
+      );
+      expect(onReconnect).toHaveBeenCalledTimes(1);
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
     it("calls onReconnect when toggling on", () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockResolvedValue(undefined);
@@ -485,7 +708,33 @@ describe("ServerConnectionCard", () => {
       fireEvent.click(toggle);
 
       expect(onReconnect).toHaveBeenCalledWith("test-server", {
-        allowInteractiveOAuthFlow: false,
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
+    it("allows interactive OAuth fallback when toggling on an OAuth server with existing tokens", () => {
+      const server = createServer({
+        connectionStatus: "failed",
+        useOAuth: true,
+        oauthTokens: {
+          access_token: "stale-token",
+          token_type: "Bearer",
+        },
+        config: { url: "https://example.com/mcp" } as any,
+      });
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <ServerConnectionCard
+          server={server}
+          {...defaultProps}
+          onReconnect={onReconnect}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
       });
     });
 
@@ -826,6 +1075,73 @@ describe("ServerConnectionCard", () => {
         expect.objectContaining({ name: "test-server" }),
         "configuration"
       );
+    });
+  });
+
+  describe("tunnel setup telemetry", () => {
+    const events = () =>
+      vi
+        .mocked(track)
+        .mock.calls.filter(([name]) => name === "tunnel_lifecycle")
+        .map(([, props]) => props);
+    const open = async () => {
+      render(
+        <ServerConnectionCard server={createServer()} {...defaultProps} />,
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Create tunnel" }));
+      });
+    };
+
+    beforeEach(() => localStorage.removeItem(TUNNEL_EXPLANATION_DISMISSED_KEY));
+    afterEach(() => localStorage.removeItem(TUNNEL_EXPLANATION_DISMISSED_KEY));
+
+    it("dismissing before confirmation is a cancellation without a start", async () => {
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(events().map((e) => e?.outcome)).toEqual(["cancelled"]);
+    });
+
+    it("retries after errors are new attempts and dismissing an error does not cancel", async () => {
+      const { createServerTunnel } = await import("@/lib/apis/mcp-tunnels-api");
+      vi.mocked(createServerTunnel)
+        .mockRejectedValueOnce(new Error("private"))
+        .mockRejectedValueOnce(new Error("private"));
+      await open();
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Create tunnel" }),
+          );
+        });
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(events().map((e) => e?.outcome)).toEqual([
+        "started",
+        "failed",
+        "started",
+        "failed",
+      ]);
+      expect(new Set(events().map((e) => e?.attempt_id)).size).toBe(2);
+      expect(JSON.stringify(events())).not.toContain("private");
+    });
+
+    it("skipping confirmation and reusing a tunnel does not count a new creation", async () => {
+      const { createServerTunnel } = await import("@/lib/apis/mcp-tunnels-api");
+      vi.mocked(createServerTunnel).mockResolvedValueOnce({
+        serverId: "private",
+        url: "https://example.com/?k=private",
+        existed: true,
+      });
+      localStorage.setItem(TUNNEL_EXPLANATION_DISMISSED_KEY, "true");
+      await open();
+      expect(events().map((e) => e?.outcome)).toEqual(["started", "reused"]);
+      expect(
+        vi
+          .mocked(track)
+          .mock.calls.some(([event]) => event === "tunnel_created"),
+      ).toBe(false);
+      expect(JSON.stringify(events())).not.toContain("private");
     });
   });
 
@@ -1174,6 +1490,12 @@ describe("ServerConnectionCard", () => {
         expect(toast.warning as Mock).toHaveBeenCalledWith(
           expect.stringContaining("Tunnel for test-server ended")
         );
+        expect(
+          vi
+            .mocked(track)
+            .mock.calls.filter(([name]) => name === "tunnel_lifecycle")
+            .map(([, props]) => props?.outcome),
+        ).toEqual(["started", "ready", "disconnected"]);
       } finally {
         localStorage.removeItem(TUNNEL_EXPLANATION_DISMISSED_KEY);
         vi.useRealTimers();

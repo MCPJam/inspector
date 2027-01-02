@@ -20,7 +20,8 @@ import {
   isLaunchFailuresUnavailable,
   SwarmFindingsTab,
 } from "../findings/swarm-findings-tab";
-import { reportBoundaryError, reportCaught } from "@/lib/error-reporting";
+import { reportCaught } from "@/lib/error-reporting";
+import { withPageServices } from "@/test/page-services";
 import { EMPTY_STAGE_COPY } from "../findings/findings-goal-inspect";
 import { SwarmRunDetail } from "../swarm-run-detail";
 
@@ -116,7 +117,6 @@ const { mockUseGoalOutcomeDrilldown, launchFailuresState } = vi.hoisted(() => ({
 
 vi.mock("@/lib/error-reporting", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/error-reporting")>()),
-  reportBoundaryError: vi.fn(),
   reportCaught: vi.fn(),
 }));
 
@@ -138,7 +138,8 @@ vi.mock("@/hooks/useUsageInsights", () => ({
     mockUseGoalOutcomeDrilldown(...args),
 }));
 
-vi.mock("convex/react", () => ({
+vi.mock("convex/react", () => {
+  const mock = {
   useQuery: (query: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     const name = typeof query === "string" ? query : getFunctionName(query);
@@ -170,7 +171,21 @@ vi.mock("convex/react", () => ({
     loadMore: vi.fn(),
     isLoading: false,
   }),
-}));
+  };
+  return {
+    ...mock,
+    useQueries: (requests: Record<string, { query: string | FunctionReference<"query">; args: unknown }>) =>
+      Object.fromEntries(
+        Object.entries(requests).map(([key, { query, args }]) => {
+          try {
+            return [key, mock.useQuery(query, args)];
+          } catch (error) {
+            return [key, error];
+          }
+        }),
+      ),
+  };
+});
 
 // The Insights/Sessions surfaces are heavy and not under test — stub them.
 // (`run-insights` is gone since #5271; `signalSentence` lives beside the
@@ -826,12 +841,19 @@ describe("SwarmFindingsTab", () => {
           summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
         }),
       ]);
+    // Its boundary reports through the surface's telemetry sink.
+    const reportBoundaryError = vi.fn();
+    const Services = withPageServices({
+      telemetry: { reportError: reportBoundaryError },
+    });
     const renderTab = (w: ReturnType<typeof deadWaveOf>) => (
-      <SwarmFindingsTab
-        wave={w}
-        waveSignals={{ ...waveSignals, candidates: [] }}
-        personas={personas}
-      />
+      <Services>
+        <SwarmFindingsTab
+          wave={w}
+          waveSignals={{ ...waveSignals, candidates: [] }}
+          personas={personas}
+        />
+      </Services>
     );
 
     it("keeps the launch status and files nothing on a backend without the query", () => {
@@ -1138,6 +1160,31 @@ describe("SwarmFindingsTab on shared findings", () => {
       expect(screen.getByText(copy)).toBeInTheDocument();
     },
   );
+
+  it("renders the automatic analysis daily-cap LimitNotice when skipped for auto_limit_reached", () => {
+    render(
+      <SwarmFindingsTab
+        wave={wave()}
+        waveSignals={waveSignals}
+        personas={personas}
+        journeyFindingsJob={{
+          status: "skipped",
+          errorCode: "auto_limit_reached",
+          updatedAt: 0,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Daily AI analysis limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/12\/day on Free, 50\/day on Pro/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Manual analysis is still available/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/25 free|unlimited/i)).not.toBeInTheDocument();
+  });
 
   it("says nothing about a completed analysis job", () => {
     render(

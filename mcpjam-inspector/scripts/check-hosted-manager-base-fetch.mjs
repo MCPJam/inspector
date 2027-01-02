@@ -79,6 +79,7 @@ const GUARDED_DIRS = [
 const ALLOWED = new Set(
   [
     join(serverDir, "routes", "web", "auth.ts"),
+    join(serverDir, "routes", "shared", "conformance-events.ts"),
     join(serverDir, "routes", "web", "mcpjam-agent.ts"),
     join(serverDir, "routes", "v1", "agent.ts"),
     join(serverDir, "services", "evals", "route-helpers.ts"),

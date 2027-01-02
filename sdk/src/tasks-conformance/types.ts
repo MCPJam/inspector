@@ -15,11 +15,6 @@ export const MCP_TASKS_CHECK_CATEGORIES = ["creation", "lifecycle"] as const;
 
 export type MCPTasksCheckCategory = (typeof MCP_TASKS_CHECK_CATEGORIES)[number];
 
-import {
-  NEW_MCP_TASKS_CHECK_IDS,
-  NEW_MCP_TASKS_TOOL_CHECK_IDS,
-} from "../conformance-new-check-ids.js";
-
 export const MCP_TASKS_CHECK_IDS = [
   "tasks-result-type-discipline",
   "tasks-undeclared-creation-refused",
@@ -41,15 +36,19 @@ export const MCP_TASKS_CHECK_IDS = [
   "tasks-update-ack-shape",
   "tasks-ttl-integer-shape",
   "tasks-undeclared-capability-names-requirements",
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
+  "tasks-input-request-key-not-reused",
+  "tasks-input-request-key-one-request",
+  "tasks-input-request-keys-unique",
+  "tasks-input-requests-complete",
+  "tasks-listen-no-progress-or-log",
+  "tasks-partial-update-keeps-unanswered",
+  // Needs no task of its own: it asks about an id the server never issued.
+  "tasks-undeclared-unknown-task-rejected",
 ] as const;
 
-/**
- * Every Tasks check id: the main list, plus the checks behind the
- * `conformance-new-checks` flag ({@link NEW_MCP_TASKS_CHECK_IDS}).
- */
-export type MCPTasksCheckId =
-  | (typeof MCP_TASKS_CHECK_IDS)[number]
-  | (typeof NEW_MCP_TASKS_CHECK_IDS)[number];
+export type MCPTasksCheckId = (typeof MCP_TASKS_CHECK_IDS)[number];
 
 /** Checks whose setup includes a tool call or a task created by one. */
 export const MCP_TASKS_TOOL_CHECK_IDS = [
@@ -64,15 +63,18 @@ export const MCP_TASKS_TOOL_CHECK_IDS = [
   "tasks-update-ack-shape",
   "tasks-ttl-integer-shape",
   "tasks-undeclared-capability-names-requirements",
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
+  "tasks-input-request-key-not-reused",
+  "tasks-input-request-key-one-request",
+  "tasks-input-request-keys-unique",
+  "tasks-input-requests-complete",
+  "tasks-listen-no-progress-or-log",
+  "tasks-partial-update-keeps-unanswered",
 ] as const satisfies readonly MCPTasksCheckId[];
-export type MCPTasksToolCheckId =
-  | (typeof MCP_TASKS_TOOL_CHECK_IDS)[number]
-  | (typeof NEW_MCP_TASKS_TOOL_CHECK_IDS)[number];
+export type MCPTasksToolCheckId = (typeof MCP_TASKS_TOOL_CHECK_IDS)[number];
 export function isTasksToolCheck(id: string): id is MCPTasksToolCheckId {
-  return (
-    MCP_TASKS_TOOL_CHECK_IDS.some((check) => check === id) ||
-    NEW_MCP_TASKS_TOOL_CHECK_IDS.some((check) => check === id)
-  );
+  return MCP_TASKS_TOOL_CHECK_IDS.some((check) => check === id);
 }
 export function taskCheckUsesInput(id: string): boolean {
   return [
@@ -96,8 +98,6 @@ export type MCPTasksCheckOverrides = Partial<
 >;
 export interface MCPTasksRunOptions {
   protocolVersion?: import("../mcp-client-manager/mcp-protocol-version.js").McpProtocolVersion;
-  /** Whether the checks behind the `conformance-new-checks` flag may run. */
-  newChecks?: boolean;
   checkIds?: MCPTasksCheckId[];
   readinessIds?: MCPTasksReadinessId[];
   toolName?: string;
@@ -249,12 +249,6 @@ export type MCPTasksConformanceConfig = MCPServerConfig & {
    */
   __suppressTelemetry?: boolean;
   /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
-  /**
    * Run only these checks. A renamed id
    * ({@link RENAMED_MCP_TASKS_CHECK_IDS}) runs the check under its new name. A
    * removed id ({@link REMOVED_MCP_TASKS_CHECK_IDS}) is dropped: nothing runs
@@ -283,7 +277,9 @@ export type MCPTasksConformanceConfig = MCPServerConfig & {
   pollTimeoutMs?: number;
   /**
    * Responses to submit when the probed task reports `input_required`, keyed by
-   * `inputRequests` key.
+   * `inputRequests` key. On 2026-07-28 they also answer what the server asks at
+   * the tool call, before it makes the task, and the checks that send them
+   * declare form-mode `elicitation` on every request.
    *
    * OPT-IN, for the same reason the protocol suite's fixtures are: what a task
    * is asking for is server-defined, and inventing an answer would submit
@@ -302,8 +298,6 @@ export interface NormalizedMCPTasksConformanceConfig {
   target: string;
   timeout: number;
   pollTimeoutMs: number;
-  /** See {@link MCPTasksConformanceConfig.__newChecks}. */
-  newChecks?: boolean;
   checkIds?: MCPTasksCheckId[];
   /** @see {@link MCPTasksConformanceConfig.readinessIds} */
   readinessIds?: MCPTasksReadinessId[];
@@ -314,7 +308,24 @@ export interface NormalizedMCPTasksConformanceConfig {
   inputResponses?: Record<string, unknown>;
 }
 
+/** State between Inspector polls. Never carry credentials or original RPC bodies. */
+export interface TaskPollCursor {
+  taskId: string;
+  wire: "extension" | "legacy";
+  nextPollAt: number;
+  intervalMs?: number;
+  parked: number;
+  answered: string[];
+  inputKeys?: string[];
+  timeline: Array<
+    | { kind: "read"; status: string; requests: Record<string, string> }
+    | { kind: "answered"; keys: string[] }
+  >;
+}
+
 export interface MCPTasksConformanceResult {
+  /** Present only on an unfinished, single-group Inspector step. */
+  nextPoll?: TaskPollCursor;
   /**
    * True ONLY when `outcome` is `"passed"`: every selected check either ran and
    * passed or was inapplicable to this server. A check that could not run keeps

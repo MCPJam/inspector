@@ -3,7 +3,11 @@ import {
   rebuildStrictPostHogEvent,
 } from "../../shared/strict-posthog.js";
 import { isLocalWebhookTelemetryEvent } from "../../shared/local-webhook-telemetry.js";
-import { relayEventMetadata, relayPromptId } from "./relay-event-metadata.js";
+import {
+  relayAttemptId,
+  relayEventMetadata,
+  relayPromptId,
+} from "./relay-event-metadata.js";
 import {
   captureContextKey,
   CONSERVATIVE_TELEMETRY_POLICY,
@@ -50,9 +54,10 @@ export type ResolvePolicy = (
   context: Pick<TelemetryCaptureContext, "projectIds" | "organizationIds">,
 ) => Promise<TelemetryPolicyResolution>;
 
-/** Anything short of full recording with full identity. */
+/** A client address can accompany only a fully eligible request. */
 export function isRestricted(policy: TelemetryPolicy): boolean {
   return (
+    policy.suppressClientLocation === true ||
     policy.content === "strict" ||
     policy.recording !== "full" ||
     policy.identity !== "full"
@@ -287,16 +292,25 @@ export function applyEventPolicy(
   policy: TelemetryPolicy,
   declared: TelemetryRecording | null,
   actorId?: string,
+  landingHost?: string,
 ): unknown {
   if (!isRecord(event)) return null;
   const autoOAuthPrompt = isAutoOAuthPromptEvent(event.event);
   if (
     policy.content === "strict" ||
+    event.event === "tunnel_lifecycle" ||
     isLocalWebhookTelemetryEvent(event.event) ||
     autoOAuthPrompt
   ) {
-    const rebuilt = rebuildStrictPostHogEvent(event, actorId);
+    const rebuilt = rebuildStrictPostHogEvent(event, actorId, landingHost);
     if (!rebuilt) return null;
+    if (event.event === "tunnel_lifecycle") {
+      const id = relayAttemptId(
+        isRecord(event.properties) ? event.properties.attempt_id : null,
+      );
+      if (!id) return null;
+      rebuilt.properties.attempt_id = id;
+    }
     if (autoOAuthPrompt) {
       const promptId = relayPromptId(
         isRecord(event.properties) ? event.properties.prompt_id : null,
@@ -365,20 +379,51 @@ export function restrictPoliciesAtSend(
   decision: PolicyDecision,
   live: string | undefined,
 ): PolicyDecision {
-  return live === "full"
-    ? decision
-    : {
-        ...decision,
-        policies: decision.policies.map((policy) =>
-          mostRestrictivePolicy(policy, CONSERVATIVE_TELEMETRY_POLICY),
-        ),
-      };
+  if (live === "full") return decision;
+  return {
+    ...decision,
+    policies: decision.policies.map((policy) =>
+      live === "full-no-location"
+        ? { ...policy, suppressClientLocation: true }
+        : mostRestrictivePolicy(policy, CONSERVATIVE_TELEMETRY_POLICY),
+    ),
+  };
+}
+
+export function isLocationField(key: string): boolean {
+  return /^\$(?:initial_)?(?:ip$|geoip_)/i.test(key);
+}
+
+/**
+ * Only called on the relay's private decoded payload, before serialization.
+ * Person updates can be attached to the envelope, event or properties.
+ * Keep a replay's opaque recording out of the metadata walk.
+ */
+export function stripLocationFields(metadata: Json, recording?: unknown): void {
+  const pending: unknown[] = [metadata];
+  while (pending.length) {
+    const node = pending.pop();
+    if (node === recording) continue;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item !== null && typeof item === "object") pending.push(item);
+      }
+    } else if (isRecord(node)) {
+      for (const key of Object.keys(node)) {
+        if (isLocationField(key)) delete node[key];
+        else if (typeof node[key] === "object") pending.push(node[key]);
+      }
+    }
+  }
 }
 
 /** A mixed batch cannot use the relay's address as a full row's client location. */
 export function disableEventGeoip(event: Record<string, unknown>): void {
-  const properties = isRecord(event.properties) ? { ...event.properties } : {};
-  delete properties.$ip;
+  const properties = isRecord(event.properties) ? event.properties : {};
+  stripLocationFields(
+    event,
+    event.event === "$snapshot" ? properties.$snapshot_data : undefined,
+  );
   properties.$geoip_disable = true;
   event.properties = properties;
 }

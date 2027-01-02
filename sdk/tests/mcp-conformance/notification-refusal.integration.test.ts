@@ -21,10 +21,12 @@ type Mode =
   | "400-jsonrpc"
   | "200-error"
   | "200-error-sse"
+  | "200-error-bare"
   | "200-empty"
   | "204"
   | "500"
   | "gateway-502"
+  | "gateway-502-json"
   | "rate-limit"
   | "login"
   | "notification-401"
@@ -44,6 +46,9 @@ function notificationAnswer(mode: Mode): Response {
       return Response.json(REFUSAL, { status: 400 });
     case "200-error":
       return Response.json(REFUSAL, { status: 200 });
+    case "200-error-bare":
+      // An `error` object with no `jsonrpc: "2.0"`: not a JSON-RPC message.
+      return Response.json({ error: REFUSAL.error }, { status: 200 });
     case "200-error-sse":
       return new Response(`data: ${JSON.stringify(REFUSAL)}\n\n`, {
         headers: { "Content-Type": "text/event-stream" },
@@ -56,6 +61,8 @@ function notificationAnswer(mode: Mode): Response {
       return new Response("Internal error", { status: 500 });
     case "gateway-502":
       return new Response("<html>Bad gateway</html>", { status: 502 });
+    case "gateway-502-json":
+      return Response.json({ message: "Bad gateway" }, { status: 502 });
     case "rate-limit":
       return new Response("Slow down", { status: 429 });
     case "notification-401":
@@ -88,7 +95,7 @@ interface Sent {
 async function run(
   version: string,
   mode: Mode = "accepts",
-  options: { newChecks?: boolean; checkIds?: string[] | null } = {}
+  options: { checkIds?: string[] | null } = {}
 ) {
   const sent: Sent[] = [];
   const discover = createFixtureHandler();
@@ -100,7 +107,6 @@ async function run(
     ...(checkIds ? { checkIds: checkIds as never } : {}),
     readinessIds: [],
     checkTimeout: 5_000,
-    ...(options.newChecks === false ? {} : { __newChecks: true }),
     fetchFn: async (input, init) => {
       const req = new Request(input, init);
       const rawBody =
@@ -232,6 +238,35 @@ describe(ID, () => {
       }
     );
 
+    it.each(LEGACY_VERSIONS)(
+      "is the only check that fails a refusal on HTTP 200 on %s",
+      async (version) => {
+        const { result } = await run(version, "200-error", {
+          checkIds: [ID, "notification-post-accepted"],
+        });
+        const byId = (id: string) =>
+          result.checks.find((check) => check.id === id);
+        expect(byId(ID)?.status).toBe("failed");
+        expect(byId("notification-post-accepted")).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+        });
+      }
+    );
+
+    it("leaves a 200 error body that is not JSON-RPC to Notification POST Accepted", async () => {
+      const { result } = await run("2025-11-25", "200-error-bare", {
+        checkIds: [ID, "notification-post-accepted"],
+      });
+      const byId = (id: string) =>
+        result.checks.find((check) => check.id === id);
+      expect(byId(ID)).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+      expect(byId("notification-post-accepted")?.status).toBe("failed");
+    });
+
     it("passes another HTTP error status the server sends (500)", async () => {
       const { check } = await run(MODERN, "500");
       expect(check).toMatchObject({
@@ -240,7 +275,7 @@ describe(ID, () => {
       });
     });
 
-    it.each(["gateway-502", "rate-limit"] as const)(
+    it.each(["gateway-502", "gateway-502-json", "rate-limit"] as const)(
       "is could-not-run when something in front of the server answered (%s)",
       async (mode) => {
         const { check } = await run("2025-06-18", mode);
@@ -379,25 +414,19 @@ describe(ID, () => {
     });
   });
 
-  describe("behind the conformance-new-checks flag", () => {
+  describe("in a default run", () => {
     const fixtureFetch = () => {
       const handler = createFixtureHandler();
       return (input: RequestInfo | URL, init?: RequestInit) =>
         handler.fetch(new Request(input, init));
     };
 
-    it("is not in the main check list", () => {
-      expect(MCP_CHECK_IDS as readonly string[]).not.toContain(ID);
+    it("is in the main check list", () => {
+      expect(MCP_CHECK_IDS as readonly string[]).toContain(ID);
     });
 
-    it("is refused by id without the flag", async () => {
-      await expect(
-        run("2025-11-25", "accepts", { newChecks: false })
-      ).rejects.toThrow(`Unknown MCP conformance check id: ${ID}`);
-    });
-
-    it("is left out of a default transport run without the flag, and in it with the flag", async () => {
-      const off = await new MCPConformanceTest({
+    it("runs in a default transport run", async () => {
+      const result = await new MCPConformanceTest({
         serverUrl: "http://localhost/mcp",
         protocolVersion: MODERN,
         categories: ["transport"],
@@ -405,18 +434,7 @@ describe(ID, () => {
         checkTimeout: 5_000,
         fetchFn: fixtureFetch(),
       }).run();
-      expect(off.checks.map((check) => check.id)).not.toContain(ID);
-
-      const on = await new MCPConformanceTest({
-        serverUrl: "http://localhost/mcp",
-        protocolVersion: MODERN,
-        categories: ["transport"],
-        readinessIds: [],
-        checkTimeout: 5_000,
-        __newChecks: true,
-        fetchFn: fixtureFetch(),
-      }).run();
-      expect(on.checks.map((check) => check.id)).toContain(ID);
+      expect(result.checks.map((check) => check.id)).toContain(ID);
     });
   });
 });

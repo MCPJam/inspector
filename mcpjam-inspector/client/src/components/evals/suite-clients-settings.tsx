@@ -377,7 +377,7 @@ function describeSetup(row: ProjectEnvironmentView): string {
         }`
       : null,
     c.skillScope ? "all shared Library skills" : null,
-    c.serverSkillSelection ? "server skills" : null,
+    c.serverSkillSelection || c.evalServerSkillSelection?.length ? "server skills" : null,
     c.secretSelection ? "secrets" : null,
     c.pluginVersionIds
       ? `${c.pluginVersionIds.length} plugin${
@@ -618,6 +618,8 @@ export function SuiteClientsSettings({
           disabled={disabled}
           editable={lossless}
           scopeOffered={capabilities?.allSharedLibrarySkillScope === true}
+          allowEvalServerSkills={attached.length > 0 &&
+            attached.every((row) => hosts.find((host) => host.hostId === row.hostId)?.runtime === null)}
           onEdit={(skills) => void commit(selections, { skills })}
         />
       </div>

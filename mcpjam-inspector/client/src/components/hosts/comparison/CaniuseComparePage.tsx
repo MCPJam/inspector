@@ -1,3 +1,5 @@
+import { useCaniuseTheme, useCaniuseMode } from "@/lib/use-caniuse-theme";
+import type { ThemeMode } from "@/types/preferences/theme";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
@@ -14,17 +16,22 @@ import {
   reconcileHostCompareSelection,
 } from "./host-compare-selection";
 import {
-  CANIUSE_EXTENSIONS,
-  publicCaniuseFieldsWithData,
+  caniuseFieldsWithData,
   sortCaniusePresetHosts,
 } from "./caniuse-capability-catalog";
 import { CaniuseCompareIntro } from "./CaniuseCompareIntro";
 import { buildCaniuseMatrixFields } from "./caniuse-matrix-fields";
 import { buildCaniuseSummaries, caniuseAdoptionColumn } from "./caniuse-adoption-column";
+import { ToolResultEvidence } from "./ToolResultEvidence";
 import { CaniuseClientPicker } from "./CaniuseClientPicker";
 import { CaniuseSite } from "./CaniuseSite";
 import { HostConfigComparisonMatrix } from "./host-config-comparison-matrix";
-import { buildShareComparisonUrl, fieldSearchQueryFromParams, ShareComparisonDialog } from "./HostConfigCompareView";
+import {
+  buildShareComparisonUrl,
+  capabilityFieldIdFromParams,
+  fieldSearchQueryFromParams,
+  ShareComparisonDialog,
+} from "./HostConfigCompareView";
 import { CaniuseCapabilitySearch } from "./CaniuseCapabilitySearch";
 import { CaniuseImageShareDialog } from "./CaniuseShareDialog";
 import { drawCaniuseComparisonCard } from "./caniuse-comparison-card";
@@ -32,6 +39,8 @@ import { drawCaniuseComparisonCard } from "./caniuse-comparison-card";
 const DEFAULT_CLIENTS = ["preset:claude", "preset:chatgpt", "preset:cursor"];
 
 export function CaniuseComparePage() {
+  const [showEvidence, setShowEvidence] = useState(false);
+  const theme = useCaniuseTheme();
   const { catalog } = useHostCatalog();
   const source = catalog ?? bundledHostCompatCatalog();
   const { hosts, subjects } = useMemo(
@@ -42,14 +51,9 @@ export function CaniuseComparePage() {
     () => sortCaniusePresetHosts(hosts).map(({ hostId }) => subjects[hostId]),
     [hosts, subjects],
   );
-  const fields = useMemo(
-    () => [
-      ...publicCaniuseFieldsWithData(subjects),
-      ...CANIUSE_EXTENSIONS.map(({ field }) => field),
-    ],
-    [subjects],
-  );
+  const fields = useMemo(() => caniuseFieldsWithData(subjects), [subjects]);
   const { params, query, updateQuery, updateSelection } = useCompareParams();
+  const capabilityFieldId = capabilityFieldIdFromParams(params);
   const location = useLocation();
   const known = new Set(clients.map(({ hostId }) => hostId));
   const pinnedIds = reconcileHostCompareSelection(
@@ -69,8 +73,14 @@ export function CaniuseComparePage() {
   const summaries = useMemo(() => buildCaniuseSummaries(fields, clients), [fields, clients]);
   const protocol = fields.find((field) => field.id === "supportedProtocolVersions");
   const matrixFields = useMemo(
-    () => buildCaniuseMatrixFields(fields, protocol, protocol ? summaries.get(protocol.id)?.slices ?? [] : [], query),
-    [fields, protocol, summaries, query],
+    () => buildCaniuseMatrixFields(
+      fields,
+      protocol,
+      protocol ? summaries.get(protocol.id)?.slices ?? [] : [],
+      query,
+      capabilityFieldId,
+    ),
+    [fields, protocol, summaries, query, capabilityFieldId],
   );
   const summaryColumn = useMemo(() => caniuseAdoptionColumn(summaries, protocol), [summaries, protocol]);
 
@@ -91,8 +101,8 @@ export function CaniuseComparePage() {
   });
 
   return (
-    <CaniuseCompareIntro eligible={location.key === "default" && !params.size} subjects={subjects}>
-      <CaniuseSite current="compare">
+    <CaniuseCompareIntro mode={theme.mode} eligible={location.key === "default" && !params.size} subjects={subjects}>
+      <CaniuseSite theme={theme} current="compare">
         <div className="caniuse-reveal">
           <div className="pb-10 pt-12 sm:pb-14 sm:pt-20">
             <div className="caniuse-hero relative z-50 flex flex-wrap items-baseline gap-x-[0.23em] gap-y-1 font-bold">
@@ -109,12 +119,25 @@ export function CaniuseComparePage() {
             selected={selected}
             onChange={updateSelection}
           />
+          <details onToggle={(event) => setShowEvidence(event.currentTarget.open)} id="tool-result-evidence" className="my-4 rounded-xl border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-medium">Model visibility and output limits</summary>
+            {showEvidence && <div className="mt-3">
+              <ToolResultEvidence clients={selected.map(({hostId, hostName}) => ({
+                id: hostId.replace(/^preset:/, ""), name: hostName,
+              }))} />
+              <details className="mt-4">
+                <summary className="cursor-pointer text-xs font-medium">Pi measurements for direct and code modes</summary>
+                <ToolResultEvidence clients={[{ id: "pi", name: "Pi" }]} />
+              </details>
+            </div>}
+          </details>
           <CaniuseMatrixPanel
             fields={fields}
             matrixFields={matrixFields}
             selected={selected}
             selectedIds={selectedIds}
             query={query}
+            capabilityFieldId={capabilityFieldId}
             updateQuery={updateQuery}
             summaryColumn={summaryColumn}
           />
@@ -153,21 +176,23 @@ function useCompareParams() {
 }
 
 function CaniuseMatrixPanel({
-  fields, matrixFields, selected, selectedIds, query, updateQuery, summaryColumn,
+  fields, matrixFields, selected, selectedIds, query, capabilityFieldId, updateQuery, summaryColumn,
 }: {
   fields: readonly HostConfigFieldDef[];
   matrixFields: readonly HostConfigFieldDef[];
   selected: readonly HostComparisonSubject[];
   selectedIds: readonly string[];
   query: string;
+  capabilityFieldId: string | null;
   updateQuery: (query: string) => void;
   summaryColumn: ReturnType<typeof caniuseAdoptionColumn>;
 }) {
+  const mode = useCaniuseMode();
   const [showDescriptions, setShowDescriptions] = useState(false);
   const stacked = useIsMobile();
   const drawComparison = useCallback(
-    (canvas: HTMLCanvasElement, signal: AbortSignal) =>
-      drawCaniuseComparisonCard(canvas, selected, matrixFields, query, signal),
+    (canvas: HTMLCanvasElement, signal: AbortSignal, artworkMode: ThemeMode) =>
+      drawCaniuseComparisonCard(canvas, selected, matrixFields, query, signal, artworkMode),
     [selected, matrixFields, query],
   );
   return (
@@ -182,7 +207,7 @@ function CaniuseMatrixPanel({
               selectedHostIds={selectedIds}
               searchQuery={query}
               fields={fields}
-              preserveQuery
+              capabilityFieldId={capabilityFieldId}
               copyOnShare
               iconOnly
             />
@@ -190,9 +215,10 @@ function CaniuseMatrixPanel({
           {selected.length > 0 && (
             <CaniuseImageShareDialog
               title="Share comparison"
-              url={buildShareComparisonUrl(selectedIds, query, fields, true)}
+              url={buildShareComparisonUrl(selectedIds, query, fields, capabilityFieldId)}
               post="Compare MCP client capability support on caniuse.dev"
               filename="caniuse-client-comparison.png"
+              artworkMode={mode}
               draw={drawComparison}
               iconOnly
             />
@@ -213,7 +239,7 @@ function CaniuseMatrixPanel({
             subjects={selected}
             fields={matrixFields}
             showDescriptions={showDescriptions}
-            themeMode="dark"
+            themeMode={mode}
             mobileOptimized
             stacked={stacked}
             verifyBaseUrl="https://app.mcpjam.com"

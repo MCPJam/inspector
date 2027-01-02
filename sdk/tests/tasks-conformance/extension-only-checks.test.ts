@@ -1,16 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-// The real list is empty until the first Tasks check lands behind the flag,
-// so this file gives it test-only ids. Nothing outside this file sees them.
-vi.mock("../../src/conformance-new-check-ids.js", () => ({
-  NEW_MCP_CHECK_IDS: [],
-  NEW_MCP_TASKS_CHECK_IDS: [
-    "test-new-extension-check",
-    "test-new-both-wires-check",
+// This file swaps the list of checks the rule judges for test-only ids, so
+// the tests do not depend on which real checks are in it. Nothing outside
+// this file sees them.
+vi.mock("../../src/tasks-conformance/pinned-version-skip-check-ids.js", () => ({
+  PINNED_VERSION_SKIP_CHECK_IDS: [
+    "test-extension-only-check",
+    "test-both-wires-check",
   ],
-  NEW_MCP_TASKS_TOOL_CHECK_IDS: [],
-  NEW_MCP_APPS_CHECK_IDS: [],
-  NEW_OAUTH_CHECK_IDS: [],
 }));
 vi.mock("../../src/conformance-sources.js", async (importOriginal) => {
   const actual =
@@ -19,8 +16,8 @@ vi.mock("../../src/conformance-sources.js", async (importOriginal) => {
     ...actual,
     TASKS_CHECK_SOURCES: {
       ...actual.TASKS_CHECK_SOURCES,
-      "test-new-extension-check": { modern: "https://example.test/extension" },
-      "test-new-both-wires-check": {
+      "test-extension-only-check": { modern: "https://example.test/extension" },
+      "test-both-wires-check": {
         legacy: "https://example.test/legacy",
         modern: "https://example.test/extension",
       },
@@ -37,8 +34,8 @@ import {
   type MCPTasksCheckId,
 } from "../../src/tasks-conformance/types.js";
 
-const EXTENSION_ONLY = "test-new-extension-check" as MCPTasksCheckId;
-const BOTH_WIRES = "test-new-both-wires-check" as MCPTasksCheckId;
+const EXTENSION_ONLY = "test-extension-only-check" as MCPTasksCheckId;
+const BOTH_WIRES = "test-both-wires-check" as MCPTasksCheckId;
 const LOGIN_WALL = new MCPAuthError("Unauthorized", 401);
 
 function pinnedTo(mcpProtocolVersion?: string): MCPServerConfig {
@@ -50,7 +47,7 @@ function pinnedTo(mcpProtocolVersion?: string): MCPServerConfig {
 
 describe("notApplicableOnPinnedVersion", () => {
   it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
-    "skips an extension-only new check behind a login wall on %s",
+    "skips an extension-only listed check behind a login wall on %s",
     (version) => {
       expect(
         notApplicableOnPinnedVersion(
@@ -119,7 +116,7 @@ describe("notApplicableOnPinnedVersion", () => {
     ).toBeUndefined();
   });
 
-  it("leaves a new check that also runs on the legacy wire alone", () => {
+  it("leaves a listed check that also runs on the legacy wire alone", () => {
     expect(
       notApplicableOnPinnedVersion(
         BOTH_WIRES,
@@ -129,7 +126,7 @@ describe("notApplicableOnPinnedVersion", () => {
     ).toBeUndefined();
   });
 
-  it("leaves every check in the main list alone, extension-only or not", () => {
+  it("leaves every check not in the list alone, extension-only or not", () => {
     const extensionOnly = MCP_TASKS_CHECK_IDS.filter(
       (id) => !("legacy" in TASKS_CHECK_SOURCES[id])
     );

@@ -9,6 +9,7 @@ import { afterEach, test } from "node:test";
 import { Command } from "commander";
 import type { GetClimbChangesResult } from "@mcpjam/sdk/platform";
 import { formatClimbChanges, registerClimbsCommands } from "../src/commands/climbs.js";
+import { addGlobalOptions } from "../src/lib/server-config.js";
 import { addPlatformOptions } from "../src/lib/platform-command.js";
 import { captureProcessOutput } from "./support/cli-run.js";
 
@@ -94,6 +95,7 @@ function stubFetch(read: unknown): URL[] {
 
 async function changes(...flags: string[]): Promise<string> {
   const program = new Command().name("mcpjam").exitOverride().configureOutput({ writeErr: () => {}, writeOut: () => {} });
+  addGlobalOptions(program);
   const cloud = program.command("cloud");
   addPlatformOptions(cloud);
   registerClimbsCommands(cloud);
@@ -117,6 +119,15 @@ test("changes --round asks for that round's changes", async () => {
   const printed = JSON.parse(await changes("--round", "2")) as Record<string, unknown>;
   assert.equal(asked[0]?.searchParams.get("round"), "2");
   assert.deepEqual(printed.changes, ROUND.changes);
+});
+
+test("changes --round preserves unknown skill states even when no mock fields changed", async () => {
+  const skillEvidence = { attribution: "unverified", parent: { status: "unknown" }, original: { status: "changed" } };
+  stubFetch({ ...ROUND, changes: [], skillEvidence });
+  assert.deepEqual(JSON.parse(await changes("--round", "2")).skillEvidence, skillEvidence);
+  const human = await changes("--round", "2", "--format", "human");
+  assert.match(human, /vs. parent: unknown/);
+  assert.doesNotMatch(human, /changed nothing/);
 });
 
 test("changes refuses a round that is not a whole number", async () => {

@@ -1,5 +1,6 @@
 /** Project/server scoped defaults, loaded only for servers the operator opens. */
 import { useCallback, useMemo, useState } from "react";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import { useConvex, useMutation, useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { ConformanceSelection } from "@/hooks/use-conformance-run";
@@ -14,11 +15,17 @@ import {
   type StoredConformanceProbes,
 } from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
-import { useNewChecksEnabled } from "@/components/conformance/conformance-catalogs";
+import {
+  savedEventPostsQuery,
+  type SavedEventPost,
+} from "@/components/conformance/SavedEventPosts";
 
 export type ConformanceDefaults = {
+  runTimeoutSeconds?: number;
   selection: ConformanceSelection;
   inputs: ConformanceProbes;
+  /** The POST triggers saved for the Events checks that use one, on hosted. */
+  eventPosts?: SavedEventPost[];
 };
 type ServerSettingsRow = {
   serverId: string;
@@ -58,7 +65,6 @@ export function useConformanceServerData({
   const [requested, setRequested] = useState<
     ReadonlyMap<string, { projectId: string; serverId: string }>
   >(() => new Map());
-  const newChecks = useNewChecksEnabled();
   const [snapshots, setSnapshots] = useState<
     ReadonlyMap<string, ServerSettingsRow | null>
   >(() => new Map());
@@ -79,6 +85,23 @@ export function useConformanceServerData({
     "conformanceRuns:latestRunPerServer",
     projectId ? { projectId } : "skip",
   );
+  // Overview may open on another device with no remembered server.
+  // Only the owner's matching login can load a checkpoint.
+  const findPendingTask = useCallback(async () => {
+    if (!projectId || !latestRuns || !isHostedMode()) return;
+    const candidates = latestRuns.filter((run) =>
+      run.source === "ui" && (run.status === "running" || run.status === "queued") &&
+      run.requestedSuites.includes("tasks") && run.serverId
+    ).sort((a,b) => b.createdAt - a.createdAt);
+    for (const run of candidates) {
+      const serverId = run.serverId!;
+      const saved = await client.mutation(
+        makeFunctionReference<"mutation", {projectId: string; serverId: string}, {runId: string} | null>("conformanceTaskProgress:load"),
+        { projectId, serverId },
+      );
+      if (saved?.runId === run._id) return serversById.get(serverId);
+    }
+  }, [client, latestRuns, projectId, serversById]);
   const saveSettings = useMutation(
     makeFunctionReference<"mutation">("conformanceSettings:setServerSettings"),
   );
@@ -94,15 +117,15 @@ export function useConformanceServerData({
         : result;
     const name = serversById.get(args.serverId);
     if (!name || row === undefined) continue;
-    let decoded = decodeStoredProbes(row?.defaultInputs, newChecks);
+    let decoded = decodeStoredProbes(row?.defaultInputs);
     if (decoded instanceof Error) {
       // Keep confirmed inputs visible; a new read must succeed before Run.
       row = snapshots.get(key);
       if (row === undefined) continue;
-      decoded = decodeStoredProbes(row?.defaultInputs, newChecks);
+      decoded = decodeStoredProbes(row?.defaultInputs);
       if (decoded instanceof Error) continue;
     }
-    defaults.set(name, storedSelection(row, newChecks));
+    defaults.set(name, storedSelection(row));
     inputs.set(name, decoded);
     if (row?.runTimeoutSeconds !== undefined) timeouts.set(name, row.runTimeoutSeconds);
   }
@@ -116,15 +139,24 @@ export function useConformanceServerData({
       const args = { projectId, serverId };
       setRequested((prev) => new Map(prev).set(key, args));
       const row = await client.query(settingsQuery, args);
-      const inputs = decodeStoredProbes(row?.defaultInputs, newChecks);
+      const inputs = decodeStoredProbes(row?.defaultInputs);
       if (inputs instanceof Error) throw inputs;
+      const usesPost = Object.values(inputs.eventsInput?.checkInputs ?? {}).some(
+        (check) => check?.enabled && check.trigger?.kind === "url",
+      );
+      const eventPosts =
+        usesPost && isHostedMode()
+          ? await client.query(savedEventPostsQuery, args)
+          : undefined;
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
-        selection: storedSelection(row, newChecks),
+        selection: storedSelection(row),
+        runTimeoutSeconds: row?.runTimeoutSeconds,
         inputs,
+        ...(eventPosts ? { eventPosts } : {}),
       };
     },
-    [client, projectId, serversByName, serversLoading, newChecks],
+    [client, projectId, serversByName, serversLoading],
   );
   const saveTimeout = useCallback(async (serverName: string, seconds: number | null) => {
     const serverId = serversByName.get(serverName);
@@ -146,11 +178,11 @@ export function useConformanceServerData({
         defaultChecks: definedOnly(selection, false),
         defaultAdvice: definedOnly(selection, true),
         ...(inputs !== undefined
-          ? { defaultInputs: encodeStoredProbes(inputs, newChecks) }
+          ? { defaultInputs: encodeStoredProbes(inputs) }
           : {}),
       });
     },
-    [projectId, serversByName, saveSettings, newChecks],
+    [projectId, serversByName, saveSettings],
   );
   const lastRunByServer = useMemo(
     () =>
@@ -169,6 +201,7 @@ export function useConformanceServerData({
     inputsByServer: Object.fromEntries(inputs),
     loadDefaults,
     lastRunByServer,
+    findPendingTask: latestRuns && !serversLoading ? findPendingTask : undefined,
     saveDefaults: projectId ? saveDefaults : undefined,
   };
 }

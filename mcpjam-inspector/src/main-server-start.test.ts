@@ -13,11 +13,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
  * single-instance lock.
  */
 const h = vi.hoisted(() => ({
+  version: "0.0.0-test",
   gotLock: true,
   ready: (): void => undefined,
   windows: [] as object[],
   onCreateHonoApp: (): Promise<void> | void => undefined,
   createHonoApp: vi.fn(),
+  startUpdatePolling: vi.fn(),
   dialog: vi.fn(() => 2),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   userData: "",
@@ -27,7 +29,7 @@ vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
   const app = Object.assign(new EventEmitter(), {
     isPackaged: true,
-    getVersion: () => "0.0.0-test",
+    getVersion: () => h.version,
     getPath: () => h.userData,
     getAppPath: () => h.userData,
     getName: () => "MCPJam Inspector",
@@ -52,17 +54,21 @@ vi.mock("electron", async () => {
       h.windows.push(this);
     }
   }
-  const guestSession = {
+  const createMockSession = () => ({
     setPermissionRequestHandler: vi.fn(),
     setPermissionCheckHandler: vi.fn(),
-  };
+    setDisplayMediaRequestHandler: vi.fn(),
+    setDevicePermissionHandler: vi.fn(),
+  });
+  const guestSession = createMockSession();
+  const defaultSession = createMockSession();
   return {
     app,
     BrowserWindow,
     dialog: { showMessageBoxSync: h.dialog },
     ipcMain: new EventEmitter(),
     Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn() },
-    session: { fromPartition: () => guestSession },
+    session: { defaultSession, fromPartition: () => guestSession },
     shell: { openPath: vi.fn(async () => ""), openExternal: vi.fn() },
   };
 });
@@ -70,6 +76,7 @@ vi.mock("electron-log", () => ({
   default: { ...h.log, transports: { file: {}, console: {} } },
 }));
 vi.mock("./strict-sentry.js", () => ({
+  captureDesktopStartup: vi.fn(),
   initDesktopSentry: vi.fn(),
   reportDesktopStartupFailure: vi.fn(),
 }));
@@ -99,7 +106,7 @@ vi.mock("./ipc/update/update-listeners.js", () => ({
   installUpdateOnQuit: () => false,
   setTrustedUpdateWindow: vi.fn(),
   setupAutoUpdaterEvents: vi.fn(),
-  startUpdatePolling: vi.fn(),
+  startUpdatePolling: h.startUpdatePolling,
 }));
 vi.mock("./ipc/listeners-register.js", () => ({ registerListeners: vi.fn() }));
 vi.mock("./ipc/local-harness/local-harness-listeners.js", () => ({
@@ -152,6 +159,7 @@ beforeEach(async () => {
   process.env.SERVER_PORT = String(await freePort());
   h.userData = fs.mkdtempSync(path.join(os.tmpdir(), "plb336-"));
   h.gotLock = true;
+  h.version = "0.0.0-test";
   h.windows.length = 0;
   h.onCreateHonoApp = () => undefined;
   h.createHonoApp.mockImplementation(async () => {
@@ -170,6 +178,7 @@ afterEach(async () => {
   // test's `main.ts` would answer this test's events too.
   const { app, ipcMain } = await import("electron");
   app.emit("before-quit", { preventDefault: vi.fn() });
+  vi.unstubAllGlobals();
   app.removeAllListeners();
   ipcMain.removeAllListeners();
   for (const key of Object.keys(process.env)) {
@@ -177,6 +186,77 @@ afterEach(async () => {
   }
   Object.assign(process.env, env);
   fs.rmSync(h.userData, { recursive: true, force: true });
+});
+
+it.each([false, true])(
+  "counts a primary attempt before Electron is ready (lock %s)",
+  async (lock) => {
+    h.gotLock = lock;
+    h.version = "3.37.1";
+    vi.stubGlobal("__MCPJAM_RELEASE_DESKTOP__", true);
+    process.env.DO_NOT_TRACK = "0";
+    process.env.MCPJAM_TELEMETRY_DISABLED = "0";
+    const post = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response(null, { status: 202 }),
+    );
+    vi.stubGlobal("fetch", post);
+    await import("./main");
+    const rows = post.mock.calls.flatMap(([, init]) =>
+      JSON.parse(String(init.body)),
+    );
+    expect(rows).toEqual(
+      lock
+        ? [
+            expect.objectContaining({
+              operation: "desktop.start.begin",
+              outcome: "started",
+              durationMs: 0,
+            }),
+          ]
+        : [],
+    );
+  },
+);
+
+it.each([false, true])("exports startup only from a release build (%s)", async official => {
+  h.version = "3.37.1";
+  const post = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, {status: 202}));
+  vi.stubGlobal("__MCPJAM_RELEASE_DESKTOP__", official);
+  vi.stubGlobal("fetch", post);
+  process.env.DO_NOT_TRACK = "0";
+  process.env.MCPJAM_TELEMETRY_DISABLED = "0";
+  await launch();
+  await bootstrapped();
+  const window = h.windows[0];
+  if (!window || !("webContents" in window) || !(window.webContents instanceof (await import("node:events")).EventEmitter)) {
+    throw new Error("missing renderer");
+  }
+  window.webContents.emit("did-finish-load");
+  await new Promise(resolve => setTimeout(resolve, 350));
+  const rows = post.mock.calls.flatMap(([,init]) => JSON.parse(String(init.body)));
+  expect(rows.map((row) => row.operation)).toEqual(
+    official
+      ? [
+          "desktop.start.begin",
+          "embedded.start",
+          "desktop.start",
+          "renderer.load",
+        ]
+      : [],
+  );
+  expect(JSON.stringify(rows)).not.toContain("session-token");
+});
+
+it("starts update polling once at readiness, before the server starts", async () => {
+  await import("./main");
+  expect(h.startUpdatePolling).not.toHaveBeenCalled();
+
+  h.ready();
+  await bootstrapped();
+
+  expect(h.startUpdatePolling).toHaveBeenCalledTimes(1);
+  expect(h.startUpdatePolling).toHaveBeenCalledBefore(h.createHonoApp);
 });
 
 it("starts one server when macOS emits activate during launch", async () => {
@@ -232,6 +312,7 @@ it("does not start a server in an instance that lost the single-instance lock", 
     false,
   );
   expect(h.createHonoApp).not.toHaveBeenCalled();
+  expect(h.startUpdatePolling).not.toHaveBeenCalled();
   expect(h.windows).toHaveLength(0);
 });
 

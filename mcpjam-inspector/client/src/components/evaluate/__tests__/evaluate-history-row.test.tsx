@@ -86,6 +86,27 @@ describe("Evaluate history rows", () => {
     expect(historyResult([])).toBe("No result");
   });
 
+  it.each([
+    ["passed", "Passed", "bg-success/15", "text-foreground"],
+    ["failed", "Failed", "bg-destructive/10", "text-result-fail"],
+  ] as const)("renders the shared badge for a %s run", (result, label, tint, text) => {
+    render(
+      <table>
+        <tbody>
+          <EvaluateHistoryRow
+            rows={[row({ result })]}
+            details={new Map()}
+            historyRows={new Map()}
+          />
+        </tbody>
+      </table>,
+    );
+    const badge = screen.getByText(label);
+    expect(badge).toHaveAttribute("data-slot", "result-badge");
+    expect(badge).toHaveClass("uppercase", tint, text);
+    expect(badge.querySelector("svg")).toBeNull();
+  });
+
   it("keeps zero measurements distinct from missing data and supports keyboard navigation", async () => {
     const run = row();
     const onOpen = vi.fn();

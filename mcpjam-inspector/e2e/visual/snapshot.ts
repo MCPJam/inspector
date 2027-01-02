@@ -1,5 +1,5 @@
 import { expect, takeSnapshot } from "@chromatic-com/playwright";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 
 export async function captureApp(
   page: Page,
@@ -7,6 +7,8 @@ export async function captureApp(
   screen: string,
   theme: string,
   failures: string[],
+  // The element whose `dark` class carries the theme.
+  themeRoot: Locator = page.locator("html"),
 ) {
   await page.mouse.move(0, 0);
   await page.evaluate(async () => {
@@ -21,7 +23,7 @@ export async function captureApp(
         .map((animation) => animation.finished),
     );
   });
-  await expect(page.locator("html")).toHaveClass(
+  await expect(themeRoot).toHaveClass(
     theme === "dark" ? /dark/ : /^(?!.*\bdark\b).*$/,
   );
   expect(failures).toEqual([]);

@@ -145,6 +145,7 @@
   "/api-reference/evals/run-an-eval-suite-on-a-repositorys-pull-requests",
   "/api-reference/execution/act-on-a-retained-widget",
   "/api-reference/execution/call-a-tool",
+  "/api-reference/execution/call-a-tool-with-an-account",
   "/api-reference/execution/close-a-retained-widget-session",
   "/api-reference/execution/create-a-retained-widget-session",
   "/api-reference/execution/read-a-retained-widget-snapshot",

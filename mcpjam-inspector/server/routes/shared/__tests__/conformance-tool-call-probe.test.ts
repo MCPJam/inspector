@@ -50,6 +50,25 @@ describe("runProtocolConformance tool-call probe", () => {
     });
   });
 
+  it("sends S124's own tool next to the shared tools/call fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      toolCallProbe: { toolName: "weather" },
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
+    });
+    expect(configs[0]).toMatchObject({
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
+      fixtures: { toolCalls: [{ toolName: "weather" }] },
+    });
+  });
+
   it("sends the named tool to the SDK as its one tools/call fixture", async () => {
     configs.length = 0;
     await runProtocolConformance({

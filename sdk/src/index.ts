@@ -7,6 +7,9 @@
 // The Node resolver for every MCPJam request this entry can make, the IT
 // settings file and its lock included.
 import "./deployment/node-entry.js";
+import "./internal/tool-name-reporter-node.js";
+export { nodeBackendFetch } from "./deployment/node-backend-fetch.js";
+export { withCliTelemetryPolicy } from "./internal/sentry-boundary.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
@@ -176,14 +179,38 @@ export type {
 // MCP Events conformance (profile-aware; Node-only receiver).
 export {
   runEventsConformance,
+  createEventsConformanceInbox,
   startEventsConformanceReceiver,
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
   EVENTS_CHECK_IDS,
   EVENTS_WEBHOOK_CHECK_IDS,
+  EVENTS_POLL_CHECK_IDS,
+  EVENTS_PUSH_CHECK_IDS,
+  EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_AND_SHOULDS_ENV,
+  conformanceEventsEnabled,
+  conformanceEventsPushAndShouldsEnabled,
+  EVENTS_RULE_CHECK_CATALOG,
+  EVENTS_RULE_CHECK_IDS,
+  EVENTS_RULE_CHECK_TITLES,
+  eventsConformanceCheckIds,
 } from "./events-conformance/index.js";
 export type {
   EventsConformanceConfig,
   EventsConformanceReceiver,
+  EventsConformanceReceiverPort,
   EventsConformanceResult,
+  EventsConformanceTrigger,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTriggerJournalEntry,
+  EventsConformanceActionPreview,
+  EventsConformanceDeliveryEvidence,
+  EventsConformanceProgressEvent,
+  ReceiverObservation,
+  ReceiverRejection,
   EventsCheckResult,
   EventsCheckId,
 } from "./events-conformance/index.js";
@@ -448,6 +475,7 @@ export type {
   ServerSnapshotDependencies,
 } from "./server-snapshot.js";
 export {
+  diffRoundSkills,
   diffServerSnapshots,
   collectAndDiffServerSnapshot,
   buildServerDiffReport,
@@ -554,12 +582,17 @@ export type {
 export {
   LOCAL_EVAL_RUN_REPORT_KIND,
   LOCAL_VERDICT_AUTHORITY,
+  SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
   SUITE_FILE_RUN_DEFAULT_CONCURRENCY,
   SUITE_FILE_RUN_DEFAULT_ITERATION_TIMEOUT_MS,
   SUITE_FILE_RUN_DEFAULT_MAX_STEPS,
   SUITE_FILE_RUN_DEFAULT_SETUP_TIMEOUT_MS,
   SUITE_FILE_RUN_ERROR_CODES,
   SuiteFileRunError,
+  applyUploadOutcomeToReport,
+  buildEvalIterationsCommand,
+  buildEvalTraceCommand,
+  buildRegisterSuiteCommand,
   createSuiteFileRunner,
   formatLocalEvalRunSummary,
   isLocalEvalRunReport,
@@ -568,13 +601,23 @@ export {
   platformCaseFromSuiteFileCase,
   runSuiteFile,
   suiteFileSourceHash,
+  uploadLocalEvalRun,
 } from "./suite-file-run/index.js";
 export type {
   LocalEvalRunMetadata,
   LocalEvalRunReport,
+  LocalEvalRunReporter,
+  LocalEvalRunUploadContext,
+  LocalEvalRunUploadOutcome,
   McpjamInferenceConnection,
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineInput,
+  SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngineResult,
+  SuiteFileLocalHarness,
+  SuiteFileLocalHarnessCheck,
   SuiteFileCaseRun,
   SuiteFileImportApproval,
   SuiteFileInferenceMode,
@@ -714,6 +757,33 @@ export type {
   EvalRunDecisionSummary,
   EvalRunDecisionVerdict,
 } from "./contract/index.js";
+export {
+  creditRecoveryOfIterations,
+  creditRecoveryOfRefusal,
+  formatCreditRecovery,
+  parseCreditRecovery,
+} from "./contract/index.js";
+export type { CreditRecovery } from "./contract/index.js";
+export { readEvalRunCreditRecovery } from "./eval-credit-recovery.js";
+export {
+  INCOMPLETE_CASES_LIMIT,
+  incompleteCasesOfIterations,
+  incompleteCasesOfRun,
+  isCreditBlock,
+  parseResumeSelection,
+  readEvalRunIncompleteCases,
+  replayLaunchResumeInstruction,
+  RESUME_SOURCE_TOO_LARGE,
+  resumeWithheldOf,
+  stoppedRunResumeInstruction,
+} from "./eval-credit-resume.js";
+export type {
+  EvalResumeInstruction,
+  EvalResumeSelection,
+  EvalResumeWithheld,
+  IncompleteEvalCase,
+  IncompleteEvalCases,
+} from "./eval-credit-resume.js";
 export type {
   EvalDecisionSummary,
   EvalDecisionSummaryCase,
@@ -960,6 +1030,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
@@ -971,26 +1042,6 @@ export type {
 } from "./conformance-score.js";
 // The frozen scored-check manifest a score is computed over, plus the identity
 // stamp that says which questions a given number came from.
-// Checks behind the `conformance-new-checks` flag: the lists, the flag key and
-// the helpers a host uses to hide them.
-export {
-  CONFORMANCE_NEW_CHECKS_FLAG,
-  NEW_CONFORMANCE_CHECK_IDS,
-  NEW_MCP_APPS_CHECK_IDS,
-  NEW_MCP_CHECK_IDS,
-  NEW_MCP_TASKS_CHECK_IDS,
-  NEW_MCP_TASKS_TOOL_CHECK_IDS,
-  NEW_OAUTH_CHECK_IDS,
-  isNewCheckId,
-  isVisibleCheckId,
-  visibleCheckIds,
-  visibleMcpAppsCheckIds,
-  visibleMcpCheckIds,
-  visibleMcpTasksCheckIds,
-  withoutHiddenCheckIds,
-} from "./conformance-new-checks.js";
-export type { ConformanceNewCheckSuite } from "./conformance-new-checks.js";
-
 export {
   buildConformanceProfileStamp,
   conformanceProfile,
@@ -1007,6 +1058,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 export {
   buildConformanceRunReport,
@@ -1222,6 +1289,25 @@ export type {
   EvalSuiteResult,
   TestResult,
 } from "./EvalSuite.js";
+
+// The events an eval run sends to `onEvent`
+export type {
+  EvalCaseFinishEvent,
+  EvalCaseStartEvent,
+  EvalExecutionFinishEvent,
+  EvalIdentityEvent,
+  EvalIterationFinishEvent,
+  EvalIterationRef,
+  EvalIterationStartEvent,
+  EvalObserverCallback,
+  EvalObserverError,
+  EvalRunEvent,
+  EvalRunEventBase,
+  EvalRunFinishEvent,
+  EvalRunStartEvent,
+  EvalRunTermination,
+  EvalSetupEvent,
+} from "./eval-run-event-types.js";
 
 // Eval reporting APIs (DX-first ingestion)
 export {
@@ -2409,6 +2495,8 @@ export {
   isTasksToolCheck,
   planTasksConformance,
   validateTaskOverrides,
+  combineTaskSteps,
+  unfinishedTaskChecks,
   mergeTasksConformanceResults,
   taskGroupFailure,
 } from "./tasks-conformance/index.js";
@@ -2416,6 +2504,7 @@ export type {
   MCPTasksToolCheckId,
   MCPTasksToolSetup,
   MCPTasksCheckOverrides,
+  TaskPollCursor,
   MCPTasksRunOptions,
   MCPTasksRunGroup,
 } from "./tasks-conformance/index.js";
@@ -2423,3 +2512,9 @@ export type {
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
 export * from "./server-card/index.js";
+
+export { interruptedEventsResult } from "./events-conformance/interrupted.js";
+export { createEventsDeadline } from "./events-conformance/deadline.js";
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
+export { eventsCheckInputsSchema, eventsModeTargetSchema } from "./events-conformance/check-inputs.js";
+export { planEventsChecks } from "./events-conformance/catalog.js";

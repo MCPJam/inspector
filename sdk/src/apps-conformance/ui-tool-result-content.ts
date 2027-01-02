@@ -177,12 +177,15 @@ export function gradeUiToolResultContent(
   const violations: string[] = [];
   const unrun: string[] = [];
   const checked: Array<{ toolName: string; contentItems: number }> = [];
+  let loginRefusal: { error: unknown } | undefined;
   for (const { toolName, result, error } of outcomes) {
     if (error !== undefined) {
       // A 401 on the call itself arrives as a transport error, not as the
-      // connection's auth error.
+      // connection's auth error. It stops only this tool's grade: an empty
+      // result another UI tool already returned is still a violation.
       if (isAuthorizationRefusal(error) || isUnauthorized401(error)) {
-        return loginSkip(id, credentials, error);
+        loginRefusal ??= { error };
+        continue;
       }
       unrun.push(`Calling "${toolName}" failed: ${errorMessage(error)}`);
       continue;
@@ -233,6 +236,9 @@ export function gradeUiToolResultContent(
         : `${violations.length} UI tool results have no content. A UI tool must still return at least one content item.`,
       { violations, ...details },
     );
+  }
+  if (loginRefusal) {
+    return loginSkip(id, credentials, loginRefusal.error);
   }
   if (unrun.length > 0 || checked.length === 0) {
     return skippedResult(

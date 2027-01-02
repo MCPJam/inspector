@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@sentry/node", () => ({
@@ -22,6 +23,8 @@ import {
   readRequestJson,
   reportRouteFailure,
 } from "../route-error-report.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 

@@ -1,0 +1,178 @@
+import { useId, useMemo } from "react";
+import type { Tool } from "@modelcontextprotocol/client";
+import { FieldError } from "@mcpjam/design-system/field-error";
+import { Input } from "@mcpjam/design-system/input";
+import { MAX_REPLAY_LIMIT } from "@mcpjam/sdk/browser";
+import { Combobox } from "@/components/ui/combobox";
+import type { EventDescriptorView } from "@/shared/events-api";
+import {
+  eventsInModes,
+  parseOptionalReplayLimit,
+  type DeliveryModeKey,
+  type ModeDraft,
+} from "./events-conformance-draft";
+import { modeLabels } from "./events-check-selection";
+import { FIELD_BOX } from "./ArgumentFields";
+import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
+import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
+
+export interface EventsModeCheckCardProps {
+  modes: readonly DeliveryModeKey[];
+  draft: ModeDraft;
+  post?: PostControls;
+  showTrigger?: boolean;
+  /** The check asks for an event and arguments the caller may not use. */
+  namesOffLimits?: boolean;
+  /** The check needs all its boxes: only the user knows the replay limit. */
+  takesReplayLimit?: boolean;
+  catalogStatus: "loading" | "ready" | "error";
+  catalogEvents: readonly EventDescriptorView[];
+  serverTools: readonly Tool[];
+  onChange: (patch: Partial<ModeDraft>) => void;
+}
+
+/** With no event chosen, the check takes one that needs no arguments. */
+const AUTOMATIC_EVENT = "Automatic";
+const NO_EVENT = "None";
+
+export function EventsModeCheckCard({
+  modes,
+  draft,
+  post,
+  showTrigger = true,
+  namesOffLimits = false,
+  takesReplayLimit = false,
+  catalogStatus,
+  catalogEvents,
+  serverTools,
+  onChange,
+}: EventsModeCheckCardProps) {
+  const modeEvents = useMemo(
+    () => eventsInModes(catalogEvents, modes),
+    [catalogEvents, modes],
+  );
+  const selectedDescriptor = modeEvents.find(
+    (event) => event.name === draft.eventName,
+  );
+  const id = useId();
+  const unset = namesOffLimits
+    ? NO_EVENT
+    : takesReplayLimit
+      ? "Choose an event"
+      : AUTOMATIC_EVENT;
+  const eventLabel = namesOffLimits ? "Off-limits event" : "Event";
+  // An empty box is not an error: the check's "Needs input" label asks for it.
+  const wrongLimit = !parseOptionalReplayLimit(draft.replayLimit).ok;
+
+  return (
+    <div
+      className={`${FIELD_BOX} space-y-4`}
+      data-testid={`conformance-events-mode-card-${modes.join("-")}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className="text-sm font-semibold text-card-foreground"
+          data-testid="conformance-events-auto-mode"
+        >
+          {modeLabels(modes)}
+        </span>
+      </div>
+
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <span className="text-xs font-medium text-card-foreground">
+            {eventLabel}
+          </span>
+          <Combobox
+            aria-label={eventLabel}
+            className={`h-8 w-full text-xs ${takesReplayLimit && !draft.eventName ? "text-muted-foreground" : ""}`}
+            items={[
+              ...(takesReplayLimit ? [] : [{ value: "", label: unset }]),
+              ...modeEvents.map(({ name, description }) => ({
+                value: name,
+                label: name,
+                description,
+              })),
+            ]}
+            value={draft.eventName}
+            disabled={!modeEvents.length}
+            placeholder={
+              catalogStatus === "loading"
+                ? "Loading events…"
+                : catalogStatus === "error"
+                  ? "Couldn't load events. Reload to try again."
+                  : !modeEvents.length
+                    ? "No compatible events"
+                    : unset
+            }
+            searchPlaceholder="Search events..."
+            emptyMessage="No matching events"
+            onValueChange={(eventName) => {
+              if (eventName !== draft.eventName) {
+                onChange({ eventName, argumentsJson: "" });
+              }
+            }}
+          />
+          {namesOffLimits && (
+            <p className="text-xs text-muted-foreground">
+              Choose an event and arguments this connection has no permission
+              to subscribe to. The check is skipped until you do.
+            </p>
+          )}
+        </div>
+
+        {draft.eventName.trim() && (
+          <SchemaOrJsonArgsField
+            key={draft.eventName}
+            label={
+              namesOffLimits ? "Off-limits arguments" : "Subscription arguments"
+            }
+            schema={
+              selectedDescriptor?.inputSchema as
+                Record<string, unknown> | undefined
+            }
+            valueJson={draft.argumentsJson}
+            onChangeJson={(argumentsJson) => onChange({ argumentsJson })}
+          />
+        )}
+
+        {takesReplayLimit && (
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-card-foreground">
+              Replay limit
+            </span>
+            <p id={`${id}-help`} className="text-xs text-muted-foreground">
+              The most missed events your server sends when a client comes back.
+            </p>
+            <Input
+              type="number"
+              min={1}
+              max={MAX_REPLAY_LIMIT}
+              aria-label="Replay limit"
+              aria-invalid={wrongLimit}
+              aria-describedby={`${id}-help${wrongLimit ? ` ${id}-limit` : ""}`}
+              value={draft.replayLimit}
+              onChange={(e) => onChange({ replayLimit: e.target.value })}
+              className="h-8 text-xs"
+            />
+            <FieldError id={`${id}-limit`} className="text-xs">
+              {wrongLimit &&
+                `Enter a whole number from 1 to ${MAX_REPLAY_LIMIT}.`}
+            </FieldError>
+          </div>
+        )}
+
+        {showTrigger && (takesReplayLimit || draft.eventName.trim()) && (
+          <EventsModeTriggerFields
+            label={modeLabels(modes)}
+            post={post}
+            draft={draft}
+            serverTools={serverTools}
+            onChange={onChange}
+            canWait={!takesReplayLimit}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

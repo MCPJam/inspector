@@ -132,6 +132,27 @@ describe("goal-run client actions", () => {
     ]);
   });
 
+  it("expires an unanswered approval after 30 seconds without attributing a denial", async () => {
+    const timeout = new AbortController();
+    const deadline = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+    try {
+      const driver = createPersonaClientDriver({
+        choose: () => new Promise<string>(() => {}),
+        turnSignal: () => new AbortController().signal,
+      });
+      const pending = driver.approve("lookup", "fixture", "slow");
+      expect(deadline).toHaveBeenCalledWith(30_000);
+      timeout.abort();
+      await expect(pending).resolves.toBe(false);
+      expect(driver.deniedByPersona("slow")).toBe(false);
+      expect(driver.takeReceipts()).toMatchObject([{ outcome: "expired" }]);
+    } finally {
+      deadline.mockRestore();
+    }
+  });
+
   it("declines if the turn expires while a decision is being presented", async () => {
     const controller = new AbortController();
     const started = Promise.withResolvers<void>();
@@ -206,10 +227,14 @@ describe("goal-run client actions", () => {
     ]);
   });
 
-  it("applies the selected tool approval policy to mounted-app server actions", async () => {
+  it.each([true, false])("keeps mounted-app approvals with widget blocking %s", async (blockModelOnlyCalls) => {
     const manager = {
       listTools: vi.fn(async () => ({
-        tools: [{ name: "effectful", inputSchema: { type: "object" as const } }],
+        tools: [{
+          name: "effectful",
+          inputSchema: { type: "object" as const },
+          _meta: { ui: { visibility: [blockModelOnlyCalls ? "app" : "model"] } },
+        }],
       })),
     };
     const signal = new AbortController().signal;
@@ -221,6 +246,7 @@ describe("goal-run client actions", () => {
       manager,
       selectedServerIds: ["fixture"],
       driver: deniedDriver,
+      blockModelOnlyCalls,
       requireToolApproval: true,
       turnSignal: () => signal,
     });
@@ -234,6 +260,7 @@ describe("goal-run client actions", () => {
 
     const unanswered = createPersonaWidgetToolCallPolicy({
       manager,
+      blockModelOnlyCalls,
       selectedServerIds: ["fixture"],
       requireToolApproval: true,
     });
@@ -244,6 +271,7 @@ describe("goal-run client actions", () => {
 
     const allowed = createPersonaWidgetToolCallPolicy({
       manager,
+      blockModelOnlyCalls,
       selectedServerIds: ["fixture"],
       requireToolApproval: false,
     });

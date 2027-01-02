@@ -1,30 +1,25 @@
+import { useTaskServerRecovery } from "@/hooks/use-task-server-recovery";
 /**
  * The Conformance page: picks the server, opens the setup steps and a
  * server's Settings, lists servers with runs, and hands each run to
  * `ConformanceContent`.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   mergeConformanceInputs,
   useConformanceInputs,
 } from "@/hooks/use-conformance-inputs";
 import { Button } from "@mcpjam/design-system/button";
+import type { EventsStart } from "@/lib/apis/mcp-conformance-api";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type {
   ConformanceSelection,
   ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
-import {
-  isHttpServer,
-  isSelected,
-  runnableSelection,
-} from "@/hooks/conformance-suite-state";
-import {
-  hasNewProtocolInputs,
-  withoutTaskAnswersCheck,
-} from "@/shared/conformance-settings";
+import { runnableSelection } from "@/hooks/conformance-suite-state";
+import { hasNewProtocolInputs } from "@/shared/conformance-settings";
 import {
   CONFORMANCE_RUN_PARAM,
   CONFORMANCE_SETUP_PARAM,
@@ -53,43 +48,27 @@ import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
 import { useDropSetupParam } from "./use-drop-setup-param";
-import {
-  useNewChecksEnabled,
-  useTasksUpdateCheckEnabled,
-} from "./conformance-catalogs";
+import { useOtherSuites, useSavedEventsStart } from "./use-saved-events-start";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
+  dropStoredTasksOverrides,
   probesAfterRun,
   useConformanceProbeStore,
 } from "@/hooks/use-conformance-probes";
 
-const LAST_SERVER_KEY = "mcpjam.conformance.lastServer.v1";
+import { useConformanceServerSelection } from "./use-conformance-server-selection";
+
 type RunOptions = {
   arriving?: boolean;
   resolvedVersion?: McpProtocolVersion;
   previousVersion?: McpProtocolVersion;
 };
 
-function readLastServer(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_SERVER_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberServer(name: string): void {
-  try {
-    window.localStorage.setItem(LAST_SERVER_KEY, name);
-  } catch {
-    // Unwritable storage: the page still picks the first connected server.
-  }
-}
-
 export function ConformanceTab({
   server,
   persist,
+  serverIdFor,
   servers,
   onSelectServer,
   onConnectServer,
@@ -104,6 +83,7 @@ export function ConformanceTab({
   serverDefaultsLoaded = true,
   onSaveServerDefaults,
   lastRuns,
+  findPendingTask,
   onViewRun,
   projectServerNames,
   projectServersLoading,
@@ -111,6 +91,7 @@ export function ConformanceTab({
 }: {
   server?: ServerWithName | null;
   persist?: ConformancePersistConfig;
+  serverIdFor?: (name: string) => string | undefined;
   /**
    * The project's servers, offered in the page's picker whether or not they
    * are connected: Run connects the selection first. Omit to hide the picker.
@@ -140,6 +121,7 @@ export function ConformanceTab({
   ) => Promise<void>;
   /** Each server's latest saved run, by server name, for the home list. */
   lastRuns?: Record<string, ConformanceRunListItem>;
+  findPendingTask?: () => Promise<string | undefined>;
   /** Opens a saved run's page. */
   onViewRun?: (runId: string) => void;
   /** Every server saved in the project, for the setup's picker. */
@@ -181,8 +163,6 @@ export function ConformanceTab({
   } | null>(() =>
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
-  const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
-  const newChecks = useNewChecksEnabled();
   useDropSetupParam(location, navigate);
   const [start, setStart] = useState<{
     id: number;
@@ -191,6 +171,7 @@ export function ConformanceTab({
     resolvedProtocolVersion?: McpProtocolVersion;
     selection: ConformanceSelection;
     inputs?: ConformanceProbes;
+    events?: EventsStart;
   } | null>(null);
   // Which start already ran: switching servers and back must not run again.
   const startedIdRef = useRef(0);
@@ -204,7 +185,7 @@ export function ConformanceTab({
   // The tools each server's checks may call: set in step 2, and
   // used by every later run of that server, Run again included.
   const { probesFor: sessionProbesFor, setProbes } = useConformanceProbeStore();
-  const probesFor = useConformanceInputs(serverInputs, sessionProbesFor, newChecks);
+  const probesFor = useConformanceInputs(serverInputs, sessionProbesFor);
   // Defaults changed here while their save is in flight: Run again right
   // after a change in Settings must already run the new checks. Each entry
   // goes once its save settles, so the saved rows (a teammate's changes
@@ -245,10 +226,10 @@ export function ConformanceTab({
   // The timeout is set in a server's Settings, which only a saved project
   // server has. Every other run (an unsaved server, or no project) takes the
   // default, the most a run may take anyway.
-  const timeoutFor = (name: string) => {
+  const timeoutFor = (name: string, loaded?: number) => {
     const changed = changedTimeouts[timeoutKeyFor(name)];
     if (changed) return changed.seconds ?? undefined;
-    return savedTimeoutFor(name);
+    return loaded ?? savedTimeoutFor(name);
   };
   // Settings offers the timeout only where it can be saved. The change counts
   // before its save lands, as `saveDefaults` does: Back works while the
@@ -288,9 +269,6 @@ export function ConformanceTab({
         inputs?: ConformanceProbes,
       ) => {
         if (inputs) setProbes(serverName, inputs);
-        const { logLevelOverride: _localLogTool, ...sharedInputs } = inputs ?? {};
-        // Kept on this browser unless the flag is on.
-        if (!newChecks) delete sharedInputs.tasksOverrides;
         setChangedDefaults((prev) => ({ ...prev, [serverName]: selection }));
         const settle = () =>
           setChangedDefaults((prev) => {
@@ -302,11 +280,15 @@ export function ConformanceTab({
         return (
           isSavedServer && !isSavedServer(serverName)
             ? Promise.resolve()
-            : onSaveServerDefaults(
-                serverName,
-                selection,
-                inputs ? sharedInputs : undefined,
-              )
+            : // The log level advice's own tool goes too, "Not set" included:
+              // a saved value wins over this browser's (see
+              // `mergeConformanceInputs`).
+              onSaveServerDefaults(serverName, selection, inputs).then(() => {
+                // Convex holds the Tasks picks now, so the ones an older
+                // build left in this browser can go. A failed save keeps them.
+                if (inputs?.tasksOverrides !== undefined)
+                  dropStoredTasksOverrides(serverName);
+              })
         ).then(settle, (error: unknown) => {
           settle();
           throw error;
@@ -317,47 +299,47 @@ export function ConformanceTab({
   // no history is passed. With the tabs hidden there would be no way back.
   const activeView: ConformanceView = showHistory ? view : "overview";
 
-  // The app-wide selection can be empty, or a server this page does not
-  // offer, and the picker then reads "Select a server" while the page still
-  // names another one — two servers left people unsure which one ran. When
-  // the selection is not one this page offers, pick for them: the server
-  // last selected here, otherwise the first connected, otherwise the first.
-  const selectionIsOffered = Boolean(
-    server?.name && servers?.some((offered) => offered.name === server.name),
-  );
-  // A selection that is reconnecting is still the user's choice: switching
-  // away would remount the run view and drop a run in flight on it.
-  const selectionIsReconnecting = server?.connectionStatus === "connecting";
-  useEffect(() => {
-    if (!servers || servers.length === 0 || !onSelectServer) return;
-    if (selectionIsOffered || selectionIsReconnecting) return;
-    const remembered = readLastServer();
-    const next =
-      servers.find((offered) => offered.name === remembered) ??
-      servers.find((offered) => offered.connectionStatus === "connected") ??
-      servers[0]!;
-    onSelectServer(next.name);
-  }, [servers, onSelectServer, selectionIsOffered, selectionIsReconnecting]);
-  useEffect(() => {
-    if (selectionIsOffered && server?.name) rememberServer(server.name);
-  }, [selectionIsOffered, server?.name]);
+  const { selectionIsOffered, selectionIsReconnecting } =
+    useConformanceServerSelection(server, servers, onSelectServer);
+  useTaskServerRecovery(start || setupTarget ? undefined : findPendingTask, onSelectServer, server?.name);
 
+  const otherSuitesFor = useOtherSuites(servers);
+  /** False when the run opened on its own page instead of this one. */
   const beginRun = (
     serverName: string,
     versionPin: ProtocolVersionPin,
     selection: ConformanceSelection,
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
-  ) => {
+    events?: EventsStart,
+  ): boolean => {
+    // Hosted runs Events in the background. With no other suite to run here,
+    // or when a retry found the run already started, its saved page shows it.
+    if (
+      events &&
+      "runId" in events &&
+      (events.reused ||
+        otherSuitesFor(
+          serverName,
+          selection,
+          resolvedProtocolVersion ?? versionPin,
+        ).length === 0)
+    ) {
+      if (onViewRun) onViewRun(events.runId);
+      else changeView("history");
+      return false;
+    }
     onSelectServer?.(serverName);
     setStart((prev) => ({
       id: (prev?.id ?? 0) + 1,
       serverName,
       versionPin,
       resolvedProtocolVersion,
+      events,
       selection,
       inputs,
     }));
+    return true;
   };
   const startRun = (
     serverName: string,
@@ -365,32 +347,33 @@ export function ConformanceTab({
     selection: ConformanceSelection,
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
+    events?: EventsStart,
   ) => {
-    if (versionPin !== "auto") {
-      const target = servers?.find((offered) => offered.name === serverName);
-      const hasHttpSuites = !target || isHttpServer(target);
-      const checks = runnableSelection(
-        tasksUpdateCheckEnabled
-          ? selection
-          : withoutTaskAnswersCheck(selection, newChecks),
+    if (
+      versionPin !== "auto" &&
+      !events &&
+      otherSuitesFor(
+        serverName,
+        selection,
         resolvedProtocolVersion ?? versionPin,
-        newChecks,
+      ).length === 0
+    ) {
+      toast.error(
+        "No selected checks can run on this protocol version. Open Run conformance checks to choose checks.",
       );
-      if (
-        checks &&
-        !isSelected(checks.apps) &&
-        !isSelected(checks.tasks) &&
-        (!hasHttpSuites ||
-          (checks.oauth === false && !isSelected(checks.protocol)))
-      ) {
-        toast.error(
-          "No selected checks can run on this protocol version. Open Run conformance checks to choose checks.",
-        );
-        return;
-      }
+      return;
     }
-    beginRun(serverName, versionPin, selection, inputs, resolvedProtocolVersion);
-    changeView("overview");
+    if (
+      beginRun(
+        serverName,
+        versionPin,
+        selection,
+        inputs,
+        resolvedProtocolVersion,
+        events,
+      )
+    )
+      changeView("overview");
   };
   const [loadingDefaults, setLoadingDefaults] = useState(false);
   /** The server whose run is waiting on its defaults, for its card. */
@@ -401,13 +384,15 @@ export function ConformanceTab({
     name: string;
     pin?: ProtocolVersionPin;
     options?: RunOptions;
+    /** Why the Events checks did not start, when that is what failed. */
+    message?: string;
   } | null>(null);
   const readDefaults = (name: string): Promise<ConformanceDefaults> =>
     onLoadServerDefaults &&
     !(isSavedServer && !isSavedServer(name) && !projectServersLoading)
       ? onLoadServerDefaults(name).then((defaults) => ({
           ...defaults,
-          inputs: mergeConformanceInputs(defaults.inputs, sessionProbesFor(name), newChecks),
+          inputs: mergeConformanceInputs(defaults.inputs, sessionProbesFor(name)),
         }))
       : Promise.resolve({
           selection:
@@ -415,6 +400,7 @@ export function ConformanceTab({
             (start?.serverName === name ? start.selection : {}),
           inputs: probesFor(name),
         });
+  const savedEventsStart = useSavedEventsStart(persist?.projectId, otherSuitesFor);
   const mounted = useRef(true);
   const requestId = useRef(0);
   useEffect(() => {
@@ -432,6 +418,7 @@ export function ConformanceTab({
     setLoadingDefaults(true);
     setStartingServer(pin ? name : null);
     setFailedRequest(null);
+    let message: string | undefined;
     try {
       const defaults = await readDefaults(name);
       if (!mounted.current || id !== requestId.current) return;
@@ -446,22 +433,33 @@ export function ConformanceTab({
           resolvedVersion,
           defaults.selection,
           defaults.inputs,
-          newChecks,
         )
       )
         setSetupTarget({ serverName: name, version: resolvedVersion, defaults });
-      else if (pin)
+      else if (pin) {
+        const events = await savedEventsStart({
+          serverName: name,
+          version: resolvedVersion ?? pin,
+          defaults,
+          runTimeoutSeconds: timeoutFor(name, defaults.runTimeoutSeconds),
+          last: start?.serverName === name ? start.events : undefined,
+        }).catch((error: unknown) => {
+          message = error instanceof Error ? error.message : String(error);
+          throw error;
+        });
+        if (!mounted.current || id !== requestId.current) return;
         (options?.arriving ? beginRun : startRun)(
           name,
           pin,
           defaults.selection,
           defaults.inputs,
           resolvedVersion,
+          events,
         );
-      else setSettingsFor(name);
+      } else setSettingsFor(name);
     } catch {
       if (mounted.current && id === requestId.current)
-        setFailedRequest({ name, pin, options });
+        setFailedRequest({ name, pin, options, message });
     } finally {
       if (mounted.current && id === requestId.current) {
         setLoadingDefaults(false);
@@ -476,27 +474,24 @@ export function ConformanceTab({
     CONFORMANCE_RUN_PARAM,
   );
   const handledRunRequest = useRef<string | null>(null);
-  const startRequestedRun = useRef(() => {});
-  useEffect(() => {
-    startRequestedRun.current = () => {
-      if (!runRequest) return;
-      // One navigation, to the Overview the run shows on, without the key.
-      // `changeView` would rebuild the URL from this render's search and
-      // write the key back, starting the run a second time.
-      const params = new URLSearchParams(location.search);
-      params.delete(CONFORMANCE_RUN_PARAM);
-      params.delete("view");
-      const query = params.toString();
-      navigate(
-        `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
-        { replace: true },
-      );
-      if (servers?.some((offered) => offered.name === runRequest)) {
-        void requestDefaults(runRequest, "auto", { arriving: true });
-      } else {
-        toast.info(`${runRequest} is not one of this project's servers.`);
-      }
-    };
+  const startRequestedRun = useEffectEvent(() => {
+    if (!runRequest) return;
+    // One navigation, to the Overview the run shows on, without the key.
+    // `changeView` would rebuild the URL from this render's search and
+    // write the key back, starting the run a second time.
+    const params = new URLSearchParams(location.search);
+    params.delete(CONFORMANCE_RUN_PARAM);
+    params.delete("view");
+    const query = params.toString();
+    navigate(
+      `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
+      { replace: true },
+    );
+    if (servers?.some((offered) => offered.name === runRequest)) {
+      void requestDefaults(runRequest, "auto", { arriving: true });
+    } else {
+      toast.info(`${runRequest} is not one of this project's servers.`);
+    }
   });
   useEffect(() => {
     // Wait for what the run reads: the servers and their default checks.
@@ -504,7 +499,7 @@ export function ConformanceTab({
     if (!serverDefaultsLoaded) return;
     if (handledRunRequest.current === location.search) return;
     handledRunRequest.current = location.search;
-    startRequestedRun.current();
+    startRequestedRun();
   }, [
     runRequest,
     servers,
@@ -576,6 +571,13 @@ export function ConformanceTab({
         onConnectServer={onConnectServer}
         onEditServer={onEditServer}
         probesFor={probesFor}
+        timeoutFor={timeoutFor}
+        persistFor={(name) =>
+          persist && {
+            projectId: persist.projectId,
+            serverId: serverIdFor?.(name) ?? (name === server?.name ? persist.serverId : null),
+          }
+        }
         onCancel={() => setSetupTarget(null)}
         onRun={(
           serverName,
@@ -583,6 +585,7 @@ export function ConformanceTab({
           selection,
           probes,
           resolvedProtocolVersion,
+          events,
         ) => {
           const effectiveVersion = resolvedProtocolVersion ?? versionPin;
           setSetupTarget(null);
@@ -590,11 +593,11 @@ export function ConformanceTab({
             (setupTarget.serverName === serverName ? setupTarget.defaults?.inputs : undefined) ??
               probesFor(serverName),
             probes,
-            runnableSelection(selection, effectiveVersion, newChecks),
+            runnableSelection(selection, effectiveVersion),
             effectiveVersion,
           );
           setProbes(serverName, savedInputs);
-          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion);
+          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, events);
           saveDefaults?.(serverName, selection, savedInputs).catch(() => {
             toast.error(
               "Could not save these checks as the server's defaults. Change them in Settings to try again.",
@@ -666,6 +669,7 @@ export function ConformanceTab({
     <ConformanceContent
       key={`${server.name}#${start?.id ?? 0}#${homeVersion}`}
       server={server}
+      eventsStart={startsHere ? start?.events : undefined}
       persist={persist}
       view={activeView}
       onViewChange={changeView}
@@ -745,6 +749,7 @@ export function ConformanceTab({
     <>
       {failedRequest ? (
         <ConformanceDefaultsError
+          message={failedRequest.message}
           onRetry={() =>
             void requestDefaults(
               failedRequest.name,

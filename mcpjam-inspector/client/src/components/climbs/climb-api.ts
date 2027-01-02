@@ -1,3 +1,5 @@
+import type { RoundSkillEvidence } from "@mcpjam/sdk/mocks/definition";
+import type { PlatformClimbRoundMeasurement } from "@mcpjam/sdk/platform";
 import { makeFunctionReference } from "convex/server";
 import type { RemoteServer } from "@/hooks/useProjects";
 import type { ClimbMock } from "./climb-sign-in-api";
@@ -40,6 +42,7 @@ export type ClimbDoc = {
   serverId: string;
   // Climbs started before the backend recorded it have none.
   runContext?: RunContext;
+  objective?: "pass_rate" | "tokens";
   targets: ClimbTarget[];
   // Only on the climb itself, and only when it was started with no targets
   // named; the list leaves it out.
@@ -98,6 +101,11 @@ export type Round = {
   moves: Move[];
   // The cases whose numbers changed, once settled. Older rounds have none.
   cases?: CaseMove[];
+  parentRunId?: string;
+  liveSkillsEnabled?: true;
+  originalCases?: CaseMove[];
+  measurement?: PlatformClimbRoundMeasurement;
+  removals?: { kind: "tool" | "skill"; name: string }[];
   decidedBy?: "rule" | "member";
   // Set by a member's decision, so the page can name them.
   decidedByUserId?: string;
@@ -135,9 +143,21 @@ export const getClimb = makeFunctionReference<
   ClimbDetail
 >("climbs:get");
 
+export const roundSkillEvidence = makeFunctionReference<
+  "query",
+  { climbId: string; number: number },
+  RoundSkillEvidence | null
+>("climbs:roundSkillEvidence");
+
 export const startClimb = makeFunctionReference<
   "mutation",
-  { baselineRunId: string; serverId: string },
+  {
+    baselineRunId: string;
+    serverId: string;
+    projectId?: string;
+    objective?: "pass_rate" | "tokens";
+    findingId?: string;
+  },
   string
 >("climbs:start");
 

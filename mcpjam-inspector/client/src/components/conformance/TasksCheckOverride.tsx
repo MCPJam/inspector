@@ -62,8 +62,9 @@ interface SettingsProps {
   onChange: (probes: ConformanceProbes) => void;
 }
 /**
- * Shown with the suite off too, so a row's "Use suite default" always has
- * the default in view. Its draft blocks Run only while a picked check uses it.
+ * Shown with the suite off too, so the tool every row starts with is always
+ * in view. A new tool here fills every row, replacing the rows' own picks.
+ * Its draft blocks Run only while a picked check uses it.
  */
 export function TasksSuiteDefaults({
   tools,
@@ -84,20 +85,27 @@ export function TasksSuiteDefaults({
           const next = { ...probes };
           if (probe) next.tasksProbe = probe;
           else delete next.tasksProbe;
+          // `{}`, not a missing map: a saved map wins over older local picks.
+          if (
+            probe?.toolName !== probes.tasksProbe?.toolName &&
+            Object.keys(probes.tasksOverrides ?? {}).length > 0
+          )
+            next.tasksOverrides = {};
           onChange(next);
         }}
         onValidChange={(valid) => onValidChange("tasksProbe", valid)}
-      />
-      {probes.tasksProbe?.toolName && (
-        <TaskAnswersField
-          key={probes.tasksProbe.toolName}
-          probe={probes.tasksProbe}
-          onChange={(probe) => onChange({ ...probes, tasksProbe: probe })}
-          onInvalidChange={(invalid) =>
-            onValidChange("tasksProbeAnswers", !invalid)
-          }
-        />
-      )}
+      >
+        {probes.tasksProbe?.toolName && (
+          <TaskAnswersField
+            key={probes.tasksProbe.toolName}
+            probe={probes.tasksProbe}
+            onChange={(probe) => onChange({ ...probes, tasksProbe: probe })}
+            onInvalidChange={(invalid) =>
+              onValidChange("tasksProbeAnswers", !invalid)
+            }
+          />
+        )}
+      </ConformanceProbeField>
     </div>
   );
 }
@@ -157,23 +165,23 @@ function SelectedTaskOverride({
         tools={tools}
         inherited={probes.tasksProbe}
         override={override}
-        inheritLabel="Use suite default"
         checkTitle={checkTitle}
         hint={HINTS[checkId]}
         keepAnswers={taskCheckUsesInput(checkId)}
         onOverrideChange={setOverride}
         onValidChange={(valid) => onValidChange(checkId, valid)}
-      />
-      {taskCheckUsesInput(checkId) && override?.toolName ? (
-        <TaskAnswersField
-          key={override.toolName}
-          probe={override}
-          onChange={setOverride}
-          onInvalidChange={(invalid) =>
-            onValidChange(`${checkId}:answers`, !invalid)
-          }
-        />
-      ) : null}
+      >
+        {taskCheckUsesInput(checkId) && override?.toolName ? (
+          <TaskAnswersField
+            key={override.toolName}
+            probe={override}
+            onChange={setOverride}
+            onInvalidChange={(invalid) =>
+              onValidChange(`${checkId}:answers`, !invalid)
+            }
+          />
+        ) : null}
+      </CheckToolField>
     </div>
   );
 }

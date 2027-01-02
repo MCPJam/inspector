@@ -11,7 +11,7 @@ import { fitText } from "../caniuse-share-canvas";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
 const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
-const clients = ["chatgpt-work", "chatgpt", "chatgpt-work-desktop"].map(
+const clients = ["claude", "chatgpt", "chatgpt-desktop"].map(
   (id) => subjects[`preset:${id}`],
 );
 const events = hostConfigField("eventsDeliveryModes");

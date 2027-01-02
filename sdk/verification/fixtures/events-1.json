@@ -1,0 +1,392 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-1",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "205",
+      "excerptSha256": "6ce862a17281d4976db60478ca16c67c95d65cb12526a14e3f67675ac9b903d3"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "358",
+      "excerptSha256": "3ba97d3fc9ba148ace0145ae1be2d1b96dee82606f7ef9ed0fdf58f52aaa691c"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "171-174",
+      "excerptSha256": "8e011dc334eee8dc8a929bd6690c6b665405d8e92cbe9e6e23c1433ad70e87a8"
+    }
+  ],
+  "schemas": [
+    {
+      "id": "unchanged",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "after": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "expected": "none"
+    },
+    {
+      "id": "reordered",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "after": [
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "expected": "none"
+    },
+    {
+      "id": "optional-field-added",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "after": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "added",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "expected": "additive"
+    },
+    {
+      "id": "two-optional-fields-added",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "after": [
+        {
+          "name": "a",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "b",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "expected": "additive"
+    },
+    {
+      "id": "required-field-added",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "after": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "expected": "other"
+    },
+    {
+      "id": "field-removed",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "after": [
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "expected": "other"
+    },
+    {
+      "id": "field-retyped",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "after": [
+        {
+          "name": "note",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "expected": "other"
+    },
+    {
+      "id": "field-renamed",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "after": [
+        {
+          "name": "remark",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "expected": "other"
+    },
+    {
+      "id": "field-made-required",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "after": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "expected": "other"
+    },
+    {
+      "id": "optional-field-added-and-one-removed",
+      "before": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "after": [
+        {
+          "name": "sequence",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "added",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "expected": "other"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "field-added-and-next-event-arrives",
+      "observation": {
+        "opened": true,
+        "change": "additive",
+        "after": {
+          "kind": "event"
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "field-added-then-terminated-as-unsupported",
+      "observation": {
+        "opened": true,
+        "change": "additive",
+        "after": {
+          "kind": "terminated",
+          "code": -32026
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "field-added-then-terminated-with-no-code",
+      "observation": {
+        "opened": true,
+        "change": "additive",
+        "after": {
+          "kind": "terminated",
+          "code": null
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "field-added-then-access-revoked",
+      "observation": {
+        "opened": true,
+        "change": "additive",
+        "after": {
+          "kind": "terminated",
+          "code": -32024
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "field-added-then-type-removed",
+      "observation": {
+        "opened": true,
+        "change": "additive",
+        "after": {
+          "kind": "terminated",
+          "code": -32023
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "field-added-then-silence",
+      "observation": {
+        "opened": true,
+        "change": "additive",
+        "after": {
+          "kind": "nothing"
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-change",
+      "observation": {
+        "opened": true,
+        "change": "none",
+        "after": {
+          "kind": "event"
+        }
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-change-and-terminated",
+      "observation": {
+        "opened": true,
+        "change": "none",
+        "after": {
+          "kind": "terminated",
+          "code": -32026
+        }
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "breaking-change-and-terminated",
+      "observation": {
+        "opened": true,
+        "change": "other",
+        "after": {
+          "kind": "terminated",
+          "code": -32026
+        }
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "stream-never-opened",
+      "observation": {
+        "opened": false,
+        "change": "none",
+        "after": {
+          "kind": "nothing"
+        }
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

@@ -103,6 +103,7 @@ export type CodexAppServerSettings = {
   /** HOME observed by the current successful warm sandbox probe. */
   sandboxHomeDir?: string;
   warmAgent?: boolean;
+  waitForTools?: boolean;
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
   /** The servers are forwarded: stamp the forwarder's correlation id. */
   correlateNativeMcp?: boolean;
@@ -910,6 +911,7 @@ function createRetainedBridgeSession(input: {
     const message = {
       type: "start" as const,
       prompt: extractHarnessPromptContent({ prompt: turnInput.prompt }),
+      ...(input.settings.waitForTools ? { waitForTools: true } : {}),
       ...(input.settings.warmAgent ? { warmWorkDir: input.workDir, nativeMcpServers: input.settings.nativeMcpServers ?? {} } : {}),
       tools: turnInput.tools.map((tool) => ({
         name: tool.name,

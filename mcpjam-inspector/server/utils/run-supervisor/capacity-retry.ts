@@ -141,11 +141,9 @@ export const PLAYGROUND_CAPACITY_POLICY = {
  *     pool would otherwise be re-polled by every one of them on the same tick
  *     — the thundering herd the Playground's single waiting user cannot
  *     produce.
- *   - **Two minutes, not ten.** This wait is spent INSIDE the iteration's own
- *     clock (10 minutes by default). A ten-minute capacity wait would eat the
- *     entire iteration and leave nothing for the work it was waiting to do.
- *   - **Attempts are capped.** With a wall clock and jitter both in play, a
- *     try cap is what keeps the worst case legible.
+ *   - Callers without a separate admission clock cap both attempts and time
+ *     inside their own budget. Suite case admission overrides those bounds
+ *     with one wall-clock allowance outside the iteration.
  *
  * The floor stays 15s: a queue that is full is not going to clear in under a
  * second, and re-polling it that fast only adds load to the thing already

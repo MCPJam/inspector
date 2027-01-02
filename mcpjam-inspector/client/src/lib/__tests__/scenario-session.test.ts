@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
 import {
   buildScenarioLink,
   clearScenarioSession,
@@ -389,9 +390,45 @@ describe("scenario-session", () => {
     expect(readScenarioSignInReturnPath()).toBeNull();
   });
 
-  it("builds scenario links from the current browser origin", () => {
+  it("keeps the current origin for hosted studies", () => {
+    setHostedModeForTest(true);
+
     expect(buildScenarioLink("token 123", "Demo Scenario")).toBe(
       `${window.location.origin}/user-testing/demo-scenario/token%20123`,
+    );
+  });
+
+  it("builds hosted tester links from npx", ({ onTestFinished }) => {
+    setHostedModeForTest(false);
+    vi.stubEnv("VITE_MCPJAM_HOSTED_ORIGIN", undefined);
+    onTestFinished(() => vi.unstubAllEnvs());
+
+    expect(buildScenarioLink("token 123", "Demo Scenario")).toBe(
+      "https://app.mcpjam.com/user-testing/demo-scenario/token%20123",
+    );
+  });
+
+  it("uses the configured hosted origin for local staging studies", ({
+    onTestFinished,
+  }) => {
+    setHostedModeForTest(false);
+    vi.stubEnv("VITE_MCPJAM_HOSTED_ORIGIN", "https://staging.mcpjam.com/");
+    onTestFinished(() => vi.unstubAllEnvs());
+
+    expect(buildScenarioLink("token", "Demo")).toBe(
+      "https://staging.mcpjam.com/user-testing/demo/token",
+    );
+  });
+
+  it("builds hosted tester links on desktop", ({ onTestFinished }) => {
+    setHostedModeForTest(true);
+    vi.stubGlobal("isElectron", true);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    expect(buildScenarioLink("token 123", "Demo Scenario")).toBe(
+      "https://app.mcpjam.com/user-testing/demo-scenario/token%20123",
     );
   });
 });

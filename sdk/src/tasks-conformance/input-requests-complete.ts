@@ -77,7 +77,9 @@ export async function runInputRequestsCompleteCheck(
               ? `no tasks/get answer for task ${taskId} was seen, so there were no input requests to check${
                   pollError === undefined ? "" : `: ${errorMessage(pollError)}`
                 }`
-              : `task ${taskId} did not ask for input or finish within ${context.operations.config.pollTimeoutMs}ms, so there were no input requests to check`
+              : pollError !== undefined
+                ? `polling task ${taskId} failed before it asked for input or finished, so there were no input requests to check: ${errorMessage(pollError)}`
+                : `task ${taskId} did not ask for input or finish within ${context.operations.config.pollTimeoutMs}ms, so there were no input requests to check`
           )
     );
     return;

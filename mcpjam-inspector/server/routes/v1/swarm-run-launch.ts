@@ -46,6 +46,7 @@ import {
   parseWithSchema,
   readJsonBody,
 } from "../web/errors.js";
+import { reportRunLeaseForRequest } from "../../services/report-run-lease.js";
 import { HOSTED_MODE } from "../../config.js";
 import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
@@ -110,11 +111,13 @@ swarmRunLaunch.on(
  * What a launch needs from the request, resolved before the reply while the
  * request is live: the launch goes on creating runs after it.
  */
-async function launchDeps(
+export async function launchDeps(
   c: Context,
   projectId: string,
 ): Promise<SwarmLaunchDeps> {
+  const bindJourneyBearer = reportRunLeaseForRequest(c, projectId);
   return {
+    ...(bindJourneyBearer ? { bindJourneyBearer } : {}),
     bearerToken: await getConvexBearerForRequest(c),
     getRunBearer: await getBackgroundRunBearerForRequest(c, projectId),
     xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),

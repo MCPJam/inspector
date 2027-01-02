@@ -26,6 +26,13 @@ import { createSecretScrubber, type SecretScrubber } from "@/shared/secret-scrub
 import { substituteSecrets } from "../../utils/secrets/secret-placeholders.js";
 import { activeAgentStepDecider, type AgentStepDecider } from "./agent-step/decisions.js";
 import { currentClientDecisionLog, type ClientDecisionLog } from "./client-decisions.js";
+import type {
+  AnsweredPluginForms,
+  answeredPluginForms,
+  PluginFormAnswerer,
+  PluginFormQuestion,
+} from "../plugin-host/form-setup.js";
+import { pluginFormReplyRefusal, SavedReplyRefusedError } from "./plugin-form-reply.js";
 
 /**
  * What an eval answers when a server asks a question: one pure resolver over a
@@ -43,6 +50,8 @@ export interface ToolCallScope {
   record?: (exchange: InputExchange) => void;
   /** Its result as returned, for a pinned call, which grades it and scrubs what it shows. */
   raw?: true;
+  /** A reply that couldn't answer its OpenAI form, which was not sent. */
+  onReplyRefused?: (message: string) => void;
 }
 
 const toolCallScope = new AsyncLocalStorage<ToolCallScope>();
@@ -112,8 +121,14 @@ export interface InputAnswerResolver {
   readonly exchanges: readonly InputExchange[];
   /** Revisions before 2026-07-28: the callback the connection registers. */
   readonly elicitationCallback: ElicitationCallback;
-  /** 2026-07-28: the collector for one server's `input_required` results. */
-  collectorFor(serverId: string): MrtrInputCollector;
+  /** 2026-07-28: the collector for one server's `input_required` results,
+   *  reading OpenAI forms through `forms` when the connection takes them. */
+  collectorFor(
+    serverId: string,
+    forms?: Pick<AnsweredPluginForms, "formOf">,
+  ): MrtrInputCollector;
+  /** OpenAI forms on the legacy wire (`openai/elicitation/create`). */
+  readonly answerPluginForm: PluginFormAnswerer;
   /** Tasks: the same answers, for the task driver's input slot. */
   readonly taskHandlers: TaskInputHandlers;
   /** Names the connection's servers once they are authorized, so a reply can fit on `server`. */
@@ -178,6 +193,8 @@ export function createInputAnswerResolver(
     mode?: "form" | "url";
     tool?: string;
     schema?: unknown;
+    /** An OpenAI form: the reply must fit it before it is sent. */
+    pluginForm?: Pick<PluginFormQuestion, "plan">;
   }): Promise<Reply> {
     const scope = toolCallScope.getStore() ?? activeCallFor(question.serverId);
     // Held with the call when the question arrived outside its async chain.
@@ -233,6 +250,13 @@ export function createInputAnswerResolver(
         expiresAt: Date.now() + 30_000,
       }, shownReply);
     }
+    // Checked as sent, so a filled secret counts; named as saved.
+    const refused = question.pluginForm
+      ? pluginFormReplyRefusal(
+          { message: shown.message, plan: question.pluginForm.plan },
+          reply,
+        )
+      : undefined;
     const exchange: InputExchange = {
       kind: "question",
       ...(server !== undefined && { server }),
@@ -244,6 +268,7 @@ export function createInputAnswerResolver(
       ...(matched && { replyIndex: matched.index }),
       ...(agent && { byAgent: true }),
       ...(unfilled && { note: "declined, its saved reply has a secret this run can't fill in" }),
+      ...(refused && { note: "not sent, the reply doesn't fit the form" }),
       ...(!matched && {
         note: question.mode === "url"
           ? "declined, URL questions are unsupported in evals"
@@ -256,6 +281,10 @@ export function createInputAnswerResolver(
     scope?.record?.(exchange);
     // The iteration's decisions channel.
     (call?.decisions ?? currentClientDecisionLog())?.question(exchange, Date.now() - askedAt);
+    if (refused) {
+      scope?.onReplyRefused?.(refused);
+      throw new SavedReplyRefusedError(refused);
+    }
     return reply;
   }
 
@@ -287,8 +316,16 @@ export function createInputAnswerResolver(
         activeCalls.delete(scope);
       }
     },
+    answerPluginForm: (question) =>
+      answer({
+        serverId: question.serverId,
+        message: question.message,
+        mode: "form",
+        schema: question.schema,
+        pluginForm: question,
+      }),
     collectorFor:
-      (serverId) =>
+      (serverId, forms) =>
       async ({ state, inputRequests }) => {
         const tool =
           state.method === "tools/call" &&
@@ -298,12 +335,14 @@ export function createInputAnswerResolver(
         const responses: Record<string, Reply> = {};
         for (const [key, request] of Object.entries(inputRequests)) {
           const params = (request.params ?? {}) as Record<string, unknown>;
+          const pluginForm = params.mode === "url" ? undefined : forms?.formOf(serverId, params);
           responses[key] = await answer({
             serverId,
             message: typeof params.message === "string" ? params.message : "",
             mode: params.mode === "url" ? "url" : "form",
-          schema: params.requestedSchema,
+            schema: pluginForm ? pluginForm.schema : params.requestedSchema,
             tool,
+            ...(pluginForm && { pluginForm }),
           });
         }
         return responses;
@@ -391,14 +430,19 @@ export async function inputAnswerResolverFor(
   return answers.length || agentStep ? createInputAnswerResolver({ answers }) : undefined;
 }
 
-const caseConnections = new WeakMap<
-  MCPClientManager,
-  (resolver: InputAnswerResolver, serverIds: readonly string[]) => Promise<MCPClientManager>
->();
+/** The OpenAI form setup a reply connection takes, when its run allows it. */
+type ReplyPluginForms = { host: Parameters<typeof answeredPluginForms>[0]["host"] };
+type ReopenConnection = (
+  resolver: InputAnswerResolver,
+  serverIds: readonly string[],
+  pluginForms?: ReplyPluginForms,
+) => Promise<MCPClientManager>;
+
+const caseConnections = new WeakMap<MCPClientManager, ReopenConnection>();
 
 export function registerInputAnswerConnection(
   manager: MCPClientManager,
-  reopen: (resolver: InputAnswerResolver, serverIds: readonly string[]) => Promise<MCPClientManager>,
+  reopen: ReopenConnection,
 ): void {
   caseConnections.set(manager, reopen);
 }
@@ -407,10 +451,11 @@ export async function openInputAnswerConnection(
   base: MCPClientManager,
   answers: readonly InputAnswer[],
   serverIds: readonly string[] = base.listServers(),
+  pluginForms?: ReplyPluginForms,
 ): Promise<MCPClientManager> {
   const reopen = caseConnections.get(base);
   if (!reopen) throw new Error("This eval connection cannot answer the case's saved questions.");
-  return reopen(createInputAnswerResolver({ answers }), serverIds);
+  return reopen(createInputAnswerResolver({ answers }), serverIds, pluginForms);
 }
 
 const PINNED_TTL_MS = 60_000;

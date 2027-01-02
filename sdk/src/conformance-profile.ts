@@ -44,20 +44,29 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { readSdkVersion } from "./sdk-version.js";
+import type { ConformanceRulingId } from "./conformance-rulings.js";
 import { MCP_CHECK_IDS, type MCPCheckId } from "./mcp-conformance/types.js";
 import {
   MCP_TASKS_CHECK_IDS,
   type MCPTasksCheckId,
 } from "./tasks-conformance/types.js";
+import {
+  MCP_APPS_CHECK_IDS,
+  type MCPAppsCheckId,
+} from "./apps-conformance/types.js";
 
 export const CONFORMANCE_CHECKER_VERSION = readSdkVersion();
 
 /**
  * Profiles are per-SUITE, because the suites have independent inventories and
  * independent reasons to move. Pooling them under one id would make a tasks
- * check addition bump the protocol denominator.
+ * check addition bump the protocol denominator. Every extension gets its own.
  */
-export const CONFORMANCE_PROFILE_IDS = ["mcp-protocol", "mcp-tasks"] as const;
+export const CONFORMANCE_PROFILE_IDS = [
+  "mcp-protocol",
+  "mcp-tasks",
+  "mcp-apps",
+] as const;
 
 export type ConformanceProfileId = (typeof CONFORMANCE_PROFILE_IDS)[number];
 
@@ -73,6 +82,13 @@ export interface ConformanceProfile {
    * irrelevant to membership but is canonicalized for the digest.
    */
   scored: readonly string[];
+  /**
+   * Spec rulings this version leaves open. An answer a scored check marks with
+   * one of these ({@link ProfileCheckLike.awaitingRuling}) is graded by today's
+   * reading but left out of the score, like a check outside the manifest.
+   * Recording a ruling removes it here in a new version.
+   */
+  openRulings?: readonly ConformanceRulingId[];
 }
 
 /**
@@ -144,10 +160,23 @@ export interface ConformanceProfile {
  * v2026-12-08.4 adds the S120 Base64 Mcp-Param header check.
  * v2026-12-08.5 adds the S048 missing MCP-Protocol-Version header check.
  * v2026-12-09.1 adds the S128 missing Mcp-Name header error code check.
+ * v2026-12-10.1 adds the S124 mismatched Mcp-Param header check.
+ * v2026-12-13.1 scores every shipped check: the 17 the earlier versions left
+ * pending now count too, so no protocol check runs unscored.
+ * v2026-12-17.1 scores the same checks but leaves two kinds of answer unscored
+ * while their spec rulings are open (see `conformance-rulings.ts`): a header
+ * mismatch refused with HTTP 400 and -32022 (PVH-A1), and a log or progress
+ * message tagged with the subscription before its acknowledgement (SUB-A1).
+ * Each answer is still graded and shown; it no longer moves the score.
+ * v2026-12-18.1 records both rulings (Marcelo, 18 Dec) and leaves none open:
+ * the header mismatch check passes -32022 at HTTP 400 as well as -32020
+ * (PVH-A1), and the subscription ordering check fails any message carrying
+ * the subscription's ID before the acknowledgement (SUB-A1). Both answers
+ * count again, now graded by the ruled reading.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-09.1",
+  version: "2026-12-18.1",
   scored: [
     "server-initialize",
     "ping",
@@ -194,6 +223,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-param-header-mismatch",
     "modern-param-header-base64-decoded",
     "modern-param-header-missing-rejected",
+    "modern-param-header-mismatch-rejected",
     "modern-missing-name-header-error-code",
     "progress-values-increase",
     "modern-unsupported-version-error",
@@ -215,6 +245,24 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-header-names-case-insensitive",
     "modern-resource-read-no-empty-contents",
     "modern-tool-output-schema-conformant",
+    // v2026-12-13.1
+    "completions-capability-declared",
+    "late-cancellation-tolerated",
+    "messages-utf8-encoded",
+    "meta-key-prefix-label-chars",
+    "modern-missing-client-capabilities-rejected",
+    "modern-missing-envelope-status-400",
+    "modern-missing-meta-rejected",
+    "modern-missing-name-header-status",
+    "modern-missing-protocol-version-rejected",
+    "modern-no-requests-on-listen-stream",
+    "modern-no-server-requests-on-stream",
+    "modern-param-header-not-expected-when-absent",
+    "modern-server-requests-use-mrtr",
+    "notification-refusal-http-error",
+    "progress-only-while-in-progress",
+    "progress-token-from-active-request",
+    "protocol-version-header-invalid-rejected",
   ] satisfies MCPCheckId[],
 };
 
@@ -261,6 +309,14 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  * tests in CI. A run under this version has two questions fewer, and a
  * server with no tasks at all no longer collects two passed checks.
  *
+ * v2026-11-26.1 → v2026-12-13.1 scores the eight checks it left pending, so
+ * every shipped Tasks check counts and none runs unscored.
+ *
+ * v2026-12-13.1 → v2026-12-18.1 adds `tasks-undeclared-unknown-task-rejected`
+ * as a pending check, graded by ruling CQT-185-B (a client that did not
+ * declare the extension asks for a task the server does not have). The scored
+ * set is unchanged, so no score moves; a later version promotes it.
+ *
  * A SEPARATE profile rather than a section of `mcp-protocol`, which was the
  * open design question. Two reasons settled it:
  *
@@ -275,7 +331,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  */
 const MCP_TASKS_PROFILE: ConformanceProfile = {
   id: "mcp-tasks",
-  version: "2026-11-26.1",
+  version: "2026-12-18.1",
   scored: [
     "tasks-result-type-discipline",
     "tasks-undeclared-creation-refused",
@@ -289,12 +345,50 @@ const MCP_TASKS_PROFILE: ConformanceProfile = {
     "tasks-status-payload-shape",
     "tasks-cancel-ack-shape",
     "tasks-undeclared-capability-names-requirements",
+    // v2026-12-13.1
+    "tasks-created-task-readable",
+    "tasks-get-status-valid",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
+    "tasks-input-requests-complete",
+    "tasks-listen-no-progress-or-log",
+    "tasks-partial-update-keeps-unanswered",
   ] satisfies MCPTasksCheckId[],
+};
+
+/**
+ * `mcp-apps` v2026-12-17.1: every check the Apps suite ships, graded against
+ * the Apps extension (`io.modelcontextprotocol/ui`) at its 2026-01-26
+ * revision.
+ *
+ * Every MCP extension gets its own profile, so an Apps check added or
+ * promoted never moves the protocol or Tasks denominator. A server is scored
+ * on it only when it advertises Apps: otherwise the suite is not applicable
+ * and contributes nothing.
+ *
+ * The first version scores what the suite scored before it had a profile (an
+ * empty unscored list), so no Apps score moves; results now carry the full
+ * stamp instead of a bare `pendingCheckIds`.
+ */
+const MCP_APPS_PROFILE: ConformanceProfile = {
+  id: "mcp-apps",
+  version: "2026-12-17.1",
+  scored: [
+    "ui-tool-metadata-valid",
+    "ui-listed-resources-valid",
+    "ui-resources-readable",
+    "ui-resource-mime-type-valid",
+    "ui-resource-contents-valid",
+    "ui-resource-meta-valid",
+    "ui-tool-result-content-present",
+  ] satisfies MCPAppsCheckId[],
 };
 
 const PROFILES: Record<ConformanceProfileId, ConformanceProfile> = {
   "mcp-protocol": MCP_PROTOCOL_PROFILE,
   "mcp-tasks": MCP_TASKS_PROFILE,
+  "mcp-apps": MCP_APPS_PROFILE,
 };
 
 export function conformanceProfile(
@@ -311,13 +405,17 @@ export function conformanceProfile(
  *
  * Ids are sorted so the digest states MEMBERSHIP, not authoring order — a
  * re-ordered manifest is the same requirement set and must not read as a
- * different one.
+ * different one. Open rulings are part of the manifest: closing one changes
+ * which answers count.
  */
 function computeManifestDigest(profile: ConformanceProfile): string {
+  const openRulings = [...(profile.openRulings ?? [])].sort();
   const canonical = JSON.stringify({
     id: profile.id,
     version: profile.version,
     scored: [...profile.scored].sort(),
+    // Only when present, so a profile with no open ruling keeps its digest.
+    ...(openRulings.length > 0 ? { openRulings } : {}),
   });
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }
@@ -378,15 +476,42 @@ export interface ConformanceProfileStamp {
    * alone. Empty array ⇒ every reported check was scored.
    */
   pendingCheckIds: string[];
+  /**
+   * Check id → the open spec ruling that left its answer unscored. Every id
+   * here is also in `pendingCheckIds`, so a reader that ignores this field
+   * still partitions the result correctly. Absent when no answer awaited one.
+   */
+  awaitingRuling?: Record<string, string>;
 }
 
 /** The minimum a check must expose to be partitioned against a profile. */
 export interface ProfileCheckLike {
   id: string;
+  /**
+   * Set by a check when the server's answer falls where an open spec ruling
+   * decides the verdict. See `conformance-rulings.ts`.
+   */
+  awaitingRuling?: string;
 }
 
 /**
- * Which of `checks` this profile scores, and which are pending.
+ * The open ruling that leaves this check's answer unscored under `profile`,
+ * if any. A ruling the profile does not list as open leaves it scored.
+ */
+function openRulingOf(
+  check: ProfileCheckLike,
+  profile: ConformanceProfile
+): string | undefined {
+  const ruling = check.awaitingRuling;
+  return ruling !== undefined &&
+    profile.openRulings?.some((open) => open === ruling)
+    ? ruling
+    : undefined;
+}
+
+/**
+ * Which of `checks` this profile scores, and which are pending: outside the
+ * manifest, or answered where one of its open rulings decides the verdict.
  *
  * Used at WRITE time (the runner, which holds the manifest). Read-time callers
  * use {@link partitionByStamp}, which needs only the serialized result.
@@ -399,7 +524,9 @@ export function partitionByProfile<T extends ProfileCheckLike>(
   const scored: T[] = [];
   const pending: T[] = [];
   for (const check of checks) {
-    (manifest.has(check.id) ? scored : pending).push(check);
+    const counts =
+      manifest.has(check.id) && openRulingOf(check, profile) === undefined;
+    (counts ? scored : pending).push(check);
   }
   return { scored, pending };
 }
@@ -439,6 +566,11 @@ export function buildConformanceProfileStamp(input: {
   schemaDigest?: string;
 }): ConformanceProfileStamp {
   const { pending } = partitionByProfile(input.checks, input.profile);
+  const awaitingRuling: Record<string, string> = {};
+  for (const check of pending) {
+    const ruling = openRulingOf(check, input.profile);
+    if (ruling !== undefined) awaitingRuling[check.id] = ruling;
+  }
   return {
     profileId: input.profile.id,
     profileVersion: input.profile.version,
@@ -456,6 +588,7 @@ export function buildConformanceProfileStamp(input: {
     // Sorted so two runs over the same server produce byte-identical stamps —
     // a diff of two JSON reports should show only what actually differed.
     pendingCheckIds: pending.map((check) => check.id).sort(),
+    ...(Object.keys(awaitingRuling).length > 0 ? { awaitingRuling } : {}),
   };
 }
 
@@ -463,6 +596,7 @@ export function buildConformanceProfileStamp(input: {
 const INVENTORIES: Record<ConformanceProfileId, readonly string[]> = {
   "mcp-protocol": MCP_CHECK_IDS,
   "mcp-tasks": MCP_TASKS_CHECK_IDS,
+  "mcp-apps": MCP_APPS_CHECK_IDS,
 };
 
 /** Every check id the profile's inventory can produce that it does not score. */

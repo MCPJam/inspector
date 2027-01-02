@@ -1,0 +1,33 @@
+import { Canvas, Meta } from "@storybook/addon-docs/blocks";
+import * as Stories from "./json-viewer.stories";
+
+<Meta of={Stories} name="Overview" />
+
+# JSON viewer
+
+`JsonEditor` from `@/components/ui/json-editor` shows any JSON value: tool
+arguments and results, request and response bodies, config. It highlights keys
+and values, folds objects and arrays, and truncates long strings.
+
+**Use it** wherever the UI prints JSON. `viewOnly` with `collapsible` and
+`defaultExpandDepth={2}` is the read-only viewer; drop `viewOnly` for the
+toolbar with copy and the view and edit toggle.
+
+**Don't use** a `<pre>` holding `JSON.stringify(...)`. It loses highlighting
+and folding, and the slop check counts it.
+
+## Tool arguments
+
+<Canvas of={Stories.Arguments} />
+
+## Long results
+
+<Canvas of={Stories.LongResult} />
+
+## With the toolbar
+
+<Canvas of={Stories.WithToolbar} />
+
+## Light and dark
+
+<Canvas of={Stories.LightAndDark} />

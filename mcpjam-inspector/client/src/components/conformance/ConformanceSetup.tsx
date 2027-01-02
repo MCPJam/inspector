@@ -4,7 +4,7 @@
  * its Run starts the run with them.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -14,6 +14,11 @@ import {
 } from "@/hooks/use-conformance-run";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
+import { isHostedMode } from "@/lib/apis/mode-client";
+import type { EventsStart } from "@/lib/apis/mcp-conformance-api";
+import { EventsConformanceSection, type EventsFormHandle } from "./EventsConformanceSection";
+import { useEventsConformanceEnabled } from "./conformance-catalogs";
+import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import { ConformanceChecksEditor } from "./ConformanceChecksEditor";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
 import { toast } from "@/lib/toast";
@@ -33,10 +38,9 @@ import {
   RUN_LABEL,
 } from "./ConformancePageChrome";
 import {
-  checkCatalogs,
-  nothingPicked,
+  useShownCheckCatalogs,
+  pickedCount,
 } from "./ConformanceCheckPicker";
-import { useNewChecksEnabled } from "./conformance-catalogs";
 
 const STEPS = [
   { id: "target", label: "Choose server and protocol" },
@@ -56,6 +60,8 @@ export function ConformanceSetup({
   onConnectServer,
   onEditServer,
   probesFor,
+  persistFor,
+  timeoutFor,
   onLoadDefaults,
   onCancel,
   onRun,
@@ -87,6 +93,8 @@ export function ConformanceSetup({
   /** The tools a server's checks may call, as last set for it. */
   probesFor?: (serverName: string) => ConformanceProbes;
   onLoadDefaults?: (serverName: string) => Promise<ConformanceDefaults>;
+  timeoutFor?: (name:string) => number | undefined;
+  persistFor?: (name: string) => ConformancePersistConfig | undefined;
   onCancel: () => void;
   onRun: (
     serverName: string,
@@ -94,15 +102,21 @@ export function ConformanceSetup({
     selection: ConformanceSelection,
     probes: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
+    events?: EventsStart,
   ) => void;
 }) {
   // The tools the checks that must call one may use, set in step 2's list,
   // and whether each one's arguments box (and the Tasks answers) parses.
+  const eventsEnabled = useEventsConformanceEnabled();
+  const eventsForm = useRef<EventsFormHandle>(null);
+  // Undefined while the Events form discovers its default checks.
+  const [eventsPicked, setEventsPicked] = useState<boolean>();
+  // Hosted starts its Events checks before the run page opens.
+  const [startingEvents, setStartingEvents] = useState(false);
   const [probes, setProbes] = useState<ConformanceProbes>(
     initialDefaults?.inputs ?? {},
   );
   const [inputsValid, setInputsValid] = useState(true);
-  const newChecks = useNewChecksEnabled();
   // A draft until Run, so Cancel leaves the page's selection as it was.
   const [serverName, setServerName] = useState(initialServerName);
   const currentServerName = useRef(serverName);
@@ -136,6 +150,12 @@ export function ConformanceSetup({
       ? protocolConnection.result.protocolVersion
       : undefined;
   const effectiveVersion = resolvedVersion ?? versionPin;
+  const hasEvents = eventsEnabled && picked && eventsPicked;
+  const catalogs = useShownCheckCatalogs(effectiveVersion);
+  const otherSuites = (["protocol","apps","tasks","oauth"] as const).filter(kind =>
+    kind === "oauth" ? selection.oauth !== false : pickedCount(selection, kind, catalogs[kind]) > 0,
+  );
+  const hasOtherChecks = otherSuites.length > 0;
   const holdConnectToast = useConformanceConnectToast(
     serverName,
     protocolConnection,
@@ -176,22 +196,19 @@ export function ConformanceSetup({
   // The page's own pick, when it is not connected: on open, or when it
   // arrives after the steps opened (the server list was still loading). Once
   // per server, through the latest `connect`, so the effect keys on the pick.
-  const connectPagePick = useRef(() => {});
-  useEffect(() => {
-    connectPagePick.current = () => {
-      // Not when the user already chose another server.
-      if (!initialServerName || (picked && picked.name !== initialServerName)) {
-        return;
-      }
-      if (needsConnect(initialServerName)) void connect(initialServerName);
-    };
+  const connectPagePick = useEffectEvent(() => {
+    // Not when the user already chose another server.
+    if (!initialServerName || (picked && picked.name !== initialServerName)) {
+      return;
+    }
+    if (needsConnect(initialServerName)) void connect(initialServerName);
   });
   const pagePickTried = useRef<string | null>(null);
   useEffect(() => {
     if (!onConnectServer || !initialServerName) return;
     if (pagePickTried.current === initialServerName) return;
     pagePickTried.current = initialServerName;
-    connectPagePick.current();
+    connectPagePick();
   }, [onConnectServer, initialServerName]);
   // Opened while the server list was still loading: take the page's pick
   // once it arrives, unless the user already chose one.
@@ -277,6 +294,7 @@ export function ConformanceSetup({
           : undefined;
       if (currentServerName.current !== targetServerName) return;
       if (targetServerName !== selectionFor) {
+        setEventsPicked(undefined);
         setSelection(loaded?.selection ?? startingSelection(targetServerName));
         setSelectionFor(targetServerName);
         setProbes(
@@ -292,6 +310,25 @@ export function ConformanceSetup({
     } finally {
       setLoadingDefaults(false);
     }
+  };
+
+  const run = async () => {
+    if (!serverName) return;
+    const form = eventsForm.current;
+    if (hasEvents && isHostedMode()) setStartingEvents(true);
+    const collected =
+      form && (await form.collect(otherSuites, timeoutFor?.(serverName)));
+    setStartingEvents(false);
+    // The Events form says what to fix.
+    if (form && !collected) return;
+    onRun(
+      serverName,
+      versionPin,
+      selection,
+      collected?.input ? { ...probes, eventsInput: collected.input } : probes,
+      resolvedVersion,
+      collected?.events,
+    );
   };
 
   const protocolNotice = (
@@ -421,7 +458,7 @@ export function ConformanceSetup({
             </p>
 
             {/* The protocol list follows the revision picked in step 1. */}
-            <div className="mt-3">
+            <div className="mt-3" inert={startingEvents}>
               <ConformanceChecksEditor
                 server={picked}
                 versionPin={effectiveVersion}
@@ -430,35 +467,44 @@ export function ConformanceSetup({
                 probes={probes}
                 onProbesChange={setProbes}
                 onValidChange={setInputsValid}
-              />
+              >
+                {eventsEnabled && picked && (
+                  <EventsConformanceSection
+                    key={picked.name}
+                    formRef={eventsForm}
+                    protocolVersion={effectiveVersion === "auto" ? undefined : effectiveVersion}
+                    onSelectionChange={setEventsPicked}
+                    server={picked}
+                    persist={persistFor?.(picked.name)}
+                    savedInput={probes.eventsInput}
+                  />
+                )}
+              </ConformanceChecksEditor>
             </div>
 
             <div className="mt-7 flex items-center justify-end gap-2">
-              <Button variant="ghost" onClick={() => setStep(0)}>
-                Back
-              </Button>
-              <Button
-                disabled={
-                  !canContinue ||
-                  nothingPicked(
-                    selection,
-                    checkCatalogs(effectiveVersion, newChecks),
-                  ) ||
-                  !inputsValid
-                }
-                onClick={() => {
-                  if (serverName)
-                    onRun(
-                      serverName,
-                      versionPin,
-                      selection,
-                      probes,
-                      resolvedVersion,
-                    );
-                }}
-              >
-                {RUN_LABEL}
-              </Button>
+              {startingEvents ? (
+                <Button variant="outline" disabled>
+                  Starting Events…
+                </Button>
+              ) : (
+                <>
+                  <Button variant="ghost" onClick={() => setStep(0)}>
+                    Back
+                  </Button>
+                  <Button
+                    disabled={
+                      !canContinue ||
+                      (eventsEnabled && !!picked && eventsPicked === undefined) ||
+                      (!hasEvents && !hasOtherChecks) ||
+                      (hasOtherChecks && !inputsValid)
+                    }
+                    onClick={() => void run()}
+                  >
+                    {RUN_LABEL}
+                  </Button>
+                </>
+              )}
             </div>
           </>
         )}

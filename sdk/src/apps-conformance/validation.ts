@@ -6,10 +6,6 @@ import {
   type MCPServerConfig,
 } from "../mcp-client-manager/index.js";
 import {
-  NEW_MCP_APPS_CHECK_IDS,
-  isVisibleCheckId,
-} from "../conformance-new-checks.js";
-import {
   MCP_APPS_CHECK_IDS,
   type MCPAppsCheckId,
   type MCPAppsConformanceConfig,
@@ -22,7 +18,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function normalizeCheckIds(
   checkIds: MCPAppsConformanceConfig["checkIds"],
-  newChecks: boolean,
 ): MCPAppsCheckId[] | undefined {
   if (!checkIds || checkIds.length === 0) {
     return undefined;
@@ -34,15 +29,7 @@ function normalizeCheckIds(
   }
   const normalized = Array.from(selected).filter((id) => id !== "ui-tools-present");
   for (const checkId of normalized) {
-    // A check behind the flag is unknown while the flag is off.
-    if (
-      !isVisibleCheckId(
-        checkId,
-        MCP_APPS_CHECK_IDS,
-        NEW_MCP_APPS_CHECK_IDS,
-        newChecks,
-      )
-    ) {
+    if (!MCP_APPS_CHECK_IDS.includes(checkId)) {
       throw new Error(`Unknown MCP Apps conformance check id: ${checkId}`);
     }
   }
@@ -135,7 +122,6 @@ export function normalizeMCPAppsConformanceConfig(
     fixtures,
     signal,
     __suppressTelemetry: _suppressTelemetry,
-    __newChecks,
     ...serverConfig
   } = config;
   const normalizedServerConfig = ensureUiCapability(
@@ -152,8 +138,7 @@ export function normalizeMCPAppsConformanceConfig(
     signal,
     target,
     timeout: normalizedServerConfig.timeout ?? 30_000,
-    ...(__newChecks === true ? { newChecks: true } : {}),
-    checkIds: normalizeCheckIds(checkIds, __newChecks === true),
+    checkIds: normalizeCheckIds(checkIds),
     fixtures: normalizeFixtures(fixtures),
   };
 }

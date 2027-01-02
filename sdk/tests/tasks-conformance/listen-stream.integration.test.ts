@@ -1,7 +1,7 @@
 /**
  * `tasks-listen-no-progress-or-log` (S551), run end to end against the
  * extension fixture over a real socket. One test per rubric row, plus the
- * cases where no task stream opens and the `conformance-new-checks` gate.
+ * cases where no task stream opens.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -27,6 +27,7 @@ import {
   type ServedExtensionTasksFixture,
   type TaskPhase,
 } from "../support/extension-tasks-fixture.js";
+import { serveLegacyTasksFixture } from "../support/legacy-tasks-fixture.js";
 
 const ID = "tasks-listen-no-progress-or-log" as MCPTasksCheckId;
 const LOG = {
@@ -43,14 +44,16 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close().catch(() => {});
 });
 
+const COMPLETED: TaskPhase = {
+  status: "completed",
+  result: { content: [{ type: "text", text: "done" }], isError: false },
+};
+
 /** Works for a few polls, then completes. */
 function phases(): TaskPhase[] {
   return [
     { status: "working", ttlMs: 60_000, pollIntervalMs: 5, polls: 3 },
-    {
-      status: "completed",
-      result: { content: [{ type: "text", text: "done" }], isError: false },
-    },
+    COMPLETED,
   ];
 }
 
@@ -82,7 +85,6 @@ async function grade(
     toolName: TASK_TOOL_NAME,
     pollTimeoutMs: 3_000,
     checkIds: [ID],
-    __newChecks: true,
     ...overrides,
   } as never).run();
   const found = result.checks.find((entry) => entry.id === ID);
@@ -169,6 +171,40 @@ describe("tasks-listen-no-progress-or-log", () => {
     expect(entry.details).toMatchObject({ closedBy: "check" });
   });
 
+  it("fails a log sent just after the acknowledgment when the task is already done", async () => {
+    // The first read shows the task done, so the watch ends at once. The log
+    // comes 50ms after the acknowledgment, as Hello MCP's does.
+    for (const keepOpen of [true, false]) {
+      const fixture = await serve(
+        { notifications: [LOG], notificationsAfterMs: 50, keepOpen },
+        { tools: { [TASK_TOOL_NAME]: taskTool([COMPLETED]) } }
+      );
+      const entry = await grade(fixture.url);
+      expect(entry.status, `keepOpen: ${keepOpen}`).toBe("failed");
+    }
+  });
+
+  it("reads the stream the client opens again after a 401 on the listen", async () => {
+    const fixture = await serve({
+      notifications: [LOG],
+      keepOpen: true,
+      unauthorizedFirst: true,
+    });
+    const entry = await grade(fixture.url, {
+      authProvider: {
+        token: async () => "token",
+        // Nothing to refresh: the second try is let in.
+        onUnauthorized: async () => {},
+      },
+    });
+    expect(listens(fixture)).toHaveLength(2);
+    expect(entry.status).toBe("failed");
+    expect(entry.details?.notifications).toEqual([
+      "notifications/subscriptions/acknowledged",
+      "notifications/message",
+    ]);
+  });
+
   it("S1: skips a server that does not declare the tasks extension", async () => {
     const fixture = await serve({}, { advertiseTasksExtension: false });
     const entry = await grade(fixture.url);
@@ -180,6 +216,22 @@ describe("tasks-listen-no-progress-or-log", () => {
       "does not declare the tasks extension"
     );
     expect(listens(fixture)).toEqual([]);
+  });
+
+  it("skips a 2025-11-25 tasks server without making a task", async () => {
+    const fixture = await serveLegacyTasksFixture();
+    closers.push(fixture.close);
+    const entry = await grade(fixture.url, {
+      mcpProtocolVersion: "2025-11-25",
+      toolName: undefined,
+    });
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(
+      fixture.received.filter((request) => request.method === "tools/call")
+    ).toEqual([]);
   });
 
   it("skips when the acknowledgment leaves the task id out", async () => {
@@ -244,7 +296,6 @@ describe("tasks-listen-no-progress-or-log", () => {
         timeout: 5_000,
         toolName: TASK_TOOL_NAME,
         checkIds: [ID, "tasks-ttl-shape"],
-        __newChecks: true,
       } as never).run();
       // The older checks keep the suite's login verdict.
       expect(
@@ -280,7 +331,6 @@ describe("tasks-listen-no-progress-or-log", () => {
       timeout: 5_000,
       toolName: TASK_TOOL_NAME,
       checkIds: [ID],
-      __newChecks: true,
     } as never).run();
     expect(result.checks.map((entry) => entry.status)).toEqual(["failed"]);
   });
@@ -310,23 +360,5 @@ describe("listenRefusalCode", () => {
     expect(listenRefusalCode(new Error("HTTP 404"), body)).toBe(-32601);
     expect(listenRefusalCode(new Error("HTTP 404"), "")).toBeUndefined();
     expect(listenRefusalCode(new Error("x"), "data: {}\n\n")).toBeUndefined();
-  });
-});
-
-describe("tasks-listen-no-progress-or-log behind conformance-new-checks", () => {
-  it("is left out of a default run and refused by id without the flag", async () => {
-    const fixture = await serve({ notifications: [LOG] });
-    const config = {
-      url: fixture.url,
-      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
-      timeout: 10_000,
-      toolName: TASK_TOOL_NAME,
-      pollTimeoutMs: 2_000,
-    };
-    const byDefault = await new MCPTasksConformanceTest(config as never).run();
-    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(ID);
-    expect(
-      () => new MCPTasksConformanceTest({ ...config, checkIds: [ID] } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${ID}`);
   });
 });

@@ -11,7 +11,12 @@ import {
 } from "lucide-react";
 import { detectUIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import { readToolResultMeta } from "@/lib/tool-result-utils";
+import { isMcpResourceToolName } from "@/shared/mcp-resource-tools";
 import { readMcpOriginalResult } from "@/shared/mcp-tool-origin-metadata";
+import {
+  TOOL_OUTPUT_TEXT_DEPTH,
+  unwrapToolOutputEnvelope,
+} from "@/shared/tool-output-envelope";
 import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
 import { hasMcpToolResultImageCandidate } from "../../shared/mcp-tool-result-image-preview";
 import type { ToolRenderOverride } from "../tool-render-overrides";
@@ -21,6 +26,7 @@ import {
   isHarnessActivityToolName,
 } from "../harness-tool-steps";
 import { getToolInfo, isDynamicTool, isToolPart } from "../thread-helpers";
+import { isFailedWidgetResult } from "../widget-result-policy";
 import type { ToolCallGroupItem, ToolCallStatus } from "./tool-call-group";
 
 type MessagePart = UIMessage["parts"][number];
@@ -30,6 +36,8 @@ export interface SegmentContext {
   toolsMetadata: Record<string, Record<string, unknown>>;
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   imageRendering?: McpToolResultImageRenderingPolicy;
+  /** Show that a tool ran, but not its input, output or error text. */
+  hidesDetails?: boolean;
 }
 
 export type TranscriptSegment =
@@ -45,7 +53,7 @@ const ICONS: [RegExp, LucideIcon][] = [
   [/create|update|write|edit|set|add|delete|remove|save/, Pencil],
 ];
 
-function toolIcon(toolName: string): LucideIcon {
+export function toolIcon(toolName: string): LucideIcon {
   const name = toolName.toLowerCase();
   return ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? Wrench;
 }
@@ -80,8 +88,21 @@ function toolStatus(state: string | undefined, errorText?: string) {
   return (state === "output-available" ? "done" : "running") as ToolCallStatus;
 }
 
+/** The call went through, but its result says that the tool failed. */
+function resultFailed(info: ReturnType<typeof getToolInfo>): boolean {
+  const result = unwrapToolOutputEnvelope(
+    info.rawOutput,
+    TOOL_OUTPUT_TEXT_DEPTH,
+  ).value;
+  return (
+    isFailedWidgetResult(result) ||
+    (isMcpResourceToolName(info.toolName) &&
+      (result as { error?: unknown } | null | undefined)?.error !== undefined)
+  );
+}
+
 /**
- * A tool call the compact group can stand in for: no approval, question,
+ * A tool call the compact group can stand in for: no open or denied approval, no question,
  * App widget or image result, which each need their own card.
  */
 function asGroupableTool(
@@ -91,7 +112,10 @@ function asGroupableTool(
   if (!isToolPart(part) && !isDynamicTool(part)) return null;
   const tool = part as ToolPartLike;
   const info = getToolInfo(tool);
-  if ("approval" in tool && tool.approval) return null;
+  // Once approved and settled, the call reads like any other in the group.
+  if ("approval" in tool && tool.approval && tool.approval.approved !== true) {
+    return null;
+  }
   if (info.toolState?.startsWith("approval")) return null;
   if (info.toolState === "output-denied") return null;
   if (info.toolName === ASK_USER_TOOL_NAME) return null;
@@ -112,24 +136,47 @@ function asGroupableTool(
     : tool;
 }
 
-export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
-  const info = getToolInfo(part);
-  const step = isHarnessActivityToolName(info.toolName)
-    ? describeHarnessToolStep(info.toolName, info.input)
+/** The call in plain words: "Search mcp docs · login bug". */
+export function toolCallSummary(toolName: string, input: unknown): string {
+  const step = isHarnessActivityToolName(toolName)
+    ? describeHarnessToolStep(
+        toolName,
+        input && typeof input === "object"
+          ? (input as Record<string, unknown>)
+          : undefined,
+      )
     : undefined;
+  return step
+    ? [step.verb, step.detail].filter(Boolean).join(" ")
+    : [humanizeToolName(toolName), inputDetail(input)]
+        .filter(Boolean)
+        .join(" · ");
+}
+
+export function toToolCallGroupItem(
+  part: ToolPartLike,
+  hidesDetails = false,
+): ToolCallGroupItem {
+  const info = getToolInfo(part);
   return {
     id: info.toolCallId ?? info.toolName,
     toolName: info.toolName,
-    summary: step
-      ? [step.verb, step.detail].filter(Boolean).join(" ")
-      : [humanizeToolName(info.toolName), inputDetail(info.input)]
-          .filter(Boolean)
-          .join(" · "),
-    status: toolStatus(info.toolState, info.errorText),
+    // The summary quotes the input, so it leaves with the details.
+    summary: toolCallSummary(
+      info.toolName,
+      hidesDetails ? undefined : info.input,
+    ),
+    // With the output hidden, only the status can say that the result failed.
+    status:
+      hidesDetails && resultFailed(info)
+        ? "error"
+        : toolStatus(info.toolState, info.errorText),
     icon: toolIcon(info.toolName),
-    input: info.input,
-    output: info.output,
-    errorText: info.errorText,
+    ...(!hidesDetails && {
+      input: info.input,
+      output: info.output,
+      errorText: info.errorText,
+    }),
   };
 }
 
@@ -145,11 +192,11 @@ export function segmentStepParts(
     if (!tool) {
       segments.push({ kind: "part", part, index });
     } else if (last?.kind === "tools") {
-      last.calls.push(toToolCallGroupItem(tool));
+      last.calls.push(toToolCallGroupItem(tool, context.hidesDetails));
     } else {
       segments.push({
         kind: "tools",
-        calls: [toToolCallGroupItem(tool)],
+        calls: [toToolCallGroupItem(tool, context.hidesDetails)],
         index,
       });
     }

@@ -25,6 +25,7 @@ import {
   verdictWord,
 } from "./climb-format";
 import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
+import { RoundSkills } from "./RoundSkills";
 import { RoundCases } from "./ClimbCases";
 import { RoundChanges } from "./ClimbChanges";
 
@@ -62,7 +63,9 @@ export function RoundDetail({
   round,
   rounds,
   knownModels,
+  preview,
 }: {
+  preview?: boolean;
   climb: ClimbDoc;
   round: Round;
   /** Every round of the climb, to find the one this round was compared with. */
@@ -80,7 +83,7 @@ export function RoundDetail({
   const openDialog = (decision: Decision) =>
     setDialog((d) => ({ decision, open: true, key: d.key + 1 }));
   const decidable = round.status === "settled" && round.kind === "change";
-  const run = runPath(climb.suiteId, round.runId);
+  const run = runPath(climb, round.runId, preview);
   // Reading the climb needs a signed-in member, so the members query can run.
   const { members } = useProjectMembers({
     isAuthenticated: true,
@@ -190,6 +193,10 @@ export function RoundDetail({
       ) : null}
 
       <RoundCases climb={climb} round={round} rounds={rounds} />
+
+      {round.liveSkillsEnabled && round.status !== "running" ? (
+        <RoundSkills key={round.runId} climbId={climb._id} round={round} />
+      ) : null}
 
       <RoundChanges round={round} rounds={rounds} />
 

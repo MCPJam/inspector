@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { describeError, describeAsSlug } from "@mcpjam/sdk";
 
@@ -13,6 +14,8 @@ import {
   markOriginCaptureHandled,
   maybeCaptureOriginError,
 } from "../error-origin-capture.js";
+
+enableMockTelemetry();
 
 const captureException = vi.mocked(Sentry.captureException);
 
@@ -157,6 +160,20 @@ describe("mcpjam_internal boundary", () => {
       new Error("guest_input_too_large"),
       normalizedFor("account/guest_input_too_large"),
       { source: "mcp.chat-v2.backend-stream", boundary: "mcpjam_internal" },
+    );
+
+    expect(decision.captured).toBe(false);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("does not page a model with no private provider at this hop", () => {
+    const decision = maybeCaptureOriginError(
+      new Error("policy_no_zdr_endpoint"),
+      normalizedFor("provider/no_zdr_endpoint"),
+      {
+        source: "route:mcp.chat-v2.backend-stream",
+        boundary: "mcpjam_internal",
+      },
     );
 
     expect(decision.captured).toBe(false);
