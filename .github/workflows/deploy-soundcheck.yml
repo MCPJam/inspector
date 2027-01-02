@@ -25,6 +25,8 @@ jobs:
   deploy:
     name: Deploy to Railway
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     environment:
       name: soundcheck
       url: https://soundcheck.mcpjam.com

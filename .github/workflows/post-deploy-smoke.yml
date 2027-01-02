@@ -62,6 +62,8 @@ env:
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    # Only curls the deployed target: no checkout and no GitHub API call.
+    permissions: {}
     outputs:
       base_url: ${{ steps.target.outputs.base_url }}
     steps:
@@ -145,6 +147,8 @@ jobs:
     if: github.workflow_ref == 'MCPJam/inspector/.github/workflows/deploy-staging.yml@refs/heads/main' && github.event_name == 'push' && inputs.run_e2e
     environment: staging-smoke
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     # Non-gating during the initial soak. deploy-staging.yml calls this workflow
     # and release.yml polls deploy-staging.yml success as the release gate, so a
     # hard failure here would gate releases. Remove once the suite is promoted.
