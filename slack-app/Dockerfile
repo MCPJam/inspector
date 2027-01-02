@@ -14,14 +14,14 @@
 
 FROM node:24-alpine
 
-# node:24-alpine is a floating tag. Since Node 24.23.0 it ships npm 11.21.3,
-# whose bundled copies have caught up: the tar and ip-address fixes the old
-# npm@11.21.0 pin was for, plus brace-expansion 5.0.12 and undici 6.29.1 (the
-# old overlays installed 5.0.12 and 6.29.0). So this image no longer pins npm
-# or overlays anything; mcpjam-inspector/Dockerfile still does, because its
-# NODE_VERSION pin ships an older npm. The check fails the build if the tag
-# ever resolves to an npm older than 11.21.2, the first with those copies.
-RUN node -e 'const d="/usr/local/lib/node_modules/npm",v=require(d+"/package.json").version;if(require(d+"/node_modules/semver").lt(v,"11.21.2")){console.error("base npm "+v+" is older than 11.21.2, the first npm that bundles patched brace-expansion and undici: pin a newer npm in this step");process.exit(1)}'
+# Patches newer than the node:24-alpine image. These are minimum versions: if
+# the repository no longer has them or newer, the build fails. Raise them when
+# the Container Scan reports a newer fix, which also renews Railway's cached
+# layer.
+RUN apk add --no-cache \
+    "busybox>=1.38.0-r12" \
+    "busybox-binsh>=1.38.0-r12" \
+    "ssl_client>=1.38.0-r12"
 
 WORKDIR /app
 
@@ -56,5 +56,12 @@ RUN npm ci --legacy-peer-deps \
 COPY slack-app slack-app
 COPY surface-core surface-core
 
+# The bot runs on node alone. npm bundles packages with open security fixes, so
+# it stops here and the process starts without it.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
+# The same script and directory as this workspace's `npm start`.
+WORKDIR /app/slack-app
+
 # Fail fast and loudly if the process dies; Railway restarts it.
-CMD ["npm", "start", "--workspace", "@mcpjam/slack-app"]
+CMD ["node", "app.js"]

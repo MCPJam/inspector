@@ -4,10 +4,10 @@
 # upgrades are not the way to fix base-image CVEs here — Railway caches that
 # layer while CI rebuilds cold, so the scanned image silently drifts from the
 # deployed one. A pinned version (the ca-certificates step below) is deterministic
-# either way. There are two pins to re-evaluate when the weekly Container Scan
-# fails on a fixable CRITICAL: this one for the Debian/Node base, and the npm
-# pin plus its overlays in the base stage for npm's bundled dependencies (the
-# node-tar fix for CVE-2026-59873 now comes from that npm pin).
+# either way. There are three pins to re-evaluate when the weekly Container Scan
+# fails on a fixable CRITICAL: this one for the Debian/Node base, the apt
+# versions in the base stage for Debian fixes newer than that base, and the npm
+# pin plus its tar overlay there for npm's bundled dependencies.
 ARG NODE_VERSION=24.22.3
 
 # Debian (glibc) base, not Alpine (musl): Playwright's Chromium is built
@@ -16,35 +16,53 @@ ARG NODE_VERSION=24.22.3
 FROM node:${NODE_VERSION}-bookworm-slim AS base
 WORKDIR /usr/src/app
 
-# The base image's npm bundles dependencies that are behind their upstream
-# security fixes. npm 11.21.0 carries the patched tar and ip-address; no npm
-# release yet bundles the fixed brace-expansion or undici, so overlay those two
-# into npm's tree at their pinned fixed versions (undici has no dependencies;
-# brace-expansion's balanced-match resolves to npm's bundled copy).
+# The base image's npm is behind the releases that bundle patched undici,
+# http-cache-semantics, brace-expansion and ip-address; npm 11.21.3 carries all
+# four. No npm release bundles tar 8 yet (npm 12 still asks for ^7.5.22), and
+# tar 8 dropped the stream API npm calls, so it cannot be overlaid. Overlay the
+# last tar 7 instead. Only self-hosted images keep this npm: the final stage
+# removes it from hosted ones.
 # Everything here is pinned, so a Railway cache hit and a cold CI build produce
-# the same bytes. Delete the overlays — then the npm pin — once the
-# NODE_VERSION pin bundles an npm whose own copies have caught up. The first
-# command fails the build once the base npm reaches the pin, so that moment
-# cannot pass unnoticed. The npm cache is cleared because this stage ships.
-RUN node -e 'const d="/usr/local/lib/node_modules/npm",v=require(d+"/package.json").version;if(require(d+"/node_modules/semver").gte(v,"11.21.0")){console.error("base npm "+v+" is at or past the npm@11.21.0 pin: re-evaluate the npm pin and the brace-expansion/undici overlays");process.exit(1)}' \
-    && npm install -g npm@11.21.0 --no-audit --no-fund \
+# the same bytes. Delete this step once the NODE_VERSION pin bundles npm 11.21.3
+# or later. The first command fails the build at that point, so it cannot pass
+# unnoticed. The npm cache is cleared because this stage ships.
+RUN node -e 'const d="/usr/local/lib/node_modules/npm",v=require(d+"/package.json").version;if(require(d+"/node_modules/semver").gte(v,"11.21.3")){console.error("base npm "+v+" is at or past the npm@11.21.3 pin: re-evaluate the npm pin and the tar overlay");process.exit(1)}' \
+    && npm install -g npm@11.21.3 --no-audit --no-fund \
     && cd /tmp \
-    && npm pack brace-expansion@5.0.12 undici@6.29.0 --loglevel=error \
-    && tar -xzf brace-expansion-5.0.12.tgz \
-    && rm -rf /usr/local/lib/node_modules/npm/node_modules/brace-expansion \
-    && mv package /usr/local/lib/node_modules/npm/node_modules/brace-expansion \
-    && tar -xzf undici-6.29.0.tgz \
-    && rm -rf /usr/local/lib/node_modules/npm/node_modules/undici \
-    && mv package /usr/local/lib/node_modules/npm/node_modules/undici \
-    && rm /tmp/brace-expansion-5.0.12.tgz /tmp/undici-6.29.0.tgz \
+    && npm pack tar@7.5.24 --loglevel=error \
+    && tar -xzf tar-7.5.24.tgz \
+    && rm -rf /usr/local/lib/node_modules/npm/node_modules/tar \
+    && mv package /usr/local/lib/node_modules/npm/node_modules/tar \
+    && rm /tmp/tar-7.5.24.tgz \
     && npm cache clean --force
 
 # sentry-cli uses the system trust store, absent from bookworm-slim. Install
 # it for both build-time uploads and runtime HTTPS without disabling TLS checks.
+# The other packages are in the base image already, at versions with published
+# security fixes: util-linux, shadow, PAM, glibc, zstd and zlib. Drop them once
+# the NODE_VERSION pin's image ships these versions.
 # Pinned, as the header above explains; the install fails loudly once a later
-# security update replaces this version in the archive.
+# security update replaces one of these versions in the archive.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates=20250419~deb12u2 \
+      bsdutils=1:2.38.1-5+deb12u4 \
+      libblkid1=2.38.1-5+deb12u4 \
+      libmount1=2.38.1-5+deb12u4 \
+      libsmartcols1=2.38.1-5+deb12u4 \
+      libuuid1=2.38.1-5+deb12u4 \
+      mount=2.38.1-5+deb12u4 \
+      util-linux=2.38.1-5+deb12u4 \
+      util-linux-extra=2.38.1-5+deb12u4 \
+      login=1:4.13.1+dfsg1-0+deb12u1 \
+      passwd=1:4.13.1+dfsg1-0+deb12u1 \
+      libpam0g=1.5.2-6+deb12u3 \
+      libpam-modules=1.5.2-6+deb12u3 \
+      libpam-modules-bin=1.5.2-6+deb12u3 \
+      libpam-runtime=1.5.2-6+deb12u3 \
+      libc6=2.36-9+deb12u15 \
+      libc-bin=2.36-9+deb12u15 \
+      libzstd1=1.5.4+dfsg2-5+deb12u1 \
+      zlib1g=1:1.2.13.dfsg-1+deb12u1 \
     && test -s /etc/ssl/certs/ca-certificates.crt \
     && rm -rf /var/lib/apt/lists/*
 
@@ -272,6 +290,13 @@ COPY --from=production-deps /usr/src/app/mcpjam-inspector/node_modules ./node_mo
 USER root
 RUN node /usr/src/app/node_modules/playwright/cli.js install --with-deps chromium \
     && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
+
+# Hosted MCPJam refuses STDIO servers and starts from `node`, so nothing in it
+# runs npm. Self-hosted images keep npm: people start STDIO servers with npx.
+ARG VITE_MCPJAM_HOSTED_MODE
+RUN if [ "$VITE_MCPJAM_HOSTED_MODE" = true ]; then \
+      rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx; \
+    fi
 USER node
 
 # Keep frequently changing application artifacts after the browser layer so

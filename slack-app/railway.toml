@@ -37,7 +37,8 @@ builder = "DOCKERFILE"
 dockerfilePath = "slack-app/Dockerfile"
 
 [deploy]
-startCommand = "npm start --workspace @mcpjam/slack-app"
+# The image has no npm.
+startCommand = "node app.js"
 healthcheckPath = "/health"
 restartPolicyType = "ON_FAILURE"
 numReplicas = 1
