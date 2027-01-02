@@ -88,6 +88,10 @@ function nounKey(surface: Surface): "studyId" | "scenarioId" {
   return surface.legacy ? "scenarioId" : "studyId";
 }
 
+function resourceName(surface: Surface): "Study" | "Scenario" {
+  return surface.legacy ? "Scenario" : "Study";
+}
+
 /** Register one route on both bases, deprecating the alias. */
 function both(
   method: "get" | "post" | "put" | "patch" | "delete",
@@ -126,9 +130,9 @@ function translatePreflightReadError(
   });
 }
 
-function translateWriteError(error: unknown): WebRouteError {
+function translateWriteError(error: unknown, surface: Surface): WebRouteError {
   return translateConvexWriteError(error, {
-    resource: "Scenario",
+    resource: resourceName(surface),
     // "requires admin" is actionable and reveals nothing new: Convex already
     // confirmed workspace membership, so the caller can see the scenario.
     adminFailureIsForbidden: true,
@@ -250,7 +254,9 @@ async function requireScenarioInProject(
   client: ConvexHttpClient,
   projectId: string,
   scenarioId: string,
+  surface: Surface,
 ): Promise<ScenarioRow> {
+  const notFoundMessage = `${resourceName(surface)} not found`;
   let row: ScenarioRow | null;
   try {
     row = (await client.query(
@@ -258,10 +264,10 @@ async function requireScenarioInProject(
       { scenarioId: scenarioId } as never,
     )) as ScenarioRow | null;
   } catch (error) {
-    throw translatePreflightReadError(error, "Scenario not found");
+    throw translatePreflightReadError(error, notFoundMessage);
   }
   if (!row || String(row.projectId ?? "") !== projectId) {
-    throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Scenario not found");
+    throw new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage);
   }
   return row;
 }
@@ -310,6 +316,7 @@ async function scopedScenario(
     client,
     projectId,
     scenarioId,
+    surface,
   );
   return { client, projectId, scenarioId, scenario };
 }
@@ -393,6 +400,9 @@ studies.get(STUDY_BASE, async (c) => {
     target.searchParams.set("scenarioId", studyId),
   );
   if (status !== 200) {
+    if (status === 400 || status === 404) {
+      throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Study not found");
+    }
     return c.json(body as Record<string, unknown>, status as 200);
   }
   const settings = body as Record<string, unknown>;
@@ -499,10 +509,15 @@ both("patch", "", async (c, surface) => {
       );
     }
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
 
-  const updated = await requireScenarioInProject(client, projectId, scenarioId);
+  const updated = await requireScenarioInProject(
+    client,
+    projectId,
+    scenarioId,
+    surface,
+  );
   // No `accessVersion` here, deliberately: a mode change does bump it
   // upstream, but the settings envelope this re-read returns does not carry
   // the new value (see `ScenarioRow`), and a field that is null on every
@@ -948,7 +963,7 @@ both("post", "/insights", async (c, surface) => {
         "This scenario's current window has not been analyzed yet, so there is nothing to generate insights over. Wait for sessions to be processed and try again.",
       );
     }
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
 
   return v1Resource(
@@ -981,7 +996,7 @@ both("delete", "/insights", async (c, surface) => {
       { scenarioId: scenarioId, windowGroupId: body.windowId } as never,
     );
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
   return v1Resource(c, {
     [nounKey(surface)]: scenarioId,
@@ -1024,7 +1039,7 @@ for (const action of ["dismiss", "undismiss"] as const) {
         { findingId } as never,
       );
     } catch (error) {
-      throw translateWriteError(error);
+      throw translateWriteError(error, surface);
     }
     return v1Resource(c, {
       id: findingId,
@@ -1075,7 +1090,7 @@ both("put", "/guest-execution", async (c, surface) => {
       { scenarioId: scenarioId, guestExecution: body } as never,
     );
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
   return v1Resource(c, { id: scenarioId, projectId, guestExecution: body });
 });
@@ -1100,7 +1115,7 @@ both("post", "/rotate-link", async (c, surface) => {
       { scenarioId: scenarioId } as never,
     )) as { link?: unknown } | null;
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
   // PROJECTED, not spread. Spreading an unread mutation result makes every
   // field upstream adds part of the public contract without review — and on
@@ -1144,7 +1159,7 @@ both("put", "/members", async (c, surface) => {
       } as never,
     )) as { memberId?: string; invited?: boolean } | null;
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
   return v1Resource(c, {
     [nounKey(surface)]: scenarioId,
@@ -1168,7 +1183,7 @@ both("delete", "/members/:memberIdOrEmail", async (c, surface) => {
       { scenarioId: scenarioId, memberIdOrEmail } as never,
     );
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
   return v1Resource(c, {
     [nounKey(surface)]: scenarioId,
@@ -1215,7 +1230,7 @@ both("post", "/rebind", async (c, surface) => {
       { scenarioId: scenarioId, environmentId: body.environmentId } as never,
     )) as { accessVersion?: number } | null;
   } catch (error) {
-    throw translateWriteError(error);
+    throw translateWriteError(error, surface);
   }
   return v1Resource(c, {
     id: scenarioId,
