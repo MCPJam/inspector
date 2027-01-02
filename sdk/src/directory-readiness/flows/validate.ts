@@ -14,6 +14,7 @@
  * Pure. Safe from the browser entry.
  */
 
+import { HTTPS_URL } from "../../openai-readiness/portal-codes/define.js";
 import {
   directoryFieldWordingRevision,
   directoryFlowField,
@@ -249,7 +250,7 @@ function standsIn(
 export function matchesFormat(format: DirectoryFieldFormat, value: string): boolean {
   switch (format) {
     case "https-url":
-      return protocolOf(value) === "https:";
+      return HTTPS_URL.test(value.trim()) && protocolOf(value) === "https:";
     case "url":
       return ["https:", "http:"].includes(protocolOf(value) ?? "");
     case "email":

@@ -22,7 +22,12 @@ const FIELDS: Record<string, readonly string[]> = {
     "listing.description",
     "listing.category",
   ],
-  "openai.submission.urls": ["listing.privacyPolicy", "listing.support"],
+  "openai.submission.urls": [
+    "listing.website",
+    "listing.privacyPolicy",
+    "listing.support",
+    "listing.terms",
+  ],
   "openai.submission.test-cases": [
     "reviewer.testCases",
     "reviewer.negativeTestCases",
