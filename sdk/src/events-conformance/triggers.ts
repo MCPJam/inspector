@@ -30,7 +30,11 @@ export type ResolvedConformanceTrigger =
   | EventsConformanceTrigger
   | {
       kind: "callback";
-      fn: (eventName: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+      fn: (
+        eventName: string,
+        args: Record<string, unknown>,
+        signal?: AbortSignal
+      ) => Promise<void>;
     };
 
 export interface TriggerGroupInput {
@@ -131,7 +135,9 @@ export function checkedDelay(trigger: ResolvedConformanceTrigger): number {
   if (trigger.kind !== "tool" && trigger.kind !== "url") return 0;
   const delay = trigger.delayMs ?? 0;
   if (!Number.isSafeInteger(delay) || delay < 0 || delay > 300_000) {
-    throw new RangeError("Trigger delayMs must be an integer from 0 to 300000.");
+    throw new RangeError(
+      "Trigger delayMs must be an integer from 0 to 300000."
+    );
   }
   return delay;
 }
@@ -195,9 +201,10 @@ export function planTriggerGroups(
       input.arguments,
       input.trigger
     );
-    const key = input.groupingEventKey === undefined
-      ? resolvedKey
-      : canonicalJson({ unresolved: input.groupingEventKey, resolvedKey });
+    const key =
+      input.groupingEventKey === undefined
+        ? resolvedKey
+        : canonicalJson({ unresolved: input.groupingEventKey, resolvedKey });
     const existing = byKey.get(key);
     if (existing) {
       if (!existing.modes.includes(input.mode)) existing.modes.push(input.mode);
@@ -238,12 +245,12 @@ export function previewEventsConformanceActions(
     const resolvedEventName =
       trimmedName ||
       (catalog
-        ? resolveAutoEventForMode(
+        ? (resolveAutoEventForMode(
             catalog,
             mode,
             target.arguments,
             eventArguments
-          )?.name ?? ""
+          )?.name ?? "")
         : "");
     const resolvedArguments =
       target.arguments ??
@@ -299,7 +306,10 @@ function describeFetchError(error: unknown, timeoutMs: number): string {
   const name = error instanceof Error ? error.name : "Error";
   const cause = error instanceof Error ? error.cause : undefined;
   const code =
-    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+    cause &&
+    typeof cause === "object" &&
+    "code" in cause &&
+    typeof cause.code === "string"
       ? cause.code
       : undefined;
   return code ? `${name} (${code})` : name;
@@ -359,7 +369,9 @@ export async function executeConformanceTrigger(args: {
   try {
     if (group.trigger.kind === "callback") {
       const { fn } = group.trigger;
-      await withEventsSignal(signal, () => fn(group.eventName, group.arguments, signal));
+      await withEventsSignal(signal, () =>
+        fn(group.eventName, group.arguments, signal)
+      );
       args.remainingMs?.();
       signal?.throwIfAborted();
       entry.status = "completed";
@@ -368,10 +380,12 @@ export async function executeConformanceTrigger(args: {
     }
     if (group.trigger.kind === "tool") {
       const tool = group.trigger;
-      const result = await withEventsSignal(signal, () => manager.executeTool(
-        serverId, tool.toolName, tool.arguments ?? {},
-        { request: { signal, timeout: remaining }, respectCancellationPolicy: true }
-      ));
+      const result = await withEventsSignal(signal, () =>
+        manager.executeTool(serverId, tool.toolName, tool.arguments ?? {}, {
+          request: { signal, timeout: remaining },
+          respectCancellationPolicy: true,
+        })
+      );
       args.remainingMs?.();
       signal?.throwIfAborted();
       entry.finishedAt = Date.now();
@@ -414,13 +428,15 @@ export async function executeConformanceTrigger(args: {
       ? AbortSignal.any([signal, timeoutSignal])
       : timeoutSignal;
     const doFetch = args.triggerFetch ?? fetch;
-    const response = await withEventsSignal(requestSignal, () => doFetch(parsedUrl.toString(), {
-      method: "POST",
-      headers,
-      ...(body !== undefined ? { body } : {}),
-      redirect: "manual",
-      signal: requestSignal,
-    }));
+    const response = await withEventsSignal(requestSignal, () =>
+      doFetch(parsedUrl.toString(), {
+        method: "POST",
+        headers,
+        ...(body !== undefined ? { body } : {}),
+        redirect: "manual",
+        signal: requestSignal,
+      })
+    );
     args.remainingMs?.();
     signal?.throwIfAborted();
     entry.finishedAt = Date.now();

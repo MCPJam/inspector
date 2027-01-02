@@ -1,11 +1,7 @@
 // One attempt spans the whole initial handshake, including automatic retries.
 type Result = "ready" | "cancelled" | "failed" | "reused";
 export type TunnelStage =
-  | "authorization"
-  | "request"
-  | "grant"
-  | "bridge"
-  | "relay";
+  "authorization" | "request" | "grant" | "bridge" | "relay";
 export type TunnelEvent = {
   attempt_id: string;
   tunnel_surface: "ui" | "cli";

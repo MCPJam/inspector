@@ -231,9 +231,7 @@ describe("resume instructions", () => {
     });
     const minted = withLaunchKey<{ idempotencyKey?: string }>({});
     expect(minted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
-    expect(withLaunchKey<{ idempotencyKey?: string }>({})).not.toEqual(
-      minted
-    );
+    expect(withLaunchKey<{ idempotencyKey?: string }>({})).not.toEqual(minted);
   });
 
   it("inherits the source target only when a resume names none", () => {
@@ -269,7 +267,10 @@ describe("incompleteCasesOfRun", () => {
       incompleteCasesOfRun({ resumeSelection: { caseIds: "bad" } }, [
         trial("skipped", "c3"),
       ])
-    ).toEqual({ cases: [{ testCaseId: "c3", title: "Case c3" }], truncated: true });
+    ).toEqual({
+      cases: [{ testCaseId: "c3", title: "Case c3" }],
+      truncated: true,
+    });
   });
 
   it("never reports a legacy preview with no trials as nothing to resume", () => {

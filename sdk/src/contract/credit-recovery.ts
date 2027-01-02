@@ -155,9 +155,7 @@ function envelopeOf(value: unknown): Record<string, unknown> | undefined {
  * the raw body). Never nested values or free-form error text, where a third
  * party's body could plant one.
  */
-export function refusalEnvelopes(
-  refusal: unknown
-): Record<string, unknown>[] {
+export function refusalEnvelopes(refusal: unknown): Record<string, unknown>[] {
   const envelope = envelopeOf(refusal);
   if (!envelope) return [];
   return [

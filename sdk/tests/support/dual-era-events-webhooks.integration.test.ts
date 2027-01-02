@@ -285,16 +285,23 @@ describe("dual-era fixture Events switches and webhooks", () => {
         await emit();
       } else {
         await manager.subscribeServerEvents("fixture", {
-          ...target, delivery, cursor: null,
+          ...target,
+          delivery,
+          cursor: null,
         });
         await manager.subscribeServerEvents("fixture", {
-          ...target, arguments: { workspace: "other" }, delivery, cursor: null,
+          ...target,
+          arguments: { workspace: "other" },
+          delivery,
+          cursor: null,
         });
       }
       const start = Date.now();
       if (scenario === "replay") {
         await manager.subscribeServerEvents("fixture", {
-          ...target, delivery, cursor: "fx:0",
+          ...target,
+          delivery,
+          cursor: "fx:0",
         });
       } else {
         await emit();

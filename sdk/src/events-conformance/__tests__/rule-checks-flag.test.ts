@@ -72,9 +72,9 @@ describe("MCPJAM_CONFORMANCE_EVENTS_ENABLED", () => {
   it.each([undefined, "", "0", "false", "yes", "on"])(
     "is off for %j",
     (value) => {
-      expect(conformanceEventsEnabled({ [CONFORMANCE_EVENTS_ENV]: value })).toBe(
-        false
-      );
+      expect(
+        conformanceEventsEnabled({ [CONFORMANCE_EVENTS_ENV]: value })
+      ).toBe(false);
     }
   );
 
@@ -112,7 +112,10 @@ describe("the check set a run uses", () => {
 describe("runEventsConformance", () => {
   it("runs the original checks when the flag is off", async () => {
     vi.stubEnv(CONFORMANCE_EVENTS_ENV, "");
-    const result = await runEventsConformance({ ...original, manager: connected });
+    const result = await runEventsConformance({
+      ...original,
+      manager: connected,
+    });
     expect(result.checks.map((check) => check.id)).toEqual([
       "chatgpt-readiness-transport",
     ]);

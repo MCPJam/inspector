@@ -1444,13 +1444,21 @@ export {
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
 
-export { EVENTS_CHECK_CATALOG, planEventsChecks } from "./events-conformance/catalog.js";
+export {
+  EVENTS_CHECK_CATALOG,
+  planEventsChecks,
+} from "./events-conformance/catalog.js";
 export {
   EVENTS_RULE_CHECK_CATALOG,
   type EventsRuleCheckId,
 } from "./events-conformance/rule-checks.js";
 export { interruptedEventsResult } from "./events-conformance/interrupted.js";
-export { BETA_PROFILE_ID, DRAFT_PROFILE_ID, CHATGPT_PROFILE_ID, type EventsProfileId } from "./events/profiles.js";
+export {
+  BETA_PROFILE_ID,
+  DRAFT_PROFILE_ID,
+  CHATGPT_PROFILE_ID,
+  type EventsProfileId,
+} from "./events/profiles.js";
 export type { EventsConformanceResult } from "./events-conformance/types.js";
 export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
 // Pure Events conformance action preview & auto-selection (browser-safe).

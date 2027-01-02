@@ -724,7 +724,8 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   const lines: string[] = [];
   const host = meta.execution.host.templateId
     ? `emulated host "${meta.execution.host.templateId}"`
-    : (describeClient(meta) ?? `no host template (${defaultsOf(meta)} defaults)`);
+    : (describeClient(meta) ??
+      `no host template (${defaultsOf(meta)} defaults)`);
   lines.push(
     `Local run — ${VERDICT_WORD[meta.verdict]} (${meta.verdictAuthority}; local execution, ${host})`
   );
@@ -809,7 +810,9 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
       `  LLM judge: configured but not run locally for ${unrunJudges} case(s) (advisory; not part of the verdict).`
     );
   }
-  const unexecuted = meta.execution.declaredHosts.filter((entry) => !entry.executed);
+  const unexecuted = meta.execution.declaredHosts.filter(
+    (entry) => !entry.executed
+  );
   if (unexecuted.length > 0) {
     lines.push(
       `  Declared hosts not executed: ${unexecuted.map((entry) => entry.name).join(", ")}`
@@ -840,9 +843,7 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   } else if (meta.upload.status === "keptLocal") {
     lines.push(`  Upload: kept local — ${meta.upload.note}`);
   } else {
-    lines.push(
-      "  Upload: off — run stays local unless --upload is passed."
-    );
+    lines.push("  Upload: off — run stays local unless --upload is passed.");
   }
   return lines.join("\n");
 }
@@ -917,7 +918,12 @@ export function renderLocalRunHtmlSection(
       ? `<p>Tool policy blocked ${meta.toolPolicy.blocks.length} call(s): ${escapeHtml(blockSummary(meta.toolPolicy.blocks))}</p>`
       : "",
     meta.execution.declaredHosts.some((entry) => !entry.executed)
-      ? `<p class="note">Declared hosts not executed: ${escapeHtml(meta.execution.declaredHosts.filter((entry) => !entry.executed).map((entry) => entry.name).join(", "))}</p>`
+      ? `<p class="note">Declared hosts not executed: ${escapeHtml(
+          meta.execution.declaredHosts
+            .filter((entry) => !entry.executed)
+            .map((entry) => entry.name)
+            .join(", ")
+        )}</p>`
       : "",
     meta.execution.declaredEnvironment
       ? `<p class="note">Declared environment not resolved: ${escapeHtml(meta.execution.declaredEnvironment.name)}</p>`
@@ -934,7 +940,8 @@ export function renderLocalRunHtmlSection(
     .join("\n  ");
   const host = meta.execution.host.templateId
     ? `emulated host template "${meta.execution.host.templateId}"`
-    : (describeClient(meta) ?? `no host template (${defaultsOf(meta)} defaults)`);
+    : (describeClient(meta) ??
+      `no host template (${defaultsOf(meta)} defaults)`);
   const uploadMeta =
     meta.upload.status === "uploaded" && meta.upload.runId
       ? meta.upload.url

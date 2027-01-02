@@ -57,4 +57,9 @@ export type {
 } from "./types.js";
 export { planTasksConformance, validateTaskOverrides } from "./plan.js";
 export type { MCPTasksRunGroup } from "./plan.js";
-export { combineTaskSteps, unfinishedTaskChecks, mergeTasksConformanceResults, taskGroupFailure } from "./report.js";
+export {
+  combineTaskSteps,
+  unfinishedTaskChecks,
+  mergeTasksConformanceResults,
+  taskGroupFailure,
+} from "./report.js";

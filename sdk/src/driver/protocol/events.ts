@@ -334,7 +334,11 @@ const conformanceTargets = z
   .strict()
   .meta({ id: "EventsConformanceTargets" });
 
-export const runTimeoutSeconds = z.number().int().positive().max(Math.floor(MAX_TIMER_MS / 1_000));
+export const runTimeoutSeconds = z
+  .number()
+  .int()
+  .positive()
+  .max(Math.floor(MAX_TIMER_MS / 1_000));
 
 const eventsConformanceConfig = z
   .object({
@@ -374,7 +378,18 @@ type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckStart" | "onTriggerUpdate" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushAndShoulds" | "deliveryModes" | "remainingRunTimeoutMs"
+    | "__suppressTelemetry"
+    | "signal"
+    | "triggerFetch"
+    | "onProgress"
+    | "onCheckStart"
+    | "onTriggerUpdate"
+    | "onCheckComplete"
+    | "beforeTrigger"
+    | "ruleChecks"
+    | "pushAndShoulds"
+    | "deliveryModes"
+    | "remainingRunTimeoutMs"
   >
 >;
 

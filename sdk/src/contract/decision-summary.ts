@@ -857,9 +857,9 @@ function assembleDiagnostic(
         : iteration.status === "skipped" && runRecovery
           ? formatCreditRecovery(runRecovery)
           : (infraNextAction(chain, iteration.infraError) ??
-          (category
-            ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
-            : uncategorisedNextAction(chain, iteration.result))),
+            (category
+              ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
+              : uncategorisedNextAction(chain, iteration.result))),
   };
 }
 

@@ -2,7 +2,10 @@
  * Shared-trigger delivery group execution and push heartbeat verification.
  */
 
-import { EVENTS_SUBSCRIPTION_ID_META_KEY, type EventDescriptorWire } from "../mcp-client-manager/events-ext-schemas.js";
+import {
+  EVENTS_SUBSCRIPTION_ID_META_KEY,
+  type EventDescriptorWire,
+} from "../mcp-client-manager/events-ext-schemas.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import {
@@ -95,14 +98,18 @@ export async function runDeliveryGroups(
     skipAll,
   } = params;
 
-  const hasAnySelected = (ids: readonly EventsCheckId[]) => ids.some((id) => selected.has(id));
+  const hasAnySelected = (ids: readonly EventsCheckId[]) =>
+    ids.some((id) => selected.has(id));
   const skipGroupDeliveryChecks = (
     modes: readonly DeliveryMode[],
     message: string,
     details: Record<string, unknown>
   ) => {
     if (modes.includes("webhook")) {
-      skipAll(webhookDeliveryChecks, message, "could-not-run", { mode: "webhook", ...details });
+      skipAll(webhookDeliveryChecks, message, "could-not-run", {
+        mode: "webhook",
+        ...details,
+      });
     }
     if (modes.includes("poll")) {
       record("events-poll-delivery", "skipped", message, {
@@ -182,9 +189,13 @@ export async function runDeliveryGroups(
   }
 
   const groups = planTriggerGroups(deliveryInputs);
-  groups.sort((a, b) => Number(a.trigger.kind === "wait") - Number(b.trigger.kind === "wait"));
+  groups.sort(
+    (a, b) =>
+      Number(a.trigger.kind === "wait") - Number(b.trigger.kind === "wait")
+  );
   for (const group of groups) {
-    const previousIds = params.deliveredIds.get(group.eventName) ?? new Set<string>();
+    const previousIds =
+      params.deliveredIds.get(group.eventName) ?? new Set<string>();
     const entry: EventsConformanceTriggerJournalEntry = {
       groupId: group.groupId,
       modes: [...group.modes],
@@ -193,7 +204,8 @@ export async function runDeliveryGroups(
       label: group.label,
       status: "pending",
     };
-    const publish = () => params.onTriggerUpdate?.(triggerJournal.map(item => ({ ...item })));
+    const publish = () =>
+      params.onTriggerUpdate?.(triggerJournal.map((item) => ({ ...item })));
     triggerJournal.push(entry);
     publish();
 
@@ -215,8 +227,12 @@ export async function runDeliveryGroups(
     if (group.modes.includes("webhook") && mainWebhookState && receiver) {
       const baseline = await receiver.getObservations(mainWebhookState.slotId);
       webhookBaselineObs = baseline.length;
-      baselineSequence = baseline.at(-1)?.seq ?? (receiver.waitForObservation && !baseline.length ? 0 : undefined);
-      webhookBaselineRej = (await receiver.getRejections(mainWebhookState.slotId)).length;
+      baselineSequence =
+        baseline.at(-1)?.seq ??
+        (receiver.waitForObservation && !baseline.length ? 0 : undefined);
+      webhookBaselineRej = (
+        await receiver.getRejections(mainWebhookState.slotId)
+      ).length;
       readyModes.push("webhook");
     }
 
@@ -237,10 +253,15 @@ export async function runDeliveryGroups(
           details: { mode: "poll", eventName: pollTarget.descriptor.name },
         });
         pollNullCursorGraded = true;
-        record("events-poll-delivery", "skipped", `initial poll failed: ${msg}`, {
-          skipReason: "could-not-run",
-          details: { mode: "poll", eventName: pollTarget.descriptor.name },
-        });
+        record(
+          "events-poll-delivery",
+          "skipped",
+          `initial poll failed: ${msg}`,
+          {
+            skipReason: "could-not-run",
+            details: { mode: "poll", eventName: pollTarget.descriptor.name },
+          }
+        );
       }
     }
 
@@ -256,20 +277,27 @@ export async function runDeliveryGroups(
       });
       const streamErr = pushListener.getStreamError();
       if (streamErr !== undefined) {
-        const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
+        const msg =
+          streamErr instanceof Error ? streamErr.message : String(streamErr);
         await pushListener.close();
         pushListener = undefined;
-        record("events-push-delivery", "violation", `push stream failed: ${msg}`, {
-          details: { mode: "push", eventName: pushTarget.descriptor.name },
-        });
+        record(
+          "events-push-delivery",
+          "violation",
+          `push stream failed: ${msg}`,
+          {
+            details: { mode: "push", eventName: pushTarget.descriptor.name },
+          }
+        );
       } else {
         readyModes.push("push");
       }
     }
 
-    const stopRefresh = readyModes.includes("webhook") && mainWebhookState
-      ? keepWebhookActive(webhookCtx, mainWebhookState)
-      : undefined;
+    const stopRefresh =
+      readyModes.includes("webhook") && mainWebhookState
+        ? keepWebhookActive(webhookCtx, mainWebhookState)
+        : undefined;
     try {
       if (readyModes.length === 0) {
         entry.status = "cancelled";
@@ -343,7 +371,8 @@ export async function runDeliveryGroups(
 
       await Promise.all([
         (async () => {
-          if (!readyModes.includes("webhook") || !mainWebhookState || !receiver) return;
+          if (!readyModes.includes("webhook") || !mainWebhookState || !receiver)
+            return;
           const watched = await watchWebhookDelivery({
             receiver,
             previousIds,
@@ -399,9 +428,18 @@ export async function runDeliveryGroups(
               }
             );
           } else if (watched.status === "error") {
-            record("events-poll-delivery", "violation", `poll failed: ${watched.error}`, {
-              details: { mode: "poll", eventName: pollListener.descriptor.name, ...triggerDetails },
-            });
+            record(
+              "events-poll-delivery",
+              "violation",
+              `poll failed: ${watched.error}`,
+              {
+                details: {
+                  mode: "poll",
+                  eventName: pollListener.descriptor.name,
+                  ...triggerDetails,
+                },
+              }
+            );
           } else {
             const reason =
               watched.status === "cancelled"
@@ -422,7 +460,10 @@ export async function runDeliveryGroups(
         })(),
         (async () => {
           if (!readyModes.includes("push") || !pushListener) return;
-          const watched = await pushListener.waitForDelivery(deadlineMs, signal);
+          const watched = await pushListener.waitForDelivery(
+            deadlineMs,
+            signal
+          );
           if (watched.status === "delivered" && watched.evidence) {
             deliveries.push = watched.evidence;
             onProgress?.({
@@ -444,9 +485,18 @@ export async function runDeliveryGroups(
               }
             );
           } else if (watched.status === "error") {
-            record("events-push-delivery", "violation", `push stream failed: ${watched.error}`, {
-              details: { mode: "push", eventName: pushListener.descriptor.name, ...triggerDetails },
-            });
+            record(
+              "events-push-delivery",
+              "violation",
+              `push stream failed: ${watched.error}`,
+              {
+                details: {
+                  mode: "push",
+                  eventName: pushListener.descriptor.name,
+                  ...triggerDetails,
+                },
+              }
+            );
           } else {
             const hbNote =
               watched.heartbeats > 0
@@ -504,7 +554,17 @@ export async function runPushHeartbeatCheck(params: {
   record: WebhookProbeContext["record"];
   setResult: (result: EventsCheckResult) => void;
 }): Promise<void> {
-  const { manager, serverId, descriptor, args, waitMs, title, signal, record, setResult } = params;
+  const {
+    manager,
+    serverId,
+    descriptor,
+    args,
+    waitMs,
+    title,
+    signal,
+    record,
+    setResult,
+  } = params;
   const startedAt = Date.now();
   const controller = new AbortController();
   const onParentAbort = () => controller.abort();
@@ -512,12 +572,20 @@ export async function runPushHeartbeatCheck(params: {
   let requestId: string | number | undefined;
   const heartbeats: number[] = [];
   const handler = (notification: { params?: Record<string, unknown> }) => {
-    const meta = notification.params?._meta as Record<string, unknown> | undefined;
-    if (requestId !== undefined && meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY] === requestId) {
+    const meta = notification.params?._meta as
+      Record<string, unknown> | undefined;
+    if (
+      requestId !== undefined &&
+      meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY] === requestId
+    ) {
       heartbeats.push(Date.now());
     }
   };
-  manager.addNotificationHandler(serverId, "notifications/events/heartbeat", handler as never);
+  manager.addNotificationHandler(
+    serverId,
+    "notifications/events/heartbeat",
+    handler as never
+  );
   let streamError: unknown;
   const stream = (async () => {
     try {
@@ -544,7 +612,11 @@ export async function runPushHeartbeatCheck(params: {
   controller.abort();
   await stream;
   signal?.removeEventListener("abort", onParentAbort);
-  manager.removeNotificationHandler(serverId, "notifications/events/heartbeat", handler as never);
+  manager.removeNotificationHandler(
+    serverId,
+    "notifications/events/heartbeat",
+    handler as never
+  );
   if (signal?.aborted) {
     record("events-push-heartbeat", "skipped", "run cancelled", {
       skipReason: "could-not-run",
@@ -557,14 +629,20 @@ export async function runPushHeartbeatCheck(params: {
       streamError === undefined
         ? ""
         : `; the stream failed: ${streamError instanceof Error ? streamError.message : String(streamError)}`;
-    record("events-push-heartbeat", "violation", `no heartbeat within ${waitMs} ms${cause}`, {
-      startedAt,
-    });
+    record(
+      "events-push-heartbeat",
+      "violation",
+      `no heartbeat within ${waitMs} ms${cause}`,
+      {
+        startedAt,
+      }
+    );
     return;
   }
   const firstGap = heartbeats[0]! - startedAt;
   const cadenceOk =
-    firstGap <= 31_000 && (heartbeats.length < 2 || heartbeats[1]! - heartbeats[0]! <= 31_000);
+    firstGap <= 31_000 &&
+    (heartbeats.length < 2 || heartbeats[1]! - heartbeats[0]! <= 31_000);
   setResult({
     id: "events-push-heartbeat",
     title,

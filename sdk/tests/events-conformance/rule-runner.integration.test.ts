@@ -483,7 +483,10 @@ describe("a run that lacks setup", () => {
   /** Polls once with `more`, and judges nothing. */
   const polling = (more: Record<string, unknown> = {}) =>
     check(async (ctx) => {
-      const reply = await ctx.request("events/poll", { ...ctx.target, ...more });
+      const reply = await ctx.request("events/poll", {
+        ...ctx.target,
+        ...more,
+      });
       throw new RuleCouldNotRun(
         reply.ok ? "accepted" : `refused with ${reply.code}`
       );

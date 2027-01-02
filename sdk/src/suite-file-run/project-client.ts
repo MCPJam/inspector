@@ -172,7 +172,8 @@ export async function resolveProjectClient(args: {
     if (!chosen) {
       return {
         ok: false,
-        reason: "this MCPJam server doesn't say which client is the project's default",
+        reason:
+          "this MCPJam server doesn't say which client is the project's default",
       };
     }
     try {
@@ -237,9 +238,16 @@ export type ClientPlan = SuiteFilePlan & { client?: ResolvedProjectClient };
  */
 export function discoveryConfig(
   plan: ClientPlan
-): Pick<Partial<HostJson>, "respectToolVisibility" | "modelVisibleMcpToolResults"> {
+): Pick<
+  Partial<HostJson>,
+  "respectToolVisibility" | "modelVisibleMcpToolResults"
+> {
   // The client's saved config is the same host-config DTO a template carries.
-  return plan.host?.json ?? (plan.client?.json as Partial<HostJson> | undefined) ?? {};
+  return (
+    plan.host?.json ??
+    (plan.client?.json as Partial<HostJson> | undefined) ??
+    {}
+  );
 }
 
 /**
@@ -313,8 +321,7 @@ export async function withProjectClient(
 export function reportedHost(plan: ClientPlan) {
   const profile = plan.host?.connection ?? plan.client?.connection;
   const clientInfo = profile?.clientInfo as
-    | { name?: unknown; version?: unknown }
-    | undefined;
+    { name?: unknown; version?: unknown } | undefined;
   const { client } = plan;
   return {
     host: {

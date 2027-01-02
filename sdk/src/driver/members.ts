@@ -65,7 +65,10 @@ export const memberClassifications = {
     static: {} satisfies Statics<typeof MCPAppsConformanceSuite>,
   },
   MCPTasksConformanceTest: {
-    instance: { run: PYTHON, runStep: "app-internal" } satisfies Classified<MCPTasksConformanceTest>,
+    instance: {
+      run: PYTHON,
+      runStep: "app-internal",
+    } satisfies Classified<MCPTasksConformanceTest>,
     static: {} satisfies Statics<typeof MCPTasksConformanceTest>,
   },
   EventsCoordinator: {

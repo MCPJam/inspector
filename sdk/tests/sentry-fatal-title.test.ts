@@ -46,8 +46,15 @@ it("only titles generic stackless Inspector fatals from approved evidence", asyn
       };
       const envelope = { 0: {}, 1: [[{ type: "event" }, payload]] };
       restrictSentryEnvelope(envelope, options);
-      const label = server && node && approved && fatal && !owned &&
-        type === "Error" && mechanism.type === uncaught && mechanism.handled === false;
+      const label =
+        server &&
+        node &&
+        approved &&
+        fatal &&
+        !owned &&
+        type === "Error" &&
+        mechanism.type === uncaught &&
+        mechanism.handled === false;
       draw.saw(label ? "labeled" : "unchanged");
       expect(envelope[1][0][1]).toMatchObject({
         exception: { values: [{ type, value: label ? event : type }] },
@@ -56,7 +63,7 @@ it("only titles generic stackless Inspector fatals from approved evidence", asyn
       expect(JSON.stringify(envelope)).not.toContain(secret);
       expect(JSON.stringify(envelope)).not.toContain("mechanism");
     },
-    { everyCase: true, maxCases: 256, maxMs: 100 },
+    { everyCase: true, maxCases: 256, maxMs: 100 }
   );
   expect(saw).toEqual({ labeled: 1, unchanged: 255 });
 });
@@ -68,10 +75,12 @@ it("prefers an approved capture event and keeps the existing code and explicit f
       level: "fatal",
       extra: { event: captured, code },
       exception: {
-        values: [{
-          type: "Error",
-          mechanism: { type: uncaught, handled: false },
-        }],
+        values: [
+          {
+            type: "Error",
+            mechanism: { type: uncaught, handled: false },
+          },
+        ],
       },
     };
     const envelope = { 0: {}, 1: [[{ type: "event" }, payload]] };
@@ -82,7 +91,12 @@ it("prefers an approved capture event and keeps the existing code and explicit f
     });
     expect(envelope[1][0][1]).toMatchObject({
       exception: { values: [{ type: "Error", value: code ?? captured }] },
-      fingerprint: ["{{ default }}", "Error", captured, ...(code ? [code] : [])],
+      fingerprint: [
+        "{{ default }}",
+        "Error",
+        captured,
+        ...(code ? [code] : []),
+      ],
     });
   }
 });

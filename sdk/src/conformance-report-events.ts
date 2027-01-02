@@ -3,13 +3,16 @@ import type {
   ConformanceReportAdvisory,
   ConformanceReportCase,
 } from "./conformance-reporting.js";
-import { isMissingInputCheck, missingInputMessage } from "./conformance-input.js";
+import {
+  isMissingInputCheck,
+  missingInputMessage,
+} from "./conformance-input.js";
 import { onlyNeedsInput } from "./conformance-outcome.js";
 import { scoreFromEventsResult } from "./conformance-score.js";
 import type { EventsConformanceResult } from "./events-conformance/types.js";
 
 export function isEventsConformanceResult(
-  value: unknown,
+  value: unknown
 ): value is EventsConformanceResult {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<EventsConformanceResult>;
@@ -23,7 +26,7 @@ export function isEventsConformanceResult(
 }
 
 export function createEventsConformanceReport(
-  result: EventsConformanceResult,
+  result: EventsConformanceResult
 ): ConformanceReport {
   const cases: ConformanceReportCase[] = [];
   const advisories: ConformanceReportAdvisory[] = [];
@@ -63,7 +66,7 @@ export function createEventsConformanceReport(
   }
 
   const fixes = new Set(
-    result.checks.filter(isMissingInputCheck).map(missingInputMessage),
+    result.checks.filter(isMissingInputCheck).map(missingInputMessage)
   );
   const score = scoreFromEventsResult(result);
   const summaryParts = [
@@ -71,7 +74,9 @@ export function createEventsConformanceReport(
     `${result.summary.failed} failed`,
     `${result.summary.warned} warned`,
     `${result.summary.skipped} skipped`,
-    ...(result.overrides.includes("insecure-local-receiver") ? ["local HTTP receiver"] : []),
+    ...(result.overrides.includes("insecure-local-receiver")
+      ? ["local HTTP receiver"]
+      : []),
   ];
 
   return {
@@ -82,14 +87,17 @@ export function createEventsConformanceReport(
     outcome: result.outcome,
     ...(result.outcome === "incomplete"
       ? {
-          incompleteReason: result.timedOut ? "Events run timed out."
-            : result.streamFailed ? "Events result stream interrupted."
-            : result.cancelled ? "Events run cancelled."
-            : onlyNeedsInput(result.checks)
-            ? fixes.size === 1
-              ? [...fixes][0]!
-              : "Choose missing events and set up the webhook receiver."
-            : "One or more Events checks could not run.",
+          incompleteReason: result.timedOut
+            ? "Events run timed out."
+            : result.streamFailed
+              ? "Events result stream interrupted."
+              : result.cancelled
+                ? "Events run cancelled."
+                : onlyNeedsInput(result.checks)
+                  ? fixes.size === 1
+                    ? [...fixes][0]!
+                    : "Choose missing events and set up the webhook receiver."
+                  : "One or more Events checks could not run.",
         }
       : {}),
     score,

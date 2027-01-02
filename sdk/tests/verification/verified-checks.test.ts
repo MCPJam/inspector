@@ -54,7 +54,9 @@ describe("the verified-checks list", () => {
 
   it("names every Events rule check: none ships without its Lean model", () => {
     const verified = VERIFIED_CONFORMANCE_CHECKS.map((entry) => entry.checkId);
-    expect(verified).toEqual(expect.arrayContaining([...EVENTS_RULE_CHECK_IDS]));
+    expect(verified).toEqual(
+      expect.arrayContaining([...EVENTS_RULE_CHECK_IDS])
+    );
   });
 
   it("is separate from what the profiles score", () => {
