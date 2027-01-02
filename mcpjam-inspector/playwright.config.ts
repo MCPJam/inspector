@@ -35,11 +35,12 @@ const packageRoot = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: usesSmokeGuest() ? "./e2e/smoke-guest-setup.ts" : undefined,
-  // Visual captures and these two specs run under their own configs.
+  // Visual captures, the Playground history cases and these two specs run under
+  // their own configs.
   // local-access.spec.ts needs a browser that
   // has NOT been handed the access key seeded below, and a local server, so it
   // can neither run here nor against a deployed URL.
-  testIgnore: [/\/visual\//, /(oauth-debugger|local-access)\.spec\.ts/],
+  testIgnore: [/\/(visual|playground-history)\//, /(oauth-debugger|local-access)\.spec\.ts/],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
