@@ -1,3 +1,4 @@
+import type { InspectorStartOptions } from "@mcpjam/sdk/internal/inspector";
 import type { InspectorProjectTarget } from "./inspector-project-target.js";
 import type { MCPServerConfig } from "@mcpjam/sdk";
 import { InspectorApiClient } from "./inspector-api.js";
@@ -114,6 +115,7 @@ export interface RunWidgetSessionStartOptions {
   injectOpenAiCompat?: boolean;
   viewport?: { width: number; height: number };
   startIfNeeded?: boolean;
+  download?: InspectorStartOptions["download"];
   timeoutMs: number;
 }
 
@@ -127,6 +129,7 @@ export async function runWidgetSessionStart(
 
   await client.ensureBackend({
     startIfNeeded: options.startIfNeeded ?? true,
+    ...(options.download && { download: options.download }),
     timeoutMs: options.timeoutMs,
   });
   if (options.target) {

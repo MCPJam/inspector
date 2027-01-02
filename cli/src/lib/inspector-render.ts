@@ -1,3 +1,4 @@
+import type { InspectorStartOptions } from "@mcpjam/sdk/internal/inspector";
 import path from "node:path";
 import type { MCPServerConfig } from "@mcpjam/sdk";
 import {
@@ -46,6 +47,7 @@ export async function runUiRender(options: {
   skipDiscovery?: boolean;
   serverName: string;
   startIfNeeded?: boolean;
+  download?: InspectorStartOptions["download"];
   timeoutMs: number;
   toolName: string;
   toolResult: unknown;
@@ -57,6 +59,7 @@ export async function runUiRender(options: {
     openBrowser,
     skipDiscovery: options.skipDiscovery,
     startIfNeeded: options.startIfNeeded ?? true,
+    ...(options.download && { download: options.download }),
     tab: "playground",
     timeoutMs: options.timeoutMs,
   });

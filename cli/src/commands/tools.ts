@@ -1,3 +1,4 @@
+import { inspectorDownload } from "../lib/inspector-download.js";
 import { Command } from "commander";
 import {
   buildToolCallValidationReport,
@@ -1142,6 +1143,7 @@ export function registerToolsCommands(program: Command): void {
           skipDiscovery,
           serverName,
           startIfNeeded: resolveInspectorStartIfNeeded(options),
+          download: inspectorDownload(command),
           timeoutMs: globalOptions.timeout,
           toolName,
           toolResult: result,

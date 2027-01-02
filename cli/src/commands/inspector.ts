@@ -1,3 +1,4 @@
+import { inspectorDownload } from "../lib/inspector-download.js";
 import { Command } from "commander";
 import {
   ensureInspector,
@@ -39,6 +40,7 @@ export function registerInspectorCommands(program: Command): void {
         baseUrl,
         openBrowser: true,
         startIfNeeded: true,
+        download: inspectorDownload(command),
         tab,
         timeoutMs: globalOptions.timeout,
       });
@@ -69,6 +71,7 @@ export function registerInspectorCommands(program: Command): void {
       baseUrl,
       openBrowser: false,
       startIfNeeded: true,
+      download: inspectorDownload(command),
       timeoutMs: globalOptions.timeout,
     });
 

@@ -361,3 +361,16 @@ affects code shipped in the CLI, including security fixes. Rebuild the SDK
 first, then run `npm run test:fast -w @mcpjam/cli` from the repository root.
 The release workflow smoke-tests the tarball and checks its integrity again
 before publishing. A mismatch requires a new build and smoke test.
+
+### Starting Inspector from the standalone CLI
+
+`mcpjam inspector start` attaches to a healthy local instance, including one
+running a different version. It leaves that instance in place. If none is
+running, the CLI uses a locally resolved Inspector start script when available.
+Otherwise it runs `npx -y @mcpjam/inspector@latest`. That first download can
+be large. The default startup limit for npx is three minutes. To change it,
+use `mcpjam --timeout 240000 inspector start` (milliseconds).
+
+If npm access is blocked, start Inspector separately on a machine with the
+package installed and run the CLI there. The standalone CLI can run
+`mcpjam test` and `mcpjam apps conformance` without starting Inspector.

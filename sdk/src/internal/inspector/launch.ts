@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, renameSync, statSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { InspectorStartOptions } from "./ensure.js";
 import os from "node:os";
 import path from "node:path";
 import { operationalError } from "./errors.js";
@@ -84,6 +85,7 @@ export async function startInspector(
   baseUrl: string,
   timeoutMs: number,
   resolveStartScriptPath?: () => string | undefined,
+  download?: InspectorStartOptions["download"],
 ): Promise<void> {
   const parsedUrl = new URL(baseUrl);
   const port = parsedUrl.port || "6274";
@@ -103,6 +105,10 @@ export async function startInspector(
         port,
         "--no-open",
       ]);
+  if (!localStartScriptPath) {
+    download?.onStart?.();
+    timeoutMs = download?.timeoutMs ?? timeoutMs;
+  }
   const logPath = getInspectorStartupLogPath();
   const logFd = openStartupLogFile(logPath);
 
@@ -119,6 +125,9 @@ export async function startInspector(
       stdio: ["ignore", logFd, logFd],
       env: {
         ...process.env,
+        ...(!localStartScriptPath && download && {
+          npm_config_fetch_retries: process.env.npm_config_fetch_retries ?? "0",
+        }),
         MCPJAM_SESSION_TOKEN:
           process.env.MCPJAM_SESSION_TOKEN ??
           randomBytes(24).toString("base64url"),
@@ -129,19 +138,55 @@ export async function startInspector(
   } finally {
     closeSync(logFd);
   }
+  const recovery = localStartScriptPath
+    ? "Check the Inspector startup log."
+    : "Check that npx is installed and npm can download @mcpjam/inspector, or start Inspector separately and retry.";
+  let failure: string | undefined;
+  child.once("error", (error) => {
+    failure = error.message;
+  });
+  child.once("exit", (code, signal) => {
+    failure = signal ?? `exit code ${code}`;
+  });
   child.unref();
 
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await isInspectorHealthy(baseUrl)) {
-      return;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await isInspectorHealthy(baseUrl)) return;
+    if (failure) {
+      throw operationalError(
+        `Inspector startup failed (${failure}). ${recovery} Startup log: ${logPath}`,
+      );
     }
-    await delay(250);
+    await delay(Math.min(250, deadline - Date.now()));
   }
 
+  // A detached npx can finish downloading after the CLI has already failed.
+  // Stop its whole process group, never an Inspector we attached to.
+  if (child.pid && !failure) stopStartupTree(child.pid);
   throw operationalError(
-    `Inspector did not become ready within ${timeoutMs}ms. Startup log: ${logPath}`,
+    `Inspector did not become ready within ${timeoutMs}ms. Retry with a longer --timeout. ${recovery} Startup log: ${logPath}`,
   );
+}
+
+function stopStartupTree(pid: number): void {
+  if (process.platform === "win32") {
+    const result = spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      timeout: 5000,
+    });
+    if (result.status !== 0 && result.status !== 128) {
+      throw operationalError(`Could not stop Inspector startup process ${pid}.`);
+    }
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+      throw error;
+    }
+  }
 }
 
 function getInspectorStartupLogPath(): string {
