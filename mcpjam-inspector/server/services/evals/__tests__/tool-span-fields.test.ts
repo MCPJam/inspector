@@ -425,7 +425,7 @@ describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
 });
 
 describe("stored and hydrated spans", () => {
-  it("hydration keeps none of the keys", () => {
+  it("hydration keeps display-only error metadata and strips the remaining keys", () => {
     const span = {
       id: "tool-c1",
       name: "echo",
@@ -433,13 +433,24 @@ describe("stored and hydrated spans", () => {
       startMs: 0,
       endMs: 1,
       ...TARGET,
+      mcpServerName: "orders-mcp",
       errorType: "-32602",
       errorSource: "server",
       authChallenge: { kind: "http_401", status: 401 },
       invalidArguments: ["limit"],
     };
     const hydrated = evalTraceSpanZ.parse(span);
-    for (const key of FIELD_KEYS) expect(hydrated).not.toHaveProperty(key);
+    const KEPT_KEYS = new Set(["errorType", "errorSource", "mcpServerName"]);
+    expect(hydrated).toMatchObject({
+      mcpServerName: "orders-mcp",
+      errorType: "-32602",
+      errorSource: "server",
+    });
+    for (const key of FIELD_KEYS) {
+      if (!KEPT_KEYS.has(key)) {
+        expect(hydrated).not.toHaveProperty(key);
+      }
+    }
   });
 
   it("hydration keeps none of the call summary's four keys", () => {

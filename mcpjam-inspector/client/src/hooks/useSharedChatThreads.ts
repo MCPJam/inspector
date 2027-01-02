@@ -41,6 +41,8 @@ export interface SharedChatThread {
   messagesBlobUrl?: string;
   /** Frozen model/server/tool context, loaded only for trace viewers. */
   recordedContext?: Record<string, unknown>;
+  /** Saved project server names keyed by serverId, when loaded with recordedContext. */
+  serverNamesById?: Record<string, string>;
   /**
    * Flat projections of the session's per-turn ratings, carrying the
    * WORST-TURN policy: `feedbackRating` is the minimum rating across the

@@ -131,6 +131,10 @@ export interface PlatformSwarmRunLaunch {
 export interface PlatformRunLaunchFailureReason {
   errorCode: string | null;
   errorMessage: string | null;
+  /** Server ID extracted from the failure message, when one was named. */
+  serverId?: string;
+  /** Saved project server name, else raw serverId, when a server was named. */
+  serverName?: string;
   count: number;
 }
 

@@ -415,6 +415,9 @@ export function ShareUsageThreadDetail({
       messages: messages as any,
       widgetSnapshots,
       spans: hydratedSpans,
+      ...(thread?.serverNamesById
+        ? { serverNamesById: thread.serverNamesById }
+        : {}),
       turns: turnTraces?.map((turn) => ({
         turnId: turn.turnId,
         promptIndex: turn.promptIndex,
@@ -435,6 +438,7 @@ export function ShareUsageThreadDetail({
     messages,
     turnTraces,
     thread?.recordedContext,
+    thread?.serverNamesById,
     widgetSnapshots,
     hydratedSpans,
     requestPayloads,
@@ -451,6 +455,9 @@ export function ShareUsageThreadDetail({
         messages: messages as any,
         widgetSnapshots,
         spans: hydratedSpans,
+        ...(thread?.serverNamesById
+          ? { serverNamesById: thread.serverNamesById }
+          : {}),
       },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
@@ -464,6 +471,7 @@ export function ShareUsageThreadDetail({
   }, [
     messages,
     thread?.sourceType,
+    thread?.serverNamesById,
     turnTraces,
     widgetSnapshots,
     hydratedSpans,

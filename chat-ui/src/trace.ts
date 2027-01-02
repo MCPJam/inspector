@@ -4,4 +4,5 @@
 // package-safe, but it is not "pure rendering" — it knows widget metadata and
 // the `ToolRenderOverride` shape.
 export * from "./internal/trace-adapter";
+export * from "./internal/trace-tool-error";
 export * from "./internal/persisted-execution-replay";
