@@ -52,6 +52,24 @@ vi.mock("convex/react", () => ({
     args !== "skip" && args.protocolVersion ? { page: [] } : undefined,
 }));
 
+// The answers box is a code editor, which jsdom cannot type in.
+vi.mock("@/components/events/SubscribeForm", () => ({
+  EventJsonEditor: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
 vi.mock("../PersistConformanceRun", () => ({ PersistConformanceRun: () => null }));
 
 export const mockRunEvents = vi.fn();

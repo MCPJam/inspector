@@ -12,6 +12,7 @@ import {
   type ModeDraft,
 } from "./events-conformance-draft";
 import { modeLabels } from "./events-check-selection";
+import { FIELD_BOX } from "./ArgumentFields";
 import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
@@ -68,7 +69,7 @@ export function EventsModeCheckCard({
 
   return (
     <div
-      className="space-y-4 rounded-lg border border-border bg-card p-4 text-xs"
+      className={`${FIELD_BOX} space-y-4`}
       data-testid={`conformance-events-mode-card-${modes.join("-")}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

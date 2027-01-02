@@ -57,7 +57,7 @@ it("shows required fields first and keeps optional values when collapsed", () =>
   expect(screen.getByDisplayValue("demo")).toBeVisible();
   const topic = screen.getByPlaceholderText("Enter topic");
   expect(topic).not.toBeVisible();
-  const toggle = screen.getByText("Show optional fields (2)");
+  const toggle = screen.getByText("Show optional arguments (2)");
   fireEvent.click(toggle);
   expect(screen.getByText("Only matching events")).toBeVisible();
   expect(screen.getAllByText("(optional)")).toHaveLength(2);
@@ -76,4 +76,23 @@ it("shows required fields first and keeps optional values when collapsed", () =>
 it("reveals saved optional arguments on opening the form", () => {
   show({ properties: { topic: { type: "string" } } }, '{"topic":"orders"}');
   expect(screen.getByDisplayValue("orders")).toBeVisible();
+});
+
+it("sends an empty choice picked from the list", () => {
+  const onChangeJson = vi.fn();
+  render(
+    <SchemaOrJsonArgsField
+      label="Arguments"
+      schema={{ properties: { mode: { type: "string", enum: ["", "fast"] } } }}
+      valueJson='{"mode":"fast"}'
+      onChangeJson={onChangeJson}
+    />,
+  );
+  const empty = screen.getByRole<HTMLOptionElement>("option", {
+    name: "(empty)",
+  });
+  fireEvent.change(screen.getByRole("combobox"), {
+    target: { value: empty.value },
+  });
+  expect(JSON.parse(onChangeJson.mock.lastCall![0])).toEqual({ mode: "" });
 });
