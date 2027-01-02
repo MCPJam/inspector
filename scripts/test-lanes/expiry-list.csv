@@ -1,0 +1,353 @@
+file,lines,own_module_mocks,percent_assertions_that_check_a_call,status
+mcpjam-inspector/client/src/components/ui-playground/__tests__/PlaygroundMain.test.tsx,8865,39,33,expires
+mcpjam-inspector/client/src/components/evals/__tests__/test-template-editor-open-compare-route.test.tsx,7492,17,22,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-server-state.test.tsx,7316,12,65,expires
+mcpjam-inspector/client/src/components/chat-v2/thread/mcp-apps/__tests__/mcp-apps-renderer.test.tsx,6105,11,34,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/SwarmsTab.createFlow.test.tsx,4823,22,21,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.hosted.test.tsx,3565,14,22,expires
+mcpjam-inspector/client/src/components/__tests__/ToolsTab.test.tsx,3303,13,40,expires
+mcpjam-inspector/client/src/components/ui-playground/__tests__/PlaygroundMain.multi-host.test.tsx,3260,43,20,expires
+mcpjam-inspector/server/routes/v1/__tests__/chat-session-host-target.test.ts,2728,13,33,expires
+mcpjam-inspector/client/src/components/chat-v2/__tests__/ChatInput.test.tsx,2575,12,28,expires
+mcpjam-inspector/server/routes/web/__tests__/chat-v2.hosted.test.ts,2503,11,32,expires
+mcpjam-inspector/server/services/sessionSimulation/__tests__/swarm-runner.sandbox.test.ts,2306,15,45,expires
+mcpjam-inspector/client/src/components/__tests__/ServersTab.test.tsx,2273,23,19,expires
+mcpjam-inspector/server/routes/v1/__tests__/agent.test.ts,2200,12,14,expires
+mcpjam-inspector/server/services/evals/__tests__/evals-runner-budgets.test.ts,2191,14,17,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-local.test.ts,2125,18,65,expires
+mcpjam-inspector/client/src/components/__tests__/XAAFlowTab.test.tsx,2024,15,20,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.minimal-mode.test.tsx,1988,14,10,expires
+mcpjam-inspector/client/src/components/connection/share-usage/__tests__/ShareUsageThreadDetail.test.tsx,1986,13,37,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.fork.test.tsx,1980,11,19,expires
+mcpjam-inspector/client/src/components/__tests__/EvaluateTab.test.tsx,1938,22,36,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/suite-detail-overview.test.tsx,1929,11,18,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-hosted-resume.test.ts,1815,12,50,expires
+mcpjam-inspector/client/src/components/scenarios/__tests__/UserTestingScenarioCreateFlow.test.tsx,1813,17,29,expires
+mcpjam-inspector/server/routes/web/__tests__/chat-v2.environment.test.ts,1812,12,22,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/suite-run-matrix.test.tsx,1790,12,18,expires
+mcpjam-inspector/client/src/components/ui-playground/__tests__/multi-model-playground-card.test.tsx,1765,22,40,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-iterations-master-detail.test.tsx,1700,23,27,expires
+mcpjam-inspector/client/src/components/scenarios/__tests__/UserTestingScenarioDetail.test.tsx,1626,25,27,expires
+mcpjam-inspector/server/routes/web/__tests__/evals.test.ts,1574,10,31,expires
+mcpjam-inspector/server/utils/harness/local/__tests__/local-turn.test.ts,1489,13,28,expires
+mcpjam-inspector/client/src/components/ui-playground/__tests__/PlaygroundMain.local-harness.test.tsx,1401,34,44,expires
+mcpjam-inspector/server/routes/web/__tests__/chat-v2.scenario-sandbox.test.ts,1361,12,46,expires
+mcpjam-inspector/client/src/components/chat-v2/__tests__/PartSwitch.test.tsx,1306,14,27,expires
+mcpjam-inspector/client/src/hooks/__tests__/useSharedChatWidgetCapture.test.tsx,1267,2,56,expires
+mcpjam-inspector/client/src/hooks/__tests__/useAutoConnectProjectServers.test.tsx,1159,2,85,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-server-state.protocol-revalidation.test.tsx,1133,9,79,expires
+mcpjam-inspector/client/src/components/readiness/__tests__/ReadinessPage.test.tsx,1123,12,22,expires
+mcpjam-inspector/client/src/components/playground/__tests__/PlaygroundLeftRail.test.tsx,1094,13,29,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.live-trace.test.tsx,1060,11,0,expires
+mcpjam-inspector/client/src/components/__tests__/OrganizationsTab.admin.test.tsx,1048,10,33,expires
+mcpjam-inspector/server/utils/__tests__/web-chat-turn-dispatch.test.ts,1039,10,46,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-playground-hidden-environment.test.tsx,1036,10,13,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/model-forms-replicas.test.ts,1025,10,2,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/create-suite-page.test.tsx,1019,18,28,expires
+mcpjam-inspector/client/src/components/host-workspace/__tests__/thread-app-workspace.test.tsx,1014,7,50,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-host-executed-options.test.ts,1005,12,43,expires
+mcpjam-inspector/client/src/hooks/__tests__/useEnsureDbUser.test.tsx,965,2,83,expires
+mcpjam-inspector/client/src/components/chat-v2/thread/parts/__tests__/tool-part-approval.test.tsx,959,11,3,expires
+mcpjam-inspector/client/src/components/__tests__/EvalsTab.test.tsx,957,17,44,expires
+mcpjam-inspector/server/routes/v1/__tests__/reports.test.ts,950,11,21,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.mrtr.test.tsx,938,16,32,expires
+mcpjam-inspector/server/routes/v1/__tests__/conformance-runs.test.ts,880,10,27,expires
+mcpjam-inspector/server/services/__tests__/server-connection-worker.test.ts,860,6,76,expires
+mcpjam-inspector/server/routes/mcp/__tests__/local-harness.test.ts,853,15,37,expires
+mcpjam-inspector/server/routes/web/__tests__/xaa-connect-identity-error.test.ts,840,4,53,expires
+mcpjam-inspector/client/src/components/chat-v2/history/__tests__/ChatHistoryRail.test.tsx,824,10,60,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-background-drain.test.ts,797,10,34,expires
+mcpjam-inspector/server/utils/__tests__/assistant-turn.test.ts,768,5,50,expires
+mcpjam-inspector/client/src/components/playground/__tests__/PlaygroundTab.test.tsx,754,22,12,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-turn-event.test.ts,749,11,46,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-mcp-plan.test.ts,741,14,32,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.elicitation.test.tsx,734,12,16,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.local-engine.test.tsx,730,12,25,expires
+mcpjam-inspector/server/routes/v1/__tests__/chat-session-turn.client-presentation.test.ts,722,15,8,expires
+mcpjam-inspector/client/src/components/host-workspace/__tests__/retained-app-host-config.test.tsx,700,11,24,expires
+mcpjam-inspector/client/src/lib/__tests__/scope-step-up.test.ts,693,1,73,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/SwarmsTab.generate.test.tsx,681,14,42,expires
+mcpjam-inspector/client/src/components/plugins/__tests__/PluginSettingsSection.test.tsx,666,8,54,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-environment-composer-bar.test.tsx,659,14,44,expires
+mcpjam-inspector/client/src/components/sidebar/__tests__/sidebar-invite-cta.test.tsx,655,14,25,expires
+mcpjam-inspector/client/src/components/playground/events/__tests__/PlaygroundEventsProvider.test.tsx,654,7,52,expires
+mcpjam-inspector/client/src/components/playground/__tests__/PlaygroundRightRail.test.tsx,650,18,15,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-github-checks-section.test.tsx,646,3,54,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-cursor-forwarding.test.ts,634,12,14,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-ephemeral.test.ts,629,10,60,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-launcher-attach.test.tsx,573,2,75,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.local-harness.test.tsx,569,14,8,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-settings-manifest.test.tsx,562,15,0,expires
+mcpjam-inspector/server/routes/web/__tests__/harness-widget.test.ts,558,12,50,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-session-config.test.ts,545,10,15,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/SwarmsTab.journeyForm.test.tsx,535,11,41,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/owned-mrtr-source.test.ts,533,2,55,expires
+mcpjam-inspector/client/src/components/conformance/__tests__/ConformancePanel.persist.test.tsx,532,6,70,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-cursor-approvals.test.ts,532,10,0,expires
+mcpjam-inspector/client/src/components/chat-v2/shared/__tests__/save-as-test-case-action.test.tsx,530,14,68,expires
+mcpjam-inspector/server/routes/mcp/__tests__/evals-replay.test.ts,529,5,50,expires
+mcpjam-inspector/server/utils/__tests__/own-key-turn-policy.test.ts,525,1,50,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-external-account.test.ts,519,12,75,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/SwarmsTab.generateEnv.test.tsx,515,13,46,expires
+mcpjam-inspector/server/routes/v1/__tests__/chat-session-harness-lane.test.ts,510,10,3,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.scenario-resume.test.tsx,508,11,0,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-settings-sheet.test.tsx,506,15,33,expires
+mcpjam-inspector/server/utils/harness/__tests__/harness-box.test.ts,506,1,55,expires
+mcpjam-inspector/client/src/components/__tests__/TasksTab.registry-recovery.test.tsx,503,7,61,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-settings-page.test.tsx,503,14,12,expires
+mcpjam-inspector/client/src/lib/__tests__/error-reporting.test.ts,503,4,63,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-activity.test.ts,501,10,19,expires
+mcpjam-inspector/server/utils/harness/local/__tests__/readiness.test.ts,498,13,59,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-tool-execution-result-recovery.test.tsx,492,1,62,expires
+mcpjam-inspector/client/src/__tests__/HostsRoute.non-id-url.test.tsx,491,9,91,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/swarm-target-composer.test.tsx,490,13,4,expires
+mcpjam-inspector/client/src/components/environment-composer/__tests__/environment-composer.test.tsx,487,13,11,expires
+mcpjam-inspector/server/routes/v1/__tests__/chat-session-turn-order.test.ts,487,12,26,expires
+mcpjam-inspector/server/services/server-canvas/__tests__/observation-recorders.test.ts,471,3,55,expires
+mcpjam-inspector/client/src/components/score/__tests__/ScoreRunnerPage.test.tsx,469,7,51,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-attachments.test.ts,462,12,15,expires
+mcpjam-inspector/client/src/components/__tests__/HostsTab.agent.test.tsx,457,10,43,expires
+mcpjam-inspector/server/services/__tests__/sandbox-view-routes.test.ts,455,4,50,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.streaming.test.tsx,454,20,12,expires
+mcpjam-inspector/server/services/evals/__tests__/replay-suite-run-environment.test.ts,450,11,54,expires
+mcpjam-inspector/client/src/components/sharing/__tests__/ShareSection.test.tsx,447,3,54,expires
+mcpjam-inspector/server/utils/__tests__/hosted-scope-step-up-continuation.test.ts,444,1,53,expires
+mcpjam-inspector/client/src/components/__tests__/CiEvalsTab.test.tsx,438,19,19,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-skills-field-channels.test.tsx,433,13,5,expires
+mcpjam-inspector/client/src/components/shared/__tests__/ClientContextHeader.test.tsx,431,13,30,expires
+mcpjam-inspector/client/src/components/chat-v2/history/__tests__/use-chat-history.test.ts,418,1,57,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/SwarmsTab.agent.test.tsx,407,11,22,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-multi-model-sessions.test.tsx,405,4,51,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.task-scope.test.tsx,401,12,4,expires
+mcpjam-inspector/server/services/__tests__/xaa-connect-cimd-mint.test.ts,401,3,59,expires
+mcpjam-inspector/client/src/components/host-workspace/__tests__/app-message-outcome.test.ts,397,2,70,expires
+mcpjam-inspector/server/routes/v1/__tests__/report-launch.test.ts,391,1,53,expires
+mcpjam-inspector/client/src/components/playground/__tests__/PlaygroundRightRail.apps.test.tsx,389,16,15,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-ended-at.test.ts,386,10,0,expires
+mcpjam-inspector/client/src/components/swarms/__tests__/SwarmsTab.perClientEnvLaunch.test.tsx,381,21,32,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-claude-approval.test.ts,377,10,18,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-hidden-environment.test.ts,376,12,27,expires
+mcpjam-inspector/client/src/components/ui-playground/hooks/__tests__/useToolExecution.server-routing.test.ts,373,5,60,expires
+mcpjam-inspector/server/routes/v1/__tests__/chat-session-warm-admission.test.ts,372,12,41,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/project-environment-editor.sandbox-image.test.tsx,361,12,27,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-skills-field.test.tsx,359,13,27,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-skill-span.test.ts,355,10,18,expires
+mcpjam-inspector/client/src/components/home/checklist/__tests__/ConnectStep.test.tsx,352,1,82,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.client-tool-continuation.test.tsx,349,11,30,expires
+mcpjam-inspector/server/utils/harness/__tests__/run-harness-turn-native-computer-click.test.ts,348,9,50,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.hidden-environment.test.tsx,340,13,4,expires
+mcpjam-inspector/client/src/components/conformance/__tests__/PersistConformanceRun.test.tsx,337,1,71,expires
+mcpjam-inspector/client/src/components/ui-playground/__tests__/multi-model-playground-card.broadcast-replay.test.tsx,331,14,89,expires
+mcpjam-inspector/src/main-server-start.test.ts,331,16,52,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-quality-gate-save.test.tsx,327,14,19,expires
+mcpjam-inspector/server/routes/web/__tests__/evals-replay.test.ts,324,3,67,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/form-resource-preview.test.ts,324,1,59,expires
+mcpjam-inspector/client/src/components/skills/__tests__/PluginSkills.test.tsx,319,8,56,expires
+mcpjam-inspector/client/src/lib/__tests__/trace-convex-queries.test.ts,311,1,60,expires
+mcpjam-inspector/client/src/components/hosts/__tests__/ClientSelectionSync.test.tsx,309,4,71,expires
+mcpjam-inspector/server/services/evals/__tests__/evals-runner-org-key-harness.test.ts,301,4,62,expires
+mcpjam-inspector/client/src/components/computer/__tests__/SandboxImagesDrawer.test.tsx,299,2,50,expires
+mcpjam-inspector/server/utils/__tests__/local-server-resolver-xaa-cimd.test.ts,294,2,75,expires
+mcpjam-inspector/server/services/chat-turn/__tests__/resolve-chat-turn.test.ts,292,2,67,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-settings-ledger.test.tsx,289,16,0,expires
+mcpjam-inspector/client/src/components/review/__tests__/run-page-review-tab.test.tsx,288,11,14,expires
+mcpjam-inspector/client/src/components/playground/events/__tests__/PlaygroundEventsProvider.hosted-refusal.test.tsx,281,8,56,expires
+mcpjam-inspector/client/src/components/host-workspace/__tests__/thread-app-close-retry.test.tsx,276,6,53,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.history-notice.test.tsx,260,12,0,expires
+mcpjam-inspector/client/src/components/host-workspace/__tests__/use-plugin-onboarding.test.tsx,259,2,63,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/project-environment-editor.skills-gate.test.tsx,259,12,37,expires
+mcpjam-inspector/client/src/components/conformance/__tests__/ConformanceSetup.protocol.test.tsx,257,2,50,expires
+mcpjam-inspector/client/src/lib/__tests__/launch-tracking.test.ts,251,1,70,expires
+mcpjam-inspector/server/utils/built-in-tools/__tests__/browser-conversation-fallback.test.ts,249,3,65,expires
+mcpjam-inspector/client/src/components/__tests__/ActiveHostServerReconciler.test.tsx,245,1,86,expires
+mcpjam-inspector/client/src/components/connection/__tests__/ServerConnectionCard.serverUnified.test.tsx,245,5,85,expires
+mcpjam-inspector/server/routes/web/__tests__/servers-canvas-refresh.test.ts,242,3,50,expires
+mcpjam-inspector/client/src/components/__tests__/OrganizationsTab.observability.test.tsx,240,11,0,expires
+mcpjam-inspector/server/utils/built-in-tools/__tests__/browser-local-saved-profile.test.ts,240,4,59,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-conformance-run.version.test.tsx,238,3,52,expires
+mcpjam-inspector/client/src/components/hosts/__tests__/CreateHostDialog.cursor.test.tsx,234,15,19,expires
+mcpjam-inspector/client/src/components/score/__tests__/use-score-run-persistence.test.tsx,231,1,86,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-web-client-send-gate.test.tsx,228,1,53,expires
+mcpjam-inspector/client/src/hooks/__tests__/useRegistryServers.test.tsx,228,5,56,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-iterations-import-reopen.test.tsx,226,12,0,expires
+mcpjam-inspector/client/src/hooks/__tests__/useUpdateNotification.test.ts,222,1,69,expires
+mcpjam-inspector/client/src/components/chat-v2/thread/parts/__tests__/tool-part-web-search-refusal.test.tsx,220,10,8,expires
+mcpjam-inspector/client/src/components/ui/__tests__/error-boundary.test.tsx,220,1,59,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/message.test.ts,219,4,55,expires
+mcpjam-inspector/server/routes/shared/__tests__/evals-local-venue.test.ts,214,6,77,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/request-invocation-admission.test.ts,213,2,52,expires
+mcpjam-inspector/client/src/components/playground/__tests__/MultiServerToolsPane.test.tsx,209,10,33,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/create-suite-skills.test.tsx,208,15,15,expires
+mcpjam-inspector/client/src/components/chat-v2/thread/parts/__tests__/tool-part-harness-label.test.tsx,207,10,0,expires
+mcpjam-inspector/client/src/components/chat-v2/history/__tests__/ChatHistoryGroupRow.test.tsx,206,4,53,expires
+mcpjam-inspector/client/src/components/__tests__/ResourcesTab.mobile-read.test.tsx,203,8,59,expires
+mcpjam-inspector/client/src/components/hosts/__tests__/server-picker-reentrancy.test.tsx,203,6,89,expires
+mcpjam-inspector/server/utils/harness/codex-appserver/__tests__/native-mcp-refresh.test.ts,203,1,62,expires
+mcpjam-inspector/client/src/components/__tests__/TasksTab.hosted.test.tsx,202,7,71,expires
+mcpjam-inspector/lib/vite/__tests__/vite-plugin.test.ts,202,1,100,expires
+mcpjam-inspector/server/utils/__tests__/logger-rollout.test.ts,200,2,52,expires
+mcpjam-inspector/client/src/lib/browser-shell/__tests__/comparison-transport.test.ts,197,2,80,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-triggers-schedule-gate.test.tsx,195,11,0,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/turn-context.test.ts,195,3,71,expires
+sdk/tests/replay-configs.test.ts,193,1,80,expires
+mcpjam-inspector/client/src/components/host-workspace/__tests__/workspace-settings-navigation.test.tsx,191,6,65,expires
+mcpjam-inspector/server/utils/__tests__/stream-failure-reporter.test.ts,188,2,50,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-code-grading-save.test.tsx,186,13,6,expires
+mcpjam-inspector/server/services/lifecycle/__tests__/shutdown-drain.test.ts,184,2,58,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-iterations-github-checks.test.tsx,182,10,40,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/project-environment-mutations.project-scoping.test.tsx,182,13,50,expires
+mcpjam-inspector/server/utils/__tests__/web-chat-turn-execution-binding.test.ts,181,7,90,expires
+mcpjam-inspector/client/src/components/connection/share-usage/__tests__/session-scored-transcript.test.tsx,179,3,77,expires
+mcpjam-inspector/client/src/components/evals/__tests__/eval-attachments-editor.test.tsx,179,2,75,expires
+mcpjam-inspector/server/services/plugin-host/__tests__/request-invocation-continuation-validation.test.ts,177,2,58,expires
+mcpjam-inspector/client/src/components/chat-v2/thread/parts/__tests__/tool-part-server-icon.test.tsx,174,11,0,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/run-error-breakdown.test.tsx,171,3,56,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-directory-readiness-run.resume.test.tsx,171,2,64,expires
+mcpjam-inspector/server/services/sessionSimulation/__tests__/launch-journey-run-drain.test.ts,169,7,50,expires
+mcpjam-inspector/client/src/components/evals/__tests__/suite-settings-mounts.test.tsx,166,16,0,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/name-environment-dialog.test.tsx,166,2,75,expires
+mcpjam-inspector/client/src/components/connection/__tests__/ServerConnectionCard.hosted.test.tsx,165,7,75,expires
+mcpjam-inspector/server/services/chat-turn/__tests__/tool-notifications.test.ts,165,1,50,expires
+mcpjam-inspector/client/src/components/home/__tests__/RecommendedHosts.orgKeys.test.tsx,158,7,57,expires
+mcpjam-inspector/server/services/chat-turn/__tests__/local-machine-policy.test.ts,158,10,18,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/orphan-selections.test.tsx,153,4,50,expires
+mcpjam-inspector/client/src/components/chat-v2/__tests__/PartSwitch-inline-run.test.tsx,152,6,100,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/project-environment-editor.optional-description.test.tsx,152,12,29,expires
+mcpjam-inspector/server/routes/shared/__tests__/evals-web-client-run-start.test.ts,151,4,67,expires
+mcpjam-inspector/server/services/browserd/electron/__tests__/local-downloads.test.ts,149,1,91,expires
+mcpjam-inspector/client/src/components/chat-v2/__tests__/PartSwitch-resource-links.test.tsx,148,8,71,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/project-environment-editor.initial-draft.test.tsx,148,12,12,expires
+mcpjam-inspector/client/src/components/hosts/__tests__/CreateHostDialog.orgKeys.test.tsx,147,14,50,expires
+mcpjam-inspector/client/src/components/chat-v2/shared/__tests__/use-open-session-draft.test.tsx,145,7,56,expires
+mcpjam-inspector/client/src/hooks/__tests__/useSessionRecordingPathGuard.test.ts,145,3,100,expires
+mcpjam-inspector/server/middleware/__tests__/provision-signed-in-account.test.ts,145,3,65,expires
+mcpjam-inspector/client/src/components/project-environments/__tests__/project-environment-editor.plugins.test.tsx,142,13,50,expires
+mcpjam-inspector/client/src/hooks/__tests__/useAutoTopup.test.ts,140,3,69,expires
+mcpjam-inspector/client/src/components/evals/__tests__/schedule-editor-environment.test.tsx,139,7,57,expires
+mcpjam-inspector/client/src/components/evals/__tests__/create-suite-dialog.test.tsx,137,10,27,expires
+mcpjam-inspector/server/services/sessionSimulation/__tests__/harness-persistence.test.ts,136,2,67,expires
+mcpjam-inspector/client/src/components/chat-v2/chat-input/prompts/__tests__/mcp-prompts-popover.test.tsx,135,2,100,expires
+sdk/tests/upload-eval-artifact.test.ts,134,1,50,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-harness-box-preparation.test.ts,133,1,93,expires
+mcpjam-inspector/client/src/components/__tests__/DarkDefaultNudge.test.tsx,130,1,62,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/evaluate-run-compare.test.tsx,128,1,67,expires
+mcpjam-inspector/client/src/components/organization/__tests__/OrganizationAuditLog.test.tsx,126,1,50,expires
+mcpjam-inspector/client/src/components/shared/usage-insights/__tests__/InsightsWorkbench.auto-analysis.test.tsx,122,5,100,expires
+mcpjam-inspector/server/utils/computers/__tests__/run-command-env-dispatch.test.ts,122,1,75,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-directory-readiness-run.start.test.tsx,120,2,58,expires
+mcpjam-inspector/client/src/lib/apis/__tests__/server-skills-api.hosted.test.ts,120,4,56,expires
+mcpjam-inspector/client/src/components/__tests__/ActiveServerSelector.hosted.test.tsx,118,5,67,expires
+mcpjam-inspector/client/src/components/chat-v2/thread/mcp-apps/__tests__/sandbox-view-services.test.ts,117,2,50,expires
+mcpjam-inspector/server/services/plugins/__tests__/hosted-stdio-connect.test.ts,115,3,59,expires
+mcpjam-inspector/client/src/components/browser/__tests__/BrowserRuntimeControls.test.tsx,114,5,67,expires
+mcpjam-inspector/client/src/components/evals/__tests__/export-traces-modal.test.tsx,112,1,50,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-plugin-server-notices.test.tsx,111,1,83,expires
+mcpjam-inspector/client/src/lib/apis/__tests__/mcp-prompts-api.hosted.test.ts,111,3,50,expires
+mcpjam-inspector/client/src/stores/__tests__/mrtr-stream-lifetime.test.ts,111,1,50,expires
+mcpjam-inspector/server/utils/computers/__tests__/attach-computer.test.ts,111,2,54,expires
+mcpjam-inspector/client/src/lib/__tests__/extension-launch-health.test.ts,106,1,50,expires
+mcpjam-inspector/client/src/lib/__tests__/app-load-stall.test.tsx,105,1,67,expires
+mcpjam-inspector/client/src/lib/server-canvas/__tests__/use-apps-bridge-observations.test.ts,105,2,67,expires
+mcpjam-inspector/client/src/components/conformance/__tests__/use-conformance-run-completed.test.ts,103,2,100,expires
+mcpjam-inspector/server/routes/mcp/__tests__/chat-v2.test.ts,102,4,53,expires
+mcpjam-inspector/server/services/web-clients/recovery/__tests__/turn-recovery.test.ts,102,1,67,expires
+mcpjam-inspector/server/utils/__tests__/mcp-app-render-observation.hosted.test.ts,101,3,60,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-tool-elicitation-response.test.tsx,99,1,100,expires
+mcpjam-inspector/server/services/sessionSimulation/__tests__/launch-local-harness.test.ts,98,3,58,expires
+mcpjam-inspector/client/src/components/chat-v2/history/__tests__/session-action-feedback.test.ts,96,1,69,expires
+mcpjam-inspector/server/services/web-clients/__tests__/hosted-browser-open.test.ts,95,3,60,expires
+mcpjam-inspector/client/src/hooks/__tests__/app-step-recording.test.tsx,94,1,50,expires
+mcpjam-inspector/client/src/__tests__/caniuse-bootstrap.test.tsx,93,7,57,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-local-state-migration.test.ts,92,4,100,expires
+mcpjam-inspector/client/src/components/tools/__tests__/ParametersPanel.test.tsx,91,2,50,expires
+mcpjam-inspector/server/services/conformance-share-card/__tests__/render-retry.test.ts,88,1,50,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-inspector-command-bus.test.tsx,87,3,100,expires
+mcpjam-inspector/client/src/components/sidebar/__tests__/nav-main.mobile.test.tsx,86,2,83,expires
+mcpjam-inspector/client/src/lib/__tests__/inspector-page-services.test.ts,86,5,67,expires
+mcpjam-inspector/client/src/lib/apis/__tests__/mcp-conformance-api.hosted.test.ts,86,3,100,expires
+mcpjam-inspector/server/services/chat-turn/__tests__/direct-provider.test.ts,86,3,60,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/eval-target-matrix-logo.test.tsx,85,2,67,expires
+mcpjam-inspector/client/src/components/scenarios/__tests__/ScenarioModelEditor.test.tsx,85,3,67,expires
+mcpjam-inspector/client/src/components/readiness/__tests__/MarketplaceOverviewPack.test.tsx,84,3,67,expires
+mcpjam-inspector/client/src/hooks/__tests__/use-project-client-initialization.test.tsx,83,1,100,expires
+mcpjam-inspector/server/services/chat-turn/__tests__/partial-turn-save.test.ts,80,1,60,expires
+mcpjam-inspector/client/src/components/hosts/redesigned/focus/__tests__/BehaviorTab.orgKeys.test.tsx,77,3,50,expires
+widget-react/src/__tests__/widget-surface-host.test.tsx,74,1,100,expires
+mcpjam-inspector/client/src/components/organization/__tests__/InviteTeamMembersDialog.test.tsx,71,3,57,expires
+sdk/tests/ephemeral-cancellation.test.ts,71,1,60,expires
+mcpjam-inspector/server/services/mock/__tests__/real-server-log-level.test.ts,69,1,75,expires
+widget-react/src/__tests__/mcp-apps-modal-csp.test.tsx,69,1,83,expires
+mcpjam-inspector/client/src/components/chat-v2/shared/__tests__/promote-to-eval-navigation.test.ts,67,1,56,expires
+mcpjam-inspector/server/__tests__/harness-install-cli.test.ts,67,2,56,expires
+mcpjam-inspector/client/src/components/organization/__tests__/CreateOrganizationDialog.test.tsx,66,1,100,expires
+mcpjam-inspector/client/src/components/__tests__/HomeTab.checklist.test.tsx,64,11,0,expires
+mcpjam-inspector/client/src/components/conformance/__tests__/BackgroundEvents.test.tsx,62,2,60,expires
+mcpjam-inspector/client/src/components/hosts/redesigned/focus/__tests__/BehaviorTab.addProvider.test.tsx,59,3,100,expires
+mcpjam-inspector/server/services/__tests__/server-connection-private-egress.test.ts,58,1,50,expires
+mcpjam-inspector/client/src/__tests__/main.caniuse-bootstrap.test.tsx,56,3,80,expires
+mcpjam-inspector/client/src/components/organization/gateway/__tests__/use-gateway-connection-test.test.ts,56,1,67,expires
+mcpjam-inspector/client/src/lib/apis/__tests__/mcp-export-api.abort.test.ts,52,4,100,expires
+mcpjam-inspector/server/routes/v1/__tests__/model-leases-scope.test.ts,52,1,50,expires
+mcpjam-inspector/client/src/components/evals/__tests__/use-run-suite-on-arrival.test.ts,45,1,100,expires
+mcpjam-inspector/client/src/components/evaluate/__tests__/use-eval-run-compare.test.ts,37,1,100,expires
+mcpjam-inspector/client/src/lib/local-browser/__tests__/session-lookup.test.ts,37,1,67,expires
+mcpjam-inspector/client/src/lib/xaa/__tests__/debug-state-machine-adapter.test.ts,37,3,100,expires
+mcpjam-inspector/server/utils/harness/local/__tests__/scratch-janitor.test.ts,36,3,67,expires
+sdk/tests/driver/sdk-language.test.ts,34,1,100,expires
+mcpjam-inspector/server/utils/harness/__tests__/lease-heartbeat.test.ts,24,1,100,expires
+mcpjam-inspector/client/src/lib/apis/__tests__/mcp-skills-api.hosted.test.ts,23,2,50,expires
+mcpjam-inspector/client/src/components/browser/__tests__/BrowserSettingsButton.test.tsx,17,1,100,expires
+mcpjam-inspector/client/src/__tests__/App.hosted-oauth.test.tsx,6616,51,31,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-server-state.hosted-oauth.test.tsx,1702,10,61,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/__tests__/ToolsTab.auth-challenge.test.tsx,1206,14,32,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.auth-challenge.test.tsx,1070,14,37,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/unified-convex-auth.test.tsx,939,4,54,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/billing/__tests__/CreditBalanceCard.test.tsx,901,10,1,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/oauth/__tests__/debug-state-machine-step-reporting.test.ts,599,3,59,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/usePostHogIdentify.test.ts,534,5,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-server-state.mock-sign-in.test.tsx,501,9,50,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/guest-bootstrap-transient-recovery.test.tsx,488,1,54,"exempt by name, review by hand"
+mcpjam-inspector/server/services/readiness/__tests__/worker-reviewer-sign-in.test.ts,389,1,65,"exempt by name, review by hand"
+mcpjam-inspector/client/src/state/__tests__/oauth-orchestrator.test.ts,382,1,68,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/__tests__/OAuthFlowTab.test.tsx,361,10,73,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/oauth/__tests__/OAuthAuthorizationModal.test.tsx,356,1,82,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/useCreditTopupReturnFlow.test.tsx,313,2,82,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-chat-session.auth-bootstrap-window.test.tsx,295,12,35,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/unified-convex-auth.authkit-contract.test.tsx,287,2,50,"exempt by name, review by hand"
+mcpjam-inspector/client/src/__tests__/HostsRoute.deleted-host-permalink.test.tsx,286,9,91,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/sidebar/__tests__/sidebar-upgrade-prompt.test.tsx,273,10,52,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/readiness/__tests__/PublishingPackEditor.test.tsx,269,3,65,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/session-token.hosted-retry.test.ts,267,4,77,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/computer/__tests__/local-computer-analytics.test.tsx,263,8,50,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/readiness/__tests__/PublishingPackRehearsal.test.tsx,248,6,86,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/auth/__tests__/login-initiation-route.test.tsx,218,1,69,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-conformance-run.oauth-callback-hint.test.tsx,198,4,90,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/usePluginServerSignIn.test.tsx,196,3,53,"exempt by name, review by hand"
+mcpjam-inspector/server/services/chat-turn/__tests__/persistence-authorization.test.ts,191,5,55,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/hosts/redesigned/__tests__/HostBuilderViewRedesigned.permissions.test.tsx,190,21,27,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/useOrganizationBilling.seat-retry.test.tsx,189,1,56,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/usePlanCheckoutReturn.test.tsx,177,1,71,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/evaluate/__tests__/suite-run-mock-sign-in.test.tsx,176,1,56,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/billing-error-telemetry.test.ts,174,1,62,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-conformance-run.oauth-origin.test.tsx,164,3,62,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-multi-model-sessions.removal.test.tsx,163,5,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/auth/__tests__/workos-refresh-failure.test.ts,161,4,70,"exempt by name, review by hand"
+mcpjam-inspector/server/services/plugin-host/__tests__/owned-mrtr-file-permission.test.ts,155,1,73,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/oauth/shared/__tests__/DiagramLayout.visibility.test.tsx,151,2,82,"exempt by name, review by hand"
+sdk/tests/oauth-login.probe-timeout.test.ts,146,1,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/useRegistryServers.pageload-auth.test.tsx,144,6,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/session-token.session-revoked.test.ts,135,4,73,"exempt by name, review by hand"
+mcpjam-inspector/server/utils/harness/local/__tests__/turn-credential.test.ts,131,3,55,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/billing/__tests__/BillingUpsellGate.test.tsx,128,1,55,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/__tests__/AccessRequired.test.tsx,106,2,60,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/useRegistryServers.guest-merge.test.tsx,100,5,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/auth/__tests__/GuestSignInMessage.test.tsx,84,1,60,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/useElectronOAuth.test.tsx,82,1,55,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/session-token.local-retry.test.ts,77,4,50,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/billing/upgrade/__tests__/open-upgrade-page.test.ts,76,3,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/use-sign-in-sharing.test.ts,76,2,60,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/session-token.local-chat-auth.test.ts,73,5,80,"exempt by name, review by hand"
+mcpjam-inspector/client/src/components/billing/__tests__/AutoTopupCardSetup.test.tsx,60,1,50,"exempt by name, review by hand"
+mcpjam-inspector/client/src/hooks/__tests__/useProjectSecrets.guest.test.tsx,57,2,100,"exempt by name, review by hand"
+mcpjam-inspector/server/utils/__tests__/telemetry-canary-surface.test.ts,33,1,100,"exempt by name, review by hand"
+mcpjam-inspector/client/src/lib/__tests__/project-route-telemetry.test.ts,19,1,100,"exempt by name, review by hand"
