@@ -13,9 +13,15 @@
 type Verdict = string | undefined | void;
 export type Property = (draw: Draw) => Verdict | Promise<Verdict>;
 
-export type Judge = (draw: Draw, where: string) => Promise<Outcome>;
+/**
+ * Makes the `Draw` of one case afresh. A retry calls it again, so it has to
+ * make the same choices each time.
+ */
+export type Start = () => Draw;
+export type Judge = (start: Start, where: string) => Promise<Outcome>;
 export type Follow = (judge: Judge) => {
-  next(random: () => number, where: string): Promise<Outcome>;
+  /** `numbers` starts the case's random stream over on every call. */
+  next(numbers: () => () => number, where: string): Promise<Outcome>;
   found(): { branches: number; savedCases: number };
 };
 
@@ -222,6 +228,20 @@ function isSimpler(a: readonly number[], b: readonly number[]): boolean {
   return at >= 0 && a[at]! < b[at]!;
 }
 
+/** A completed retry has to repeat all that a stopped attempt recorded. */
+function checkRecovery(draw: Draw, stopped: readonly Draw[]): void {
+  for (const { taken, limits } of stopped) {
+    if (
+      taken.some((value, at) => draw.taken[at] !== value) ||
+      limits.some((max, at) => draw.limits[at] !== max)
+    ) {
+      throw new Error(
+        "Recovery from a slow case was not deterministic: the retry made different choices. Remove what varies between runs, such as time or random ids.",
+      );
+    }
+  }
+}
+
 /** Shortens a failing case while the same rule keeps breaking. */
 async function shrink(
   run: (draw: Draw) => Promise<Outcome>,
@@ -297,6 +317,7 @@ export class PropertyFailure extends Error {
     where: string,
     maxMs?: number,
     cause?: Error,
+    incomplete = false,
   ) {
     super(
       [
@@ -304,6 +325,11 @@ export class PropertyFailure extends Error {
         "Shortest case found:",
         ...steps.map((step, index) => `  ${index + 1}. ${step}`),
         `Rerun it with { replay: [${replay.join(", ")}]${maxMs ? `, maxMs: ${maxMs}` : ""} } (${where})`,
+        ...(incomplete
+          ? [
+              "This replay is incomplete: it did not run too slow again. Rerun with the original options instead.",
+            ]
+          : []),
       ].join("\n"),
       { cause },
     );
@@ -353,47 +379,83 @@ export async function checkProperty(
     }
   };
 
-  const fail = async (found: Outcome, where: string): Promise<never> => {
-    let shrinking = run;
-    let budget = "replay" in options ? 0 : (options.shrinkBudget ?? 2_000);
-    if (found.tooSlow) {
-      // Shorten to a case that is slow by a wide margin when there is one, so
-      // that it still fails on a faster machine. Each rerun costs the limit.
-      const wide = await run(new Draw(found.draw.taken), 2);
-      if (wide.tooSlow) shrinking = (draw) => run(draw, 2);
-      budget = Math.min(budget, 300);
+  /** One try at a case. `stopped` collects the tries that ran out of time. */
+  const attempt = async (
+    start: Start,
+    stopped: Draw[],
+    times?: number,
+  ): Promise<Outcome> => {
+    const outcome = await run(start(), times);
+    if (outcome.tooSlow) {
+      stopped.push(outcome.draw);
+      return outcome;
     }
-    const { best, reruns } = await shrink(shrinking, found, budget);
-    throw new PropertyFailure(
-      found.broke!,
-      best.draw.taken,
-      best.draw.notes,
-      `${where}, ${reruns} reruns to shorten`,
-      found.tooSlow ? maxMs : undefined,
-      best.error,
-    );
-  };
-
-  const judge = async (draw: Draw, where: string): Promise<Outcome> => {
-    let outcome = await run(draw);
-    // A busy machine can make one run slow, so a slow case has to repeat.
-    for (let again = 0; again < 2 && outcome.tooSlow; again++) {
-      const retry =
-        "replay" in options
-          ? new Draw(options.replay, "exact")
-          : new Draw(draw.taken);
-      outcome = await run(retry);
-    }
+    checkRecovery(outcome.draw, stopped);
     if (
       "replay" in options &&
-      !outcome.tooSlow &&
       outcome.draw.taken.length !== options.replay.length
     ) {
       throw new InvalidDraw(
         `Invalid replay: used ${outcome.draw.taken.length} of ${options.replay.length} choices`,
       );
     }
-    return outcome.broke ? fail(outcome, where) : outcome;
+    return outcome;
+  };
+
+  /** Whether an exact replay of these choices runs too slow too. */
+  const slowAgain = async (replay: readonly number[]): Promise<boolean> => {
+    try {
+      return !!(await run(new Draw(replay, "exact"))).tooSlow;
+    } catch (error) {
+      // The replay ran past its last choice.
+      if (error instanceof InvalidDraw) return false;
+      throw error;
+    }
+  };
+
+  const fail = async (
+    found: Outcome,
+    start: Start,
+    stopped: Draw[],
+    where: string,
+  ): Promise<never> => {
+    let shrinking = run;
+    let budget = "replay" in options ? 0 : (options.shrinkBudget ?? 2_000);
+    if (found.tooSlow) {
+      // Shorten to a case that is slow by a wide margin when there is one, so
+      // that it still fails on a faster machine. Each rerun costs the limit.
+      const wide = await attempt(start, stopped, 2);
+      if (wide.tooSlow) shrinking = (draw) => run(draw, 2);
+      // Take the choices of whichever got furthest. It stays a slow case.
+      if (!wide.tooSlow || wide.draw.taken.length > found.draw.taken.length) {
+        found = { ...found, draw: wide.draw };
+      }
+      budget = Math.min(budget, 300);
+    }
+    const { best, reruns } = await shrink(shrinking, found, budget);
+    // An exact replay that got here was just seen to be slow.
+    const replay = "replay" in options ? options.replay : best.draw.taken;
+    const incomplete =
+      found.tooSlow && !("replay" in options) && !(await slowAgain(replay));
+    throw new PropertyFailure(
+      found.broke!,
+      replay,
+      best.draw.notes,
+      `${where}, ${reruns} reruns to shorten`,
+      found.tooSlow ? maxMs : undefined,
+      best.error,
+      incomplete,
+    );
+  };
+
+  const judge = async (start: Start, where: string): Promise<Outcome> => {
+    const stopped: Draw[] = [];
+    let outcome = await attempt(start, stopped);
+    // A busy machine can make one run slow, so a slow case has to repeat.
+    for (let again = 0; again < 2 && outcome.tooSlow; again++) {
+      outcome = await attempt(start, stopped);
+    }
+    return outcome.broke ? fail(outcome, start, stopped, where) : outcome;
   };
 
   const count = ({ skipped, draw }: Outcome): void => {
@@ -407,7 +469,8 @@ export async function checkProperty(
   };
 
   if ("replay" in options) {
-    count(await judge(new Draw(options.replay, "exact"), "replay"));
+    const start = () => new Draw(options.replay, "exact");
+    count(await judge(start, "replay"));
   } else if ("everyCase" in options) {
     let next: number[] | undefined = [];
     let limits: readonly number[] = [];
@@ -417,7 +480,9 @@ export async function checkProperty(
           `More than ${options.maxCases} cases. Lower the bounds, or use { runs, seed }.`,
         );
       }
-      const outcome = await judge(new Draw(next), `case ${visited}`);
+      const choices = next;
+      const start = () => new Draw(choices);
+      const outcome = await judge(start, `case ${visited}`);
       const { draw } = outcome;
       count(outcome);
       // Only the replayed prefix shares a domain with the previous case.
@@ -449,12 +514,12 @@ export async function checkProperty(
             `Gave up: only ${report.cases} of ${index} cases applied.`,
           );
         }
-        const random = numbersFor(seed, index);
+        const numbers = () => numbersFor(seed, index);
         const where = `seed ${seed}, case ${index}`;
         count(
           await (search
-            ? search.next(random, where)
-            : judge(new Draw([], random), where)),
+            ? search.next(numbers, where)
+            : judge(() => new Draw([], numbers()), where)),
         );
       }
       if (search) report.followed = search.found();
