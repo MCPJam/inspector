@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, renameSync, statSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
@@ -163,7 +164,13 @@ export async function startInspector(
 
   // A detached npx can finish downloading after the CLI has already failed.
   // Stop its whole process group, never an Inspector we attached to.
-  if (child.pid && !failure) stopStartupTree(child.pid);
+  if (child.pid && !failure) {
+    stopStartupTree(child.pid);
+    // Reap the detached launcher before the CLI exits. Container PID 1
+    // may not collect an orphan, leaving its PID visible indefinitely.
+    child.ref();
+    await once(child, "exit");
+  }
   throw operationalError(
     `Inspector did not become ready within ${timeoutMs}ms. Retry with a longer --timeout. ${recovery} Startup log: ${logPath}`,
   );
