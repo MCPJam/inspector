@@ -39,7 +39,10 @@ import { composeScenarioFindingsSummary } from "./scenario-findings-summary";
 import { ScenarioGoalChain } from "./scenario-goal-chain";
 import type { ScenarioGoalStages } from "./scenario-findings-stages";
 import { useInsightsRebuild } from "@/hooks/useInsightsFlowController";
-import { analysisStatus } from "@/components/shared/usage-insights/analysis-status";
+import {
+  analysisStatus,
+  isLiveAnalysisStatus,
+} from "@/components/shared/usage-insights/analysis-status";
 import { AnalysisStatusPanel } from "@/components/shared/usage-insights/analysis-status-panel";
 
 /**
@@ -246,6 +249,16 @@ export function ScenarioFindingsTab({
         </div>
       );
     }
+    if (model.unanalyzedCount > 0 && breakdown === undefined) {
+      return (
+        <div
+          className="flex h-full items-center justify-center text-sm text-muted-foreground"
+          data-testid="scenario-findings-loading"
+        >
+          Reading sessions…
+        </div>
+      );
+    }
     // Why there is nothing to show yet, from the same summary the Session
     // flow reads (BB-196, and the 2026-09-22 report that "a few minutes" said
     // nothing). Gated on the breakdown having loaded, so the first
@@ -277,6 +290,8 @@ export function ScenarioFindingsTab({
 
   // `persona` is narrowed by the guard above; the memo cannot carry that.
   const shownPersona = personaInView ?? persona;
+  const liveStatus = analysisStatus(breakdown?.analysis, Date.now());
+  const liveBanner = isLiveAnalysisStatus(liveStatus) ? liveStatus : null;
 
   return (
     <div className="w-full" data-testid="scenario-findings-tab">
@@ -285,6 +300,16 @@ export function ScenarioFindingsTab({
           scenarioId={scenarioId}
           goalId={expandedGoalId}
           onResolved={handleChain}
+        />
+      ) : null}
+      {liveBanner ? (
+        <AnalysisStatusPanel
+          variant="banner"
+          status={liveBanner}
+          onAnalyzeNow={handleAnalyzeNow}
+          busy={rebuildBusy}
+          className="mb-3"
+          testId="scenario-findings-status"
         />
       ) : null}
       <FindingsSummaryCard

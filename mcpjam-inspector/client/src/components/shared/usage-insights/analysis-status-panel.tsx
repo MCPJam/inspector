@@ -40,17 +40,47 @@ export function AnalysisStatusPanel({
   status,
   onAnalyzeNow,
   busy = false,
+  variant = "panel",
   className,
   testId = "analysis-status",
 }: {
   status: AnalysisStatus;
   onAnalyzeNow?: () => void;
   busy?: boolean;
+  variant?: "panel" | "banner";
   className?: string;
   testId?: string;
 }) {
   const Icon = ICONS[status.kind];
   const spinning = status.kind === "analyzing" || status.kind === "grouping";
+  if (variant === "banner") {
+    return (
+      <div
+        role="status"
+        data-testid={testId}
+        data-status={status.kind}
+        className={cn(
+          "flex shrink-0 items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
+          className,
+        )}
+      >
+        <Icon
+          aria-hidden
+          className={cn(
+            "mt-0.5 h-3.5 w-3.5 shrink-0",
+            spinning && "animate-spin",
+          )}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium text-foreground">{status.title}</span>{" "}
+          {status.body}
+        </span>
+        {status.action === "analyze_now" && onAnalyzeNow ? (
+          <AnalyzeNowForMembers onAnalyzeNow={onAnalyzeNow} busy={busy} />
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div
       role="status"

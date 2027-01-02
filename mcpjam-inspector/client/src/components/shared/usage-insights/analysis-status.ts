@@ -218,6 +218,18 @@ export function analysisStatus(
   return null;
 }
 
+export function isLiveAnalysisStatus(
+  status: AnalysisStatus | null,
+): status is AnalysisStatus {
+  return (
+    status !== null &&
+    (status.kind === "analyzing" ||
+      status.kind === "waiting" ||
+      status.kind === "deferred" ||
+      status.kind === "provisional")
+  );
+}
+
 /**
  * The one muted line under Session flow when SOME sessions never ran (#5188).
  * The diagram is drawn from the sessions that did; this says the rest were
