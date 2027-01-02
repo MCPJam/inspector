@@ -4,7 +4,7 @@ import { prepareApp } from "../visual/app-network";
 import { server, weatherTool } from "../visual/product-data";
 import { serveLiveConvex, type Answer } from "./convex";
 import { HOSTED, LOCAL, localPlaygroundFixture, playgroundFixture } from "./fixture";
-import { firstOf, held, judge } from "./verdict";
+import { dropsAfter, held, judge } from "./verdict";
 
 const playground = `/p/${PROJECT_ID}/playground`;
 const OTHER_PROJECT = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
@@ -50,14 +50,7 @@ test("PH-04 a disconnect that fails late stays in the project it started in", as
       await expect(page).toHaveURL(new RegExp(`${OTHER_PROJECT}/playground`));
       await expect(tools).toBeVisible();
     },
-    async () => {
-      disconnect.release();
-      await page.waitForTimeout(1_500);
-      return firstOf({
-        symptom: async () => page.getByText("No server connected yet.").isVisible(),
-        healthy: async () => tools.isVisible(),
-      });
-    },
+    () => dropsAfter(page, tools, disconnect.release),
   );
 });
 

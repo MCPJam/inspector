@@ -4,7 +4,7 @@ import { prepareApp } from "../visual/app-network";
 import { sendPrompt } from "../visual/baselines";
 import { ASSISTANT_TEXT, USER_PROMPT } from "../visual/turn-data";
 import { COMPOSER, HOSTED, LOCAL, localPlaygroundFixture, playgroundFixture } from "./fixture";
-import { firstOf, held, judge } from "./verdict";
+import { dropsAfter, firstOf, held, judge } from "./verdict";
 
 const playground = `/p/${PROJECT_ID}/playground`;
 
@@ -79,14 +79,9 @@ test("PH-03 an old status list leaves a newly connected server connected", async
     },
     async () => {
       const late = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/mcp/servers");
-      status.release();
+      const verdict = await dropsAfter(page, tools, status.release);
       await late;
-      // The reply lands in the page a few frames after the network sees it.
-      await page.waitForTimeout(1_000);
-      return firstOf({
-        symptom: async () => page.getByText("No server connected yet.").isVisible(),
-        healthy: async () => tools.isVisible(),
-      });
+      return verdict;
     },
   );
 });

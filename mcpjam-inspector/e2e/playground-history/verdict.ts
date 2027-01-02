@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 export type Verdict = "healthy" | "symptom";
 
@@ -49,4 +49,27 @@ export function held<T>() {
   let release!: (value: T) => void;
   const reply = new Promise<T>((resolve) => (release = resolve));
   return { reply, release };
+}
+
+/**
+ * Whether a connected server drops in the 3 s after `release`. Auto-connect can
+ * bring it back within 50 ms, too fast to see, so a new connect counts too.
+ */
+export async function dropsAfter(page: Page, connected: Locator, release: () => void): Promise<Verdict> {
+  let reconnects = 0;
+  let drops = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/mcp/servers/reconnect") reconnects++;
+  });
+  release();
+  const end = Date.now() + 3_000;
+  while (Date.now() < end) {
+    if (!(await connected.isVisible())) drops++;
+    await page.waitForTimeout(50);
+  }
+  test.info().annotations.push({
+    type: "measured",
+    description: `${drops ? "seen disconnected" : "never seen disconnected"}, ${reconnects} reconnects`,
+  });
+  return drops + reconnects > 0 ? "symptom" : "healthy";
 }
