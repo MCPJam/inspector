@@ -24,6 +24,7 @@ import type { ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import {
   fieldDiverges,
   HOST_CONFIG_FIELDS,
+  hostConfigField,
   NOT_SUPPORTED,
   type HostConfigFieldDef,
   type SupportLevel,
@@ -91,6 +92,12 @@ export function getSupportLevel(
         if ((value as Record<string, unknown>).listChanged === false) {
           return "partial";
         }
+        if (
+          field.id === "capabilities.skillsExtension" &&
+          "interactiveSince" in value
+        ) {
+          return "partial";
+        }
         return "supported";
       }
       return "neutral";
@@ -106,6 +113,15 @@ export function getSupportLevel(
     case "extension-probe":
       if (field.kind.extension === "tasks" && usesTasksDeclaration(cfg)) {
         return "supported";
+      }
+      // The CLI beta supplies a profile rating only until there is a run.
+      // Keep probe evidence and its date tied to the actual result.
+      if (
+        field.kind.extension === "skills" &&
+        value === undefined &&
+        getSupportLevel(hostConfigField("capabilities.skillsExtension"), cfg) === "partial"
+      ) {
+        return "partial";
       }
       if (field.kind.extension === "events") {
         const modes = eventModes(cfg);
@@ -286,9 +302,11 @@ export function getCapabilityCaveats(
   cfg: HostConfigDtoV2
 ): string[] {
   if (field.kind.kind === "extension-probe") {
-    return extensionProbeNotes(
-      field.read(cfg) as ExtensionProbeResult | undefined
-    );
+    const result = field.read(cfg) as ExtensionProbeResult | undefined;
+    if (!result && field.kind.extension === "skills") {
+      return getCapabilityCaveats(hostConfigField("capabilities.skillsExtension"), cfg);
+    }
+    return extensionProbeNotes(result);
   }
   const caveats: string[] = [];
   if (field.kind.kind !== "capability") return caveats;
@@ -301,6 +319,14 @@ export function getCapabilityCaveats(
   }
   if (field.id === "capabilities.sampling" && "tools" in rec) {
     caveats.push("Supports tool use in sampling (SEP-1577).");
+  }
+  if (
+    field.id === "capabilities.skillsExtension" &&
+    typeof rec.interactiveSince === "string"
+  ) {
+    caveats.push(
+      `Beta in interactive terminal sessions on v${rec.interactiveSince} and later with supported models.`,
+    );
   }
   if (field.id === "capabilities.elicitation") {
     const modes = ["form", "url"].filter((mode) => mode in rec);
