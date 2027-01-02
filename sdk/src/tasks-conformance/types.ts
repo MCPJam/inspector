@@ -277,7 +277,9 @@ export type MCPTasksConformanceConfig = MCPServerConfig & {
   pollTimeoutMs?: number;
   /**
    * Responses to submit when the probed task reports `input_required`, keyed by
-   * `inputRequests` key.
+   * `inputRequests` key. On 2026-07-28 they also answer what the server asks at
+   * the tool call, before it makes the task, and the checks that send them
+   * declare form-mode `elicitation` on every request.
    *
    * OPT-IN, for the same reason the protocol suite's fixtures are: what a task
    * is asking for is server-defined, and inventing an answer would submit
