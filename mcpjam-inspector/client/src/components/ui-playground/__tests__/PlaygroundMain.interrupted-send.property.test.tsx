@@ -35,6 +35,9 @@ const world = vi.hoisted(() => ({
   transport: undefined as undefined | { body?: () => unknown },
   sent: [] as unknown[],
   toasts: [] as string[],
+  /** The thread the chat shows, and how often its messages were replaced. */
+  chatId: "",
+  rewrites: 0,
   serverIds: undefined as undefined | ((names: string[]) => Promise<unknown>),
 }));
 
@@ -83,17 +86,20 @@ vi.mock("sonner", () => {
 // The AI SDK posts through the transport it was given, and the hook's transport
 // hands each request to the one built for the latest render.
 vi.mock("@ai-sdk/react", () => ({
-  useChat: ({ transport }: { transport: Transport }) => ({
-    messages: [],
-    sendMessage: async () => {
-      await transport.sendMessages({ chatId: "chat", messages: [] });
-    },
-    stop: () => {},
-    status: "ready",
-    error: undefined,
-    setMessages: () => {},
-    addToolApprovalResponse: () => {},
-  }),
+  useChat: ({ id, transport }: { id: string; transport: Transport }) => {
+    world.chatId = id;
+    return {
+      messages: [],
+      sendMessage: async () => {
+        await transport.sendMessages({ chatId: "chat", messages: [] });
+      },
+      stop: () => {},
+      status: "ready",
+      error: undefined,
+      setMessages: () => void (world.rewrites += 1),
+      addToolApprovalResponse: () => {},
+    };
+  },
 }));
 vi.mock("ai", async (importOriginal) => {
   let ids = 0;
@@ -343,6 +349,8 @@ type Sent = {
 type Late = {
   reply: string;
   wrote: string | undefined;
+  movedThread: boolean;
+  rewroteMessages: boolean;
   notices: string[];
 };
 
@@ -377,6 +385,8 @@ async function runOrder(
             const before = {
               text: composer().value,
               toasts: world.toasts.length,
+              chatId: world.chatId,
+              rewrites: world.rewrites,
             };
             app.waiting.splice(app.waiting.indexOf(reply), 1);
             if (!works) send!.allWorked = false;
@@ -388,6 +398,8 @@ async function runOrder(
               late.push({
                 reply: label,
                 wrote: value === before.text ? undefined : value,
+                movedThread: world.chatId !== before.chatId,
+                rewroteMessages: world.rewrites !== before.rewrites,
                 notices: world.toasts.slice(before.toasts),
               });
             }
@@ -518,7 +530,12 @@ it("lands an interrupted send only where it was sent from, in every order", asyn
         // Only known bugs are excused, each by exactly what it does: see the
         // failing rules below. Their fixes drop these excuses.
         const known = knownNotices(connection);
-        for (const { reply, wrote, notices } of late) {
+        for (const completion of late) {
+          const { reply, wrote, notices } = completion;
+          if (completion.movedThread)
+            return "a late completion leaves the thread as it was";
+          if (completion.rewroteMessages)
+            return "a late completion leaves the messages as they were";
           if (wrote !== undefined) {
             if (send.entry !== "starter" || wrote !== PROMPTS.starter)
               return "a late completion leaves the composer as it was";
@@ -552,42 +569,76 @@ it("lands an interrupted send only where it was sent from, in every order", asyn
 
 // Known bugs, reported on Q-22329 and awaiting a decision. Each rule is right and
 // the Playground breaks it. Each replays the shortest order that the same rule
-// over every order printed. Drop `.fails` with the fix.
+// over every order printed, and passes only if that order still breaks that rule,
+// so a replay that no longer fits fails. The fix drops the case here and its
+// excuse above.
 
-// starter send on alpha, send, switch to second, server ids reply lands
-it.fails(
-  "leaves the newly open project's composer alone (Q-22329)",
-  async () => {
-    await checkProperty(
-      (draw) =>
-        runOrder(draw, ({ late }) =>
-          late.some((l) => l.wrote !== undefined)
-            ? "a late completion leaves the composer as it was"
-            : undefined,
-        ),
-      { replay: [0, 1, 0, 2, 0] },
-    );
-  },
-);
-
-// Each is a composer send on alpha. The starter chip raises the same notices.
-it.fails.each([
-  // send, switch to second, server ids reply lands
-  { notice: TARGET_CHANGED, replay: [0, 0, 0, 2, 0] },
-  // send, switch to second, server ids reply fails
-  { notice: "no server ids", replay: [0, 0, 0, 2, 1] },
-  // send, switch to second, switch to first, server ids reply lands
-  { notice: CHAT_CHANGED, replay: [0, 0, 0, 2, 2, 0] },
-  // switch to second, send, switch to first, connection reply fails
-  { notice: "Couldn't connect to alpha.", replay: [0, 0, 1, 0, 2, 1] },
-])("raises no late notice: $notice (Q-22329)", async ({ notice, replay }) => {
-  await checkProperty(
+it("known bug: a late reply writes in the newly open project's composer (Q-22329)", async () => {
+  const rule = "a late completion leaves the composer as it was";
+  const replayed = checkProperty(
     (draw) =>
       runOrder(draw, ({ late }) =>
-        late.some((l) => l.notices.includes(notice))
-          ? "a late completion raises no notice"
-          : undefined,
+        late.some((l) => l.wrote === PROMPTS.starter) ? rule : undefined,
       ),
-    { replay },
+    { replay: [0, 1, 0, 2, 0] },
   );
+  await expect(replayed).rejects.toMatchObject({
+    rule,
+    steps: [
+      "starter send on alpha",
+      "send",
+      "switch to second",
+      "server ids reply lands",
+    ],
+  });
 });
+
+// Each is a composer send on alpha. The starter chip raises the same notices.
+it.each([
+  {
+    notice: TARGET_CHANGED,
+    replay: [0, 0, 0, 2, 0],
+    steps: ["send", "switch to second", "server ids reply lands"],
+  },
+  {
+    notice: "no server ids",
+    replay: [0, 0, 0, 2, 1],
+    steps: ["send", "switch to second", "server ids reply fails"],
+  },
+  {
+    notice: CHAT_CHANGED,
+    replay: [0, 0, 0, 2, 2, 0],
+    steps: [
+      "send",
+      "switch to second",
+      "switch to first",
+      "server ids reply lands",
+    ],
+  },
+  {
+    notice: "Couldn't connect to alpha.",
+    replay: [0, 0, 1, 0, 2, 1],
+    steps: [
+      "switch to second",
+      "send",
+      "switch to first",
+      "connection reply fails",
+    ],
+  },
+])(
+  "known bug: a late reply raises a notice: $notice (Q-22329)",
+  async ({ notice, replay, steps }) => {
+    const rule = "a late completion raises no notice";
+    const replayed = checkProperty(
+      (draw) =>
+        runOrder(draw, ({ late }) =>
+          late.some((l) => l.notices.includes(notice)) ? rule : undefined,
+        ),
+      { replay },
+    );
+    await expect(replayed).rejects.toMatchObject({
+      rule,
+      steps: ["composer send on alpha", ...steps],
+    });
+  },
+);
