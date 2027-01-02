@@ -182,7 +182,15 @@ export function compare(base, head = WORKTREE, options = {}) {
     // still drop what the other parent added, and that removal counts.
     const fromOurs = new Set(paths);
     const fromTheirs = new Set(changedPaths(merge.theirs, head, scope));
-    paths = [...new Set([...fromOurs, ...fromTheirs])];
+    // Skip a file only one side changed and staged as that side has it: its
+    // three-way merge is the staged copy. That is most of a merge of main.
+    const byOurs = new Set(changedPaths(merge.base, "HEAD", scope));
+    const byTheirs = new Set(changedPaths(merge.base, merge.theirs, scope));
+    paths = [...new Set([...fromOurs, ...fromTheirs])].filter(
+      (path) =>
+        (fromTheirs.has(path) || byOurs.has(path)) &&
+        (fromOurs.has(path) || byTheirs.has(path)),
+    );
     matchesParent = (path) => !fromOurs.has(path) || !fromTheirs.has(path);
   }
   const readBefore = (path) =>
