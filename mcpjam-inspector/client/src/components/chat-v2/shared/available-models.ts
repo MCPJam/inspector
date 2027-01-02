@@ -1,4 +1,5 @@
 import type { ProviderTokens } from "@/hooks/use-ai-provider-keys";
+import type { OutOfCreditsLock } from "@/hooks/useCreditBalance";
 import { HOSTED_MODELS_WITHOUT_TOOLS } from "@/shared/hosted-model-ids.generated";
 import {
   hostedModelDefinitionsFromSnapshot,
@@ -9,7 +10,7 @@ import {
 } from "@/shared/types";
 import type { CustomProvider, ModelSelection } from "@mcpjam/sdk/browser";
 import { HOSTED_MODE } from "@/lib/config";
-import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
+import { applyOutOfCreditsLocks } from "./out-of-credits-locks";
 import {
   ORG_KEYS_MODEL_REASON,
   ORG_POLICY_LOADING_REASON,
@@ -24,6 +25,12 @@ import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import { findModelForStoredChoice, modelRowKey } from "./model-selection";
 
 export { ORG_KEYS_MODEL_REASON, ORG_POLICY_LOADING_REASON };
+export {
+  OUT_OF_CREDITS_MODEL_REASON,
+  allModelsOutOfCredits,
+  applyOutOfCreditsLocks,
+  isOutOfCreditsLocked,
+} from "./out-of-credits-locks";
 
 /** Only use the snapshot for hosted rows without live catalog evidence. */
 export function lacksToolCalling(model: ModelDefinition): boolean {
@@ -65,74 +72,6 @@ export function applyGuestModelLocks(
       disabledReason: GUEST_LOCKED_MODEL_REASON,
     };
   });
-}
-
-export const OUT_OF_CREDITS_MODEL_REASON =
-  `${OUT_OF_CREDITS_LABEL}. View your organization's credit options or wait for your allowance to renew.`;
-
-/**
- * Once the org/guest is out of MCPJam credits, MCPJam-provided ("free")
- * models can't run — show them locked (grayed + tooltip) instead of letting
- * the user pick one and only discover the limit on send. BYOK/custom and
- * org-configured provider models stay enabled (that's the way out). Mirrors
- * applyGuestModelLocks.
- */
-export function applyOutOfCreditsLocks(
-  models: ModelDefinition[],
-  outOfCredits: boolean
-): ModelDefinition[] {
-  if (!outOfCredits) return models;
-
-  return models.map((model) => {
-    if (!isMCPJamProvidedModelMenuItem(model)) {
-      return model;
-    }
-    return {
-      ...model,
-      disabled: true,
-      disabledReason: OUT_OF_CREDITS_MODEL_REASON,
-    };
-  });
-}
-
-/**
- * Whether every model a run would use is locked by {@link applyOutOfCreditsLocks},
- * so the run could only be refused. A hosted row and a BYOK row can share an
- * id, so a model counts as locked only when every row it can mean is locked
- * (narrowed to its provider when one is known). No known model, or any model
- * still usable, keeps the run available.
- */
-export function allModelsOutOfCredits(
-  models: readonly { model: string; provider?: string }[],
-  availableModels: readonly Pick<
-    ModelDefinition,
-    "id" | "provider" | "disabledReason"
-  >[]
-): boolean {
-  return (
-    models.length > 0 &&
-    models.every(({ model, provider }) => {
-      // An older case can name a catalog model without its provider prefix.
-      const ids =
-        provider && !model.startsWith(`${provider}/`)
-          ? [model, `${provider}/${model}`]
-          : [model];
-      const rows = availableModels.filter((row) =>
-        ids.includes(String(row.id))
-      );
-      // A named provider with no row of its own is not one of these rows, so
-      // nothing here can say it is locked.
-      const candidates = provider
-        ? rows.filter((row) => row.provider === provider)
-        : rows;
-      return (
-        candidates.length > 0 &&
-        candidates.every(
-          (row) => row.disabledReason === OUT_OF_CREDITS_MODEL_REASON
-        )
-      );
-    })
-  );
 }
 
 export const FREE_TIER_MODEL_REASON = "Sign in to use this model";
@@ -407,7 +346,7 @@ export function savedModelRow(
  * keeping the saved choice intact.
  */
 export function orgKeysDisallowedRow(row: ModelDefinition): ModelDefinition {
-  const { warningReason: _warning, ...rest } = row;
+  const { warningReason: _warning, disabledReasonCode: _code, ...rest } = row;
   return { ...rest, disabled: true, disabledReason: ORG_KEYS_MODEL_REASON };
 }
 
@@ -601,8 +540,8 @@ type ComposeAvailableModelsParams = {
   getOpenRouterSelectedModels: () => string[];
   getAzureBaseUrl: () => string;
   customProviders: CustomProvider[];
-  /** Lock MCPJam-provided ("free") models when the org/guest has 0 credits. */
-  outOfCredits?: boolean;
+  /** Lock MCPJam-provided ("free") models while the org/guest cannot spend. */
+  outOfCreditsLock?: OutOfCreditsLock | null;
   /**
    * A guest spending the free daily allowance: lock hosted rows the catalog
    * marks `freeTierEligible: false`.
@@ -628,7 +567,8 @@ function lockEveryRow(
   models: ModelDefinition[],
   reason: string,
 ): ModelDefinition[] {
-  return models.map((model) => ({
+  // A code left from another lock would contradict the new reason.
+  return models.map(({ disabledReasonCode: _code, ...model }) => ({
     ...model,
     disabled: true,
     disabledReason: reason,
@@ -731,7 +671,7 @@ function composeUnrestrictedModels(
     getOpenRouterSelectedModels,
     getAzureBaseUrl,
     customProviders,
-    outOfCredits = false,
+    outOfCreditsLock = null,
     freeTierOnly = false,
     hostedCatalog,
   } = params;
@@ -755,7 +695,7 @@ function composeUnrestrictedModels(
         ),
         freeTierOnly
       ),
-      outOfCredits
+      outOfCreditsLock
     );
   }
 
@@ -777,6 +717,6 @@ function composeUnrestrictedModels(
   );
   return applyOutOfCreditsLocks(
     applyFreeTierLocks(guestLockedModels, freeTierOnly),
-    outOfCredits
+    outOfCreditsLock
   );
 }

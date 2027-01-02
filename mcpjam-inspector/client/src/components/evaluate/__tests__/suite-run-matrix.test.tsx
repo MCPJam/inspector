@@ -712,6 +712,7 @@ it("allows a replacement model to run when the saved model is out of credits", (
       provider: "anthropic",
       hosted: true,
       disabledReason: OUT_OF_CREDITS_MODEL_REASON,
+      disabledReasonCode: "out_of_credits",
     },
     { id: "opus", name: "Opus", provider: "ollama", hosted: false },
   ];

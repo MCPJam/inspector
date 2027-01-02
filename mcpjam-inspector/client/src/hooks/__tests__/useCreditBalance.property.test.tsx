@@ -112,6 +112,8 @@ const NUMBERS = [
   "monthlyAllowanceRemaining",
   "monthlyResetAt",
   "voiceSecondsRemaining",
+  "perCallMinimumCredits",
+  "admissibleWalletCredits",
   "unlimitedCreditsUntil",
   "platformFreeBudgetResetAt",
 ] as const;
@@ -454,8 +456,7 @@ describe("the daily reset in a tab left open", () => {
     expect(lockedAfter(59)).toBe(true);
   });
 
-  // PP-447: today the lock stays until a reload or another change.
-  it.fails("ends the lock", () => {
+  it("ends the lock", () => {
     expect(lockedAfter(61)).toBe(false);
   });
 });

@@ -1868,9 +1868,16 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
     }
   });
 
-  it.each(["suite-page-header", "nav-suite-no-runs"])(
-    "opens the Run sheet from %s when the suite is already out of credits",
-    async (scope) => {
+  it.each([
+    ["suite-page-header", "Out of MCPJam credits"],
+    ["nav-suite-no-runs", "Out of MCPJam credits"],
+    [
+      "suite-page-header",
+      "Not enough MCPJam credits · a model call needs at least 25",
+    ],
+  ])(
+    "opens the Run sheet from %s when the suite is already locked: %s",
+    async (scope, label) => {
       const user = userEvent.setup();
       readRunPreflight.mockReturnValue({
         disconnected: [],
@@ -1879,12 +1886,12 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
         disabledProviders: [],
         organizationId: "org-eval",
         serverName: (ref) => ref,
-        outOfCreditsReason: "Out of MCPJam credits · resets in 59m",
+        outOfCreditsReason: `${label} · resets in 59m`,
       });
       try {
         renderSuitePage({
           runs: [],
-          evalRunsDisabledReason: "Out of MCPJam credits · resets in 1h",
+          evalRunsDisabledReason: `${label} · resets in 1h`,
         });
 
         const run = within(screen.getByTestId(scope)).getByRole("button", {

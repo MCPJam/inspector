@@ -6025,11 +6025,12 @@ describe("PlaygroundMain", () => {
             ...selectedModel,
             disabled: true,
             disabledReason: OUT_OF_CREDITS_MODEL_REASON,
+            disabledReasonCode: "out_of_credits",
           },
           outOfCreditsReason: "Out of MCPJam credits · resets in 3h",
         });
 
-        render(<PlaygroundMain {...defaultProps} />);
+        const { rerender } = render(<PlaygroundMain {...defaultProps} />);
 
         expect(mockChatInputProps).toHaveBeenLastCalledWith(
           expect.objectContaining({
@@ -6045,9 +6046,26 @@ describe("PlaygroundMain", () => {
           fireEvent.submit(screen.getByTestId("chat-input"));
         });
         expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        // So does an App's follow-up, whose text waits in the composer.
+        Object.assign(mockUseChatSession, {
+          messages: [
+            { id: "1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+          ],
+        });
+        rerender(<PlaygroundMain {...defaultProps} />);
+        await act(async () => {
+          mockThread.mock.calls
+            .at(-1)?.[0]
+            .sendFollowUpMessage("Message from the App");
+        });
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue(
+          "Message from the App",
+        );
       } finally {
         Object.assign(mockUseChatSession, {
           selectedModel,
+          messages: [],
           outOfCreditsReason: undefined,
         });
       }

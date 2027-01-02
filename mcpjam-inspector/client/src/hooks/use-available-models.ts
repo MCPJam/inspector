@@ -15,7 +15,7 @@ import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
   useCreditOrganizationId,
   useFreeTierOnly,
-  useOutOfCreditsReason,
+  useOutOfCreditsLock,
 } from "@/hooks/useCreditBalance";
 import { useHostedModelCatalog } from "@/hooks/use-hosted-model-catalog";
 import { useOrgModelsHandoff } from "@/hooks/use-org-models-handoff";
@@ -115,8 +115,8 @@ export function useAvailableModels(options?: {
     useDetectedOllamaModels(getOllamaBaseUrl);
   // Why the MCPJam rows are locked ("… · resets in 3h"), or null.
   const creditOrganizationId = useCreditOrganizationId(organizationId);
-  const outOfCreditsReason = useOutOfCreditsReason(creditOrganizationId);
-  const outOfCredits = outOfCreditsReason !== null;
+  const outOfCreditsLock = useOutOfCreditsLock(creditOrganizationId);
+  const outOfCreditsReason = outOfCreditsLock?.reason ?? null;
   const freeTierOnly = useFreeTierOnly(organizationId);
   const { hostedCatalog } = useHostedModelCatalog();
   const modelSelectionsCapability =
@@ -143,7 +143,7 @@ export function useAvailableModels(options?: {
         getOpenRouterSelectedModels,
         getAzureBaseUrl,
         customProviders,
-        outOfCredits,
+        outOfCreditsLock,
         freeTierOnly,
         hostedCatalog,
         savedModelIds,
@@ -157,7 +157,7 @@ export function useAvailableModels(options?: {
       getOpenRouterSelectedModels,
       getAzureBaseUrl,
       customProviders,
-      outOfCredits,
+      outOfCreditsLock,
       freeTierOnly,
       hostedCatalog,
       savedModelIds,

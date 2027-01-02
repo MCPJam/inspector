@@ -1,5 +1,5 @@
 import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
-import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
+import { isCreditLockReason } from "@/lib/credit-usage";
 import { useRunGroupSummaries } from "../evals/use-run-group-summaries";
 import type { EvalSuiteRunListItem } from "@/components/evals/types";
 import {
@@ -523,9 +523,7 @@ export function SuiteDetailOverview({
       ? state.suites[evalSuiteKey({ projectId, suiteId: suite._id })]
       : undefined,
   );
-  const creditBlockedReason = evalRunsDisabledReason?.startsWith(
-    OUT_OF_CREDITS_LABEL,
-  )
+  const creditBlockedReason = isCreditLockReason(evalRunsDisabledReason)
     ? evalRunsDisabledReason
     : null;
   // The sheet offers credit recovery even when a launch cannot start.

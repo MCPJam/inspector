@@ -2,7 +2,7 @@ import { selectReviewTargets } from "./select-review-targets";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { convexErrMessage } from "@/lib/convex-error";
-import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
+import { isCreditLockReason } from "@/lib/credit-usage";
 import {
   EvalServerConnectionError,
   launchReasonOf,
@@ -151,9 +151,7 @@ export function suiteReviewTargets(
 export function SuiteRunReview(props: SuiteRunReviewProps) {
   const projectId = props.projectId ?? props.suite.projectId;
   // Configured runs check credits for the targets selected in the sheet.
-  const configuredDisabledReason = props.disabledReason?.startsWith(
-    OUT_OF_CREDITS_LABEL,
-  )
+  const configuredDisabledReason = isCreditLockReason(props.disabledReason)
     ? undefined
     : props.disabledReason;
   return projectId ? (
@@ -304,11 +302,11 @@ export function SuiteRunReviewContent({
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
   const hasOtherBlocker =
-    blockedReason && !blockedReason.startsWith(OUT_OF_CREDITS_LABEL);
+    blockedReason && !isCreditLockReason(blockedReason);
   const activeLimitRefusal =
     limitRefusal ??
     (!blockedReason && scopedPreflight?.outOfCreditsReason
-      ? buildProactiveCreditsRefusal()
+      ? buildProactiveCreditsRefusal(scopedPreflight.outOfCreditsReason)
       : null);
   const launchBlocked =
     Boolean(disabledReason) ||

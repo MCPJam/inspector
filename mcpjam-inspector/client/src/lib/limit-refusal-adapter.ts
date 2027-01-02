@@ -1,3 +1,4 @@
+import { NOT_ENOUGH_CREDITS_LABEL } from "@/lib/credit-usage";
 import {
   formatWaitDuration,
   type LimitRefusal,
@@ -69,14 +70,19 @@ export function extractLimitRefusal(input: unknown): LimitRefusal | null {
   return null;
 }
 
-export function buildProactiveCreditsRefusal(): LimitRefusal {
+/** `reason` is the credit lock's, and names the minimum when some are left. */
+export function buildProactiveCreditsRefusal(reason?: string): LimitRefusal {
+  const short = reason?.startsWith(NOT_ENOUGH_CREDITS_LABEL) === true;
   return {
     version: 2,
     code: "INSUFFICIENT_CREDITS",
     category: "credits",
-    title: "Out of MCPJam credits",
-    summary: "You've used all of your MCPJam credits for this billing period.",
-    facts: { available: 0 },
+    title: short ? NOT_ENOUGH_CREDITS_LABEL : "Out of MCPJam credits",
+    summary:
+      short && reason
+        ? reason.replace(/^[^·]*· a/, "A")
+        : "You've used all of your MCPJam credits for this billing period.",
+    ...(short ? {} : { facts: { available: 0 } }),
     recovery: {
       version: 2,
       actor: "owner_or_admin",

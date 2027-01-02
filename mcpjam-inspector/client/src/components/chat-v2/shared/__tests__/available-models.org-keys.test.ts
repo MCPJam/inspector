@@ -6,6 +6,7 @@ import type { ModelDefinition } from "@/shared/types";
 import type { OrgModelProvider } from "@/hooks/use-org-model-config";
 import {
   composeAvailableModels,
+  isOutOfCreditsLocked,
   isJudgeEligibleModel,
   isOrgKeysDisallowedRow,
   judgeModelOptions,
@@ -454,6 +455,15 @@ describe("composeAvailableModels under the policy", () => {
           model.disabled && model.disabledReason === ORG_POLICY_LOADING_REASON,
       ),
     ).toBe(true);
+  });
+
+  it("drops the credit lock's code while the organization's settings load", () => {
+    const models = compose(
+      { providers: [], pending: true },
+      { outOfCreditsLock: { reason: "Out", belowCallMinimum: false } },
+    );
+    expect(models.length).toBeGreaterThan(0);
+    expect(models.some(isOutOfCreditsLocked)).toBe(false);
   });
 
   it("composes a project no organization owns as today", () => {

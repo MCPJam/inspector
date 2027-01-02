@@ -33,6 +33,34 @@ const testCase: EvalCase = {
 };
 
 describe("Evaluate LimitNotice live wiring", () => {
+  it("names the per-call minimum when some credits are left", () => {
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[testCase]}
+        hostNamesById={new Map()}
+        preflight={{
+          disconnected: [],
+          removed: [],
+          refused: [],
+          disabledProviders: [],
+          outOfCreditsReason:
+            "Not enough MCPJam credits · a model call needs at least 25 · resets in 3h",
+          serverName: (ref) => ref,
+        }}
+        onClose={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Not enough MCPJam credits")).toBeInTheDocument();
+    expect(
+      screen.getByText("A model call needs at least 25 · resets in 3h"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/used all of your/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  });
+
   it("shows E1a LimitNotice immediately on Start run drawer open when out of credits", () => {
     render(
       <SuiteRunReview

@@ -127,6 +127,10 @@ import {
 } from "@/components/chat-v2/shared/available-models";
 import type { RemoteServer } from "@/hooks/useProjects";
 import {
+  quickRunCreditModels,
+  useClientModelSelections,
+} from "./quick-run-credit-gate";
+import {
   createInspectorCommandClientError,
   registerInspectorCommandHandler,
 } from "@/lib/inspector-command-handlers";
@@ -149,7 +153,10 @@ import {
   resolveQuickRunEnvironments,
 } from "./environment-quick-run";
 import { isHostedMode } from "@/lib/apis/mode-client";
-import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
+import {
+  useProjectEnvironments,
+  type ProjectEnvironmentView,
+} from "@/hooks/useProjectEnvironments";
 import { ServerPicker } from "@/components/hosts/server-picker";
 import { PROBE_TOOL_NAME_PLACEHOLDER } from "@/shared/probe-config";
 import {
@@ -1443,6 +1450,11 @@ export function TestTemplateEditor({
     isAuthenticated,
     projectId: isEnvironmentSuite ? projectId : null,
   });
+  const clientSelections = useClientModelSelections(
+    projectId,
+    suite?.environmentIds,
+    isEnvironmentSuite && isAuthenticated,
+  );
   const [quickRunServerGroup, setQuickRunServerGroup] = useState<string | null>(
     null,
   );
@@ -2296,12 +2308,58 @@ export function TestTemplateEditor({
   // Run test about the saved case it launches (unsaved edits, which it saves
   // first, are not judged here).
   const creditsReason = outOfCreditsReason ?? OUT_OF_CREDITS_MODEL_REASON;
+  // Which environment each environment-suite pick runs on `clientId`. Quick
+  // Run launches this plan and its credit gate reads it.
+  const planEnvironmentQuickRun = (
+    attached: readonly ProjectEnvironmentView[],
+    clientId: string,
+    modelValues: readonly string[],
+  ) =>
+    planQuickRunTargets({
+      attached,
+      serverAttachmentId: quickRunServerGroup,
+      targets: modelValues.map((value) => {
+        const modelId = parseModelValue(value).model;
+        const modelSelection = quickRunSelections[value];
+        return {
+          key: value,
+          hostId: clientId,
+          ...(modelId ? { modelId } : {}),
+          // A pick at a chosen effort runs (or derives) the environment
+          // at that effort; a plain pick reuses the suite's as before.
+          ...(modelSelection ? { modelSelection } : {}),
+        };
+      }),
+      clientModelId: (hostId) =>
+        projectHosts.find((host) => host.hostId === hostId)?.modelId?.trim() ||
+        undefined,
+    });
+  const creditModels = quickRunCreditModels({
+    attached: isEnvironmentSuite ? attachedEnvironments : undefined,
+    clientSelections,
+    clientId: quickRunHostSelection,
+    planTargets: planEnvironmentQuickRun,
+    parseModelValue,
+    savedCaseEntries: (value) =>
+      caseModelEntriesForCompareValues(
+        [quickRunModelValue(value)],
+        currentTestCase?.models ?? [],
+        parseModelValue,
+        (entry) => caseModelEntryValue(entry, availableModels),
+      ),
+  });
   const runOutOfCredits = allModelsOutOfCredits(
-    draftRunEstimateModels,
+    creditModels.forRun(selectedModelValues),
     availableModels,
   );
-  const retryOutOfCreditsReason = (modelValue: string) =>
-    allModelsOutOfCredits([parseModelValue(modelValue)], availableModels)
+  const retryOutOfCreditsReason = (
+    modelValue: string,
+    environmentId: string | null,
+  ) =>
+    allModelsOutOfCredits(
+      creditModels.forRetry(modelValue, environmentId),
+      availableModels,
+    )
       ? creditsReason
       : null;
   const runTestOutOfCreditsReason =
@@ -3296,9 +3354,16 @@ export function TestTemplateEditor({
     }
     return null;
   };
-  const retryDisabledReasonForRow = (record: CompareRunRecord) =>
-    retryTargetBlockReason(retryTargetForRow(record)) ??
-    retryOutOfCreditsReason(record.modelValue);
+  const retryDisabledReasonForRow = (record: CompareRunRecord) => {
+    const target = retryTargetForRow(record);
+    return (
+      retryTargetBlockReason(target) ??
+      retryOutOfCreditsReason(
+        record.modelValue,
+        target && "environmentId" in target ? target.environmentId : null,
+      )
+    );
+  };
 
   const handleRunCompare = async (options?: {
     modelValues?: string[];
@@ -3551,26 +3616,11 @@ export function TestTemplateEditor({
       try {
         environmentIds = await resolveQuickRunEnvironments(convex, {
           projectId,
-          plans: planQuickRunTargets({
-            attached: attachedEnvironments,
-            serverAttachmentId: quickRunServerGroup,
-            targets: runModelValues.map((value) => {
-              const modelId = parseModelValue(value).model;
-              const modelSelection = quickRunSelections[value];
-              return {
-                key: value,
-                hostId: clientId,
-                ...(modelId ? { modelId } : {}),
-                // A pick at a chosen effort runs (or derives) the environment
-                // at that effort; a plain pick reuses the suite's as before.
-                ...(modelSelection ? { modelSelection } : {}),
-              };
-            }),
-            clientModelId: (hostId) =>
-              projectHosts
-                .find((host) => host.hostId === hostId)
-                ?.modelId?.trim() || undefined,
-          }),
+          plans: planEnvironmentQuickRun(
+            attachedEnvironments,
+            clientId,
+            runModelValues,
+          ),
         });
       } catch (error) {
         notifyPreparationError(
