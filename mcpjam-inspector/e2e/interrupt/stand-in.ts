@@ -128,8 +128,8 @@ export class StandIn {
         return;
       }
       // A JSON-RPC reply answers this run's request id, not the recorded one.
-      if (channel === "mcp" && reply && body?.id !== undefined)
-        (reply as { id: unknown }).id = body.id;
+      if (channel === "mcp" && typeof reply === "object" && reply)
+        if (body?.id !== undefined) (reply as { id: unknown }).id = body.id;
       res.writeHead(status, { "content-type": "application/json" });
       res.end(reply === null ? "" : JSON.stringify(reply));
     });

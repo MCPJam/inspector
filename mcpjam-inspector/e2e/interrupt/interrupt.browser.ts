@@ -287,6 +287,8 @@ for (const step of STEPS) {
           expect(outcome).toEqual(EXPECTED[cell]);
         }
       } finally {
+        // An altered reply can break the cell before `finish` is reached.
+        for (const problem of journal.problems) console.log(cell, problem);
         app.stop();
       }
     });
