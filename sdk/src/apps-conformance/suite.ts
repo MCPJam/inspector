@@ -11,7 +11,7 @@ import type {
 
 function buildRunLabel(
   run: MCPAppsConformanceSuiteConfig["runs"][number],
-  index: number,
+  index: number
 ): string {
   if (run.label?.trim()) {
     return run.label.trim();
@@ -25,7 +25,7 @@ function buildRunLabel(
 }
 
 function buildSuiteSummary(
-  results: Array<MCPAppsConformanceResult & { label: string }>,
+  results: Array<MCPAppsConformanceResult & { label: string }>
 ): string {
   const passedCount = results.filter((result) => result.passed).length;
   if (passedCount === results.length) {
@@ -45,7 +45,7 @@ export class MCPAppsConformanceSuite {
     }
 
     const normalized = normalizeMCPAppsConformanceConfig(
-      config.target as MCPAppsConformanceConfig,
+      config.target as MCPAppsConformanceConfig
     );
 
     this.target = normalized.target;

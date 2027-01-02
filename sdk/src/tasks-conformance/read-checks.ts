@@ -124,7 +124,8 @@ export async function runReadChecks(context: TaskCheckContext) {
             .filter((state) => TERMINAL_STATUSES.has(String(state.status)))
             .pop()
         : undefined;
-    const graded: { status?: unknown; result?: unknown; error?: unknown } | undefined =
+    const graded:
+      { status?: unknown; result?: unknown; error?: unknown } | undefined =
       rawTerminal ?? finalTask;
     // The answer the server rejected, which stopped the poll.
     const rejected =
@@ -190,14 +191,14 @@ export async function runReadChecks(context: TaskCheckContext) {
                 graded.status
               )}): ${errorMessage(context.pollError)}`
             : context.changedInputKeys
-            ? `The server put a new request under keys this run already answered: ${JSON.stringify(context.changedInputKeys)}. This run does not answer a key twice, so the task stayed waiting for input and never reached a terminal status.`
-            : context.repeatedInputKeys
-            ? `The server kept requesting keys this run already answered: ${JSON.stringify(context.repeatedInputKeys)}. The task was still waiting for input at the polling deadline.`
-            : `task did not reach a terminal status within ${
-            operations.config.pollTimeoutMs
-          }ms (last status: ${String(
-            graded.status
-          )}); raise --poll-timeout (SDK: pollTimeoutMs) or probe a shorter-lived task`,
+              ? `The server put a new request under keys this run already answered: ${JSON.stringify(context.changedInputKeys)}. This run does not answer a key twice, so the task stayed waiting for input and never reached a terminal status.`
+              : context.repeatedInputKeys
+                ? `The server kept requesting keys this run already answered: ${JSON.stringify(context.repeatedInputKeys)}. The task was still waiting for input at the polling deadline.`
+                : `task did not reach a terminal status within ${
+                    operations.config.pollTimeoutMs
+                  }ms (last status: ${String(
+                    graded.status
+                  )}); raise --poll-timeout (SDK: pollTimeoutMs) or probe a shorter-lived task`,
           resultCall
         )
       );
@@ -226,17 +227,12 @@ export async function runReadChecks(context: TaskCheckContext) {
           ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
               status: graded.status,
             })
-          : failed(
-              "tasks-inline-result",
-              Date.now() - stepStartedAt,
-              problem,
-              {
-                status: graded.status,
-                ...(rawTerminal
-                  ? { clientRefused: errorMessage(context.pollError) }
-                  : {}),
-              }
-            )
+          : failed("tasks-inline-result", Date.now() - stepStartedAt, problem, {
+              status: graded.status,
+              ...(rawTerminal
+                ? { clientRefused: errorMessage(context.pollError) }
+                : {}),
+            })
       );
     } else if (
       leg &&
@@ -292,7 +288,11 @@ export async function runReadChecks(context: TaskCheckContext) {
           ).pop();
           const payload = raw ?? (isRecord(result) ? result : undefined);
           const violations = payload
-            ? taskResultPayloadViolations(payload, createdTaskId, raw !== undefined)
+            ? taskResultPayloadViolations(
+                payload,
+                createdTaskId,
+                raw !== undefined
+              )
             : ["legacy tasks/result must return the original request's result"];
           checks.push(
             violations.length === 0

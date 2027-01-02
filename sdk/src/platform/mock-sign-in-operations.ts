@@ -8,7 +8,10 @@
  * with the person, on MCPJam's consent page: no operation signs in.
  */
 import { z } from "zod";
-import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
+import type {
+  PlatformOperation,
+  PlatformOperationContext,
+} from "./operations.js";
 import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
@@ -25,8 +28,12 @@ import type {
 
 const text = z.string().trim().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
-const mock = text.describe("The mock server's name or ID, as saved in the project.");
-const signIn = text.describe("The sign-in's ID, as `list_mock_sign_ins` returns it.");
+const mock = text.describe(
+  "The mock server's name or ID, as saved in the project."
+);
+const signIn = text.describe(
+  "The sign-in's ID, as `list_mock_sign_ins` returns it."
+);
 
 const listInput = z.object({ project, mock });
 const endInput = z.object({ project, mock, signIn });
@@ -48,12 +55,30 @@ export type ListMockSignInsResult = Scoped<PlatformMockSignIns>;
 export type EndMockSignInResult = Scoped<PlatformMockSignInEnded>;
 export type ExpireMockSignInResult = Scoped<PlatformMockSignInExpired>;
 
-type Context = Pick<PlatformOperationContext, "client" | "signal" | "onScopeResolved">;
+type Context = Pick<
+  PlatformOperationContext,
+  "client" | "signal" | "onScopeResolved"
+>;
 
-async function resolveMock(context: Context, input: { project?: string; mock: string }) {
-  const { project: resolved } = await resolveProjectOrThrow(context, input.project);
-  const found = await resolveSavedServer(context.client, resolved, input.mock, context.signal);
-  return { projectId: resolved.id, mockId: found.id, info: toSelectedProjectInfo(resolved) };
+async function resolveMock(
+  context: Context,
+  input: { project?: string; mock: string }
+) {
+  const { project: resolved } = await resolveProjectOrThrow(
+    context,
+    input.project
+  );
+  const found = await resolveSavedServer(
+    context.client,
+    resolved,
+    input.mock,
+    context.signal
+  );
+  return {
+    projectId: resolved.id,
+    mockId: found.id,
+    info: toSelectedProjectInfo(resolved),
+  };
 }
 
 export const listMockSignInsOperation: PlatformOperation<
@@ -117,7 +142,11 @@ export const expireMockSignInOperation: PlatformOperation<
   async execute(input, context) {
     const { projectId, mockId, info } = await resolveMock(context, input);
     const expired = await context.client.expireMockSignIn(
-      { projectId, mockId, ...(input.signIn !== undefined && { signInId: input.signIn }) },
+      {
+        projectId,
+        mockId,
+        ...(input.signIn !== undefined && { signInId: input.signIn }),
+      },
       { signal: context.signal }
     );
     return { ...expired, project: info };

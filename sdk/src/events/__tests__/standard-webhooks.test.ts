@@ -133,8 +133,12 @@ describe("Standard Webhooks primitives", () => {
   it("validates whsec_ secrets by decoded length (24–64 bytes)", () => {
     expect(isValidWebhookSecret(generateWebhookSecret())).toBe(true);
     expect(decodeWebhookSecret(generateWebhookSecret(64))?.length).toBe(64);
-    expect(isValidWebhookSecret(`whsec_${Buffer.alloc(23).toString("base64")}`)).toBe(false);
-    expect(isValidWebhookSecret(`whsec_${Buffer.alloc(65).toString("base64")}`)).toBe(false);
+    expect(
+      isValidWebhookSecret(`whsec_${Buffer.alloc(23).toString("base64")}`)
+    ).toBe(false);
+    expect(
+      isValidWebhookSecret(`whsec_${Buffer.alloc(65).toString("base64")}`)
+    ).toBe(false);
     expect(isValidWebhookSecret("sk_live_abc")).toBe(false);
     expect(isValidWebhookSecret("whsec_***")).toBe(false);
     expect(() => generateWebhookSecret(8)).toThrow(RangeError);

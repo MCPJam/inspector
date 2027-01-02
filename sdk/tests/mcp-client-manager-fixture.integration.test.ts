@@ -32,7 +32,7 @@ async function serveFixtureOnPort(): Promise<ServedFixture> {
   const handler = createFixtureHandler();
   const httpServer = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {
@@ -68,7 +68,7 @@ describe("MCPClientManager × dual-era fixture over HTTP", () => {
 
     const resources = await manager.listResources("fixture");
     expect(resources.resources.map((r) => r.uri)).toContain(
-      FIXTURE_GREETING_URI,
+      FIXTURE_GREETING_URI
     );
 
     const prompts = await manager.listPrompts("fixture");
@@ -78,7 +78,7 @@ describe("MCPClientManager × dual-era fixture over HTTP", () => {
       uri: FIXTURE_GREETING_URI,
     });
     expect(
-      Array.isArray(read.contents) ? read.contents[0]?.text : undefined,
+      Array.isArray(read.contents) ? read.contents[0]?.text : undefined
     ).toBe("hello from the fixture");
   });
 
@@ -92,10 +92,10 @@ describe("MCPClientManager × dual-era fixture over HTTP", () => {
     });
 
     expect(manager.getInitializationInfo("fixture")?.protocolVersion).toBe(
-      "2026-07-28",
+      "2026-07-28"
     );
     expect(manager.getManagedClient("fixture")?.getProtocolEra?.()).toBe(
-      "modern",
+      "modern"
     );
 
     const tools = await manager.listTools("fixture");
@@ -106,7 +106,7 @@ describe("MCPClientManager × dual-era fixture over HTTP", () => {
     const events: NegotiationOutcomeEvent[] = [];
     const observed = new MCPClientManager(
       {},
-      { negotiationOutcomeLogger: (e) => events.push(e) },
+      { negotiationOutcomeLogger: (e) => events.push(e) }
     );
     try {
       await observed.connectToServer("fixture", {
@@ -139,7 +139,7 @@ describe("MCPClientManager × dual-era fixture over HTTP", () => {
     });
 
     expect(manager.getInitializationInfo("fixture")?.protocolVersion).toBe(
-      "2025-11-25",
+      "2025-11-25"
     );
 
     const tools = await manager.listTools("fixture");

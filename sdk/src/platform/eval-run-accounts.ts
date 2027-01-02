@@ -6,9 +6,9 @@ import type { PlatformEvalRun, PlatformEvalRunAccount } from "./types.js";
  * run; these are not, so repeating or resuming the run has to name them.
  */
 export function accountsChosenForRun(
-  run: Pick<PlatformEvalRun, "accounts">,
+  run: Pick<PlatformEvalRun, "accounts">
 ): PlatformEvalRunAccount[] {
   return (run.accounts ?? []).filter((account) =>
-    account.cases?.some((entry) => entry.source === "run"),
+    account.cases?.some((entry) => entry.source === "run")
   );
 }

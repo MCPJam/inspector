@@ -91,11 +91,23 @@ describe("detectPluginMcpTransport", () => {
     ["stdio", { type: "stdio", command: "npx" }, "stdio"],
     ["explicit http", { type: "http", url: "https://x.example.com" }, "http"],
     ["sse", { type: "sse", url: "https://x.example.com" }, "http"],
-    ["streamable_http", { type: "streamable_http", url: "https://x.com" }, "http"],
-    ["STREAMABLE-HTTP", { type: "STREAMABLE-HTTP", url: "https://x.com" }, "http"],
+    [
+      "streamable_http",
+      { type: "streamable_http", url: "https://x.com" },
+      "http",
+    ],
+    [
+      "STREAMABLE-HTTP",
+      { type: "STREAMABLE-HTTP", url: "https://x.com" },
+      "http",
+    ],
     // The spec fixes the transport's NAME, not its config spelling; all three
     // conventions appear across MCP implementations.
-    ["streamableHttp", { type: "streamableHttp", url: "https://x.com" }, "http"],
+    [
+      "streamableHttp",
+      { type: "streamableHttp", url: "https://x.com" },
+      "http",
+    ],
     ["the transport alias", { transport: "stdio", command: "npx" }, "stdio"],
   ])("classifies %s from the discriminator", (_label, config, transport) => {
     expect(detectPluginMcpTransport(config)).toEqual({ ok: true, transport });
@@ -113,9 +125,17 @@ describe("detectPluginMcpTransport", () => {
   });
 
   it.each([
-    ["both command and url", { command: "npx", url: "u" }, "MCP_AMBIGUOUS_TRANSPORT"],
+    [
+      "both command and url",
+      { command: "npx", url: "u" },
+      "MCP_AMBIGUOUS_TRANSPORT",
+    ],
     ["neither", {}, "MCP_UNKNOWN_TRANSPORT"],
-    ["an unknown transport", { type: "carrier-pigeon" }, "MCP_UNKNOWN_TRANSPORT"],
+    [
+      "an unknown transport",
+      { type: "carrier-pigeon" },
+      "MCP_UNKNOWN_TRANSPORT",
+    ],
     ["a non-string transport", { type: 7 }, "MCP_UNKNOWN_TRANSPORT"],
     ["a non-object config", "npx", "MCP_INVALID_SERVER"],
     ["an array config", [], "MCP_INVALID_SERVER"],

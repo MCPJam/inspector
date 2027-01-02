@@ -96,8 +96,7 @@ async function serve(gate: "tools/list" | "tools/call"): Promise<Served> {
         sessionId: req.headers["mcp-session-id"] as string | undefined,
         accept: req.headers.accept,
         protocolVersion: req.headers["mcp-protocol-version"] as
-          | string
-          | undefined,
+          string | undefined,
       };
       seen.push(entry);
       if (req.method === "GET") {
@@ -133,7 +132,7 @@ async function serve(gate: "tools/list" | "tools/call"): Promise<Served> {
             capabilities: { tools: {} },
             serverInfo: { name: "three-streams", version: "1.0.0" },
           },
-          { "mcp-session-id": SESSION_ID },
+          { "mcp-session-id": SESSION_ID }
         );
         return;
       }
@@ -159,7 +158,7 @@ async function serve(gate: "tools/list" | "tools/call"): Promise<Served> {
             jsonrpc: "2.0",
             id: stream.id,
             result: answerFor(gate, stream.params),
-          })}\n\n`,
+          })}\n\n`
         );
         stream.res.end();
       }
@@ -204,7 +203,7 @@ describe("the conformance probe", () => {
 
     expect(served.peakOpenStreams()).toBe(3);
     const probes = served.seen.filter(
-      (request) => request.rpcMethod === "tools/list",
+      (request) => request.rpcMethod === "tools/list"
     );
     expect(probes).toHaveLength(3);
     // The client MUSTs each of them keeps while the three are in flight.
@@ -254,24 +253,24 @@ describe("the MCPJam client", () => {
     });
 
     const results = await Promise.all(
-      [1, 2, 3].map((n) => manager.executeTool("three", "echo", { n })),
+      [1, 2, 3].map((n) => manager.executeTool("three", "echo", { n }))
     );
 
     // Each call got its own answer, though the server answered them backwards.
     expect(
       results.map(
         (result) =>
-          (result as { content: Array<{ text: string }> }).content[0]?.text,
-      ),
+          (result as { content: Array<{ text: string }> }).content[0]?.text
+      )
     ).toEqual(["echo 1", "echo 2", "echo 3"]);
     expect(served.peakOpenStreams()).toBe(3);
 
     const calls = served.seen.filter(
-      (request) => request.rpcMethod === "tools/call",
+      (request) => request.rpcMethod === "tools/call"
     );
     expect(calls).toHaveLength(3);
     expect(served.answeredOrder).toEqual(
-      calls.map((call) => call.id).reverse(),
+      calls.map((call) => call.id).reverse()
     );
     for (const call of calls) {
       expect(call.httpMethod).toBe("POST");

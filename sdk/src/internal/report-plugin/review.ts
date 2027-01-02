@@ -8,10 +8,20 @@ import { reportReviewInputSchema } from "../../platform/report-operations.js";
 import { appOnly, reportResult } from "../report-plugin.js";
 import type { ReportConsent } from "./consent.js";
 import { readReport, reportRef } from "./read.js";
-import { approvalReceipt, mutation, status, type ReportClientResolver } from "./research.js";
+import {
+  approvalReceipt,
+  mutation,
+  status,
+  type ReportClientResolver,
+} from "./research.js";
 
-const versioned = reportRef.extend({ version: z.number().int().positive() }).strict();
-const review = versioned.extend({ review: reportReviewInputSchema.optional(), receipt: approvalReceipt });
+const versioned = reportRef
+  .extend({ version: z.number().int().positive() })
+  .strict();
+const review = versioned.extend({
+  review: reportReviewInputSchema.optional(),
+  receipt: approvalReceipt,
+});
 
 export function registerReportReview(
   server: McpServer,
@@ -33,7 +43,10 @@ export function registerReportReview(
           !r.document ||
           r.documentVersion !== version ||
           r.latestVersion !== version ||
-          !(r.step === "report_review" || (r.step === "published" && action === "redraft"))
+          !(
+            r.step === "report_review" ||
+            (r.step === "published" && action === "redraft")
+          )
         ) {
           throw new Error(
             "This version is no longer open for this decision. Review the latest report before continuing."
@@ -43,13 +56,28 @@ export function registerReportReview(
           action === "approve"
             ? `Publish version ${version} of ${r.productName} to this project? Project members can read and export this version.`
             : `Create a new draft of ${r.productName} from version ${version} using these review answers? The new version needs a fresh review.`;
-        return consent.ask(server, ctx, (await c.getMe()).id, name, values, prompt, receipt, async () => {
-          const updated = await c.continueReport({ ...values, step: r.step, action });
-          return reportResult(
-            { ...status(updated), committed: true },
-            action === "approve" ? `Published version ${version}.` : "New draft requested."
-          );
-        });
+        return consent.ask(
+          server,
+          ctx,
+          (await c.getMe()).id,
+          name,
+          values,
+          prompt,
+          receipt,
+          async () => {
+            const updated = await c.continueReport({
+              ...values,
+              step: r.step,
+              action,
+            });
+            return reportResult(
+              { ...status(updated), committed: true },
+              action === "approve"
+                ? `Published version ${version}.`
+                : "New draft requested."
+            );
+          }
+        );
       }
     );
   }
@@ -64,14 +92,27 @@ export function registerReportReview(
     async (ref) => {
       const c = await resolve();
       const r = await readReport(c, ref);
-      if (!r.versions.some((v) => v.version === ref.version && v.status === "published"))
+      if (
+        !r.versions.some(
+          (v) => v.version === ref.version && v.status === "published"
+        )
+      )
         throw new Error("Publish this version before downloading its PDF.");
       const pdf = await c.exportReport(ref);
       const link = z.url({ protocol: /^https$/ }).safeParse(pdf.url);
-      if (pdf.reportId !== ref.reportId || pdf.version !== ref.version || !link.success)
-        throw new Error("The PDF did not match this version. Refresh the report and try again.");
+      if (
+        pdf.reportId !== ref.reportId ||
+        pdf.version !== ref.version ||
+        !link.success
+      )
+        throw new Error(
+          "The PDF did not match this version. Refresh the report and try again."
+        );
       return {
-        ...reportResult({ fileName: pdf.fileName, version: pdf.version }, "The published PDF is ready."),
+        ...reportResult(
+          { fileName: pdf.fileName, version: pdf.version },
+          "The published PDF is ready."
+        ),
         _meta: { "mcpjam/reportDownload": link.data },
       };
     }
@@ -100,7 +141,9 @@ export function registerReportReview(
         !evaluationReportActionAllowed(values.action, r.step) ||
         (values.action === "retry" && !r.launch?.error)
       ) {
-        throw new Error("The report no longer supports that action. Refresh it to see its current state.");
+        throw new Error(
+          "The report no longer supports that action. Refresh it to see its current state."
+        );
       }
       const message =
         values.action === "retry"
@@ -118,7 +161,9 @@ export function registerReportReview(
           const updated = await c.continueReport(values);
           return reportResult(
             { ...status(updated), committed: true },
-            values.action === "retry" ? "Launch retry submitted." : "Report cancelled."
+            values.action === "retry"
+              ? "Launch retry submitted."
+              : "Report cancelled."
           );
         }
       );

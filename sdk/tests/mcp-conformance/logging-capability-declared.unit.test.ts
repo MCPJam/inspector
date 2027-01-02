@@ -22,7 +22,8 @@ function context(options: {
   toolThrows?: boolean;
 }) {
   let onLogMessage: (() => void) | undefined;
-  const calls: Array<{ name: string; arguments?: Record<string, unknown> }> = [];
+  const calls: Array<{ name: string; arguments?: Record<string, unknown> }> =
+    [];
   const loggingLevels: Array<string | undefined> = [];
   const setLevelCalls: string[] = [];
   let removedHandler = false;
@@ -73,9 +74,15 @@ function context(options: {
       serverCapabilities: options.capabilities ?? {},
     },
   } as unknown as MCPClientCheckContext;
-  return { ctx, calls, loggingLevels, setLevelCalls, get removedHandler() {
-    return removedHandler;
-  } };
+  return {
+    ctx,
+    calls,
+    loggingLevels,
+    setLevelCalls,
+    get removedHandler() {
+      return removedHandler;
+    },
+  };
 }
 
 describe("logging-capability-declared", () => {

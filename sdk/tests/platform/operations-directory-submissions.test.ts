@@ -129,7 +129,9 @@ describe("directory submission operations", () => {
     });
     expect(result.project).toEqual(PROJECT_INFO);
     expect(result.server).toEqual({ id: "server-1", name: "markets" });
-    expect(scopes).toEqual([{ projectId: "project-1", organizationId: "org-a" }]);
+    expect(scopes).toEqual([
+      { projectId: "project-1", organizationId: "org-a" },
+    ]);
   });
 
   it("refuses a server the platform cannot dial before creating anything", async () => {
@@ -156,7 +158,10 @@ describe("directory submission operations", () => {
       flowId: "claude-connector",
       limit: "5",
     });
-    expect(result).toEqual({ project: PROJECT_INFO, submissions: [{ id: "sub-1" }] });
+    expect(result).toEqual({
+      project: PROJECT_INFO,
+      submissions: [{ id: "sub-1" }],
+    });
   });
 
   it("reads a submission without each finding's raw details", async () => {
@@ -177,7 +182,10 @@ describe("directory submission operations", () => {
       [`PATCH ${BASE}/sub-1`]: { body: { ...VIEW, revision: 5 } },
     });
     const result = await updateDirectorySubmissionOperation.execute(
-      { submission: "sub-1", answers: { "listing.name": "Acme", "listing.slug": null } },
+      {
+        submission: "sub-1",
+        answers: { "listing.name": "Acme", "listing.slug": null },
+      },
       { client }
     );
     expect(requests.map((request) => request.key)).toEqual([
@@ -192,14 +200,20 @@ describe("directory submission operations", () => {
   });
 
   it("derives one key per distinct write, so an identical retry replays", async () => {
-    const write = { submission: "sub-1", expectedRevision: 4, confirm: ["useCases.access"] };
+    const write = {
+      submission: "sub-1",
+      expectedRevision: 4,
+      confirm: ["useCases.access"],
+    };
     const keys: string[] = [];
     for (const input of [write, write, { ...write, expectedRevision: 5 }]) {
       const { client, requests } = clientWith({
         [`PATCH ${BASE}/sub-1`]: { body: VIEW },
       });
       await updateDirectorySubmissionOperation.execute(input, { client });
-      keys.push((requests[0]!.body as { idempotencyKey: string }).idempotencyKey);
+      keys.push(
+        (requests[0]!.body as { idempotencyKey: string }).idempotencyKey
+      );
     }
     expect(keys[0]).toMatch(/^derived:[0-9a-f]{64}$/);
     expect(keys[1]).toBe(keys[0]);
@@ -211,7 +225,12 @@ describe("directory submission operations", () => {
       [`PATCH ${BASE}/sub-1`]: { body: { ...VIEW, replayed: true } },
     });
     const result = await updateDirectorySubmissionOperation.execute(
-      { submission: "sub-1", expectedRevision: 2, title: "Draft", idempotencyKey: "mine" },
+      {
+        submission: "sub-1",
+        expectedRevision: 2,
+        title: "Draft",
+        idempotencyKey: "mine",
+      },
       { client }
     );
     expect(requests[0]!.body).toEqual({
@@ -263,7 +282,8 @@ describe("directory submission operations", () => {
       );
     }
     const bodies = requests.map(
-      (request) => request.body as { checkGate: unknown; idempotencyKey: string }
+      (request) =>
+        request.body as { checkGate: unknown; idempotencyKey: string }
     );
     expect(bodies.map((body) => body.checkGate)).toEqual(gates);
     expect(bodies[0]).toMatchObject({ expectedRevision: 4 });
@@ -274,8 +294,10 @@ describe("directory submission operations", () => {
 
   it("refuses a misspelled gate list instead of dropping it", () => {
     const parse = (checkGate: unknown) =>
-      updateDirectorySubmissionOperation.inputSchema.safeParse({ submission: "sub-1", checkGate })
-        .success;
+      updateDirectorySubmissionOperation.inputSchema.safeParse({
+        submission: "sub-1",
+        checkGate,
+      }).success;
     expect(parse({ failOnly: [FINDING.id] })).toBe(false);
     expect(parse({ failOn: [""] })).toBe(false);
     expect(parse({ warnOnly: [FINDING.id] })).toBe(true);
@@ -284,7 +306,10 @@ describe("directory submission operations", () => {
   it("refuses a write with nothing to save before any request", async () => {
     const { client, requests } = clientWith({});
     await expect(
-      updateDirectorySubmissionOperation.execute({ submission: "sub-1" }, { client })
+      updateDirectorySubmissionOperation.execute(
+        { submission: "sub-1" },
+        { client }
+      )
     ).rejects.toThrow(/Nothing to save/);
     expect(requests).toEqual([]);
   });
@@ -306,7 +331,11 @@ describe("directory submission operations", () => {
     });
     const error = await updateDirectorySubmissionOperation
       .execute(
-        { submission: "sub-1", expectedRevision: 4, answers: { "listing.name": "Acme" } },
+        {
+          submission: "sub-1",
+          expectedRevision: 4,
+          answers: { "listing.name": "Acme" },
+        },
         { client }
       )
       .catch((caught: unknown) => caught);
@@ -323,8 +352,12 @@ describe("directory submission operations", () => {
         status: 403,
         body: {
           code: "FORBIDDEN",
-          message: "Directory readiness is not available for your organization.",
-          details: { code: "FEATURE_UNAVAILABLE", feature: "directory-readiness" },
+          message:
+            "Directory readiness is not available for your organization.",
+          details: {
+            code: "FEATURE_UNAVAILABLE",
+            feature: "directory-readiness",
+          },
         },
       },
     });
@@ -344,7 +377,11 @@ describe("directory submission operations", () => {
       { submission: "sub-1" },
       { client }
     );
-    expect(result).toEqual({ project: PROJECT_INFO, id: "sub-1", deleted: true });
+    expect(result).toEqual({
+      project: PROJECT_INFO,
+      id: "sub-1",
+      deleted: true,
+    });
   });
 
   it("starts a run and hands back its receipt", async () => {
@@ -357,7 +394,11 @@ describe("directory submission operations", () => {
       { client }
     );
     expect(requests[0]!.body).toEqual({ includeLlmObservations: true });
-    expect(result).toEqual({ project: PROJECT_INFO, submissionId: "sub-1", run: receipt });
+    expect(result).toEqual({
+      project: PROJECT_INFO,
+      submissionId: "sub-1",
+      run: receipt,
+    });
   });
 
   it("starts a ChatGPT plugin submission's run on the version it names", async () => {
@@ -388,7 +429,11 @@ describe("directory submission operations", () => {
   });
 
   it("judges the run under the submission's gate, from the findings' raw details", async () => {
-    const urls = { ...FINDING, id: "claude.submission.urls", status: "satisfied" };
+    const urls = {
+      ...FINDING,
+      id: "claude.submission.urls",
+      status: "satisfied",
+    };
     // Only its details say this check needs a recorded OAuth sign-in.
     const signIn = {
       ...FINDING,

@@ -52,9 +52,7 @@ export type SandboxCspMode = "host-default" | "declared" | "relaxed";
  * `mcpProfile.apps.sandbox.permissions.mode`.
  */
 export type SandboxPermissionsMode =
-  | "resource-declared"
-  | "deny-all"
-  | "custom";
+  "resource-declared" | "deny-all" | "custom";
 
 /**
  * Four parallel allow/deny lists keyed by CSP directive family.
@@ -255,7 +253,7 @@ const CSP_DIRECTIVE_KEYS: ReadonlyArray<keyof ResourceDeclaredCsp> = [
  * // csp.connectDomains === ["api.example.com"]
  */
 export function resolveSandboxCsp(
-  args: ResolveSandboxCspArgs,
+  args: ResolveSandboxCspArgs
 ): EffectiveSandboxCsp {
   const effectiveMode: SandboxCspMode = args.policy?.mode ?? "declared";
   const secureDefault = args.secureDefault ?? EMPTY_DOMAIN_SET;
@@ -309,7 +307,7 @@ export function resolveSandboxCsp(
     } else {
       const restrictSet = new Set(restrictList.map((d) => d.toLowerCase()));
       afterRestrictTo[key] = baselineList.filter((d) =>
-        restrictSet.has(d.toLowerCase()),
+        restrictSet.has(d.toLowerCase())
       );
     }
   }
@@ -382,7 +380,7 @@ export function resolveSandboxCsp(
  * sensitive permissions regardless.
  */
 export function resolveSandboxPermissions(
-  args: ResolveSandboxPermissionsArgs,
+  args: ResolveSandboxPermissionsArgs
 ): EffectiveSandboxPermissions {
   const declared = args.resourcePermissions ?? {};
   const effectiveMode: SandboxPermissionsMode =
@@ -432,7 +430,8 @@ export function resolveSandboxPermissions(
   }
 
   // Step 4 — hosted-mode clamp.
-  const hostedClampDeny = args.hostedClampDeny ?? DEFAULT_HOSTED_PERMISSION_CLAMP_DENY;
+  const hostedClampDeny =
+    args.hostedClampDeny ?? DEFAULT_HOSTED_PERMISSION_CLAMP_DENY;
   const deniedByHostedClamp: string[] = [];
   if (args.hostedMode) {
     for (const name of hostedClampDeny) {
@@ -717,10 +716,5 @@ function unpackIPv4MappedIPv6(host: string): string | null {
   const hi = parseInt(hex[1], 16);
   const lo = parseInt(hex[2], 16);
   if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null;
-  return [
-    (hi >> 8) & 0xff,
-    hi & 0xff,
-    (lo >> 8) & 0xff,
-    lo & 0xff,
-  ].join(".");
+  return [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff].join(".");
 }

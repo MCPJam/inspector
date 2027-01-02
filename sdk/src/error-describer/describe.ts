@@ -196,7 +196,7 @@ function maybePromoteRawMessage(
   slug: string,
   rawMessage: string,
   rawCode?: number | string,
-  fallbackCode?: number,
+  fallbackCode?: number
 ): ErrorCatalogEntry {
   // The status is the one fact the catalog copy cannot know. Only the number
   // is used: the raw message can quote the server's response body. When the
@@ -365,7 +365,7 @@ function messageSlug(message: string): string | undefined {
   // words like `ERROR` tokenize the same way — so stopping at the first
   // unmapped match would step over the `ECONNREFUSED` further along.
   for (const match of message.matchAll(
-    /\b(E[A-Z]{2,}(?:_[A-Z]+)*|UND_ERR_[A-Z_]+)\b/g,
+    /\b(E[A-Z]{2,}(?:_[A-Z]+)*|UND_ERR_[A-Z_]+)\b/g
   )) {
     const errnoSlug = nodeErrnoToSlug(match[1]);
     if (errnoSlug) {
@@ -380,7 +380,7 @@ function messageSlug(message: string): string | undefined {
   }
   if (
     /\bconnection\s+(?:refused|reset|closed|timed?\s*out|aborted|error|failed)\b/i.test(
-      message,
+      message
     ) ||
     /\b(?:failed|unable)\s+to\s+connect\b/i.test(message)
   ) {
@@ -535,7 +535,7 @@ function classifyHttpStatus(status: number): string | undefined {
 }
 
 function classifyByMessageHttp(
-  message: string,
+  message: string
 ): { slug: string; rawCode?: number } | undefined {
   // A bare 401 / 403 counts, on the same terms as the 429 below: the transport
   // phrasings that reach the UI as prose — "401 Unauthorized", "Non-200 status
@@ -576,11 +576,16 @@ function resolveSlug(error: unknown): {
       ? (error as { code?: unknown; data?: { code?: unknown } })
       : null;
   const platformCode = record?.data?.code ?? record?.code;
-  if (platformCode === "GENERATION_FAILED") return { slug: "generation/invalid_output", rawCode: platformCode };
-  if (platformCode === "platform_free_budget_exhausted") return { slug: "provider/mcpjam_platform_budget", rawCode: platformCode };
-  if (platformCode === "account_suspended") return { slug: "account/suspended", rawCode: platformCode };
-  if (platformCode === "policy_no_zdr_endpoint") return { slug: "provider/no_zdr_endpoint", rawCode: platformCode };
-  if (platformCode === "request_body_too_large") return { slug: "chat/request_too_large", rawCode: platformCode };
+  if (platformCode === "GENERATION_FAILED")
+    return { slug: "generation/invalid_output", rawCode: platformCode };
+  if (platformCode === "platform_free_budget_exhausted")
+    return { slug: "provider/mcpjam_platform_budget", rawCode: platformCode };
+  if (platformCode === "account_suspended")
+    return { slug: "account/suspended", rawCode: platformCode };
+  if (platformCode === "policy_no_zdr_endpoint")
+    return { slug: "provider/no_zdr_endpoint", rawCode: platformCode };
+  if (platformCode === "request_body_too_large")
+    return { slug: "chat/request_too_large", rawCode: platformCode };
   // The organization AI-key policy's refusals, ahead of the status branches:
   // they arrive as 403/422/503, which read by status alone would become "your
   // MCP server rejected the token" or an outage.
@@ -591,9 +596,7 @@ function resolveSlug(error: unknown): {
   // class identity is lost across realm boundaries; match on stable text.
   // The empty-step sentinel is matched as a literal prefix: the engine and
   // the eval runner both open with exactly this sentence and append detail.
-  if (
-    EMPTY_STEP_SENTINELS.some((sentinel) => message.startsWith(sentinel))
-  ) {
+  if (EMPTY_STEP_SENTINELS.some((sentinel) => message.startsWith(sentinel))) {
     return { slug: "provider/empty_response" };
   }
   const sentinel = inspectorSentinelSlug(message);
@@ -625,7 +628,10 @@ function resolveSlug(error: unknown): {
   const numericCode = getNumericCode(error);
   if (numericCode !== undefined) {
     if (numericCode === -32001) {
-      return { slug: resolveDashThirtyTwoThousandOne(message), rawCode: numericCode };
+      return {
+        slug: resolveDashThirtyTwoThousandOne(message),
+        rawCode: numericCode,
+      };
     }
     if (numericCode === MCP_ERROR_CODES.InternalError) {
       return { slug: resolveInternalError(message), rawCode: numericCode };
@@ -671,7 +677,8 @@ function resolveSlug(error: unknown): {
   if (mcpjamShortfallSentence(message)) {
     return { slug: "provider/mcpjam_limit_insufficient" };
   }
-  if (/\bout of MCPJam credits\b/i.test(message)) return { slug: "provider/mcpjam_limit" };
+  if (/\bout of MCPJam credits\b/i.test(message))
+    return { slug: "provider/mcpjam_limit" };
 
   // Same shape of problem as the bearer gate above, and the same surface: the
   // swarm create flow renders `err.message`, so the 429 and its `code` are
@@ -742,7 +749,10 @@ function resolveSlug(error: unknown): {
   if (fromMessageHttp) return fromMessageHttp;
 
   // Refresh-failed phrasing.
-  if (/refresh\s+token/i.test(message) && /(failed|invalid|expired|revoked)/i.test(message)) {
+  if (
+    /refresh\s+token/i.test(message) &&
+    /(failed|invalid|expired|revoked)/i.test(message)
+  ) {
     return { slug: "auth/oauth_refresh_failed" };
   }
 
@@ -762,7 +772,10 @@ function resolveSlug(error: unknown): {
   const messageBased = messageSlug(message);
   if (messageBased) return { slug: messageBased };
 
-  if (/well[-_]?known/i.test(message) && /(unreachable|fail|404)/i.test(message)) {
+  if (
+    /well[-_]?known/i.test(message) &&
+    /(unreachable|fail|404)/i.test(message)
+  ) {
     return { slug: "oauth/well_known_unreachable" };
   }
 
@@ -892,8 +905,10 @@ function mcpTransportHttpStatusOf(error: unknown): number | undefined {
     }
     const unwrapped = unwrapEraNegotiationCause(current);
     queue.push(
-      unwrapped !== current ? unwrapped : (current as { cause?: unknown }).cause,
-      (current as { streamableCause?: unknown }).streamableCause,
+      unwrapped !== current
+        ? unwrapped
+        : (current as { cause?: unknown }).cause,
+      (current as { streamableCause?: unknown }).streamableCause
     );
   }
   return undefined;
@@ -906,7 +921,7 @@ function mcpTransportHttpStatusOf(error: unknown): number | undefined {
  * fallback GET with 405 whatever went wrong first.
  */
 function combinedTransportStatuses(
-  error: unknown,
+  error: unknown
 ): { streamable?: number; fallback?: number } | undefined {
   let current = error;
   const seen = new Set<unknown>();
@@ -918,7 +933,7 @@ function combinedTransportStatuses(
       return {
         streamable: mcpTransportHttpStatusOf(streamable),
         fallback: mcpTransportHttpStatusOf(
-          (current as { cause?: unknown }).cause,
+          (current as { cause?: unknown }).cause
         ),
       };
     }
@@ -1049,13 +1064,12 @@ const VALID_ERROR_ORIGINS: ReadonlySet<ErrorOrigin> = new Set([
 
 function isErrorOrigin(value: unknown): value is ErrorOrigin {
   return (
-    typeof value === "string" &&
-    VALID_ERROR_ORIGINS.has(value as ErrorOrigin)
+    typeof value === "string" && VALID_ERROR_ORIGINS.has(value as ErrorOrigin)
   );
 }
 
 export function originOf(
-  value: { origin?: unknown } | null | undefined,
+  value: { origin?: unknown } | null | undefined
 ): ErrorOrigin {
   const origin = value?.origin;
   return isErrorOrigin(origin) ? origin : "ambiguous";
@@ -1064,7 +1078,7 @@ export function originOf(
 function applyOriginContext(
   entry: ErrorCatalogEntry,
   slug: string,
-  context: DescribeContext | undefined,
+  context: DescribeContext | undefined
 ): ErrorCatalogEntry {
   if (
     context?.credentialOwner === "mcpjam" &&
@@ -1087,7 +1101,7 @@ function applyOriginContext(
  */
 function retargetQuotaForSurface(
   slug: string,
-  context: DescribeContext | undefined,
+  context: DescribeContext | undefined
 ): string {
   if (slug === "provider/quota" && context?.surface === "mcpServer") {
     return "server/rate_limited";
@@ -1125,7 +1139,7 @@ const MCPJAM_CREDIT_REFUSAL_CODES: ReadonlySet<unknown> = new Set([
  */
 function mcpjamCreditRecovery(
   error: unknown,
-  context: DescribeContext | undefined,
+  context: DescribeContext | undefined
 ): { recovery: CreditRecovery; refusalCode: string } | undefined {
   if (context?.surface !== undefined) return undefined;
   for (const envelope of refusalEnvelopes(error)) {
@@ -1150,7 +1164,7 @@ function mcpjamCreditRecovery(
  */
 function applyCreditRecovery(
   entry: ErrorCatalogEntry,
-  refusal: { recovery: CreditRecovery; refusalCode: string } | undefined,
+  refusal: { recovery: CreditRecovery; refusalCode: string } | undefined
 ): ErrorCatalogEntry {
   if (!refusal) return entry;
   const code = refusal.refusalCode.toLowerCase();
@@ -1166,7 +1180,7 @@ function applyCreditRecovery(
 
 export function describeError(
   error: unknown,
-  context?: DescribeContext,
+  context?: DescribeContext
 ): NormalizedError {
   // Crash-safe: every branch is wrapped so the describer never throws.
   try {
@@ -1192,7 +1206,7 @@ export function describeError(
         rawCode,
         slug === "server/http_error"
           ? combinedTransportStatuses(error)?.fallback
-          : undefined,
+          : undefined
       ),
       slug,
       context?.challenge
@@ -1202,7 +1216,7 @@ export function describeError(
     const entry = applyOriginContext(
       applyCreditRecovery(annotated, refusal),
       slug,
-      context,
+      context
     );
     const cause = captureCause(error);
     return {
@@ -1232,7 +1246,7 @@ export function describeError(
 export function describeAsSlug(
   slug: string,
   error?: unknown,
-  context?: DescribeContext,
+  context?: DescribeContext
 ): NormalizedError {
   try {
     const entry = applyOriginContext(lookupCatalog(slug), slug, context);
@@ -1259,12 +1273,17 @@ export function describeAsSlug(
  * Defensive: the message coercion + redact are themselves wrapped, so
  * even a pathological `error.message` getter cannot escape.
  */
-function crashFallback(error: unknown, emptyPlaceholder: string): NormalizedError {
+function crashFallback(
+  error: unknown,
+  emptyPlaceholder: string
+): NormalizedError {
   const fallback = ERROR_CATALOG["internal/unknown"];
   let rawMessage = emptyPlaceholder;
   try {
     const raw =
-      error instanceof Error ? error.message : String(error ?? emptyPlaceholder);
+      error instanceof Error
+        ? error.message
+        : String(error ?? emptyPlaceholder);
     rawMessage = redactString(raw);
   } catch {
     rawMessage = emptyPlaceholder;

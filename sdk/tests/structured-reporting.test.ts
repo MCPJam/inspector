@@ -412,7 +412,9 @@ describe("renderStructuredRunHtml", () => {
   });
 
   it("omits the JUnit system-out entirely when there is no summary", () => {
-    expect(renderStructuredRunJUnitXml(baseReport())).not.toContain("<system-out>");
+    expect(renderStructuredRunJUnitXml(baseReport())).not.toContain(
+      "<system-out>"
+    );
   });
 
   it("omits the decision summary section cleanly when absent", () => {
@@ -677,7 +679,7 @@ describe("buildEvalRunReport", () => {
         actualToolCalls: [],
         expectedToolCalls: [],
         error,
-      } satisfies PlatformEvalIteration);
+      }) satisfies PlatformEvalIteration;
     const report = buildEvalRunReport([
       {
         run,

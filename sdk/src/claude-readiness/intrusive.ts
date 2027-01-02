@@ -43,7 +43,6 @@ export {
   type ClaudeStepUpProbeOptions,
 } from "./step-up-probe.js";
 
-
 import { claudePolicySource } from "./manifest.js";
 import type { ClaudeReadinessFinding } from "./types.js";
 import {
@@ -58,7 +57,6 @@ import {
   gradeStepUp,
   type ClaudeStepUpObservation,
 } from "./step-up-grade.js";
-
 
 /**
  * Where the grant these probes spend came from.
@@ -132,13 +130,12 @@ const AUTHORIZATION = Object.freeze({}) as IntrusiveAuthorization;
  * true of the type and false of the runtime, which is the worse of the two
  * places for it to be true.
  */
-export function assertArmed(mode: ClaudeIntrusiveMode): asserts mode is Extract<
-  ClaudeIntrusiveMode,
-  { enabled: true }
-> {
+export function assertArmed(
+  mode: ClaudeIntrusiveMode
+): asserts mode is Extract<ClaudeIntrusiveMode, { enabled: true }> {
   if (mode.enabled !== true || mode.authorization !== AUTHORIZATION) {
     throw new Error(
-      "Intrusive probes require a mode returned by resolveClaudeIntrusiveMode.",
+      "Intrusive probes require a mode returned by resolveClaudeIntrusiveMode."
     );
   }
 }
@@ -159,7 +156,7 @@ export function resolveClaudeIntrusiveMode(
      * refuse to let a borrowed token become the grant these probes spend.
      */
     hasBorrowedAccessToken: boolean;
-  },
+  }
 ): ClaudeIntrusiveMode {
   if (!config) {
     return { enabled: false, reason: "intrusive probes were not requested" };
@@ -190,10 +187,13 @@ export function resolveClaudeIntrusiveMode(
     return {
       enabled: false,
       reason:
-        "`grantOrigin: \"dedicated-test-account\"` requires `testCredentials.clientId`",
+        '`grantOrigin: "dedicated-test-account"` requires `testCredentials.clientId`',
     };
   }
-  if (context.hasBorrowedAccessToken && config.grantOrigin === "self-acquired") {
+  if (
+    context.hasBorrowedAccessToken &&
+    config.grantOrigin === "self-acquired"
+  ) {
     // ONLY `self-acquired` is refused here, and the asymmetry is the point. A
     // `dedicated-test-account` run spends `testCredentials.refreshToken` —
     // credentials the caller owns — and never touches the borrowed grant, so
@@ -207,7 +207,10 @@ export function resolveClaudeIntrusiveMode(
         "this run holds an access token supplied for ordinary operation; intrusive probes must not spend a borrowed grant. Supply a dedicated test account instead.",
     };
   }
-  if (config.protectedToolName !== undefined && !config.expectedScopes?.length) {
+  if (
+    config.protectedToolName !== undefined &&
+    !config.expectedScopes?.length
+  ) {
     return {
       enabled: false,
       reason:
@@ -307,7 +310,7 @@ const PROBE_NOT_RUN = "this probe did not run in this run";
  * exactly as it was.
  */
 function refreshRequestSucceeded(
-  refresh: NonNullable<ClaudeIntrusiveObservations["refresh"]>,
+  refresh: NonNullable<ClaudeIntrusiveObservations["refresh"]>
 ): boolean {
   if (refresh.refreshStatus === undefined) return true;
   return refresh.refreshStatus >= 200 && refresh.refreshStatus < 300;
@@ -324,13 +327,13 @@ function refreshRequestSucceeded(
 export function gradeClaudeIntrusiveObservations(
   mode: ClaudeIntrusiveMode,
   observations: ClaudeIntrusiveObservations,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeReadinessFinding[] {
   if (!mode.enabled) {
     return INTRUSIVE_DEFINITIONS.map((definition) =>
       notEvaluated(definition, stamp, mode.reason, {
         missingInput: "intrusive",
-      }),
+      })
     );
   }
 
@@ -346,8 +349,8 @@ export function gradeClaudeIntrusiveObservations(
         // The probe's own reason when it ran and declined; otherwise only
         // that it did not run. Guessing "no registration endpoint" here would
         // blame the server for a probe nobody started.
-        registration?.error ?? `the dynamic-registration ${PROBE_NOT_RUN}`,
-      ),
+        registration?.error ?? `the dynamic-registration ${PROBE_NOT_RUN}`
+      )
     );
   } else if (registration.status < 200 || registration.status >= 300) {
     findings.push(
@@ -355,8 +358,8 @@ export function gradeClaudeIntrusiveObservations(
         DCR_REGISTER,
         stamp,
         "Dynamic client registration failed. Claude registers a client the first time a user connects, so this blocks every new connection.",
-        { status: registration.status, error: registration.error },
-      ),
+        { status: registration.status, error: registration.error }
+      )
     );
   } else if (registration.cleanedUp === false) {
     // A registration we could not remove is a client left behind on someone
@@ -374,15 +377,15 @@ export function gradeClaudeIntrusiveObservations(
         {
           registrationClientUri: registration.registrationClientUri,
           cleanupError: registration.cleanupError,
-        },
-      ),
+        }
+      )
     );
   } else {
     findings.push(
       satisfied(DCR_REGISTER, stamp, {
         status: registration.status,
         cleanedUp: registration.cleanedUp ?? true,
-      }),
+      })
     );
   }
 
@@ -394,8 +397,8 @@ export function gradeClaudeIntrusiveObservations(
         REFRESH_ROTATION,
         stamp,
         refresh?.error ??
-          "no refresh token was available from a grant this run owns, and a borrowed one must never be spent here",
-      ),
+          "no refresh token was available from a grant this run owns, and a borrowed one must never be spent here"
+      )
     );
   } else if (!refresh.rotated && !refreshRequestSucceeded(refresh)) {
     // THE PROBE'S OWN REQUEST FAILED, so the server was never asked the
@@ -409,8 +412,8 @@ export function gradeClaudeIntrusiveObservations(
         stamp,
         `the refresh request was rejected (HTTP ${refresh.refreshStatus ?? "unknown"}${
           refresh.refreshError ? `, ${refresh.refreshError}` : ""
-        }), so rotation was never exercised; check the credentials handed to the probe`,
-      ),
+        }), so rotation was never exercised; check the credentials handed to the probe`
+      )
     );
   } else if (!refresh.rotated) {
     findings.push(
@@ -418,8 +421,11 @@ export function gradeClaudeIntrusiveObservations(
         REFRESH_ROTATION,
         stamp,
         "The refresh did not issue a new refresh token. Claude expects rotation; a static refresh token stays valid after a leak.",
-        { refreshStatus: refresh.refreshStatus, replayStatus: refresh.replayStatus },
-      ),
+        {
+          refreshStatus: refresh.refreshStatus,
+          replayStatus: refresh.replayStatus,
+        }
+      )
     );
   } else {
     // THE EXACT CONTRACT: HTTP 400 with `error: "invalid_grant"`. Extra fields
@@ -435,7 +441,7 @@ export function gradeClaudeIntrusiveObservations(
             replayStatus: refresh.replayStatus,
             replayError: refresh.replayError,
             extraFields: Object.keys(refresh.replayBody ?? {}).filter(
-              (key) => key !== "error",
+              (key) => key !== "error"
             ),
           })
         : violated(
@@ -445,8 +451,8 @@ export function gradeClaudeIntrusiveObservations(
             {
               replayStatus: refresh.replayStatus,
               replayError: refresh.replayError,
-            },
-          ),
+            }
+          )
     );
   }
 
@@ -475,7 +481,7 @@ export interface ClaudeIntrusiveProbeOptions {
  */
 export async function probeDynamicRegistration(
   mode: Extract<ClaudeIntrusiveMode, { enabled: true }>,
-  options: ClaudeIntrusiveProbeOptions,
+  options: ClaudeIntrusiveProbeOptions
 ): Promise<NonNullable<ClaudeIntrusiveObservations["registration"]>> {
   assertArmed(mode);
   if (!options.registrationEndpoint) {
@@ -509,7 +515,10 @@ export async function probeDynamicRegistration(
     };
   }
 
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = (await response.json().catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
   const registrationClientUri =
     typeof body.registration_client_uri === "string"
       ? body.registration_client_uri
@@ -556,7 +565,9 @@ export async function probeDynamicRegistration(
       status: response.status,
       registrationClientUri,
       cleanedUp: deleted.ok || deleted.status === 204,
-      cleanupError: deleted.ok ? undefined : `DELETE answered ${deleted.status}`,
+      cleanupError: deleted.ok
+        ? undefined
+        : `DELETE answered ${deleted.status}`,
     };
   } catch (error) {
     return {
@@ -578,7 +589,7 @@ export async function probeDynamicRegistration(
  */
 export async function probeRefreshRotation(
   mode: Extract<ClaudeIntrusiveMode, { enabled: true }>,
-  options: ClaudeIntrusiveProbeOptions,
+  options: ClaudeIntrusiveProbeOptions
 ): Promise<NonNullable<ClaudeIntrusiveObservations["refresh"]>> {
   assertArmed(mode);
   const refreshToken = mode.credentials.refreshToken;
@@ -597,7 +608,8 @@ export async function probeRefreshRotation(
       grant_type: "refresh_token",
       refresh_token: token,
     });
-    if (mode.credentials.clientId) body.set("client_id", mode.credentials.clientId);
+    if (mode.credentials.clientId)
+      body.set("client_id", mode.credentials.clientId);
     if (mode.credentials.clientSecret) {
       body.set("client_secret", mode.credentials.clientSecret);
     }
@@ -607,7 +619,10 @@ export async function probeRefreshRotation(
       body: body.toString(),
       signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
     });
-    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    const json = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
     return { response, json };
   };
 

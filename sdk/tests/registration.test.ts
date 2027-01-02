@@ -25,7 +25,7 @@ describe("registration vocabulary", () => {
 
     it("maps the legacy pre_registered spelling to preregistered", () => {
       expect(normalizeRegistrationStrategy("pre_registered")).toBe(
-        "preregistered",
+        "preregistered"
       );
     });
 
@@ -52,9 +52,7 @@ describe("registration vocabulary", () => {
     });
 
     it("maps the legacy pre_registered spelling to preregistered", () => {
-      expect(normalizeRegistrationMode("pre_registered")).toBe(
-        "preregistered",
-      );
+      expect(normalizeRegistrationMode("pre_registered")).toBe("preregistered");
     });
 
     it("returns undefined for unknown values", () => {

@@ -36,7 +36,7 @@ function answers(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     return raw;
@@ -48,12 +48,12 @@ function rejectsAfter(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     throw new SdkError(
       SdkErrorCode.InvalidResult,
-      "Invalid result for prompts/get",
+      "Invalid result for prompts/get"
     );
   };
 }
@@ -102,7 +102,6 @@ function audio(fields: Record<string, unknown>) {
   return { type: "audio", mimeType: "audio/wav", ...fields };
 }
 
-
 describe("prompt-audio-data-base64", () => {
   it("is listed, title-cased, and runs on all rubric revisions", () => {
     const check = getCheck();
@@ -131,7 +130,9 @@ describe("prompt-audio-data-base64", () => {
 
   it("asks for a login when prompts/get itself is refused", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
-    getPrompt.mockRejectedValue(new MCPAuthError("Authorization required", 401));
+    getPrompt.mockRejectedValue(
+      new MCPAuthError("Authorization required", 401)
+    );
 
     const result = await getCheck().run(context);
 
@@ -249,7 +250,12 @@ describe("prompt-audio-data-base64", () => {
     ["a space inside", { data: "SGVs bG8h" }, "invalid", answers],
     ["a line break inside", { data: "SGVs\nbG8h" }, "invalid", answers],
     ["the URL-safe alphabet", { data: "SGV-bG8_" }, "invalid", answers],
-    ["a data: URL", { data: `data:audio/wav;base64,${WAV}` }, "invalid", answers],
+    [
+      "a data: URL",
+      { data: `data:audio/wav;base64,${WAV}` },
+      "invalid",
+      answers,
+    ],
     ["a number", { data: 42 }, "invalid", rejectsAfter],
     ["no data", {}, "missing", rejectsAfter],
   ] as const)(
@@ -257,7 +263,7 @@ describe("prompt-audio-data-base64", () => {
     async (_case, fields, problem, reply) => {
       const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
       getPrompt.mockImplementation(
-        reply(promptResult({ type: "text", text: "Intro" }, audio(fields))),
+        reply(promptResult({ type: "text", text: "Intro" }, audio(fields)))
       );
 
       const result = await getCheck().run(context);
@@ -270,13 +276,13 @@ describe("prompt-audio-data-base64", () => {
           ],
         },
       });
-    },
+    }
   );
 
   it("fails only the bad audio in a mix", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
-      rejectsAfter(promptResult(audio({ data: WAV }), audio({ data: "@@@" }))),
+      rejectsAfter(promptResult(audio({ data: WAV }), audio({ data: "@@@" })))
     );
 
     const result = await getCheck().run(context);

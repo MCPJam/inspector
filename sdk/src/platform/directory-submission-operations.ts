@@ -8,8 +8,14 @@
  */
 import { z } from "zod";
 import { canonicalDigest } from "../contract/canonical.js";
-import type { DirectoryFlow, PlacedStep } from "../directory-readiness/flows/types.js";
-import { directoryVerdict, type DirectoryVerdict } from "../directory-readiness/flows/verdict.js";
+import type {
+  DirectoryFlow,
+  PlacedStep,
+} from "../directory-readiness/flows/types.js";
+import {
+  directoryVerdict,
+  type DirectoryVerdict,
+} from "../directory-readiness/flows/verdict.js";
 import type {
   PlatformDirectoryFlowSummary,
   PlatformDirectorySubmissionDeleted,
@@ -48,8 +54,14 @@ const flowId = id().max(100);
 const idempotencyKey = id().max(200).optional();
 
 const flowInput = z.object({
-  flow: flowId.describe("The flow's id, such as `claude-connector`, from list_directory_flows."),
-  step: id().optional().describe("Read only this step, such as `listing`. Omit for the whole flow."),
+  flow: flowId.describe(
+    "The flow's id, such as `claude-connector`, from list_directory_flows."
+  ),
+  step: id()
+    .optional()
+    .describe(
+      "Read only this step, such as `listing`. Omit for the whole flow."
+    ),
 });
 
 const createInput = serverScopedInput.extend({
@@ -62,9 +74,19 @@ const createInput = serverScopedInput.extend({
 
 const listInput = z.object({
   project,
-  server: id().optional().describe("Narrow to one saved server, by name or id."),
-  flow: flowId.optional().describe("Narrow to one flow, such as `claude-connector`."),
-  limit: z.number().int().min(1).max(100).optional().describe("Rows to return, 1-100."),
+  server: id()
+    .optional()
+    .describe("Narrow to one saved server, by name or id."),
+  flow: flowId
+    .optional()
+    .describe("Narrow to one flow, such as `claude-connector`."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Rows to return, 1-100."),
 });
 
 const answerValue = z
@@ -74,12 +96,19 @@ const answerValue = z
 const checkIds = z.array(id().max(120)).max(200);
 
 const updateInput = submissionInput.extend({
-  answers: z.record(z.string().min(1).max(100), answerValue).optional().describe(
-    "Values by field key from get_directory_flow, such as `listing.oneLiner`. `null` removes an answer."
-  ),
-  confirm: z.array(z.string().min(1).max(100)).max(200).optional().describe(
-    "Declarations to confirm as true, by field key, under the wording the flow shows now."
-  ),
+  answers: z
+    .record(z.string().min(1).max(100), answerValue)
+    .optional()
+    .describe(
+      "Values by field key from get_directory_flow, such as `listing.oneLiner`. `null` removes an answer."
+    ),
+  confirm: z
+    .array(z.string().min(1).max(100))
+    .max(200)
+    .optional()
+    .describe(
+      "Declarations to confirm as true, by field key, under the wording the flow shows now."
+    ),
   title: z.string().max(200).optional(),
   plugin: z
     .object({ pluginId: id().optional(), pluginVersionId: id().optional() })
@@ -88,42 +117,68 @@ const updateInput = submissionInput.extend({
     .describe(
       "A ChatGPT plugin submission's plugin, stored in the project: `pluginVersionId` names the version to submit and brings its plugin (a plugin's `activeVersionId`, shown on the project's Plugins page). Replaces the plugin whole; `null` clears it."
     ),
-  attempt: z.number().int().min(1).nullable().optional().describe(
-    "Which attempt at the directory this rehearses: 1 for a first submission, one more per resubmission. `null` clears it."
-  ),
+  attempt: z
+    .number()
+    .int()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe(
+      "Which attempt at the directory this rehearses: 1 for a first submission, one more per resubmission. `null` clears it."
+    ),
   // Strict: a misspelled list is refused, not dropped from the gate.
   checkGate: z
-    .strictObject({ failOn: checkIds.optional(), warnOnly: checkIds.optional() })
+    .strictObject({
+      failOn: checkIds.optional(),
+      warnOnly: checkIds.optional(),
+    })
     .nullable()
     .optional()
     .describe(
       "Which checks fail a run, by finding id. By default the directory's blocking checks do: `failOn` adds a check, `warnOnly` takes one out, and `failOn` wins. Replaces the whole gate; `null` restores the default."
     ),
-  expectedRevision: z.number().int().min(1).optional().describe(
-    "The `revision` you read. Omitted, the operation reads the current one first."
-  ),
+  expectedRevision: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "The `revision` you read. Omitted, the operation reads the current one first."
+    ),
   idempotencyKey: idempotencyKey.describe(
     "Replay guard. Omitted, one is derived from the change and `expectedRevision`, so retrying the same change at the same revision is answered from the first write."
   ),
 });
 
 const startInput = submissionInput.extend({
-  includeLlmObservations: z.boolean().optional().describe(
-    "Ask a model for optional experience observations. Included with MCPJam; no customer credits consumed; subject to MCPJam's daily analysis budget."
-  ),
+  includeLlmObservations: z
+    .boolean()
+    .optional()
+    .describe(
+      "Ask a model for optional experience observations. Included with MCPJam; no customer credits consumed; subject to MCPJam's daily analysis budget."
+    ),
   idempotencyKey: idempotencyKey.describe(
     "Replay guard. A retry with the same key returns the run it already started."
   ),
-  pluginVersionId: id().optional().describe(
-    "Required for a ChatGPT plugin submission, refused for any other: the stored plugin version whose package the run grades with the saved server, such as the submission's `pluginVersionId`. Never read from the submission."
-  ),
-  testPlanRevision: z.number().int().min(1).optional().describe(
-    "Make the calls of the submission's saved test plan at this `revision`, from get_directory_submission_test_plan. Naming it authorizes every call in the plan, so it must be the current revision: a stale one is refused with 409 naming the current one, never replaced. Omit it and the run makes no test plan calls."
-  ),
+  pluginVersionId: id()
+    .optional()
+    .describe(
+      "Required for a ChatGPT plugin submission, refused for any other: the stored plugin version whose package the run grades with the saved server, such as the submission's `pluginVersionId`. Never read from the submission."
+    ),
+  testPlanRevision: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "Make the calls of the submission's saved test plan at this `revision`, from get_directory_submission_test_plan. Naming it authorizes every call in the plan, so it must be the current revision: a stale one is refused with 409 naming the current one, never replaced. Omit it and the run makes no test plan calls."
+    ),
 });
 
 const resultsInput = submissionInput.extend({
-  run: id().optional().describe("A completed run's id. Omit for the latest complete run."),
+  run: id()
+    .optional()
+    .describe("A completed run's id. Omit for the latest complete run."),
 });
 
 export type GetDirectoryFlowInput = z.infer<typeof flowInput>;
@@ -134,7 +189,9 @@ export type UpdateDirectorySubmissionInput = z.infer<typeof updateInput>;
 export type StartDirectorySubmissionRunInput = z.infer<typeof startInput>;
 export type GetDirectorySubmissionResultsInput = z.infer<typeof resultsInput>;
 
-export type ListDirectoryFlowsResult = { flows: PlatformDirectoryFlowSummary[] };
+export type ListDirectoryFlowsResult = {
+  flows: PlatformDirectoryFlowSummary[];
+};
 export type CreateDirectorySubmissionResult = ServerResult & {
   submission: PlatformDirectorySubmissionView;
 };
@@ -144,7 +201,8 @@ export type ListDirectorySubmissionsResult = ProjectResult & {
 export type DirectorySubmissionResult = ProjectResult & {
   submission: PlatformDirectorySubmissionView;
 };
-export type DeleteDirectorySubmissionResult = ProjectResult & PlatformDirectorySubmissionDeleted;
+export type DeleteDirectorySubmissionResult = ProjectResult &
+  PlatformDirectorySubmissionDeleted;
 export type StartDirectorySubmissionRunResult = ProjectResult & {
   submissionId: string;
   run: PlatformReadinessRunReceipt;
@@ -172,7 +230,10 @@ function withoutFindingDetails<T extends { steps: PlacedStep[] }>(value: T): T {
   return { ...value, steps };
 }
 
-export const listDirectoryFlowsOperation: Op<Record<string, never>, ListDirectoryFlowsResult> = {
+export const listDirectoryFlowsOperation: Op<
+  Record<string, never>,
+  ListDirectoryFlowsResult
+> = {
   name: "list_directory_flows",
   title: "List directory submission flows",
   description: `List the directory submission forms MCPJam can rehearse, such as Anthropic's connector directory (\`claude-connector\`): each flow's id, directory, title, the date of the portal capture it copies (\`version\`), the directory's real submission page, and its steps. Read one with get_directory_flow. ${OPEN_BETA}`,
@@ -184,7 +245,10 @@ export const listDirectoryFlowsOperation: Op<Record<string, never>, ListDirector
   },
 };
 
-export const getDirectoryFlowOperation: Op<GetDirectoryFlowInput, DirectoryFlow> = {
+export const getDirectoryFlowOperation: Op<
+  GetDirectoryFlowInput,
+  DirectoryFlow
+> = {
   name: "get_directory_flow",
   title: "Get a directory submission flow",
   description: `Read one directory's submission form, field by field: each field's key, the portal's label and help, whether it is required, its limits, options and default, the portal's own error lines, and which MCPJam check reads which field. The field keys (\`listing.oneLiner\`) are what update_directory_submission takes. The whole flow is about 25 KB; pass \`step\` to read one step. ${OPEN_BETA}`,
@@ -192,19 +256,29 @@ export const getDirectoryFlowOperation: Op<GetDirectoryFlowInput, DirectoryFlow>
   permalink: FLOW_PERMALINK,
   inputSchema: flowInput,
   async execute(input, { client, signal }) {
-    const flow = await client.getDirectoryFlow({ flowId: input.flow }, { signal });
+    const flow = await client.getDirectoryFlow(
+      { flowId: input.flow },
+      { signal }
+    );
     if (input.step === undefined) return flow;
     const step = flow.steps.find((candidate) => candidate.id === input.step);
     if (!step) {
       const ids = flow.steps.map((candidate) => candidate.id).join(", ");
-      throw resolutionError(`Step "${input.step}" is not in ${flow.id}. Use one of: ${ids}.`);
+      throw resolutionError(
+        `Step "${input.step}" is not in ${flow.id}. Use one of: ${ids}.`
+      );
     }
-    const placements = flow.placements.filter((placement) => placement.step === step.id);
+    const placements = flow.placements.filter(
+      (placement) => placement.step === step.id
+    );
     return { ...flow, steps: [step], placements };
   },
 };
 
-export const createDirectorySubmissionOperation: Op<CreateDirectorySubmissionInput, CreateDirectorySubmissionResult> = {
+export const createDirectorySubmissionOperation: Op<
+  CreateDirectorySubmissionInput,
+  CreateDirectorySubmissionResult
+> = {
   name: "create_directory_submission",
   title: "Create a directory submission",
   description: `Start a rehearsal of a directory's submission form for a saved MCP server: a submission that keeps the answers you would type into the portal. Fields the portal fills from your account start filled (origin \`account\`), and fields with a portal default read as origin \`default\` until someone sets them. Returns the submission with the portal's own checks over its answers. Nothing is sent to the directory. ${GATED_BETA}`,
@@ -213,20 +287,41 @@ export const createDirectorySubmissionOperation: Op<CreateDirectorySubmissionInp
   permalink: SUBMISSION_PERMALINK,
   inputSchema: createInput,
   async execute(input, context) {
-    const { client, signal, project, info } = await resolveScope(input, context);
+    const { client, signal, project, info } = await resolveScope(
+      input,
+      context
+    );
     // A submission exists to be graded on the platform, so a server the
     // platform cannot dial is refused here, with the reason.
-    const server = await resolveLiveServer(client, project, input.server, signal);
+    const server = await resolveLiveServer(
+      client,
+      project,
+      input.server,
+      signal
+    );
     const { flow: flowId, title, idempotencyKey } = input;
     const submission = await client.createDirectorySubmission(
-      { projectId: project.id, flowId, serverId: server.id, title, idempotencyKey },
+      {
+        projectId: project.id,
+        flowId,
+        serverId: server.id,
+        title,
+        idempotencyKey,
+      },
       { signal }
     );
-    return { project: info, server: toServerInfo(server), submission: withoutFindingDetails(submission) };
+    return {
+      project: info,
+      server: toServerInfo(server),
+      submission: withoutFindingDetails(submission),
+    };
   },
 };
 
-export const listDirectorySubmissionsOperation: Op<ListDirectorySubmissionsInput, ListDirectorySubmissionsResult> = {
+export const listDirectorySubmissionsOperation: Op<
+  ListDirectorySubmissionsInput,
+  ListDirectorySubmissionsResult
+> = {
   name: "list_directory_submissions",
   title: "List directory submissions",
   description: `List a project's directory submissions, newest first, optionally for one saved server or one flow: each one's id, flow, server, title, revision and last run. Answers are left out; read them with get_directory_submission. ${OPEN_BETA}`,
@@ -234,21 +329,32 @@ export const listDirectorySubmissionsOperation: Op<ListDirectorySubmissionsInput
   permalink: SUBMISSION_PERMALINK,
   inputSchema: listInput,
   async execute(input, context) {
-    const { client, signal, project, info } = await resolveScope(input, context);
+    const { client, signal, project, info } = await resolveScope(
+      input,
+      context
+    );
     // Stored rows exist for any saved server, so the filter does not require
     // one the platform can dial.
     const serverId = input.server
       ? (await resolveSavedServer(client, project, input.server, signal)).id
       : undefined;
     const page = await client.listDirectorySubmissions(
-      { projectId: project.id, serverId, flowId: input.flow, limit: input.limit },
+      {
+        projectId: project.id,
+        serverId,
+        flowId: input.flow,
+        limit: input.limit,
+      },
       { signal }
     );
     return { project: info, submissions: page.items };
   },
 };
 
-export const getDirectorySubmissionOperation: Op<DirectorySubmissionScopedInput, DirectorySubmissionResult> = {
+export const getDirectorySubmissionOperation: Op<
+  DirectorySubmissionScopedInput,
+  DirectorySubmissionResult
+> = {
   name: "get_directory_submission",
   title: "Get a directory submission",
   description: `Read one directory submission: every answer with its value, its \`origin\` (\`account\`, \`default\`, \`set\`, \`confirmed\`, \`imported\` or \`reset\`), who set it (\`setBy\`, \`setByLabel\`, \`setVia\`) and when; the portal's own checks over the answers (\`fieldIssues\`); the latest complete run's findings grouped by the portal's steps (\`steps\`, without each finding's raw \`details\`); and \`revision\`, which update_directory_submission takes back as \`expectedRevision\`. ${OPEN_BETA}`,
@@ -262,7 +368,10 @@ export const getDirectorySubmissionOperation: Op<DirectorySubmissionScopedInput,
   },
 };
 
-export const updateDirectorySubmissionOperation: Op<UpdateDirectorySubmissionInput, DirectorySubmissionResult> = {
+export const updateDirectorySubmissionOperation: Op<
+  UpdateDirectorySubmissionInput,
+  DirectorySubmissionResult
+> = {
   name: "update_directory_submission",
   title: "Save answers to a directory submission",
   description: `Save answers to a directory submission. \`answers\` maps a field key from get_directory_flow to its value, and \`null\` removes an answer. \`confirm\` lists declarations (data handling, acknowledgments) to record as true under the wording the portal shows now: confirm one only when the person you work for says it is true. On a ChatGPT plugin submission, \`plugin\` names the stored plugin and version being submitted; \`attempt\` says which submission this is. Each answer you write records you as its author, the channel and the time. Send the \`revision\` you read as \`expectedRevision\`: the write is refused with 409 only when a field you touch changed since, and the refusal names those \`conflictingKeys\` and carries the submission as it is now. To retry a call whose answer you did not get, send the same change with the same \`expectedRevision\` (or \`idempotencyKey\`): it is answered from the first write (\`replayed: true\`), not refused. \`checkGate\` chooses which checks fail a run, as get_directory_submission_results judges it; it is guarded like an answer. ${GATED_BETA}`,
@@ -285,7 +394,8 @@ export const updateDirectorySubmissionOperation: Op<UpdateDirectorySubmissionInp
     const { client, signal, scope, info } = await resolveScope(input, context);
     const body = {
       expectedRevision:
-        input.expectedRevision ?? (await client.getDirectorySubmission(scope, { signal })).revision,
+        input.expectedRevision ??
+        (await client.getDirectorySubmission(scope, { signal })).revision,
       ...(answers ? { answers } : {}),
       ...(confirm ? { confirm } : {}),
       ...(title !== undefined ? { title } : {}),
@@ -297,7 +407,9 @@ export const updateDirectorySubmissionOperation: Op<UpdateDirectorySubmissionInp
     // Derived rather than random, so an identical retry of a call whose
     // answer was lost carries the same key, and the backend answers it from
     // the first write instead of refusing the fields that write changed.
-    const key = input.idempotencyKey ?? `derived:${canonicalDigest({ ...scope, ...body })}`;
+    const key =
+      input.idempotencyKey ??
+      `derived:${canonicalDigest({ ...scope, ...body })}`;
     const submission = await client.updateDirectorySubmission(
       { ...scope, ...body, idempotencyKey: key },
       { signal }
@@ -306,7 +418,10 @@ export const updateDirectorySubmissionOperation: Op<UpdateDirectorySubmissionInp
   },
 };
 
-export const deleteDirectorySubmissionOperation: Op<DirectorySubmissionScopedInput, DeleteDirectorySubmissionResult> = {
+export const deleteDirectorySubmissionOperation: Op<
+  DirectorySubmissionScopedInput,
+  DeleteDirectorySubmissionResult
+> = {
   name: "delete_directory_submission",
   title: "Delete a directory submission",
   description:
@@ -317,11 +432,17 @@ export const deleteDirectorySubmissionOperation: Op<DirectorySubmissionScopedInp
   inputSchema: submissionInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    return { project: info, ...(await client.deleteDirectorySubmission(scope, { signal })) };
+    return {
+      project: info,
+      ...(await client.deleteDirectorySubmission(scope, { signal })),
+    };
   },
 };
 
-export const startDirectorySubmissionRunOperation: Op<StartDirectorySubmissionRunInput, StartDirectorySubmissionRunResult> = {
+export const startDirectorySubmissionRunOperation: Op<
+  StartDirectorySubmissionRunInput,
+  StartDirectorySubmissionRunResult
+> = {
   name: "start_directory_submission_run",
   title: "Run a directory submission's checks",
   description: `Grade a directory submission: its saved server against the directory's rules, and its answers against the portal's. A ChatGPT plugin submission also grades the package of the stored plugin version you name as \`pluginVersionId\`. With \`testPlanRevision\`, the run also makes the calls of that saved test plan; read what they showed with get_directory_submission_tool_tests. Starts a durable run and returns a receipt, not a verdict; poll get_readiness_run with \`run.runId\` until it finishes, then read get_directory_submission_results. The run grades the answers as saved when it starts; later edits do not change it, and the results mark a finding whose answers changed since as \`stale\`. \`includeLlmObservations\` adds an optional model pass, included with MCPJam, so no customer credits are consumed; it is subject to MCPJam's daily analysis budget. ${GATED_BETA}`,
@@ -331,16 +452,30 @@ export const startDirectorySubmissionRunOperation: Op<StartDirectorySubmissionRu
   inputSchema: startInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    const { includeLlmObservations, idempotencyKey, pluginVersionId, testPlanRevision } = input;
+    const {
+      includeLlmObservations,
+      idempotencyKey,
+      pluginVersionId,
+      testPlanRevision,
+    } = input;
     const run = await client.startDirectorySubmissionRun(
-      { ...scope, includeLlmObservations, idempotencyKey, pluginVersionId, testPlanRevision },
+      {
+        ...scope,
+        includeLlmObservations,
+        idempotencyKey,
+        pluginVersionId,
+        testPlanRevision,
+      },
       { signal }
     );
     return { project: info, submissionId: input.submission, run };
   },
 };
 
-export const getDirectorySubmissionResultsOperation: Op<GetDirectorySubmissionResultsInput, GetDirectorySubmissionResultsResult> = {
+export const getDirectorySubmissionResultsOperation: Op<
+  GetDirectorySubmissionResultsInput,
+  GetDirectorySubmissionResultsResult
+> = {
   name: "get_directory_submission_results",
   title: "Get a directory submission's results",
   description: `Read a directory submission's results grouped by the portal's steps: each step's field issues, and the findings placed under the field they read with an evidence status (\`established\`; \`stale\` when an answer the check read changed since the run; \`inconclusive\`, \`not-tested\` or \`blocked\`), plus totals in \`counts\`. Reads the latest complete run, or \`run\` when given; \`run\` is null before one completes. Each finding's raw \`details\` is left out. \`verdict\` judges the run under the submission's \`checkGate\`: \`ready\`, \`not-ready\` (the gated checks that failed, in \`failing\`) or \`incomplete\` (gated checks with no current result, in \`undetermined\`), with the gate it applied and the checks a hosted run cannot check (\`notCheckedOnPath\`, the reasons in \`notCheckedReasons\`). ${OPEN_BETA}`,
@@ -349,12 +484,20 @@ export const getDirectorySubmissionResultsOperation: Op<GetDirectorySubmissionRe
   inputSchema: resultsInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    const results = await client.getDirectorySubmissionResults({ ...scope, runId: input.run }, { signal });
+    const results = await client.getDirectorySubmissionResults(
+      { ...scope, runId: input.run },
+      { signal }
+    );
     // Judged before the details go: they say which checks a hosted run can
     // never reach. Every submission run is a hosted run.
     const findings = results.steps.flatMap((step) => step.findings);
     const checkGate = results.checkGate ?? undefined;
     const verdict = directoryVerdict(findings, { checkGate, path: "hosted" });
-    return { project: info, submissionId: input.submission, ...withoutFindingDetails(results), verdict };
+    return {
+      project: info,
+      submissionId: input.submission,
+      ...withoutFindingDetails(results),
+      verdict,
+    };
   },
 };

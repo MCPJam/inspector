@@ -183,10 +183,17 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
     const rpc = {
       subscribe: async (params: { delivery: { secret: string } }) => {
         sent.push(params.delivery.secret);
-        return { id: "srv_sub", refreshBefore: new Date(60_000).toISOString(), cursor: null };
+        return {
+          id: "srv_sub",
+          refreshBefore: new Date(60_000).toISOString(),
+          cursor: null,
+        };
       },
     } as unknown as EventsRpcPort;
-    const inbox = new MemoryEventInbox({ publicOrigin: "https://h", webhookSecret });
+    const inbox = new MemoryEventInbox({
+      publicOrigin: "https://h",
+      webhookSecret,
+    });
     const coordinator = new EventsCoordinator({
       rpc: async () => rpc,
       inbox: async () => inbox,
@@ -202,7 +209,13 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
     expect(sent).toEqual([FIXED]);
 
     const slotId = outcome.patch.slotId!;
-    const body = JSON.stringify({ eventId: "evt_1", name: "thing.happened", timestamp: "2026-12-01T00:00:00Z", data: {}, cursor: null });
+    const body = JSON.stringify({
+      eventId: "evt_1",
+      name: "thing.happened",
+      timestamp: "2026-12-01T00:00:00Z",
+      data: {},
+      cursor: null,
+    });
     const sign = (secret: string, webhookId: string) =>
       buildWebhookHeaders({
         secrets: [secret],
@@ -213,10 +226,14 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
       });
     const signed = await sign(FIXED, "evt_1");
     // No challenge ever reached this slot: a gateway answered it upstream.
-    expect((await inbox.receive({ slotId, headers: signed, body })).status).toBe(200);
+    expect(
+      (await inbox.receive({ slotId, headers: signed, body })).status
+    ).toBe(200);
 
     const other = await sign(generateWebhookSecret(), "evt_2");
-    expect((await inbox.receive({ slotId, headers: other, body })).status).toBe(401);
+    expect((await inbox.receive({ slotId, headers: other, body })).status).toBe(
+      401
+    );
   });
 
   it("keeps the same secret across refreshes", async () => {
@@ -224,7 +241,11 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
     let record = baseRecord;
     for (let i = 0; i < 3; i += 1) {
       const outcome = await coordinator.step(record);
-      record = { ...record, ...outcome.patch, nextActionAt: outcome.nextActionAt };
+      record = {
+        ...record,
+        ...outcome.patch,
+        nextActionAt: outcome.nextActionAt,
+      };
     }
     expect(sent).toEqual([FIXED, FIXED, FIXED]);
   });
@@ -232,7 +253,9 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
   it("refuses to rotate rather than silently replace the secret", async () => {
     const { sent, inbox, coordinator } = harness(FIXED);
     const first = await coordinator.step(baseRecord);
-    await expect(inbox.rotate(first.patch.slotId!)).rejects.toThrow(/fixed webhook secret/);
+    await expect(inbox.rotate(first.patch.slotId!)).rejects.toThrow(
+      /fixed webhook secret/
+    );
     // A requested rotation surfaces as a failed step, never a new secret.
     const requested = await coordinator.step({
       ...baseRecord,
@@ -240,7 +263,9 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
       observedState: "active",
       rotation: { phase: "requested", at: 0 },
     });
-    expect(String(requested.patch.lastError?.message)).toMatch(/fixed webhook secret/);
+    expect(String(requested.patch.lastError?.message)).toMatch(
+      /fixed webhook secret/
+    );
     expect(sent).toEqual([FIXED]);
   });
 
@@ -255,7 +280,11 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
       subscribe: async (params: { delivery: { secret: string } }) => {
         sent.push(params.delivery.secret);
         if (down) throw new Error("fetch failed: ECONNRESET");
-        return { id: "srv_sub", refreshBefore: new Date(now + HOUR).toISOString(), cursor: null };
+        return {
+          id: "srv_sub",
+          refreshBefore: new Date(now + HOUR).toISOString(),
+          cursor: null,
+        };
       },
     } as unknown as EventsRpcPort;
     const inbox = new MemoryEventInbox({
@@ -275,7 +304,11 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
     expect(firstSlot).toBeDefined();
     now += 2 * MINUTE;
     down = false;
-    const recovered = await coordinator.step({ ...baseRecord, ...failed.patch, nextActionAt: now });
+    const recovered = await coordinator.step({
+      ...baseRecord,
+      ...failed.patch,
+      nextActionAt: now,
+    });
     expect(recovered.patch.observedState).toBe("active");
     expect(recovered.patch.slotId).toBeDefined();
     expect(recovered.patch.slotId).not.toBe(firstSlot);
@@ -284,6 +317,12 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
   });
 
   it("rejects a malformed secret up front", () => {
-    expect(() => new MemoryEventInbox({ publicOrigin: "https://h", webhookSecret: "whsec_short" })).toThrow(/webhookSecret/);
+    expect(
+      () =>
+        new MemoryEventInbox({
+          publicOrigin: "https://h",
+          webhookSecret: "whsec_short",
+        })
+    ).toThrow(/webhookSecret/);
   });
 });

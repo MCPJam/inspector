@@ -112,7 +112,12 @@ export async function runAgainstFakeServer(
                 ttlMs: 0,
                 cacheScope: "public",
               }
-            : { resultType: "complete", tools: [], ttlMs: 0, cacheScope: "public" },
+            : {
+                resultType: "complete",
+                tools: [],
+                ttlMs: 0,
+                cacheScope: "public",
+              },
       };
       const refusal = (code: number, message: string) => ({
         jsonrpc: "2.0",
@@ -215,7 +220,10 @@ export function describeMissingMetaProbe(check: MissingMetaCheckUnderTest) {
     expect(bodyOf(probes[0]!)).toEqual(
       expectedBody(check, check.probeIds[0], "tools/list")
     );
-    const normal = modernHeaders({ protocolVersion: MODERN, method: "tools/list" });
+    const normal = modernHeaders({
+      protocolVersion: MODERN,
+      method: "tools/list",
+    });
     for (const [name, value] of Object.entries(normal)) {
       expect(probes[0]!.headers[name.toLowerCase()]).toBe(value);
     }

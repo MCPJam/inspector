@@ -38,8 +38,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const fixture = JSON.parse(
   readFileSync(
     join(here, "fixtures", "host-config-parity-fixtures.json"),
-    "utf8",
-  ),
+    "utf8"
+  )
 ) as Fixture;
 
 describe("hostConfig v2 golden-vector parity", () => {
@@ -56,7 +56,7 @@ describe("hostConfig v2 golden-vector parity", () => {
   for (const row of fixture.rows) {
     it(`canonicalizes "${row.label}" to the golden canonical JSON`, () => {
       expect(JSON.stringify(canonicalizeHostConfigV2(row.input))).toBe(
-        row.canonicalJson,
+        row.canonicalJson
       );
     });
 
@@ -73,12 +73,12 @@ describe("hostConfig v2 golden-vector parity", () => {
     // above prove the bytes; this guards the key-omission invariant
     // explicitly.)
     const legacyRows = fixture.rows.filter(
-      (r) => !("skillSelection" in (r.input as Record<string, unknown>)),
+      (r) => !("skillSelection" in (r.input as Record<string, unknown>))
     );
     expect(legacyRows.length).toBeGreaterThanOrEqual(10);
     for (const row of legacyRows) {
       const canonical = JSON.parse(
-        JSON.stringify(canonicalizeHostConfigV2(row.input)),
+        JSON.stringify(canonicalizeHostConfigV2(row.input))
       ) as Record<string, unknown>;
       expect("skillSelection" in canonical).toBe(false);
     }
@@ -90,12 +90,12 @@ describe("hostConfig v2 golden-vector parity", () => {
     // Guards against accidentally reusing the runtime resolver's
     // deny-bearing policy types (sandbox-policy.ts) in the canonical shape.
     const adversarial = fixture.rows.find((r) =>
-      r.label.includes("adversarial-stray-deny"),
+      r.label.includes("adversarial-stray-deny")
     );
     expect(adversarial).toBeDefined();
     expect(adversarial!.canonicalJson).not.toContain("deny");
     expect(
-      JSON.stringify(canonicalizeHostConfigV2(adversarial!.input)),
+      JSON.stringify(canonicalizeHostConfigV2(adversarial!.input))
     ).not.toContain("deny");
   });
 });

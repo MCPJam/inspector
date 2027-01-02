@@ -21,7 +21,7 @@ export function isOpenAIProfile(value: unknown): value is OpenAIProfile {
 }
 
 export function findOpenAIProfileTool<
-  T extends { _meta?: Record<string, unknown> }
+  T extends { _meta?: Record<string, unknown> },
 >(tools: readonly T[]): T | undefined {
   const marked = tools.filter(
     (tool) => tool._meta?.["openai/profile"] === true

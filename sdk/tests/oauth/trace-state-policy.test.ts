@@ -32,7 +32,10 @@ describe("OAuth `state` is redacted everywhere a trace can carry it", () => {
 
   it("is redacted as a structured field", () => {
     const sanitized = JSON.stringify(
-      sanitizeOAuthTraceValue({ state: NONCE, grant_type: "authorization_code" }),
+      sanitizeOAuthTraceValue({
+        state: NONCE,
+        grant_type: "authorization_code",
+      })
     );
     expect(sanitized).not.toContain(NONCE);
     // Non-secret siblings survive: the redaction is by field, not wholesale.
@@ -41,7 +44,7 @@ describe("OAuth `state` is redacted everywhere a trace can carry it", () => {
 
   it("is redacted in a URL query", () => {
     const sanitized = sanitizeOAuthUrl(
-      `https://auth.example.com/authorize?client_id=abc&state=${NONCE}&scope=openid`,
+      `https://auth.example.com/authorize?client_id=abc&state=${NONCE}&scope=openid`
     );
     expect(sanitized).not.toContain(NONCE);
     expect(sanitized).toContain("client_id=abc");
@@ -50,22 +53,24 @@ describe("OAuth `state` is redacted everywhere a trace can carry it", () => {
   it("is redacted in a form-encoded body", () => {
     const sanitized = JSON.stringify(
       sanitizeOAuthTraceValue(
-        `grant_type=authorization_code&state=${NONCE}&redirect_uri=http%3A%2F%2Flocalhost`,
-      ),
+        `grant_type=authorization_code&state=${NONCE}&redirect_uri=http%3A%2F%2Flocalhost`
+      )
     );
     expect(sanitized).not.toContain(NONCE);
   });
 
   it("is redacted in a JSON body", () => {
     const sanitized = JSON.stringify(
-      sanitizeOAuthTraceValue(JSON.stringify({ state: NONCE, iss: "https://a" })),
+      sanitizeOAuthTraceValue(
+        JSON.stringify({ state: NONCE, iss: "https://a" })
+      )
     );
     expect(sanitized).not.toContain(NONCE);
   });
 
   it("is redacted inside a free-form error string", () => {
     const sanitized = sanitizeTraceErrorMessage(
-      `Callback rejected: state=${NONCE} did not match`,
+      `Callback rejected: state=${NONCE} did not match`
     );
     expect(sanitized).not.toContain(NONCE);
     expect(sanitized).toContain("state=[redacted]");
@@ -107,7 +112,7 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
   // history entry. Only the unparseable branch was covered.
   it("strips userinfo from a parseable URL", () => {
     const sanitized = sanitizeOAuthUrl(
-      `https://svc-user:${SECRET}@auth.example.com/token?grant_type=x`,
+      `https://svc-user:${SECRET}@auth.example.com/token?grant_type=x`
     );
     expect(sanitized).not.toContain(SECRET);
     expect(sanitized).not.toContain("svc-user");
@@ -122,12 +127,12 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
     "redacts %s wherever it appears",
     (name) => {
       expect(
-        JSON.stringify(sanitizeOAuthTraceValue({ [name]: SECRET })),
+        JSON.stringify(sanitizeOAuthTraceValue({ [name]: SECRET }))
       ).not.toContain(SECRET);
       expect(
-        sanitizeOAuthUrl(`https://a.example.com/x?${name}=${SECRET}`),
+        sanitizeOAuthUrl(`https://a.example.com/x?${name}=${SECRET}`)
       ).not.toContain(SECRET);
-    },
+    }
   );
 
   // The descriptive-suffix exemption is about the NAME. A name ending in
@@ -136,7 +141,7 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
   // name must not exempt what it points at.
   it("sanitizes the value behind a descriptive name", () => {
     const nested = encodeURIComponent(
-      `https://evil.test/cb?access_token=${SECRET}`,
+      `https://evil.test/cb?access_token=${SECRET}`
     );
     for (const name of [
       "session_token_url",
@@ -144,7 +149,7 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
       "client_secret_endpoint",
     ]) {
       const sanitized = sanitizeOAuthUrl(
-        `https://a.example.com/x?${name}=${nested}`,
+        `https://a.example.com/x?${name}=${nested}`
       );
       expect(sanitized, name).not.toContain(SECRET);
       // The name and its host are the diagnostic and survive.
@@ -156,8 +161,8 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
   it("sanitizes an inline credential under a non-URL descriptive name", () => {
     const sanitized = sanitizeOAuthUrl(
       `https://a.example.com/x?next_url=${encodeURIComponent(
-        `/cb&access_token=${SECRET}`,
-      )}`,
+        `/cb&access_token=${SECRET}`
+      )}`
     );
     expect(sanitized).not.toContain(SECRET);
   });
@@ -165,7 +170,8 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
   it("leaves a URL with nothing to redact byte-identical", () => {
     // The nested pass must not re-encode an untouched query string, or every
     // golden that contains a URL churns.
-    const url = "https://a.example.com/x?token_endpoint=https%3A%2F%2Fb.test%2Ft&scope=openid+profile";
+    const url =
+      "https://a.example.com/x?token_endpoint=https%3A%2F%2Fb.test%2Ft&scope=openid+profile";
     expect(sanitizeOAuthUrl(url)).toBe(url);
   });
 
@@ -188,7 +194,7 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
   // "structured field" whose name is in no sensitive set.
   it("does not let a colon-bearing key smuggle prose past redaction", () => {
     expect(
-      JSON.stringify(sanitizeOAuthTraceValue(`rejected:access_token=${SECRET}`)),
+      JSON.stringify(sanitizeOAuthTraceValue(`rejected:access_token=${SECRET}`))
     ).not.toContain(SECRET);
   });
 });
@@ -196,27 +202,27 @@ describe("shapes a name-only or exact-match policy used to miss", () => {
 describe("state diagnostics without the nonce", () => {
   it("reports presence and match", () => {
     expect(
-      describeOAuthStateMatch({ issuedState: NONCE, callbackState: NONCE }),
+      describeOAuthStateMatch({ issuedState: NONCE, callbackState: NONCE })
     ).toEqual({ statePresent: true, stateMatched: true });
 
     expect(
-      describeOAuthStateMatch({ issuedState: NONCE, callbackState: "other" }),
+      describeOAuthStateMatch({ issuedState: NONCE, callbackState: "other" })
     ).toEqual({ statePresent: true, stateMatched: false });
 
     expect(
-      describeOAuthStateMatch({ issuedState: NONCE, callbackState: null }),
+      describeOAuthStateMatch({ issuedState: NONCE, callbackState: null })
     ).toEqual({ statePresent: false, stateMatched: false });
   });
 
   it("omits the verdict when there is nothing to compare against", () => {
     expect(
-      describeOAuthStateMatch({ issuedState: undefined, callbackState: NONCE }),
+      describeOAuthStateMatch({ issuedState: undefined, callbackState: NONCE })
     ).toEqual({ statePresent: true });
   });
 
   it("carries no state value in its output", () => {
     const serialized = JSON.stringify(
-      describeOAuthStateMatch({ issuedState: NONCE, callbackState: NONCE }),
+      describeOAuthStateMatch({ issuedState: NONCE, callbackState: NONCE })
     );
     expect(serialized).not.toContain(NONCE);
   });
@@ -245,15 +251,17 @@ describe("the redactor preserves diagnostic vocabulary", () => {
   it("does not lose redaction by reshaping prose into fields", () => {
     const sanitized = JSON.stringify(
       sanitizeOAuthTraceValue(
-        "rejected: access_token=ntn_supersecretaccesstokenvalue1234567890",
-      ),
+        "rejected: access_token=ntn_supersecretaccesstokenvalue1234567890"
+      )
     );
-    expect(sanitized).not.toContain("ntn_supersecretaccesstokenvalue1234567890");
+    expect(sanitized).not.toContain(
+      "ntn_supersecretaccesstokenvalue1234567890"
+    );
   });
 
   it("still renders a real form body as fields", () => {
     expect(
-      sanitizeOAuthTraceValue("grant_type=authorization_code&code=abc123xyz789"),
+      sanitizeOAuthTraceValue("grant_type=authorization_code&code=abc123xyz789")
     ).toMatchObject({ grant_type: "authorization_code" });
   });
 });

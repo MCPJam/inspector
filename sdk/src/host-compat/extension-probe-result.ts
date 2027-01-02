@@ -112,44 +112,46 @@ export function proberRunUrl(value: unknown): string | null {
  *   drops such a row rather than the whole catalog (`extensionProbeResults`
  *   in `catalog-schema.ts`).
  */
-export const extensionProbeResultSchema = z.object({
-  extension: z.enum(EXTENSION_KEYS),
-  specRevision: z.string(),
-  client: z.object({ name: z.string(), version: z.string() }).nullable(),
-  advertised: z.boolean().nullable(),
-  checks: z.array(
-    z.object({
-      id: z.string(),
-      required: z.boolean(),
-      outcome: z.enum(["pass", "fail", "unexercised"]),
-      note: z.string().optional(),
-    })
-  ),
-  level: z.enum(EXTENSION_SUPPORT_LEVELS).catch("untested"),
-  deviations: z.array(z.string()),
-  betaFlag: z.string().nullable(),
-  testedAt: z.iso.datetime({ offset: true }),
-  runUrl: z.unknown().transform(proberRunUrl),
-}).superRefine((result, ctx) => {
-  // A partial or beta chip without its explanation reads as a bare verdict.
-  if (
-    result.level === "partial" &&
-    !result.deviations.some((line) => line.trim())
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["deviations"],
-      message: "A partial result needs at least one deviation.",
-    });
-  }
-  if (result.level === "beta" && !result.betaFlag?.trim()) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["betaFlag"],
-      message: "A beta result needs the flag name.",
-    });
-  }
-}) satisfies z.ZodType<ExtensionProbeResult, unknown>;
+export const extensionProbeResultSchema = z
+  .object({
+    extension: z.enum(EXTENSION_KEYS),
+    specRevision: z.string(),
+    client: z.object({ name: z.string(), version: z.string() }).nullable(),
+    advertised: z.boolean().nullable(),
+    checks: z.array(
+      z.object({
+        id: z.string(),
+        required: z.boolean(),
+        outcome: z.enum(["pass", "fail", "unexercised"]),
+        note: z.string().optional(),
+      })
+    ),
+    level: z.enum(EXTENSION_SUPPORT_LEVELS).catch("untested"),
+    deviations: z.array(z.string()),
+    betaFlag: z.string().nullable(),
+    testedAt: z.iso.datetime({ offset: true }),
+    runUrl: z.unknown().transform(proberRunUrl),
+  })
+  .superRefine((result, ctx) => {
+    // A partial or beta chip without its explanation reads as a bare verdict.
+    if (
+      result.level === "partial" &&
+      !result.deviations.some((line) => line.trim())
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["deviations"],
+        message: "A partial result needs at least one deviation.",
+      });
+    }
+    if (result.level === "beta" && !result.betaFlag?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["betaFlag"],
+        message: "A beta result needs the flag name.",
+      });
+    }
+  }) satisfies z.ZodType<ExtensionProbeResult, unknown>;
 
 /**
  * A host's results as the catalog carries them: each row that fails

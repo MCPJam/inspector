@@ -26,7 +26,12 @@ const partialSkills: ExtensionProbeResult = {
   advertised: true,
   checks: [
     { id: "advertised", required: false, outcome: "pass" },
-    { id: "skills/get", required: true, outcome: "fail", note: "used resources/read" },
+    {
+      id: "skills/get",
+      required: true,
+      outcome: "fail",
+      note: "used resources/read",
+    },
   ],
   level: "partial",
   deviations: ["Loads skills through resources/read instead of skills/get."],
@@ -74,20 +79,39 @@ describe("catalog extensionProbeResults", () => {
   it.each([
     ["an unknown extension", { extension: "mcp-quantum" }],
     ["a partial result with no deviation", { deviations: [" "] }],
-    ["a beta result with no flag name", { level: "beta", deviations: [], betaFlag: "" }],
+    [
+      "a beta result with no flag name",
+      { level: "beta", deviations: [], betaFlag: "" },
+    ],
     ["a result with an unparseable test date", { testedAt: "bad-date" }],
   ])("drops %s and keeps the rest of the catalog", (_label, override) => {
-    const tasks = { ...partialSkills, extension: "tasks", level: "supported", deviations: [] };
-    expect(claudeResults([{ ...partialSkills, ...override }, tasks])).toEqual([tasks]);
+    const tasks = {
+      ...partialSkills,
+      extension: "tasks",
+      level: "supported",
+      deviations: [],
+    };
+    expect(claudeResults([{ ...partialSkills, ...override }, tasks])).toEqual([
+      tasks,
+    ]);
   });
 
   it.each([
     ["plain http", "http://prober.ignaciojimenezrocabado.workers.dev/runs/abc"],
     ["another host", "https://evil.example/runs/abc"],
-    ["a lookalike host", "https://prober.ignaciojimenezrocabado.workers.dev.evil.example/runs/abc"],
+    [
+      "a lookalike host",
+      "https://prober.ignaciojimenezrocabado.workers.dev.evil.example/runs/abc",
+    ],
     ["a script URL", "javascript:alert(1)"],
-    ["a non-run path", "https://prober.ignaciojimenezrocabado.workers.dev/admin"],
-    ["credentials", "https://user@prober.ignaciojimenezrocabado.workers.dev/runs/abc"],
+    [
+      "a non-run path",
+      "https://prober.ignaciojimenezrocabado.workers.dev/admin",
+    ],
+    [
+      "credentials",
+      "https://user@prober.ignaciojimenezrocabado.workers.dev/runs/abc",
+    ],
     ["a non-string", 42],
   ])("keeps the row but drops a run link with %s", (_label, runUrl) => {
     expect(proberRunUrl(runUrl)).toBeNull();
@@ -102,7 +126,7 @@ describe("catalog extensionProbeResults", () => {
       "URL",
       function LegacyURL(url: string | URL, base?: string | URL) {
         return new NativeURL(url, base);
-      },
+      }
     );
     try {
       expect(URL.canParse).toBeUndefined();

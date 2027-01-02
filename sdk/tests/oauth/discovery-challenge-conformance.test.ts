@@ -68,7 +68,7 @@ describe("OAuth escalation conformance to the original WWW-Authenticate challeng
     const probeRequest = requestExecutor.mock.calls[0][0];
     expect(probeRequest.url).toBe(SERVER_URL);
     expect(
-      Object.keys(probeRequest.headers ?? {}).map((k) => k.toLowerCase()),
+      Object.keys(probeRequest.headers ?? {}).map((k) => k.toLowerCase())
     ).not.toContain("authorization");
 
     expect(state.currentStep).toBe("received_401_unauthorized");

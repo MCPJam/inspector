@@ -11,9 +11,9 @@ import {
 
 describe("describeResourceMetadataRequestFailure", () => {
   it("wraps an Error with its message", () => {
-    expect(
-      describeResourceMetadataRequestFailure(new Error("boom"))
-    ).toBe("Failed to request resource metadata: boom");
+    expect(describeResourceMetadataRequestFailure(new Error("boom"))).toBe(
+      "Failed to request resource metadata: boom"
+    );
   });
 
   it("stringifies whatever else was thrown", () => {
@@ -28,9 +28,9 @@ describe("isResourceMetadataNotImplemented", () => {
   // wrapped form is what the era machines put into flow state, and the wrapped
   // form is the one the inspector sees.
   it("matches the bare message", () => {
-    expect(isResourceMetadataNotImplemented(RESOURCE_METADATA_NOT_IMPLEMENTED)).toBe(
-      true
-    );
+    expect(
+      isResourceMetadataNotImplemented(RESOURCE_METADATA_NOT_IMPLEMENTED)
+    ).toBe(true);
   });
 
   it("matches the message as the machines compose it", () => {
@@ -283,10 +283,7 @@ describe("discoverOAuthProtectedResourceMetadata failure messages", () => {
         "data:application/json,{}",
         "HTTP 302: Refused redirect to data: URL: metadata discovery only follows HTTP(S)",
       ],
-      [
-        "http://[",
-        "HTTP 302: Refused redirect to http://[: not a valid URL",
-      ],
+      ["http://[", "HTTP 302: Refused redirect to http://[: not a valid URL"],
     ])("refuses a Location of %s and says why", async (location, message) => {
       const fetchFn = vi.fn(async () => redirect(location));
 

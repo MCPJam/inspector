@@ -81,7 +81,7 @@ const ERAS_BEFORE_REQUIRED_S256 = new Set(["2025-03-26", "2025-06-18"]);
 
 /** Whether `protocolVersion` requires the PRM to name an authorization server. */
 export function requiresAdvertisedAuthorizationServers(
-  protocolVersion: string,
+  protocolVersion: string
 ): boolean {
   return !ERAS_BEFORE_REQUIRED_AUTHORIZATION_SERVERS.has(protocolVersion);
 }
@@ -112,7 +112,7 @@ export function requiresAdvertisedS256(protocolVersion: string): boolean {
  */
 export function describePkceMetadataNonConformance(
   supportedMethods: readonly string[] | undefined,
-  protocolVersion: string,
+  protocolVersion: string
 ): string | undefined {
   if (!requiresAdvertisedS256(protocolVersion)) {
     return undefined;

@@ -29,19 +29,19 @@ const sorted = (values: Iterable<string>) => [...values].sort();
 describe("check intrusiveness", () => {
   it("covers every check id of every suite and nothing else", () => {
     expect(sorted(Object.keys(PROTOCOL_CHECK_INTRUSIVENESS))).toEqual(
-      sorted(MCP_CHECK_IDS),
+      sorted(MCP_CHECK_IDS)
     );
     expect(sorted(Object.keys(APPS_CHECK_INTRUSIVENESS))).toEqual(
-      sorted(MCP_APPS_CHECK_IDS),
+      sorted(MCP_APPS_CHECK_IDS)
     );
     expect(sorted(Object.keys(TASKS_CHECK_INTRUSIVENESS))).toEqual(
-      sorted(MCP_TASKS_CHECK_IDS),
+      sorted(MCP_TASKS_CHECK_IDS)
     );
     expect(sorted(Object.keys(EVENTS_CHECK_INTRUSIVENESS))).toEqual(
-      sorted(EVENTS_CHECK_IDS),
+      sorted(EVENTS_CHECK_IDS)
     );
     expect(sorted(Object.keys(OAUTH_CHECK_INTRUSIVENESS))).toEqual(
-      sorted(Object.keys(CONFORMANCE_CHECK_METADATA)),
+      sorted(Object.keys(CONFORMANCE_CHECK_METADATA))
     );
   });
 
@@ -100,7 +100,9 @@ describe("check intrusiveness", () => {
       expect(isBackgroundSafeCheck(`apps:${id}`)).toBe(true);
     }
     expect(checkIntrusiveness(`apps:${callsTool}`)).toBe("side-effecting");
-    expect(isBackgroundSafeCheck("events:events-capability-declared")).toBe(true);
+    expect(isBackgroundSafeCheck("events:events-capability-declared")).toBe(
+      true
+    );
     expect(isBackgroundSafeCheck("events:events-list-shape")).toBe(true);
     expect(isBackgroundSafeCheck("events:events-poll-null-cursor")).toBe(false);
   });
@@ -109,9 +111,11 @@ describe("check intrusiveness", () => {
     expect(isBackgroundSafeCheck("tasks:tasks-inline-result")).toBe(false);
     expect(isBackgroundSafeCheck("protocol:not-a-check")).toBe(false);
     expect(isBackgroundSafeCheck("oauth:oauth_invalid_client")).toBe(false);
-    expect(() => assertBackgroundSafeCheck("protocol:completion-complete")).toThrow(
-      BackgroundCheckRefusedError,
-    );
-    expect(() => assertBackgroundSafeCheck("apps:ui-resources-readable")).not.toThrow();
+    expect(() =>
+      assertBackgroundSafeCheck("protocol:completion-complete")
+    ).toThrow(BackgroundCheckRefusedError);
+    expect(() =>
+      assertBackgroundSafeCheck("apps:ui-resources-readable")
+    ).not.toThrow();
   });
 });

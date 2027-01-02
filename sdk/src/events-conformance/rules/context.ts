@@ -165,7 +165,9 @@ export function argumentsGap(
     return undefined;
   const last = missing[missing.length - 1];
   const fields =
-    missing.length === 1 ? last : `${missing.slice(0, -1).join(", ")} and ${last}`;
+    missing.length === 1
+      ? last
+      : `${missing.slice(0, -1).join(", ")} and ${last}`;
   return needsSetupDetails(
     "eventsEvent",
     `The event ${type.name} needs ${fields}. Add ${missing.length === 1 ? "it" : "them"} in setup, then run again.`

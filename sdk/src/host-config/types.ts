@@ -93,7 +93,10 @@ export const APP_HARNESS_IDS = [
 ] as const;
 
 /** The persistence contract. Recognizing a saved ID does not authorize a run. */
-export const HARNESS_IDS = [...RUNNABLE_HARNESS_IDS, ...APP_HARNESS_IDS] as const;
+export const HARNESS_IDS = [
+  ...RUNNABLE_HARNESS_IDS,
+  ...APP_HARNESS_IDS,
+] as const;
 export type RunnableHarness = (typeof RUNNABLE_HARNESS_IDS)[number];
 export type AppHarness = (typeof APP_HARNESS_IDS)[number];
 

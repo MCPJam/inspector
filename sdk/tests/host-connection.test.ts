@@ -181,7 +181,10 @@ describe("hostConnectionProfile", () => {
         undefined,
       ]) {
         const p = hostConnectionProfile({
-          mcpProfile: { profileVersion: 1, ...(toolListChanged ? { toolListChanged } : {}) },
+          mcpProfile: {
+            profileVersion: 1,
+            ...(toolListChanged ? { toolListChanged } : {}),
+          },
         });
         expect("suppressListenChannel" in p).toBe(false);
         expect("dropToolListChanged" in p).toBe(false);
@@ -255,12 +258,18 @@ describe("applyHostConnectionProfile", () => {
   it.each([
     ["an HTTP server", { url: "https://example.test/mcp" }],
     ["a stdio server", { command: "node", args: ["server.js"] }],
-  ])("carries the client's cancellation and list-change choices to %s", (_label, config) => {
-    const applied = applyHostConnectionProfile(config, degraded) as Record<string, unknown>;
-    expect(applied.toolCallCancellation).toEqual({ legacy: false });
-    expect(applied.suppressListenChannel).toBe(true);
-    expect(applied.dropToolListChanged).toBe(true);
-  });
+  ])(
+    "carries the client's cancellation and list-change choices to %s",
+    (_label, config) => {
+      const applied = applyHostConnectionProfile(config, degraded) as Record<
+        string,
+        unknown
+      >;
+      expect(applied.toolCallCancellation).toEqual({ legacy: false });
+      expect(applied.suppressListenChannel).toBe(true);
+      expect(applied.dropToolListChanged).toBe(true);
+    }
+  );
 
   it("adds nothing for a client that keeps the defaults", () => {
     const applied = applyHostConnectionProfile(

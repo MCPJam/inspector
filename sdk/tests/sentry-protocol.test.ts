@@ -81,34 +81,89 @@ describe("Sentry protocol reconstruction", () => {
       rebuildSentryFrameLocations(raw, catalog),
     ])
       expect(rebuilt.exception.values[0].stacktrace.frames).toEqual([
-        { filename: `app:///${file}`, in_app: true, lineno: 1, colno: 6_350_565 },
+        {
+          filename: `app:///${file}`,
+          in_app: true,
+          lineno: 1,
+          colno: 6_350_565,
+        },
       ]);
   });
 
   it.each([
     ["retained", event()],
-    ["withheld", { exception: { values: [{ type: "Error", stacktrace: { frames: [{ filename: "https://other.test/PRIVATE_SENTINEL.js", lineno: 1 }] } }] } }],
+    [
+      "withheld",
+      {
+        exception: {
+          values: [
+            {
+              type: "Error",
+              stacktrace: {
+                frames: [
+                  {
+                    filename: "https://other.test/PRIVATE_SENTINEL.js",
+                    lineno: 1,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
     ["missing", { exception: { values: [{ type: "Error" }] } }],
     // The browser SDK's stand-in for an empty stack is not a withheld frame.
-    ["missing", { exception: { values: [{ type: "Error", stacktrace: { frames: [{ filename: "https://app.test/PRIVATE_SENTINEL", function: "?", lineno: 1 }] } }] } }],
+    [
+      "missing",
+      {
+        exception: {
+          values: [
+            {
+              type: "Error",
+              stacktrace: {
+                frames: [
+                  {
+                    filename: "https://app.test/PRIVATE_SENTINEL",
+                    function: "?",
+                    lineno: 1,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
     ["inapplicable", { message: "PRIVATE_SENTINEL" }],
-  ])("labels the stack %s under both policies, whatever the event claims", (state, input) => {
-    const raw = { ...input, tags: { stack_state: "PRIVATE_SENTINEL" } };
-    const strict = rebuildSentryEvent(raw, catalog);
-    const full = rebuildSentryFrameLocations(raw, catalog);
-    expect(strict.tags).toEqual({ stack_state: state });
-    expect(full.tags).toEqual({ stack_state: state });
-    expect(JSON.stringify(strict)).not.toContain("PRIVATE_SENTINEL");
-    if (state === "inapplicable")
-      for (const rebuilt of [strict, full]) {
-        expect(rebuilt).not.toHaveProperty("exception");
-        expect(rebuilt).not.toHaveProperty("stacktrace");
-      }
-  });
+  ])(
+    "labels the stack %s under both policies, whatever the event claims",
+    (state, input) => {
+      const raw = { ...input, tags: { stack_state: "PRIVATE_SENTINEL" } };
+      const strict = rebuildSentryEvent(raw, catalog);
+      const full = rebuildSentryFrameLocations(raw, catalog);
+      expect(strict.tags).toEqual({ stack_state: state });
+      expect(full.tags).toEqual({ stack_state: state });
+      expect(JSON.stringify(strict)).not.toContain("PRIVATE_SENTINEL");
+      if (state === "inapplicable")
+        for (const rebuilt of [strict, full]) {
+          expect(rebuilt).not.toHaveProperty("exception");
+          expect(rebuilt).not.toHaveProperty("stacktrace");
+        }
+    }
+  );
 
   it("leaves spans and replays, which have no stack, unlabelled", () => {
-    for (const payload of [{ type: "transaction", spans: [] }, { type: "replay_event" }, { span_id: "a".repeat(16) }])
-      expect(rebuildSentryFrameLocations(payload, catalog)).toEqual({ ...payload, platform: "javascript", dist: "web" });
+    for (const payload of [
+      { type: "transaction", spans: [] },
+      { type: "replay_event" },
+      { span_id: "a".repeat(16) },
+    ])
+      expect(rebuildSentryFrameLocations(payload, catalog)).toEqual({
+        ...payload,
+        platform: "javascript",
+        dist: "web",
+      });
   });
 
   it("retains approved chat facts but denies arbitrary values and fields", () => {

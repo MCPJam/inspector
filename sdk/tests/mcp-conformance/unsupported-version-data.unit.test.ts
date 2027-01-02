@@ -39,15 +39,21 @@ describe("readUnsupportedVersionData", () => {
 
   it("allows other members next to them", () => {
     expect(
-      readUnsupportedVersionData({ ...GOOD, hint: "upgrade" }).problems,
+      readUnsupportedVersionData({ ...GOOD, hint: "upgrade" }).problems
     ).toEqual([]);
   });
 
   it.each([
     ["missing", { requested: "1999-01-01" }],
     ["an empty list", { supported: [], requested: "1999-01-01" }],
-    ["a string, not a list", { supported: "2026-07-28", requested: "1999-01-01" }],
-    ["a list with a number in it", { supported: ["2026-07-28", 2], requested: "1999-01-01" }],
+    [
+      "a string, not a list",
+      { supported: "2026-07-28", requested: "1999-01-01" },
+    ],
+    [
+      "a list with a number in it",
+      { supported: ["2026-07-28", 2], requested: "1999-01-01" },
+    ],
     ["null", { supported: null, requested: "1999-01-01" }],
   ])("reports supported when it is %s", (_label, data) => {
     const read = readUnsupportedVersionData(data);
@@ -69,7 +75,7 @@ describe("readUnsupportedVersionData", () => {
 
   it("reads supported when the alias is there too", () => {
     expect(
-      readUnsupportedVersionData({ ...GOOD, supportedVersions: ["other"] }),
+      readUnsupportedVersionData({ ...GOOD, supportedVersions: ["other"] })
     ).toEqual({ ...GOOD, problems: [] });
   });
 
@@ -88,7 +94,7 @@ describe("readUnsupportedVersionData", () => {
   it("reports a requested version that is not the one the client asked for", () => {
     const read = readUnsupportedVersionData(
       { supported: ["2026-07-28"], requested: "2025-11-25" },
-      "1999-01-01",
+      "1999-01-01"
     );
 
     expect(read.problems).toEqual([ECHO_PROBLEM]);
@@ -139,7 +145,7 @@ function serverRefusingWith(refusal: {
     };
     probes.push({
       header: new Headers(init?.headers as HeadersInit).get(
-        "mcp-protocol-version",
+        "mcp-protocol-version"
       ),
       envelope: body.params?._meta?.["io.modelcontextprotocol/protocolVersion"],
     });
@@ -147,7 +153,10 @@ function serverRefusingWith(refusal: {
     if (refusal.raw) {
       return new Response(refusal.raw.text, {
         status: refusal.raw.status,
-        headers: { "content-type": refusal.raw.contentType, via: "1.1 gateway" },
+        headers: {
+          "content-type": refusal.raw.contentType,
+          via: "1.1 gateway",
+        },
       });
     }
     const payload = refusal.serve
@@ -164,7 +173,7 @@ function serverRefusingWith(refusal: {
       {
         status: refusal.serve ? 200 : (refusal.status ?? 400),
         headers: { "content-type": "application/json" },
-      },
+      }
     );
   }) as unknown as typeof fetch;
   return { fetchFn, probes };
@@ -172,7 +181,7 @@ function serverRefusingWith(refusal: {
 
 async function grade(
   server: ReturnType<typeof serverRefusingWith>,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ) {
   const config = normalizeMCPConformanceConfig({
     serverUrl: SERVER_URL,
@@ -182,7 +191,7 @@ async function grade(
   });
   const results = await runModernChecks(
     { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-    new Set([ID]),
+    new Set([ID])
   );
   expect(results).toHaveLength(1);
   return results[0]!;
@@ -213,7 +222,7 @@ describe("check 31: the error a 2026-07-28 server answers an unsupported version
     const result = await grade(
       serverRefusingWith({
         data: { supportedVersions: ["2026-07-28"], requested: "1999-01-01" },
-      }),
+      })
     );
 
     expect(result.status).toBe("failed");
@@ -226,7 +235,7 @@ describe("check 31: the error a 2026-07-28 server answers an unsupported version
   it("fails when data.requested is missing", async () => {
     // The second case in the card: this used to pass.
     const result = await grade(
-      serverRefusingWith({ data: { supported: ["2026-07-28"] } }),
+      serverRefusingWith({ data: { supported: ["2026-07-28"] } })
     );
 
     expect(result.status).toBe("failed");
@@ -235,7 +244,7 @@ describe("check 31: the error a 2026-07-28 server answers an unsupported version
 
   it("fails when data.supported is missing, as it did", async () => {
     const result = await grade(
-      serverRefusingWith({ data: { requested: "1999-01-01" } }),
+      serverRefusingWith({ data: { requested: "1999-01-01" } })
     );
 
     expect(result.status).toBe("failed");
@@ -251,21 +260,23 @@ describe("check 31: the error a 2026-07-28 server answers an unsupported version
 
   it("names every problem when the status, and the data, are wrong", async () => {
     const result = await grade(
-      serverRefusingWith({ status: 200, data: { supported: ["2026-07-28"] } }),
+      serverRefusingWith({ status: 200, data: { supported: ["2026-07-28"] } })
     );
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toBe(
-      `${PREFIX}expected HTTP 400, got HTTP 200; ${REQUESTED_PROBLEM}`,
+      `${PREFIX}expected HTTP 400, got HTTP 200; ${REQUESTED_PROBLEM}`
     );
   });
 
   it("names the code alone when only the code is wrong", async () => {
-    const result = await grade(serverRefusingWith({ code: -32602, data: GOOD }));
+    const result = await grade(
+      serverRefusingWith({ code: -32602, data: GOOD })
+    );
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toBe(
-      `${PREFIX}expected in-band JSON-RPC code -32022, got -32602`,
+      `${PREFIX}expected in-band JSON-RPC code -32022, got -32602`
     );
   });
 
@@ -274,7 +285,7 @@ describe("check 31: the error a 2026-07-28 server answers an unsupported version
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toBe(
-      `${PREFIX}expected HTTP 400, got HTTP 200; expected an in-band JSON-RPC error object, got none`,
+      `${PREFIX}expected HTTP 400, got HTTP 200; expected an in-band JSON-RPC error object, got none`
     );
   });
 });
@@ -285,7 +296,7 @@ describe("check 31: the version the error says was requested", () => {
     const result = await grade(
       serverRefusingWith({
         data: { supported: ["2026-07-28"], requested: "2025-11-25" },
-      }),
+      })
     );
 
     expect(result.status).toBe("failed");
@@ -297,41 +308,67 @@ describe("check 31: the version the error says was requested", () => {
 describe("check 31: answers it cannot judge (catalog 31.W1 and the shared W rules)", () => {
   it.each([
     ["a gateway's 502 page", 502, "<html><body>Bad gateway</body></html>"],
-    ["a rate limiter's 429 page", 429, "<html><body>Too many requests</body></html>"],
+    [
+      "a rate limiter's 429 page",
+      429,
+      "<html><body>Too many requests</body></html>",
+    ],
     ["a gateway's 504 page", 504, "<html><body>Gateway timeout</body></html>"],
     ["a login wall", 401, "<html><body>Sign in</body></html>"],
-  ])("could not run on %s: the server never answered", async (_label, status, text) => {
-    const result = await grade(
-      serverRefusingWith({ raw: { status, contentType: "text/html; charset=utf-8", text } }),
-    );
+  ])(
+    "could not run on %s: the server never answered",
+    async (_label, status, text) => {
+      const result = await grade(
+        serverRefusingWith({
+          raw: { status, contentType: "text/html; charset=utf-8", text },
+        })
+      );
 
-    expect([result.status, result.skipReason]).toEqual(["skipped", "could-not-run"]);
-    expect(result.error?.message).toMatch(NO_MCP_ANSWER);
-    expect(result.details).toMatchObject({ httpStatus: status });
-  });
+      expect([result.status, result.skipReason]).toEqual([
+        "skipped",
+        "could-not-run",
+      ]);
+      expect(result.error?.message).toMatch(NO_MCP_ANSWER);
+      expect(result.details).toMatchObject({ httpStatus: status });
+    }
+  );
 
   it("could not run when the server answers -32020 before it looks at the version", async () => {
     // The probe sends the same version in the header and the body. A server
     // that still answers HeaderMismatch never reached the version rule.
     const result = await grade(
-      serverRefusingWith({ code: -32020, data: { header: "MCP-Protocol-Version" } }),
+      serverRefusingWith({
+        code: -32020,
+        data: { header: "MCP-Protocol-Version" },
+      })
     );
 
-    expect([result.status, result.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect([result.status, result.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
     expect(result.error?.message).toBe(
-      "The server answered HeaderMismatch (-32020) before it checked the protocol version, so the unsupported-version rule was not reached. This probe sends the same version in MCP-Protocol-Version and in the body.",
+      "The server answered HeaderMismatch (-32020) before it checked the protocol version, so the unsupported-version rule was not reached. This probe sends the same version in MCP-Protocol-Version and in the body."
     );
-    expect(result.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32020 });
+    expect(result.details).toMatchObject({
+      httpStatus: 400,
+      jsonRpcCode: -32020,
+    });
   });
 
   it("could not run when the request does not complete", async () => {
     const result = await grade(
-      serverRefusingWith({ throws: new DOMException("This operation was aborted", "AbortError") }),
+      serverRefusingWith({
+        throws: new DOMException("This operation was aborted", "AbortError"),
+      })
     );
 
-    expect([result.status, result.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect([result.status, result.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
     expect(result.error?.message).toBe(
-      "The request did not complete (This operation was aborted), so no answer to an unsupported version was observed to judge",
+      "The request did not complete (This operation was aborted), so no answer to an unsupported version was observed to judge"
     );
   });
 
@@ -340,12 +377,14 @@ describe("check 31: answers it cannot judge (catalog 31.W1 and the shared W rule
     controller.abort();
 
     await expect(
-      grade(serverRefusingWith({ data: GOOD }), controller.signal),
+      grade(serverRefusingWith({ data: GOOD }), controller.signal)
     ).rejects.toThrow();
   });
 
   it("still fails a JSON-RPC answer with the wrong code, which is the server's own", async () => {
-    const result = await grade(serverRefusingWith({ code: -32602, status: 400, data: GOOD }));
+    const result = await grade(
+      serverRefusingWith({ code: -32602, status: 400, data: GOOD })
+    );
 
     expect(result.status).toBe("failed");
   });

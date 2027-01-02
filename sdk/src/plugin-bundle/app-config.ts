@@ -20,10 +20,7 @@ import {
 } from "./validation.js";
 
 export type PluginAppBinding =
-  | "declared"
-  | "inferred"
-  | "unbound"
-  | "registered";
+  "declared" | "inferred" | "unbound" | "registered";
 
 export interface ParsedPluginApp {
   /** `app:<source-path>`, or `app:<source-path>#<key>` for a keyed entry. */

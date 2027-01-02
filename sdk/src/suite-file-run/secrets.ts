@@ -496,7 +496,10 @@ function scrubEnvelopeObject(
   return out;
 }
 
-function scrubTraceMessage(scrubber: SecretScrubber, message: unknown): unknown {
+function scrubTraceMessage(
+  scrubber: SecretScrubber,
+  message: unknown
+): unknown {
   if (typeof message === "string") return scrubber.scrub(message);
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return scrubber.scrubDeep(message);
@@ -585,7 +588,9 @@ export function scrubEvalResultInput(
 ): EvalResultInput {
   return {
     ...entry,
-    ...(entry.error !== undefined ? { error: scrubber.scrub(entry.error) } : {}),
+    ...(entry.error !== undefined
+      ? { error: scrubber.scrub(entry.error) }
+      : {}),
     ...(entry.errorDetails !== undefined
       ? { errorDetails: scrubber.scrub(entry.errorDetails) }
       : {}),

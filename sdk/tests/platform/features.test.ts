@@ -319,7 +319,9 @@ describe("Preview operation discovery", () => {
       ])
         expect(isOperationAvailable(name, features), name).toBe(true);
     }
-    expect(isOperationAvailable("start_experiment", availability(enabled))).toBe(true);
+    expect(
+      isOperationAvailable("start_experiment", availability(enabled))
+    ).toBe(true);
   });
 
   it("allows decision reads without granting launches", () => {

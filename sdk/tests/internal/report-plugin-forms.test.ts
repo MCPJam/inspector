@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
-import { createMcpHandler, InMemoryTransport } from "@modelcontextprotocol/server";
+import {
+  createMcpHandler,
+  InMemoryTransport,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { PlatformApiClient } from "../../src/platform/client.js";
 import { createReportsServer } from "../../src/internal/report-plugin.js";
 
 const values = { projectId: "p", reportId: "r", expectedPlanningRevision: 2 };
-const capabilities = { elicitation: { form: {} }, extensions: { "openai/elicitation": { form: {} } } };
+const capabilities = {
+  elicitation: { form: {} },
+  extensions: { "openai/elicitation": { form: {} } },
+};
 const resultSchema = z.object({
   result: z
     .object({
@@ -14,10 +20,19 @@ const resultSchema = z.object({
       requestState: z.string().optional(),
       isError: z.boolean().optional(),
       inputRequests: z
-        .record(z.string(), z.object({ method: z.string(), params: z.record(z.string(), z.unknown()) }))
+        .record(
+          z.string(),
+          z.object({
+            method: z.string(),
+            params: z.record(z.string(), z.unknown()),
+          })
+        )
         .optional(),
       structuredContent: z
-        .object({ committed: z.boolean().optional(), native: z.boolean().optional() })
+        .object({
+          committed: z.boolean().optional(),
+          native: z.boolean().optional(),
+        })
         .optional(),
     })
     .optional(),
@@ -41,7 +56,10 @@ function serverFixture() {
         productName: "CRM",
         step: "inventory_review",
         planningRevision: 2,
-        planning: { step: "inventory_review", inventory: { features: [{ name: "Export" }] } },
+        planning: {
+          step: "inventory_review",
+          inventory: { features: [{ name: "Export" }] },
+        },
       });
     },
   });
@@ -94,27 +112,42 @@ describe("report confirmation on negotiated transports", () => {
     };
     const ask = await call();
     expect(ask.result?.resultType).toBe("input_required");
-    expect(ask.result?.inputRequests?.approval.method).toBe("elicitation/create");
+    expect(ask.result?.inputRequests?.approval.method).toBe(
+      "elicitation/create"
+    );
     expect(ask.result?.inputRequests?.approval.params).toMatchObject({
       requestedSchema: { type: "object", properties: {} },
-      _meta: { "openai/elicitation": { requestedSchema: { required: ["approve"] } } },
+      _meta: {
+        "openai/elicitation": { requestedSchema: { required: ["approve"] } },
+      },
     });
     const requestState = ask.result?.requestState;
     expect(requestState).toBeTruthy();
     expect(
-      (await call({ requestState, inputResponses: { approval: { action: "decline" } } })).result
-        ?.structuredContent?.committed
+      (
+        await call({
+          requestState,
+          inputResponses: { approval: { action: "decline" } },
+        })
+      ).result?.structuredContent?.committed
     ).toBe(false);
     const accept = {
       requestState,
-      inputResponses: { approval: { action: "accept", content: { approve: true } } },
+      inputResponses: {
+        approval: { action: "accept", content: { approve: true } },
+      },
     };
-    expect((await call(accept, {})).result?.structuredContent?.committed).not.toBe(true);
     expect(
-      (await call({ ...accept, requestState: "invalid" })).result?.structuredContent?.committed
+      (await call(accept, {})).result?.structuredContent?.committed
+    ).not.toBe(true);
+    expect(
+      (await call({ ...accept, requestState: "invalid" })).result
+        ?.structuredContent?.committed
     ).not.toBe(true);
     expect(f.writes).toEqual([]);
-    expect((await call(accept)).result?.structuredContent?.committed).toBe(true);
+    expect((await call(accept)).result?.structuredContent?.committed).toBe(
+      true
+    );
     expect(f.writes).toHaveLength(1);
   });
   it("uses the specifically negotiated extension for pre-MRTR hosts", async () => {
@@ -128,7 +161,10 @@ describe("report confirmation on negotiated transports", () => {
     const methods: string[] = [];
     client.setRequestHandler(
       "openai/elicitation/create",
-      { params: z.object({ message: z.string() }), result: z.object({ action: z.literal("cancel") }) },
+      {
+        params: z.object({ message: z.string() }),
+        result: z.object({ action: z.literal("cancel") }),
+      },
       async () => {
         methods.push("openai/elicitation/create");
         return { action: "cancel" as const };
@@ -140,7 +176,10 @@ describe("report confirmation on negotiated transports", () => {
       await client.close();
       await server.close();
     });
-    const out = await client.callTool({ name: "approve_inventory", arguments: values });
+    const out = await client.callTool({
+      name: "approve_inventory",
+      arguments: values,
+    });
     expect(methods).toEqual(["openai/elicitation/create"]);
     expect(out.structuredContent?.committed).toBe(false);
     expect(f.writes).toHaveLength(0);

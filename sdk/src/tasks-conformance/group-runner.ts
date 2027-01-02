@@ -141,9 +141,18 @@ export class TaskGroupRunner extends TaskOperations {
     // requestor SHOULD (tasks.mdx:449).
     const legacyAnswersUsed = selected.has("tasks-inline-result");
     const inputAnswers = legacyAnswersUsed
-      ? taskInputAnswersFor(resumed?.wire === "legacy" ? {
-        ...this.config,inputResponses:Object.fromEntries(Object.entries(this.config.inputResponses ?? {}).filter(([key])=>!resumed.answered.includes(key)))
-      } : this.config)
+      ? taskInputAnswersFor(
+          resumed?.wire === "legacy"
+            ? {
+                ...this.config,
+                inputResponses: Object.fromEntries(
+                  Object.entries(this.config.inputResponses ?? {}).filter(
+                    ([key]) => !resumed.answered.includes(key)
+                  )
+                ),
+              }
+            : this.config
+        )
       : undefined;
     const resultLeg = new InputRequiredResultLeg(
       inputAnswers,
@@ -348,10 +357,7 @@ export class TaskGroupRunner extends TaskOperations {
             rawCreation = readRawTaskResponse(rawResult);
             // A result labelled "complete" is the tool's standard result even
             // if it carries a taskId member (tasks.md, Polymorphic Results).
-            if (
-              wire === "extension" &&
-              isDeclaredNonTaskResult(rawResult)
-            ) {
+            if (wire === "extension" && isDeclaredNonTaskResult(rawResult)) {
               createdTaskId = undefined;
             }
             // The client refuses a malformed CreateTaskResult (a status
@@ -374,10 +380,17 @@ export class TaskGroupRunner extends TaskOperations {
             selected.has(CREATED_TASK_READABLE_ID) &&
             wire === "extension" &&
             createdTaskId
-              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              ? await readCreatedTask(
+                  manager,
+                  serverId,
+                  createdTaskId,
+                  sent,
+                  received
+                )
               : undefined;
           this.config.signal?.throwIfAborted();
-          if (createdTaskRead?.outcome === "resolved" && this.step) this.firstObservation=createdTaskRead.task;
+          if (createdTaskRead?.outcome === "resolved" && this.step)
+            this.firstObservation = createdTaskRead.task;
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
             if (!probeTool) {
@@ -510,7 +523,9 @@ export class TaskGroupRunner extends TaskOperations {
               }
               const stepDurationMs = Date.now() - stepStartedAt;
               let declaredProbe:
-                | Awaited<ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>>
+                | Awaited<
+                    ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>
+                  >
                 | undefined;
               if (creation.outcome === "created") {
                 checks.push(
@@ -625,7 +640,11 @@ export class TaskGroupRunner extends TaskOperations {
                     "tasks-undeclared-creation-refused",
                     stepDurationMs,
                     `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
-                    { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
+                    {
+                      tool: probeTool.name,
+                      outcome: creation.outcome,
+                      httpStatus: creation.httpStatus,
+                    }
                   )
                 );
               } else if (
@@ -685,13 +704,22 @@ export class TaskGroupRunner extends TaskOperations {
           const partialUpdate = selected.has(
             "tasks-partial-update-keeps-unanswered"
           );
-          let inputRequiredTask: Record<string, unknown> | undefined = resumed?.inputKeys
-            ? { inputRequests: Object.fromEntries(resumed.inputKeys.map(key => [key, true])) }
-            : undefined;
+          let inputRequiredTask: Record<string, unknown> | undefined =
+            resumed?.inputKeys
+              ? {
+                  inputRequests: Object.fromEntries(
+                    resumed.inputKeys.map((key) => [key, true])
+                  ),
+                }
+              : undefined;
           let inputLeg: InputRequiredLeg | undefined;
           const answered = new Set<string>(resumed?.answered);
           if (resumed?.inputKeys && answered.size)
-            inputLeg = { outcome: "updated", requested: resumed.inputKeys, answered: [...answered] };
+            inputLeg = {
+              outcome: "updated",
+              requested: resumed.inputKeys,
+              answered: [...answered],
+            };
           /** Each answered key, with the request it held when the answer went in. */
           const answeredRequests = new Map<string, unknown>();
           let changedInputKeys: string[] | undefined;
@@ -710,7 +738,8 @@ export class TaskGroupRunner extends TaskOperations {
                       inputRequiredTask ??= task;
                       // 2025-11-25 answers over `tasks/result`, not `tasks/update`.
                       if (wire !== "extension") {
-                        if (wire !== "legacy" || refusesQuestions()) return false;
+                        if (wire !== "legacy" || refusesQuestions())
+                          return false;
                         const next = await resultLeg.run(
                           manager,
                           serverId,
@@ -745,17 +774,22 @@ export class TaskGroupRunner extends TaskOperations {
                         const changed = leg.requested.filter(
                           (key) =>
                             answeredRequests.has(key) &&
-                            !sameInputRequest(answeredRequests.get(key), shown[key])
+                            !sameInputRequest(
+                              answeredRequests.get(key),
+                              shown[key]
+                            )
                         );
                         if (changed.length > 0) {
                           changedInputKeys = changed;
                           return false;
                         }
                         // The server can repeat acknowledged keys until the update takes effect.
-                        return leg.requested.length > 0 &&
+                        return (
+                          leg.requested.length > 0 &&
                           (partialUpdate
                             ? leg.requested.some((key) => answered.has(key))
-                            : leg.requested.every((key) => answered.has(key)));
+                            : leg.requested.every((key) => answered.has(key)))
+                        );
                       }
                       // T12 grades actual acknowledgments. A later rejection cannot erase one.
                       if (
@@ -785,12 +819,16 @@ export class TaskGroupRunner extends TaskOperations {
 
           const finalTask = polled.task;
           const pendingKeys =
-            polled.timedOut && finalTask?.status === "input_required" &&
-            finalTask !== inputSnapshots.at(-1) && isRecord(finalTask.inputRequests)
+            polled.timedOut &&
+            finalTask?.status === "input_required" &&
+            finalTask !== inputSnapshots.at(-1) &&
+            isRecord(finalTask.inputRequests)
               ? Object.keys(finalTask.inputRequests)
               : [];
-          const repeatedInputKeys = pendingKeys.length && pendingKeys.every(key => answered.has(key))
-            ? pendingKeys : undefined;
+          const repeatedInputKeys =
+            pendingKeys.length && pendingKeys.every((key) => answered.has(key))
+              ? pendingKeys
+              : undefined;
           // Distinguishes "there was never a task" from "polling the task
           // failed", so no dependent check skips under a message that hides a
           // broken read. Every branch here leaves the check UNEXERCISED, so the
@@ -912,10 +950,13 @@ export class TaskGroupRunner extends TaskOperations {
           await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
           if (this.step?.next) {
-            for(const entry of inputAnswers?.log ?? []) if(entry.key) answered.add(entry.key);
+            for (const entry of inputAnswers?.log ?? [])
+              if (entry.key) answered.add(entry.key);
             this.step.next.answered = [...answered];
             if (isRecord(inputRequiredTask?.inputRequests))
-              this.step.next.inputKeys = Object.keys(inputRequiredTask.inputRequests);
+              this.step.next.inputKeys = Object.keys(
+                inputRequiredTask.inputRequests
+              );
           } else {
             await runMutationChecks(context);
           }

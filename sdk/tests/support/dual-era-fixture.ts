@@ -67,7 +67,7 @@ export function buildFixtureServer(
   options: BuildFixtureServerOptions = {},
   era: "legacy" | "modern" = "modern",
   /** The Events state of this request's switch URL, when it serves Events. */
-  eventsState?: FixtureEvents,
+  eventsState?: FixtureEvents
 ): McpServer {
   const events = era === "modern" ? eventsState : undefined;
   const server = new McpServer(FIXTURE_SERVER_INFO, {
@@ -89,7 +89,7 @@ export function buildFixtureServer(
     },
     async (args) => ({
       content: [{ type: "text" as const, text: String(args.message) }],
-    }),
+    })
   );
 
   server.registerResource(
@@ -104,7 +104,7 @@ export function buildFixtureServer(
           text: "hello from the fixture",
         },
       ],
-    }),
+    })
   );
 
   server.registerPrompt(
@@ -112,9 +112,12 @@ export function buildFixtureServer(
     { description: "A trivial welcome prompt." },
     async () => ({
       messages: [
-        { role: "user" as const, content: { type: "text" as const, text: "welcome" } },
+        {
+          role: "user" as const,
+          content: { type: "text" as const, text: "welcome" },
+        },
       ],
-    }),
+    })
   );
 
   if (options.apps) {
@@ -133,7 +136,7 @@ export function buildFixtureServer(
             text: FIXTURE_APP_WIDGET_HTML,
           },
         ],
-      }),
+      })
     );
 
     // Nested `_meta.ui.resourceUri` (preferred form, SEP-1865). The handler
@@ -154,7 +157,7 @@ export function buildFixtureServer(
             _meta: { ui: { resourceUri: FIXTURE_APP_WIDGET_OVERRIDE_URI } },
           },
         ],
-      }),
+      })
     );
 
     // Deprecated flat `_meta["ui/resourceUri"]` form — legacy servers still
@@ -168,7 +171,7 @@ export function buildFixtureServer(
       },
       async () => ({
         content: [{ type: "text" as const, text: "widget shown" }],
-      }),
+      })
     );
   }
 
@@ -192,7 +195,7 @@ export function createFixtureHandler(options: BuildFixtureServerOptions = {}) {
     createMcpHandler(
       ({ era, requestInfo }) =>
         buildFixtureServer(options, era, eventsFor(era, requestInfo?.url)),
-      more,
+      more
     );
   const handler = handlerWith();
   if (!hub) return handler;

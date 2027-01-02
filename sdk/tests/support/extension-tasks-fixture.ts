@@ -94,11 +94,7 @@ export const SYNC_TOOL_NAME = "sync_tool";
 export const TASK_TOOL_NAME = "task_tool";
 
 export type TaskStatus =
-  | "working"
-  | "input_required"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "working" | "input_required" | "completed" | "failed" | "cancelled";
 
 /**
  * One observable state of a task's lifetime. The fixture serves phases in
@@ -838,9 +834,9 @@ export async function serveExtensionTasksFixture(
     if (misbehavior.answerUndeclaredTaskRequests) return;
     if (!declaresTasksExtension(params)) {
       throw missingCapabilityFailure(
-            misbehavior.missingCapabilityStatus,
-            misbehavior.missingCapabilityData
-          );
+        misbehavior.missingCapabilityStatus,
+        misbehavior.missingCapabilityData
+      );
     }
   }
 
@@ -1016,14 +1012,14 @@ export async function serveExtensionTasksFixture(
         if (options.rejectUpdateWithInvalidParams) {
           throw new JsonRpcFailure(
             INVALID_PARAMS,
-            "inputResponses rejected: `confirm` must be a boolean",
+            "inputResponses rejected: `confirm` must be a boolean"
           );
         }
         const phase = entry.phases[entry.phaseIndex];
         const outstanding = new Set(
           Object.keys(
             phase.status === "input_required"
-              ? phase.inputRequests ?? DEFAULT_INPUT_REQUESTS
+              ? (phase.inputRequests ?? DEFAULT_INPUT_REQUESTS)
               : {}
           )
         );

@@ -1,5 +1,8 @@
 import { startEvalRun, executorProviders } from "./eval-run-start.js";
-import { EvalBillingError, EvalPaymentError } from "./eval-iteration-payment.js";
+import {
+  EvalBillingError,
+  EvalPaymentError,
+} from "./eval-iteration-payment.js";
 import { awaitWithSignal } from "./abort-signal.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -741,7 +744,8 @@ export class EvalSuite {
     options: RunOptions,
     groupEvents?: EvalRunEvents
   ): Promise<EvalSuiteResult> {
-    if (groupEvents) return this.runCases(scope, executor, options, groupEvents);
+    if (groupEvents)
+      return this.runCases(scope, executor, options, groupEvents);
     const iterations = options.iterations ?? this.defaults.iterations!;
     const observerErrors = new EvalObserverErrors();
     const events = new EvalRunEvents(
@@ -1274,12 +1278,12 @@ function combineReceipts(
   const state = failed
     ? "failed"
     : receipts.some((receipt) => receipt.state === "pending")
-    ? "pending"
-    : receipts.every((receipt) => receipt.state === "persisted")
-    ? "persisted"
-    : receipts.every((receipt) => receipt.state === "not_requested")
-    ? "not_requested"
-    : "persisted";
+      ? "pending"
+      : receipts.every((receipt) => receipt.state === "persisted")
+        ? "persisted"
+        : receipts.every((receipt) => receipt.state === "not_requested")
+          ? "not_requested"
+          : "persisted";
   return {
     schemaVersion: 1,
     state,

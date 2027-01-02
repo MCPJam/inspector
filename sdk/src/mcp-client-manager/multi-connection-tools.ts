@@ -255,7 +255,8 @@ export function mergeConnectionToolsets(
         { tool: Tool; connection: McpToolConnection; input: unknown }
       >();
       const resolveRoute = (input: unknown) => {
-        if (!input || typeof input !== "object" || !("link_id" in input)) return;
+        if (!input || typeof input !== "object" || !("link_id" in input))
+          return;
         const connection = choices.find(
           (choice) =>
             choice.connectionId === input.link_id &&
@@ -303,7 +304,8 @@ export function mergeConnectionToolsets(
           return route.tool.execute(route.input, opts);
         },
         toModelOutput: async (opts) => {
-          const route = selected.get(opts.toolCallId) ??
+          const route =
+            selected.get(opts.toolCallId) ??
             (options.projectSavedResult ? resolveRoute(opts.input) : undefined);
           if (!route)
             return {

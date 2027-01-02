@@ -272,7 +272,10 @@ describe("runSuiteFile on a case engine", () => {
       // stop cancels the iteration.
       caseEngine: async (input) => {
         await input.beforeIteration?.(1);
-        const error = await generateText({ model: input.createModel(), prompt: "Read note 7" }).then(
+        const error = await generateText({
+          model: input.createModel(),
+          prompt: "Read note 7",
+        }).then(
           () => "no refusal",
           (cause: unknown) => String(cause)
         );
@@ -298,9 +301,14 @@ describe("runSuiteFile on a case engine", () => {
     );
 
     expect(result.termination).toBe("stopped");
-    expect(result.cases[0]?.iterations[0]).toMatchObject({ status: "failed", refusal: "credentials" });
+    expect(result.cases[0]?.iterations[0]).toMatchObject({
+      status: "failed",
+      refusal: "credentials",
+    });
     // The event keeps the engine's status, as the SDK's own path sends it.
-    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+    expect(
+      events.find((event) => event.type === "iterationFinish")
+    ).toMatchObject({
       status: "cancelled",
       passed: false,
     });
@@ -327,7 +335,9 @@ describe("runSuiteFile on a case engine", () => {
         built += 1;
         const recovers = built === 1;
         return scriptedModel(model, (context) =>
-          recovers && context.callIndex > 0 ? { text: "done" } : { error: rateLimited() }
+          recovers && context.callIndex > 0
+            ? { text: "done" }
+            : { error: rateLimited() }
         ) as never;
       },
       // Each iteration builds its own model and tries its call twice, as the
@@ -342,34 +352,43 @@ describe("runSuiteFile on a case engine", () => {
         }
         const errors = new Map<number, string | undefined>();
         for (const iterationNumber of [1, 2, 2, 1]) {
-          if (errors.has(iterationNumber) && errors.get(iterationNumber) === undefined) continue;
+          if (
+            errors.has(iterationNumber) &&
+            errors.get(iterationNumber) === undefined
+          )
+            continue;
           errors.set(
             iterationNumber,
-            await generateText({ model: models.get(iterationNumber)!, prompt: "Read note 7", maxRetries: 0 }).then(
+            await generateText({
+              model: models.get(iterationNumber)!,
+              prompt: "Read note 7",
+              maxRetries: 0,
+            }).then(
               () => undefined,
               (cause: unknown) => String(cause)
             )
           );
         }
-        const iterations: SuiteFileCaseEngineIteration[] = [1, 2].map((iterationNumber) => ({
-          iterationNumber,
-          status: "failed",
-          passed: false,
-          error: errors.get(iterationNumber) ?? "read_note was never called",
-          toolCalls: [],
-          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
-          durationMs: 1,
-        }));
+        const iterations: SuiteFileCaseEngineIteration[] = [1, 2].map(
+          (iterationNumber) => ({
+            iterationNumber,
+            status: "failed",
+            passed: false,
+            error: errors.get(iterationNumber) ?? "read_note was never called",
+            toolCalls: [],
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+            durationMs: 1,
+          })
+        );
         return { iterations };
       },
     });
 
     const result = await run(suite({ iterations: 2 }), options());
 
-    expect(result.cases[0]?.iterations.map((iteration) => iteration.refusal)).toEqual([
-      undefined,
-      "rateLimited",
-    ]);
+    expect(
+      result.cases[0]?.iterations.map((iteration) => iteration.refusal)
+    ).toEqual([undefined, "rateLimited"]);
     // A rate limit stops nothing and raises no run issue.
     expect(result.termination).not.toBe("stopped");
   });
@@ -413,10 +432,14 @@ describe("runSuiteFile on a case engine", () => {
       "iterationFinish:1",
       "iterationFinish:2",
     ]);
-    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+    expect(
+      events.find((event) => event.type === "iterationFinish")
+    ).toMatchObject({
       status: "completed",
       passed: true,
-      evaluatorResults: [expect.objectContaining({ evaluatorId: "predicate:read" })],
+      evaluatorResults: [
+        expect.objectContaining({ evaluatorId: "predicate:read" }),
+      ],
     });
     expect(events.find((event) => event.type === "runFinish")).toMatchObject({
       iterations: { finished: 2, passed: 2 },

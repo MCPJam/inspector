@@ -1,8 +1,5 @@
 import { createOAuthStateMachine } from "./factory.js";
-import type {
-  MaybePromise,
-  OAuthFlowState,
-} from "./types.js";
+import type { MaybePromise, OAuthFlowState } from "./types.js";
 import type { OAuthStateMachineFactoryConfig } from "./factory.js";
 import {
   createOAuthTraceProjectionContext,
@@ -20,8 +17,7 @@ export type OAuthAuthorizationRequestResult =
       type: "redirect";
     };
 
-export interface OAuthStateMachineRunConfig
-  extends OAuthStateMachineFactoryConfig {
+export interface OAuthStateMachineRunConfig extends OAuthStateMachineFactoryConfig {
   maxSteps?: number;
   /** When true (default), trace snapshots redact secrets. Set false for local dev tooling. */
   sanitizeTrace?: boolean;
@@ -53,7 +49,7 @@ function normalizeError(error: unknown): { message: string } {
 }
 
 export async function runOAuthStateMachine(
-  config: OAuthStateMachineRunConfig,
+  config: OAuthStateMachineRunConfig
 ): Promise<OAuthStateMachineRunResult> {
   const {
     maxSteps = 40,
@@ -70,7 +66,7 @@ export async function runOAuthStateMachine(
   const emitTrace = (
     reason: "state_update" | "redirect" | "error" | "complete",
     state = getState(),
-    context: OAuthTraceProjectionContext = traceProjectionContext,
+    context: OAuthTraceProjectionContext = traceProjectionContext
   ) => {
     onTraceUpdate?.({
       trace: projectOAuthTraceSnapshot({
@@ -198,8 +194,7 @@ export async function runOAuthStateMachine(
         redirected: false,
         state: getState(),
         error: {
-          message:
-            getState().error || `Step ${startingStep} did not advance.`,
+          message: getState().error || `Step ${startingStep} did not advance.`,
         },
       };
     }
@@ -220,7 +215,9 @@ export async function runOAuthStateMachine(
     };
   }
 
-  emitTrace(finalState.currentStep === "complete" ? "complete" : "state_update");
+  emitTrace(
+    finalState.currentStep === "complete" ? "complete" : "state_update"
+  );
   return {
     completed: finalState.currentStep === "complete",
     redirected: false,

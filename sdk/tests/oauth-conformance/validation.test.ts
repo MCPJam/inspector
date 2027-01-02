@@ -26,7 +26,7 @@ describe("normalizeOAuthConformanceConfig CIMD gate", () => {
         serverUrl: "https://example.com/mcp",
         protocolVersion: "2025-06-18",
         registrationStrategy: "cimd",
-      }),
+      })
     ).toThrow(/CIMD registration is not supported/);
   });
 });

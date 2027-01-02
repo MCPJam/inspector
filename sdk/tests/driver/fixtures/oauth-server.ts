@@ -29,15 +29,17 @@ const readBody = (request: http.IncomingMessage): Promise<string> =>
     request.on("error", reject);
   });
 
-export async function startOAuthFixture(options: {
-  authorizationResponse?:
-    | "one"
-    | "duplicate"
-    | "duplicate-state"
-    | "duplicate-state-different"
-    | "plain"
-    | "no-redirect";
-} = {}): Promise<{
+export async function startOAuthFixture(
+  options: {
+    authorizationResponse?:
+      | "one"
+      | "duplicate"
+      | "duplicate-state"
+      | "duplicate-state-different"
+      | "plain"
+      | "no-redirect";
+  } = {}
+): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
@@ -96,7 +98,9 @@ export async function startOAuthFixture(options: {
     }
     if (options.authorizationResponse && target.pathname === "/authorize") {
       if (options.authorizationResponse === "no-redirect") {
-        res.writeHead(200, { "content-type": "text/html" }).end("<html>Sign in</html>");
+        res
+          .writeHead(200, { "content-type": "text/html" })
+          .end("<html>Sign in</html>");
         return;
       }
       const callback = new URL(target.searchParams.get("redirect_uri")!);
@@ -107,7 +111,9 @@ export async function startOAuthFixture(options: {
         callback.searchParams.append("code", "test-code");
       } else if (options.authorizationResponse === "duplicate-state") {
         callback.searchParams.append("state", state);
-      } else if (options.authorizationResponse === "duplicate-state-different") {
+      } else if (
+        options.authorizationResponse === "duplicate-state-different"
+      ) {
         callback.searchParams.append("state", "other-state");
       }
       res.writeHead(302, { location: callback.href }).end();

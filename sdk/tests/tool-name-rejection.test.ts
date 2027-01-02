@@ -8,13 +8,25 @@ import {
 describe("tool name rejections", () => {
   it.each([
     ["Invalid 'tools[0].function.name': must match pattern", "characters"],
-    ["Invalid function 'tools[0].function.name': must match pattern", "characters"],
+    [
+      "Invalid function 'tools[0].function.name': must match pattern",
+      "characters",
+    ],
     ['Invalid tool "tools.15.custom.name": maximum length 128', "length"],
     ["Invalid tool `tools[1].name`: must be unique", "duplicate"],
-    ["Invalid function 'tools[0].function.parameters.name': invalid pattern", undefined],
+    [
+      "Invalid function 'tools[0].function.parameters.name': invalid pattern",
+      undefined,
+    ],
     ["tools.0.name: String should match pattern", "characters"],
-    ["tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'", "characters"],
-    ["tools[0].custom.name: String should have at most 128 characters", "length"],
+    [
+      "tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'",
+      "characters",
+    ],
+    [
+      "tools[0].custom.name: String should have at most 128 characters",
+      "length",
+    ],
     ["tools.0.custom.input_schema.properties.name: invalid pattern", undefined],
     ["tools[2].function_declarations[0].name: maximum length 128", "length"],
     ["Function name contains more than one colon: srv::read", "characters"],
@@ -28,7 +40,10 @@ describe("tool name rejections", () => {
       "Invalid value for tools[0].function.parameters.properties.name",
       undefined,
     ],
-    ["Invalid schema for function 'tool_name': pattern must be a string", undefined],
+    [
+      "Invalid schema for function 'tool_name': pattern must be a string",
+      undefined,
+    ],
     ['Invalid schema for tool "function_name": maximum length 128', undefined],
     ["Invalid schema for tool `tool-name`: invalid regex", undefined],
     ["Unknown tool name", undefined],

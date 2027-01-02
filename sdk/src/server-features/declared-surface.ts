@@ -72,15 +72,23 @@ function restoreDescriptor(item: Rec): DeclaredItem {
 
 function stringList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const out = value.filter((entry): entry is string => typeof entry === "string");
+  const out = value.filter(
+    (entry): entry is string => typeof entry === "string"
+  );
   return out.length > 0 ? out : undefined;
 }
 
 function listHints(value: unknown): DeclaredSurface["listHints"] {
   if (!isRecord(value)) return {};
-  const out: Partial<Record<keyof DeclaredSurface["listHints"], ListCacheHints>> =
-    {};
-  for (const key of ["tools", "resources", "resourceTemplates", "prompts"] as const) {
+  const out: Partial<
+    Record<keyof DeclaredSurface["listHints"], ListCacheHints>
+  > = {};
+  for (const key of [
+    "tools",
+    "resources",
+    "resourceTemplates",
+    "prompts",
+  ] as const) {
     const hint = value[key];
     if (!isRecord(hint)) continue;
     const entry: ListCacheHints = {};
@@ -115,8 +123,18 @@ function keysForDroppedPath(path: string): CoverageKey[] {
   if (/^discovery\.(meta|metaJson)/.test(path)) return ["serverInfo"];
   if (/^discovery/.test(path))
     return ["serverInfo", "capabilities", "instructions"];
-  for (const key of ["resourceTemplates", "resources", "prompts", "skills", "listHints"] as const) {
-    if (path === key || path.startsWith(`${key}[`) || path.startsWith(`${key}.`))
+  for (const key of [
+    "resourceTemplates",
+    "resources",
+    "prompts",
+    "skills",
+    "listHints",
+  ] as const) {
+    if (
+      path === key ||
+      path.startsWith(`${key}[`) ||
+      path.startsWith(`${key}.`)
+    )
       return [key];
   }
   return [];
@@ -134,14 +152,15 @@ function droppedFields(redaction: unknown): string[] {
  */
 function legacyCoverage(server: Rec): Record<CoverageKey, CoverageState> {
   const coverage = Object.fromEntries(
-    COVERAGE_KEYS.map((key) => [key, "not-captured" as CoverageState]),
+    COVERAGE_KEYS.map((key) => [key, "not-captured" as CoverageState])
   ) as Record<CoverageKey, CoverageState>;
   const failed = typeof server.captureError === "string";
   coverage.tools = failed ? "not-captured" : "complete";
   coverage.toolMeta = failed ? "not-captured" : "partial";
   coverage.toolSchemas = failed ? "not-captured" : "partial";
   const discovery = isRecord(server.discovery) ? server.discovery : undefined;
-  if (discovery && isRecord(discovery.serverInfo)) coverage.serverInfo = "partial";
+  if (discovery && isRecord(discovery.serverInfo))
+    coverage.serverInfo = "partial";
   if (discovery && isRecord(discovery.capabilities))
     coverage.capabilities = "partial";
   if (discovery && typeof discovery.instructions === "string")
@@ -158,13 +177,14 @@ function v3Coverage(server: Rec): Record<CoverageKey, CoverageState> {
       value === "complete" || value === "partial" ? value : "not-captured";
   }
   if (typeof server.captureError === "string") {
-    for (const key of COVERAGE_KEYS) coverage[key] = weaker(coverage[key], "partial");
+    for (const key of COVERAGE_KEYS)
+      coverage[key] = weaker(coverage[key], "partial");
   }
   return coverage;
 }
 
 export function toDeclaredSurface(
-  source: DeclaredSurfaceSource,
+  source: DeclaredSurfaceSource
 ): DeclaredSurface | undefined {
   const server = source.snapshot;
   if (!isRecord(server)) return undefined;

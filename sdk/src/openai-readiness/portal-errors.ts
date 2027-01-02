@@ -809,8 +809,8 @@ export const OPENAI_PORTAL_ERRORS_BY_ID: Readonly<
   Record<string, OpenAIPortalErrorDefinition>
 > = Object.freeze(
   Object.fromEntries(
-    OPENAI_PORTAL_ERRORS.map((definition) => [definition.id, definition]),
-  ),
+    OPENAI_PORTAL_ERRORS.map((definition) => [definition.id, definition])
+  )
 );
 
 export type OpenAIPortalErrorId = string;
@@ -846,7 +846,7 @@ export interface OpenAIPortalIssue {
  */
 export function openaiPortalIssue(
   id: OpenAIPortalErrorId,
-  details: Pick<OpenAIPortalIssue, "subject" | "observed" | "expected"> = {},
+  details: Pick<OpenAIPortalIssue, "subject" | "observed" | "expected"> = {}
 ): OpenAIPortalIssue {
   const definition = OPENAI_PORTAL_ERRORS_BY_ID[id];
   if (!definition) {
@@ -865,14 +865,14 @@ export function openaiPortalIssue(
 
 /** Whether any of these issues is one the portal treats as blocking. */
 export function hasBlockingPortalIssue(
-  issues: readonly OpenAIPortalIssue[],
+  issues: readonly OpenAIPortalIssue[]
 ): boolean {
   return issues.some((issue) => issue.severity === "blocking");
 }
 
 /** Group issues by category, for a finding that reports one family at a time. */
 export function groupPortalIssues(
-  issues: readonly OpenAIPortalIssue[],
+  issues: readonly OpenAIPortalIssue[]
 ): Map<OpenAIPortalErrorCategory, OpenAIPortalIssue[]> {
   const grouped = new Map<OpenAIPortalErrorCategory, OpenAIPortalIssue[]>();
   for (const issue of issues) {

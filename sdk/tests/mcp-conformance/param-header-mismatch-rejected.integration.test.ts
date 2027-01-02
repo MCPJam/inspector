@@ -80,14 +80,19 @@ async function run(options: {
     checkIds: [ID],
     readinessIds: [],
     checkTimeout: options.checkTimeout ?? 5_000,
-    ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
+    ...(options.toolCalls
+      ? { fixtures: { toolCalls: options.toolCalls } }
+      : {}),
     ...(options.probe
       ? { paramHeaderMismatchRejectedProbe: options.probe }
       : {}),
     ...(options.customHeaders ? { customHeaders: options.customHeaders } : {}),
     fetchFn: async (input, init) => {
       if (options.status) {
-        return Response.json({ error: "unauthorized" }, { status: options.status });
+        return Response.json(
+          { error: "unauthorized" },
+          { status: options.status }
+        );
       }
       const headers = new Headers(init?.headers);
       const method = headers.get("Mcp-Method");
@@ -145,7 +150,9 @@ async function run(options: {
             if (!sent) {
               sent = true;
               controller.enqueue(
-                new TextEncoder().encode(`data: ${reply}\n${finished ? "\n" : ""}`)
+                new TextEncoder().encode(
+                  `data: ${reply}\n${finished ? "\n" : ""}`
+                )
               );
               return;
             }
@@ -169,7 +176,11 @@ async function run(options: {
         log.push(`tools/call (scripted result) Mcp-Param-Region=${region}`);
         const { id } = JSON.parse(String(init?.body));
         return Response.json(
-          { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "ran" }] } },
+          {
+            jsonrpc: "2.0",
+            id,
+            result: { content: [{ type: "text", text: "ran" }] },
+          },
           { status: options.callResult }
         );
       }
@@ -228,9 +239,18 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
   ])(
     "P1: passes a refusal with HTTP %i and %i: the shape of the refusal is S123's rule",
     async (status, code) => {
-      const { check, log } = await run({ callError: { status, code }, toolCalls: EU });
-      expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
-      expect(check.details).toMatchObject({ httpStatus: status, jsonRpcCode: code });
+      const { check, log } = await run({
+        callError: { status, code },
+        toolCalls: EU,
+      });
+      expect([check.status, check.error?.message]).toEqual([
+        "passed",
+        undefined,
+      ]);
+      expect(check.details).toMatchObject({
+        httpStatus: status,
+        jsonRpcCode: code,
+      });
       expect(calls(log)).toEqual(["tools/call (scripted error)"]);
     }
   );
@@ -285,16 +305,27 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
     ["no JSON-RPC envelope", { error: { code: 123, message: "unavailable" } }],
     [
       "another request's id",
-      { jsonrpc: "2.0", id: 1, error: { code: -32020, message: "Header mismatch" } },
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32020, message: "Header mismatch" },
+      },
     ],
     [
       "a notification",
-      { jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "hi" } },
+      {
+        jsonrpc: "2.0",
+        method: "notifications/message",
+        params: { level: "info", data: "hi" },
+      },
     ],
   ])(
     "fails a 200 whose only error-like body has %s: it is not a reply to the call",
     async (_label, body) => {
-      const { check, log } = await run({ callJson: { status: 200, body }, toolCalls: EU });
+      const { check, log } = await run({
+        callJson: { status: 200, body },
+        toolCalls: EU,
+      });
       expect(check.status).toBe("failed");
       expect(check.error?.message).toContain("no JSON-RPC reply to the call");
       expect(calls(log)).toEqual(["tools/call (scripted body)"]);
@@ -313,7 +344,9 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
       toolCalls: [{ toolName: REGION_TOOL, arguments: {} }],
     });
     expect(verdict(check)).toBe("not-applicable");
-    expect(check.error?.message).toContain("gives a value to an x-mcp-header argument");
+    expect(check.error?.message).toContain(
+      "gives a value to an x-mcp-header argument"
+    );
     expect(calls(log)).toEqual([]);
   });
 
@@ -363,7 +396,9 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
     });
     expect(check.status).toBe("passed");
     expect(calls(log)).toHaveLength(1);
-    expect(check.details).toMatchObject({ expectedHeader: "Mcp-Param-Region: eu" });
+    expect(check.details).toMatchObject({
+      expectedHeader: "Mcp-Param-Region: eu",
+    });
   });
 
   it("uses the check's own tool call instead of the shared tool calls", async () => {
@@ -373,7 +408,9 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
     });
     expect(check.status).toBe("passed");
     expect(calls(log)).toHaveLength(1);
-    expect(check.details).toMatchObject({ expectedHeader: "Mcp-Param-Region: ap" });
+    expect(check.details).toMatchObject({
+      expectedHeader: "Mcp-Param-Region: ap",
+    });
   });
 
   it("does not fall back to the shared tool calls when its own sets no header argument", async () => {
@@ -447,7 +484,11 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
   });
 
   it("could not run when the tool call gets no answer before the check's timer ends", async () => {
-    const { check, log } = await run({ callHangs: true, toolCalls: EU, checkTimeout: 200 });
+    const { check, log } = await run({
+      callHangs: true,
+      toolCalls: EU,
+      checkTimeout: 200,
+    });
     expect(verdict(check)).toBe("could-not-run");
     // The side-effecting call is sent once, not retried.
     expect(calls(log)).toEqual(["tools/call (no answer)"]);
@@ -456,7 +497,10 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
   it.each([200, 400])(
     "could not run when an HTTP %i answer stream breaks before any reply",
     async (status) => {
-      const { check, log } = await run({ callStreamBreaks: status, toolCalls: EU });
+      const { check, log } = await run({
+        callStreamBreaks: status,
+        toolCalls: EU,
+      });
       expect(verdict(check)).toBe("could-not-run");
       expect(check.error?.message).toContain("ended before a JSON-RPC reply");
       expect(calls(log)).toEqual(["tools/call (broken stream)"]);
@@ -487,24 +531,40 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
   it.each([401, 403, 429])(
     "could not run when the call is answered HTTP %i with a JSON-RPC error: the header was never judged",
     async (status) => {
-      const { check, log } = await run({ callError: { status, code: -32001 }, toolCalls: EU });
+      const { check, log } = await run({
+        callError: { status, code: -32001 },
+        toolCalls: EU,
+      });
       expect(verdict(check)).toBe("could-not-run");
-      expect(check.details).toMatchObject({ httpStatus: status, jsonRpcCode: -32001 });
+      expect(check.details).toMatchObject({
+        httpStatus: status,
+        jsonRpcCode: -32001,
+      });
       expect(calls(log)).toEqual(["tools/call (scripted error)"]);
     }
   );
 
   it("reports the missing login when the call is answered 401 with a JSON-RPC error", async () => {
-    const { check } = await run({ callError: { status: 401, code: -32001 }, toolCalls: EU });
+    const { check } = await run({
+      callError: { status: 401, code: -32001 },
+      toolCalls: EU,
+    });
     expect(verdict(check)).toBe("could-not-run");
-    expect(check.details).toMatchObject({ httpStatus: 401, authorizationRequired: true });
+    expect(check.details).toMatchObject({
+      httpStatus: 401,
+      authorizationRequired: true,
+    });
   });
 
   it("could not run when a 502 carries only a JSON-RPC notification, not a reply", async () => {
     const { check } = await run({
       callJson: {
         status: 502,
-        body: { jsonrpc: "2.0", method: "notifications/message", params: { level: "error", data: "down" } },
+        body: {
+          jsonrpc: "2.0",
+          method: "notifications/message",
+          params: { level: "error", data: "down" },
+        },
       },
       toolCalls: EU,
     });
@@ -534,8 +594,10 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
       Object.keys(PROTOCOL_CHECK_INTRUSIVENESS) as MCPCheckId[]
     ).filter((id) => isBackgroundSafeCheck(checkRef("protocol", id)));
     expect(backgroundSafe).not.toContain(ID);
-    expect(PROTOCOL_CHECK_INTRUSIVENESS[ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS]).toBe(
-      "side-effecting"
-    );
+    expect(
+      PROTOCOL_CHECK_INTRUSIVENESS[
+        ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS
+      ]
+    ).toBe("side-effecting");
   });
 });

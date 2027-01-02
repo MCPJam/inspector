@@ -67,7 +67,14 @@ import type {
 const MAX_ERROR_CHARS = 2000;
 
 const LIFECYCLE: ReadonlySet<string> = new Set([
-  "pending", "running", "completed", "failed", "setup_failed", "timed_out", "cancelled", "skipped",
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "setup_failed",
+  "timed_out",
+  "cancelled",
+  "skipped",
 ]);
 
 export type EngineCaseOutcome = {
@@ -84,7 +91,10 @@ export type EngineCaseOutcome = {
 export type ExecuteCaseOnEngineArgs = {
   engine: SuiteFileCaseEngine;
   planned: PlannedCase;
-  base: Omit<SuiteFileCaseRun, "state" | "iterations" | "evaluationConfigHash" | "scorerIds">;
+  base: Omit<
+    SuiteFileCaseRun,
+    "state" | "iterations" | "evaluationConfigHash" | "scorerIds"
+  >;
   manager: MCPClientManager;
   createClientManager: () => MCPClientManager;
   serverIds: readonly string[];
@@ -93,21 +103,34 @@ export type ExecuteCaseOnEngineArgs = {
   iterationTimeoutMs?: number;
   iterationConcurrency?: number;
   /** Builds the case's model for an iteration: the caller's factory, refusal attribution included. */
-  buildModel: (model: string, options: CreateModelOptions, iterationNumber?: number) => LanguageModel;
+  buildModel: (
+    model: string,
+    options: CreateModelOptions,
+    iterationNumber?: number
+  ) => LanguageModel;
   modelOptions: CreateModelOptions;
   signal: AbortSignal;
   /** Meters one iteration before it starts; throws `EvalBillingError` when refused. */
   payIteration?: (iterationNumber: number) => Promise<void>;
   events: EvalRunEvents;
   /** The refusal the case's model calls hit, if any (from the model factory). */
-  refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string };
+  refusalFor: () => {
+    kind?: SuiteFileRefusalAttribution;
+    error?: string;
+    orgPolicyCode?: string;
+  };
   /** A rate limit or outage an iteration's own model calls hit and never recovered from. */
-  transientRefusalFor?: (iterationNumber: number) => SuiteFileRefusalAttribution | undefined;
+  transientRefusalFor?: (
+    iterationNumber: number
+  ) => SuiteFileRefusalAttribution | undefined;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 };
 
 /** The model id without its provider (and MCPJam) prefix, as the app stores it. */
-export function engineModelId(effectiveModel: string, provider: string): string {
+export function engineModelId(
+  effectiveModel: string,
+  provider: string
+): string {
   const unrouted = effectiveModel.replace(/^mcpjam\//, "");
   return unrouted.startsWith(`${provider}/`)
     ? unrouted.slice(provider.length + 1)
@@ -123,7 +146,9 @@ function sanitizeError(error: string | undefined): string | undefined {
 }
 
 function lifecycleOf(status: string): SuiteFileIterationEvidence["status"] {
-  return (LIFECYCLE.has(status) ? status : "failed") as SuiteFileIterationEvidence["status"];
+  return (
+    LIFECYCLE.has(status) ? status : "failed"
+  ) as SuiteFileIterationEvidence["status"];
 }
 
 function legacyResult(
@@ -144,15 +169,27 @@ type ScoreRow = {
   rationale?: string;
 };
 
-type ScoreSummary = { scores: SuiteFileIterationEvidence["scores"]; hash?: string; scorerIds: string[] };
+type ScoreSummary = {
+  scores: SuiteFileIterationEvidence["scores"];
+  hash?: string;
+  scorerIds: string[];
+};
 
-function scoreRows(metadata: Record<string, unknown> | undefined): ScoreSummary {
+function scoreRows(
+  metadata: Record<string, unknown> | undefined
+): ScoreSummary {
   const config = metadata?.evaluationConfig as
-    | { hash?: unknown; definitions?: Array<{ scorerId?: unknown; role?: unknown }> }
+    | {
+        hash?: unknown;
+        definitions?: Array<{ scorerId?: unknown; role?: unknown }>;
+      }
     | undefined;
   const roles = new Map<string, string>();
   for (const definition of config?.definitions ?? []) {
-    if (typeof definition.scorerId === "string" && typeof definition.role === "string") {
+    if (
+      typeof definition.scorerId === "string" &&
+      typeof definition.role === "string"
+    ) {
       roles.set(definition.scorerId, definition.role);
     }
   }
@@ -180,7 +217,10 @@ function scoreRows(metadata: Record<string, unknown> | undefined): ScoreSummary 
 }
 
 /** The calls the app's tool policy gate refused (`metadata.policyBlocks`). */
-function policyBlocksOf(caseId: string, iteration: SuiteFileCaseEngineIteration): SuiteFileToolPolicyBlock[] {
+function policyBlocksOf(
+  caseId: string,
+  iteration: SuiteFileCaseEngineIteration
+): SuiteFileToolPolicyBlock[] {
   const blocks = iteration.metadata?.policyBlocks;
   if (!Array.isArray(blocks)) return [];
   return blocks.flatMap((block: Record<string, unknown>) =>
@@ -208,7 +248,9 @@ function policyBlocksOf(caseId: string, iteration: SuiteFileCaseEngineIteration)
  * The first sign-in challenge the app recorded for the iteration's tool calls
  * (`metadata.toolAuthChallenges`, `evals/tool-auth-challenges.ts`).
  */
-function authRequiredOf(iteration: SuiteFileCaseEngineIteration): SuiteFileAuthRequired | undefined {
+function authRequiredOf(
+  iteration: SuiteFileCaseEngineIteration
+): SuiteFileAuthRequired | undefined {
   const records = iteration.metadata?.toolAuthChallenges;
   if (!Array.isArray(records) || records.length === 0) return undefined;
   const first = records[0] as {
@@ -245,8 +287,12 @@ function stageOf(
 }
 
 /** The app's score rows, as the evaluator results `onEvent` reports. */
-function evaluatorResultsOf(metadata: Record<string, unknown> | undefined): EvaluatorResult[] {
-  const rows: unknown[] = Array.isArray(metadata?.scores) ? metadata.scores : [];
+function evaluatorResultsOf(
+  metadata: Record<string, unknown> | undefined
+): EvaluatorResult[] {
+  const rows: unknown[] = Array.isArray(metadata?.scores)
+    ? metadata.scores
+    : [];
   return rows.flatMap((row) => {
     const parsed = scoreResultSchema.safeParse(row);
     return parsed.success ? [toEvaluatorResult(parsed.data)] : [];
@@ -365,14 +411,22 @@ export async function executeCaseOnEngine(
         provider: planned.model.provider,
       },
       createModel: (iterationNumber) =>
-        args.buildModel(planned.model.effectiveModel, args.modelOptions, iterationNumber),
+        args.buildModel(
+          planned.model.effectiveModel,
+          args.modelOptions,
+          iterationNumber
+        ),
       manager: args.manager,
       createClientManager: args.createClientManager,
       serverIds: args.serverIds,
       ...(args.hostConfig ? { hostConfig: args.hostConfig } : {}),
       ...(args.toolPolicy ? { toolPolicy: args.toolPolicy } : {}),
-      ...(args.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: args.iterationTimeoutMs } : {}),
-      ...(args.iterationConcurrency !== undefined ? { iterationConcurrency: args.iterationConcurrency } : {}),
+      ...(args.iterationTimeoutMs !== undefined
+        ? { iterationTimeoutMs: args.iterationTimeoutMs }
+        : {}),
+      ...(args.iterationConcurrency !== undefined
+        ? { iterationConcurrency: args.iterationConcurrency }
+        : {}),
       signal: args.signal,
       beforeIteration: async (iterationNumber) => {
         try {
@@ -428,7 +482,8 @@ export async function executeCaseOnEngine(
       refusal.error !== undefined && iteration.status !== "completed"
         ? {
             ...iteration,
-            status: iteration.status === "cancelled" ? "failed" : iteration.status,
+            status:
+              iteration.status === "cancelled" ? "failed" : iteration.status,
             error:
               iteration.status === "cancelled" || iteration.error === undefined
                 ? refusal.error
@@ -436,7 +491,8 @@ export async function executeCaseOnEngine(
           }
         : iteration;
     const label = refusal.kind ?? args.transientRefusalFor?.(iterationNumber);
-    if (label !== undefined && iteration.status !== "completed") labels.push(label);
+    if (label !== undefined && iteration.status !== "completed")
+      labels.push(label);
     const observed = observe(caseId, withRefusal, label);
     // As the SDK's own case path reports each iteration (`eval-test-events.ts`):
     // the engine's own status, though the report names a refusal as the cause.
@@ -471,13 +527,20 @@ export async function executeCaseOnEngine(
   }
 
   // One line per challenged server, as the SDK's own case path reports it.
-  const challenged = new Map<string, { first: SuiteFileAuthRequired; iterations: number[] }>();
+  const challenged = new Map<
+    string,
+    { first: SuiteFileAuthRequired; iterations: number[] }
+  >();
   for (const entry of evidence) {
     if (!entry.authRequired) continue;
     const key = entry.authRequired.server ?? "";
     const seen = challenged.get(key);
     if (seen) seen.iterations.push(entry.iterationNumber);
-    else challenged.set(key, { first: entry.authRequired, iterations: [entry.iterationNumber] });
+    else
+      challenged.set(key, {
+        first: entry.authRequired,
+        iterations: [entry.iterationNumber],
+      });
   }
   for (const { first, iterations } of challenged.values()) {
     issues.push({
@@ -500,10 +563,22 @@ export async function executeCaseOnEngine(
   }
   // A model refusal raises the issue the SDK's own case path raises; the
   // metering refusal above already did for billing.
-  if (refusal.kind !== undefined && !(refusal.kind === "billing" && billingRefusal !== undefined)) {
-    issues.push(...refusalIssues([refusal.kind], planned.model, refusal.orgPolicyCode, caseId));
+  if (
+    refusal.kind !== undefined &&
+    !(refusal.kind === "billing" && billingRefusal !== undefined)
+  ) {
+    issues.push(
+      ...refusalIssues(
+        [refusal.kind],
+        planned.model,
+        refusal.orgPolicyCode,
+        caseId
+      )
+    );
   }
-  const state = evidence.some((entry) => ["cancelled", "skipped", "pending"].includes(entry.status))
+  const state = evidence.some((entry) =>
+    ["cancelled", "skipped", "pending"].includes(entry.status)
+  )
     ? "interrupted"
     : "completed";
   const snapshot = planned.test.getEvaluationConfigSnapshot();
@@ -587,7 +662,11 @@ export async function executeCaseOnAppEngine(
   const { plan, planned } = args;
   const model = planned.model;
   const connection = args.credentials.mcpjam;
-  const refusal: { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string } = {};
+  const refusal: {
+    kind?: SuiteFileRefusalAttribution;
+    error?: string;
+    orgPolicyCode?: string;
+  } = {};
   // An iteration's rate limits and outages, as the SDK's own path keeps them
   // (`run-suite-file.ts`): only for the iteration the engine named, and gone
   // once a retry of its calls recovers.
@@ -596,29 +675,34 @@ export async function executeCaseOnAppEngine(
     name: string,
     options: CreateModelOptions,
     iterationNumber?: number
-  ) => attributingModelFactory(
-    args.buildBaseModel,
-    model.rail,
-    (kind, error) => {
-      if (!isTerminalRefusal(kind)) {
-        if (iterationNumber !== undefined) {
-          transient.set(iterationNumber, [...(transient.get(iterationNumber) ?? []), kind]);
+  ) =>
+    attributingModelFactory(
+      args.buildBaseModel,
+      model.rail,
+      (kind, error) => {
+        if (!isTerminalRefusal(kind)) {
+          if (iterationNumber !== undefined) {
+            transient.set(iterationNumber, [
+              ...(transient.get(iterationNumber) ?? []),
+              kind,
+            ]);
+          }
+          return;
         }
-        return;
+        refusal.kind ??= kind;
+        if (kind === "orgPolicy")
+          refusal.orgPolicyCode ??= orgPolicyRefusalCode(error);
+        refusal.error ??=
+          kind === "orgPolicy"
+            ? `${orgPolicyRefusalMessage(model.effectiveModel, refusal.orgPolicyCode)} (${refusalMessage(error)})`
+            : refusalMessage(error);
+        args.onStop(kind);
+        args.caseController.abort(new Error(`stopped: ${refusal.error}`));
+      },
+      () => {
+        if (iterationNumber !== undefined) transient.delete(iterationNumber);
       }
-      refusal.kind ??= kind;
-      if (kind === "orgPolicy") refusal.orgPolicyCode ??= orgPolicyRefusalCode(error);
-      refusal.error ??=
-        kind === "orgPolicy"
-          ? `${orgPolicyRefusalMessage(model.effectiveModel, refusal.orgPolicyCode)} (${refusalMessage(error)})`
-          : refusalMessage(error);
-      args.onStop(kind);
-      args.caseController.abort(new Error(`stopped: ${refusal.error}`));
-    },
-    () => {
-      if (iterationNumber !== undefined) transient.delete(iterationNumber);
-    }
-  )(name, options);
+    )(name, options);
   const prompts = planned.testCase.steps.filter(
     (step) => step.kind === "prompt"
   );
@@ -632,7 +716,9 @@ export async function executeCaseOnAppEngine(
     hostConfig: hostConfigFor(plan),
     ...(plan.toolPolicy ? { toolPolicy: plan.toolPolicy } : {}),
     // The app's own iteration limit applies unless the caller set one.
-    ...(args.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: args.iterationTimeoutMs } : {}),
+    ...(args.iterationTimeoutMs !== undefined
+      ? { iterationTimeoutMs: args.iterationTimeoutMs }
+      : {}),
     iterationConcurrency: plan.settings.concurrency,
     buildModel,
     modelOptions: {
@@ -665,7 +751,8 @@ export async function executeCaseOnAppEngine(
     },
     events: args.events,
     refusalFor: () => refusal,
-    transientRefusalFor: (iterationNumber) => transient.get(iterationNumber)?.[0],
+    transientRefusalFor: (iterationNumber) =>
+      transient.get(iterationNumber)?.[0],
     onStop: args.onStop,
   });
 }

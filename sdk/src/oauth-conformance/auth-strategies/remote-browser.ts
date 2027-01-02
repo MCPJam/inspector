@@ -81,18 +81,17 @@ export interface RemoteBrowserAuthorizationControllerOptions {
 }
 
 export function createRemoteBrowserAuthorizationController(
-  options: RemoteBrowserAuthorizationControllerOptions,
+  options: RemoteBrowserAuthorizationControllerOptions
 ): RemoteBrowserAuthorizationController {
   if (!options.redirectUrl) {
     throw new Error(
-      "redirectUrl is required for remote-browser OAuth conformance sessions",
+      "redirectUrl is required for remote-browser OAuth conformance sessions"
     );
   }
   const redirectUrl = options.redirectUrl;
 
   let resolveAuthUrl:
-    | ((input: RemoteBrowserAuthorizationInput) => void)
-    | undefined;
+    ((input: RemoteBrowserAuthorizationInput) => void) | undefined;
   let rejectAuthUrl: ((error: Error) => void) | undefined;
   let authUrlSettled = false;
 
@@ -106,7 +105,7 @@ export function createRemoteBrowserAuthorizationController(
         authUrlSettled = true;
         reject(error);
       };
-    },
+    }
   );
   // Prevent unhandled-rejection warnings if the host never awaits it (e.g.
   // the OAuth flow completes without needing user authorization).
@@ -145,7 +144,7 @@ export function createRemoteBrowserAuthorizationController(
       }
       if (activeExpectedState !== undefined && state !== activeExpectedState) {
         const err = new Error(
-          `Authorization state mismatch. Expected ${activeExpectedState}, received ${state ?? "missing"}`,
+          `Authorization state mismatch. Expected ${activeExpectedState}, received ${state ?? "missing"}`
         );
         pendingReject?.(err);
         clearPending();
@@ -177,7 +176,7 @@ export function createRemoteBrowserAuthorizationController(
         }) {
           if (pendingResolve || pendingReject) {
             throw new Error(
-              "Remote-browser authorization is already in progress",
+              "Remote-browser authorization is already in progress"
             );
           }
           activeExpectedState = expectedState;
@@ -199,12 +198,12 @@ export function createRemoteBrowserAuthorizationController(
                   clearPending();
                   reject(
                     new Error(
-                      `Remote-browser authorization timed out after ${effective}ms`,
-                    ),
+                      `Remote-browser authorization timed out after ${effective}ms`
+                    )
                   );
                 }, effective);
               }
-            },
+            }
           );
           // Attach a no-op handler to suppress "unhandled rejection" warnings
           // when the session is aborted before the caller awaits codePromise.
@@ -219,7 +218,9 @@ export function createRemoteBrowserAuthorizationController(
         },
         async stop() {
           if (pendingReject) {
-            pendingReject(new Error("Remote-browser authorization session closed"));
+            pendingReject(
+              new Error("Remote-browser authorization session closed")
+            );
           }
           clearPending();
         },

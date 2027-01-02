@@ -31,13 +31,30 @@ describe("directory submission eval client methods", () => {
   it("call each route with the body it takes", async () => {
     const { client, requests } = recordingClient();
     await client.getDirectorySubmissionEvals(SCOPE);
-    await client.setDirectorySubmissionEvals({ ...SCOPE, expectedRevision: 4, suiteId: "suite-1", runId: "run-1", idempotencyKey: "k" });
+    await client.setDirectorySubmissionEvals({
+      ...SCOPE,
+      expectedRevision: 4,
+      suiteId: "suite-1",
+      runId: "run-1",
+      idempotencyKey: "k",
+    });
     await client.importDirectorySubmissionTestCases(SCOPE);
-    await client.importDirectorySubmissionTestCases({ ...SCOPE, pluginVersionId: "ver-1" });
+    await client.importDirectorySubmissionTestCases({
+      ...SCOPE,
+      pluginVersionId: "ver-1",
+    });
     await client.exportDirectorySubmissionTestCases(SCOPE);
     expect(requests).toEqual([
       { key: `GET ${ONE}/evals`, body: undefined },
-      { key: `PATCH ${ONE}/evals`, body: { expectedRevision: 4, suiteId: "suite-1", runId: "run-1", idempotencyKey: "k" } },
+      {
+        key: `PATCH ${ONE}/evals`,
+        body: {
+          expectedRevision: 4,
+          suiteId: "suite-1",
+          runId: "run-1",
+          idempotencyKey: "k",
+        },
+      },
       { key: `POST ${ONE}/evals/import`, body: {} },
       { key: `POST ${ONE}/evals/import`, body: { pluginVersionId: "ver-1" } },
       { key: `GET ${ONE}/evals/export`, body: undefined },
@@ -47,7 +64,12 @@ describe("directory submission eval client methods", () => {
   it("keeps null, which unlinks, and sends no field the strict body does not take", async () => {
     const { client, requests } = recordingClient();
     const extra = { title: "never sent" };
-    await client.setDirectorySubmissionEvals({ ...SCOPE, expectedRevision: 4, suiteId: null, ...extra });
+    await client.setDirectorySubmissionEvals({
+      ...SCOPE,
+      expectedRevision: 4,
+      suiteId: null,
+      ...extra,
+    });
     expect(requests[0]!.body).toEqual({ expectedRevision: 4, suiteId: null });
   });
 
@@ -57,11 +79,20 @@ describe("directory submission eval client methods", () => {
       message: "Someone changed this submission since you read it.",
       details: { currentRevision: 7, conflictingKeys: ["evalSuite"] },
     };
-    const { client } = recordingClient(() => Response.json(refusal, { status: 409 }));
+    const { client } = recordingClient(() =>
+      Response.json(refusal, { status: 409 })
+    );
     const error = await client
-      .setDirectorySubmissionEvals({ ...SCOPE, expectedRevision: 4, runId: null })
+      .setDirectorySubmissionEvals({
+        ...SCOPE,
+        expectedRevision: 4,
+        runId: null,
+      })
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PlatformApiError);
-    expect(directorySubmissionConflict(error)).toEqual({ currentRevision: 7, conflictingKeys: ["evalSuite"] });
+    expect(directorySubmissionConflict(error)).toEqual({
+      currentRevision: 7,
+      conflictingKeys: ["evalSuite"],
+    });
   });
 });

@@ -190,7 +190,7 @@ export interface ClaudeReadinessInput extends DirectoryReviewerRunInput {
 /** Inputs a caller could supply to close a lane's gaps, by lane. */
 function missingInputsFor(
   lane: ClaudeReadinessLane,
-  findings: ClaudeReadinessFinding[],
+  findings: ClaudeReadinessFinding[]
 ): string[] {
   return findings
     .filter((finding) => finding.lane === lane)
@@ -202,9 +202,11 @@ function missingInputsFor(
 }
 
 const LANE_SUMMARIES: Record<ClaudeReadinessLane, string> = {
-  "runtime-compatibility": "whether Claude can connect, authenticate and render",
+  "runtime-compatibility":
+    "whether Claude can connect, authenticate and render",
   "directory-policy": "the deterministic submission and review requirements",
-  "optional-features": "capability badges; nothing here can make a connector unready",
+  "optional-features":
+    "capability badges; nothing here can make a connector unready",
   "submission-artifacts": "listing fields, screenshots and attestations",
   "experience-insights": "heuristics and observations for a human to weigh",
 };
@@ -212,19 +214,19 @@ const LANE_SUMMARIES: Record<ClaudeReadinessLane, string> = {
 function summarizeLane(
   lane: ClaudeReadinessLane,
   status: ClaudeReadinessLaneResult["status"],
-  findings: ClaudeReadinessFinding[],
+  findings: ClaudeReadinessFinding[]
 ): string {
   const violations = findings.filter(
     (finding) =>
       finding.status === "violated" &&
-      (finding.class === "required" || finding.class === "runtime-blocker"),
+      (finding.class === "required" || finding.class === "runtime-blocker")
   );
   if (status === "not-ready") {
     return `${violations.length} requirement(s) unmet — ${LANE_SUMMARIES[lane]}.`;
   }
   if (status === "incomplete") {
     const unevaluated = findings.filter(
-      (finding) => finding.status === "not-evaluated",
+      (finding) => finding.status === "not-evaluated"
     ).length;
     return unevaluated > 0
       ? `${unevaluated} requirement(s) not evaluated — ${LANE_SUMMARIES[lane]}.`
@@ -244,7 +246,7 @@ function summarizeLane(
  * evidence for.
  */
 export function gradeClaudeReadiness(
-  input: ClaudeReadinessInput,
+  input: ClaudeReadinessInput
 ): ClaudeReadinessResult {
   const stamp = { evaluatedAt: input.evaluatedAt };
 
@@ -260,7 +262,10 @@ export function gradeClaudeReadiness(
     claudeSubmissionEvidenceFromAnswers(input.submissionAnswers);
   const parsedProfile =
     answers || input.submissionProfile === undefined
-      ? { profile: undefined as ClaudeSubmissionProfile | undefined, issues: [] }
+      ? {
+          profile: undefined as ClaudeSubmissionProfile | undefined,
+          issues: [],
+        }
       : parseClaudeSubmissionProfile(input.submissionProfile);
 
   // ONE merged view, shared by both check modules.
@@ -300,7 +305,7 @@ export function gradeClaudeReadiness(
       claimedFeatures: input.claimedFeatures,
       lazyAuthProbe,
     },
-    stamp,
+    stamp
   );
 
   const intrusiveMode = resolveClaudeIntrusiveMode(input.intrusive, {
@@ -315,47 +320,47 @@ export function gradeClaudeReadiness(
   };
   const graded: ClaudeReadinessFinding[] = enforceCapabilityGate(
     [
-    ...runClaudeEndpointChecks(input.endpoint, stamp),
-    ...auth.findings,
-    ...runClaudeToolChecks(input.tools, stamp, listing),
-    runClaudeCrossToolScan(input.tools, stamp, listing),
-    ...runClaudeDecisionChecks(input, stamp, listing),
-    ...runClaudeAppsChecks(input.apps, stamp),
-    ...runClaudeSubmissionChecks(
-      {
-        answers,
-        profile: parsedProfile.profile,
-        profileIssues: parsedProfile.issues,
-        observedAuthMode: input.observedAuthMode,
-        auth: authEvidence,
-      },
-      stamp,
-    ),
-    ...runClaudeDeclarationChecks(
-      { answers, tools: input.tools, listing },
-      stamp,
-    ),
-    ...runClaudeAnswerStepChecks(answers, stamp),
-    ...runClaudeReviewerChecks(input, stamp),
-    ...optional.findings,
-    ...gradeClaudeIntrusiveObservations(
-      intrusiveMode,
-      input.intrusiveObservations ?? {},
-      stamp,
-    ),
-    // LAST, and inside the capability gate like everything else. The mapper
-    // can only emit `heuristic`/`manual-review` findings in
-    // `experience-insights`, which is not a required lane — so their position
-    // in this list cannot change a verdict. They are appended rather than
-    // interleaved purely so a reader scanning the findings sees the
-    // deterministic inventory first. A model that read a server this run
-    // could not use read nothing, so its observations are not published.
-    ...mapClaudeObservationsToFindings(
-      input.serverFailure ? undefined : input.llmObservations?.envelope,
-      stamp,
-    ),
+      ...runClaudeEndpointChecks(input.endpoint, stamp),
+      ...auth.findings,
+      ...runClaudeToolChecks(input.tools, stamp, listing),
+      runClaudeCrossToolScan(input.tools, stamp, listing),
+      ...runClaudeDecisionChecks(input, stamp, listing),
+      ...runClaudeAppsChecks(input.apps, stamp),
+      ...runClaudeSubmissionChecks(
+        {
+          answers,
+          profile: parsedProfile.profile,
+          profileIssues: parsedProfile.issues,
+          observedAuthMode: input.observedAuthMode,
+          auth: authEvidence,
+        },
+        stamp
+      ),
+      ...runClaudeDeclarationChecks(
+        { answers, tools: input.tools, listing },
+        stamp
+      ),
+      ...runClaudeAnswerStepChecks(answers, stamp),
+      ...runClaudeReviewerChecks(input, stamp),
+      ...optional.findings,
+      ...gradeClaudeIntrusiveObservations(
+        intrusiveMode,
+        input.intrusiveObservations ?? {},
+        stamp
+      ),
+      // LAST, and inside the capability gate like everything else. The mapper
+      // can only emit `heuristic`/`manual-review` findings in
+      // `experience-insights`, which is not a required lane — so their position
+      // in this list cannot change a verdict. They are appended rather than
+      // interleaved purely so a reader scanning the findings sees the
+      // deterministic inventory first. A model that read a server this run
+      // could not use read nothing, so its observations are not published.
+      ...mapClaudeObservationsToFindings(
+        input.serverFailure ? undefined : input.llmObservations?.envelope,
+        stamp
+      ),
     ],
-    input.capabilities,
+    input.capabilities
   );
   // After the capability gate and the reviewer-only rule: when either applies
   // beside a server failure, the server is the one to fix.
@@ -371,20 +376,22 @@ export function gradeClaudeReadiness(
 
   const badges: ClaudeCapabilityBadge[] = [...auth.badges, ...optional.badges];
 
-  const lanes: ClaudeReadinessLaneResult[] = CLAUDE_READINESS_LANES.map((lane) => {
-    const laneFindings = findings.filter((finding) => finding.lane === lane);
-    const status = decideLaneStatus(laneFindings);
-    return {
-      lane,
-      status,
-      summary: summarizeLane(lane, status, laneFindings),
-      coverage: summarizeLaneCoverage(
+  const lanes: ClaudeReadinessLaneResult[] = CLAUDE_READINESS_LANES.map(
+    (lane) => {
+      const laneFindings = findings.filter((finding) => finding.lane === lane);
+      const status = decideLaneStatus(laneFindings);
+      return {
         lane,
-        laneFindings,
-        missingInputsFor(lane, findings),
-      ),
-    };
-  });
+        status,
+        summary: summarizeLane(lane, status, laneFindings),
+        coverage: summarizeLaneCoverage(
+          lane,
+          laneFindings,
+          missingInputsFor(lane, findings)
+        ),
+      };
+    }
+  );
 
   const status = rollUpLaneStatus(lanes);
 
@@ -411,7 +418,7 @@ export function gradeClaudeReadiness(
 function buildRunSummary(
   status: ClaudeReadinessResult["status"],
   lanes: ClaudeReadinessLaneResult[],
-  serverFailure?: ClaudeServerFailure,
+  serverFailure?: ClaudeServerFailure
 ): string {
   // An outage is the gap to close first: every input the lanes name is one
   // the server would have supplied. A refused session is not summarized
@@ -423,7 +430,7 @@ function buildRunSummary(
   // decides the verdict from `CLAUDE_REQUIRED_LANES`, and a second copy here
   // would let the summary name the wrong lanes after a change to that set.
   const required = lanes.filter((lane) =>
-    CLAUDE_REQUIRED_LANES.includes(lane.lane),
+    CLAUDE_REQUIRED_LANES.includes(lane.lane)
   );
   if (status === "not-ready") {
     const failing = required
@@ -446,11 +453,9 @@ function buildRunSummary(
     // it — and on a connector whose ONLY gap was intrusive, that is exactly
     // what a clean report told the reader to do.
     const suggestable = unique.filter(
-      (input) => !CLAUDE_GATED_INPUTS.includes(input),
+      (input) => !CLAUDE_GATED_INPUTS.includes(input)
     );
-    const gated = unique.filter((input) =>
-      CLAUDE_GATED_INPUTS.includes(input),
-    );
+    const gated = unique.filter((input) => CLAUDE_GATED_INPUTS.includes(input));
     const gatedNote =
       gated.length > 0
         ? gated.length === 1

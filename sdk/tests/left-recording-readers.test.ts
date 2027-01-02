@@ -60,7 +60,12 @@ describe("gates read left_recording iterations", () => {
       complete: true,
       items: [
         { id: "i1", status: "completed", tokensUsed: 10, scores: [row(true)] },
-        { id: "i2", status: "left_recording", tokensUsed: 7, scores: [row(false)] },
+        {
+          id: "i2",
+          status: "left_recording",
+          tokensUsed: 7,
+          scores: [row(false)],
+        },
       ].map((item) => ({
         ...item,
         evaluationConfig: { definitions: [definition] },
@@ -143,16 +148,25 @@ describe("a decision summary reads a left_recording iteration", () => {
   const corpus = JSON.parse(
     readFileSync(
       fileURLToPath(
-        new URL("./fixtures/eval-run-decision-summary-fixtures.json", import.meta.url)
+        new URL(
+          "./fixtures/eval-run-decision-summary-fixtures.json",
+          import.meta.url
+        )
       ),
       "utf8"
     )
-  ) as { cases: Array<{ __name: string; input: EvalRunDecisionAssemblyInput }> };
+  ) as {
+    cases: Array<{ __name: string; input: EvalRunDecisionAssemblyInput }>;
+  };
 
   it("tells the reader to update the case, and names the outcome", () => {
     const input = structuredClone(
-      corpus.cases.find((entry) => entry.__name === "policy-block-is-not-a-failure")!.input
-    ) as EvalRunDecisionAssemblyInput & { iterations: Array<Record<string, unknown>> };
+      corpus.cases.find(
+        (entry) => entry.__name === "policy-block-is-not-a-failure"
+      )!.input
+    ) as EvalRunDecisionAssemblyInput & {
+      iterations: Array<Record<string, unknown>>;
+    };
     input.iterations[0]!.status = "left_recording";
     input.iterations[0]!.result = "failed";
 
@@ -160,6 +174,8 @@ describe("a decision summary reads a left_recording iteration", () => {
     const item = summary.diagnostics.items[0]!;
     expect(item.status).toBe("left_recording");
     expect(item.nextAction).toBe(DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION);
-    expect(formatEvalRunDecisionSummary(summary)).toContain("— left the recording");
+    expect(formatEvalRunDecisionSummary(summary)).toContain(
+      "— left the recording"
+    );
   });
 });

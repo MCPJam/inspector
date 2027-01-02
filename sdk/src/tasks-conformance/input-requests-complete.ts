@@ -1,4 +1,8 @@
-import { TERMINAL_STATUSES, findRawTaskStates, sentRequestIds } from "./evidence.js";
+import {
+  TERMINAL_STATUSES,
+  findRawTaskStates,
+  sentRequestIds,
+} from "./evidence.js";
 import {
   couldNotRun,
   errorMessage,
@@ -20,7 +24,10 @@ export const INPUT_REQUESTS_COMPLETE_ID =
  * `input_required` for a moment (the acknowledgement is eventually
  * consistent, tasks.md:377), so only the answers before it are graded.
  */
-function answersBeforeFirstUpdate(sent: unknown[], received: unknown[]): number {
+function answersBeforeFirstUpdate(
+  sent: unknown[],
+  received: unknown[]
+): number {
   const updateIds = sentRequestIds(sent, "tasks/update");
   const index = received.findIndex(
     (message) =>

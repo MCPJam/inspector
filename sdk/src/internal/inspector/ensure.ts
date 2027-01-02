@@ -45,7 +45,7 @@ export interface EnsureInspectorResult {
 }
 
 export async function ensureInspector(
-  options: EnsureInspectorOptions = {},
+  options: EnsureInspectorOptions = {}
 ): Promise<EnsureInspectorResult> {
   const baseUrl = normalizeInspectorBaseUrl(options.baseUrl);
   const explicitFrontendUrl =
@@ -57,11 +57,15 @@ export async function ensureInspector(
   if (health.healthy) {
     const browserBaseUrl =
       explicitFrontendUrl ??
-      (await resolveInspectorBrowserBaseUrlForHealth(baseUrl, health.frontendUrl, {
-        hasActiveClient: health.hasActiveClient,
-        openBrowser: options.openBrowser === true,
-        skipDiscovery: options.skipDiscovery,
-      }));
+      (await resolveInspectorBrowserBaseUrlForHealth(
+        baseUrl,
+        health.frontendUrl,
+        {
+          hasActiveClient: health.hasActiveClient,
+          openBrowser: options.openBrowser === true,
+          skipDiscovery: options.skipDiscovery,
+        }
+      ));
     const url = buildInspectorUrl(browserBaseUrl, options.tab);
     if (options.openBrowser && !health.hasActiveClient) {
       openUrl(
@@ -79,14 +83,14 @@ export async function ensureInspector(
 
   if (!options.startIfNeeded) {
     throw operationalError(
-      "Inspector is not running. Run `mcpjam inspector open` first or pass an Inspector-backed option that starts it.",
+      "Inspector is not running. Run `mcpjam inspector open` first or pass an Inspector-backed option that starts it."
     );
   }
 
   await startInspector(
     baseUrl,
     options.timeoutMs ?? DEFAULT_START_TIMEOUT_MS,
-    options.resolveStartScriptPath,
+    options.resolveStartScriptPath
   );
   clearInspectorSessionTokenCache(baseUrl);
 
@@ -100,7 +104,7 @@ export async function ensureInspector(
         hasActiveClient: startedHealth.hasActiveClient,
         openBrowser: options.openBrowser === true,
         skipDiscovery: options.skipDiscovery,
-      },
+      }
     ));
   const url = buildInspectorUrl(browserBaseUrl, options.tab);
 
@@ -139,7 +143,7 @@ export interface EnsureInspectorBackendResult {
  * which would wrongly block a render that never touches the browser UI.
  */
 export async function ensureInspectorBackend(
-  options: EnsureInspectorBackendOptions = {},
+  options: EnsureInspectorBackendOptions = {}
 ): Promise<EnsureInspectorBackendResult> {
   const baseUrl = normalizeInspectorBaseUrl(options.baseUrl);
 
@@ -150,14 +154,14 @@ export async function ensureInspectorBackend(
 
   if (!options.startIfNeeded) {
     throw operationalError(
-      "Inspector is not running. Run `mcpjam inspector open` first or pass an Inspector-backed option that starts it.",
+      "Inspector is not running. Run `mcpjam inspector open` first or pass an Inspector-backed option that starts it."
     );
   }
 
   await startInspector(
     baseUrl,
     options.timeoutMs ?? DEFAULT_START_TIMEOUT_MS,
-    options.resolveStartScriptPath,
+    options.resolveStartScriptPath
   );
   clearInspectorSessionTokenCache(baseUrl);
 
@@ -170,7 +174,7 @@ export async function ensureInspectorBackend(
 }
 
 export async function stopInspector(
-  baseUrl: string,
+  baseUrl: string
 ): Promise<{ stopped: boolean; baseUrl: string }> {
   const normalized = normalizeInspectorBaseUrl(baseUrl);
 

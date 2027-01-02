@@ -125,7 +125,9 @@ export async function watchPollDelivery(args: {
   const { manager, serverId, listener, deadlineMs, signal } = args;
   let cursor = listener.cursor;
   let nextPollMs = listener.nextPollMs;
-  const baseline = new Set(listener.nullCursorEvents.map((event) => event.eventId));
+  const baseline = new Set(
+    listener.nullCursorEvents.map((event) => event.eventId)
+  );
   let pollsMade = 0;
 
   while (Date.now() < deadlineMs) {
@@ -144,11 +146,16 @@ export async function watchPollDelivery(args: {
     try {
       const remaining = Math.max(1, deadlineMs - Date.now());
       const page = await withDeadline(
-        (pollSignal) => manager.pollServerEvents(serverId, {
-          name: listener.descriptor.name,
-          arguments: listener.arguments,
-          cursor,
-        }, { signal: pollSignal, timeout: remaining }),
+        (pollSignal) =>
+          manager.pollServerEvents(
+            serverId,
+            {
+              name: listener.descriptor.name,
+              arguments: listener.arguments,
+              cursor,
+            },
+            { signal: pollSignal, timeout: remaining }
+          ),
         remaining,
         () => null,
         signal
@@ -222,7 +229,14 @@ export async function preparePushListener(args: {
   previousIds?: ReadonlySet<string>;
   signal?: AbortSignal;
 }): Promise<PreparedPushListener> {
-  const { manager, serverId, descriptor, arguments: eventArgs, maxLifetimeMs, signal } = args;
+  const {
+    manager,
+    serverId,
+    descriptor,
+    arguments: eventArgs,
+    maxLifetimeMs,
+    signal,
+  } = args;
   const controller = new AbortController();
   const onParentAbort = () => controller.abort();
   signal?.addEventListener("abort", onParentAbort, { once: true });
@@ -238,8 +252,11 @@ export async function preparePushListener(args: {
   let resolveDelivery: (() => void) | undefined;
 
   let activeReceived = false;
-  const activeHandler = (notification: { params?: Record<string, unknown> }) => {
-    const meta = notification.params?._meta as Record<string, unknown> | undefined;
+  const activeHandler = (notification: {
+    params?: Record<string, unknown>;
+  }) => {
+    const meta = notification.params?._meta as
+      Record<string, unknown> | undefined;
     if (
       requestId !== undefined &&
       meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY] === requestId
@@ -269,7 +286,11 @@ export async function preparePushListener(args: {
     } catch {
       return;
     }
-    if (occurrence.name !== descriptor.name || args.previousIds?.has(occurrence.eventId)) return;
+    if (
+      occurrence.name !== descriptor.name ||
+      args.previousIds?.has(occurrence.eventId)
+    )
+      return;
     if (!delivery) {
       delivery = {
         mode: "push",
@@ -287,8 +308,11 @@ export async function preparePushListener(args: {
     }
   };
 
-  const heartbeatHandler = (notification: { params?: Record<string, unknown> }) => {
-    const meta = notification.params?._meta as Record<string, unknown> | undefined;
+  const heartbeatHandler = (notification: {
+    params?: Record<string, unknown>;
+  }) => {
+    const meta = notification.params?._meta as
+      Record<string, unknown> | undefined;
     if (
       requestId !== undefined &&
       meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY] === requestId
@@ -345,7 +369,10 @@ export async function preparePushListener(args: {
   const activation = new AbortController();
   await Promise.race([
     ready,
-    sleepWithSignal(2_000, AbortSignal.any([activation.signal, controller.signal])),
+    sleepWithSignal(
+      2_000,
+      AbortSignal.any([activation.signal, controller.signal])
+    ),
   ]);
   activation.abort();
 
@@ -419,7 +446,8 @@ export async function preparePushListener(args: {
         return {
           status: "error",
           heartbeats,
-          error: afterErr instanceof Error ? afterErr.message : String(afterErr),
+          error:
+            afterErr instanceof Error ? afterErr.message : String(afterErr),
         };
       }
       return { status: "timeout", heartbeats };
@@ -459,9 +487,10 @@ export async function watchWebhookDelivery(args: {
   let after = args.baselineSequence;
   const findFresh = async (): Promise<ReceiverObservation | undefined> => {
     const all = await receiver.getObservations(slotId);
-    const fresh = after === undefined || all.at(-1)?.seq === undefined
-      ? all.slice(baselineObservationCount)
-      : all.filter((o) => (o.seq ?? 0) > (after ?? 0));
+    const fresh =
+      after === undefined || all.at(-1)?.seq === undefined
+        ? all.slice(baselineObservationCount)
+        : all.filter((o) => (o.seq ?? 0) > (after ?? 0));
     after = all.at(-1)?.seq ?? after;
     return fresh.find(
       (o) =>
@@ -477,7 +506,10 @@ export async function watchWebhookDelivery(args: {
     if (receiver.waitForObservation && after !== undefined) {
       await receiver.waitForObservation(slotId, after, deadlineMs, signal);
     } else {
-      await sleepWithSignal(Math.min(intervalMs, Math.max(0, deadlineMs - Date.now())), signal);
+      await sleepWithSignal(
+        Math.min(intervalMs, Math.max(0, deadlineMs - Date.now())),
+        signal
+      );
     }
     if (signal?.aborted) {
       const rejections = (await receiver.getRejections(slotId)).slice(

@@ -210,8 +210,8 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
       );
       const result = await run(fake, protocolVersion);
       expect(result.steps.filter(({ step }) => step === CHECK)).toHaveLength(1);
-      const reported = toConformanceReport(result).groups.flatMap(
-        ({ cases }) => cases.filter(({ id }) => id === CHECK)
+      const reported = toConformanceReport(result).groups.flatMap(({ cases }) =>
+        cases.filter(({ id }) => id === CHECK)
       );
       expect(reported).toHaveLength(1);
       expect(reported[0]?.status).toBe(isModern ? "failed" : "skipped");

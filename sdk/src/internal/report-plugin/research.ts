@@ -1,11 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { PlatformApiClient } from "../../platform/client.js";
-import { appOnly, readOnly, REPORT_WORKSPACE, reportResult } from "../report-plugin.js";
+import {
+  appOnly,
+  readOnly,
+  REPORT_WORKSPACE,
+  reportResult,
+} from "../report-plugin.js";
 import { projectRef, reportId, readReport, summary } from "./read.js";
 import type { ReportConsent } from "./consent.js";
 
-export type ReportClientResolver = () => PlatformApiClient | Promise<PlatformApiClient>;
+export type ReportClientResolver = () =>
+  PlatformApiClient | Promise<PlatformApiClient>;
 const web = z.url({ protocol: /^https?$/ }).max(2048);
 const entry = projectRef.extend({
   serverId: reportId,
@@ -25,20 +31,31 @@ export const mutation = {
   destructiveHint: false,
   openWorldHint: false,
 };
-export const status = (r: Awaited<ReturnType<PlatformApiClient["getReport"]>>) => ({
+export const status = (
+  r: Awaited<ReturnType<PlatformApiClient["getReport"]>>
+) => ({
   view: "status",
   report: summary(r),
   planningRevision: r.planningRevision ?? 0,
   version: r.documentVersion,
 });
-async function allowedServer(c: PlatformApiClient, args: z.infer<typeof entry>) {
+async function allowedServer(
+  c: PlatformApiClient,
+  args: z.infer<typeof entry>
+) {
   const page = await c.listProjectServers({ projectId: args.projectId });
   if (
     !page.items.some(
-      (s) => s.id === args.serverId && s.projectId === args.projectId && s.enabled && s.url
+      (s) =>
+        s.id === args.serverId &&
+        s.projectId === args.projectId &&
+        s.enabled &&
+        s.url
     )
   ) {
-    throw new Error("Choose an enabled, cloud-reachable server saved in this project.");
+    throw new Error(
+      "Choose an enabled, cloud-reachable server saved in this project."
+    );
   }
 }
 export function registerResearch(
@@ -110,7 +127,13 @@ export function registerResearch(
       }),
     },
     async ({ action, values }, ctx) =>
-      consent.prepare(server, ctx, (await (await resolve()).getMe()).id, action, values)
+      consent.prepare(
+        server,
+        ctx,
+        (await (await resolve()).getMe()).id,
+        action,
+        values
+      )
   );
   server.registerTool(
     "begin_report",
@@ -133,7 +156,10 @@ export function registerResearch(
         receipt,
         async () => {
           const r = await c.createReport(args);
-          return reportResult({ ...status(r), committed: true }, "Coverage research started.");
+          return reportResult(
+            { ...status(r), committed: true },
+            "Coverage research started."
+          );
         }
       );
     }
@@ -154,7 +180,9 @@ export function registerResearch(
         r.planning?.step !== "inventory_review" ||
         r.planningRevision !== args.expectedPlanningRevision
       ) {
-        throw new Error("Save and review the current inventory before approving it.");
+        throw new Error(
+          "Save and review the current inventory before approving it."
+        );
       }
       return consent.ask(
         server,
@@ -170,7 +198,10 @@ export function registerResearch(
             step: "inventory_review",
             action: "approve",
           });
-          return reportResult({ ...status(updated), committed: true }, "Inventory approved.");
+          return reportResult(
+            { ...status(updated), committed: true },
+            "Inventory approved."
+          );
         }
       );
     }

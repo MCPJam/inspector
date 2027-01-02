@@ -65,14 +65,14 @@ export interface DirectoryFindingConstructors<
   satisfied(
     definition: DirectoryCheckDefinition<Lane, SourceRef, Capability>,
     stamp: DirectoryCheckStamp,
-    details?: Record<string, unknown>,
+    details?: Record<string, unknown>
   ): DirectoryReadinessFinding<Lane, SourceRef, Capability>;
 
   violated(
     definition: DirectoryCheckDefinition<Lane, SourceRef, Capability>,
     stamp: DirectoryCheckStamp,
     remediation: string,
-    details?: Record<string, unknown>,
+    details?: Record<string, unknown>
   ): DirectoryReadinessFinding<Lane, SourceRef, Capability>;
 
   /**
@@ -87,7 +87,7 @@ export interface DirectoryFindingConstructors<
     definition: DirectoryCheckDefinition<Lane, SourceRef, Capability>,
     stamp: DirectoryCheckStamp,
     reason: string,
-    details?: Record<string, unknown>,
+    details?: Record<string, unknown>
   ): DirectoryReadinessFinding<Lane, SourceRef, Capability>;
 
   /**
@@ -100,7 +100,7 @@ export interface DirectoryFindingConstructors<
   notApplicable(
     definition: DirectoryCheckDefinition<Lane, SourceRef, Capability>,
     stamp: DirectoryCheckStamp,
-    reason: string,
+    reason: string
   ): DirectoryReadinessFinding<Lane, SourceRef, Capability>;
 
   /** A statement that carries no pass/fail meaning — badges, observations. */
@@ -108,7 +108,7 @@ export interface DirectoryFindingConstructors<
     definition: DirectoryCheckDefinition<Lane, SourceRef, Capability>,
     stamp: DirectoryCheckStamp,
     details?: Record<string, unknown>,
-    note?: string,
+    note?: string
   ): DirectoryReadinessFinding<Lane, SourceRef, Capability>;
 }
 
@@ -129,14 +129,14 @@ export function createFindingConstructors<
   SourceRef,
   Capability extends string,
 >(
-  options: DirectoryFindingConstructorOptions,
+  options: DirectoryFindingConstructorOptions
 ): DirectoryFindingConstructors<Lane, SourceRef, Capability> {
   type Definition = DirectoryCheckDefinition<Lane, SourceRef, Capability>;
   type Finding = DirectoryReadinessFinding<Lane, SourceRef, Capability>;
 
   function base(
     definition: Definition,
-    stamp: DirectoryCheckStamp,
+    stamp: DirectoryCheckStamp
   ): Omit<Finding, "status"> {
     return {
       id: definition.id,

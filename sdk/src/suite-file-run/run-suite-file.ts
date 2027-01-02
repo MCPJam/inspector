@@ -84,7 +84,11 @@ import type {
   SuiteFileCaseEngine,
   SuiteFileCaseEngineResult,
 } from "./case-engine.js";
-import { authRequiredIssueMessage, baseCaseRun, refusalIssues } from "./case-run-base.js";
+import {
+  authRequiredIssueMessage,
+  baseCaseRun,
+  refusalIssues,
+} from "./case-run-base.js";
 import { executeCaseOnAppEngine, hostConfigFor } from "./engine-case.js";
 import {
   attributingModelFactory,
@@ -409,17 +413,29 @@ async function executeSuiteFile(
     }
 
     const started = await startEvalRun({
-      surface: options.surface, clientVersion: options.clientVersion,
+      surface: options.surface,
+      clientVersion: options.clientVersion,
       mcpjamAuth: credentials.mcpjam,
-      mcpjam: credentials.mcpjam ? {
-        baseUrl: credentials.mcpjam.baseUrl, project: credentials.mcpjam.projectId,
-      } : undefined,
-      plannedIterations: plan.cases.reduce((total, entry) => total + entry.testCase.iterations, 0),
+      mcpjam: credentials.mcpjam
+        ? {
+            baseUrl: credentials.mcpjam.baseUrl,
+            project: credentials.mcpjam.projectId,
+          }
+        : undefined,
+      plannedIterations: plan.cases.reduce(
+        (total, entry) => total + entry.testCase.iterations,
+        0
+      ),
       providers: plan.cases.map((entry) => entry.model.provider),
-      usedClientProfile: Boolean(plan.host ?? plan.client), signal: runController.signal,
+      usedClientProfile: Boolean(plan.host ?? plan.client),
+      signal: runController.signal,
     });
     bindRunEvents(started, events);
-    events.emit({ type: "identity", organizationId: started.organizationId, projectId: started.projectId });
+    events.emit({
+      type: "identity",
+      organizationId: started.organizationId,
+      projectId: started.projectId,
+    });
     if (!resolvedMcpjam && started.connection) {
       const { auth, baseUrl } = started.connection;
       addHeaderSecrets(secrets, auth.headers);
@@ -683,7 +699,9 @@ async function executeSuiteFile(
       runSignal: runController.signal,
       userSignal: options.signal,
       providerBaseUrls: options.inference.baseUrls,
-      ...(options.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: options.iterationTimeoutMs } : {}),
+      ...(options.iterationTimeoutMs !== undefined
+        ? { iterationTimeoutMs: options.iterationTimeoutMs }
+        : {}),
       events,
       startedAt,
     });
@@ -720,10 +738,17 @@ async function executeSuiteFile(
     await events.finishRun({ aborted, failure: { error: failure } });
     if (failure instanceof EvalRunStartError) {
       throw new SuiteFileRunError({
-        code: failure.code === "CREDENTIALS_MISSING" ? "CREDENTIALS_MISSING"
-          : failure.code === "PLATFORM_UNAVAILABLE" ? "PLATFORM_UNAVAILABLE" : "CREDENTIALS_REJECTED",
-        phase: "setup", category: failure.code === "PLATFORM_UNAVAILABLE" ? "setup" : "credentials",
-        message: failure.message, cause: failure,
+        code:
+          failure.code === "CREDENTIALS_MISSING"
+            ? "CREDENTIALS_MISSING"
+            : failure.code === "PLATFORM_UNAVAILABLE"
+              ? "PLATFORM_UNAVAILABLE"
+              : "CREDENTIALS_REJECTED",
+        phase: "setup",
+        category:
+          failure.code === "PLATFORM_UNAVAILABLE" ? "setup" : "credentials",
+        message: failure.message,
+        cause: failure,
       });
     }
     if (failure instanceof SuiteFileRunError) {
@@ -849,9 +874,15 @@ async function executeSuiteFile(
   };
 
   const uploadTarget = {
-    ...(resolvedMcpjam?.projectId ? { projectId: resolvedMcpjam.projectId } : {}),
-    ...(resolvedMcpjam?.projectName ? { projectName: resolvedMcpjam.projectName } : {}),
-    ...(plan.loaded.resolved.suite.id ? { suiteId: plan.loaded.resolved.suite.id } : {}),
+    ...(resolvedMcpjam?.projectId
+      ? { projectId: resolvedMcpjam.projectId }
+      : {}),
+    ...(resolvedMcpjam?.projectName
+      ? { projectName: resolvedMcpjam.projectName }
+      : {}),
+    ...(plan.loaded.resolved.suite.id
+      ? { suiteId: plan.loaded.resolved.suite.id }
+      : {}),
     ...(options.filePath ? { filePath: options.filePath } : {}),
   };
   const uploadRun = (reporter = options.uploadReporter) =>
@@ -991,9 +1022,12 @@ async function executeCase(args: {
         ...args,
         engine: args.runtime.caseEngine,
         caseController,
-        createClientManager: () => args.runtime.createClientManager?.() ?? new MCPClientManager({}, { lazyConnect: true }),
+        createClientManager: () =>
+          args.runtime.createClientManager?.() ??
+          new MCPClientManager({}, { lazyConnect: true }),
         base: baseCaseRun(planned, args.startedAt),
-        buildBaseModel: args.runtime.createLanguageModel ?? createModelFromString,
+        buildBaseModel:
+          args.runtime.createLanguageModel ?? createModelFromString,
       });
     } finally {
       args.runSignal.removeEventListener("abort", forward);
@@ -1437,7 +1471,9 @@ function finalize(args: {
     plan.settings.temperature ??
     (typeof client?.temperature === "number" ? client.temperature : null);
   const reported = reportedHost(plan);
-  const engineLimits = executed.outcomes.find((outcome) => outcome.limits)?.limits;
+  const engineLimits = executed.outcomes.find(
+    (outcome) => outcome.limits
+  )?.limits;
   const reportInput = {
     execution: {
       mode: "local" as const,

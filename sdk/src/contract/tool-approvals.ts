@@ -78,15 +78,18 @@ export function partialArgumentsMatch(
     return (
       Array.isArray(actual) &&
       actual.length === expected.length &&
-      expected.every((item, index) => partialArgumentsMatch(item, actual[index]))
+      expected.every((item, index) =>
+        partialArgumentsMatch(item, actual[index])
+      )
     );
   }
   if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
     return false;
   }
-  return Object.entries(expected).every(([key, value]) =>
-    Object.prototype.hasOwnProperty.call(actual, key) &&
-    partialArgumentsMatch(value, (actual as Record<string, unknown>)[key])
+  return Object.entries(expected).every(
+    ([key, value]) =>
+      Object.prototype.hasOwnProperty.call(actual, key) &&
+      partialArgumentsMatch(value, (actual as Record<string, unknown>)[key])
   );
 }
 

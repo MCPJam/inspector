@@ -15,7 +15,7 @@ const STAMP = { evaluatedAt: "2026-08-19T00:00:00.000Z" };
 
 function byId(
   findings: ReturnType<typeof runClaudeEndpointChecks>,
-  id: string,
+  id: string
 ) {
   return findings.find((finding) => finding.id === id)!;
 }
@@ -26,17 +26,20 @@ describe("the connector scheme", () => {
       byId(
         runClaudeEndpointChecks(
           { enteredUrl: "https://mcp.example.com/mcp", redirectChain: [] },
-          STAMP,
+          STAMP
         ),
-        "claude.endpoint.https",
-      ).status,
+        "claude.endpoint.https"
+      ).status
     ).toBe("satisfied");
   });
 
   it("fails plaintext as a runtime blocker, not a policy item", () => {
     const finding = byId(
-      runClaudeEndpointChecks({ enteredUrl: "http://mcp.example.com/mcp" }, STAMP),
-      "claude.endpoint.https",
+      runClaudeEndpointChecks(
+        { enteredUrl: "http://mcp.example.com/mcp" },
+        STAMP
+      ),
+      "claude.endpoint.https"
     );
     expect(finding.status).toBe("violated");
     // The distinction matters: Claude never connects, so nothing downstream
@@ -49,8 +52,8 @@ describe("the connector scheme", () => {
     expect(
       byId(
         runClaudeEndpointChecks({ enteredUrl: "not a url" }, STAMP),
-        "claude.endpoint.https",
-      ).status,
+        "claude.endpoint.https"
+      ).status
     ).toBe("violated");
   });
 });
@@ -59,13 +62,13 @@ describe("the redirect chain", () => {
   it("is not-evaluated when the run never reached the endpoint", () => {
     const findings = runClaudeEndpointChecks(
       { enteredUrl: "https://mcp.example.com/mcp" },
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "claude.endpoint.redirects-stay-https").status).toBe(
-      "not-evaluated",
+      "not-evaluated"
     );
     expect(byId(findings, "claude.endpoint.redirects-terminate").status).toBe(
-      "not-evaluated",
+      "not-evaluated"
     );
   });
 
@@ -84,10 +87,10 @@ describe("the redirect chain", () => {
               { url: "https://api.example.com/mcp", status: 200 },
             ],
           },
-          STAMP,
+          STAMP
         ),
-        "claude.endpoint.redirects-stay-https",
-      ).status,
+        "claude.endpoint.redirects-stay-https"
+      ).status
     ).toBe("satisfied");
   });
 
@@ -110,9 +113,9 @@ describe("the redirect chain", () => {
             { url: "https://api.example.com/mcp", status: 200 },
           ],
         },
-        STAMP,
+        STAMP
       ),
-      "claude.endpoint.redirects-stay-https",
+      "claude.endpoint.redirects-stay-https"
     );
     expect(finding.status).toBe("violated");
     expect(finding.details).toMatchObject({
@@ -135,10 +138,10 @@ describe("the redirect chain", () => {
               { url: "https://mcp.example.com/v2/mcp", status: 200 },
             ],
           },
-          STAMP,
+          STAMP
         ),
-        "claude.endpoint.redirects-stay-https",
-      ).status,
+        "claude.endpoint.redirects-stay-https"
+      ).status
     ).toBe("satisfied");
   });
 
@@ -149,14 +152,18 @@ describe("the redirect chain", () => {
           {
             enteredUrl: "https://mcp.example.com/mcp",
             redirectChain: [
-              { url: "https://mcp.example.com/mcp", status: 302, location: "/a" },
+              {
+                url: "https://mcp.example.com/mcp",
+                status: 302,
+                location: "/a",
+              },
             ],
             redirectLimitHit: true,
           },
-          STAMP,
+          STAMP
         ),
-        "claude.endpoint.redirects-terminate",
-      ).status,
+        "claude.endpoint.redirects-terminate"
+      ).status
     ).toBe("violated");
   });
 });

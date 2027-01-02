@@ -40,30 +40,28 @@ describe("context compaction triggers", () => {
       readContextCompactionSettings({
         MCPJAM_CONTEXT_COMPACTION_ENABLED: " ",
         MCPJAM_CONTEXT_COMPACTION_THRESHOLD: "",
-      }),
-    ).toEqual({ enabled: false, threshold: DEFAULT_CONTEXT_COMPACTION_THRESHOLD });
+      })
+    ).toEqual({
+      enabled: false,
+      threshold: DEFAULT_CONTEXT_COMPACTION_THRESHOLD,
+    });
     expect(
       readContextCompactionSettings({
         MCPJAM_CONTEXT_COMPACTION_ENABLED: "on",
         MCPJAM_CONTEXT_COMPACTION_THRESHOLD: "  ",
-      }),
-    ).toEqual({ enabled: true, threshold: DEFAULT_CONTEXT_COMPACTION_THRESHOLD });
+      })
+    ).toEqual({
+      enabled: true,
+      threshold: DEFAULT_CONTEXT_COMPACTION_THRESHOLD,
+    });
   });
 
   it("uses provider token usage without estimating tokens", () => {
     expect(
-      shouldCompactForUsage(
-        { inputTokens: 80, outputTokens: 5 },
-        100,
-        0.85
-      )
+      shouldCompactForUsage({ inputTokens: 80, outputTokens: 5 }, 100, 0.85)
     ).toBe(true);
     expect(
-      shouldCompactForUsage(
-        { inputTokens: 80, outputTokens: 4 },
-        100,
-        0.85
-      )
+      shouldCompactForUsage({ inputTokens: 80, outputTokens: 4 }, 100, 0.85)
     ).toBe(false);
     expect(
       shouldCompactForUsage({ inputTokens: 100, outputTokens: 1 }, undefined)
@@ -72,9 +70,9 @@ describe("context compaction triggers", () => {
 
   it("caps usage and refusal compactions together", () => {
     const settings = { enabled: true, threshold: 0.85 };
-    expect(canCompactThisTurn(settings, MAX_CONTEXT_COMPACTIONS_PER_TURN - 1)).toBe(
-      true
-    );
+    expect(
+      canCompactThisTurn(settings, MAX_CONTEXT_COMPACTIONS_PER_TURN - 1)
+    ).toBe(true);
     expect(
       contextCompactionTrigger({
         settings,

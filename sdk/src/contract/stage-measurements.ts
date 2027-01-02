@@ -509,7 +509,8 @@ export function attachStageMeasurements(
   spans?: readonly MeasurementSpanLike[]
 ): Record<string, unknown> {
   const stageResults = metadata.stageResults;
-  if (!Array.isArray(stageResults) || stageResults.length === 0) return metadata;
+  if (!Array.isArray(stageResults) || stageResults.length === 0)
+    return metadata;
 
   const stageAnalyzerVersion =
     typeof metadata.stageAnalyzerVersion === "number" &&

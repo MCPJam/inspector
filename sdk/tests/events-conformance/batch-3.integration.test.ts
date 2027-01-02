@@ -114,26 +114,29 @@ describe.concurrent("batch 3 of the Events rule checks", () => {
     ["http_5xx", "Pass"],
     ["HTTP 500", "Pass"],
     ["HTTP/1.1 5000", "Pass"],
-  ] as const)("events-13 without a status marker: %s", async (lastError, expected) => {
-    const result = await runRulesOnFixture({
-      query: broken("error-raw-body"),
-      config: { checkIds: ["events-13"] },
-      events: {
-        deliveryFetch: async (input, init) => {
-          const response = await deliverToReceiver(input, init);
-          if (response.status !== 500) return response;
-          await response.body?.cancel();
-          return new Response(lastError, { status: 500 });
+  ] as const)(
+    "events-13 without a status marker: %s",
+    async (lastError, expected) => {
+      const result = await runRulesOnFixture({
+        query: broken("error-raw-body"),
+        config: { checkIds: ["events-13"] },
+        events: {
+          deliveryFetch: async (input, init) => {
+            const response = await deliverToReceiver(input, init);
+            if (response.status !== 500) return response;
+            await response.body?.cancel();
+            return new Response(lastError, { status: 500 });
+          },
         },
-      },
-    });
-    const check = result.checks[0]!;
-    expect(rubricStatus(check)).toBe(expected);
-    if (expected === "Fail") {
-      expect(check.message).toMatch(/endpoint's status line$/);
-      expect(check.message).not.toContain(lastError);
+      });
+      const check = result.checks[0]!;
+      expect(rubricStatus(check)).toBe(expected);
+      if (expected === "Fail") {
+        expect(check.message).toMatch(/endpoint's status line$/);
+        expect(check.message).not.toContain(lastError);
+      }
     }
-  });
+  );
 
   it.each(["events-11", "events-15"] as const)(
     "%s: a server that never retries shows nothing",

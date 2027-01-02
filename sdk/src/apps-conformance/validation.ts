@@ -17,7 +17,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeCheckIds(
-  checkIds: MCPAppsConformanceConfig["checkIds"],
+  checkIds: MCPAppsConformanceConfig["checkIds"]
 ): MCPAppsCheckId[] | undefined {
   if (!checkIds || checkIds.length === 0) {
     return undefined;
@@ -25,9 +25,13 @@ function normalizeCheckIds(
 
   const selected = new Set(checkIds);
   if (selected.has("ui-tools-present")) {
-    console.warn("Skipping retired Apps check ui-tools-present. UI tool counts are available in discovery.");
+    console.warn(
+      "Skipping retired Apps check ui-tools-present. UI tool counts are available in discovery."
+    );
   }
-  const normalized = Array.from(selected).filter((id) => id !== "ui-tools-present");
+  const normalized = Array.from(selected).filter(
+    (id) => id !== "ui-tools-present"
+  );
   for (const checkId of normalized) {
     if (!MCP_APPS_CHECK_IDS.includes(checkId)) {
       throw new Error(`Unknown MCP Apps conformance check id: ${checkId}`);
@@ -43,19 +47,19 @@ function normalizeCheckIds(
  * check into a skip that reads as "the server has nothing to test".
  */
 function normalizeFixtures(
-  fixtures: MCPAppsConformanceConfig["fixtures"],
+  fixtures: MCPAppsConformanceConfig["fixtures"]
 ): NormalizedMCPAppsConformanceConfig["fixtures"] {
   const toolCalls = (fixtures?.toolCalls ?? []).map((entry, index) => {
     const toolName =
       typeof entry?.toolName === "string" ? entry.toolName.trim() : "";
     if (!toolName) {
       throw new Error(
-        `MCP Apps conformance fixtures.toolCalls[${index}] requires a non-empty toolName`,
+        `MCP Apps conformance fixtures.toolCalls[${index}] requires a non-empty toolName`
       );
     }
     if (entry.arguments !== undefined && !isPlainObject(entry.arguments)) {
       throw new Error(
-        `MCP Apps conformance fixtures.toolCalls[${index}].arguments must be an object`,
+        `MCP Apps conformance fixtures.toolCalls[${index}].arguments must be an object`
       );
     }
     return {
@@ -77,7 +81,7 @@ function ensureUiCapability(config: MCPServerConfig): MCPServerConfig {
 
   const mergedCapabilities = mergeClientCapabilities(
     getDefaultClientCapabilities(),
-    config.clientCapabilities,
+    config.clientCapabilities
   );
 
   const capabilityRecord = mergedCapabilities as Record<string, unknown>;
@@ -89,7 +93,8 @@ function ensureUiCapability(config: MCPServerConfig): MCPServerConfig {
     : {};
   const existingMimeTypes = Array.isArray(uiExtension.mimeTypes)
     ? uiExtension.mimeTypes.filter(
-        (value): value is string => typeof value === "string" && value.trim().length > 0,
+        (value): value is string =>
+          typeof value === "string" && value.trim().length > 0
       )
     : [];
 
@@ -98,7 +103,7 @@ function ensureUiCapability(config: MCPServerConfig): MCPServerConfig {
     mimeTypes: [
       MCP_UI_RESOURCE_MIME_TYPE,
       ...existingMimeTypes.filter(
-        (value) => value !== MCP_UI_RESOURCE_MIME_TYPE,
+        (value) => value !== MCP_UI_RESOURCE_MIME_TYPE
       ),
     ],
   };
@@ -113,7 +118,7 @@ function ensureUiCapability(config: MCPServerConfig): MCPServerConfig {
 }
 
 export function normalizeMCPAppsConformanceConfig(
-  config: MCPAppsConformanceConfig,
+  config: MCPAppsConformanceConfig
 ): NormalizedMCPAppsConformanceConfig {
   // The usage-ping flag is the runner's, not the client's: keep it out of
   // the server config every connection is built from.

@@ -90,7 +90,7 @@ export function checkBrandColor(value: string): BrandColorCheck {
   // a submitter's problem, and silently passing would hide it.
   if (!light || !dark) {
     throw new Error(
-      "OPENAI_BRAND_COLOR_CONTRAST declares a background that is not a six-digit hex colour",
+      "OPENAI_BRAND_COLOR_CONTRAST declares a background that is not a six-digit hex colour"
     );
   }
 

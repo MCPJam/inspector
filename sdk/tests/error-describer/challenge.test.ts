@@ -219,7 +219,9 @@ it("uses structured status through cause wrappers and remains bounded on cycles"
 
 describe("describeError reads the challenge an MCP client error carries", () => {
   function clientHttpError(status: number, authChallenge: unknown) {
-    const err = new Error(`Error POSTing to endpoint (HTTP ${status})`) as Error & {
+    const err = new Error(
+      `Error POSTing to endpoint (HTTP ${status})`
+    ) as Error & {
       status: number;
       data: unknown;
     };

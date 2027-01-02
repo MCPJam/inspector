@@ -84,8 +84,7 @@ export type SuiteFileLocalHarness = {
 
 /** Why a client's real agent can't run here, or nothing when it can. */
 export type SuiteFileLocalHarnessCheck =
-  | { ok: true }
-  | { ok: false; reason: string; message: string };
+  { ok: true } | { ok: false; reason: string; message: string };
 
 /** One iteration, as the app's engine recorded it. */
 export type SuiteFileCaseEngineIteration = {

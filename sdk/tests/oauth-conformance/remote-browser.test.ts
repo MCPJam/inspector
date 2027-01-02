@@ -7,7 +7,9 @@ describe("createRemoteBrowserAuthorizationController", () => {
     });
 
     const session = await controller.createSession();
-    expect(session.redirectUrl).toBe("https://inspector.example/oauth/callback");
+    expect(session.redirectUrl).toBe(
+      "https://inspector.example/oauth/callback"
+    );
 
     const authorizePromise = session.authorize({
       authorizationUrl: "https://auth.example/authorize?state=abc",
@@ -57,7 +59,7 @@ describe("createRemoteBrowserAuthorizationController", () => {
     controller.deliverCode({ code: "c" });
 
     await expect(authorizePromise).rejects.toThrow(
-      /state mismatch.*received missing/i,
+      /state mismatch.*received missing/i
     );
   });
 
@@ -138,7 +140,7 @@ describe("createRemoteBrowserAuthorizationController", () => {
 
   it("requires a redirectUrl", () => {
     expect(() =>
-      createRemoteBrowserAuthorizationController({ redirectUrl: "" }),
+      createRemoteBrowserAuthorizationController({ redirectUrl: "" })
     ).toThrow(/redirectUrl is required/);
   });
 });
@@ -176,7 +178,11 @@ describe("createRemoteBrowserAuthorizationController state count (S092)", () => 
       timeoutMs: 5_000,
       recordCallbackStateCount,
     });
-    controller.deliverCode({ code: "c", state: "other", stateParameterCount: 2 });
+    controller.deliverCode({
+      code: "c",
+      state: "other",
+      stateParameterCount: 2,
+    });
 
     await expect(authorizePromise).rejects.toThrow(/state mismatch/i);
     expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
@@ -205,7 +211,7 @@ describe("createRemoteBrowserAuthorizationController callback iss (S306)", () =>
 
     await expect(authorizePromise).rejects.toThrow(/state mismatch/i);
     expect(recordCallbackIss).toHaveBeenCalledExactlyOnceWith(
-      "https://auth.example",
+      "https://auth.example"
     );
   });
 
@@ -225,7 +231,11 @@ describe("createRemoteBrowserAuthorizationController callback iss (S306)", () =>
       timeoutMs: 5_000,
       recordCallbackIss,
     });
-    controller.deliverCode({ code: "c", state: "abc", ...(iss ? { iss } : {}) });
+    controller.deliverCode({
+      code: "c",
+      state: "abc",
+      ...(iss ? { iss } : {}),
+    });
 
     await expect(authorizePromise).resolves.toEqual({
       code: "c",

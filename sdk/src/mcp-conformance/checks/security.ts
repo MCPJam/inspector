@@ -62,8 +62,7 @@ export const SECURITY_CHECK_METADATA = {
     id: "localhost-host-rebinding-rejected",
     category: "security",
     title: "Reject Invalid Origin",
-    description:
-      "Checks whether the server rejects an untrusted Origin.",
+    description: "Checks whether the server rejects an untrusted Origin.",
   },
 } as const satisfies Record<
   "localhost-host-rebinding-rejected",
@@ -397,7 +396,8 @@ export async function runSecurityChecks(
 
   const modern = ctx.config.era === "modern";
   const protocolVersion =
-    ctx.config.protocolVersion ?? (modern ? MODERN_PROBE_VERSION : "2025-11-25");
+    ctx.config.protocolVersion ??
+    (modern ? MODERN_PROBE_VERSION : "2025-11-25");
   const startedAt = Date.now();
   try {
     const headers = new Headers(buildBaseHeaders(ctx));
@@ -407,7 +407,10 @@ export async function runSecurityChecks(
     headers.forEach((value, name) => {
       controlHeaders[name] = value;
     });
-    const probeHeaders = { ...controlHeaders, Origin: "http://evil.example.com" };
+    const probeHeaders = {
+      ...controlHeaders,
+      Origin: "http://evil.example.com",
+    };
     const response = await sendRequest(
       ctx.serverUrl,
       probeHeaders,
@@ -440,9 +443,10 @@ export async function runSecurityChecks(
     // serving it does not show the Origin was invalid there.
     if (!local && response.statusCode >= 200 && response.statusCode < 300) {
       // The status-only initialize can still open a session in its headers.
-      const handshake = !modern && response.headers["mcp-session-id"]
-        ? await finishHandshake(ctx, probeHeaders, response, protocolVersion)
-        : undefined;
+      const handshake =
+        !modern && response.headers["mcp-session-id"]
+          ? await finishHandshake(ctx, probeHeaders, response, protocolVersion)
+          : undefined;
       return [
         couldNotRunResult(metadata, REMOTE_SERVED_MESSAGE, {
           ...(handshake ? { handshake } : {}),
@@ -477,7 +481,12 @@ export async function runSecurityChecks(
         // stateless request, and no session was opened.
         const handshake = modern
           ? undefined
-          : await finishHandshake(ctx, controlHeaders, control, protocolVersion);
+          : await finishHandshake(
+              ctx,
+              controlHeaders,
+              control,
+              protocolVersion
+            );
         if (rejected)
           return [
             passedResult(metadata, Date.now() - startedAt, {

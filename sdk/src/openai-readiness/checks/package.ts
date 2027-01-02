@@ -68,7 +68,7 @@ const CATEGORY_CHECKS: Record<
     class: "required",
     source: openaiPolicySource(
       "deploy/submission-errors",
-      "§Shared package checks",
+      "§Shared package checks"
     ),
     provenance: "static",
     intrusiveness: "passive",
@@ -107,7 +107,7 @@ const CATEGORY_CHECKS: Record<
     class: "required",
     source: openaiPolicySource(
       "deploy/submission-errors",
-      "§Shared package checks → Excluded content",
+      "§Shared package checks → Excluded content"
     ),
     provenance: "static",
     intrusiveness: "passive",
@@ -144,7 +144,7 @@ const PACKAGE_CATEGORIES: OpenAIPortalErrorCategory[] = [
  */
 function exclusionIssues(
   mode: OpenAISubmissionMode,
-  evidence: OpenAIPluginPackageEvidence,
+  evidence: OpenAIPluginPackageEvidence
 ): OpenAIPortalIssue[] {
   const shape = OPENAI_SUBMISSION_MODE_SHAPES[mode];
   const issues: OpenAIPortalIssue[] = [];
@@ -157,7 +157,7 @@ function exclusionIssues(
       openaiPortalIssue("exclusion-mcp-servers-in-skills-only", {
         subject: evidence.manifest?.location.path,
         observed: evidence.manifest?.mcpServerNames.join(", "),
-      }),
+      })
     );
   }
 
@@ -165,7 +165,7 @@ function exclusionIssues(
     issues.push(
       openaiPortalIssue("exclusion-bundle-in-mcp-only", {
         observed: `${evidence.entryStats.fileCount} file(s)`,
-      }),
+      })
     );
   }
 
@@ -175,8 +175,8 @@ function exclusionIssues(
         surface.surface === "app-config"
           ? "exclusion-app-config-in-public-package"
           : "exclusion-unsupported-surface",
-        { subject: surface.path, observed: surface.surface },
-      ),
+        { subject: surface.path, observed: surface.surface }
+      )
     );
   }
 
@@ -203,7 +203,7 @@ function summarizeIssues(issues: OpenAIPortalIssue[]): string {
 
 export function runOpenAIPackageChecks(
   evidence: OpenAIPackageEvidenceInput,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   const shape = OPENAI_SUBMISSION_MODE_SHAPES[evidence.mode];
   const findings: OpenAIReadinessFinding[] = [];
@@ -220,8 +220,8 @@ export function runOpenAIPackageChecks(
         notApplicable(
           definition,
           stamp,
-          `the ${evidence.mode} mode is ${shape.summary}, so there is no package archive to grade`,
-        ),
+          `the ${evidence.mode} mode is ${shape.summary}, so there is no package archive to grade`
+        )
       );
       continue;
     }
@@ -237,7 +237,7 @@ export function runOpenAIPackageChecks(
         satisfied(definition, stamp, {
           portalIssues: [],
           examined: `the ${evidence.mode} mode is ${shape.summary}, and no package was uploaded`,
-        }),
+        })
       );
       continue;
     }
@@ -248,8 +248,8 @@ export function runOpenAIPackageChecks(
           definition,
           stamp,
           `the ${evidence.mode} mode uploads a package and none was supplied to this run`,
-          missingInput(OPENAI_READINESS_INPUTS.pluginBundle),
-        ),
+          missingInput(OPENAI_READINESS_INPUTS.pluginBundle)
+        )
       );
       continue;
     }
@@ -265,7 +265,7 @@ export function runOpenAIPackageChecks(
           portalIssues: [],
           // The denominator, so "no issues" is legible as "we looked".
           examined: describeExamined(category, evidence.package),
-        }),
+        })
       );
       continue;
     }
@@ -276,7 +276,7 @@ export function runOpenAIPackageChecks(
         // reader; this is for whoever has to fix each one.
         portalIssues: all,
         examined: describeExamined(category, evidence.package),
-      }),
+      })
     );
   }
 
@@ -293,7 +293,7 @@ export function runOpenAIPackageChecks(
             class: "required",
             source: openaiPolicySource(
               "deploy/submission-errors",
-              "§Shared package checks",
+              "§Shared package checks"
             ),
             provenance: "static",
             intrusiveness: "passive",
@@ -302,8 +302,8 @@ export function runOpenAIPackageChecks(
           gap.reason,
           missingInput(OPENAI_READINESS_INPUTS.pluginBundle, {
             observation: gap.subject,
-          }),
-        ),
+          })
+        )
       );
     }
 
@@ -327,8 +327,8 @@ export function runOpenAIPackageChecks(
           {
             assumed: `read from ${location.path} and treated as ${OPENAI_MANIFEST_CANONICAL}`,
             canonical: OPENAI_MANIFEST_CANONICAL,
-          },
-        ),
+          }
+        )
       );
     }
   }
@@ -341,7 +341,7 @@ const OPENAI_MANIFEST_CANONICAL = ".codex-plugin/plugin.json";
 /** What the category actually looked at, so a pass has a denominator. */
 function describeExamined(
   category: OpenAIPortalErrorCategory,
-  evidence: OpenAIPluginPackageEvidence,
+  evidence: OpenAIPluginPackageEvidence
 ): Record<string, unknown> {
   switch (category) {
     case "package-archive":

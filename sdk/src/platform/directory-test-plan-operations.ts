@@ -33,7 +33,12 @@ import type {
 import { resolutionError } from "./resource-selectors.js";
 
 const readInput = submissionInput.extend({
-  revision: z.number().int().min(1).optional().describe("A kept revision to read. Omit for the current plan."),
+  revision: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("A kept revision to read. Omit for the current plan."),
 });
 
 const saveInput = submissionInput.extend({
@@ -45,39 +50,60 @@ const saveInput = submissionInput.extend({
       "The `revision` you read, or the draft's `currentRevision`; 0 when the submission has no plan yet. A plan saved since is never overwritten."
     ),
   plan: directoryTestPlanSchema.describe(
-    "The whole plan with your edits, in the shape the draft and the read return. In a case's `arguments`, `{ \"$fixture\": id, \"value\": name }` stands for a fixture's value."
+    'The whole plan with your edits, in the shape the draft and the read return. In a case\'s `arguments`, `{ "$fixture": id, "value": name }` stands for a fixture\'s value.'
   ),
 });
 
 const toolTestsInput = submissionInput.extend({
-  run: id().optional().describe("A run's id. Omit for the newest run that named a test plan."),
-  tool: id().optional().describe("Read one tool, with each case's call record."),
+  run: id()
+    .optional()
+    .describe("A run's id. Omit for the newest run that named a test plan."),
+  tool: id()
+    .optional()
+    .describe("Read one tool, with each case's call record."),
   status: z
     .enum(DIRECTORY_TOOL_TEST_STATUSES)
     .optional()
-    .describe("List the tools with this status. Omit for the tools that need attention."),
+    .describe(
+      "List the tools with this status. Omit for the tools that need attention."
+    ),
 });
 
 export type GetDirectorySubmissionTestPlanInput = z.infer<typeof readInput>;
-export type DraftDirectorySubmissionTestPlanInput = z.infer<typeof submissionInput>;
+export type DraftDirectorySubmissionTestPlanInput = z.infer<
+  typeof submissionInput
+>;
 export type SaveDirectorySubmissionTestPlanInput = z.infer<typeof saveInput>;
-export type GetDirectorySubmissionToolTestsInput = z.infer<typeof toolTestsInput>;
+export type GetDirectorySubmissionToolTestsInput = z.infer<
+  typeof toolTestsInput
+>;
 
-export type GetDirectorySubmissionTestPlanResult = ProjectResult & PlatformDirectoryTestPlanView;
+export type GetDirectorySubmissionTestPlanResult = ProjectResult &
+  PlatformDirectoryTestPlanView;
 export type DraftDirectorySubmissionTestPlanResult = ProjectResult & {
   submissionId: string;
 } & PlatformDirectoryTestPlanDraft;
-export type SaveDirectorySubmissionTestPlanResult = ProjectResult & PlatformDirectoryTestPlanSaved;
+export type SaveDirectorySubmissionTestPlanResult = ProjectResult &
+  PlatformDirectoryTestPlanSaved;
 export type GetDirectorySubmissionToolTestsResult = ProjectResult & {
   submissionId: string;
 } & PlatformDirectoryToolTests;
 
 /** A tool that showed what it should, or that the plan leaves out on purpose. */
-const SETTLED = new Set<DirectoryToolTestStatus>(["valid-input-succeeded", "expected-refusal", "excluded"]);
+const SETTLED = new Set<DirectoryToolTestStatus>([
+  "valid-input-succeeded",
+  "expected-refusal",
+  "excluded",
+]);
 
 /** Without each case's call record: a large plan's records would make a model surface truncate the result. */
-function withoutCallRecords(tool: DirectoryToolTestResult): DirectoryToolTestResult {
-  return { ...tool, cases: tool.cases.map(({ call: _call, ...result }) => result) };
+function withoutCallRecords(
+  tool: DirectoryToolTestResult
+): DirectoryToolTestResult {
+  return {
+    ...tool,
+    cases: tool.cases.map(({ call: _call, ...result }) => result),
+  };
 }
 
 export const getDirectorySubmissionTestPlanOperation: Op<
@@ -92,7 +118,10 @@ export const getDirectorySubmissionTestPlanOperation: Op<
   inputSchema: readInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    const view = await client.getDirectorySubmissionTestPlan({ ...scope, revision: input.revision }, { signal });
+    const view = await client.getDirectorySubmissionTestPlan(
+      { ...scope, revision: input.revision },
+      { signal }
+    );
     return { project: info, ...view };
   },
 };
@@ -109,7 +138,9 @@ export const draftDirectorySubmissionTestPlanOperation: Op<
   inputSchema: submissionInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    const draft = await client.draftDirectorySubmissionTestPlan(scope, { signal });
+    const draft = await client.draftDirectorySubmissionTestPlan(scope, {
+      signal,
+    });
     return { project: info, submissionId: input.submission, ...draft };
   },
 };
@@ -128,7 +159,10 @@ export const saveDirectorySubmissionTestPlanOperation: Op<
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
     const { expectedRevision, plan } = input;
-    const saved = await client.saveDirectorySubmissionTestPlan({ ...scope, expectedRevision, plan }, { signal });
+    const saved = await client.saveDirectorySubmissionTestPlan(
+      { ...scope, expectedRevision, plan },
+      { signal }
+    );
     return { project: info, ...saved };
   },
 };
@@ -145,12 +179,17 @@ export const getDirectorySubmissionToolTestsOperation: Op<
   inputSchema: toolTestsInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    const results = await client.getDirectorySubmissionToolTests({ ...scope, runId: input.run }, { signal });
+    const results = await client.getDirectorySubmissionToolTests(
+      { ...scope, runId: input.run },
+      { signal }
+    );
     const base = { project: info, submissionId: input.submission, ...results };
     if (input.tool !== undefined) {
       const tools = results.tools.filter((tool) => tool.tool === input.tool);
       if (tools.length === 0 && results.run) {
-        throw resolutionError(`${input.tool} is not in this run's test plan. Check the name against the plan, or leave out \`tool\`.`);
+        throw resolutionError(
+          `${input.tool} is not in this run's test plan. Check the name against the plan, or leave out \`tool\`.`
+        );
       }
       return { ...base, tools };
     }

@@ -58,7 +58,10 @@ export function bindingError(issues: MockBindingIssue[]): ProtocolError {
   }
   const tools = [
     ...new Map(
-      issues.map((issue) => [issue.tool, { tool: issue.tool, realTool: issue.realTool }])
+      issues.map((issue) => [
+        issue.tool,
+        { tool: issue.tool, realTool: issue.realTool },
+      ])
     ).values(),
   ];
   return new ProtocolError(MOCK_ERROR_CODES.editedToolMissing, message, {

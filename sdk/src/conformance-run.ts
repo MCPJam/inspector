@@ -9,7 +9,10 @@
 
 import { MCPAppsConformanceTest } from "./apps-conformance/runner.js";
 import type { MCPAppsConformanceConfig } from "./apps-conformance/types.js";
-import { toConformanceReport, type ConformanceReport } from "./conformance-reporting.js";
+import {
+  toConformanceReport,
+  type ConformanceReport,
+} from "./conformance-reporting.js";
 import {
   scoreFromAppsResult,
   scoreFromEventsResult,
@@ -25,7 +28,11 @@ import {
   runEventsConformance,
   type EventsConformanceConfig,
 } from "./events-conformance/runner.js";
-import { createEventsDeadline, withEventsSignal, type EventsDeadline } from "./events-conformance/deadline.js";
+import {
+  createEventsDeadline,
+  withEventsSignal,
+  type EventsDeadline,
+} from "./events-conformance/deadline.js";
 import { interruptedEventsResult } from "./events-conformance/interrupted.js";
 import { BETA_PROFILE_ID, DRAFT_PROFILE_ID } from "./events/profiles.js";
 import { MCPConformanceTest } from "./mcp-conformance/runner.js";
@@ -146,7 +153,7 @@ function isHeaderRecord(value: unknown): value is Record<string, string> {
 
 function withAccessToken(
   config: RunConformanceConfig,
-  accessToken: string,
+  accessToken: string
 ): RunConformanceConfig {
   if (typeof config.server.url !== "string") return config;
   const server = { ...config.server, accessToken };
@@ -167,7 +174,7 @@ async function runSuite(
   kind: ConformanceSuiteKind,
   config: RunConformanceConfig,
   deadline?: EventsDeadline,
-  onAccessToken?: (token: string) => void,
+  onAccessToken?: (token: string) => void
 ): Promise<ConformanceReport> {
   const server = config.server;
   switch (kind) {
@@ -236,16 +243,22 @@ async function runSuite(
             }
           : {}),
         __suppressTelemetry: true,
-      } as MCPTasksConformanceConfig).run(config.onTaskProgress
-        ? partial => config.onTaskProgress?.({...toConformanceReport(partial), score: scoreFromTasksResult(partial)})
-        : undefined);
+      } as MCPTasksConformanceConfig).run(
+        config.onTaskProgress
+          ? (partial) =>
+              config.onTaskProgress?.({
+                ...toConformanceReport(partial),
+                score: scoreFromTasksResult(partial),
+              })
+          : undefined
+      );
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromTasksResult(result) };
     }
     case "oauth": {
       if (!config.oauth) {
         throw new Error(
-          "OAuth is opt-in: pass an oauth config with an explicit auth strategy",
+          "OAuth is opt-in: pass an oauth config with an explicit auth strategy"
         );
       }
       const oauth = await resolveOAuthRegistration({
@@ -255,15 +268,17 @@ async function runSuite(
           : {}),
       });
       const negotiateAfterLogin =
-        config.login && !requestedRunProtocolVersion(config) &&
+        config.login &&
+        !requestedRunProtocolVersion(config) &&
         server.url === oauth.serverUrl;
       const result = await new OAuthConformanceTest(
         { ...oauth, __suppressTelemetry: true },
         {
           resolveAuthenticatedVersion: negotiateAfterLogin
-            ? (token) => resolveRunProtocolVersion(withAccessToken(config, token))
+            ? (token) =>
+                resolveRunProtocolVersion(withAccessToken(config, token))
             : undefined,
-        },
+        }
       ).run();
       if (result.credentials?.accessToken) {
         onAccessToken?.(result.credentials.accessToken);
@@ -282,7 +297,7 @@ async function runSuite(
                 defaultSupportedProtocolVersions: [config.protocolVersion],
               }
             : {}),
-        },
+        }
       );
       try {
         const serverConfig =
@@ -298,7 +313,11 @@ async function runSuite(
         );
         const profile =
           config.events?.profile ??
-          ((await withEventsSignal(signal, () => manager.ensureEventsSupport(serverId))).beta
+          ((
+            await withEventsSignal(signal, () =>
+              manager.ensureEventsSupport(serverId)
+            )
+          ).beta
             ? BETA_PROFILE_ID
             : DRAFT_PROFILE_ID);
         const result = await runEventsConformance({
@@ -381,24 +400,30 @@ async function resolveOAuthRegistration(
  * parallel; OAuth only when configured) and pool the existing v1 reports.
  */
 export async function runConformance(
-  config: RunConformanceConfig,
+  config: RunConformanceConfig
 ): Promise<ConformanceRunReportV1> {
   const requestedSuites = normalizeConformanceSuites(config.suites);
   const events = requestedSuites.includes("events") ? config.events : undefined;
-  const runTimeoutSeconds = config.runTimeoutSeconds ?? events?.runTimeoutSeconds;
-  const deadline = requestedSuites.includes("events") || runTimeoutSeconds !== undefined
-    ? createEventsDeadline({
-        signal: config.signal,
-        runTimeoutSeconds,
-        remainingRunTimeoutMs: events?.remainingRunTimeoutMs,
-      })
-    : undefined;
+  const runTimeoutSeconds =
+    config.runTimeoutSeconds ?? events?.runTimeoutSeconds;
+  const deadline =
+    requestedSuites.includes("events") || runTimeoutSeconds !== undefined
+      ? createEventsDeadline({
+          signal: config.signal,
+          runTimeoutSeconds,
+          remainingRunTimeoutMs: events?.remainingRunTimeoutMs,
+        })
+      : undefined;
   try {
-    return await runSuites(withRunSignal({
-      ...config,
-      runTimeoutSeconds,
-      signal: deadline?.signal ?? config.signal,
-    }), requestedSuites, deadline);
+    return await runSuites(
+      withRunSignal({
+        ...config,
+        runTimeoutSeconds,
+        signal: deadline?.signal ?? config.signal,
+      }),
+      requestedSuites,
+      deadline
+    );
   } finally {
     deadline?.dispose();
   }
@@ -407,7 +432,7 @@ export async function runConformance(
 async function runSuites(
   config: RunConformanceConfig,
   requestedSuites: ConformanceSuiteKind[],
-  deadline?: EventsDeadline,
+  deadline?: EventsDeadline
 ): Promise<ConformanceRunReportV1> {
   if (requestedSuites.includes("oauth") && !config.oauth) {
     throw new Error(
@@ -423,7 +448,8 @@ async function runSuites(
   }
   const startedAt = Date.now();
   const reports: Partial<Record<ConformanceSuiteKind, ConformanceReport>> = {};
-  const bounded = <T>(work: () => Promise<T>) => deadline ? deadline.run(work) : work();
+  const bounded = <T>(work: () => Promise<T>) =>
+    deadline ? deadline.run(work) : work();
   const progress = async (event: ConformanceRunProgress) => {
     if (!config.onProgress || deadline?.signal.aborted) return;
     try {
@@ -432,29 +458,34 @@ async function runSuites(
       if (!deadline?.signal.aborted) throw error;
     }
   };
-  const beforeEvents = () => toConformanceReport(interruptedEventsResult({
-    checkIds: config.events?.checkIds,
-    ruleChecks: config.events?.ruleChecks,
-    pushAndShoulds: config.events?.pushAndShoulds,
-    target: "events-conformance-target",
-    profile: config.events?.profile ?? DRAFT_PROFILE_ID,
-    startedIds: new Set(),
-    timedOut: deadline?.timedOut() ?? false,
-    durationMs: Date.now() - startedAt,
-  }));
+  const beforeEvents = () =>
+    toConformanceReport(
+      interruptedEventsResult({
+        checkIds: config.events?.checkIds,
+        ruleChecks: config.events?.ruleChecks,
+        pushAndShoulds: config.events?.pushAndShoulds,
+        target: "events-conformance-target",
+        profile: config.events?.profile ?? DRAFT_PROFILE_ID,
+        startedIds: new Set(),
+        timedOut: deadline?.timedOut() ?? false,
+        durationMs: Date.now() - startedAt,
+      })
+    );
   let independent = requestedSuites.filter((kind) => kind !== "oauth");
   async function runOAuthSuite() {
     await progress({ suiteKind: "oauth", status: "running" });
     try {
-      const report = await bounded(() => runSuite("oauth", config, deadline, (token) => {
-        if (
-          config.login &&
-          "url" in config.server &&
-          String(config.server.url) === config.oauth?.serverUrl
-        ) {
-          config = withAccessToken(config, token);
-        }
-      }));
+      const report = await bounded(() =>
+        runSuite("oauth", config, deadline, (token) => {
+          if (
+            config.login &&
+            "url" in config.server &&
+            String(config.server.url) === config.oauth?.serverUrl
+          ) {
+            config = withAccessToken(config, token);
+          }
+        })
+      );
       reports.oauth = report;
       await progress({
         suiteKind: "oauth",
@@ -474,27 +505,31 @@ async function runSuites(
   const oauthSelected = requestedSuites.includes("oauth");
   const requestedVersion = requestedRunProtocolVersion(config);
   if (config.login && oauthSelected) {
-    if (requestedVersion) config = { ...config, protocolVersion: requestedVersion };
+    if (requestedVersion)
+      config = { ...config, protocolVersion: requestedVersion };
     await runOAuthSuite();
   }
   try {
     // OAuth-only runs acquire their own credentials before contacting MCP.
-    if (independent.length > 0 || (!config.login && requestedVersion !== undefined)) {
+    if (
+      independent.length > 0 ||
+      (!config.login && requestedVersion !== undefined)
+    ) {
       let protocolVersion;
       try {
-        protocolVersion = await bounded(() => resolveRunProtocolVersion(config, Boolean(config.login)));
+        protocolVersion = await bounded(() =>
+          resolveRunProtocolVersion(config, Boolean(config.login))
+        );
       } catch (error) {
-        if (
-          !config.login ||
-          oauthSelected ||
-          !isAuthorizationRefusal(error)
-        ) {
+        if (!config.login || oauthSelected || !isAuthorizationRefusal(error)) {
           throw error;
         }
         const token = await bounded(config.login);
         if (!token) throw error;
         config = withAccessToken(config, token);
-        protocolVersion = await bounded(() => resolveRunProtocolVersion(config, true));
+        protocolVersion = await bounded(() =>
+          resolveRunProtocolVersion(config, true)
+        );
       }
       config = { ...config, protocolVersion };
     }
@@ -504,13 +539,14 @@ async function runSuites(
     for (const kind of requestedSuites.filter(
       (kind) => kind !== "oauth" || (!config.login && !canRunOAuth)
     )) {
-      const report = kind === "events" && deadline?.signal.aborted
-        ? beforeEvents()
-        : unresolvedVersionReport(
-        kind,
-        error,
-        credentialsFromServerConfig(config.server)
-      );
+      const report =
+        kind === "events" && deadline?.signal.aborted
+          ? beforeEvents()
+          : unresolvedVersionReport(
+              kind,
+              error,
+              credentialsFromServerConfig(config.server)
+            );
       reports[kind] = report;
       await progress({
         suiteKind: kind,
@@ -526,9 +562,10 @@ async function runSuites(
       await progress({ suiteKind: kind, status: "running" });
       try {
         // Events returns completed checks and closes its listeners on abort.
-        const report = kind === "events"
-          ? await runSuite(kind, config, deadline)
-          : await bounded(() => runSuite(kind, config, deadline));
+        const report =
+          kind === "events"
+            ? await runSuite(kind, config, deadline)
+            : await bounded(() => runSuite(kind, config, deadline));
         reports[kind] = report;
         await progress({
           suiteKind: kind,
@@ -536,7 +573,11 @@ async function runSuites(
           report,
         });
       } catch (error) {
-        if (kind === "events" && config.events?.signal?.aborted && !reports.events) {
+        if (
+          kind === "events" &&
+          config.events?.signal?.aborted &&
+          !reports.events
+        ) {
           reports.events = beforeEvents();
         }
         const message = error instanceof Error ? error.message : String(error);

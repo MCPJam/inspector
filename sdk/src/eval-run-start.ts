@@ -125,19 +125,25 @@ export async function startEvalRun(
     if (isMcpjamDeploymentError(error)) throw error;
     if (error instanceof ReportingHttpError && error.status < 500) {
       const details = error.body.details;
-      const detailCode = details && typeof details === "object"
-        ? "reason" in details && typeof details.reason === "string" ? details.reason
-          : "code" in details && typeof details.code === "string" ? details.code : undefined
-        : undefined;
-      const code = detailCode ?? (typeof error.body.code === "string" ? error.body.code
-        : Object.entries(V1_ERROR_STATUS).find(([, status]) => status === error.status)?.[0] ?? "INTERNAL_ERROR");
-      const message = refusalMessages[code] ??
+      const detailCode =
+        details && typeof details === "object"
+          ? "reason" in details && typeof details.reason === "string"
+            ? details.reason
+            : "code" in details && typeof details.code === "string"
+              ? details.code
+              : undefined
+          : undefined;
+      const code =
+        detailCode ??
+        (typeof error.body.code === "string"
+          ? error.body.code
+          : (Object.entries(V1_ERROR_STATUS).find(
+              ([, status]) => status === error.status
+            )?.[0] ?? "INTERNAL_ERROR"));
+      const message =
+        refusalMessages[code] ??
         "MCPJam refused to start the eval. Check your credentials and try again.";
-      throw new EvalRunStartError(
-        `${message} Nothing ran.`,
-        code,
-        error
-      );
+      throw new EvalRunStartError(`${message} Nothing ran.`, code, error);
     }
     const invalid =
       error instanceof ReportingProtocolError || error instanceof z.ZodError;

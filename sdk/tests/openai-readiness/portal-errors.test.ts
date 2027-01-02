@@ -27,7 +27,7 @@ import { OPENAI_HOST_PROFILE } from "../../src/openai-readiness/profile.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const PORTAL_ERRORS_SOURCE = join(
   here,
-  "../../src/openai-readiness/portal-errors.ts",
+  "../../src/openai-readiness/portal-errors.ts"
 );
 
 /** Resolve a dotted `profile.ts` path like `archiveLimits.maxEntries`. */
@@ -36,7 +36,7 @@ function readProfileConstant(path: string): unknown {
     .split(".")
     .reduce<unknown>(
       (value, key) => (value as Record<string, unknown>)?.[key],
-      OPENAI_HOST_PROFILE as unknown,
+      OPENAI_HOST_PROFILE as unknown
     );
 }
 
@@ -48,7 +48,7 @@ describe("catalog integrity", () => {
 
   it("indexes every entry by id", () => {
     expect(Object.keys(OPENAI_PORTAL_ERRORS_BY_ID)).toHaveLength(
-      OPENAI_PORTAL_ERRORS.length,
+      OPENAI_PORTAL_ERRORS.length
     );
   });
 
@@ -78,7 +78,7 @@ describe("catalog integrity", () => {
 describe("catalog limits agree with the host profile", () => {
   it("resolves every named limit to the identical profile constant", () => {
     const withLimits = OPENAI_PORTAL_ERRORS.filter(
-      (definition) => definition.limit,
+      (definition) => definition.limit
     );
     // Guards the guard: if the catalog ever stops carrying limits, this test
     // would pass vacuously and stop protecting anything.
@@ -88,7 +88,7 @@ describe("catalog limits agree with the host profile", () => {
       const limit = definition.limit!;
       expect(
         readProfileConstant(limit.name),
-        `${definition.id} cites ${limit.name}`,
+        `${definition.id} cites ${limit.name}`
       ).toBe(limit.value);
     }
   });
@@ -100,7 +100,7 @@ describe("catalog limits agree with the host profile", () => {
     // source itself is checked for numeric literals in `limit` positions.
     const source = readFileSync(PORTAL_ERRORS_SOURCE, "utf8");
     const literals = [...source.matchAll(/value:\s*([0-9][0-9_]*)\b/g)].map(
-      (match) => match[1],
+      (match) => match[1]
     );
     expect(literals).toEqual([]);
   });
@@ -111,8 +111,8 @@ describe("catalog limits agree with the host profile", () => {
     // and never told about.
     const cited = new Set(
       OPENAI_PORTAL_ERRORS.flatMap((definition) =>
-        definition.limit ? [definition.limit.name] : [],
-      ),
+        definition.limit ? [definition.limit.name] : []
+      )
     );
     for (const name of [
       "archiveLimits.maxCompressedBytes",
@@ -159,7 +159,7 @@ describe("openaiPortalIssue", () => {
     // loudest failure is the cheapest one to fix. Silently minting an entry
     // would break the invariant that every reported code is a documented one.
     expect(() => openaiPortalIssue("no-such-code")).toThrow(
-      /Unknown OpenAI portal error id/,
+      /Unknown OpenAI portal error id/
     );
   });
 });
@@ -181,13 +181,13 @@ describe("grouping is presentation only", () => {
     expect(
       hasBlockingPortalIssue([
         openaiPortalIssue("review-annotation-justification-missing"),
-      ]),
+      ])
     ).toBe(false);
     expect(
       hasBlockingPortalIssue([
         openaiPortalIssue("review-annotation-justification-missing"),
         openaiPortalIssue("manifest-missing"),
-      ]),
+      ])
     ).toBe(true);
   });
 });

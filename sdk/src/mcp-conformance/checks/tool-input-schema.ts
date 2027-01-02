@@ -1,14 +1,17 @@
 import { Ajv } from "@modelcontextprotocol/client/validators/ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { supportedJsonSchemaDialect } from "../../mcp-client-manager/dialect-dispatch-json-schema-validator.js";
-import { checkSchemaReferences, type SchemaIssue } from "./tool-input-schema-references.js";
+import {
+  checkSchemaReferences,
+  type SchemaIssue,
+} from "./tool-input-schema-references.js";
 
 const options = { strict: false, validateFormats: false } as const;
 const draft2020 = new Ajv2020(options);
 const draft07 = new Ajv(options);
 
 export function checkToolInputSchema(
-  schema: Record<string, unknown>,
+  schema: Record<string, unknown>
 ): SchemaIssue | undefined {
   const declared = schema.$schema;
   if (declared !== undefined && typeof declared !== "string") {
@@ -31,13 +34,19 @@ export function checkToolInputSchema(
   if (validator.validate(metaSchema, schema) !== true) {
     return {
       status: "invalid",
-      reason: validator.errorsText(validator.errors, { dataVar: "inputSchema" }),
+      reason: validator.errorsText(validator.errors, {
+        dataVar: "inputSchema",
+      }),
     };
   }
 
-  return checkSchemaReferences(schema, dialect, validator.opts.uriResolver.resolve, (target) =>
-    validator.validate(metaSchema, target) === true
-      ? undefined
-      : validator.errorsText(validator.errors, { dataVar: "target schema" }),
+  return checkSchemaReferences(
+    schema,
+    dialect,
+    validator.opts.uriResolver.resolve,
+    (target) =>
+      validator.validate(metaSchema, target) === true
+        ? undefined
+        : validator.errorsText(validator.errors, { dataVar: "target schema" })
   );
 }

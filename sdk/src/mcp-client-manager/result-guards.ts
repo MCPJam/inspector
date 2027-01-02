@@ -86,9 +86,7 @@ export function assertCallToolResult(
   return value;
 }
 
-export function isCreateTaskResult(
-  value: unknown
-): value is CreateTaskResult {
+export function isCreateTaskResult(value: unknown): value is CreateTaskResult {
   if (!value || typeof value !== "object") {
     return false;
   }

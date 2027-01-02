@@ -48,7 +48,7 @@ const friction = (
     identifierSignals: { state: "measured" },
     signals: [],
     ...over,
-  } as EvalTrialFrictionSignals);
+  }) as EvalTrialFrictionSignals;
 
 const completed = (
   over: Partial<RouteFactsTrialInput> & { trialKey: string }

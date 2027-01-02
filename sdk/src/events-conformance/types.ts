@@ -10,7 +10,10 @@
  * `{}` or NotFound, a grant clamped UP to a server minimum.
  */
 
-import type { ConformanceRunOutcome, ConformanceSkipReason } from "../conformance-outcome.js";
+import type {
+  ConformanceRunOutcome,
+  ConformanceSkipReason,
+} from "../conformance-outcome.js";
 import type { DeliveryMode, EventsProfileId } from "../events/profiles.js";
 import type { EventsRuleCheckId } from "./rules/types.js";
 
@@ -236,12 +239,17 @@ export interface EventsConformanceResult {
   durationMs: number;
   /** Independent per-check evidence. Legacy runs keep their mode-keyed fields. */
   httpCallbackAccepted?: boolean;
-  byCheck?: Partial<Record<EventsCheckId, {
-    eventName: string;
-    mode: DeliveryMode;
-    trigger?: EventsConformanceTriggerJournalEntry;
-    delivery?: EventsConformanceDeliveryEvidence;
-  }>>;
+  byCheck?: Partial<
+    Record<
+      EventsCheckId,
+      {
+        eventName: string;
+        mode: DeliveryMode;
+        trigger?: EventsConformanceTriggerJournalEntry;
+        delivery?: EventsConformanceDeliveryEvidence;
+      }
+    >
+  >;
   /** Selected event per delivery mode for this run. */
   selectedTargets?: Partial<Record<DeliveryMode, { eventName: string }>>;
   /** Trigger attempts journaled during this run (never contains secrets). */

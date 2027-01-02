@@ -83,7 +83,9 @@ export function isInvalidTaskExtPayloadError(
   return error instanceof InvalidTaskExtPayloadError;
 }
 
-function issuesOf(error: { issues: Array<{ path: PropertyKey[]; message: string }> }) {
+function issuesOf(error: {
+  issues: Array<{ path: PropertyKey[]; message: string }>;
+}) {
   return error.issues.map(
     (issue) =>
       `${issue.path.length > 0 ? issue.path.map((segment) => safeText(String(segment))).join(".") : "<root>"}: ${safeText(issue.message)}`

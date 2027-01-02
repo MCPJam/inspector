@@ -573,12 +573,12 @@ export function aggregateStageAnalytics(
       const reach: StageReach = agrees
         ? measuredRow.reach
         : row.state === "passed" || row.state === "failed"
-        ? "reached"
-        : row.state === "notReached"
-        ? "notReached"
-        : row.state === "notApplicable"
-        ? "notApplicable"
-        : "unknown";
+          ? "reached"
+          : row.state === "notReached"
+            ? "notReached"
+            : row.state === "notApplicable"
+              ? "notApplicable"
+              : "unknown";
 
       for (const acc of targets) {
         const tally = acc.stages[index];

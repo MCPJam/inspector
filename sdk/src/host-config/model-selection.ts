@@ -37,7 +37,12 @@
  * own account with its vendor (a Cursor key, a signed-in claude.ai): MCPJam
  * holds no key for it, so it has no connection and never falls back.
  */
-export const MODEL_SELECTION_SOURCES = ["hosted", "org", "local", "account"] as const;
+export const MODEL_SELECTION_SOURCES = [
+  "hosted",
+  "org",
+  "local",
+  "account",
+] as const;
 export type ModelSelectionSource = (typeof MODEL_SELECTION_SOURCES)[number];
 
 /**
@@ -488,7 +493,10 @@ export function validateModelSelection(
     value.connectionRef === undefined
       ? undefined
       : readConnectionRef(value.connectionRef, issues);
-  if ((source === "hosted" || source === "account") && value.connectionRef !== undefined) {
+  if (
+    (source === "hosted" || source === "account") &&
+    value.connectionRef !== undefined
+  ) {
     issues.push({
       path: "connectionRef",
       code: "connection_ref_mismatch",
@@ -528,11 +536,16 @@ export function validateModelSelection(
       ? undefined
       : readSettings(value.settings, issues);
   const fallback = readFallback(value.fallback, issues);
-  if (source === "account" && fallback !== undefined && fallback.provider !== "none") {
+  if (
+    source === "account" &&
+    fallback !== undefined &&
+    fallback.provider !== "none"
+  ) {
     issues.push({
       path: "fallback.provider",
       code: "invalid_value",
-      message: 'must be "none" when source is "account" (no other account can stand in)',
+      message:
+        'must be "none" when source is "account" (no other account can stand in)',
     });
   }
 

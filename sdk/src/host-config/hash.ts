@@ -35,7 +35,7 @@ export async function sha256Hex(input: string): Promise<string> {
  * recomputes the same value to integrity-check client-supplied configs.
  */
 export async function computeHostConfigHashV2(
-  input: HostConfigInputV2,
+  input: HostConfigInputV2
 ): Promise<string> {
   return sha256Hex(JSON.stringify(canonicalizeHostConfigV2(input)));
 }

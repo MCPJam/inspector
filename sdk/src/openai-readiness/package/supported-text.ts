@@ -35,7 +35,7 @@ const PARAGRAPH_SEPARATOR = 0x2029;
  * kind of byte that only arrives by accident.
  */
 function controlKind(
-  codePoint: number,
+  codePoint: number
 ): UnsupportedCharacter["kind"] | undefined {
   if (codePoint === 0x09 || codePoint === 0x0a || codePoint === 0x0d) {
     return undefined;
@@ -50,7 +50,7 @@ function controlKind(
 
 /** Every unsupported character in `value`, in order. */
 export function findUnsupportedCharacters(
-  value: string,
+  value: string
 ): UnsupportedCharacter[] {
   const found: UnsupportedCharacter[] = [];
   // Iterated by code POINT so an astral character is not mistaken for two

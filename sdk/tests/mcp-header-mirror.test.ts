@@ -86,8 +86,8 @@ describe("findMcpHeaderIssues", () => {
           "Mcp-Method": "tools/call",
           "Mcp-Name": "execute_sql",
         },
-        modernBody,
-      ),
+        modernBody
+      )
     ).toEqual([]);
   });
 
@@ -98,7 +98,7 @@ describe("findMcpHeaderIssues", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "bar",
       },
-      modernBody,
+      modernBody
     );
     expect(issues).toEqual([
       {
@@ -121,14 +121,14 @@ describe("findMcpHeaderIssues", () => {
       findMcpHeaderIssues(encodedName, {
         ...modernBody,
         name: "Hello, 世界",
-      }),
+      })
     ).toEqual([]);
   });
 
   it("flags a REQUIRED header that was never sent", () => {
     const issues = findMcpHeaderIssues(
       { "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/call" },
-      modernBody,
+      modernBody
     );
     expect(issues).toEqual([
       { kind: "missing", header: "mcp-name", bodyValue: "execute_sql" },
@@ -139,8 +139,8 @@ describe("findMcpHeaderIssues", () => {
     expect(
       findMcpHeaderIssues(
         { "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/list" },
-        { method: "tools/list", protocolVersion: MODERN },
-      ),
+        { method: "tools/list", protocolVersion: MODERN }
+      )
     ).toEqual([]);
   });
 
@@ -151,7 +151,7 @@ describe("findMcpHeaderIssues", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "=?base64?not valid!?=",
       },
-      modernBody,
+      modernBody
     );
     expect(issues).toEqual([
       {
@@ -169,7 +169,7 @@ describe("findMcpHeaderIssues", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "execute_sql",
       },
-      { ...modernBody, protocolVersion: "2025-11-25" },
+      { ...modernBody, protocolVersion: "2025-11-25" }
     );
     expect(issues).toEqual([
       {
@@ -186,8 +186,8 @@ describe("findMcpHeaderIssues", () => {
       expect(
         findMcpHeaderIssues(
           { "MCP-Protocol-Version": "2025-11-25" },
-          { method: "tools/call", name: "execute_sql" },
-        ),
+          { method: "tools/call", name: "execute_sql" }
+        )
       ).toEqual([]);
     });
 
@@ -195,14 +195,14 @@ describe("findMcpHeaderIssues", () => {
       expect(
         findMcpHeaderIssues(
           { "MCP-Protocol-Version": "2025-06-18" },
-          { method: "tools/call", name: "execute_sql" },
-        ),
+          { method: "tools/call", name: "execute_sql" }
+        )
       ).toEqual([]);
     });
 
     it("asserts nothing when no version is known at all", () => {
       expect(
-        findMcpHeaderIssues({}, { method: "tools/call", name: "x" }),
+        findMcpHeaderIssues({}, { method: "tools/call", name: "x" })
       ).toEqual([]);
     });
 
@@ -210,15 +210,15 @@ describe("findMcpHeaderIssues", () => {
       expect(
         findMcpHeaderIssues(
           { "MCP-Protocol-Version": "not-a-version" },
-          { method: "tools/call", name: "x", protocolVersion: "not-a-version" },
-        ),
+          { method: "tools/call", name: "x", protocolVersion: "not-a-version" }
+        )
       ).toEqual([]);
     });
 
     it("uses the BODY version when the header is missing, so a dropped header is still caught", () => {
       const issues = findMcpHeaderIssues(
         { "Mcp-Method": "tools/list" },
-        { method: "tools/list", protocolVersion: MODERN },
+        { method: "tools/list", protocolVersion: MODERN }
       );
       expect(issues).toEqual([
         {
@@ -249,7 +249,7 @@ describe("evaluateMcpHeaders", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "execute_sql",
       },
-      modernBody,
+      modernBody
     );
     expect(rows).toEqual([
       {
@@ -286,7 +286,7 @@ describe("evaluateMcpHeaders", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "bar",
       },
-      modernBody,
+      modernBody
     );
     expect(rows[2]).toMatchObject({
       name: "Mcp-Name",
@@ -303,9 +303,9 @@ describe("evaluateMcpHeaders", () => {
       statuses(
         evaluateMcpHeaders(
           { "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/call" },
-          modernBody,
-        ),
-      ),
+          modernBody
+        )
+      )
     ).toEqual([
       ["MCP-Protocol-Version", "match"],
       ["Mcp-Method", "match"],
@@ -316,9 +316,9 @@ describe("evaluateMcpHeaders", () => {
       statuses(
         evaluateMcpHeaders(
           { "MCP-Protocol-Version": MODERN, "Mcp-Method": "server/discover" },
-          { method: "server/discover", protocolVersion: MODERN },
-        ),
-      ),
+          { method: "server/discover", protocolVersion: MODERN }
+        )
+      )
     ).toEqual([
       ["MCP-Protocol-Version", "match"],
       ["Mcp-Method", "match"],
@@ -337,9 +337,12 @@ describe("evaluateMcpHeaders", () => {
         method: "resources/read",
         name: "file:///a.json",
         protocolVersion: MODERN,
-      },
+      }
     );
-    expect(rows[2]).toMatchObject({ status: "match", bodyField: ".params.uri" });
+    expect(rows[2]).toMatchObject({
+      status: "match",
+      bodyField: ".params.uri",
+    });
   });
 
   it("surfaces the decoded value alongside the raw sentinel", () => {
@@ -349,7 +352,7 @@ describe("evaluateMcpHeaders", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "=?base64?SGVsbG8sIOS4lueVjA==?=",
       },
-      { ...modernBody, name: "Hello, 世界" },
+      { ...modernBody, name: "Hello, 世界" }
     );
     expect(rows[2]).toMatchObject({
       status: "match",
@@ -367,9 +370,12 @@ describe("evaluateMcpHeaders", () => {
         "Mcp-Method": "tools/call",
         "Mcp-Name": "=?base64?not valid!?=",
       },
-      modernBody,
+      modernBody
     );
-    expect(rows[2]).toMatchObject({ status: "undecodable", decoded: undefined });
+    expect(rows[2]).toMatchObject({
+      status: "undecodable",
+      decoded: undefined,
+    });
   });
 
   it("shows Mcp-Param-* without claiming a verdict it cannot reach", () => {
@@ -382,7 +388,7 @@ describe("evaluateMcpHeaders", () => {
         "Mcp-Name": "execute_sql",
         "Mcp-Param-Region": "us-west1",
       },
-      modernBody,
+      modernBody
     );
     expect(rows[3]).toMatchObject({
       name: "Mcp-Param-Region",
@@ -398,8 +404,8 @@ describe("evaluateMcpHeaders", () => {
           "Mcp-Name": "execute_sql",
           "Mcp-Param-Region": "=?base64?not valid!?=",
         },
-        modernBody,
-      ),
+        modernBody
+      )
     ).toEqual([]);
   });
 
@@ -413,9 +419,9 @@ describe("evaluateMcpHeaders", () => {
               "MCP-Session-Id": "01H8XQ",
               "Last-Event-ID": "42",
             },
-            { method: "tools/call", name: "execute_sql" },
-          ),
-        ),
+            { method: "tools/call", name: "execute_sql" }
+          )
+        )
       ).toEqual([
         ["MCP-Protocol-Version", "unchecked"],
         ["MCP-Session-Id", "unchecked"],
@@ -428,8 +434,8 @@ describe("evaluateMcpHeaders", () => {
       expect(
         evaluateMcpHeaders(
           { "MCP-Protocol-Version": "2025-06-18" },
-          { method: "tools/call", name: "execute_sql" },
-        ),
+          { method: "tools/call", name: "execute_sql" }
+        )
       ).toEqual([
         {
           name: "MCP-Protocol-Version",
@@ -448,7 +454,7 @@ describe("evaluateMcpHeaders", () => {
           "MCP-Protocol-Version": "2025-11-25",
           "Mcp-Name": "=?base64?not valid!?=",
         },
-        { method: "tools/call" },
+        { method: "tools/call" }
       );
       expect(rows.map((row) => row.status)).toEqual(["unchecked", "unchecked"]);
     });
@@ -458,9 +464,9 @@ describe("evaluateMcpHeaders", () => {
         statuses(
           evaluateMcpHeaders(
             { "Mcp-Method": "tools/list" },
-            { method: "tools/list", protocolVersion: MODERN },
-          ),
-        ),
+            { method: "tools/list", protocolVersion: MODERN }
+          )
+        )
       ).toEqual([
         ["mcp-protocol-version", "missing"],
         ["Mcp-Method", "match"],
@@ -473,9 +479,9 @@ describe("evaluateMcpHeaders", () => {
         statuses(
           evaluateMcpHeaders(
             { "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/list" },
-            undefined,
-          ),
-        ),
+            undefined
+          )
+        )
       ).toEqual([
         ["MCP-Protocol-Version", "unchecked"],
         ["Mcp-Method", "unchecked"],
@@ -495,7 +501,7 @@ describe("SEP-2663 task routing headers", () => {
         { "MCP-Protocol-Version": MODERN, "Mcp-Method": method },
         // `name` is what `deriveMirroredBodyValues` reads out of
         // `params.taskId` for these methods — the header is what's absent.
-        { method, name: "task-42", protocolVersion: MODERN },
+        { method, name: "task-42", protocolVersion: MODERN }
       );
       expect(rows[2]).toMatchObject({
         name: "mcp-name",
@@ -512,16 +518,19 @@ describe("SEP-2663 task routing headers", () => {
         "Mcp-Method": "tasks/get",
         "Mcp-Name": "task-42",
       },
-      { method: "tasks/get", name: "task-42", protocolVersion: MODERN },
+      { method: "tasks/get", name: "task-42", protocolVersion: MODERN }
     );
-    expect(rows[2]).toMatchObject({ status: "match", bodyField: ".params.taskId" });
+    expect(rows[2]).toMatchObject({
+      status: "match",
+      bodyField: ".params.taskId",
+    });
   });
 
   it("leaves a non-routed tasks method optional", () => {
     // Only get/update/cancel are listed; `tasks/list` carries no routing key.
     const rows = evaluateMcpHeaders(
       { "MCP-Protocol-Version": MODERN, "Mcp-Method": "tasks/list" },
-      { method: "tasks/list", protocolVersion: MODERN },
+      { method: "tasks/list", protocolVersion: MODERN }
     );
     expect(rows[2]).toMatchObject({ name: "mcp-name", status: "not-required" });
   });
@@ -539,7 +548,7 @@ describe("undecodable is claimed only where the sentinel is defined", () => {
         "Mcp-Name": "execute_sql",
         "Mcp-Param-Region": "=?base64?not valid!?=",
       },
-      { method: "tools/call", name: "execute_sql", protocolVersion: MODERN },
+      { method: "tools/call", name: "execute_sql", protocolVersion: MODERN }
     );
     expect(rows[3]).toMatchObject({
       name: "Mcp-Param-Region",
@@ -557,9 +566,11 @@ describe("undecodable is claimed only where the sentinel is defined", () => {
         "MCP-Session-Id": "=?base64?not valid!?=",
         "Last-Event-ID": "=?base64?not valid!?=",
       },
-      { method: "tools/list", protocolVersion: MODERN },
+      { method: "tools/list", protocolVersion: MODERN }
     );
-    const byName = Object.fromEntries(rows.map((row) => [row.name, row.status]));
+    const byName = Object.fromEntries(
+      rows.map((row) => [row.name, row.status])
+    );
     expect(byName["MCP-Session-Id"]).toBe("unchecked");
     expect(byName["Last-Event-ID"]).toBe("unchecked");
   });
@@ -830,7 +841,9 @@ describe("stripXMcpHeaderAnnotations", () => {
       $defs: { shared: { type: "boolean", "x-mcp-header": "Shared" } },
     };
     expect(scanXMcpHeaderDeclarations(schema).valid).toBe(false);
-    expect(scanXMcpHeaderDeclarations(stripXMcpHeaderAnnotations(schema))).toEqual({
+    expect(
+      scanXMcpHeaderDeclarations(stripXMcpHeaderAnnotations(schema))
+    ).toEqual({
       valid: true,
       declarations: [],
     });
@@ -856,14 +869,20 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   const DECLS = [
     { path: ["region"], headerName: "Region", type: "string" },
   ] as const;
-  const body = { method: "tools/call", name: "execute-sql", protocolVersion: MODERN };
+  const body = {
+    method: "tools/call",
+    name: "execute-sql",
+    protocolVersion: MODERN,
+  };
   const base = {
     "MCP-Protocol-Version": MODERN,
     "Mcp-Method": "tools/call",
     "Mcp-Name": "execute-sql",
   };
   const paramRows = (headers: Record<string, string>, check?: any) =>
-    evaluateMcpHeaders(headers, body, check).filter((row) => row.family === "param");
+    evaluateMcpHeaders(headers, body, check).filter(
+      (row) => row.family === "param"
+    );
 
   it("is unchecked without the extra facts (unchanged behavior)", () => {
     const rows = paramRows({ ...base, "Mcp-Param-Region": "us-east" });
@@ -874,7 +893,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   it("matches a correctly mirrored argument", () => {
     const rows = paramRows(
       { ...base, "Mcp-Param-Region": "us-east" },
-      { declarations: DECLS, arguments: { region: "us-east" } },
+      { declarations: DECLS, arguments: { region: "us-east" } }
     );
     expect(rows).toEqual([
       expect.objectContaining({
@@ -888,7 +907,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   it("reports a mismatch against the argument the body carried", () => {
     const rows = paramRows(
       { ...base, "Mcp-Param-Region": "eu-west" },
-      { declarations: DECLS, arguments: { region: "us-east" } },
+      { declarations: DECLS, arguments: { region: "us-east" } }
     );
     expect(rows[0]).toMatchObject({
       status: "mismatch",
@@ -922,7 +941,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   it("flags a header sent for an argument that was not passed", () => {
     const rows = paramRows(
       { ...base, "Mcp-Param-Region": "us-east" },
-      { declarations: DECLS, arguments: {} },
+      { declarations: DECLS, arguments: {} }
     );
     expect(rows[0]).toMatchObject({
       status: "mismatch",
@@ -933,7 +952,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   it("flags a param header the tool never declared", () => {
     const rows = paramRows(
       { ...base, "Mcp-Param-Region": "us-east", "Mcp-Param-Ghost": "x" },
-      { declarations: DECLS, arguments: { region: "us-east" } },
+      { declarations: DECLS, arguments: { region: "us-east" } }
     );
     expect(rows.map((row) => [row.name, row.status])).toEqual([
       ["Mcp-Param-Ghost", "undeclared"],
@@ -944,7 +963,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   it("an EMPTY declaration list still decides — every param header is undeclared", () => {
     const rows = paramRows(
       { ...base, "Mcp-Param-Region": "us-east" },
-      { declarations: [], arguments: {} },
+      { declarations: [], arguments: {} }
     );
     expect(rows[0]!.status).toBe("undeclared");
   });
@@ -952,7 +971,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
   it("compares decoded values, so a sentinel-encoded header still matches", () => {
     const rows = paramRows(
       { ...base, "Mcp-Param-Region": encodeMcpHeaderValue("東京") },
-      { declarations: DECLS, arguments: { region: "東京" } },
+      { declarations: DECLS, arguments: { region: "東京" } }
     );
     expect(rows[0]).toMatchObject({ status: "match", decoded: "東京" });
   });
@@ -965,7 +984,7 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
           { path: ["routing", "shard"], headerName: "Shard", type: "integer" },
         ],
         arguments: { routing: { shard: 7 } },
-      },
+      }
     );
     expect(rows[0]).toMatchObject({
       status: "match",
@@ -977,8 +996,12 @@ describe("evaluateMcpHeaders — Mcp-Param-* verdicts", () => {
     // Nothing is mirrored before 2026-07-28; judging it would invent a rule.
     const rows = evaluateMcpHeaders(
       { "MCP-Protocol-Version": "2025-11-25", "Mcp-Param-Region": "us-east" },
-      { method: "tools/call", name: "execute-sql", protocolVersion: "2025-11-25" },
-      { declarations: DECLS, arguments: { region: "us-east" } },
+      {
+        method: "tools/call",
+        name: "execute-sql",
+        protocolVersion: "2025-11-25",
+      },
+      { declarations: DECLS, arguments: { region: "us-east" } }
     ).filter((row) => row.family === "param");
     expect(rows[0]!.status).toBe("unchecked");
   });
@@ -995,7 +1018,7 @@ describe("findMcpHeaderIssues — Mcp-Param-* opt-in", () => {
 
   it("reports nothing about params without the extra facts", () => {
     expect(
-      findMcpHeaderIssues({ ...base, "Mcp-Param-Region": "eu" }, body),
+      findMcpHeaderIssues({ ...base, "Mcp-Param-Region": "eu" }, body)
     ).toEqual([]);
   });
 
@@ -1004,9 +1027,14 @@ describe("findMcpHeaderIssues — Mcp-Param-* opt-in", () => {
       findMcpHeaderIssues({ ...base, "Mcp-Param-Region": "eu" }, body, {
         declarations: DECLS,
         arguments: { region: "us" },
-      }),
+      })
     ).toEqual([
-      { kind: "mismatch", header: "Mcp-Param-Region", headerValue: "eu", bodyValue: "us" },
+      {
+        kind: "mismatch",
+        header: "Mcp-Param-Region",
+        headerValue: "eu",
+        bodyValue: "us",
+      },
     ]);
   });
 
@@ -1014,7 +1042,9 @@ describe("findMcpHeaderIssues — Mcp-Param-* opt-in", () => {
     expect(
       findMcpHeaderIssues({ ...base, "Mcp-Param-Ghost": "x" }, body, {
         declarations: [],
-      }),
-    ).toEqual([{ kind: "undeclared", header: "Mcp-Param-Ghost", headerValue: "x" }]);
+      })
+    ).toEqual([
+      { kind: "undeclared", header: "Mcp-Param-Ghost", headerValue: "x" },
+    ]);
   });
 });

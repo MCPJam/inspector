@@ -99,7 +99,13 @@ describe("legacyInitialize on a refused version", () => {
   it("is not a setup gap when the server offers only versions MCPJam does not speak", async () => {
     const handshake = await legacyInitialize(
       context(
-        { refuseVersion: { status: 400, code: -32022, supported: ["2099-01-01"] } },
+        {
+          refuseVersion: {
+            status: 400,
+            code: -32022,
+            supported: ["2099-01-01"],
+          },
+        },
         []
       )
     );
@@ -178,9 +184,12 @@ describe("the checks on a server that refuses the pinned version", () => {
     // rest. A refused version is not a failed initialize.
     for (const id of TRANSPORT) {
       const check = byId(results, id);
-      expect([id, check.status, check.skipReason, check.error?.message]).toEqual(
-        [id, "skipped", "could-not-run", RUN_ON_2026]
-      );
+      expect([
+        id,
+        check.status,
+        check.skipReason,
+        check.error?.message,
+      ]).toEqual([id, "skipped", "could-not-run", RUN_ON_2026]);
       expect(check.details).toMatchObject({ missingInput: "protocolVersion" });
     }
     // The refusal is still an MCP answer, and its framing is graded.

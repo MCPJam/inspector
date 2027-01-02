@@ -19,10 +19,7 @@ export function buildJwtBearerBody(args: {
 }
 
 export type XaaTokenEndpointAuthMethod =
-  | "client_secret_post"
-  | "client_secret_basic"
-  | "none"
-  | "private_key_jwt";
+  "client_secret_post" | "client_secret_basic" | "none" | "private_key_jwt";
 
 const CLIENT_ASSERTION_TYPE =
   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -60,7 +57,7 @@ export function buildJwtBearerRequest(args: {
   if (method === "private_key_jwt") {
     if (!args.clientId || !args.clientAssertion) {
       throw new Error(
-        "private_key_jwt requires a client_id and a signed client_assertion",
+        "private_key_jwt requires a client_id and a signed client_assertion"
       );
     }
     return {

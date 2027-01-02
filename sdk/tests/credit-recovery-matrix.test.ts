@@ -94,18 +94,18 @@ const MATRIX: readonly Row[] = [
         "Contact MCPJam support to arrange more credits.",
       ],
       ["wait", actor, withUrl, "Retry once the MCPJam allowance resets."],
-    ]),
+    ])
   ),
 ];
 
 describe("credit recovery sentence matrix", () => {
   it("covers every action × actor × link combination exactly once", () => {
     const keys = MATRIX.map(([action, actor, withUrl]) =>
-      [action, actor, withUrl].join("|"),
+      [action, actor, withUrl].join("|")
     );
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toHaveLength(
-      CREDIT_RECOVERY_ACTIONS.length * CREDIT_RECOVERY_ACTORS.length * 2,
+      CREDIT_RECOVERY_ACTIONS.length * CREDIT_RECOVERY_ACTORS.length * 2
     );
   });
 
@@ -130,9 +130,9 @@ describe("credit recovery sentence matrix", () => {
           reason: "wallet_locked",
           action: "contact_support",
           actor,
-        }),
+        })
       ).toBe("Contact MCPJam support to review the wallet lock.");
-    },
+    }
   );
 
   it.each([
@@ -151,7 +151,7 @@ describe("credit recovery sentence matrix", () => {
       ...(plan ? { plan } : {}),
     };
     expect(formatCreditRecovery(recovery)).toBe(
-      `Upgrade to ${name} to keep going.`,
+      `Upgrade to ${name} to keep going.`
     );
   });
 });

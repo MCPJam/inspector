@@ -259,7 +259,9 @@ describe("resolveSandboxCsp — deny subtracts in every mode", () => {
 describe("resolveSandboxCsp — hosted-mode clamp", () => {
   test("hosted clamp strips wildcards regardless of profile (relaxed mode)", () => {
     const csp = resolveSandboxCsp({
-      hostDefaultBaseline: { connectDomains: ["*", "https:", "https://good.com"] },
+      hostDefaultBaseline: {
+        connectDomains: ["*", "https:", "https://good.com"],
+      },
       policy: { mode: "relaxed" },
       hostedMode: true,
     });
@@ -329,7 +331,7 @@ describe("resolveSandboxCsp — hosted-mode clamp", () => {
         "[::1]:9000",
         "10.0.0.5:5432",
         "192.168.1.1:80",
-      ]),
+      ])
     );
   });
 
@@ -387,8 +389,7 @@ describe("resolveSandboxCsp — hosted-mode clamp", () => {
       hostedMode: true,
     });
     expect(csp.connectDomains).toEqual(["https://api.example.com"]);
-    const stripped =
-      csp.trace.hostedClamp.stripped.connectDomains ?? [];
+    const stripped = csp.trace.hostedClamp.stripped.connectDomains ?? [];
     expect(stripped).toContain("*.localhost");
     expect(stripped).toContain("*.localhost:3000");
   });
@@ -465,7 +466,7 @@ describe("resolveSandboxCsp — hostedClampExtraDeny (app-specific clamp)", () =
     });
     expect(csp.connectDomains).toEqual(["https://api.example.com"]);
     expect(csp.trace.hostedClamp.stripped.connectDomains).toContain(
-      "https://app.mcpjam.com/api/secret",
+      "https://app.mcpjam.com/api/secret"
     );
   });
 
@@ -495,10 +496,7 @@ describe("resolveSandboxCsp — hostedClampExtraDeny (app-specific clamp)", () =
     // freedom" workable.
     const csp = resolveSandboxCsp({
       resourceCsp: {
-        connectDomains: [
-          "https://app.mcpjam.com",
-          "https://api.example.com",
-        ],
+        connectDomains: ["https://app.mcpjam.com", "https://api.example.com"],
       },
       policy: { mode: "declared" },
       hostedMode: false,
@@ -575,19 +573,13 @@ describe("resolveSandboxCsp — hostedClampExtraDeny (app-specific clamp)", () =
     // iframe's session.
     const csp = resolveSandboxCsp({
       resourceCsp: {
-        connectDomains: [
-          "https://app.mcpjam.com",
-          "https://api.example.com",
-        ],
+        connectDomains: ["https://app.mcpjam.com", "https://api.example.com"],
       },
       // Caller passes the resource as hostDefaultBaseline because
       // relaxed mode's "permissive baseline" is conceptually unbounded
       // (the renderer treats it as "use whatever the widget declared").
       hostDefaultBaseline: {
-        connectDomains: [
-          "https://app.mcpjam.com",
-          "https://api.example.com",
-        ],
+        connectDomains: ["https://app.mcpjam.com", "https://api.example.com"],
       },
       policy: { mode: "relaxed" },
       hostedMode: true,
@@ -597,7 +589,7 @@ describe("resolveSandboxCsp — hostedClampExtraDeny (app-specific clamp)", () =
     });
     expect(csp.connectDomains).toEqual(["https://api.example.com"]);
     expect(csp.trace.hostedClamp.stripped.connectDomains).toContain(
-      "https://app.mcpjam.com",
+      "https://app.mcpjam.com"
     );
   });
 
@@ -698,7 +690,10 @@ describe("resolveSandboxCsp — combined precedence (the full pipeline)", () => 
       "b.com",
       "c.com",
     ]);
-    expect(csp.trace.afterRestrictTo.connectDomains).toEqual(["a.com", "b.com"]);
+    expect(csp.trace.afterRestrictTo.connectDomains).toEqual([
+      "a.com",
+      "b.com",
+    ]);
     expect(csp.trace.afterDeny.connectDomains).toEqual(["b.com"]);
     expect(csp.connectDomains).toEqual(["b.com"]);
   });
@@ -750,7 +745,7 @@ describe("resolveSandboxPermissions", () => {
     // Default hostedClampDeny strips camera/microphone/geolocation.
     expect(perms.granted).toEqual({ clipboardWrite: true });
     expect(perms.trace.deniedByHostedClamp).toEqual(
-      expect.arrayContaining(["camera", "microphone", "geolocation"]),
+      expect.arrayContaining(["camera", "microphone", "geolocation"])
     );
   });
 
@@ -804,7 +799,11 @@ describe("resolveSandboxPermissions", () => {
   // refactor that re-aliases must trip this test.
   test("trace.afterMode is the post-mode snapshot, NOT the final granted set", () => {
     const perms = resolveSandboxPermissions({
-      resourcePermissions: { camera: true, microphone: true, geolocation: true },
+      resourcePermissions: {
+        camera: true,
+        microphone: true,
+        geolocation: true,
+      },
       policy: {
         mode: "resource-declared",
         deny: ["microphone"], // removed at step 3
@@ -822,7 +821,7 @@ describe("resolveSandboxPermissions", () => {
     });
     expect(perms.trace.deniedByProfile).toEqual(["microphone"]);
     expect(perms.trace.deniedByHostedClamp).toEqual(
-      expect.arrayContaining(["camera", "geolocation"]),
+      expect.arrayContaining(["camera", "geolocation"])
     );
   });
 });

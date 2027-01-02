@@ -10,7 +10,9 @@ function messageParts(message: ContextCompactionMessage): unknown[] {
 }
 
 function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    ""
+  );
 }
 
 async function fingerprintBytes(bytes: Uint8Array): Promise<string> {
@@ -20,21 +22,26 @@ async function fingerprintBytes(bytes: Uint8Array): Promise<string> {
   return bytesToHex(new Uint8Array(digest));
 }
 
-async function userMediaFingerprint(value: unknown): Promise<string | undefined> {
+async function userMediaFingerprint(
+  value: unknown
+): Promise<string | undefined> {
   if (!isContextCompactionObject(value)) return undefined;
   if (value.type !== "file" && value.type !== "image") return undefined;
   const data =
     isContextCompactionObject(value.data) && value.data.type === "data"
       ? value.data.data
       : value.data;
-  const media = value.type === "image" ? value.image ?? data ?? value.url : data ?? value.url;
+  const media =
+    value.type === "image"
+      ? (value.image ?? data ?? value.url)
+      : (data ?? value.url);
   let bytes: Uint8Array;
   if (typeof media === "string") {
     const match = /^data:[^;,]+;base64,([A-Za-z0-9+/]*={0,2})$/.exec(media);
     if (!match) return "unrepresentable";
     try {
       bytes = Uint8Array.from(atob(match[1]!), (character) =>
-        character.charCodeAt(0),
+        character.charCodeAt(0)
       );
     } catch {
       return "unrepresentable";
@@ -51,19 +58,17 @@ async function userMediaFingerprint(value: unknown): Promise<string | undefined>
 }
 
 export async function digestableUserMedia(
-  message: ContextCompactionMessage,
+  message: ContextCompactionMessage
 ): Promise<{
   fingerprints: string[];
   unverifiable: boolean;
   ordered: (
-    | { type: "text"; text: string }
-    | { type: "media"; fingerprint: string }
+    { type: "text"; text: string } | { type: "media"; fingerprint: string }
   )[];
 }> {
   const fingerprints: string[] = [];
   const ordered: (
-    | { type: "text"; text: string }
-    | { type: "media"; fingerprint: string }
+    { type: "text"; text: string } | { type: "media"; fingerprint: string }
   )[] = [];
   let unverifiable = false;
   const appendText = (text: string) => {

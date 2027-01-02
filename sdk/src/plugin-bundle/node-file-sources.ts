@@ -56,7 +56,7 @@ function toBundlePath(root: string, absolute: string): string {
 async function listDirectory(
   root: string,
   current: string,
-  out: PluginFileEntry[],
+  out: PluginFileEntry[]
 ): Promise<void> {
   const entries = await readdir(current, { withFileTypes: true });
   for (const entry of entries) {
@@ -90,7 +90,7 @@ async function listDirectory(
 
 /** Read an extracted bundle directory (the cache entry). */
 export function createDirectoryPluginFileSource(
-  root: string,
+  root: string
 ): PluginFileSource {
   return {
     async list() {
@@ -125,13 +125,13 @@ export function createDirectoryPluginFileSource(
 
       const handle = await open(
         absolute,
-        constants.O_RDONLY | constants.O_NOFOLLOW,
+        constants.O_RDONLY | constants.O_NOFOLLOW
       );
       try {
         const stats = await handle.stat();
         if (stats.size > maxBytes) {
           throw new Error(
-            `Bundle file "${path}" is ${stats.size} bytes, over the ${maxBytes} byte limit`,
+            `Bundle file "${path}" is ${stats.size} bytes, over the ${maxBytes} byte limit`
           );
         }
         const buffer = await handle.readFile();
@@ -149,7 +149,7 @@ export function createDirectoryPluginFileSource(
  * materialize route.
  */
 export async function createZipPluginFileSource(
-  bytes: Uint8Array,
+  bytes: Uint8Array
 ): Promise<PluginFileSource> {
   const zip = await JSZip.loadAsync(bytes);
   return {
@@ -219,7 +219,7 @@ export async function createZipPluginFileSource(
       const declared = declaredUncompressedSize(entry);
       if (declared !== undefined && declared > maxBytes) {
         throw new Error(
-          `Bundle file "${path}" declares ${declared} bytes, over the ${maxBytes} byte limit`,
+          `Bundle file "${path}" declares ${declared} bytes, over the ${maxBytes} byte limit`
         );
       }
 
@@ -255,7 +255,7 @@ function declaredUncompressedSize(entry: unknown): number | undefined {
 async function readStreamBounded(
   entry: JSZip.JSZipObject,
   path: string,
-  maxBytes: number,
+  maxBytes: number
 ): Promise<Uint8Array> {
   const stream = entry.nodeStream("nodebuffer");
   let chunks: Buffer[] = [];
@@ -289,9 +289,7 @@ async function readStreamBounded(
       total += chunk.length;
       if (total > maxBytes) {
         fail(
-          new Error(
-            `Bundle file "${path}" exceeds the ${maxBytes} byte limit`,
-          ),
+          new Error(`Bundle file "${path}" exceeds the ${maxBytes} byte limit`)
         );
         return;
       }

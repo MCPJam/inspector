@@ -46,7 +46,9 @@ export async function resolveEvalRunCredential(
   }
   const key =
     options.apiKey ??
-    (options.mcpjamAuth ? undefined : process.env.MCPJAM_API_KEY?.trim() || undefined);
+    (options.mcpjamAuth
+      ? undefined
+      : process.env.MCPJAM_API_KEY?.trim() || undefined);
   let auth: McpjamAuthContext;
   // Set only when the saved login is the credential in use.
   let savedLoginPath: string | undefined;

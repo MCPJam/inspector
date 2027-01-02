@@ -1,9 +1,26 @@
 export { rebuildNegotiationFailure } from "./negotiation-evidence.js";
-import { sentryEnvelopeHeaders, sentryEventId, sentryProtocolMetadata, rebuildSentryClientReport, sentryDropCategory, type SentryBuildMetadata, type SentryDropCounter } from "./sentry-protocol.js";
+import {
+  sentryEnvelopeHeaders,
+  sentryEventId,
+  sentryProtocolMetadata,
+  rebuildSentryClientReport,
+  sentryDropCategory,
+  type SentryBuildMetadata,
+  type SentryDropCounter,
+} from "./sentry-protocol.js";
 import { toolNameTags } from "./tool-name-rejection.js";
-export { reportToolNameRejection, toolNameRejectionTags } from "./tool-name-rejection.js";
+export {
+  reportToolNameRejection,
+  toolNameRejectionTags,
+} from "./tool-name-rejection.js";
 import { rebuildSentryFacts } from "./sentry-facts.js";
-export { sentryEnvelopeHeaders, sentryEventId, sentryInjectedDebugId, rebuildSentryClientReport, sentryDropCategory } from "./sentry-protocol.js";
+export {
+  sentryEnvelopeHeaders,
+  sentryEventId,
+  sentryInjectedDebugId,
+  rebuildSentryClientReport,
+  sentryDropCategory,
+} from "./sentry-protocol.js";
 export type { SentryDropCounter } from "./sentry-protocol.js";
 
 /** Framework-free, reconstructive boundary for first-party telemetry clients. */
@@ -128,9 +145,11 @@ function frames(
     if (!catalog.files?.includes(ownedFile)) continue;
     const filename = catalog.frameOutputNames?.[ownedFile] ?? ownedFile;
     const lineno = bounded(frame.lineno, 1000000);
-    if (lineno === undefined || !Number.isInteger(lineno) || lineno < 1) continue;
+    if (lineno === undefined || !Number.isInteger(lineno) || lineno < 1)
+      continue;
     const column = bounded(frame.colno, MAX_COLUMN);
-    const colno = column !== undefined && Number.isInteger(column) ? column : undefined;
+    const colno =
+      column !== undefined && Number.isInteger(column) ? column : undefined;
     kept.push({
       filename,
       in_app: true,
@@ -188,7 +207,8 @@ const SHAPED_TAGS: Record<string, (value: unknown) => string | undefined> = {
   xaa_as_status: (value) =>
     typeof value === "string" && /^[1-5]\d{2}$/.test(value) ? value : undefined,
   xaa_as_error: (value) =>
-    typeof value === "string" && /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}$/.test(value)
+    typeof value === "string" &&
+    /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}$/.test(value)
       ? value
       : undefined,
 };
@@ -212,7 +232,8 @@ export interface SentryBoundaryOptions extends TelemetryCatalog {
   inspectorServer?: boolean;
   actorId?: string;
   release?: string;
-  environment?: "dev" | "staging" | "prod" | "preview" | "production" | "local" | "test";
+  environment?:
+    "dev" | "staging" | "prod" | "preview" | "production" | "local" | "test";
 }
 
 function envelope(source: Fields, options: SentryBoundaryOptions): Fields {
@@ -239,17 +260,27 @@ function envelope(source: Fields, options: SentryBoundaryOptions): Fields {
 function fatalServerTitle(
   source: Fields,
   options: SentryBoundaryOptions,
-  capturedBy: string | undefined,
+  capturedBy: string | undefined
 ): string | undefined {
-  if (!options.inspectorServer || options.platform !== "node" || source.level !== "fatal")
+  if (
+    !options.inspectorServer ||
+    options.platform !== "node" ||
+    source.level !== "fatal"
+  )
     return undefined;
   if (capturedBy) return capturedBy;
   const values = telemetryRecord(source.exception).values;
   if (!Array.isArray(values)) return undefined;
   const mechanism = telemetryRecord(telemetryRecord(values.at(-1)).mechanism);
-  if (mechanism.type !== "auto.node.onuncaughtexception" || mechanism.handled !== false)
+  if (
+    mechanism.type !== "auto.node.onuncaughtexception" ||
+    mechanism.handled !== false
+  )
     return undefined;
-  return member("process.uncaught_exception", options.diagnosticFields?.event ?? []);
+  return member(
+    "process.uncaught_exception",
+    options.diagnosticFields?.event ?? []
+  );
 }
 
 export function rebuildSentryEvent<T extends object>(
@@ -273,35 +304,50 @@ export function rebuildSentryEvent<T extends object>(
   const xaaFingerprint = safeTags.xaa_failure
     ? ["xaa.connect.mint", safeTags.xaa_failure]
     : undefined;
-  const naming = safeTags.surface === "tool_naming"
-    ? [safeTags.tool_provider, safeTags.tool_harness, safeTags.tool_restriction]
-        .filter((tag): tag is string => typeof tag === "string")
-    : [];
+  const naming =
+    safeTags.surface === "tool_naming"
+      ? [
+          safeTags.tool_provider,
+          safeTags.tool_harness,
+          safeTags.tool_restriction,
+        ].filter((tag): tag is string => typeof tag === "string")
+      : [];
   const breadcrumbs = Array.isArray(source.breadcrumbs)
     ? source.breadcrumbs
         .slice(-20)
         .map((value) => rebuildSentryBreadcrumb(telemetryRecord(value)))
         .filter(Boolean)
     : [];
-  const ownedFrames = chain.values.flatMap((value) => value.stacktrace?.frames ?? []);
+  const ownedFrames = chain.values.flatMap(
+    (value) => value.stacktrace?.frames ?? []
+  );
   // Computed here, never read from the event's own tags.
   safeTags.stack_state = stackState(source, ownedFrames.length);
   const facts = rebuildSentryFacts(extra, options);
-  const code = typeof facts.code === "string" ? facts.code : typeof facts.slug === "string" ? facts.slug : undefined;
+  const code =
+    typeof facts.code === "string"
+      ? facts.code
+      : typeof facts.slug === "string"
+        ? facts.slug
+        : undefined;
   const capturedBy = typeof facts.event === "string" ? facts.event : undefined;
   const last = chain.values.at(-1);
   // Give generic exceptions a searchable title even where the dashboard
   // shows only the final exception value. Never fall back to its raw text.
   if (last) {
-    const title = last.type === "Error" && !ownedFrames.length
-      ? fatalServerTitle(source, options, capturedBy)
-      : undefined;
+    const title =
+      last.type === "Error" && !ownedFrames.length
+        ? fatalServerTitle(source, options, capturedBy)
+        : undefined;
     last.value = code ?? query ?? reporter ?? title ?? last.type;
   }
   return {
     ...envelope(source, options),
     tags: safeTags,
-    ...sentryProtocolMetadata(ownedFrames.map((frame) => String(frame.filename)), options),
+    ...sentryProtocolMetadata(
+      ownedFrames.map((frame) => String(frame.filename)),
+      options
+    ),
     level: member(source.level, LEVELS) ?? "error",
     ...(chain.values.length
       ? {
@@ -330,16 +376,21 @@ export function rebuildSentryEvent<T extends object>(
     ],
     extra: {
       ...facts,
-      dropped_frames: Math.min(
-        1000000,
-        chain.dropped
-      ),
+      dropped_frames: Math.min(1000000, chain.dropped),
     },
     ...(breadcrumbs.length ? { breadcrumbs } : {}),
   } as T;
 }
 
-const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+const HTTP_METHODS = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+];
 
 // Only literal templates from the application catalog. Never infer a template
 // from a URL or strip a query string to make an untrusted name match.
@@ -347,8 +398,11 @@ function spanName(value: unknown, routes: readonly string[] = []) {
   if (typeof value !== "string") return undefined;
   if (routes.includes(value)) return value;
   const space = value.indexOf(" ");
-  return space > 0 && HTTP_METHODS.includes(value.slice(0, space)) &&
-    routes.includes(value.slice(space + 1)) ? value : undefined;
+  return space > 0 &&
+    HTTP_METHODS.includes(value.slice(0, space)) &&
+    routes.includes(value.slice(space + 1))
+    ? value
+    : undefined;
 }
 
 function spanTiming(source: Fields) {
@@ -373,12 +427,28 @@ export function rebuildSentrySpan<T extends object>(
   const method = member(data["http.request.method"], HTTP_METHODS);
   const code = bounded(data["http.response.status_code"], 599);
   const route = member(data["http.route"], options.routes ?? []);
-  const description = spanName(source.description, options.routes) ?? route ?? "unknown_operation";
+  const description =
+    spanName(source.description, options.routes) ??
+    route ??
+    "unknown_operation";
   const status = member(source.status, [
-    "ok", "cancelled", "unknown_error", "invalid_argument", "deadline_exceeded",
-    "not_found", "already_exists", "permission_denied", "resource_exhausted",
-    "failed_precondition", "aborted", "out_of_range", "unimplemented",
-    "internal_error", "unavailable", "data_loss", "unauthenticated",
+    "ok",
+    "cancelled",
+    "unknown_error",
+    "invalid_argument",
+    "deadline_exceeded",
+    "not_found",
+    "already_exists",
+    "permission_denied",
+    "resource_exhausted",
+    "failed_precondition",
+    "aborted",
+    "out_of_range",
+    "unimplemented",
+    "internal_error",
+    "unavailable",
+    "data_loss",
+    "unauthenticated",
   ]);
   return {
     description,
@@ -398,14 +468,14 @@ export function rebuildSentrySpan<T extends object>(
       ]) ?? "function",
     span_id: spanId,
     trace_id: traceId,
-    ...(parentId && parentId !== spanId
-      ? { parent_span_id: parentId } : {}),
+    ...(parentId && parentId !== spanId ? { parent_span_id: parentId } : {}),
     ...(status ? { status } : {}),
     ...spanTiming(source),
     data: {
       ...(method ? { "http.request.method": method } : {}),
       ...(code !== undefined && code >= 100 && Number.isInteger(code)
-        ? { "http.response.status_code": code } : {}),
+        ? { "http.response.status_code": code }
+        : {}),
       ...(route ? { "http.route": route } : {}),
     },
   } as T;
@@ -426,21 +496,29 @@ export function rebuildSentryTransaction<T extends object>(
   const spans: Fields[] = [];
   for (const child of children) {
     const span = rebuildSentrySpan(telemetryRecord(child), options);
-    if (!span || span.trace_id !== trace.trace_id || seen.has(span.span_id)) continue;
+    if (!span || span.trace_id !== trace.trace_id || seen.has(span.span_id))
+      continue;
     seen.add(span.span_id);
     spans.push(span);
   }
   return {
     // Hosted request spans correlate through trace IDs, never actor identity.
-    ...envelope(source, options.inspectorServer ? { ...options, actorId: undefined } : options),
+    ...envelope(
+      source,
+      options.inspectorServer ? { ...options, actorId: undefined } : options
+    ),
     type: "transaction",
     transaction:
       spanName(source.transaction, options.routes) ?? trace.description,
     ...spanTiming(source),
     contexts: {
       trace: {
-        trace_id: trace.trace_id, span_id: trace.span_id, op: trace.op,
-        ...(trace.parent_span_id ? { parent_span_id: trace.parent_span_id } : {}),
+        trace_id: trace.trace_id,
+        span_id: trace.span_id,
+        op: trace.op,
+        ...(trace.parent_span_id
+          ? { parent_span_id: trace.parent_span_id }
+          : {}),
         ...(trace.status ? { status: trace.status } : {}),
         data: trace.data,
       },
@@ -462,7 +540,8 @@ export function restrictSentryEnvelope(
       const report = rebuildSentryClientReport(telemetryRecord(item[1]));
       return report ? [[{ type }, report]] : [];
     }
-    if (type !== "event" && type !== "transaction" && type !== "span") return [];
+    if (type !== "event" && type !== "transaction" && type !== "span")
+      return [];
     if (type !== "span" && hasEvent) return [];
     if (
       typeof item[1] !== "object" ||
@@ -481,7 +560,9 @@ export function restrictSentryEnvelope(
     return [[{ type }, value]];
   });
   envelope[1].splice(0, envelope[1].length, ...items);
-  const event = items.find((item) => ["event", "transaction"].includes(String(telemetryRecord(item[0]).type)));
+  const event = items.find((item) =>
+    ["event", "transaction"].includes(String(telemetryRecord(item[0]).type))
+  );
   envelope[0] = sentryEnvelopeHeaders(telemetryRecord(event?.[1]).event_id);
 }
 
@@ -513,15 +594,23 @@ export function recordSentryDrops(
     const type = itemType(item);
     const index = kept.indexOf(type);
     if (index >= 0) kept.splice(index, 1);
-    else if (type !== "client_report") onDrop("before_send", sentryDropCategory(type), 1);
+    else if (type !== "client_report")
+      onDrop("before_send", sentryDropCategory(type), 1);
   }
 }
 
 /** The only serializer before a vendor transport; all other families are denied. */
-export function withSentryBoundary<T extends {
-  send(envelope: never): PromiseLike<unknown>;
-  flush(timeout?: number): PromiseLike<boolean>;
-}>(transport: T, options: () => SentryBoundaryOptions, disabled: () => boolean, onDrop?: SentryDropCounter): T {
+export function withSentryBoundary<
+  T extends {
+    send(envelope: never): PromiseLike<unknown>;
+    flush(timeout?: number): PromiseLike<boolean>;
+  },
+>(
+  transport: T,
+  options: () => SentryBoundaryOptions,
+  disabled: () => boolean,
+  onDrop?: SentryDropCounter
+): T {
   return {
     ...transport,
     send: async (value: { 0: unknown; 1: unknown[] }) => {
@@ -536,35 +625,61 @@ export function withSentryBoundary<T extends {
 }
 
 /** Full-policy events still expose only verified file/line frame locations. */
-export function rebuildSentryFrameLocations<T extends object>(input: T, catalog: TelemetryCatalog): T {
+export function rebuildSentryFrameLocations<T extends object>(
+  input: T,
+  catalog: TelemetryCatalog
+): T {
   const source = telemetryRecord(input);
-  const stack = (value: unknown) => ({ frames: frames(telemetryRecord(value).frames, catalog).frames });
+  const stack = (value: unknown) => ({
+    frames: frames(telemetryRecord(value).frames, catalog).frames,
+  });
   const chain = (value: unknown) => {
     const row = telemetryRecord(value);
-    return { ...row, values: (Array.isArray(row.values) ? row.values : []).map((entry) => {
-      const item = telemetryRecord(entry);
-      return { ...item, ...(item.stacktrace ? { stacktrace: stack(item.stacktrace) } : {}) };
-    }) };
+    return {
+      ...row,
+      values: (Array.isArray(row.values) ? row.values : []).map((entry) => {
+        const item = telemetryRecord(entry);
+        return {
+          ...item,
+          ...(item.stacktrace ? { stacktrace: stack(item.stacktrace) } : {}),
+        };
+      }),
+    };
   };
-  const result: Fields = { ...source,
+  const result: Fields = {
+    ...source,
     ...(source.stacktrace ? { stacktrace: stack(source.stacktrace) } : {}),
     ...(source.exception ? { exception: chain(source.exception) } : {}),
     ...(source.threads ? { threads: chain(source.threads) } : {}),
   };
   delete result.debug_meta;
-  const kept = [result.stacktrace, ...[result.exception, result.threads].flatMap((value) =>
-    (Array.isArray(telemetryRecord(value).values) ? telemetryRecord(value).values as unknown[] : [])
-      .map((entry) => telemetryRecord(entry).stacktrace))];
+  const kept = [
+    result.stacktrace,
+    ...[result.exception, result.threads].flatMap((value) =>
+      (Array.isArray(telemetryRecord(value).values)
+        ? (telemetryRecord(value).values as unknown[])
+        : []
+      ).map((entry) => telemetryRecord(entry).stacktrace)
+    ),
+  ];
   const files = kept.flatMap((value) => {
     const values = telemetryRecord(value).frames;
-    return (Array.isArray(values) ? values : []).map((frame) => String(telemetryRecord(frame).filename));
+    return (Array.isArray(values) ? values : []).map((frame) =>
+      String(telemetryRecord(frame).filename)
+    );
   });
   // Spans, transactions and replays share this path and have no stack to explain.
-  const reported = source.exception !== undefined || typeof source.message === "string";
+  const reported =
+    source.exception !== undefined || typeof source.message === "string";
   return {
     ...result,
     ...(reported
-      ? { tags: { ...telemetryRecord(source.tags), stack_state: stackState(source, files.length) } }
+      ? {
+          tags: {
+            ...telemetryRecord(source.tags),
+            stack_state: stackState(source, files.length),
+          },
+        }
       : {}),
     ...sentryProtocolMetadata(files, catalog),
   } as T;

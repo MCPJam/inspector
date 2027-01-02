@@ -470,7 +470,8 @@ export class FixtureWebhooks {
   ) {
     const wait = this.events.switches.eventsForbiddenDelayMs;
     const send = () => void this.deliver(subscription, event, duplicate);
-    if (wait && subscription.ignoredChallenge) this.events.controls.after(wait, send);
+    if (wait && subscription.ignoredChallenge)
+      this.events.controls.after(wait, send);
     else send();
   }
 

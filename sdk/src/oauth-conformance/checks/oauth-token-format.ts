@@ -14,7 +14,7 @@ interface OAuthTokenFormatCheckInput {
 }
 
 export function runTokenFormatCheck(
-  input: OAuthTokenFormatCheckInput,
+  input: OAuthTokenFormatCheckInput
 ): OAuthTokenFormatCheckOutcome {
   const startedAt = Date.now();
   const body =
@@ -55,7 +55,8 @@ export function runTokenFormatCheck(
       status: "failed",
       durationMs: Date.now() - startedAt,
       error: {
-        message: "Token response field has an invalid type: expires_in must be a number when present",
+        message:
+          "Token response field has an invalid type: expires_in must be a number when present",
         details: body ?? {
           access_token: input.state.accessToken,
           token_type: input.state.tokenType,

@@ -10,11 +10,7 @@
 
 /** Who produced the failure. */
 export type PlatformToolErrorStoppedAt =
-  | "client"
-  | "transport"
-  | "server"
-  | "tool"
-  | "unknown";
+  "client" | "transport" | "server" | "tool" | "unknown";
 
 /** What caused the failure. */
 export type PlatformToolErrorCause =
@@ -28,11 +24,7 @@ export type PlatformToolErrorCause =
 
 /** How the cause was decided. */
 export type PlatformToolErrorBasis =
-  | "recorded_check"
-  | "stored_schema"
-  | "error_code"
-  | "error_text"
-  | "none";
+  "recorded_check" | "stored_schema" | "error_code" | "error_text" | "none";
 
 /** The client that made the calls: a swarm run's host or an eval run's client. */
 export interface PlatformToolErrorClient {

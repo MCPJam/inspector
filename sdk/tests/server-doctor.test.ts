@@ -46,11 +46,9 @@ function createMockManager(overrides: Record<string, any> = {}) {
     listPrompts: jest
       .fn()
       .mockResolvedValue({ prompts: [{ name: "summarize" }] }),
-    listResourceTemplates: jest
-      .fn()
-      .mockResolvedValue({
-        resourceTemplates: [{ uriTemplate: "note://{id}" }],
-      }),
+    listResourceTemplates: jest.fn().mockResolvedValue({
+      resourceTemplates: [{ uriTemplate: "note://{id}" }],
+    }),
     getInitializationInfo: jest.fn().mockReturnValue({
       protocolVersion: "2025-11-25",
       serverInfo: { name: "Example" },
@@ -321,7 +319,9 @@ describe("the skills check", () => {
     const result = await collectConnectedServerDoctorState(manager, "srv");
 
     expect(result.checks.skills.status).toBe("ok");
-    expect(result.checks.skills.detail).toContain("5 of 8 sampled and verified");
+    expect(result.checks.skills.detail).toContain(
+      "5 of 8 sampled and verified"
+    );
     expect(result.skills).toHaveLength(8);
   });
 
@@ -457,7 +457,9 @@ describe("the skills check", () => {
 
     expect(result.checks.skills.status).toBe("error");
     expect(result.checks.skills.detail).toContain("rejected as malformed");
-    expect(result.checks.skills.detail).toContain("outside the skill directory");
+    expect(result.checks.skills.detail).toContain(
+      "outside the skill directory"
+    );
     // The same facts as data, with no URI or reason in them, for the hosted
     // doctor to build its sentence from.
     expect(result.checks.skills.findings).toEqual({

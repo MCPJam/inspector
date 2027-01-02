@@ -18,7 +18,7 @@ export interface ConformanceSupport {
  * without pre-checking — those just return `false`.
  */
 export function isHttpServerConfig(
-  config: MCPServerConfig | null | undefined,
+  config: MCPServerConfig | null | undefined
 ): config is HttpServerConfig {
   return (
     !!config &&
@@ -43,7 +43,7 @@ const NO_CONFIG_REASON =
  */
 export function canRunConformance(
   suite: ConformanceSuiteId,
-  config: MCPServerConfig | null | undefined,
+  config: MCPServerConfig | null | undefined
 ): ConformanceSupport {
   if (!config) {
     return { supported: false, reason: NO_CONFIG_REASON };

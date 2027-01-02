@@ -40,7 +40,7 @@ const ATTACH_TIMEOUT_MS = 5_000;
 export function inspectorAttachId(
   pid: number,
   port: number,
-  server: InspectorAttachServer,
+  server: InspectorAttachServer
 ): string {
   const target =
     server.url !== undefined
@@ -66,7 +66,7 @@ function headers(token: string | undefined): Record<string, string> {
 export async function requestInspectorAttach(
   baseUrl: string,
   token: string | undefined,
-  request: { attachId: string; server: InspectorAttachServer; pid?: number },
+  request: { attachId: string; server: InspectorAttachServer; pid?: number }
 ): Promise<InspectorAttachState> {
   let response: Response;
   try {
@@ -79,18 +79,18 @@ export async function requestInspectorAttach(
   } catch (error) {
     throw operationalError(
       `Could not reach MCPJam at ${baseUrl} to add ${request.server.name}.`,
-      error instanceof Error ? error.message : String(error),
+      error instanceof Error ? error.message : String(error)
     );
   }
   const body = await readBody(response);
   if (response.status === 404) {
     throw operationalError(
-      `The MCPJam at ${baseUrl} is too old to add ${request.server.name}. Update @mcpjam/inspector and restart it.`,
+      `The MCPJam at ${baseUrl} is too old to add ${request.server.name}. Update @mcpjam/inspector and restart it.`
     );
   }
   if (!response.ok || !body) {
     throw operationalError(
-      `MCPJam did not add ${request.server.name}: ${body?.message ?? `HTTP ${response.status}`}`,
+      `MCPJam did not add ${request.server.name}: ${body?.message ?? `HTTP ${response.status}`}`
     );
   }
   return body;
@@ -100,24 +100,29 @@ export async function requestInspectorAttach(
 export async function releaseInspectorAttach(
   baseUrl: string,
   token: string | undefined,
-  attachId: string,
+  attachId: string
 ): Promise<void> {
   try {
-    await fetch(`${baseUrl}/api/mcp/launcher/attach/${encodeURIComponent(attachId)}`, {
-      method: "DELETE",
-      headers: headers(token),
-      signal: AbortSignal.timeout(ATTACH_TIMEOUT_MS),
-    });
+    await fetch(
+      `${baseUrl}/api/mcp/launcher/attach/${encodeURIComponent(attachId)}`,
+      {
+        method: "DELETE",
+        headers: headers(token),
+        signal: AbortSignal.timeout(ATTACH_TIMEOUT_MS),
+      }
+    );
   } catch {
     // MCPJam already stopped, or will notice the dev command's exit itself.
   }
 }
 
 async function readBody(
-  response: Response,
+  response: Response
 ): Promise<(InspectorAttachState & { message?: string }) | undefined> {
   try {
-    return (await response.json()) as InspectorAttachState & { message?: string };
+    return (await response.json()) as InspectorAttachState & {
+      message?: string;
+    };
   } catch {
     // A non-JSON answer is reported by its status instead.
     return undefined;
@@ -127,12 +132,15 @@ async function readBody(
 async function releaseIsPending(
   baseUrl: string,
   token: string | undefined,
-  attachId: string,
+  attachId: string
 ): Promise<boolean> {
   try {
     const response = await fetch(
       `${baseUrl}/api/mcp/launcher/attach/${encodeURIComponent(attachId)}/release`,
-      { headers: headers(token), signal: AbortSignal.timeout(ATTACH_TIMEOUT_MS) },
+      {
+        headers: headers(token),
+        signal: AbortSignal.timeout(ATTACH_TIMEOUT_MS),
+      }
     );
     // An MCPJam without this route cannot report, so there is nothing to wait for.
     if (!response.ok) return false;
@@ -153,13 +161,13 @@ export async function waitForInspectorReleases(
   baseUrl: string,
   token: string | undefined,
   attachIds: string[],
-  timeoutMs: number,
+  timeoutMs: number
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let pending = attachIds;
   while (pending.length > 0 && Date.now() < deadline) {
     const states = await Promise.all(
-      pending.map((id) => releaseIsPending(baseUrl, token, id)),
+      pending.map((id) => releaseIsPending(baseUrl, token, id))
     );
     pending = pending.filter((_, index) => states[index]);
     if (pending.length > 0) await delay(250);

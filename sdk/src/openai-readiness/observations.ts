@@ -106,7 +106,7 @@ const MAPPINGS: readonly DirectoryObservationMapping<
     class: "heuristic",
     source: openaiPolicySource(
       "guides/optimize-metadata",
-      "§Tool descriptions",
+      "§Tool descriptions"
     ),
     remediation:
       "Describe when a tool should be reached for, not only what it does; the model picks tools from these sentences.",
@@ -191,7 +191,7 @@ export const OPENAI_OBSERVATION_CATALOG: DirectoryObservationCatalog<
 
 /** Validate raw provider output as this publisher's envelope, or say why not. */
 export function parseOpenAIExperienceObservations(
-  value: unknown,
+  value: unknown
 ): DirectoryObservationParseResult<OpenAIObservationKind, OpenAIObservationId> {
   return parseDirectoryObservationEnvelope(value, OPENAI_OBSERVATION_SCHEMA);
 }
@@ -204,7 +204,7 @@ export function parseOpenAIExperienceObservations(
  */
 export function mapOpenAIObservationsToFindings(
   envelope: OpenAIExperienceObservations | undefined,
-  stamp: DirectoryCheckStamp,
+  stamp: DirectoryCheckStamp
 ): OpenAIReadinessFinding[] {
   return mapObservationsToFindings<
     OpenAIReadinessLane,

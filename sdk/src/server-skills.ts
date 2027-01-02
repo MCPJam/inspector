@@ -114,10 +114,7 @@ export interface ServerSkillSummary {
   /** Present ⇒ live-only: discoverable and refused for loading. */
   unloadable?: {
     reason:
-      | "no_resources"
-      | "dynamic_resources"
-      | "too_many_resources"
-      | "too_large";
+      "no_resources" | "dynamic_resources" | "too_many_resources" | "too_large";
     message: string;
   };
 }
@@ -492,7 +489,9 @@ export async function listServerSkillCatalog(
     rejected,
     omittedCacheAttributes: drained.omittedCacheAttributes,
     ...(drained.ttlMs !== undefined ? { ttlMs: drained.ttlMs } : {}),
-    ...(drained.cacheScope !== undefined ? { cacheScope: drained.cacheScope } : {}),
+    ...(drained.cacheScope !== undefined
+      ? { cacheScope: drained.cacheScope }
+      : {}),
   };
 }
 

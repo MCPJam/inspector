@@ -54,8 +54,8 @@ describe("executor redaction sentinel", () => {
           access_token: "abcd...[redacted]...yz",
           token_type: "Bearer",
         }),
-        REQUEST,
-      ),
+        REQUEST
+      )
     ).toThrow(OAuthRedactedCredentialError);
   });
 
@@ -64,7 +64,7 @@ describe("executor redaction sentinel", () => {
     try {
       assertOAuthResultCredentialsUnredacted(
         result({ access_token: "abcd...[redacted]...yz" }),
-        REQUEST,
+        REQUEST
       );
     } catch (error) {
       thrown = error;
@@ -86,8 +86,8 @@ describe("executor redaction sentinel", () => {
     expect(() =>
       assertOAuthResultCredentialsUnredacted(
         result({ [field]: value }),
-        REQUEST,
-      ),
+        REQUEST
+      )
     ).toThrow(OAuthRedactedCredentialError);
   });
 
@@ -110,7 +110,9 @@ describe("executor redaction sentinel", () => {
       [{ access_token: "abcd...[redacted]...yz" }],
     ]) {
       const value = result(body);
-      expect(assertOAuthResultCredentialsUnredacted(value, REQUEST)).toBe(value);
+      expect(assertOAuthResultCredentialsUnredacted(value, REQUEST)).toBe(
+        value
+      );
     }
   });
 
@@ -124,7 +126,9 @@ describe("executor redaction sentinel", () => {
       "abcd...[REDACTION]...yz",
     ]) {
       const value = result({ access_token: token });
-      expect(assertOAuthResultCredentialsUnredacted(value, REQUEST)).toBe(value);
+      expect(assertOAuthResultCredentialsUnredacted(value, REQUEST)).toBe(
+        value
+      );
     }
   });
 });
@@ -164,7 +168,9 @@ describe("factory wraps every machine's executor with the redaction sentinel", (
     return { machine, inner, getState: () => state };
   }
 
-  const advance = async (machine: { proceedToNextStep: () => Promise<void> }) => {
+  const advance = async (machine: {
+    proceedToNextStep: () => Promise<void>;
+  }) => {
     for (let i = 0; i < 3; i++) {
       await machine.proceedToNextStep().catch(() => {});
     }

@@ -332,20 +332,27 @@ describe("EvalTest", () => {
 
     it.each([
       { type: "serverAsked", messageContains: "Which city" },
-      { type: "approvalDecided", toolName: "book_flight", decision: "approved" },
-    ])("rejects $type at construction: a code-first run records no client decisions", (predicate) => {
-      // These read the questions and approvals a hosted run's client records,
-      // and fail closed without them.
-      expect(
-        () =>
-          new EvalTest({
-            id: "c_case_6b",
-            name: `decision-${predicate.type}`,
-            predicates: [predicate as any],
-            test: async () => true,
-          })
-      ).toThrow(/a code-first test records none/);
-    });
+      {
+        type: "approvalDecided",
+        toolName: "book_flight",
+        decision: "approved",
+      },
+    ])(
+      "rejects $type at construction: a code-first run records no client decisions",
+      (predicate) => {
+        // These read the questions and approvals a hosted run's client records,
+        // and fail closed without them.
+        expect(
+          () =>
+            new EvalTest({
+              id: "c_case_6b",
+              name: `decision-${predicate.type}`,
+              predicates: [predicate as any],
+              test: async () => true,
+            })
+        ).toThrow(/a code-first test records none/);
+      }
+    );
 
     it("accepts transcript-evaluable predicates", () => {
       expect(

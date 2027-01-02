@@ -13,7 +13,10 @@ import {
 import type { ReportClientResolver } from "./research.js";
 
 const base = "mcpjam-report://projects/{projectId}/reports/{reportId}";
-export function registerReportMentions(server: McpServer, resolve: ReportClientResolver) {
+export function registerReportMentions(
+  server: McpServer,
+  resolve: ReportClientResolver
+) {
   for (const [label, pattern] of [
     ["Report progress", base],
     ["Report version", base + "/versions/{version}"],
@@ -26,7 +29,9 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
       async (uri, variables) => {
         const ref = reportRef.parse({
           ...variables,
-          ...(variables.version !== undefined ? { version: Number(variables.version) } : {}),
+          ...(variables.version !== undefined
+            ? { version: Number(variables.version) }
+            : {}),
         });
         const r = await readReport(await resolve(), ref);
         if (variables.findingId !== undefined) {
@@ -35,7 +40,9 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
               {
                 uri: uri.href,
                 mimeType: "application/json",
-                text: JSON.stringify(findingEvidence(r, reportId.parse(variables.findingId))),
+                text: JSON.stringify(
+                  findingEvidence(r, reportId.parse(variables.findingId))
+                ),
               },
             ],
           };
@@ -50,13 +57,11 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
                 version: r.documentVersion,
                 ...(ref.version
                   ? {
-                      findings: r.document?.findings
-                        .slice(0, 5)
-                        .map((f) => ({
-                          id: f.id,
-                          title: f.title.slice(0, 160),
-                          severity: f.severity,
-                        })),
+                      findings: r.document?.findings.slice(0, 5).map((f) => ({
+                        id: f.id,
+                        title: f.title.slice(0, 160),
+                        severity: f.severity,
+                      })),
                     }
                   : { checkpoint: r.checkpoint }),
               }),
@@ -86,22 +91,31 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
       const projects = (await c.listProjects({})).items;
       const items: z.infer<typeof item>[] = [];
       // Give each project a first page before following cursors. The composer accepts 20 results.
-      const pending: { project: (typeof projects)[number]; cursor?: string; seen: Set<string> }[] =
-        projects.map((project) => ({
-          project,
-          seen: new Set<string>(),
-        }));
+      const pending: {
+        project: (typeof projects)[number];
+        cursor?: string;
+        seen: Set<string>;
+      }[] = projects.map((project) => ({
+        project,
+        seen: new Set<string>(),
+      }));
       const seenUris = new Set<string>();
       while (pending.length && items.length < 20) {
         const batch = pending.splice(0, 4);
         const pages = await Promise.all(
-          batch.map(({ project, cursor }) => searchReports(c, project.id, query, cursor))
+          batch.map(({ project, cursor }) =>
+            searchReports(c, project.id, query, cursor)
+          )
         );
         pages.forEach(({ reports, nextCursor }, j) => {
           const state = batch[j];
           for (const r of reports) {
             if (items.length === 20) break;
-            const uri = reportResourceUri(r.projectId, r.reportId, r.latestVersion);
+            const uri = reportResourceUri(
+              r.projectId,
+              r.reportId,
+              r.latestVersion
+            );
             if (seenUris.has(uri)) continue;
             seenUris.add(uri);
             items.push({

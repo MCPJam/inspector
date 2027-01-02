@@ -10,7 +10,11 @@
 
 import { DialectAwareJsonSchemaValidator } from "../../mcp-client-manager/dialect-aware-json-schema-validator.js";
 import { needsSetupDetails } from "../../conformance-input.js";
-import type { MCPCheckEra, MCPCheckResult, RawHttpCheckContext } from "../types.js";
+import type {
+  MCPCheckEra,
+  MCPCheckResult,
+  RawHttpCheckContext,
+} from "../types.js";
 import type { RawHttpResult } from "../raw-http.js";
 import { jsonRpcError, jsonRpcResult } from "../raw-http.js";
 import {
@@ -21,7 +25,10 @@ import {
   passedResult,
 } from "./helpers.js";
 
-type CheckMeta = Pick<MCPCheckResult, "id" | "category" | "title" | "description">;
+type CheckMeta = Pick<
+  MCPCheckResult,
+  "id" | "category" | "title" | "description"
+>;
 
 /** One `tools/call` the operator said is safe to make. */
 export type ToolCallFixture =
@@ -158,7 +165,11 @@ export async function gradeToolOutputSchemas(
           error ? `, JSON-RPC ${error.code}: ${error.message}` : ""
         }); check the fixture's tool name and arguments against the tool's inputSchema`
       );
-      await classifyFailedCall(fixture.toolName, fixture.arguments, result.status);
+      await classifyFailedCall(
+        fixture.toolName,
+        fixture.arguments,
+        result.status
+      );
       continue;
     }
     if (probe.era === "modern" && payload.resultType === "input_required") {
@@ -175,7 +186,11 @@ export async function gradeToolOutputSchemas(
         outcome: "tool reported isError: true; output schema does not bind",
         schemaBound: false,
       });
-      await classifyFailedCall(fixture.toolName, fixture.arguments, result.status);
+      await classifyFailedCall(
+        fixture.toolName,
+        fixture.arguments,
+        result.status
+      );
       continue;
     }
 
@@ -248,7 +263,8 @@ export async function gradeToolOutputSchemas(
   }
   if (
     inputRequired.length > 0 &&
-    inputRequired.length === fixtures.filter((fixture) => declared.has(fixture.toolName)).length
+    inputRequired.length ===
+      fixtures.filter((fixture) => declared.has(fixture.toolName)).length
   ) {
     return notApplicableResult(
       meta,
@@ -295,7 +311,9 @@ export async function gradeToolOutputSchemas(
         ? `No tool fixture produced a gradeable result: ${unexercised.join("; ")}`
         : `None of the ${fixtures.length} configured tool fixture(s) produced a result bound by a declared outputSchema, so the requirement was never exercised (${graded
             .map((entry) => `${entry.tool}: ${entry.outcome}`)
-            .join("; ")}). Their results still widened the wire-schema coverage.`,
+            .join(
+              "; "
+            )}). Their results still widened the wire-schema coverage.`,
       { ...details, ...needsSetupDetails("toolCallProbe", text) }
     );
   }

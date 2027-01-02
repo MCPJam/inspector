@@ -65,7 +65,7 @@ class FixtureClient implements SubscriptionClientPort {
     private readonly caps: ServerCapabilities | undefined,
     private readonly era: "legacy" | "modern",
     /** When false, the port has no `listen` at all (legacy client shape). */
-    supportsListen = true,
+    supportsListen = true
   ) {
     if (!supportsListen) {
       (this as { listen?: unknown }).listen = undefined;
@@ -80,7 +80,7 @@ class FixtureClient implements SubscriptionClientPort {
   }
   setNotificationHandler(
     method: string,
-    handler: (n: { method: string; params?: Record<string, unknown> }) => void,
+    handler: (n: { method: string; params?: Record<string, unknown> }) => void
   ): void {
     this.registrations.push(method);
     const existing = this.handlers.get(method) ?? [];
@@ -100,7 +100,7 @@ class FixtureClient implements SubscriptionClientPort {
   }
 
   listen = async (
-    filter: SubscriptionFilterShape,
+    filter: SubscriptionFilterShape
   ): Promise<McpSubscriptionHandle> => {
     this.listenAttempts += 1;
     if (this.failListenWith) {
@@ -152,7 +152,7 @@ class FixtureClient implements SubscriptionClientPort {
   emitOnStream(
     id: string,
     method: string,
-    params: Record<string, unknown> = {},
+    params: Record<string, unknown> = {}
   ): void {
     this.emit(method, {
       ...params,
@@ -176,7 +176,7 @@ function makeHarness(
   overrides: Partial<{
     maxAttempts: number;
     supportsListen: boolean;
-  }> = {},
+  }> = {}
 ): Harness {
   const client = new FixtureClient(caps, era, overrides.supportsListen ?? true);
   const delivered: DeliveredSubscriptionNotification[] = [];
@@ -217,7 +217,7 @@ describe("resolveRequestedFilter", () => {
         promptsListChanged: true,
         resourceUris: ["file:///a"],
       },
-      { tools: { listChanged: true } } as ServerCapabilities,
+      { tools: { listChanged: true } } as ServerCapabilities
     );
     expect(requested).toEqual({ toolsListChanged: true });
     expect(rejected).toEqual([
@@ -294,7 +294,10 @@ describe("SubscriptionCoordinator — modern (subscriptions/listen)", () => {
     });
     expect(stream.acknowledgedFilter).toEqual({ toolsListChanged: true });
     expect(stream.rejectedInterests).toEqual([
-      { interest: "prompts-list-changed", reason: "not-acknowledged-by-server" },
+      {
+        interest: "prompts-list-changed",
+        reason: "not-acknowledged-by-server",
+      },
       {
         interest: "resource-updated",
         uri: "file:///a",
@@ -368,7 +371,7 @@ describe("SubscriptionCoordinator — modern (subscriptions/listen)", () => {
     });
     expect(delivered).toHaveLength(0);
     expect(
-      client.registrations.filter((m) => m === "notifications/progress"),
+      client.registrations.filter((m) => m === "notifications/progress")
     ).toHaveLength(0);
     expect(rejected).toHaveLength(0);
   });
@@ -390,14 +393,16 @@ describe("SubscriptionCoordinator — modern (subscriptions/listen)", () => {
     expect(first.mcpSubscriptionId).toBe("listen:1");
     expect(other.mcpSubscriptionId).toBe("listen:2");
     expect(
-      client.registrations.filter((m) => m === ToolListChangedNotificationMethod),
+      client.registrations.filter(
+        (m) => m === ToolListChangedNotificationMethod
+      )
     ).toHaveLength(2); // once per coordinator, never once per stream
 
     client.emitOnStream("listen:1", ToolListChangedNotificationMethod);
     client.emitOnStream("listen:2", "notifications/prompts/list_changed");
 
     expect(
-      delivered.map((d) => [d.subscriptionId, d.localSubscriptionId, d.kind]),
+      delivered.map((d) => [d.subscriptionId, d.localSubscriptionId, d.kind])
     ).toEqual([
       ["listen:1", first.localId, "tools-list-changed"],
       ["listen:2", other.localId, "prompts-list-changed"],

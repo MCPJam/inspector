@@ -12,7 +12,7 @@ describe("buildCspMetaContent", () => {
       "default-src 'self'; frame-ancestors 'self'; report-uri /report; sandbox allow-scripts; connect-src https:";
 
     expect(buildCspMetaContent(input)).toBe(
-      "default-src 'self'; connect-src https:",
+      "default-src 'self'; connect-src https:"
     );
   });
 
@@ -32,7 +32,7 @@ describe("buildCspHeader", () => {
     expect(headerString).toContain("media-src 'self' data: blob: https: http:");
     expect(headerString).toContain("connect-src 'self' https: http: wss: ws:");
     expect(headerString).toContain(
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http:",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http:"
     );
   });
 });
@@ -54,9 +54,9 @@ describe("normalizeWidgetCspMeta", () => {
       resource_domains: ["https://img.example.com"],
       frame_domains: ["https://frame.example.com"],
     });
-    expect(buildCspHeader("widget-declared", normalized).headerString).toContain(
-      "https://img.example.com",
-    );
+    expect(
+      buildCspHeader("widget-declared", normalized).headerString
+    ).toContain("https://img.example.com");
   });
 
   it("falls back to legacy openai/widgetCSP fields when standard csp is absent", () => {
@@ -67,7 +67,7 @@ describe("normalizeWidgetCspMeta", () => {
           resource_domains: ["https://legacy-assets.example.com"],
           frame_domains: ["https://legacy-frame.example.com"],
         },
-      }),
+      })
     ).toEqual({
       connect_domains: ["https://legacy-api.example.com"],
       resource_domains: ["https://legacy-assets.example.com"],
@@ -87,7 +87,7 @@ describe("normalizeWidgetCspMeta", () => {
           resource_domains: ["https://legacy-assets.example.com"],
           frame_domains: ["https://legacy-frame.example.com"],
         },
-      }),
+      })
     ).toEqual({
       connect_domains: ["https://api.example.com"],
     });
@@ -104,7 +104,7 @@ describe("normalizeWidgetCspMeta", () => {
         "openai/widgetCSP": {
           resource_domains: ["https://legacy-assets.example.com"],
         },
-      }),
+      })
     ).toBeUndefined();
   });
 });
@@ -144,7 +144,7 @@ describe("injectOpenAICompat — per-method capability surface", () => {
 
   function extractConfigJson(html: string): Record<string, unknown> {
     const match = html.match(
-      /<script type="application\/json" id="openai-compat-config">([^<]+)<\/script>/,
+      /<script type="application\/json" id="openai-compat-config">([^<]+)<\/script>/
     );
     if (!match) throw new Error("config script not found in injected HTML");
     return JSON.parse(match[1]!) as Record<string, unknown>;
@@ -181,7 +181,7 @@ describe("injectOpenAICompat — per-method capability surface", () => {
   it("is idempotent — second call on already-injected HTML returns unchanged", () => {
     const first = injectOpenAICompat(
       "<html><head></head><body></body></html>",
-      { ...baseWidgetData, capabilities: { requestModal: false } },
+      { ...baseWidgetData, capabilities: { requestModal: false } }
     );
     const second = injectOpenAICompat(first, {
       ...baseWidgetData,

@@ -71,7 +71,7 @@ export class TraceContextMetaClient implements ManagedMcpClient {
 
   constructor(
     readonly inner: ManagedMcpClient,
-    private readonly getTraceContext: ConnectionTraceContextProvider,
+    private readonly getTraceContext: ConnectionTraceContextProvider
   ) {
     if (inner.discover) {
       this.discover = inner.discover.bind(inner);
@@ -105,8 +105,9 @@ export class TraceContextMetaClient implements ManagedMcpClient {
     if (context === undefined) {
       return params;
     }
-    const callerMeta = (params as { _meta?: Record<string, unknown> } | undefined)
-      ?._meta;
+    const callerMeta = (
+      params as { _meta?: Record<string, unknown> } | undefined
+    )?._meta;
     return {
       ...(params ?? {}),
       _meta: { ...traceContextToMeta(context), ...(callerMeta ?? {}) },
@@ -116,7 +117,7 @@ export class TraceContextMetaClient implements ManagedMcpClient {
   // ---- Lifecycle (pass-through) ----
   connect(
     transport: Parameters<ManagedMcpClient["connect"]>[0],
-    options?: ManagedMcpClientConnectOptions,
+    options?: ManagedMcpClientConnectOptions
   ): Promise<void> {
     return this.inner.connect(transport, options);
   }
@@ -156,13 +157,13 @@ export class TraceContextMetaClient implements ManagedMcpClient {
   // ---- Request-bearing methods (inject `_meta` when modern + context) ----
   listTools(
     params?: Parameters<ManagedMcpClient["listTools"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listTools(this.inject(params), options);
   }
   callTool(
     params: Parameters<ManagedMcpClient["callTool"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.callTool(this.inject(params), options);
   }
@@ -172,14 +173,14 @@ export class TraceContextMetaClient implements ManagedMcpClient {
       return this.inner.request<T>(req, options);
     }
     const params = this.inject(
-      req.params as Record<string, unknown> | undefined,
+      req.params as Record<string, unknown> | undefined
     );
     return this.inner.request<T>({ ...req, params } as Request, options);
   }
   requestWithSchema<TSchema extends StandardSchemaV1>(
     req: Request,
     resultSchema: TSchema,
-    options?: RequestOptions,
+    options?: RequestOptions
   ): Promise<StandardSchemaV1.InferOutput<TSchema>> {
     // Same propagation as `request`. The explicit-schema seam MUST carry it or
     // the MRTR retry legs would leave their trace, making a multi-round-trip
@@ -189,60 +190,60 @@ export class TraceContextMetaClient implements ManagedMcpClient {
       return this.inner.requestWithSchema(req, resultSchema, options);
     }
     const params = this.inject(
-      req.params as Record<string, unknown> | undefined,
+      req.params as Record<string, unknown> | undefined
     );
     return this.inner.requestWithSchema(
       { ...req, params } as Request,
       resultSchema,
-      options,
+      options
     );
   }
   listResources(
     params?: Parameters<ManagedMcpClient["listResources"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listResources(this.inject(params), options);
   }
   readResource(
     params: Parameters<ManagedMcpClient["readResource"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.readResource(this.inject(params), options);
   }
   listResourceTemplates(
     params?: Parameters<ManagedMcpClient["listResourceTemplates"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listResourceTemplates(this.inject(params), options);
   }
   listPrompts(
     params?: Parameters<ManagedMcpClient["listPrompts"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listPrompts(this.inject(params), options);
   }
   getPrompt(
     params: Parameters<ManagedMcpClient["getPrompt"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.getPrompt(this.inject(params), options);
   }
   subscribeResource(
     params: Parameters<ManagedMcpClient["subscribeResource"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.subscribeResource(this.inject(params), options);
   }
   unsubscribeResource(
     params: Parameters<ManagedMcpClient["unsubscribeResource"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.unsubscribeResource(this.inject(params), options);
   }
 
   listen(
     filter: Parameters<NonNullable<ManagedMcpClient["listen"]>>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     // Long-lived stream, not a request leg: pinning it to whichever span
     // happened to be current when the stream opened would attribute every
@@ -250,7 +251,7 @@ export class TraceContextMetaClient implements ManagedMcpClient {
     const inner = this.inner.listen?.bind(this.inner);
     if (!inner) {
       throw new Error(
-        "The wrapped client does not implement subscriptions/listen.",
+        "The wrapped client does not implement subscriptions/listen."
       );
     }
     return inner(filter, options);
@@ -258,7 +259,7 @@ export class TraceContextMetaClient implements ManagedMcpClient {
 
   complete(
     params: Parameters<ManagedMcpClient["complete"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.complete(this.inject(params), options);
   }
@@ -267,7 +268,10 @@ export class TraceContextMetaClient implements ManagedMcpClient {
   ping(options?: RequestOptions) {
     return this.inner.ping(options);
   }
-  setLoggingLevel(level: LoggingLevel, options?: RequestOptions): Promise<void> {
+  setLoggingLevel(
+    level: LoggingLevel,
+    options?: RequestOptions
+  ): Promise<void> {
     // Legacy-era delivery channel — never carries modern `_meta`.
     return this.inner.setLoggingLevel(level, options);
   }
@@ -275,14 +279,14 @@ export class TraceContextMetaClient implements ManagedMcpClient {
   // ---- Handler registration (pass-through) ----
   setNotificationHandler(
     method: ManagedMcpClientNotificationMethod,
-    handler: ManagedMcpClientNotificationHandler,
+    handler: ManagedMcpClientNotificationHandler
   ): void {
     this.inner.setNotificationHandler(method, handler);
   }
   setRequestHandler(
     method: ManagedMcpClientRequestMethod,
     handler: ManagedMcpClientRequestHandler,
-    schemas?: Parameters<ManagedMcpClient["setRequestHandler"]>[2],
+    schemas?: Parameters<ManagedMcpClient["setRequestHandler"]>[2]
   ): void {
     this.inner.setRequestHandler(method, handler, schemas);
   }

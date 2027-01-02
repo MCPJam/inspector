@@ -162,11 +162,7 @@ describe("a raw-only 2026 pin the server does not refuse", () => {
     const log: string[] = [];
     // 404 with -32601: what a 2026-07-28 server MUST answer an unknown method.
     const result = await run(
-      refusingFetch(
-        404,
-        { code: -32601, message: "Method not found" },
-        log
-      ),
+      refusingFetch(404, { code: -32601, message: "Method not found" }, log),
       ["protocol-invalid-method-error"]
     );
 
@@ -202,10 +198,11 @@ describe("a raw-only 2026 pin the server does not refuse", () => {
     const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls += 1;
       if (calls === 1) throw new TypeError("fetch failed");
-      return refusingFetch(404, { code: -32601, message: "Method not found" }, [])(
-        input,
-        init
-      );
+      return refusingFetch(
+        404,
+        { code: -32601, message: "Method not found" },
+        []
+      )(input, init);
     }) as typeof fetch;
 
     const result = await run(flaky, ["protocol-invalid-method-error"]);

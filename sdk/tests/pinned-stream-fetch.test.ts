@@ -31,7 +31,7 @@ interface Recorded {
 const servers: http.Server[] = [];
 
 async function startServer(
-  handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  handler: (req: http.IncomingMessage, res: http.ServerResponse) => void
 ): Promise<{ origin: string; received: Recorded[] }> {
   const received: Recorded[] = [];
   const server = http.createServer((req, res) => {
@@ -55,13 +55,13 @@ afterEach(async () => {
         new Promise<void>((resolve) => {
           server.closeAllConnections?.();
           server.close(() => resolve());
-        }),
-    ),
+        })
+    )
   );
 });
 
 function loopbackFetch(
-  options: Parameters<typeof createPinnedStreamingFetch>[0] = {},
+  options: Parameters<typeof createPinnedStreamingFetch>[0] = {}
 ) {
   return createPinnedStreamingFetch({ allowLoopback: true, ...options });
 }
@@ -88,7 +88,10 @@ describe("the happy path still behaves like fetch", () => {
 
     await loopbackFetch()(`${origin}/mcp`, {
       method: "POST",
-      headers: { authorization: "Bearer t", "content-type": "application/json" },
+      headers: {
+        authorization: "Bearer t",
+        "content-type": "application/json",
+      },
       body: '{"jsonrpc":"2.0"}',
     });
 
@@ -114,7 +117,9 @@ describe("the happy path still behaves like fetch", () => {
       res.end();
     });
     const pinnedFetch = loopbackFetch();
-    setDefaultUserAgent("MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0");
+    setDefaultUserAgent(
+      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0"
+    );
 
     try {
       await pinnedFetch(`${origin}/mcp`);
@@ -123,7 +128,7 @@ describe("the happy path still behaves like fetch", () => {
     }
 
     expect(received[0].headers["user-agent"]).toBe(
-      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0",
+      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0"
     );
   });
 
@@ -197,12 +202,14 @@ describe("streaming — the reason this transport exists", () => {
 describe("a redirect is re-validated at the hop that names it", () => {
   it("refuses a redirect to a link-local address and never dials it", async () => {
     const { origin, received } = await startServer((_req, res) => {
-      res.writeHead(302, { location: "https://169.254.169.254/latest/meta-data/" });
+      res.writeHead(302, {
+        location: "https://169.254.169.254/latest/meta-data/",
+      });
       res.end();
     });
 
     await expect(loopbackFetch()(`${origin}/start`)).rejects.toThrow(
-      /link-local or cloud-metadata/i,
+      /link-local or cloud-metadata/i
     );
     // The target answered once; the metadata hop was refused before a socket
     // to it existed.
@@ -216,7 +223,7 @@ describe("a redirect is re-validated at the hop that names it", () => {
     });
 
     await expect(loopbackFetch()(`${origin}/start`)).rejects.toThrow(
-      /plaintext connection/i,
+      /plaintext connection/i
     );
   });
 
@@ -226,9 +233,9 @@ describe("a redirect is re-validated at the hop that names it", () => {
       res.end();
     });
 
-    await expect(
-      createPinnedStreamingFetch()(`${origin}/mcp`),
-    ).rejects.toThrow(/loopback/i);
+    await expect(createPinnedStreamingFetch()(`${origin}/mcp`)).rejects.toThrow(
+      /loopback/i
+    );
   });
 });
 
@@ -332,7 +339,7 @@ describe("the caller's redirect mode is honored", () => {
     });
 
     await expect(
-      loopbackFetch()(`${origin}/start`, { redirect: "error" }),
+      loopbackFetch()(`${origin}/start`, { redirect: "error" })
     ).rejects.toThrow(/redirect/i);
   });
 });
@@ -493,7 +500,7 @@ describe("the bounds", () => {
     });
 
     await expect(
-      loopbackFetch({ maxRedirects: 2 })(`${origin}/start`),
+      loopbackFetch({ maxRedirects: 2 })(`${origin}/start`)
     ).rejects.toThrow(/Too many redirects/i);
   });
 
@@ -506,7 +513,7 @@ describe("the bounds", () => {
     });
 
     const response = await loopbackFetch({ maxResponseBytes: 1024 })(
-      `${origin}/big`,
+      `${origin}/big`
     );
     await expect(response.text()).rejects.toThrow(/byte cap/i);
   });
@@ -523,7 +530,7 @@ describe("the bounds", () => {
 
     const response = await loopbackFetch({ maxResponseBytes: 64 * 1024 })(
       `${origin}/bomb`,
-      { headers: { "accept-encoding": "gzip" } },
+      { headers: { "accept-encoding": "gzip" } }
     );
     await expect(response.text()).rejects.toThrow(/byte cap/i);
   });
@@ -534,7 +541,7 @@ describe("the bounds", () => {
     });
 
     await expect(
-      loopbackFetch({ chainTimeoutMs: 150 })(`${origin}/hang`),
+      loopbackFetch({ chainTimeoutMs: 150 })(`${origin}/hang`)
     ).rejects.toBeInstanceOf(OAuthProxyError);
   });
 
@@ -550,7 +557,9 @@ describe("the bounds", () => {
 
     // The chain deadline is shorter than the stream's lifetime. A transport
     // that bounded the body with it would drop a conforming SSE server.
-    const response = await loopbackFetch({ chainTimeoutMs: 100 })(`${origin}/sse`);
+    const response = await loopbackFetch({ chainTimeoutMs: 100 })(
+      `${origin}/sse`
+    );
     await expect(response.text()).resolves.toContain("still here");
   });
 
@@ -562,7 +571,7 @@ describe("the bounds", () => {
     });
 
     const response = await loopbackFetch({ bodyIdleTimeoutMs: 150 })(
-      `${origin}/sse`,
+      `${origin}/sse`
     );
     await expect(response.text()).rejects.toThrow(/no data/i);
   });
@@ -579,6 +588,8 @@ describe("request shapes it refuses rather than misrepresents", () => {
       method: "POST",
       body: "payload",
     });
-    await expect(loopbackFetch()(request)).rejects.toThrow(/cannot be dialled/i);
+    await expect(loopbackFetch()(request)).rejects.toThrow(
+      /cannot be dialled/i
+    );
   });
 });

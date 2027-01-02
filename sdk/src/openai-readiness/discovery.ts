@@ -60,8 +60,6 @@ export {
   readMetaWwwAuthenticate,
 } from "./auth-discovery.js";
 
-
-
 export interface OpenAIDiscoveryOptions extends DirectoryDiscoveryOptions {
   /**
    * Cap on advertised authorization servers to fetch.
@@ -125,7 +123,7 @@ export interface OpenAIDomainVerificationEvidence {
 
 /** Walk the endpoint's redirect chain, hop by hop. */
 export async function traceOpenAIEndpoint(
-  options: OpenAIDiscoveryOptions,
+  options: OpenAIDiscoveryOptions
 ): Promise<OpenAIEndpointEvidence> {
   return traceRedirects(options);
 }
@@ -149,7 +147,7 @@ export function stringArray(value: unknown): string[] {
  * every auth check `not-applicable`.
  */
 async function probeUnauthenticated(
-  options: OpenAIDiscoveryOptions,
+  options: OpenAIDiscoveryOptions
 ): Promise<OpenAIAuthEvidence["unauthenticated"]> {
   const result = await fetchDiscoveryJson(options.enteredUrl, options, {
     method: "POST",
@@ -207,7 +205,7 @@ function challengePointer(header: string | undefined): string | undefined {
  */
 export async function fetchAuthorizationServers(
   options: OpenAIDiscoveryOptions,
-  issuers: string[],
+  issuers: string[]
 ): Promise<OpenAIAuthorizationServerEvidence[]> {
   const limit =
     options.maxAuthorizationServers ?? DEFAULT_MAX_AUTHORIZATION_SERVERS;
@@ -218,7 +216,7 @@ export async function fetchAuthorizationServers(
     try {
       candidates = authorizationServerMetadataUrls(
         issuer,
-        OPENAI_AUTHORIZATION_SERVER_METADATA_FORMS,
+        OPENAI_AUTHORIZATION_SERVER_METADATA_FORMS
       );
     } catch {
       out.push({
@@ -241,7 +239,7 @@ export async function fetchAuthorizationServers(
             issuer,
             metadataUrl: candidates[0].url,
             fetchError: lookup.lastError,
-          },
+          }
     );
   }
 
@@ -253,7 +251,7 @@ export async function fetchAuthorizationServers(
  * document, and every issuer it names.
  */
 export async function discoverOpenAIAuthEvidence(
-  options: OpenAIDiscoveryOptions,
+  options: OpenAIDiscoveryOptions
 ): Promise<OpenAIAuthEvidence> {
   const unauthenticated = await probeUnauthenticated(options);
   const pointer =
@@ -276,13 +274,13 @@ export async function discoverOpenAIAuthEvidence(
  * half honest about being declared.
  */
 export async function fetchOpenAIDomainVerification(
-  options: OpenAIDiscoveryOptions,
+  options: OpenAIDiscoveryOptions
 ): Promise<OpenAIDomainVerificationEvidence> {
   let url: string;
   try {
     url = new URL(
       OPENAI_DOMAIN_VERIFICATION_PATH,
-      new URL(options.enteredUrl).origin,
+      new URL(options.enteredUrl).origin
     ).toString();
   } catch {
     return {
@@ -294,7 +292,7 @@ export async function fetchOpenAIDomainVerification(
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error("domain verification probe timed out")),
-    options.timeoutMs ?? 15_000,
+    options.timeoutMs ?? 15_000
   );
   try {
     const response = await options.fetchFn(url, {
@@ -426,7 +424,7 @@ async function callJsonRpc(
   options: OpenAIDiscoveryOptions,
   id: number,
   method: string,
-  params: Record<string, unknown>,
+  params: Record<string, unknown>
 ): Promise<{
   document?: Record<string, unknown>;
   status?: number;
@@ -711,8 +709,8 @@ async function fetchImportedSkillBody(
   const listed = Array.isArray(body.pages)
     ? body.pages
     : Array.isArray(body.resources)
-    ? body.resources
-    : [];
+      ? body.resources
+      : [];
   const pages: { uri: string; bytes: number }[] = [];
   let unmeasuredPages = 0;
   const declaredPageCount = listed.length;
@@ -848,8 +846,7 @@ export async function discoverOpenAIImportedSkills(
       skills.push({
         name: asString(skill.name),
         description: asString(skill.description),
-        declaredDigest:
-          asString(skill.digest) ?? asString(skill.sha256),
+        declaredDigest: asString(skill.digest) ?? asString(skill.sha256),
         resourceUri: asString(skill.resourceUri) ?? asString(skill.uri),
       });
     }

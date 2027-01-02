@@ -92,9 +92,10 @@ describe("events identity (C2)", () => {
   });
 
   it("keeps simulation and replay out of the live namespace", () => {
-    const keys = (["live", "simulation", "replay:r1", "replay:r2"] as const).map(
-      (namespace) =>
-        computeRunKey({ ...base, eventId: "evt_1", namespace, triggerId: "t" })
+    const keys = (
+      ["live", "simulation", "replay:r1", "replay:r2"] as const
+    ).map((namespace) =>
+      computeRunKey({ ...base, eventId: "evt_1", namespace, triggerId: "t" })
     );
     expect(new Set(keys).size).toBe(4);
   });

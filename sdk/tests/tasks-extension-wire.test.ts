@@ -105,42 +105,98 @@ describe("resolveTasksSupport (dispatch matrix)", () => {
     {
       version: "2025-03-26",
       caps: LEGACY_CAPS,
-      expected: { wire: "none", toolCalls: false, list: false, cancel: false, update: false, inlineResult: false },
+      expected: {
+        wire: "none",
+        toolCalls: false,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      },
     },
     {
       version: "2025-06-18",
       caps: EXT_CAPS,
-      expected: { wire: "none", toolCalls: false, list: false, cancel: false, update: false, inlineResult: false },
+      expected: {
+        wire: "none",
+        toolCalls: false,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      },
     },
     {
       version: "2025-11-25",
       caps: LEGACY_CAPS,
-      expected: { wire: "legacy", toolCalls: true, list: true, cancel: true, update: false, inlineResult: false },
+      expected: {
+        wire: "legacy",
+        toolCalls: true,
+        list: true,
+        cancel: true,
+        update: false,
+        inlineResult: false,
+      },
     },
     {
       version: "2025-11-25",
       caps: EXT_CAPS,
-      expected: { wire: "none", toolCalls: false, list: false, cancel: false, update: false, inlineResult: false },
+      expected: {
+        wire: "none",
+        toolCalls: false,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      },
     },
     {
       version: "2026-07-28",
       caps: EXT_CAPS,
-      expected: { wire: "extension", toolCalls: true, list: false, cancel: true, update: true, inlineResult: true },
+      expected: {
+        wire: "extension",
+        toolCalls: true,
+        list: false,
+        cancel: true,
+        update: true,
+        inlineResult: true,
+      },
     },
     {
       version: "2026-07-28",
       caps: LEGACY_CAPS,
-      expected: { wire: "none", toolCalls: false, list: false, cancel: false, update: false, inlineResult: false },
+      expected: {
+        wire: "none",
+        toolCalls: false,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      },
     },
     {
       version: undefined,
       caps: EXT_CAPS,
-      expected: { wire: "none", toolCalls: false, list: false, cancel: false, update: false, inlineResult: false },
+      expected: {
+        wire: "none",
+        toolCalls: false,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      },
     },
     {
       version: "2099-01-01",
       caps: EXT_CAPS,
-      expected: { wire: "none", toolCalls: false, list: false, cancel: false, update: false, inlineResult: false },
+      expected: {
+        wire: "none",
+        toolCalls: false,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      },
     },
   ] as const;
 
@@ -291,7 +347,11 @@ describe("executeTool wire selection", () => {
       },
     });
 
-    const result = (await manager.executeTool(serverId, "slow_tool", {})) as any;
+    const result = (await manager.executeTool(
+      serverId,
+      "slow_tool",
+      {}
+    )) as any;
     expect(result.taskId).toBeUndefined();
     expect(result.content).toEqual([]);
   });
@@ -337,7 +397,9 @@ describe("extension read APIs", () => {
     });
 
     const task = await manager.getTaskExt(serverId, "task-7");
-    expect(task.result).toEqual({ content: [{ type: "text", text: "inline" }] });
+    expect(task.result).toEqual({
+      content: [{ type: "text", text: "inline" }],
+    });
     expect(calls[0].method).toBe("tasks/get");
     expect((calls[0].params as any).taskId).toBe("task-7");
     expect(
@@ -392,7 +454,9 @@ describe("extension read APIs", () => {
       capabilities: EXT_CAPS as never,
       requestResult: {},
     });
-    await expect(manager.cancelTaskExt(serverId, "task-7")).resolves.toEqual({});
+    await expect(manager.cancelTaskExt(serverId, "task-7")).resolves.toEqual(
+      {}
+    );
   });
 
   it("listTasks answers locally on the extension wire (no network)", async () => {
@@ -448,7 +512,9 @@ describe("runtime validation", () => {
   });
 
   it("isCreateTaskExtResult keys off resultType only", () => {
-    expect(isCreateTaskExtResult({ resultType: "task", taskId: "a" })).toBe(true);
+    expect(isCreateTaskExtResult({ resultType: "task", taskId: "a" })).toBe(
+      true
+    );
     expect(isCreateTaskExtResult({ taskId: "a" })).toBe(false);
     expect(isCreateTaskExtResult({ resultType: "complete" })).toBe(false);
   });
@@ -732,9 +798,9 @@ describe("server capability declaration", () => {
 describe("empty acknowledgements", () => {
   it("accepts an empty object and any object body", () => {
     expect(assertTaskExtAck({}, "tasks/update result")).toEqual({});
-    expect(assertTaskExtAck({ _meta: { a: 1 } }, "tasks/update result")).toEqual(
-      { _meta: { a: 1 } }
-    );
+    expect(
+      assertTaskExtAck({ _meta: { a: 1 } }, "tasks/update result")
+    ).toEqual({ _meta: { a: 1 } });
   });
 
   it("accepts an ack carrying resultType:'complete' and rejects a wrong one", () => {
@@ -930,7 +996,11 @@ describe("transport seams", () => {
 
   it("only rewrites task results once the extension era is negotiated", () => {
     const messages: any[] = [];
-    const inner: any = { onmessage: undefined, send: async () => {}, close: async () => {} };
+    const inner: any = {
+      onmessage: undefined,
+      send: async () => {},
+      close: async () => {},
+    };
     const wrapped = wrapTransportForTaskResults(inner);
     wrapped.onmessage = (message) => messages.push(message);
 
@@ -1011,7 +1081,10 @@ describe("MRTR composition (one result state machine)", () => {
     });
 
     manager.setMrtrInputCollector(serverId, async () => ({
-      k1: { method: "elicitation/create", result: { action: "decline" } } as never,
+      k1: {
+        method: "elicitation/create",
+        result: { action: "decline" },
+      } as never,
     }));
 
     const result = (await manager.executeTool(serverId, "slow_tool", { a: 1 }, {
@@ -1048,9 +1121,8 @@ describe("task-declared subscriptions/listen (manager)", () => {
       capabilities: options.capabilities ?? EXT_CAPS,
       declaredCapabilities: options.declaredCapabilities,
     });
-    const client = (seeded.manager as any).liveClientStates.get(
-      seeded.serverId
-    ).client as Record<string, unknown>;
+    const client = (seeded.manager as any).liveClientStates.get(seeded.serverId)
+      .client as Record<string, unknown>;
 
     const observedEnvelopes: Array<Record<string, unknown> | undefined> = [];
     const listenedFilters: Array<Record<string, unknown>> = [];

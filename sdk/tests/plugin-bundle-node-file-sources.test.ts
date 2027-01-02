@@ -179,7 +179,11 @@ describe("collectZipArchiveObservations", () => {
       ["dup.txt", "second"],
     ]);
     const observed = await collectZipArchiveObservations(bytes);
-    expect(observed.rawEntryNames).toEqual(["plugin.json", "dup.txt", "dup.txt"]);
+    expect(observed.rawEntryNames).toEqual([
+      "plugin.json",
+      "dup.txt",
+      "dup.txt",
+    ]);
   });
 
   it("reports traversal and empty segments as the directory spelled them", async () => {
@@ -212,7 +216,7 @@ describe("collectZipArchiveObservations", () => {
     // is plaintext and flags each encrypted entry. Reading it there is what
     // lets a clean ZIP report every archive fact and grade ready.
     const observed = await collectZipArchiveObservations(
-      await zipOf({ "plugin.json": "{}" }),
+      await zipOf({ "plugin.json": "{}" })
     );
     expect(observed.encryptedEntryPaths).toEqual([]);
   });
@@ -276,7 +280,7 @@ describe("collectZipArchiveObservations", () => {
 describe("createZipPluginFileSource — the read ceiling", () => {
   it("reads a file that fits", async () => {
     const source = await createZipPluginFileSource(
-      await zipOf({ "mcpjam-plugin.json": "{}" }),
+      await zipOf({ "mcpjam-plugin.json": "{}" })
     );
     const bytes = await source.readBytes("mcpjam-plugin.json", 1024);
     expect(new TextDecoder().decode(bytes)).toBe("{}");
@@ -284,7 +288,7 @@ describe("createZipPluginFileSource — the read ceiling", () => {
 
   it("refuses on the DECLARED size, before inflating anything", async () => {
     const source = await createZipPluginFileSource(
-      await zipOf({ big: "x".repeat(4096) }),
+      await zipOf({ big: "x".repeat(4096) })
     );
     await expect(source.readBytes("big", 128)).rejects.toThrow(/declares/);
   });
@@ -293,10 +297,10 @@ describe("createZipPluginFileSource — the read ceiling", () => {
     // Distinct from the case above only in WHICH guard fires; both must, and a
     // regression that removed the streaming bound would still pass that one.
     const source = await createZipPluginFileSource(
-      await zipOf({ big: "y".repeat(2048) }),
+      await zipOf({ big: "y".repeat(2048) })
     );
     await expect(source.readBytes("big", 2047)).rejects.toThrow(
-      /declares|exceeds/,
+      /declares|exceeds/
     );
   });
 
@@ -305,7 +309,7 @@ describe("createZipPluginFileSource — the read ceiling", () => {
     // inflates to far more. The declared check waves it through, so only the
     // counted stream can stop it.
     const source = await createZipPluginFileSource(
-      storedEntryZip("liar", "z".repeat(4096), 1),
+      storedEntryZip("liar", "z".repeat(4096), 1)
     );
     // The message matters: `exceeds` is the STREAM's refusal. `declares` would
     // mean the cheap check fired, which it cannot here — the archive claims
@@ -323,7 +327,7 @@ describe("createZipPluginFileSource — the read ceiling", () => {
     zip.folder("dir");
     zip.file("dir/file.txt", encoder.encode("hello"));
     const source = await createZipPluginFileSource(
-      await zip.generateAsync({ type: "uint8array" }),
+      await zip.generateAsync({ type: "uint8array" })
     );
     const entries = await source.list();
     const dir = entries.find((e) => e.path === "dir");
@@ -345,7 +349,7 @@ describe("createZipPluginFileSource — the read ceiling", () => {
 function storedEntryZip(
   name: string,
   body: string,
-  declaredSize: number,
+  declaredSize: number
 ): Uint8Array {
   const n = encoder.encode(name);
   const b = encoder.encode(body);

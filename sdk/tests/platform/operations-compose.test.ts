@@ -143,7 +143,8 @@ function makeClient(fixture: Fixture = {}) {
     const path = new URL(String(target)).pathname;
     const method = init?.method ?? "GET";
     if (path === "/api/v1/projects") return Response.json({ items: [PROJECT] });
-    if (path.endsWith("/swarm-runs") && method === "POST") return Response.json({ swarmRunId: "run" });
+    if (path.endsWith("/swarm-runs") && method === "POST")
+      return Response.json({ swarmRunId: "run" });
     if (/\/hosts$/.test(path)) return Response.json({ items: HOSTS });
     if (/\/images$/.test(path)) return Response.json({ items: IMAGES });
     if (/\/servers$/.test(path) && method === "GET") {
@@ -152,7 +153,7 @@ function makeClient(fixture: Fixture = {}) {
     if (/\/server-groups$/.test(path) && fixture.serverGroupsUnavailable) {
       return Response.json(
         { code: "NOT_FOUND", message: "Not Found" },
-        { status: 404 },
+        { status: 404 }
       );
     }
     if (/\/server-groups$/.test(path) && method === "GET") {
@@ -181,7 +182,7 @@ function makeClient(fixture: Fixture = {}) {
             message:
               "A server group with that name already exists in this project.",
           },
-          { status: 409 },
+          { status: 409 }
         );
       }
       createdGroupCount += 1;
@@ -199,7 +200,7 @@ function makeClient(fixture: Fixture = {}) {
           createdAt: 1,
           updatedAt: 1,
         },
-        { status: 201 },
+        { status: 201 }
       );
     }
     if (/\/eval-suites$/.test(path) && method === "GET") {
@@ -244,7 +245,7 @@ function makeClient(fixture: Fixture = {}) {
               : null,
           })),
         },
-        { status: 202 },
+        { status: 202 }
       );
     }
     if (/\/eval-suites\/[^/]+\/cases$/.test(path)) {
@@ -261,14 +262,20 @@ function makeClient(fixture: Fixture = {}) {
               "This deployment predates ad-hoc environments — create a named environment instead (POST /environments).",
             details: { reason: "ADHOC_UNAVAILABLE" },
           },
-          { status: 400 },
+          { status: 400 }
         );
       }
-      const body = JSON.parse(String(init?.body)) as { modelId?: string; validateSwarmModel?: boolean };
+      const body = JSON.parse(String(init?.body)) as {
+        modelId?: string;
+        validateSwarmModel?: boolean;
+      };
       if (body.validateSwarmModel && body.modelId === "missing/model") {
         return Response.json(
-          { code: "VALIDATION_ERROR", message: "Model missing/model is unavailable" },
-          { status: 400 },
+          {
+            code: "VALIDATION_ERROR",
+            message: "Model missing/model is unavailable",
+          },
+          { status: 400 }
         );
       }
       const id = body.modelId
@@ -301,7 +308,7 @@ function makeClient(fixture: Fixture = {}) {
             message:
               "This environment already has a name. Rename it from the Environments list.",
           },
-          { status: 409 },
+          { status: 409 }
         );
       }
       return Response.json({
@@ -314,7 +321,7 @@ function makeClient(fixture: Fixture = {}) {
       if (fixture.launchFails) {
         return Response.json(
           { code: "CONFLICT", message: "environment revision conflict" },
-          { status: 409 },
+          { status: 409 }
         );
       }
       const body = JSON.parse(String(init?.body)) as { environmentId?: string };
@@ -329,7 +336,7 @@ function makeClient(fixture: Fixture = {}) {
             ? { id: body.environmentId, name: null, revision: 1 }
             : null,
         },
-        { status: 202 },
+        { status: 202 }
       );
     }
     throw new Error(`unexpected ${method} ${path}`);
@@ -344,13 +351,17 @@ function makeClient(fixture: Fixture = {}) {
 
 function bodyOf(fetchMock: ReturnType<typeof vi.fn>, suffix: RegExp) {
   const call = fetchMock.mock.calls.find(([target]) =>
-    suffix.test(new URL(String(target)).pathname),
+    suffix.test(new URL(String(target)).pathname)
   );
   return call ? JSON.parse(String((call[1] as RequestInit).body)) : undefined;
 }
 
 describe("Swarm composition", () => {
-  const compose = { client: HOSTS[0]!.name, server: SERVERS[0]!.name, models: ["a", "b"] };
+  const compose = {
+    client: HOSTS[0]!.name,
+    server: SERVERS[0]!.name,
+    models: ["a", "b"],
+  };
   const request = { swarm: "s", compose, idempotencyKey: "retry" };
 
   it("reuses one group and sends the same ordered IDs and key on retry", async () => {
@@ -358,7 +369,9 @@ describe("Swarm composition", () => {
     const input = launchSwarmRunKeyedInput.parse(request);
     await launchSwarmRunOperation.execute(input, { client });
     await launchSwarmRunOperation.execute(input, { client });
-    const launches = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/swarm-runs"));
+    const launches = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/swarm-runs")
+    );
     expect(launches).toHaveLength(2);
     for (const [, init] of launches) {
       expect(JSON.parse(String(init?.body))).toEqual({
@@ -367,9 +380,12 @@ describe("Swarm composition", () => {
       });
       expect(new Headers(init?.headers).get("idempotency-key")).toBe("retry");
     }
-    expect(fetchMock.mock.calls.filter(([url, init]) =>
-      String(url).endsWith("/server-groups") && init?.method === "POST"
-    )).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/server-groups") && init?.method === "POST"
+      )
+    ).toHaveLength(1);
   });
 
   it("lets Inspector validate an organization model without consulting the public list", async () => {
@@ -378,15 +394,18 @@ describe("Swarm composition", () => {
     const ensure = vi.spyOn(client, "ensureAdhocEnvironment");
     await launchSwarmRunOperation.execute(
       { ...request, compose: { ...compose, models: ["custom:team:chat"] } },
-      { client },
+      { client }
     );
     expect(ensure.mock.calls[0]?.[0].body).toMatchObject({
-      modelId: "custom:team:chat", validateSwarmModel: true,
+      modelId: "custom:team:chat",
+      validateSwarmModel: true,
     });
     expect(launch).toHaveBeenCalledOnce();
   });
 
-  it.each([["missing/model"], ["a", "missing/model"]].map((models) => ({ models })))(
+  it.each(
+    [["missing/model"], ["a", "missing/model"]].map((models) => ({ models }))
+  )(
     "never launches when Inspector rejects a model in $models",
     async ({ models }) => {
       const { client } = makeClient();
@@ -394,11 +413,11 @@ describe("Swarm composition", () => {
       await expect(
         launchSwarmRunOperation.execute(
           { ...request, compose: { ...compose, models } },
-          { client },
-        ),
+          { client }
+        )
       ).rejects.toThrow(/missing\/model/);
       expect(launch).not.toHaveBeenCalled();
-    },
+    }
   );
 
   it("never launches a partial set when the second ensure fails", async () => {
@@ -408,7 +427,9 @@ describe("Swarm composition", () => {
     vi.spyOn(client, "ensureAdhocEnvironment")
       .mockImplementationOnce(ensure)
       .mockRejectedValueOnce(new Error("model unavailable"));
-    await expect(launchSwarmRunOperation.execute(request, { client })).rejects.toThrow("model unavailable");
+    await expect(
+      launchSwarmRunOperation.execute(request, { client })
+    ).rejects.toThrow("model unavailable");
     expect(launch).not.toHaveBeenCalled();
   });
 
@@ -417,10 +438,16 @@ describe("Swarm composition", () => {
     for (const extra of [
       { environmentIds: ["saved"] },
       { goals: [{ goalId: "g", environmentIds: ["saved"] }] },
-      { compose: { ...compose, models: Array.from({ length: 11 }, (_, i) => String(i)) } },
+      {
+        compose: {
+          ...compose,
+          models: Array.from({ length: 11 }, (_, i) => String(i)),
+        },
+      },
     ]) {
-      await expect(launchSwarmRunOperation.execute({ ...request, ...extra }, { client }))
-        .rejects.toThrow(/environmentIds|10/);
+      await expect(
+        launchSwarmRunOperation.execute({ ...request, ...extra }, { client })
+      ).rejects.toThrow(/environmentIds|10/);
     }
     expect(bodyOf(fetchMock, /server-groups$/)).toBeUndefined();
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
@@ -430,19 +457,24 @@ describe("Swarm composition", () => {
 describe("ensure_adhoc_environment", () => {
   it("requires an intentional server choice before writing", async () => {
     const { client, fetchMock } = makeClient();
-    await expect(ensureAdhocEnvironmentOperation.execute(
-      { host: "Claude Code" }, { client },
-    )).rejects.toThrow(/servers.*serverGroup/);
+    await expect(
+      ensureAdhocEnvironmentOperation.execute(
+        { host: "Claude Code" },
+        { client }
+      )
+    ).rejects.toThrow(/servers.*serverGroup/);
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
 
   it("accepts plugin pins without a group", async () => {
     const { client, fetchMock } = makeClient();
     await ensureAdhocEnvironmentOperation.execute(
-      { host: "Claude Code", pluginVersionIds: ["pin"] }, { client },
+      { host: "Claude Code", pluginVersionIds: ["pin"] },
+      { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
-      hostId: "host-claude", pluginVersionIds: ["pin"],
+      hostId: "host-claude",
+      pluginVersionIds: ["pin"],
     });
   });
 
@@ -455,7 +487,7 @@ describe("ensure_adhoc_environment", () => {
         computer: "heavy",
         model: "anthropic/claude-sonnet-4-5",
       },
-      { client },
+      { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
       serverSelection: { mode: "none" },
@@ -474,7 +506,7 @@ describe("ensure_adhoc_environment", () => {
     const { client } = makeClient({ alreadyEnsured: true });
     const result = await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", serverGroup: "group" },
-      { client },
+      { client }
     );
     expect(result.created).toBe(false);
     expect(result.environment.id).toBe(ADHOC_ENVIRONMENT.id);
@@ -487,7 +519,7 @@ describe("ensure_adhoc_environment", () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PlatformApiError);
     expect((error as PlatformApiError).message).toContain(
-      "predates ad-hoc environments",
+      "predates ad-hoc environments"
     );
   });
 });
@@ -510,7 +542,7 @@ describe("compose server selectors", () => {
       .filter(
         ([target, init]) =>
           /\/server-groups$/.test(new URL(String(target)).pathname) &&
-          (init as RequestInit | undefined)?.method === "POST",
+          (init as RequestInit | undefined)?.method === "POST"
       )
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
   }
@@ -519,7 +551,7 @@ describe("compose server selectors", () => {
     const { client, fetchMock } = makeClient();
     await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", server: "Vercel" },
-      { client },
+      { client }
     );
     expect(groupBodies(fetchMock)).toEqual([
       { name: "Vercel", serverIds: ["srv-vercel"] },
@@ -542,7 +574,7 @@ describe("compose server selectors", () => {
     });
     await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", servers: ["Vercel", "Sentry"] },
-      { client },
+      { client }
     );
     expect(groupBodies(fetchMock)).toEqual([]);
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
@@ -555,7 +587,7 @@ describe("compose server selectors", () => {
     const { client, fetchMock } = makeClient();
     await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", servers: ["Vercel", "Sentry"] },
-      { client },
+      { client }
     );
     expect(groupBodies(fetchMock)).toEqual([
       { name: "Sentry + Vercel", serverIds: ["srv-vercel", "srv-sentry"] },
@@ -575,16 +607,16 @@ describe("compose server selectors", () => {
           models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5.6"],
         },
       },
-      { client },
+      { client }
     );
     expect(groupBodies(fetchMock)).toHaveLength(1);
     const ensureCalls = fetchMock.mock.calls.filter(([target]) =>
-      /ensure-adhoc$/.test(new URL(String(target)).pathname),
+      /ensure-adhoc$/.test(new URL(String(target)).pathname)
     );
     expect(ensureCalls).toHaveLength(2);
     for (const [, init] of ensureCalls) {
       expect(
-        JSON.parse(String((init as RequestInit).body)).serverAttachmentId,
+        JSON.parse(String((init as RequestInit).body)).serverAttachmentId
       ).toBe("grp-created-1");
     }
   });
@@ -600,7 +632,7 @@ describe("compose server selectors", () => {
     });
     await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", server: "Vercel" },
-      { client },
+      { client }
     );
     // The conflict is not an error: the other writer created exactly the group
     // this run wanted, so it is adopted rather than suffixed around.
@@ -622,7 +654,7 @@ describe("compose server selectors", () => {
     });
     await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", server: "Vercel" },
-      { client },
+      { client }
     );
     expect(groupBodies(fetchMock)).toEqual([
       { name: "Vercel", serverIds: ["srv-vercel"] },
@@ -643,7 +675,7 @@ describe("compose server selectors", () => {
       .execute({ host: "Claude Code", server: "Vercel" }, { client })
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain(
-      "--compose-server-group",
+      "--compose-server-group"
     );
   });
 
@@ -653,7 +685,7 @@ describe("compose server selectors", () => {
       .execute({ host: "Claude Code", server: "Local" }, { client })
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain(
-      "stdio servers are not supported",
+      "stdio servers are not supported"
     );
     expect(groupBodies(fetchMock)).toEqual([]);
   });
@@ -681,7 +713,7 @@ describe("compose server selectors", () => {
     const error = await ensureAdhocEnvironmentOperation
       .execute(
         { host: "Claude Code", server: "Vercel", serverGroup: "grp-x" },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).toContain("not both");
@@ -702,7 +734,7 @@ describe("compose server selectors", () => {
     const error = await ensureAdhocEnvironmentOperation
       .execute(
         { host: "Claude Code", server: "Vercel", servers: ["Sentry"] },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).toContain("not both");
@@ -716,7 +748,9 @@ describe("compose server selectors", () => {
     const error = await runEvalSuiteOperation
       .execute({ suite: "Smoke", compose: { host: "Claude Code" } }, { client })
       .catch((caught: unknown) => caught);
-    expect(String((error as Error).message)).toContain("must say which servers");
+    expect(String((error as Error).message)).toContain(
+      "must say which servers"
+    );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
     expect(bodyOf(fetchMock, /eval-runs$/)).toBeUndefined();
   });
@@ -731,8 +765,11 @@ describe("compose server selectors", () => {
   it("composes on `compose.client` exactly as on `compose.host`", async () => {
     const { client, fetchMock } = makeClient();
     await runEvalSuiteOperation.execute(
-      { suite: "Smoke", compose: { client: "Claude Code", serverGroup: "group-pinned" } },
-      { client },
+      {
+        suite: "Smoke",
+        compose: { client: "Claude Code", serverGroup: "group-pinned" },
+      },
+      { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
       hostId: "host-claude",
@@ -752,7 +789,7 @@ describe("compose server selectors", () => {
             serverGroup: "group-pinned",
           },
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).toContain("not both");
@@ -764,11 +801,11 @@ describe("compose server selectors", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", compose: { serverGroup: "group-pinned" } },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).toContain(
-      "compose.client is required",
+      "compose.client is required"
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
@@ -781,11 +818,11 @@ describe("compose server selectors", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", compose: { host: "Claude Code", hostServers: true } },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).toContain(
-      "`hostServers` is no longer supported",
+      "`hostServers` is no longer supported"
     );
     expect(String((error as Error).message)).toContain("`serverGroup`");
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
@@ -798,10 +835,12 @@ describe("compose server selectors", () => {
     const error = await runEvalCaseOperation
       .execute(
         { suite: "Smoke", case: "case-1", compose: { host: "Claude Code" } },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
-    expect(String((error as Error).message)).toContain("must say which servers");
+    expect(String((error as Error).message)).toContain(
+      "must say which servers"
+    );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
 
@@ -813,10 +852,12 @@ describe("compose server selectors", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "  " } },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
-    expect(String((error as Error).message)).toContain("must say which servers");
+    expect(String((error as Error).message)).toContain(
+      "must say which servers"
+    );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
 
@@ -832,11 +873,11 @@ describe("compose server selectors", () => {
             hostServers: true,
           },
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(String((error as Error).message)).toContain(
-      "`hostServers` is no longer supported",
+      "`hostServers` is no longer supported"
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
@@ -849,7 +890,7 @@ describe("compose server selectors", () => {
         case: "case-1",
         compose: { host: "Claude Code", server: "Vercel" },
       },
-      { client },
+      { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
       hostId: "host-claude",
@@ -867,7 +908,7 @@ describe("name_environment", () => {
         expectedRevision: 1,
         name: "Claude Code smoke",
       },
-      { client },
+      { client }
     );
     expect(bodyOf(fetchMock, /\/name$/)).toEqual({
       expectedRevision: 1,
@@ -883,7 +924,7 @@ describe("name_environment", () => {
     const error = await nameEnvironmentOperation
       .execute(
         { environment: "env-named", expectedRevision: 3, name: "Nope" },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain("already has a name");
@@ -896,9 +937,13 @@ describe("run_eval_suite compose", () => {
     const result = await runEvalSuiteOperation.execute(
       {
         suite: "Smoke",
-        compose: { host: "Claude Code", serverGroup: "group-pinned", computer: "default" },
+        compose: {
+          host: "Claude Code",
+          serverGroup: "group-pinned",
+          computer: "default",
+        },
       },
-      { client },
+      { client }
     );
 
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
@@ -907,7 +952,7 @@ describe("run_eval_suite compose", () => {
       sandboxImageId: "img-default",
     });
     expect(
-      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/),
+      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/)
     ).toBeUndefined();
     expect(bodyOf(fetchMock, /\/eval-runs$/)).toEqual({
       suiteId: SUITE.id,
@@ -923,9 +968,13 @@ describe("run_eval_suite compose", () => {
     const result = await runEvalSuiteOperation.execute(
       {
         suite: "Smoke",
-        compose: { host: "Claude Code", serverGroup: "group-pinned", saveTargets: true },
+        compose: {
+          host: "Claude Code",
+          serverGroup: "group-pinned",
+          saveTargets: true,
+        },
       },
-      { client },
+      { client }
     );
     expect(bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/)).toEqual({
       environmentId: ADHOC_ENVIRONMENT.id,
@@ -944,8 +993,11 @@ describe("run_eval_suite compose", () => {
     const { client, fetchMock } = makeClient({ launchFails: true });
     const error = await runEvalSuiteOperation
       .execute(
-        { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" } },
-        { client },
+        {
+          suite: "Smoke",
+          compose: { host: "Claude Code", serverGroup: "group-pinned" },
+        },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PlatformApiError);
@@ -956,7 +1008,7 @@ describe("run_eval_suite compose", () => {
     expect(message).toContain("minted without attaching");
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeDefined();
     expect(
-      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/),
+      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/)
     ).toBeUndefined();
     expect((error as PlatformApiError).details?.composed).toMatchObject({
       environment: { id: ADHOC_ENVIRONMENT.id, created: true },
@@ -972,13 +1024,10 @@ describe("run_eval_suite compose", () => {
         compose: {
           host: "Claude Code",
           serverGroup: "group-pinned",
-          models: [
-            "anthropic/claude-haiku-4.5",
-            "google/gemini-2.5-flash",
-          ],
+          models: ["anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"],
         },
       },
-      { client },
+      { client }
     );
     expect(result.runGroupId).toBe("grp-composed");
     expect(result.startedCount).toBe(2);
@@ -991,7 +1040,7 @@ describe("run_eval_suite compose", () => {
       ],
     });
     expect(
-      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/),
+      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/)
     ).toBeUndefined();
   });
 
@@ -1007,7 +1056,7 @@ describe("run_eval_suite compose", () => {
             models: ["anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"],
           },
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain("refreshSnapshot");
@@ -1025,11 +1074,11 @@ describe("run_eval_suite compose", () => {
             models: ["anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"],
           },
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain(
-      "ephemeralEnvironmentLaunch",
+      "ephemeralEnvironmentLaunch"
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
@@ -1049,11 +1098,11 @@ describe("run_eval_suite compose", () => {
             models: ["anthropic/claude-haiku-4.5"],
           },
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain(
-      "does not support environment model overrides",
+      "does not support environment model overrides"
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
@@ -1064,8 +1113,11 @@ describe("run_eval_suite compose", () => {
     // break every composed run against an older deployment.
     const { client, fetchMock } = makeClient({ modelOverrides: false });
     await runEvalSuiteOperation.execute(
-      { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" } },
-      { client },
+      {
+        suite: "Smoke",
+        compose: { host: "Claude Code", serverGroup: "group-pinned" },
+      },
+      { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeDefined();
   });
@@ -1073,11 +1125,14 @@ describe("run_eval_suite compose", () => {
   it("falls back to attach for a single cell on an old backend", async () => {
     const { client, fetchMock } = makeClient({ ephemeralLaunch: false });
     await runEvalSuiteOperation.execute(
-      { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" } },
-      { client },
+      {
+        suite: "Smoke",
+        compose: { host: "Claude Code", serverGroup: "group-pinned" },
+      },
+      { client }
     );
     expect(
-      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/),
+      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/)
     ).toBeDefined();
     expect(bodyOf(fetchMock, /\/eval-runs$/)).toEqual({
       suiteId: SUITE.id,
@@ -1099,13 +1154,13 @@ describe("run_eval_suite compose", () => {
           compose: { host: "Claude Code", serverGroup: "group-pinned" },
           cases: ["no such case"],
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PlatformApiError);
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
     expect(
-      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/),
+      bodyOf(fetchMock, /\/eval-suites\/suite-1\/environments$/)
     ).toBeUndefined();
     expect(bodyOf(fetchMock, /\/eval-runs$/)).toBeUndefined();
   });
@@ -1116,10 +1171,26 @@ describe("run_eval_suite compose", () => {
     // not use the result.
     const { client, fetchMock } = makeClient();
     for (const input of [
-      { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" }, environment: "e" },
-      { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" }, host: "ChatGPT" },
-      { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" }, servers: ["s"] },
-      { suite: "Smoke", compose: { host: "Claude Code", serverGroup: "group-pinned" }, allAttached: true },
+      {
+        suite: "Smoke",
+        compose: { host: "Claude Code", serverGroup: "group-pinned" },
+        environment: "e",
+      },
+      {
+        suite: "Smoke",
+        compose: { host: "Claude Code", serverGroup: "group-pinned" },
+        host: "ChatGPT",
+      },
+      {
+        suite: "Smoke",
+        compose: { host: "Claude Code", serverGroup: "group-pinned" },
+        servers: ["s"],
+      },
+      {
+        suite: "Smoke",
+        compose: { host: "Claude Code", serverGroup: "group-pinned" },
+        allAttached: true,
+      },
     ]) {
       const error = await runEvalSuiteOperation
         .execute(input, { client })
@@ -1138,9 +1209,13 @@ describe("run_eval_case compose", () => {
       {
         suite: "Smoke",
         case: "echo works",
-        compose: { host: "Claude Code", serverGroup: "group-pinned", model: "anthropic/claude-haiku-4.5" },
+        compose: {
+          host: "Claude Code",
+          serverGroup: "group-pinned",
+          model: "anthropic/claude-haiku-4.5",
+        },
       },
-      { client },
+      { client }
     );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toEqual({
       hostId: "host-claude",
@@ -1169,10 +1244,12 @@ describe("run_eval_case compose", () => {
             models: ["anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"],
           },
         },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
-    expect((error as PlatformApiError).message).toContain("only one compose model");
+    expect((error as PlatformApiError).message).toContain(
+      "only one compose model"
+    );
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).toBeUndefined();
   });
 });
@@ -1188,7 +1265,7 @@ describe("resolveEnvironmentSelector id passthrough", () => {
     const { client } = makeClient();
     const result = await getEnvironmentOperation.execute(
       { environment: HIDDEN_ADHOC_ID },
-      { client },
+      { client }
     );
     expect(result.id).toBe(HIDDEN_ADHOC_ID);
   });
@@ -1201,17 +1278,14 @@ describe("expandComposeModelChoices", () => {
 
   it("replaces the client default unless includeClientDefault is set", () => {
     expect(
-      expandComposeModelChoices({ models: ["google/gemini-2.5-flash"] }),
+      expandComposeModelChoices({ models: ["google/gemini-2.5-flash"] })
     ).toEqual([{ modelId: "google/gemini-2.5-flash" }]);
     expect(
       expandComposeModelChoices({
         models: ["google/gemini-2.5-flash"],
         includeClientDefault: true,
-      }),
-    ).toEqual([
-      { modelId: undefined },
-      { modelId: "google/gemini-2.5-flash" },
-    ]);
+      })
+    ).toEqual([{ modelId: undefined }, { modelId: "google/gemini-2.5-flash" }]);
   });
 });
 
@@ -1271,7 +1345,7 @@ describe("compose skill selection", () => {
     });
     expect(duplicate.success).toBe(false);
     expect(JSON.stringify(duplicate.error?.issues)).toContain(
-      "more than one version pin",
+      "more than one version pin"
     );
 
     const unselected = runEvalCaseOperation.inputSchema.safeParse({
@@ -1288,7 +1362,7 @@ describe("compose skill selection", () => {
     });
     expect(unselected.success).toBe(false);
     expect(JSON.stringify(unselected.error?.issues)).toContain(
-      "which is not in skillIds",
+      "which is not in skillIds"
     );
   });
 });
@@ -1376,11 +1450,11 @@ describe("compose secret grants", () => {
     const { client, fetchMock } = makeClient();
     await ensureAdhocEnvironmentOperation.execute(
       { host: "Claude Code", serverGroup: "group" },
-      { client },
+      { client }
     );
 
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).not.toHaveProperty(
-      "secretSelection",
+      "secretSelection"
     );
   });
 
@@ -1466,7 +1540,7 @@ describe("compose secret grants — deployment skew", () => {
     });
 
     await expect(
-      runEvalSuiteOperation.execute(input, { client }),
+      runEvalSuiteOperation.execute(input, { client })
     ).rejects.toThrow(/does not support environment secret grants/);
 
     // Nothing was written. The refusal has to land before the mint, because
@@ -1474,8 +1548,8 @@ describe("compose secret grants — deployment skew", () => {
     // group — and none of that should exist for a launch that cannot run.
     expect(
       fetchMock.mock.calls.filter((call) =>
-        /ensure-adhoc$/.test(new URL(String(call[0])).pathname),
-      ),
+        /ensure-adhoc$/.test(new URL(String(call[0])).pathname)
+      )
     ).toHaveLength(0);
   });
 
@@ -1492,7 +1566,7 @@ describe("compose secret grants — deployment skew", () => {
     });
 
     await expect(
-      runEvalCaseOperation.execute(input, { client }),
+      runEvalCaseOperation.execute(input, { client })
     ).rejects.toThrow(/does not support environment secret grants/);
   });
 
@@ -1505,9 +1579,13 @@ describe("compose secret grants — deployment skew", () => {
     await runEvalSuiteOperation.execute(
       runEvalSuiteOperation.inputSchema.parse({
         suite: "Smoke",
-        compose: { host: "Claude Code", serverGroup: "group-pinned", secrets: GRANT },
+        compose: {
+          host: "Claude Code",
+          serverGroup: "group-pinned",
+          secrets: GRANT,
+        },
       }),
-      { client: withGrant.client },
+      { client: withGrant.client }
     );
 
     const withoutGrant = makeClient();
@@ -1516,17 +1594,17 @@ describe("compose secret grants — deployment skew", () => {
         suite: "Smoke",
         compose: { host: "Claude Code", serverGroup: "group-pinned" },
       }),
-      { client: withoutGrant.client },
+      { client: withoutGrant.client }
     );
 
     const capabilityCalls = (mock: typeof withGrant.fetchMock) =>
       mock.mock.calls.filter((call) =>
-        /\/environments\/capabilities$/.test(new URL(String(call[0])).pathname),
+        /\/environments\/capabilities$/.test(new URL(String(call[0])).pathname)
       ).length;
 
     expect(capabilityCalls(withGrant.fetchMock)).toBe(1);
     expect(capabilityCalls(withoutGrant.fetchMock)).toBe(
-      capabilityCalls(withGrant.fetchMock),
+      capabilityCalls(withGrant.fetchMock)
     );
   });
 
@@ -1539,11 +1617,11 @@ describe("compose secret grants — deployment skew", () => {
         suite: "Smoke",
         compose: { host: "Claude Code", serverGroup: "group-pinned" },
       }),
-      { client },
+      { client }
     );
 
     expect(bodyOf(fetchMock, /ensure-adhoc$/)).not.toHaveProperty(
-      "secretSelection",
+      "secretSelection"
     );
   });
 });

@@ -296,9 +296,8 @@ describe("conformance run reporter", () => {
     );
     global.fetch = fetchMock as never;
 
-    const { startConformanceRun } = await import(
-      "../src/report-conformance-run.js"
-    );
+    const { startConformanceRun } =
+      await import("../src/report-conformance-run.js");
     await startConformanceRun(
       { requestedSuites: ["protocol"] },
       {
@@ -395,9 +394,8 @@ describe("conformance run reporter", () => {
       startedAt: Date.now(),
     });
 
-    const { reportConformanceRun } = await import(
-      "../src/report-conformance-run.js"
-    );
+    const { reportConformanceRun } =
+      await import("../src/report-conformance-run.js");
     const uploaded = await reportConformanceRun(report, {
       apiKey: "sk_test",
       baseUrl: "https://app.example",
@@ -434,36 +432,43 @@ describe("conformance run reporter", () => {
 });
 
 describe("the run's signal", () => {
-  it.each([undefined, 10])("includes setup in the Events budget (%s seconds)", async (runTimeoutSeconds) => {
-    vi.useFakeTimers();
-    const connect = vi.spyOn(MCPClientManager.prototype, "connectToServer")
-      .mockImplementation(() => new Promise(() => {}));
-    try {
-      const run = runConformance({
-        server: { url: "https://fixture.test/mcp" },
-        suites: ["events"],
-        runTimeoutSeconds,
-        protocolVersion: "2025-11-25",
-        events: { checkIds: ["events-poll-delivery"] },
-        onProgress: async () => new Promise<void>(resolve => setTimeout(resolve, 3_000)),
-      });
-      const limit = (runTimeoutSeconds ?? 300) * 1_000;
-      await vi.advanceTimersByTimeAsync(limit - 1);
-      const signal = connect.mock.calls[0]?.[2]?.signal;
-      expect(signal?.aborted).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      const result = await run;
-      expect(signal?.aborted).toBe(true);
-      expect(result.durationMs).toBe(limit);
-      expect(result.outcome).toBe("incomplete");
-      expect(result.reports.events?.groups[0]?.cases[0]).toMatchObject({
-        id: "events-poll-delivery", status: "skipped", details: { interruption: "not started" },
-      });
-    } finally {
-      connect.mockRestore();
-      vi.useRealTimers();
+  it.each([undefined, 10])(
+    "includes setup in the Events budget (%s seconds)",
+    async (runTimeoutSeconds) => {
+      vi.useFakeTimers();
+      const connect = vi
+        .spyOn(MCPClientManager.prototype, "connectToServer")
+        .mockImplementation(() => new Promise(() => {}));
+      try {
+        const run = runConformance({
+          server: { url: "https://fixture.test/mcp" },
+          suites: ["events"],
+          runTimeoutSeconds,
+          protocolVersion: "2025-11-25",
+          events: { checkIds: ["events-poll-delivery"] },
+          onProgress: async () =>
+            new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
+        });
+        const limit = (runTimeoutSeconds ?? 300) * 1_000;
+        await vi.advanceTimersByTimeAsync(limit - 1);
+        const signal = connect.mock.calls[0]?.[2]?.signal;
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        const result = await run;
+        expect(signal?.aborted).toBe(true);
+        expect(result.durationMs).toBe(limit);
+        expect(result.outcome).toBe("incomplete");
+        expect(result.reports.events?.groups[0]?.cases[0]).toMatchObject({
+          id: "events-poll-delivery",
+          status: "skipped",
+          details: { interruption: "not started" },
+        });
+      } finally {
+        connect.mockRestore();
+        vi.useRealTimers();
+      }
     }
-  });
+  );
 
   it("reaches every suite, so aborting it stops the run", async () => {
     // A transport that never answers: only an abort can end a request.

@@ -443,7 +443,7 @@ function scrubSecrets(value: unknown, secrets: string[]): unknown {
   if (Array.isArray(value)) return value.map((v) => scrubSecrets(v, secrets));
   if (value && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, scrubSecrets(v, secrets)]),
+      Object.entries(value).map(([k, v]) => [k, scrubSecrets(v, secrets)])
     );
   }
   return value;
@@ -598,10 +598,7 @@ export async function runXaaFlow(
   // advertisement (CIMD). A pinned tokenEndpoint skips that discovery, so reject
   // the combination here — not only in the CLI. (`authzServerIssuer` is fine: it
   // only skips protected-resource discovery; AS metadata is still fetched.)
-  if (
-    (strategy === "dcr" || strategy === "cimd") &&
-    config.tokenEndpoint
-  ) {
+  if ((strategy === "dcr" || strategy === "cimd") && config.tokenEndpoint) {
     return {
       completed: false,
       issuer,
@@ -774,7 +771,13 @@ export async function runXaaFlow(
     }
 
     attempts += 1;
-    const probeState = await runSharedAttempt(config, mode, ctx, false, progress);
+    const probeState = await runSharedAttempt(
+      config,
+      mode,
+      ctx,
+      false,
+      progress
+    );
     captureRegistration(probeState);
     const redemption = projectRedemption(probeState);
     const idJag = projectIdJag(probeState, issuer);

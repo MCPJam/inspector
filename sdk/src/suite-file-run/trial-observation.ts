@@ -84,7 +84,9 @@ function toolCallArguments(value: unknown): {
   };
 }
 
-function reportToolCalls(prompts: PromptResult[]): SuiteFileIterationEvidence["toolCalls"] {
+function reportToolCalls(
+  prompts: PromptResult[]
+): SuiteFileIterationEvidence["toolCalls"] {
   return prompts.flatMap((prompt) => [
     ...actualToolCallsFromPrompts([prompt]).map((call) => ({
       toolName: call.toolName,

@@ -24,7 +24,7 @@ import { fullCoverage, makeProbe, makeSurface } from "./fixtures.js";
 
 function feature(
   id: string,
-  overrides: Partial<FeatureDefinition> = {},
+  overrides: Partial<FeatureDefinition> = {}
 ): FeatureDefinition {
   return {
     id,
@@ -51,11 +51,14 @@ const capability =
 
 function connected(
   overrides: Partial<ServerFeatureEvidenceInput> = {},
-  surface = makeSurface(),
+  surface = makeSurface()
 ): ServerFeatureEvidenceInput {
   return {
     connected: true,
-    context: { transport: "streamable-http", protocolVersion: surface.protocolVersion },
+    context: {
+      transport: "streamable-http",
+      protocolVersion: surface.protocolVersion,
+    },
     declared: { surface, capturedAt: 1_700_000_000_000 },
     ...overrides,
   };
@@ -139,7 +142,9 @@ describe("evaluateServerFeatures", () => {
     const complete = evaluateServerFeatures([tools], connected());
     expect(complete.assessments["test.tools"].state).toBe("could-add");
 
-    const partial = makeSurface({ coverage: fullCoverage({ capabilities: "partial" }) });
+    const partial = makeSurface({
+      coverage: fullCoverage({ capabilities: "partial" }),
+    });
     const result = evaluateServerFeatures([tools], connected({}, partial));
     expect(result.assessments["test.tools"]).toMatchObject({
       state: "not-checked",
@@ -179,7 +184,7 @@ describe("evaluateServerFeatures", () => {
     const surface = makeSurface({ protocolVersion: "2026-07-28" });
     const result = evaluateServerFeatures(
       [removed, deprecated],
-      connected({}, surface),
+      connected({}, surface)
     );
     expect(result.assessments["test.removed"]).toMatchObject({
       state: "not-applicable",
@@ -216,8 +221,8 @@ describe("evaluateServerFeatures", () => {
             },
           ],
         },
-        surface,
-      ),
+        surface
+      )
     );
     expect(result.assessments["test.tools"]).toMatchObject({
       state: "check-failed",
@@ -238,7 +243,7 @@ describe("evaluateServerFeatures", () => {
             protocolVersion: "2026-07-28",
           },
         ],
-      }),
+      })
     );
     expect(result.assessments["test.tools"].state).toBe("could-add");
   });
@@ -251,10 +256,10 @@ describe("evaluateServerFeatures", () => {
           "apps-ui-resources": makeProbe(
             "apps-ui-resources",
             { uiResourceCount: 1 },
-            { checks: { "apps:ui-resources-readable": "failed" } },
+            { checks: { "apps:ui-resources-readable": "failed" } }
           ),
         },
-      }),
+      })
     );
     expect(result.assessments["test.tools"].state).toBe("check-failed");
   });
@@ -275,7 +280,7 @@ describe("evaluateServerFeatures", () => {
             lastSource: "rpc",
           },
         ],
-      }),
+      })
     );
     expect(result.assessments["test.observed"]).toMatchObject({
       state: "supported",
@@ -288,15 +293,19 @@ describe("evaluateServerFeatures", () => {
     const observed = feature("test.observed", {
       assessment: { primary: "observed", observable: true },
     });
-    const checked = feature("test.checked", { assessment: { primary: "checked" } });
+    const checked = feature("test.checked", {
+      assessment: { primary: "checked" },
+    });
     const setup = feature("test.setup", {
       assessment: { primary: "configured", setup: "client-credentials" },
     });
     const result = evaluateServerFeatures(
       [observed, checked, setup],
-      connected({ setupOffered: ["client-credentials"] }),
+      connected({ setupOffered: ["client-credentials"] })
     );
-    expect(result.assessments["test.observed"].nextAction).toBe("use-in-playground");
+    expect(result.assessments["test.observed"].nextAction).toBe(
+      "use-in-playground"
+    );
     expect(result.assessments["test.checked"].nextAction).toBe("run-checks");
     expect(result.assessments["test.setup"].nextAction).toBe("set-up");
   });
@@ -310,7 +319,7 @@ describe("evaluateServerFeatures", () => {
     });
     const result = evaluateServerFeatures(
       [unobservable, eventsOnly],
-      connected({ checksOffered: ["protocol", "apps", "tasks", "oauth"] }),
+      connected({ checksOffered: ["protocol", "apps", "tasks", "oauth"] })
     );
     for (const id of ["test.unobservable", "test.events-only"]) {
       expect(result.assessments[id]).toMatchObject({
@@ -320,7 +329,9 @@ describe("evaluateServerFeatures", () => {
       expect(result.assessments[id].nextAction).toBeUndefined();
     }
     const anySuite = evaluateServerFeatures([eventsOnly], connected());
-    expect(anySuite.assessments["test.events-only"].nextAction).toBe("run-checks");
+    expect(anySuite.assessments["test.events-only"].nextAction).toBe(
+      "run-checks"
+    );
   });
 
   it("offers Refresh before the probes run and nothing once they said nothing", () => {
@@ -331,7 +342,9 @@ describe("evaluateServerFeatures", () => {
     expect(before.assessments["test.probed"].nextAction).toBe("refresh");
     const after = evaluateServerFeatures(
       [probed],
-      connected({ probes: { "http-transport": makeProbe("http-transport", {}) } }),
+      connected({
+        probes: { "http-transport": makeProbe("http-transport", {}) },
+      })
     );
     expect(after.assessments["test.probed"]).toMatchObject({
       reason: "MCPJam cannot check this yet.",
@@ -349,7 +362,9 @@ describe("evaluateServerFeatures", () => {
       connected: true,
       context: { transport: "streamable-http" },
     });
-    expect(notCaptured.assessments["test.declared"].nextAction).toBe("reconnect");
+    expect(notCaptured.assessments["test.declared"].nextAction).toBe(
+      "reconnect"
+    );
   });
 
   it("says when an OAuth sign-in records the feature instead of offering Reconnect", () => {
@@ -437,7 +452,7 @@ describe("evaluateServerFeatures", () => {
     });
     const result = evaluateServerFeatures(
       [setup],
-      connected({ setupOffered: ["enterprise-managed-authorization"] }),
+      connected({ setupOffered: ["enterprise-managed-authorization"] })
     );
     expect(result.assessments["test.setup"]).toMatchObject({
       state: "not-checked",
@@ -507,7 +522,7 @@ describe("evaluateServerFeatures", () => {
           issValidated: true,
           refreshTokenIssued: false,
         },
-      }),
+      })
     );
     expect(result.assessments["test.iss"]).toMatchObject({
       state: "supported",
@@ -528,14 +543,16 @@ describe("evaluateServerFeatures", () => {
     const surface = makeSurface({ capabilities: { a: {} } });
     const result = evaluateServerFeatures(
       [parent, childA, childB],
-      connected({}, surface),
+      connected({}, surface)
     );
     expect(result.assessments["test.parent"].state).toBe("supported");
     expect(result.totals.supported).toBe(1);
     expect(result.totals["could-add"]).toBe(1);
     const card = result.cards.find((entry) => entry.id === "server-features");
     expect(card?.leafCount).toBe(2);
-    const family = result.families.find((entry) => entry.id === "tools-discovery");
+    const family = result.families.find(
+      (entry) => entry.id === "tools-discovery"
+    );
     expect(family?.counts.supported).toBe(1);
   });
 
@@ -628,8 +645,12 @@ describe("client-dependent features", () => {
     const result = evaluateServerFeatures(
       [appsTool],
       connected({
-        context: { transport: "streamable-http", protocolVersion: "2025-11-25", clientExtensions: [] },
-      }),
+        context: {
+          transport: "streamable-http",
+          protocolVersion: "2025-11-25",
+          clientExtensions: [],
+        },
+      })
     );
     expect(result.assessments["test.apps"].state).toBe("needs-newer");
   });
@@ -643,7 +664,7 @@ describe("client-dependent features", () => {
           protocolVersion: "2025-11-25",
           clientExtensions: ["io.modelcontextprotocol/ui"],
         },
-      }),
+      })
     );
     expect(result.assessments["test.apps"].state).toBe("could-add");
   });

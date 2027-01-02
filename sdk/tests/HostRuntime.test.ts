@@ -34,7 +34,7 @@ import type {
 
 function fakeManager(
   serverIds: string[],
-  toolsByServer: Record<string, Record<string, unknown>> = {},
+  toolsByServer: Record<string, Record<string, unknown>> = {}
 ): HostRuntimeManager & {
   getToolsForAiSdkSpy: ReturnType<typeof vi.fn>;
 } {
@@ -109,7 +109,7 @@ describe("HostRuntime server validation", () => {
     const runtime = host.withManager(manager, baseDefaults);
 
     await expect(runtime.run("hi")).rejects.toThrow(
-      /server id\(s\) not registered.*missing.*Known servers: everything/i,
+      /server id\(s\) not registered.*missing.*Known servers: everything/i
     );
     // No tools fetched if validation failed.
     expect(manager.getToolsForAiSdkSpy).not.toHaveBeenCalled();

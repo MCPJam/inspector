@@ -12,7 +12,10 @@ const event = (name: string, delivery: string[]): EventDescriptorWire => ({
 });
 
 function eventsManager(
-  pages: Record<string, { events: EventDescriptorWire[]; nextCursor?: string } | Error>
+  pages: Record<
+    string,
+    { events: EventDescriptorWire[]; nextCursor?: string } | Error
+  >
 ) {
   const manager = new MCPClientManager();
   const listServerEvents = vi
@@ -28,7 +31,10 @@ function eventsManager(
 describe("readServerEventTypes", () => {
   it("walks pages until the cursor stops and summarizes without server text", async () => {
     const { manager, listServerEvents } = eventsManager({
-      first: { events: [event("order.created", ["poll", "webhook"])], nextCursor: "2" },
+      first: {
+        events: [event("order.created", ["poll", "webhook"])],
+        nextCursor: "2",
+      },
       "2": { events: [event("order.paid", ["webhook"])], nextCursor: "2" },
     });
 

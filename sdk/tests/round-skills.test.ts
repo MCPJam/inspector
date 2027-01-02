@@ -6,23 +6,41 @@ describe("round skill differences", () => {
   it("distinguishes an empty catalog from a delivered or excluded skill", () => {
     const result = diffRoundSkills(roundSkills());
     expect(result.attribution).toBe("unverified");
-    expect(result.parent).toEqual({ status: "changed", changedCases: ["search"] });
+    expect(result.parent).toEqual({
+      status: "changed",
+      changedCases: ["search"],
+    });
     expect(result.turns[0]?.candidate?.skills).toEqual([]);
     expect(result.turns[0]?.parent?.skills[0]?.delivery).toBe("delivered");
     expect(result.turns[0]?.original?.skills[0]?.delivery).toBe("filtered");
   });
 
-  it.each(["partial", "error"] as const)("does not turn %s discovery into removal", discovery => {
-    const rows = roundSkills();
-    for (const turn of rows.candidate.observations) turn.discovery = discovery;
-    expect(diffRoundSkills(rows).parent).toEqual({ status: "unknown", changedCases: [] });
-  });
+  it.each(["partial", "error"] as const)(
+    "does not turn %s discovery into removal",
+    (discovery) => {
+      const rows = roundSkills();
+      for (const turn of rows.candidate.observations)
+        turn.discovery = discovery;
+      expect(diffRoundSkills(rows).parent).toEqual({
+        status: "unknown",
+        changedCases: [],
+      });
+    }
+  );
 
   it("does not pair other models, iterations or turns", () => {
-    for (const change of [{ model: "other" }, { iterationNumber: 2 }, { turnIndex: 1 }, { caseKey: "other" }]) {
+    for (const change of [
+      { model: "other" },
+      { iterationNumber: 2 },
+      { turnIndex: 1 },
+      { caseKey: "other" },
+    ]) {
       const rows = roundSkills();
       Object.assign(rows.candidate.observations[0]!, change);
-      expect(diffRoundSkills(rows).parent).toEqual({ status: "unknown", changedCases: [] });
+      expect(diffRoundSkills(rows).parent).toEqual({
+        status: "unknown",
+        changedCases: [],
+      });
     }
   });
 

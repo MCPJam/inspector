@@ -34,18 +34,28 @@ function rpcError(code: number, message: string) {
 function serve(
   protocolVersion: string,
   failing: { method: string; error: unknown; asUnavailable?: boolean },
-  capabilities: Record<string, unknown> = { tools: {}, prompts: {}, resources: {} }
+  capabilities: Record<string, unknown> = {
+    tools: {},
+    prompts: {},
+    resources: {},
+  }
 ) {
   // `asUnavailable` behaves like the real manager on "method not found": it
   // reports the error to onMethodUnavailable and returns an empty list.
   const answer = (method: string, empty: Record<string, unknown>) =>
-    vi.fn(async (_id: string, _params: unknown, options?: { onMethodUnavailable?: (error: unknown) => void }) => {
-      if (method === failing.method) {
-        if (!failing.asUnavailable) throw failing.error;
-        options?.onMethodUnavailable?.(failing.error);
+    vi.fn(
+      async (
+        _id: string,
+        _params: unknown,
+        options?: { onMethodUnavailable?: (error: unknown) => void }
+      ) => {
+        if (method === failing.method) {
+          if (!failing.asUnavailable) throw failing.error;
+          options?.onMethodUnavailable?.(failing.error);
+        }
+        return empty;
       }
-      return empty;
-    });
+    );
   mockedOperations.withEphemeralClient.mockImplementation(async (_config, fn) =>
     fn(
       {
@@ -85,20 +95,17 @@ describe("a JSON-RPC error to a declared list call", () => {
     vi.resetAllMocks();
   });
 
-  it.each(LIST_CHECKS)(
-    "%s could not run on 2025-11-25",
-    async (id, method) => {
-      serve("2025-11-25", { method, error: rpcError(-32603, "Internal error") });
-      const check = await run("2025-11-25", id);
-      expect([check.status, check.skipReason]).toEqual([
-        "skipped",
-        "could-not-run",
-      ]);
-      expect(check.error?.message).toContain("-32603");
-      // The server answered, which ends a run of timeouts.
-      expect(check.details).toMatchObject({ serverAnswered: true });
-    }
-  );
+  it.each(LIST_CHECKS)("%s could not run on 2025-11-25", async (id, method) => {
+    serve("2025-11-25", { method, error: rpcError(-32603, "Internal error") });
+    const check = await run("2025-11-25", id);
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(check.error?.message).toContain("-32603");
+    // The server answered, which ends a run of timeouts.
+    expect(check.details).toMatchObject({ serverAnswered: true });
+  });
 
   it.each(LIST_CHECKS)(
     "%s could not run on 2025-11-25 when the manager hid a -32601 as an empty list",
@@ -150,9 +157,12 @@ describe("a JSON-RPC error to a declared list call", () => {
     // A 501 "Not implemented" reaches onMethodUnavailable like a -32601 does.
     serve("2025-11-25", {
       method: "listTools",
-      error: Object.assign(new Error("Error POSTing to endpoint (HTTP 501): Not implemented"), {
-        code: 501,
-      }),
+      error: Object.assign(
+        new Error("Error POSTing to endpoint (HTTP 501): Not implemented"),
+        {
+          code: 501,
+        }
+      ),
       asUnavailable: true,
     });
     expect((await run("2025-11-25", "tools-list")).status).toBe("failed");

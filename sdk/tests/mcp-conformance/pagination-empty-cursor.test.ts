@@ -31,7 +31,7 @@ function jsonResult(id: number, result: unknown): RawHttpResult {
 }
 
 describe("walkToolsList — empty-string cursors (2026-07-28 pagination)", () => {
-  it("follows a `nextCursor` of \"\" and sends it back verbatim", async () => {
+  it('follows a `nextCursor` of "" and sends it back verbatim', async () => {
     const seen: Array<string | undefined> = [];
 
     const walk = await walkToolsList({
@@ -58,7 +58,7 @@ describe("walkToolsList — empty-string cursors (2026-07-28 pagination)", () =>
     expect(seen).toEqual([undefined, ""]);
   });
 
-  it("trips the repeated-cursor guard when a server loops on \"\"", async () => {
+  it('trips the repeated-cursor guard when a server loops on ""', async () => {
     const seen: Array<string | undefined> = [];
 
     const walk = await walkToolsList({

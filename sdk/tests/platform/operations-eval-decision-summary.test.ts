@@ -81,8 +81,7 @@ function makeClient(
       return Response.json(SUMMARY);
     }
     if (
-      url.pathname ===
-      "/api/v1/projects/project-1/eval-runs/run-1/iterations"
+      url.pathname === "/api/v1/projects/project-1/eval-runs/run-1/iterations"
     ) {
       return Response.json({ items: options.iterations ?? [] });
     }
@@ -294,7 +293,9 @@ describe("get_eval_run — credit stop", () => {
       { client }
     );
     expect(result.creditRecovery).toEqual(recovery);
-    expect(result.resume?.arguments).toMatchObject({ resumeFromRunId: "run-1" });
+    expect(result.resume?.arguments).toMatchObject({
+      resumeFromRunId: "run-1",
+    });
     expect(result.incompleteCases).toEqual({
       cases: [{ testCaseId: "case-2", title: "search" }],
       truncated: true,

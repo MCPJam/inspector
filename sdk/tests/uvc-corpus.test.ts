@@ -37,10 +37,9 @@ describe("uvc corpus — shape", () => {
     for (const item of corpus) {
       expect(item.title, `${item.id} has no title`).toBeTruthy();
       expect(item.rationale, `${item.id} has no rationale`).toBeTruthy();
-      expect(
-        item.expect.length,
-        `${item.id} labels nothing`,
-      ).toBeGreaterThan(0);
+      expect(item.expect.length, `${item.id} labels nothing`).toBeGreaterThan(
+        0
+      );
     }
   });
 
@@ -53,7 +52,7 @@ describe("uvc corpus — shape", () => {
         if (expectation.observation === "fail") continue;
         expect(
           expectation.relevance,
-          `${item.id}/${expectation.predicate.type}: a non-firing row must be labeled "neutral"`,
+          `${item.id}/${expectation.predicate.type}: a non-firing row must be labeled "neutral"`
         ).toBe("neutral");
       }
     }
@@ -89,11 +88,11 @@ describe("uvc corpus — detector agreement", () => {
       it(title, () => {
         const { observation, reason } = observe(
           item.transcript,
-          expectation.predicate,
+          expectation.predicate
         );
         expect(
           observation,
-          `${item.id}/${kind}: ${expectation.note ?? item.rationale}\nreason: ${reason}`,
+          `${item.id}/${kind}: ${expectation.note ?? item.rationale}\nreason: ${reason}`
         ).toBe(expectation.observation);
       });
     }
@@ -123,7 +122,7 @@ describe("the recommended seed clears the corpus bar", () => {
       const entry = report.byKind.get(predicate.type);
       expect(
         entry,
-        `${predicate.type} is seeded but the corpus does not cover it`,
+        `${predicate.type} is seeded but the corpus does not cover it`
       ).toBeDefined();
       expect(entry!.evaluated).toBeGreaterThan(0);
       expect(entry!.detectorErrors).toEqual([]);
@@ -151,7 +150,7 @@ describe("the recommended seed clears the corpus bar", () => {
     ]) {
       expect(
         RECOMMENDED_DEFAULT_PREDICATES.some((p) => p.type === kind),
-        `${kind} has misleading firings in the corpus and must not be seeded`,
+        `${kind} has misleading firings in the corpus and must not be seeded`
       ).toBe(false);
       expect(meetsCorpusSeedBar(kind, report)).toBe(false);
     }

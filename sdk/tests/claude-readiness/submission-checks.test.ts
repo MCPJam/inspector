@@ -24,7 +24,7 @@ import { decideLaneStatus } from "../../src/claude-readiness/index.js";
 const STAMP = { evaluatedAt: "2026-08-19T00:00:00.000Z" };
 
 function validProfile(
-  overrides: Partial<ClaudeSubmissionProfile> = {},
+  overrides: Partial<ClaudeSubmissionProfile> = {}
 ): ClaudeSubmissionProfile {
   return {
     name: "Acme Orders",
@@ -46,13 +46,16 @@ function validProfile(
       prompt: `Show me order ${n}`,
     })),
     attestations: Object.fromEntries(
-      CLAUDE_ATTESTATIONS.map((attestation) => [attestation, true]),
+      CLAUDE_ATTESTATIONS.map((attestation) => [attestation, true])
     ) as ClaudeSubmissionProfile["attestations"],
     ...overrides,
   };
 }
 
-function byId(findings: ReturnType<typeof runClaudeSubmissionChecks>, id: string) {
+function byId(
+  findings: ReturnType<typeof runClaudeSubmissionChecks>,
+  id: string
+) {
   return findings.find((finding) => finding.id === id)!;
 }
 
@@ -61,7 +64,7 @@ describe("with no submission profile", () => {
 
   it("evaluates nothing rather than inferring", () => {
     expect(
-      findings.every((finding) => finding.status === "not-evaluated"),
+      findings.every((finding) => finding.status === "not-evaluated")
     ).toBe(true);
   });
 
@@ -83,8 +86,10 @@ describe("with no submission profile", () => {
 
   it("distinguishes a malformed profile from an absent one", () => {
     const malformed = runClaudeSubmissionChecks(
-      { profileIssues: ["tagline: String must contain at most 55 character(s)"] },
-      STAMP,
+      {
+        profileIssues: ["tagline: String must contain at most 55 character(s)"],
+      },
+      STAMP
     );
     expect(malformed[0].notEvaluatedReason).toMatch(/did not validate/);
     expect(malformed[0].notEvaluatedReason).toMatch(/tagline/);
@@ -95,7 +100,7 @@ describe("with a valid profile", () => {
   it("marks the deterministic requirements satisfied", () => {
     const findings = runClaudeSubmissionChecks(
       { profile: validProfile(), observedAuthMode: "oauth-dcr" },
-      STAMP,
+      STAMP
     );
     expect(decideLaneStatus(findings)).toBe("ready");
   });
@@ -103,7 +108,7 @@ describe("with a valid profile", () => {
   it("keeps quality and ownership as manual review with declared provenance", () => {
     const finding = byId(
       runClaudeSubmissionChecks({ profile: validProfile() }, STAMP),
-      "claude.submission.artifact-quality",
+      "claude.submission.artifact-quality"
     );
     // `declared` is what stops a reader taking "the submitter said so" for
     // "we verified it".
@@ -118,8 +123,10 @@ describe("screenshots", () => {
     const profile = validProfile();
     profile.screenshots[0].mimeType = "image/jpeg";
     expect(
-      byId(runClaudeSubmissionChecks({ profile }, STAMP), "claude.submission.screenshots")
-        .status,
+      byId(
+        runClaudeSubmissionChecks({ profile }, STAMP),
+        "claude.submission.screenshots"
+      ).status
     ).toBe("violated");
   });
 
@@ -128,7 +135,7 @@ describe("screenshots", () => {
     profile.screenshots[1].widthPx = 800;
     const finding = byId(
       runClaudeSubmissionChecks({ profile }, STAMP),
-      "claude.submission.screenshots",
+      "claude.submission.screenshots"
     );
     expect(finding.status).toBe("violated");
     expect(finding.details).toMatchObject({ tooNarrow: [{ widthPx: 800 }] });
@@ -138,8 +145,10 @@ describe("screenshots", () => {
     const profile = validProfile();
     profile.screenshots[0].mimeType = "image/png; charset=binary";
     expect(
-      byId(runClaudeSubmissionChecks({ profile }, STAMP), "claude.submission.screenshots")
-        .status,
+      byId(
+        runClaudeSubmissionChecks({ profile }, STAMP),
+        "claude.submission.screenshots"
+      ).status
     ).toBe("satisfied");
   });
 });
@@ -153,7 +162,7 @@ describe("attestations", () => {
 
     const finding = byId(
       runClaudeSubmissionChecks({ profile }, STAMP),
-      "claude.submission.attestations",
+      "claude.submission.attestations"
     );
     expect(finding.status).toBe("violated");
     expect(finding.details).toMatchObject({
@@ -168,7 +177,7 @@ describe("the declared auth mode", () => {
   it("is left unchallenged when the run could not observe one", () => {
     const finding = byId(
       runClaudeSubmissionChecks({ profile: validProfile() }, STAMP),
-      "claude.submission.declared-auth-mode",
+      "claude.submission.declared-auth-mode"
     );
     expect(finding.status).toBe("not-evaluated");
   });
@@ -176,10 +185,13 @@ describe("the declared auth mode", () => {
   it("fails on a positive contradiction", () => {
     const finding = byId(
       runClaudeSubmissionChecks(
-        { profile: validProfile({ declaredAuthMode: "authless" }), observedAuthMode: "oauth-dcr" },
-        STAMP,
+        {
+          profile: validProfile({ declaredAuthMode: "authless" }),
+          observedAuthMode: "oauth-dcr",
+        },
+        STAMP
       ),
-      "claude.submission.declared-auth-mode",
+      "claude.submission.declared-auth-mode"
     );
     expect(finding.status).toBe("violated");
   });
@@ -193,9 +205,9 @@ describe("the declared auth mode", () => {
           profile: validProfile({ declaredAuthMode: "static-header" }),
           observedAuthMode: "authless",
         },
-        STAMP,
+        STAMP
       ),
-      "claude.submission.declared-auth-mode",
+      "claude.submission.declared-auth-mode"
     );
     expect(finding.status).toBe("satisfied");
   });
@@ -222,28 +234,31 @@ describe("the profile schema", () => {
   it("requires https on every listing link", () => {
     expect(
       parseClaudeSubmissionProfile(
-        validProfile({ privacyPolicyUrl: "http://acme.example/privacy" }),
-      ).profile,
+        validProfile({ privacyPolicyUrl: "http://acme.example/privacy" })
+      ).profile
     ).toBeUndefined();
   });
 
   it("bounds the screenshot count on both sides", () => {
     const profile = validProfile();
     expect(
-      parseClaudeSubmissionProfile({ ...profile, screenshots: profile.screenshots.slice(0, 2) })
-        .profile,
+      parseClaudeSubmissionProfile({
+        ...profile,
+        screenshots: profile.screenshots.slice(0, 2),
+      }).profile
     ).toBeUndefined();
     expect(
       parseClaudeSubmissionProfile({
         ...profile,
         screenshots: [...profile.screenshots, ...profile.screenshots],
-      }).profile,
+      }).profile
     ).toBeUndefined();
   });
 
   it("rejects a slug that is not kebab-case", () => {
     expect(
-      parseClaudeSubmissionProfile(validProfile({ slug: "Acme Orders" })).profile,
+      parseClaudeSubmissionProfile(validProfile({ slug: "Acme Orders" }))
+        .profile
     ).toBeUndefined();
   });
 });

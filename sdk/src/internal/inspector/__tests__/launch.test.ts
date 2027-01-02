@@ -16,7 +16,7 @@ function spawnFromChildNode(invocation: NpxInvocation) {
   return spawnSync(
     process.execPath,
     ["-e", script, JSON.stringify(invocation)],
-    { encoding: "utf8" },
+    { encoding: "utf8" }
   );
 }
 
@@ -43,8 +43,8 @@ describe("npxInvocation", () => {
       npxInvocation(
         ["-y", "@mcpjam/inspector@latest", "a b&c"],
         "win32",
-        noNpxCli,
-      ),
+        noNpxCli
+      )
     ).toEqual({
       command: 'npx.cmd -y @mcpjam/inspector@latest "a b&c"',
       args: [],
@@ -57,18 +57,16 @@ describe("npxInvocation", () => {
       npxInvocation(
         ["--prefix", "C:\\my work\\", "--version"],
         "win32",
-        noNpxCli,
-      ).command,
+        noNpxCli
+      ).command
     ).toBe('npx.cmd --prefix "C:\\my work\\\\" --version');
   });
 
   it.each(['say "hi"', "%PATH%", "x!y", "two\nlines"])(
     "refuses %j, which cmd.exe would still expand inside quotes",
     (arg) => {
-      expect(() => npxInvocation([arg], "win32", noNpxCli)).toThrow(
-        /cmd\.exe/,
-      );
-    },
+      expect(() => npxInvocation([arg], "win32", noNpxCli)).toThrow(/cmd\.exe/);
+    }
   );
 
   it.runIf(process.platform === "win32").each([
@@ -78,12 +76,12 @@ describe("npxInvocation", () => {
     "spawns npx on this machine through %s without DEP0190",
     (_label, findNpxCli) => {
       const result = spawnFromChildNode(
-        npxInvocation(["--version"], process.platform, findNpxCli),
+        npxInvocation(["--version"], process.platform, findNpxCli)
       );
       expect(result.error).toBeUndefined();
       expect(result.stderr).not.toMatch(/DEP0190|DeprecationWarning/);
       expect(result.status).toBe(0);
       expect(result.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
-    },
+    }
   );
 });

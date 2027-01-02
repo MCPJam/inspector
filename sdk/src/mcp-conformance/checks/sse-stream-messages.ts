@@ -8,7 +8,10 @@ import type { RawHttpResult } from "../raw-http.js";
 
 type SseStream = {
   index: number;
-  response: Pick<RawHttpResult, "sse" | "bodyError" | "bodyTimedOut" | "resumed">;
+  response: Pick<
+    RawHttpResult,
+    "sse" | "bodyError" | "bodyTimedOut" | "resumed"
+  >;
 };
 
 type StreamViolation = {
@@ -31,7 +34,7 @@ type StreamInspection =
 export function inspectSseStreamMessages(
   streams: readonly SseStream[],
   protocolVersion: string,
-  firstRequestId: number,
+  firstRequestId: number
 ): StreamInspection {
   const firstStreamByMessage = new Map<string, number>();
   const unansweredStreams: number[] = [];
@@ -82,7 +85,8 @@ export function inspectSseStreamMessages(
         if (firstIndex !== undefined && firstIndex !== index) {
           return {
             violation: {
-              message: "The server sent the same JSON-RPC message on multiple SSE streams",
+              message:
+                "The server sent the same JSON-RPC message on multiple SSE streams",
               streamIndexes: [firstIndex, index],
               eventIndex,
             },
@@ -100,7 +104,8 @@ export function inspectSseStreamMessages(
     // even when it also delivers its own reply.
     if (unexpectedReplyIndex !== undefined && (!answered || response.resumed)) {
       unexpectedReply ??= {
-        message: "A concurrent SSE stream sent a JSON-RPC response for a different request",
+        message:
+          "A concurrent SSE stream sent a JSON-RPC response for a different request",
         streamIndexes: [index],
         eventIndex: unexpectedReplyIndex,
       };
@@ -121,9 +126,11 @@ export function inspectSseStreamMessages(
     // A truncated tail is never a delivered event.
     eventCounts: streams.map(
       ({ response }) =>
-        response.sse?.filter((event) => event.terminated).length ?? 0,
+        response.sse?.filter((event) => event.terminated).length ?? 0
     ),
-    readErrors: streams.map(({ response }) => response.bodyError ?? response.resumed?.bodyError),
+    readErrors: streams.map(
+      ({ response }) => response.bodyError ?? response.resumed?.bodyError
+    ),
     incompleteMessage: cutOff
       ? "An SSE stream was cut off before it could be fully observed"
       : timedOutWithoutReply

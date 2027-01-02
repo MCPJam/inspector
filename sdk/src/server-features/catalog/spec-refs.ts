@@ -27,7 +27,7 @@ const SPEC_SITE = "https://modelcontextprotocol.io";
 export function coreSpec(
   version: string,
   path: string,
-  anchor?: string,
+  anchor?: string
 ): FeatureSpecRef {
   return {
     url: `${SPEC_SITE}/specification/${version}/${path}${anchor ? `#${anchor}` : ""}`,
@@ -44,7 +44,7 @@ export function extensionSpec(
     "core" | "openai-mcp-extensions" | "openai-apps-sdk" | "experimental"
   >,
   path: string,
-  anchor?: string,
+  anchor?: string
 ): FeatureSpecRef {
   return {
     url: `${SPEC_SITE}/extensions/${path}${anchor ? `#${anchor}` : ""}`,
@@ -57,7 +57,7 @@ export function extensionSpec(
 /** Any other pinned document, by absolute URL. */
 export function externalSpec(
   source: FeatureSpecSource,
-  url: string,
+  url: string
 ): FeatureSpecRef {
   return { url, source, pin: SPEC_PINS[source], checkedAt: SPEC_CHECKED_AT };
 }

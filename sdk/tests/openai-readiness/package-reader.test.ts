@@ -30,7 +30,7 @@ import {
 // rather than graded, which is honest but not what these tests are about.
 const read = (
   files: Record<string, string | Uint8Array>,
-  archive?: Parameters<typeof readOpenAIPluginPackage>[1],
+  archive?: Parameters<typeof readOpenAIPluginPackage>[1]
 ) =>
   readOpenAIPluginPackage(new InMemoryOpenAIPackageSource(files), {
     ...archive,
@@ -105,13 +105,13 @@ describe("raw entry names are checked before normalization", () => {
 
   it("catches traversal and absolute paths", async () => {
     expect(codes(await withRawNames(["../escape.md"]))).toContain(
-      "archive-path-traversal",
+      "archive-path-traversal"
     );
     expect(codes(await withRawNames(["/etc/passwd"]))).toContain(
-      "archive-absolute-path",
+      "archive-absolute-path"
     );
     expect(codes(await withRawNames(["C:\\Windows\\system32"]))).toContain(
-      "archive-absolute-path",
+      "archive-absolute-path"
     );
   });
 
@@ -134,7 +134,7 @@ describe("raw entry names are checked before normalization", () => {
     const evidence = await read(cleanSkillsPackage());
     expect(evidence.gaps.map((gap) => gap.subject)).toContain("rawEntryNames");
     expect(
-      evidence.gaps.find((gap) => gap.subject === "rawEntryNames")?.reason,
+      evidence.gaps.find((gap) => gap.subject === "rawEntryNames")?.reason
     ).toContain("folder source");
   });
 });
@@ -156,7 +156,7 @@ describe("archive limits", () => {
     });
     expect(
       evidence.issues.find((issue) => issue.id === "archive-encrypted-entry")
-        ?.subject,
+        ?.subject
     ).toBe("secret.bin");
   });
 
@@ -166,10 +166,10 @@ describe("archive limits", () => {
     const evidence = await read(cleanSkillsPackage());
     expect(codes(evidence)).not.toContain("archive-too-large");
     expect(evidence.gaps.map((gap) => gap.subject)).toContain(
-      "compressedBytes",
+      "compressedBytes"
     );
     expect(evidence.gaps.map((gap) => gap.subject)).toContain(
-      "encryptedEntryPaths",
+      "encryptedEntryPaths"
     );
   });
 
@@ -335,7 +335,7 @@ describe("skills", () => {
       }),
     });
     expect(
-      evidence.skills[0].agentMetadata?.metadata?.interface.displayName,
+      evidence.skills[0].agentMetadata?.metadata?.interface.displayName
     ).toBe("Forecast");
   });
 });
@@ -353,7 +353,7 @@ describe("a loose file under skills/ is not a skill", () => {
     });
     expect(codes(evidence)).not.toContain("skill-metadata-missing");
     expect(evidence.skills.map((skill) => skill.directoryName)).not.toContain(
-      "README.md",
+      "README.md"
     );
   });
 
@@ -382,16 +382,16 @@ describe("assets", () => {
         await read({
           ...cleanSkillsPackage(),
           "assets/icon.png": squarePng(16),
-        }),
-      ),
+        })
+      )
     ).toContain("asset-too-small");
     expect(
       codes(
         await read({
           ...cleanSkillsPackage(),
           "assets/icon.png": squarePng(8_192),
-        }),
-      ),
+        })
+      )
     ).toContain("asset-too-big-dimensions");
   });
 
@@ -411,16 +411,16 @@ describe("assets", () => {
         await read({
           ...cleanSkillsPackage(),
           "assets/logo.svg": "<html><svg/></html>",
-        }),
-      ),
+        })
+      )
     ).toContain("asset-svg-malformed");
     expect(
       codes(
         await read({
           ...cleanSkillsPackage(),
           "assets/logo.svg": "<svg></svg>",
-        }),
-      ),
+        })
+      )
     ).toContain("asset-svg-no-dimensions");
   });
 
@@ -432,7 +432,7 @@ describe("assets", () => {
       }),
     });
     expect(
-      evidence.issues.find((issue) => issue.id === "asset-missing")?.observed,
+      evidence.issues.find((issue) => issue.id === "asset-missing")?.observed
     ).toBe("assets/missing.png");
   });
 

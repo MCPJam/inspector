@@ -131,7 +131,10 @@ async function findMissingHeaderProbe(
         )
       );
       const argument = declaration.path.join(".");
-      return { probe: { fixture, paramHeaders, header, value, argument }, unknown };
+      return {
+        probe: { fixture, paramHeaders, header, value, argument },
+        unknown,
+      };
     }
   }
   return { unknown };

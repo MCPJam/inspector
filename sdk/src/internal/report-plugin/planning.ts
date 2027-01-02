@@ -1,13 +1,25 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { reportPlanningInputSchema } from "../../platform/report-operations.js";
-import { applyPlanEdits, planEdits, registerChatPlanning } from "./chat-planning.js";
+import {
+  applyPlanEdits,
+  planEdits,
+  registerChatPlanning,
+} from "./chat-planning.js";
 import { reportWorkload } from "./launch.js";
 import { reportResult } from "../report-plugin.js";
-import { checkpoint, mutation, status, type ReportClientResolver } from "./research.js";
+import {
+  checkpoint,
+  mutation,
+  status,
+  type ReportClientResolver,
+} from "./research.js";
 
-export function registerPlanSave(server: McpServer, resolve: ReportClientResolver) {
-  registerChatPlanning(server,resolve);
+export function registerPlanSave(
+  server: McpServer,
+  resolve: ReportClientResolver
+) {
+  registerChatPlanning(server, resolve);
   server.registerTool(
     "update_draft",
     {
@@ -24,17 +36,31 @@ export function registerPlanSave(server: McpServer, resolve: ReportClientResolve
       annotations: mutation,
     },
     async (args) => {
-      const {planning: replacement, edits,...ref}=args;
-      if(!!edits === !!replacement) throw new Error("Provide one replacement plan or incremental goal edits for this checkpoint.");
-      const c=await resolve();
-      const planning=edits ? await applyPlanEdits(c,ref,edits) : replacement;
-      if (!planning || (ref.step==="inventory_review")!==("inventory" in planning)) throw new Error("Submit a plan for the current review step.");
+      const { planning: replacement, edits, ...ref } = args;
+      if (!!edits === !!replacement)
+        throw new Error(
+          "Provide one replacement plan or incremental goal edits for this checkpoint."
+        );
+      const c = await resolve();
+      const planning = edits
+        ? await applyPlanEdits(c, ref, edits)
+        : replacement;
+      if (
+        !planning ||
+        (ref.step === "inventory_review") !== "inventory" in planning
+      )
+        throw new Error("Submit a plan for the current review step.");
       const r = await c.continueReport({ ...ref, planning, action: "save" });
       return reportResult(
         {
           ...status(r),
-          ...(r.planning?.step === "goals_review" ? { workload: reportWorkload(r.planning.goals) } : {}),
-          featureCount: r.planning?.step === "inventory_review" ? r.planning.inventory.features.length : 0,
+          ...(r.planning?.step === "goals_review"
+            ? { workload: reportWorkload(r.planning.goals) }
+            : {}),
+          featureCount:
+            r.planning?.step === "inventory_review"
+              ? r.planning.inventory.features.length
+              : 0,
         },
         "Planning changes saved. Approval is separate."
       );

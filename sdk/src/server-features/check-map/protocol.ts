@@ -96,7 +96,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-missing-name-header-error-code": [
     "transport-behavior.method-name-headers",
   ],
-  "modern-param-header-not-expected-when-absent": ["transport-behavior.x-mcp-header"],
+  "modern-param-header-not-expected-when-absent": [
+    "transport-behavior.x-mcp-header",
+  ],
   "progress-values-increase": ["request-control.progress"],
   "progress-token-from-active-request": ["request-control.progress"],
   "progress-only-while-in-progress": ["request-control.progress"],

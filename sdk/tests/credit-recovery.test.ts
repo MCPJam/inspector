@@ -399,9 +399,10 @@ describe("the decision summary's next action on an account_limit trial", () => {
       ],
       page: { complete: true },
     });
-    expect(
-      summary.diagnostics.items.map((item) => item.nextAction)
-    ).toEqual([fixture!.expectedRecovery, fixture!.expectedRecovery]);
+    expect(summary.diagnostics.items.map((item) => item.nextAction)).toEqual([
+      fixture!.expectedRecovery,
+      fixture!.expectedRecovery,
+    ]);
   });
 
   it("gives a skipped trial the run's step on a page without the refused trial", () => {

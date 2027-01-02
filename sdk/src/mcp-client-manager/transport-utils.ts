@@ -291,10 +291,9 @@ function taskRoutingHeadersFor(
  * so it is contained in this one function and covered by its own test —
  * re-verify on every `@modelcontextprotocol/client` bump.
  */
-export function wrapFetchForTaskRouting(
-  fetchFn?: typeof fetch
-): typeof fetch {
-  const base = fetchFn ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+export function wrapFetchForTaskRouting(fetchFn?: typeof fetch): typeof fetch {
+  const base =
+    fetchFn ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   return ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const routing = taskRoutingHeadersFor(init?.body);
     if (!routing) {
@@ -304,7 +303,9 @@ export function wrapFetchForTaskRouting(
     // Era gate: the routing headers only exist in the extension era. A legacy
     // 2025-11-25 `tasks/get` poll must go out byte-identical to what the
     // in-core spec defines.
-    if (!isTasksExtensionEra(headers.get("mcp-protocol-version") ?? undefined)) {
+    if (
+      !isTasksExtensionEra(headers.get("mcp-protocol-version") ?? undefined)
+    ) {
       return base(input as never, init as never);
     }
     if (!headers.has("mcp-name")) {

@@ -23,26 +23,37 @@ const skillScope = z.strictObject({
   accountRef: id,
   discovery: z.literal("complete"),
   excludedUris: z.array(uri).max(1024),
-  skills: z.array(z.strictObject({
-    uri,
-    metadataDigest: digest,
-    manifestDigest: digest,
-    files: z.array(z.strictObject({
-      uri,
-      digest,
-      size: z.number().int().nonnegative().optional(),
-    })).min(1).max(1024),
-  })).max(128),
+  skills: z
+    .array(
+      z.strictObject({
+        uri,
+        metadataDigest: digest,
+        manifestDigest: digest,
+        files: z
+          .array(
+            z.strictObject({
+              uri,
+              digest,
+              size: z.number().int().nonnegative().optional(),
+            })
+          )
+          .min(1)
+          .max(1024),
+      })
+    )
+    .max(128),
 });
 
 const selection = z.strictObject({
   skillScope: skillScope.optional(),
-  approvedPreview: z.strictObject({
-    climbId: id,
-    control: preview,
-    candidate: preview,
-    readOnly: z.literal(true),
-  }).optional(),
+  approvedPreview: z
+    .strictObject({
+      climbId: id,
+      control: preview,
+      candidate: preview,
+      readOnly: z.literal(true),
+    })
+    .optional(),
   suiteId: id,
   caseIds: z.array(id).min(1).max(64).optional(),
   environmentIds: z.array(id).min(1).max(64).optional(),

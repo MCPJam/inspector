@@ -49,7 +49,7 @@ function sseResponse(chunks: Array<string | Error>): Response {
       headers: {
         "content-type": "text/event-stream",
       },
-    },
+    }
   );
 }
 
@@ -75,7 +75,7 @@ describe("mcp conformance unit checks", () => {
 
   it("accepts tools whose inputSchema omits a top-level type", async () => {
     const check = TOOL_CHECKS.find(
-      (candidate) => candidate.id === "tools-input-schemas-valid",
+      (candidate) => candidate.id === "tools-input-schemas-valid"
     );
 
     if (!check) {
@@ -112,17 +112,17 @@ describe("mcp conformance unit checks", () => {
               .fn()
               .mockRejectedValue(new Error("resources/templates unsupported")),
           } as any,
-          "server-1",
-        ),
+          "server-1"
+        )
     );
     mockedOperations.listTools.mockRejectedValue(
-      new Error("tools/list unsupported"),
+      new Error("tools/list unsupported")
     );
     mockedOperations.listPrompts.mockRejectedValue(
-      new Error("prompts/list unsupported"),
+      new Error("prompts/list unsupported")
     );
     mockedOperations.listResources.mockRejectedValue(
-      new Error("resources/list unsupported"),
+      new Error("resources/list unsupported")
     );
 
     const result = await new MCPConformanceTest({
@@ -158,9 +158,9 @@ describe("mcp conformance unit checks", () => {
                 resourceTemplates: [],
               }),
             } as any,
-            "server-1",
+            "server-1"
           );
-        },
+        }
       );
       mockedOperations.listTools.mockResolvedValue({ tools: [] } as any);
       mockedOperations.listPrompts.mockResolvedValue({ prompts: [] } as any);
@@ -218,32 +218,40 @@ describe("mcp conformance unit checks", () => {
               protocolVersion: "2025-11-25",
             }),
           } as any,
-          "server-1",
-        ),
+          "server-1"
+        )
     );
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+        };
 
-      if (body.method === "initialize") {
-        return jsonResponse(
-          { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-11-25" } },
-          {
-            headers: {
-              "mcp-session-id": "session-1",
+        if (body.method === "initialize") {
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              result: { protocolVersion: "2025-11-25" },
             },
-          },
-        );
-      }
+            {
+              headers: {
+                "mcp-session-id": "session-1",
+              },
+            }
+          );
+        }
 
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: 99,
-        error: {
-          code: -32601,
-          message: "Method not found",
-        },
-      });
-    }) as typeof fetch;
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: 99,
+          error: {
+            code: -32601,
+            message: "Method not found",
+          },
+        });
+      }
+    ) as typeof fetch;
 
     const result = await new MCPConformanceTest({
       serverUrl: "https://example.com/mcp",
@@ -273,27 +281,34 @@ describe("mcp conformance unit checks", () => {
                 protocolVersion: version,
               }),
             } as any,
-            "server-1",
-          ),
+            "server-1"
+          )
       );
       const sent: Array<{ method?: string; headers: Headers }> = [];
-      const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
-        sent.push({ method: body.method, headers: new Headers(init?.headers) });
+      const fetchFn = vi.fn(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            method?: string;
+          };
+          sent.push({
+            method: body.method,
+            headers: new Headers(init?.headers),
+          });
 
-        if (body.method === "initialize") {
-          return jsonResponse(
-            { jsonrpc: "2.0", id: 1, result: { protocolVersion: version } },
-            { headers: { "mcp-session-id": "session-1" } },
-          );
+          if (body.method === "initialize") {
+            return jsonResponse(
+              { jsonrpc: "2.0", id: 1, result: { protocolVersion: version } },
+              { headers: { "mcp-session-id": "session-1" } }
+            );
+          }
+
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: 99,
+            error: { code: -32601, message: "Method not found" },
+          });
         }
-
-        return jsonResponse({
-          jsonrpc: "2.0",
-          id: 99,
-          error: { code: -32601, message: "Method not found" },
-        });
-      }) as typeof fetch;
+      ) as typeof fetch;
 
       const result = await new MCPConformanceTest({
         serverUrl: "https://example.com/mcp",
@@ -306,15 +321,17 @@ describe("mcp conformance unit checks", () => {
         id: "protocol-invalid-method-error",
         status: "passed",
       });
-      const initialize = sent.find((request) => request.method === "initialize");
+      const initialize = sent.find(
+        (request) => request.method === "initialize"
+      );
       const probe = sent.find(
-        (request) => request.method === "nonexistent/method_that_does_not_exist",
+        (request) => request.method === "nonexistent/method_that_does_not_exist"
       );
       // The header belongs to the requests AFTER initialize, not to it.
       expect(initialize?.headers.has("mcp-protocol-version")).toBe(false);
       expect(probe?.headers.get("mcp-protocol-version")).toBe(version);
       expect(probe?.headers.get("mcp-session-id")).toBe("session-1");
-    },
+    }
   );
 
   it("does not send the invalid-method probe when the server agreed to another version than the pin", async () => {
@@ -327,29 +344,37 @@ describe("mcp conformance unit checks", () => {
               protocolVersion: "2025-06-18",
             }),
           } as any,
-          "server-1",
-        ),
+          "server-1"
+        )
     );
     const sent: Array<{ method?: string; headers: Headers }> = [];
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
-      sent.push({ method: body.method, headers: new Headers(init?.headers) });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+        };
+        sent.push({ method: body.method, headers: new Headers(init?.headers) });
 
-      if (body.method === "initialize") {
-        // A server whose newest version is 2025-06-18 answers a 2025-11-25
-        // request with the version it does speak.
-        return jsonResponse(
-          { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } },
-          { headers: { "mcp-session-id": "session-older" } },
-        );
+        if (body.method === "initialize") {
+          // A server whose newest version is 2025-06-18 answers a 2025-11-25
+          // request with the version it does speak.
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              result: { protocolVersion: "2025-06-18" },
+            },
+            { headers: { "mcp-session-id": "session-older" } }
+          );
+        }
+
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: 99,
+          error: { code: -32601, message: "Method not found" },
+        });
       }
-
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: 99,
-        error: { code: -32601, message: "Method not found" },
-      });
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const result = await new MCPConformanceTest({
       serverUrl: "https://example.com/mcp",
@@ -379,21 +404,26 @@ describe("mcp conformance unit checks", () => {
 
   it("sends MCP-Protocol-Version on the DELETE that closes a transport probe session", async () => {
     const deletes: Headers[] = [];
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "DELETE") {
-        deletes.push(new Headers(init.headers));
-        return new Response(null, { status: 200 });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          deletes.push(new Headers(init.headers));
+          return new Response(null, { status: 200 });
+        }
+        return jsonResponse(
+          { jsonrpc: "2.0", id: 1, result: {} },
+          { headers: { "mcp-session-id": "session-close-1" } }
+        );
       }
-      return jsonResponse(
-        { jsonrpc: "2.0", id: 1, result: {} },
-        { headers: { "mcp-session-id": "session-close-1" } },
-      );
-    }) as typeof fetch;
+    ) as typeof fetch;
     const base = createTransportContext(fetchFn);
 
     const results = await runTransportChecks(
-      { ...base, config: { ...base.config, protocolVersion: "2025-06-18" } } as any,
-      new Set(["server-sse-polling-session"]),
+      {
+        ...base,
+        config: { ...base.config, protocolVersion: "2025-06-18" },
+      } as any,
+      new Set(["server-sse-polling-session"])
     );
 
     expect(results[0]).toMatchObject({
@@ -407,23 +437,28 @@ describe("mcp conformance unit checks", () => {
 
   it("sends the version the server agreed to, not the pin, on the closing DELETE", async () => {
     const deletes: Headers[] = [];
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "DELETE") {
-        deletes.push(new Headers(init.headers));
-        return new Response(null, { status: 200 });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          deletes.push(new Headers(init.headers));
+          return new Response(null, { status: 200 });
+        }
+        // A server whose newest version is 2025-06-18 answers a 2025-11-25
+        // request with the version it does speak.
+        return jsonResponse(
+          { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } },
+          { headers: { "mcp-session-id": "session-older-close" } }
+        );
       }
-      // A server whose newest version is 2025-06-18 answers a 2025-11-25
-      // request with the version it does speak.
-      return jsonResponse(
-        { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } },
-        { headers: { "mcp-session-id": "session-older-close" } },
-      );
-    }) as typeof fetch;
+    ) as typeof fetch;
     const base = createTransportContext(fetchFn);
 
     await runTransportChecks(
-      { ...base, config: { ...base.config, protocolVersion: "2025-11-25" } } as any,
-      new Set(["server-sse-polling-session"]),
+      {
+        ...base,
+        config: { ...base.config, protocolVersion: "2025-11-25" },
+      } as any,
+      new Set(["server-sse-polling-session"])
     );
 
     expect(deletes).toHaveLength(1);
@@ -534,26 +569,30 @@ describe("mcp conformance unit checks", () => {
   });
 
   it("does not count truncated SSE frames as complete events", async () => {
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+        };
 
-      if (body.method === "initialize") {
-        return jsonResponse(
-          { jsonrpc: "2.0", id: 1, result: {} },
-          {
-            headers: {
-              "mcp-session-id": "session-1",
-            },
-          },
-        );
+        if (body.method === "initialize") {
+          return jsonResponse(
+            { jsonrpc: "2.0", id: 1, result: {} },
+            {
+              headers: {
+                "mcp-session-id": "session-1",
+              },
+            }
+          );
+        }
+
+        return sseResponse(["data: partial\n"]);
       }
-
-      return sseResponse(["data: partial\n"]);
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
-      new Set(["server-sse-streams-functional"]),
+      new Set(["server-sse-streams-functional"])
     );
 
     expect(results).toHaveLength(1);
@@ -565,30 +604,34 @@ describe("mcp conformance unit checks", () => {
     expect(results[0].details).toEqual(
       expect.objectContaining({
         eventCounts: [0, 0, 0],
-      }),
+      })
     );
   });
 
   it("passes the transport MUSTs for a server that speaks the 2025 wire correctly", async () => {
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "GET") {
-        return sseResponse(["data: hello\n\n"]);
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "GET") {
+          return sseResponse(["data: hello\n\n"]);
+        }
+        if (init?.method === "DELETE") {
+          return new Response(null, { status: 200 });
+        }
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+        };
+        if (body.method === "initialize") {
+          return jsonResponse(
+            { jsonrpc: "2.0", id: 1, result: {} },
+            { headers: { "mcp-session-id": "session-ok-1" } }
+          );
+        }
+        if (body.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
+        return jsonResponse({ jsonrpc: "2.0", id: 99, result: {} });
       }
-      if (init?.method === "DELETE") {
-        return new Response(null, { status: 200 });
-      }
-      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
-      if (body.method === "initialize") {
-        return jsonResponse(
-          { jsonrpc: "2.0", id: 1, result: {} },
-          { headers: { "mcp-session-id": "session-ok-1" } },
-        );
-      }
-      if (body.method === "notifications/initialized") {
-        return new Response(null, { status: 202 });
-      }
-      return jsonResponse({ jsonrpc: "2.0", id: 99, result: {} });
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
@@ -597,9 +640,11 @@ describe("mcp conformance unit checks", () => {
         "get-stream-or-405",
         "session-id-visible-ascii",
         "post-response-content-type",
-      ]),
+      ])
     );
-    const byId = Object.fromEntries(results.map((result) => [result.id, result]));
+    const byId = Object.fromEntries(
+      results.map((result) => [result.id, result])
+    );
 
     expect(byId["notification-post-accepted"].status).toBe("passed");
     expect(byId["get-stream-or-405"].status).toBe("passed");
@@ -608,31 +653,35 @@ describe("mcp conformance unit checks", () => {
   });
 
   it("fails the transport MUSTs a mis-framed server violates", async () => {
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "GET") {
-        // Neither an SSE stream nor a 405: an HTML landing page.
-        return new Response("<html>hi</html>", {
-          status: 200,
-          headers: { "content-type": "text/html" },
-        });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "GET") {
+          // Neither an SSE stream nor a 405: an HTML landing page.
+          return new Response("<html>hi</html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (init?.method === "DELETE") {
+          return new Response(null, { status: 405 });
+        }
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+        };
+        if (body.method === "initialize") {
+          return jsonResponse(
+            { jsonrpc: "2.0", id: 1, result: {} },
+            // 0x20 (space) sits outside the visible-ASCII MUST.
+            { headers: { "mcp-session-id": "bad session id" } }
+          );
+        }
+        if (body.method === "notifications/initialized") {
+          // Accepted, but as a 200 with a body instead of a bare 202.
+          return jsonResponse({ ok: true }, { status: 200 });
+        }
+        return jsonResponse({ jsonrpc: "2.0", id: 99, result: {} });
       }
-      if (init?.method === "DELETE") {
-        return new Response(null, { status: 405 });
-      }
-      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
-      if (body.method === "initialize") {
-        return jsonResponse(
-          { jsonrpc: "2.0", id: 1, result: {} },
-          // 0x20 (space) sits outside the visible-ASCII MUST.
-          { headers: { "mcp-session-id": "bad session id" } },
-        );
-      }
-      if (body.method === "notifications/initialized") {
-        // Accepted, but as a 200 with a body instead of a bare 202.
-        return jsonResponse({ ok: true }, { status: 200 });
-      }
-      return jsonResponse({ jsonrpc: "2.0", id: 99, result: {} });
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
@@ -640,9 +689,11 @@ describe("mcp conformance unit checks", () => {
         "notification-post-accepted",
         "get-stream-or-405",
         "session-id-visible-ascii",
-      ]),
+      ])
     );
-    const byId = Object.fromEntries(results.map((result) => [result.id, result]));
+    const byId = Object.fromEntries(
+      results.map((result) => [result.id, result])
+    );
 
     expect(byId["notification-post-accepted"]).toMatchObject({
       status: "failed",
@@ -659,19 +710,24 @@ describe("mcp conformance unit checks", () => {
   });
 
   it("judges the initialize response's content-type and rejects text/html", async () => {
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "DELETE") {
-        return new Response(null, { status: 405 });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          return new Response(null, { status: 405 });
+        }
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }),
+          {
+            status: 200,
+            headers: { "content-type": "text/html", "mcp-session-id": "s-1" },
+          }
+        );
       }
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), {
-        status: 200,
-        headers: { "content-type": "text/html", "mcp-session-id": "s-1" },
-      });
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
-      new Set(["post-response-content-type"]),
+      new Set(["post-response-content-type"])
     );
 
     expect(results).toHaveLength(1);
@@ -684,12 +740,12 @@ describe("mcp conformance unit checks", () => {
 
   it("marks the session-id charset check not-applicable for a stateless legacy server", async () => {
     const fetchFn = vi.fn(async () =>
-      jsonResponse({ jsonrpc: "2.0", id: 1, result: {} }),
+      jsonResponse({ jsonrpc: "2.0", id: 1, result: {} })
     ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
-      new Set(["session-id-visible-ascii"]),
+      new Set(["session-id-visible-ascii"])
     );
 
     expect(results).toHaveLength(1);
@@ -704,8 +760,8 @@ describe("mcp conformance unit checks", () => {
     const fetchFn = vi.fn(async () =>
       jsonResponse(
         { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "nope" } },
-        { status: 500 },
-      ),
+        { status: 500 }
+      )
     ) as typeof fetch;
 
     const results = await runTransportChecks(
@@ -715,9 +771,11 @@ describe("mcp conformance unit checks", () => {
         "get-stream-or-405",
         "session-id-visible-ascii",
         "post-response-content-type",
-      ]),
+      ])
     );
-    const byId = Object.fromEntries(results.map((result) => [result.id, result]));
+    const byId = Object.fromEntries(
+      results.map((result) => [result.id, result])
+    );
 
     expect(results).toHaveLength(4);
     for (const id of [
@@ -736,25 +794,27 @@ describe("mcp conformance unit checks", () => {
   it("does not accept a content type that merely contains the SSE token", async () => {
     // `text/event-streamish` contains the required token without being it, so
     // a substring test would read this as a conforming stream.
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "GET") {
-        return new Response("", {
-          status: 200,
-          headers: { "content-type": "text/event-streamish" },
-        });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "GET") {
+          return new Response("", {
+            status: 200,
+            headers: { "content-type": "text/event-streamish" },
+          });
+        }
+        if (init?.method === "DELETE") {
+          return new Response(null, { status: 405 });
+        }
+        return jsonResponse(
+          { jsonrpc: "2.0", id: 1, result: {} },
+          { headers: { "mcp-session-id": "s-1" } }
+        );
       }
-      if (init?.method === "DELETE") {
-        return new Response(null, { status: 405 });
-      }
-      return jsonResponse(
-        { jsonrpc: "2.0", id: 1, result: {} },
-        { headers: { "mcp-session-id": "s-1" } },
-      );
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
-      new Set(["get-stream-or-405"]),
+      new Set(["get-stream-or-405"])
     );
 
     expect(results[0]).toMatchObject({
@@ -764,25 +824,27 @@ describe("mcp conformance unit checks", () => {
   });
 
   it("accepts an SSE content type that carries parameters", async () => {
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "GET") {
-        return new Response("", {
-          status: 200,
-          headers: { "content-type": "text/event-stream; charset=utf-8" },
-        });
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "GET") {
+          return new Response("", {
+            status: 200,
+            headers: { "content-type": "text/event-stream; charset=utf-8" },
+          });
+        }
+        if (init?.method === "DELETE") {
+          return new Response(null, { status: 405 });
+        }
+        return jsonResponse(
+          { jsonrpc: "2.0", id: 1, result: {} },
+          { headers: { "mcp-session-id": "s-1" } }
+        );
       }
-      if (init?.method === "DELETE") {
-        return new Response(null, { status: 405 });
-      }
-      return jsonResponse(
-        { jsonrpc: "2.0", id: 1, result: {} },
-        { headers: { "mcp-session-id": "s-1" } },
-      );
-    }) as typeof fetch;
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
-      new Set(["get-stream-or-405"]),
+      new Set(["get-stream-or-405"])
     );
 
     expect(results[0].status).toBe("passed");
@@ -791,16 +853,21 @@ describe("mcp conformance unit checks", () => {
   it("judges an MCP-layer error response's framing but not a gateway's", async () => {
     // A non-2xx carrying a JSON-RPC error IS the server answering, so a
     // mis-framed one is a violation...
-    const misframedError = vi.fn(async () =>
-      new Response(
-        JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "no" } }),
-        { status: 400, headers: { "content-type": "text/html" } },
-      ),
+    const misframedError = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            error: { code: -32000, message: "no" },
+          }),
+          { status: 400, headers: { "content-type": "text/html" } }
+        )
     ) as typeof fetch;
 
     const failed = await runTransportChecks(
       createTransportContext(misframedError) as any,
-      new Set(["post-response-content-type"]),
+      new Set(["post-response-content-type"])
     );
     expect(failed[0]).toMatchObject({
       status: "failed",
@@ -810,16 +877,17 @@ describe("mcp conformance unit checks", () => {
     // ...while a non-2xx with no JSON-RPC body never reached the MCP server —
     // an auth gateway or proxy produced it — so the run establishes nothing
     // rather than blaming the server for someone else's framing.
-    const gateway = vi.fn(async () =>
-      new Response("<html>401</html>", {
-        status: 401,
-        headers: { "content-type": "text/html" },
-      }),
+    const gateway = vi.fn(
+      async () =>
+        new Response("<html>401</html>", {
+          status: 401,
+          headers: { "content-type": "text/html" },
+        })
     ) as typeof fetch;
 
     const skipped = await runTransportChecks(
       createTransportContext(gateway) as any,
-      new Set(["post-response-content-type"]),
+      new Set(["post-response-content-type"])
     );
     expect(skipped[0]).toMatchObject({
       status: "skipped",
@@ -829,46 +897,50 @@ describe("mcp conformance unit checks", () => {
 
   it("returns a structured Could not run result on stream errors", async () => {
     let postCount = 0;
-    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as {
-        method?: string;
-        id?: number;
-      };
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+          id?: number;
+        };
 
-      if (body.method === "initialize") {
-        return jsonResponse(
-          { jsonrpc: "2.0", id: 1, result: {} },
-          {
-            headers: {
-              "mcp-session-id": "session-1",
-            },
-          },
-        );
-      }
+        if (body.method === "initialize") {
+          return jsonResponse(
+            { jsonrpc: "2.0", id: 1, result: {} },
+            {
+              headers: {
+                "mcp-session-id": "session-1",
+              },
+            }
+          );
+        }
 
-      // The handshake ends with this notification, before the three probes.
-      if (body.method === "notifications/initialized") {
-        return new Response(null, { status: 202 });
-      }
+        // The handshake ends with this notification, before the three probes.
+        if (body.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
 
-      postCount += 1;
-      if (postCount === 1) {
-        throw new Error("request boom");
-      }
-      if (postCount === 2) {
-        return sseResponse([
-          `data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} })}\n\n`,
-        ]);
-      }
+        postCount += 1;
+        if (postCount === 1) {
+          throw new Error("request boom");
+        }
+        if (postCount === 2) {
+          return sseResponse([
+            `data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} })}\n\n`,
+          ]);
+        }
 
-      return sseResponse([new Error("stream boom")]);
-    }) as typeof fetch;
+        return sseResponse([new Error("stream boom")]);
+      }
+    ) as typeof fetch;
 
     const results = await runTransportChecks(
       createTransportContext(fetchFn) as any,
-      new Set(["server-sse-streams-functional"]),
+      new Set(["server-sse-streams-functional"])
     );
-    const byId = Object.fromEntries(results.map((result) => [result.id, result]));
+    const byId = Object.fromEntries(
+      results.map((result) => [result.id, result])
+    );
 
     expect(byId["server-sse-streams-functional"]).toMatchObject({
       status: "skipped",

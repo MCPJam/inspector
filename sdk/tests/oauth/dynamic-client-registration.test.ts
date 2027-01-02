@@ -322,8 +322,10 @@ describe("confidential CIMD key encode/decode", () => {
   }
 
   function encodedKeyOf(jwk: object): string {
-    return new URL(buildConfidentialCimdUrl(jwk as JsonWebKey, "https://h"))
-      .pathname.split("/")
+    return new URL(
+      buildConfidentialCimdUrl(jwk as JsonWebKey, "https://h")
+    ).pathname
+      .split("/")
       .pop() as string;
   }
 
@@ -351,7 +353,7 @@ describe("confidential CIMD key encode/decode", () => {
   it("buildConfidentialCimdUrl refuses to encode a private JWK (never leak `d`)", () => {
     const jwk = publicJwk();
     expect(() =>
-      buildConfidentialCimdUrl({ ...jwk, d: "AAAA" } as JsonWebKey),
+      buildConfidentialCimdUrl({ ...jwk, d: "AAAA" } as JsonWebKey)
     ).toThrow(/private JWK|`d`/);
   });
 
@@ -359,7 +361,7 @@ describe("confidential CIMD key encode/decode", () => {
     const jwk = publicJwk();
     const encoded = encodedKeyOf({ ...jwk, kid: "xaa-client-1", evil: "1" });
     const raw = JSON.parse(
-      Buffer.from(encoded, "base64url").toString("utf-8"),
+      Buffer.from(encoded, "base64url").toString("utf-8")
     ) as Record<string, unknown>;
     expect(raw.evil).toBeUndefined();
     expect(raw.kid).toBe("xaa-client-1");
@@ -368,13 +370,15 @@ describe("confidential CIMD key encode/decode", () => {
 
   it("decoder rejects a hand-encoded private JWK (fails closed on `d`)", () => {
     const jwk = publicJwk();
-    expect(decodeConfidentialCimdKey(rawEncode({ ...jwk, d: "AAAA" }))).toBeNull();
+    expect(
+      decodeConfidentialCimdKey(rawEncode({ ...jwk, d: "AAAA" }))
+    ).toBeNull();
   });
 
   it("decoder strips unknown members and preserves a safe kid", () => {
     const jwk = publicJwk();
     const decoded = decodeConfidentialCimdKey(
-      rawEncode({ ...jwk, kid: "xaa-client-1", evil: "1" }),
+      rawEncode({ ...jwk, kid: "xaa-client-1", evil: "1" })
     ) as Record<string, unknown> | null;
     expect(decoded).not.toBeNull();
     expect(decoded!.evil).toBeUndefined();
@@ -384,7 +388,7 @@ describe("confidential CIMD key encode/decode", () => {
   it("drops an unsafe kid", () => {
     const jwk = publicJwk();
     const decoded = decodeConfidentialCimdKey(
-      rawEncode({ ...jwk, kid: "bad kid\nwith junk" }),
+      rawEncode({ ...jwk, kid: "bad kid\nwith junk" })
     ) as Record<string, unknown>;
     expect(decoded.kid).toBeUndefined();
   });

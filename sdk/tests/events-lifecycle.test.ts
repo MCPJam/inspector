@@ -18,7 +18,9 @@ runEventsLifecycleSuite({
       async entries(logicalSubscriptionId) {
         return memory
           .read(0, 1000)
-          .entries.filter((entry) => entry.logicalSubscriptionId === logicalSubscriptionId)
+          .entries.filter(
+            (entry) => entry.logicalSubscriptionId === logicalSubscriptionId
+          )
           .map((entry) => ({
             kind: entry.kind,
             ...(entry.eventId !== undefined ? { eventId: entry.eventId } : {}),

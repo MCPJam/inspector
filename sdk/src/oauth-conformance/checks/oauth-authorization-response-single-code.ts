@@ -35,7 +35,8 @@ export function gradeAuthorizationResponseCode(input: {
     return {
       status: "failed",
       error: {
-        message: "The authorization response included the code parameter more than once.",
+        message:
+          "The authorization response included the code parameter more than once.",
       },
     };
   }

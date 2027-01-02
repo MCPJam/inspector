@@ -157,9 +157,9 @@ describe("canonicalizeHostConfigV2 — browserToolPolicy", () => {
     expect(await hash(base())).not.toBe(
       await hash(base({ browserToolPolicy: { mode: "allow_all" } }))
     );
-    expect(await hash(base({ browserToolPolicy: { mode: "allow_all" } }))).not.toBe(
-      await hash(base({ browserToolPolicy: { mode: "read_only" } }))
-    );
+    expect(
+      await hash(base({ browserToolPolicy: { mode: "allow_all" } }))
+    ).not.toBe(await hash(base({ browserToolPolicy: { mode: "read_only" } })));
   });
 
   it("hashes a widened origin allowlist differently from a narrow one", async () => {
@@ -351,7 +351,9 @@ describe("canonicalizeHostConfigV2 — browserToolPolicy", () => {
 
   it("refuses an `allowlist` mode that names nothing (it would mean everything)", () => {
     expect(() =>
-      canonicalizeHostConfigV2(base({ browserToolPolicy: { mode: "allowlist" } }))
+      canonicalizeHostConfigV2(
+        base({ browserToolPolicy: { mode: "allowlist" } })
+      )
     ).toThrow(/needs a non-empty originAllowlist or toolAllowlist/);
     expect(() =>
       canonicalizeHostConfigV2(
@@ -536,8 +538,9 @@ describe("canonicalizeHostConfigV2 — computer", () => {
   // other kind.
 
   it("accepts the runtime-minted ephemeral kind and preserves it", () => {
-    expect(canonicalizeHostConfigV2(base({ computer: ephemeral })).computer)
-      .toEqual({ kind: "ephemeral" });
+    expect(
+      canonicalizeHostConfigV2(base({ computer: ephemeral })).computer
+    ).toEqual({ kind: "ephemeral" });
   });
 
   it("hashes ephemeral distinctly from personal and from absent", async () => {
@@ -614,13 +617,23 @@ describe("canonicalizeHostConfigV2 — validation", () => {
     );
   });
 
-  it.each([true, false])("round-trips widget listing %s independently of reads", (serverResourcesList) => {
-    const mcpAppsOverrides = { serverResources: !serverResourcesList, serverResourcesList };
-    const saved = canonicalizeHostConfigV2(base({
-      mcpProfile: { profileVersion: 1, apps: { mcpAppsOverrides } },
-    }));
-    expect(saved.mcpProfile?.apps?.mcpAppsOverrides).toEqual(mcpAppsOverrides);
-  });
+  it.each([true, false])(
+    "round-trips widget listing %s independently of reads",
+    (serverResourcesList) => {
+      const mcpAppsOverrides = {
+        serverResources: !serverResourcesList,
+        serverResourcesList,
+      };
+      const saved = canonicalizeHostConfigV2(
+        base({
+          mcpProfile: { profileVersion: 1, apps: { mcpAppsOverrides } },
+        })
+      );
+      expect(saved.mcpProfile?.apps?.mcpAppsOverrides).toEqual(
+        mcpAppsOverrides
+      );
+    }
+  );
 
   it("rejects an unknown mcpAppsOverrides key (typo defense)", () => {
     expect(() =>
@@ -1197,9 +1210,7 @@ describe("canonicalizeHostConfigV2 — toolListChanged / toolResult probe fields
         },
       })
     );
-    const absentHash = await hash(
-      base({ mcpProfile: { profileVersion: 1 } })
-    );
+    const absentHash = await hash(base({ mcpProfile: { profileVersion: 1 } }));
     expect(emptyHash).toBe(absentHash);
   });
 
@@ -1288,7 +1299,9 @@ describe("canonicalizeHostConfigV2 — toolListChanged / toolResult probe fields
       webmcp: false,
     });
     expect(withValue(true).mcpProfile?.webmcp).toBe(true);
-    expect(() => withValue("no")).toThrow(/mcpProfile\.webmcp must be a boolean/);
+    expect(() => withValue("no")).toThrow(
+      /mcpProfile\.webmcp must be a boolean/
+    );
   });
 
   it("keeps mcpProfile.modelResources leaves and drops an empty record", () => {
@@ -1320,7 +1333,9 @@ describe("canonicalizeHostConfigV2 — toolListChanged / toolResult probe fields
           },
         })
       );
-    expect(withValue({ webmcp: false, mcpApps: true }).mcpProfile?.apps).toEqual({
+    expect(
+      withValue({ webmcp: false, mcpApps: true }).mcpProfile?.apps
+    ).toEqual({
       appTools: { mcpApps: true, webmcp: false },
     });
     // Absent stays absent: `{}` carries nothing, so the hash is unchanged.
@@ -1708,9 +1723,13 @@ it("preserves delivery independently of acceptance and leaves legacy profiles sp
       },
     });
   const overrides = (delivery?: boolean) =>
-    canonicalizeHostConfigV2(profile(delivery)).mcpProfile?.apps?.mcpAppsOverrides;
+    canonicalizeHostConfigV2(profile(delivery)).mcpProfile?.apps
+      ?.mcpAppsOverrides;
   expect(overrides()).toEqual({ updateModelContext: true });
-  expect(overrides(false)).toEqual({ updateModelContext: true, contextDelivery: false });
+  expect(overrides(false)).toEqual({
+    updateModelContext: true,
+    contextDelivery: false,
+  });
   expect(await hash(profile(false))).not.toBe(await hash(profile(true)));
 });
 
@@ -1723,5 +1742,7 @@ it("preserves explicit message declarations and leaves unknown types unset", () 
       apps: { mcpAppsOverrides: { messageContent } },
     },
   });
-  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(messageContent);
+  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(
+    messageContent
+  );
 });

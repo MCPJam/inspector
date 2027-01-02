@@ -23,7 +23,9 @@ const ALL_CAPS = {
   sampling: {},
 } as ClientCapabilityOptions;
 
-function handlers(overrides: Partial<TaskInputHandlers> = {}): TaskInputHandlers {
+function handlers(
+  overrides: Partial<TaskInputHandlers> = {}
+): TaskInputHandlers {
   return {
     elicitation: async () => ({ action: "accept", content: {} }),
     roots: async () => ({ roots: [] }),
@@ -65,9 +67,21 @@ describe("all three extension input methods", () => {
     const seen: string[] = [];
     const result = await collect({
       inputRequests: {
-        e: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+        e: {
+          method: "elicitation/create",
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
         r: { method: "roots/list" },
-        s: { method: "sampling/createMessage", params: { messages: [{ role: "user", content: { type: "text", text: "q" } }], maxTokens: 8 } },
+        s: {
+          method: "sampling/createMessage",
+          params: {
+            messages: [{ role: "user", content: { type: "text", text: "q" } }],
+            maxTokens: 8,
+          },
+        },
       },
       handlers: handlers({
         elicitation: async () => {
@@ -80,7 +94,11 @@ describe("all three extension input methods", () => {
         },
         sampling: async () => {
           seen.push("sampling");
-          return { role: "assistant", content: { type: "text", text: "" }, model: "m" };
+          return {
+            role: "assistant",
+            content: { type: "text", text: "" },
+            model: "m",
+          };
         },
       }),
     });
@@ -93,12 +111,24 @@ describe("all three extension input methods", () => {
   it("passes the task and key context to the handler, so a handler can attribute the prompt", async () => {
     const spy = vi.fn(async () => ({ action: "accept", content: {} }));
     await collect({
-      inputRequests: { k: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } } },
+      inputRequests: {
+        k: {
+          method: "elicitation/create",
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
+      },
       handlers: handlers({ elicitation: spy }),
     });
     expect(spy).toHaveBeenCalledWith(
       { message: "hi", requestedSchema: { type: "object", properties: {} } },
-      expect.objectContaining({ taskId: "task-1", serverId: "srv", inputKey: "k" })
+      expect.objectContaining({
+        taskId: "task-1",
+        serverId: "srv",
+        inputKey: "k",
+      })
     );
   });
 });
@@ -200,7 +230,10 @@ describe("trust rules match the standalone path", () => {
       inputRequests: {
         k: {
           method: "elicitation/create",
-          params: { message: "hi", requestedSchema: { type: "object", properties: {} } },
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
         },
       },
       handlers: handlers({
@@ -218,7 +251,10 @@ describe("trust rules match the standalone path", () => {
       inputRequests: {
         k: {
           method: "elicitation/create",
-          params: { message: "hi", requestedSchema: { type: "object", properties: {} } },
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
         },
       },
       handlers: handlers({ elicitation: async () => ({ action: "decline" }) }),
@@ -243,7 +279,13 @@ describe("partial answering", () => {
   it("answers what it can and keeps the rest visible — one bad key never stalls the task", async () => {
     const result = await collect({
       inputRequests: {
-        ok: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+        ok: {
+          method: "elicitation/create",
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
         bad: { method: "sampling/createMessage" },
       },
       declaredCapabilities: { elicitation: {} } as ClientCapabilityOptions,
@@ -258,8 +300,20 @@ describe("partial answering", () => {
     const spy = vi.fn(async () => ({ action: "accept", content: {} }));
     const result = await collect({
       inputRequests: {
-        done: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
-        fresh: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+        done: {
+          method: "elicitation/create",
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
+        fresh: {
+          method: "elicitation/create",
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
       },
       handlers: handlers({ elicitation: spy }),
       respondedKeys: new Set(["done"]),
@@ -273,7 +327,13 @@ describe("partial answering", () => {
   it("surfaces a throwing handler as a rejection instead of failing the whole round", async () => {
     const result = await collect({
       inputRequests: {
-        boom: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+        boom: {
+          method: "elicitation/create",
+          params: {
+            message: "hi",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
         fine: { method: "roots/list" },
       },
       handlers: handlers({
@@ -305,20 +365,34 @@ describe("hostile input", () => {
   it("caps the number of requests it will process and reports the overflow", async () => {
     const inputRequests: Record<string, unknown> = {};
     for (let i = 0; i < 10; i += 1) {
-      inputRequests[`k${i}`] = { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } };
+      inputRequests[`k${i}`] = {
+        method: "elicitation/create",
+        params: {
+          message: "hi",
+          requestedSchema: { type: "object", properties: {} },
+        },
+      };
     }
     const result = await collect({ inputRequests, limits: { maxRequests: 3 } });
 
     expect(result.answeredKeys).toHaveLength(3);
     // The dropped keys are REPORTED, never silently discarded.
     expect(result.rejections).toHaveLength(7);
-    expect(result.rejections.every((r) => r.reason === "limit-exceeded")).toBe(true);
+    expect(result.rejections.every((r) => r.reason === "limit-exceeded")).toBe(
+      true
+    );
   });
 
   it("stops at the per-update response cap and leaves the remainder for a later round", async () => {
     const inputRequests: Record<string, unknown> = {};
     for (let i = 0; i < 5; i += 1) {
-      inputRequests[`k${i}`] = { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } };
+      inputRequests[`k${i}`] = {
+        method: "elicitation/create",
+        params: {
+          message: "hi",
+          requestedSchema: { type: "object", properties: {} },
+        },
+      };
     }
     const result = await collect({
       inputRequests,
@@ -353,7 +427,9 @@ describe("declaration eligibility", () => {
   });
 
   it("refuses to let a surface declare tasks when a declared capability has no handler", () => {
-    expect(canDeclareTasksExtension(ALL_CAPS, handlers())).toEqual({ ok: true });
+    expect(canDeclareTasksExtension(ALL_CAPS, handlers())).toEqual({
+      ok: true,
+    });
     expect(
       canDeclareTasksExtension(ALL_CAPS, handlers({ sampling: undefined }))
     ).toEqual({ ok: false, missing: ["sampling/createMessage"] });
@@ -389,8 +465,22 @@ describe("abort during collection", () => {
       taskId: "task-1",
       serverId: "srv",
       inputRequests: {
-        a: { method: "elicitation/create", params: { key: "a", message: "a?", requestedSchema: { type: "object", properties: {} } } },
-        b: { method: "elicitation/create", params: { key: "b", message: "b?", requestedSchema: { type: "object", properties: {} } } },
+        a: {
+          method: "elicitation/create",
+          params: {
+            key: "a",
+            message: "a?",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
+        b: {
+          method: "elicitation/create",
+          params: {
+            key: "b",
+            message: "b?",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        },
       } as never,
       signal: controller.signal,
     });
@@ -456,7 +546,10 @@ describe("canonical schema enforcement (same-as-standalone)", () => {
       },
       handlers: handlers({
         sampling: async () =>
-          ({ role: "assistant", content: { type: "text", text: "ok" } }) as never,
+          ({
+            role: "assistant",
+            content: { type: "text", text: "ok" },
+          }) as never,
       }),
     });
     expect(result.rejections[0]).toMatchObject({

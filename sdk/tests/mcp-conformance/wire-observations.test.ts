@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { WireObservationRecorder } from "../../src/mcp-conformance/wire-observations.js";
-import { parseSseEvents, type RawExchange } from "../../src/mcp-conformance/raw-capture.js";
+import {
+  parseSseEvents,
+  type RawExchange,
+} from "../../src/mcp-conformance/raw-capture.js";
 
 function exchange(options: {
   requestBody?: unknown;
@@ -53,7 +56,7 @@ describe("correlating a response to the request it answers", () => {
       exchange({
         requestBody: { jsonrpc: "2.0", id: 7, method: "tools/list" },
         responseBody: { jsonrpc: "2.0", id: 7, result: { tools: [] } },
-      }),
+      })
     );
     expect(recorder.observations[0]).toMatchObject({
       requestMethod: "tools/list",
@@ -71,7 +74,7 @@ describe("correlating a response to the request it answers", () => {
       exchange({
         requestBody: { jsonrpc: "2.0", id: 1, method: "tools/list" },
         responseBody: { jsonrpc: "2.0", id: "1", result: { tools: [] } },
-      }),
+      })
     );
     expect(recorder.observations[0].requestMethod).toBe("tools/list");
   });
@@ -86,7 +89,7 @@ describe("correlating a response to the request it answers", () => {
       exchange({
         requestBody: { jsonrpc: "2.0", id: 1, method: "tools/list" },
         responseBody: { jsonrpc: "2.0", id: "1", result: { tools: [] } },
-      }),
+      })
     );
     expect(recorder.observations[0].idEchoMismatch).toEqual({
       sent: 1,
@@ -100,7 +103,7 @@ describe("correlating a response to the request it answers", () => {
       exchange({
         requestBody: { jsonrpc: "2.0", id: 7, method: "tools/list" },
         responseBody: { jsonrpc: "2.0", id: 7, result: { tools: [] } },
-      }),
+      })
     );
     expect(recorder.observations[0].idEchoMismatch).toBeUndefined();
   });
@@ -116,7 +119,7 @@ describe("correlating a response to the request it answers", () => {
           { jsonrpc: "2.0", method: "notifications/message", params: {} },
           { jsonrpc: "2.0", id: 1, result: { content: [] } },
         ],
-      }),
+      })
     );
     expect(recorder.observations.map((o) => o.requestMethod)).toEqual([
       undefined,
@@ -130,7 +133,7 @@ describe("correlating a response to the request it answers", () => {
       exchange({
         requestBody: { jsonrpc: "2.0", id: 1, method: "tools/list" },
         responseBody: { jsonrpc: "2.0", id: 99, result: {} },
-      }),
+      })
     );
     expect(recorder.observations[0].requestMethod).toBeUndefined();
   });
@@ -146,7 +149,7 @@ describe("request-id determinability", () => {
           id: null,
           error: { code: -32700, message: "Parse error" },
         },
-      }),
+      })
     );
     expect(recorder.observations[0].requestIdDeterminable).toBe(false);
   });
@@ -156,8 +159,12 @@ describe("request-id determinability", () => {
     recorder.recordExchange(
       exchange({
         requestBody: { jsonrpc: "2.0", method: "notifications/initialized" },
-        responseBody: { jsonrpc: "2.0", id: null, error: { code: -1, message: "x" } },
-      }),
+        responseBody: {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -1, message: "x" },
+        },
+      })
     );
     expect(recorder.observations[0].requestIdDeterminable).toBe(false);
   });
@@ -171,10 +178,12 @@ describe("stream messages", () => {
       requestBody: { jsonrpc: "2.0", id: 1, method: "tools/list" },
     });
     raw.response.sse = parseSseEvents(
-      `data: ${JSON.stringify(reply)}\n\ndata: {"id":2}\n`,
+      `data: ${JSON.stringify(reply)}\n\ndata: {"id":2}\n`
     );
     recorder.recordExchange(raw);
-    expect(recorder.observations.map(({ message }) => message)).toEqual([reply]);
+    expect(recorder.observations.map(({ message }) => message)).toEqual([
+      reply,
+    ]);
   });
 
   it("records frames the buffering capture cannot see", () => {
@@ -188,7 +197,7 @@ describe("stream messages", () => {
         origin: "subscriptions/listen stream",
         requestMethod: "subscriptions/listen",
         requestId: 8000,
-      },
+      }
     );
     expect(recorder.size).toBe(2);
     expect(recorder.observations[1].requestMethod).toBe("subscriptions/listen");
@@ -200,7 +209,7 @@ describe("nothing to record", () => {
   it("records nothing for a body-less response", () => {
     const recorder = new WireObservationRecorder();
     recorder.recordExchange(
-      exchange({ requestBody: { jsonrpc: "2.0", method: "x" } }),
+      exchange({ requestBody: { jsonrpc: "2.0", method: "x" } })
     );
     expect(recorder.size).toBe(0);
   });

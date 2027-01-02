@@ -13,13 +13,13 @@ import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 
 const CHECK = "oauth_resource_urls_https";
 const MODERN_VERSIONS = MCP_PROTOCOL_VERSIONS.filter(
-  (version) => version !== "2025-03-26",
+  (version) => version !== "2025-03-26"
 );
 
 async function runCheck(
   server: FakeMcpServer,
   fetchFn?: typeof fetch,
-  protocolVersion: McpProtocolVersion = "2025-11-25",
+  protocolVersion: McpProtocolVersion = "2025-11-25"
 ) {
   try {
     const result = await new OAuthConformanceTest({
@@ -42,7 +42,7 @@ async function runCheck(
 
 const statusOf = (
   result: { steps: Array<{ step: string; status: string }> },
-  id: string,
+  id: string
 ) => result.steps.find(({ step }) => step === id)?.status;
 
 describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
@@ -58,10 +58,10 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
       const { step } = await runCheck(
         server,
         trustingFetch(certificate),
-        protocolVersion,
+        protocolVersion
       );
       expect(step).toMatchObject({ status: "passed", httpAttempts: [] });
-    },
+    }
   );
 
   it("fails when only the final resource metadata URL uses HTTP", async () => {
@@ -80,7 +80,8 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
     expect(step).toMatchObject({
       status: "failed",
       error: {
-        message: "These MCP server URLs must use HTTPS: protected resource metadata URL.",
+        message:
+          "These MCP server URLs must use HTTPS: protected resource metadata URL.",
       },
     });
   });
@@ -90,7 +91,11 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
     async (protocolVersion) => {
       const server = await startFakeOAuthMcpServer({ protocolVersion });
 
-      const { step, result } = await runCheck(server, undefined, protocolVersion);
+      const { step, result } = await runCheck(
+        server,
+        undefined,
+        protocolVersion
+      );
       expect(step).toMatchObject({
         status: "failed",
         error: {
@@ -101,7 +106,7 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
       // The scheme no longer stops discovery: the flow reaches a token.
       expect(statusOf(result, "received_resource_metadata")).toBe("passed");
       expect(statusOf(result, "token_request")).toBe("passed");
-    },
+    }
   );
 
   it.each(MODERN_VERSIONS)(
@@ -117,7 +122,7 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
       const { step, result } = await runCheck(
         server,
         trustingFetch(certificate),
-        protocolVersion,
+        protocolVersion
       );
       expect(step).toMatchObject({
         status: "failed",
@@ -128,7 +133,7 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
       });
       // Another origin is still rejected, so discovery stops there.
       expect(statusOf(result, "request_resource_metadata")).toBe("failed");
-    },
+    }
   );
 
   it("fails an HTTP MCP server on 2025-03-26, which has no resource metadata", async () => {
@@ -162,7 +167,7 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
         status: "skipped",
         skipReason: "not-applicable",
       });
-    },
+    }
   );
 });
 
@@ -173,7 +178,7 @@ describe("gradeResourceServerUrls", () => {
         serverUrl: "https://mcp.example.com/mcp",
         resourceMetadataUrl: "not a url",
         resource: "http://mcp.example.com/mcp",
-      }),
+      })
     ).toEqual({
       status: "failed",
       error: {
@@ -188,7 +193,7 @@ describe("gradeResourceServerUrls", () => {
       gradeResourceServerUrls({
         serverUrl: "https://mcp.example.com/mcp",
         resource: " ",
-      }),
+      })
     ).toEqual({ status: "passed" });
   });
 });

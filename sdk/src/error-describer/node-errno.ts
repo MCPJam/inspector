@@ -14,7 +14,7 @@
  */
 export function extractNodeErrno(
   error: unknown,
-  depth = 0,
+  depth = 0
 ): string | undefined {
   if (!error || typeof error !== "object" || depth > 3) {
     return undefined;

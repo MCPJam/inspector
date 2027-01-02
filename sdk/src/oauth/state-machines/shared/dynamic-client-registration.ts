@@ -177,7 +177,7 @@ export interface DynamicClientRegistrationCredentials {
 }
 
 export type DynamicClientRegistrationOutcome<
-  THistory extends BackfillableHistoryEntry = BackfillableHistoryEntry
+  THistory extends BackfillableHistoryEntry = BackfillableHistoryEntry,
 > =
   | {
       status: "registered";
@@ -206,7 +206,7 @@ export type DynamicClientRegistrationOutcome<
     };
 
 export interface ExecuteDynamicClientRegistrationInput<
-  THistory extends BackfillableHistoryEntry
+  THistory extends BackfillableHistoryEntry,
 > {
   /** The exact pre-built request the caller has already recorded in its
    * lastRequest/history entry. Executed as-is so the displayed request and
@@ -262,7 +262,7 @@ export function isDynamicClientRegistrationHttpError(error: string): boolean {
  * Never throws: transport failures become a "network_error" outcome.
  */
 export async function executeDynamicClientRegistration<
-  THistory extends BackfillableHistoryEntry
+  THistory extends BackfillableHistoryEntry,
 >(
   input: ExecuteDynamicClientRegistrationInput<THistory>
 ): Promise<DynamicClientRegistrationOutcome<THistory>> {

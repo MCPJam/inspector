@@ -243,7 +243,7 @@ export interface DirectoryCapabilityBadge {
  * report would contradict the verdict it is reporting.
  */
 export function isDispositiveDirectoryFinding(
-  finding: Pick<DirectoryReadinessFinding<string, unknown, string>, "class">,
+  finding: Pick<DirectoryReadinessFinding<string, unknown, string>, "class">
 ): boolean {
   return finding.class === "required" || finding.class === "runtime-blocker";
 }
@@ -260,7 +260,7 @@ export function decideLaneStatus(
   findings: readonly Pick<
     DirectoryReadinessFinding<string, unknown, string>,
     "class" | "status"
-  >[],
+  >[]
 ): DirectoryLaneStatus {
   const dispositive = findings.filter(isDispositiveDirectoryFinding);
   if (dispositive.some((finding) => finding.status === "violated")) {
@@ -292,7 +292,7 @@ export function decideLaneStatus(
  */
 export function rollUpLaneStatus<Lane extends string>(
   lanes: readonly DirectoryReadinessLaneResult<Lane>[],
-  requiredLanes: readonly Lane[],
+  requiredLanes: readonly Lane[]
 ): DirectoryLaneStatus {
   const byLane = new Map(lanes.map((lane) => [lane.lane, lane]));
   const required = requiredLanes.map((lane) => byLane.get(lane));
@@ -318,19 +318,19 @@ export function summarizeLaneCoverage<Lane extends string>(
     DirectoryReadinessFinding<Lane, unknown, string>,
     "status"
   >[],
-  missingInputs: readonly string[] = [],
+  missingInputs: readonly string[] = []
 ): DirectoryLaneCoverage<Lane> {
   return {
     lane,
     evaluated: findings.filter(
       (finding) =>
-        finding.status === "satisfied" || finding.status === "violated",
+        finding.status === "satisfied" || finding.status === "violated"
     ).length,
     notEvaluated: findings.filter(
-      (finding) => finding.status === "not-evaluated",
+      (finding) => finding.status === "not-evaluated"
     ).length,
     notApplicable: findings.filter(
-      (finding) => finding.status === "not-applicable",
+      (finding) => finding.status === "not-applicable"
     ).length,
     missingInputs: [...new Set(missingInputs)].sort(),
   };
@@ -374,12 +374,12 @@ export function enforceCapabilityGate<
   >,
 >(
   findings: readonly Finding[],
-  capabilities: readonly Capability[],
+  capabilities: readonly Capability[]
 ): Finding[] {
   const available = new Set<Capability>(capabilities);
   return findings.map((finding) => {
     const missing = (finding.requiresCapabilities ?? []).filter(
-      (capability) => !available.has(capability),
+      (capability) => !available.has(capability)
     );
     if (
       missing.length === 0 ||
@@ -393,7 +393,7 @@ export function enforceCapabilityGate<
       ...finding,
       status: "not-evaluated",
       notEvaluatedReason: `this run had no ${missing.join(
-        ", ",
+        ", "
       )} capability, so the check could not observe what it grades`,
     };
   });

@@ -40,7 +40,7 @@ const BASE = {
 };
 
 const evidence = (
-  overrides: Partial<OpenAIReadinessEvidence> & { mode: OpenAISubmissionMode },
+  overrides: Partial<OpenAIReadinessEvidence> & { mode: OpenAISubmissionMode }
 ): OpenAIReadinessEvidence => ({ ...BASE, ...overrides });
 
 const stage = (result: OpenAIReadinessResult, name: string) =>
@@ -52,14 +52,14 @@ const lane = (result: OpenAIReadinessResult, name: string) =>
 async function cleanPackage() {
   return readOpenAIPluginPackage(
     new InMemoryOpenAIPackageSource(cleanSkillsPackage()),
-    { archive: archiveObservations() },
+    { archive: archiveObservations() }
   );
 }
 
 describe("a skills-only package with no submission profile", () => {
   it("is ready at the technical preflight and incomplete at submission-ready", async () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "skills-only", package: await cleanPackage() }),
+      evidence({ mode: "skills-only", package: await cleanPackage() })
     );
     // Both statements are true. A single verdict would have to lie about one,
     // and the one it would lie about is whichever the reader cares less about.
@@ -70,7 +70,7 @@ describe("a skills-only package with no submission profile", () => {
 
   it("says both in one line", async () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "skills-only", package: await cleanPackage() }),
+      evidence({ mode: "skills-only", package: await cleanPackage() })
     );
     // Reporting only the headline would tell a submitter "not ready" and send
     // them to look at a package that is fine.
@@ -84,7 +84,7 @@ describe("a skills-only package with no submission profile", () => {
         mode: "skills-only",
         package: await cleanPackage(),
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     expect(stage(result, "technical-preflight").status).toBe("ready");
     expect(stage(result, "submission-ready").status).toBe("ready");
@@ -95,7 +95,7 @@ describe("a skills-only package with no submission profile", () => {
 describe("an mcp-only run with good wire evidence", () => {
   it("is ready at the technical preflight", () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-only", ...healthyServerEvidence() }),
+      evidence({ mode: "mcp-only", ...healthyServerEvidence() })
     );
     expect(stage(result, "technical-preflight").status).toBe("ready");
   });
@@ -104,7 +104,7 @@ describe("an mcp-only run with good wire evidence", () => {
     // That shape does not have one, so asking would be asking for something
     // that cannot exist.
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-only", ...healthyServerEvidence() }),
+      evidence({ mode: "mcp-only", ...healthyServerEvidence() })
     );
     const gaps = result.lanes.flatMap((entry) => entry.coverage.missingInputs);
     expect(gaps).not.toContain("pluginBundle");
@@ -117,7 +117,7 @@ describe("an mcp-only run with good wire evidence", () => {
         mode: "mcp-only",
         ...healthyServerEvidence(),
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     expect(result.status).toBe("ready");
   });
@@ -134,7 +134,7 @@ describe("an mcp-only run with good wire evidence", () => {
             { url: "http://plugin.example.com/mcp", status: 200 },
           ],
         },
-      }),
+      })
     );
     expect(lane(result, "runtime-compatibility").status).toBe("not-ready");
     expect(stage(result, "technical-preflight").status).toBe("not-ready");
@@ -144,10 +144,10 @@ describe("an mcp-only run with good wire evidence", () => {
 describe("an mcp-imported-skills run", () => {
   it("reports the skills gap when the listing was never read", () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-imported-skills", ...healthyServerEvidence() }),
+      evidence({ mode: "mcp-imported-skills", ...healthyServerEvidence() })
     );
     expect(lane(result, "directory-policy").coverage.missingInputs).toContain(
-      "importedSkills",
+      "importedSkills"
     );
   });
 
@@ -176,7 +176,7 @@ describe("an mcp-imported-skills run", () => {
           scannedAt: "2026-08-19T11:00:00.000Z",
         },
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     expect(stage(result, "technical-preflight").status).toBe("ready");
   });
@@ -189,7 +189,7 @@ describe("badges never move a verdict", () => {
         mode: "skills-only",
         package: await cleanPackage(),
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     expect(result.status).toBe("ready");
     expect(result.badges.length).toBeGreaterThan(0);
@@ -209,7 +209,7 @@ describe("the report agrees with the verdict", () => {
         mode: "skills-only",
         package: await cleanPackage(),
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     const report = toConformanceReport(result);
     expect(report.passed).toBe(true);
@@ -219,7 +219,7 @@ describe("the report agrees with the verdict", () => {
 
   it("renders an incomplete run as incomplete, never as failed", async () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "skills-only", package: await cleanPackage() }),
+      evidence({ mode: "skills-only", package: await cleanPackage() })
     );
     const report = toConformanceReport(result);
     // "did not run" must read as neither "conformed" nor "failed" — those send
@@ -230,7 +230,7 @@ describe("the report agrees with the verdict", () => {
 
   it("loses no finding between the result and the report", async () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-only", ...healthyServerEvidence() }),
+      evidence({ mode: "mcp-only", ...healthyServerEvidence() })
     );
     const report = toConformanceReport(result);
     const rendered =

@@ -71,7 +71,7 @@ function suiteDetail(
   overrides: Partial<{
     environmentIds: string[];
     hosts: Array<{ id: string; name: string }>;
-  }> = {},
+  }> = {}
 ): Record<string, unknown> {
   return {
     id: SUITE.id,
@@ -198,7 +198,7 @@ function makeClient(fixture: Fixture = {}) {
       if (!match) {
         return Response.json(
           { code: "NOT_FOUND", message: "Environment not found" },
-          { status: 404 },
+          { status: 404 }
         );
       }
       return Response.json(match);
@@ -225,7 +225,7 @@ function makeClient(fixture: Fixture = {}) {
             message: "This deployment predates the disclosure contract",
             details: { reason: "contract_unavailable" },
           },
-          { status: 422 },
+          { status: 422 }
         );
       }
       return Response.json(DISCLOSURE_FIXTURE);
@@ -239,7 +239,7 @@ function makeClient(fixture: Fixture = {}) {
             message: "Out of credits.",
             details: { recovery: fixture.singleRefusal },
           },
-          { status: 403 },
+          { status: 403 }
         );
       }
       const body = JSON.parse(String(init?.body)) as {
@@ -256,7 +256,7 @@ function makeClient(fixture: Fixture = {}) {
             ? { id: body.environmentId, name: "Staging", revision: 4 }
             : null,
         },
-        { status: 202 },
+        { status: 202 }
       );
     }
     if (/\/eval-run-groups$/.test(path) && method === "POST") {
@@ -274,7 +274,7 @@ function makeClient(fixture: Fixture = {}) {
             message: "Eval suite not found",
             details: { reason: "SUITE_NOT_FOUND" },
           },
-          { status: 404 },
+          { status: 404 }
         );
       }
       const body = JSON.parse(String(init?.body)) as {
@@ -304,8 +304,7 @@ function makeClient(fixture: Fixture = {}) {
         };
       });
       const first = entries.find((entry) => entry.status === "started") as
-        | { runId: string }
-        | undefined;
+        { runId: string } | undefined;
       return Response.json(
         {
           runGroupId: "group-1",
@@ -317,7 +316,7 @@ function makeClient(fixture: Fixture = {}) {
           targets: entries,
           ...(first ? { runId: first.runId, status: "running" } : {}),
         },
-        { status: 202 },
+        { status: 202 }
       );
     }
     throw new Error(`unexpected ${method} ${path}`);
@@ -339,7 +338,7 @@ function bodiesTo(fetchMock: ReturnType<typeof vi.fn>, suffix: string) {
 describe("computeRunTargets", () => {
   it("runs the saved selection when nothing is attached", () => {
     expect(
-      computeRunTargets({ attachedEnvironments: [], attachedHosts: [] }),
+      computeRunTargets({ attachedEnvironments: [], attachedHosts: [] })
     ).toEqual({ kind: "single" });
   });
 
@@ -348,7 +347,7 @@ describe("computeRunTargets", () => {
       computeRunTargets({
         attachedEnvironments: [],
         attachedHosts: [{ id: "h1", name: "Claude" }],
-      }),
+      })
     ).toEqual({
       kind: "single",
       target: { kind: "host", id: "h1", name: "Claude" },
@@ -371,7 +370,7 @@ describe("computeRunTargets", () => {
         attachedEnvironments: [{ id: "e1" }, { id: "e2" }],
         attachedHosts: [{ id: "h1", name: "Claude" }],
         allAttached: true,
-      }),
+      })
     ).toEqual({
       kind: "group",
       targets: [
@@ -388,7 +387,7 @@ describe("computeRunTargets", () => {
         attachedEnvironments: [],
         attachedHosts: [],
         allAttached: true,
-      }),
+      })
     ).toEqual({ kind: "single" });
   });
 
@@ -398,7 +397,7 @@ describe("computeRunTargets", () => {
         attachedEnvironments: [{ id: "e1" }, { id: "e2" }],
         attachedHosts: [],
         selectedEnvironments: [{ id: "e1" }, { id: "e1" }],
-      }),
+      })
     ).toEqual({ kind: "single", target: { kind: "environment", id: "e1" } });
   });
 
@@ -412,7 +411,7 @@ describe("computeRunTargets", () => {
         attachedHosts: [{ id: "h1" }],
         selectedEnvironments: [{ id: "e1" }],
         selectedHosts: [{ id: "h1" }],
-      }),
+      })
     ).toEqual({
       kind: "target-required",
       attachedEnvironments: [{ kind: "environment", id: "e1" }],
@@ -426,7 +425,7 @@ describe("computeRunTargets", () => {
         attachedEnvironments: [{ id: "e1" }, { id: "e2" }],
         attachedHosts: [],
         serverIds: ["s1"],
-      }),
+      })
     ).toEqual({ kind: "single", serverIds: ["s1"] });
   });
 
@@ -437,7 +436,7 @@ describe("computeRunTargets", () => {
         attachedHosts: [],
         serverIds: ["s1", "s2"],
         serverNames: ["Echo", "Docs"],
-      }),
+      })
     ).toEqual({
       kind: "single",
       serverIds: ["s1", "s2"],
@@ -454,7 +453,7 @@ describe("computeRunTargets", () => {
         attachedHosts: [],
         serverIds: ["s1", "s2"],
         serverNames: ["Echo"],
-      }),
+      })
     ).toEqual({ kind: "single", serverIds: ["s1", "s2"] });
   });
 });
@@ -464,11 +463,9 @@ describe("run_eval_suite target selection", () => {
     const { client, fetchMock } = makeClient();
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke" },
-      { client },
+      { client }
     );
-    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-      { suiteId: "suite-1" },
-    ]);
+    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([{ suiteId: "suite-1" }]);
     expect(result.outcome).toBe("started");
     expect(result.runId).toBe("run-single");
     expect(result.targets).toHaveLength(1);
@@ -482,7 +479,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke" },
-      { client },
+      { client }
     );
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
       {
@@ -545,7 +542,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     expect(bodiesTo(fetchMock, "/eval-run-groups")).toEqual([
       {
@@ -575,7 +572,7 @@ describe("run_eval_suite target selection", () => {
     });
     await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     expect(bodiesTo(fetchMock, "/eval-run-groups")[0].targets).toEqual([
       { environmentId: "env-stg" },
@@ -589,7 +586,7 @@ describe("run_eval_suite target selection", () => {
     });
     await runEvalSuiteOperation.execute(
       { suite: "Smoke", environments: ["Staging", "env-stg", "Prod"] },
-      { client },
+      { client }
     );
     expect(bodiesTo(fetchMock, "/eval-run-groups")[0].targets).toEqual([
       { environmentId: "env-stg" },
@@ -602,7 +599,10 @@ describe("run_eval_suite target selection", () => {
       detail: suiteDetail({ environmentIds: ["env-stg"] }),
     });
     const error = await runEvalSuiteOperation
-      .execute({ suite: "Smoke", environments: ["Staging", "Prod"] }, { client })
+      .execute(
+        { suite: "Smoke", environments: ["Staging", "Prod"] },
+        { client }
+      )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain("not attached");
     expect(bodiesTo(fetchMock, "/eval-run-groups")).toHaveLength(0);
@@ -644,7 +644,7 @@ describe("run_eval_suite target selection", () => {
     });
     await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true, ...knobs },
-      group,
+      group
     );
     expect(bodiesTo(group.fetchMock, "/eval-run-groups")).toEqual([
       {
@@ -671,7 +671,7 @@ describe("run_eval_suite target selection", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", allAttached: true, refreshSnapshot: true },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain("refreshSnapshot");
@@ -689,11 +689,11 @@ describe("run_eval_suite target selection", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", environments: ["Staging"], servers: ["alpha"] },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain(
-      "environment or servers",
+      "environment or servers"
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -705,7 +705,7 @@ describe("run_eval_suite target selection", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", allAttached: true, environment: "Staging" },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).message).toContain("cannot both be");
@@ -731,7 +731,7 @@ describe("run_eval_suite target selection", () => {
       });
       const result = await runEvalSuiteOperation.execute(
         { suite: "Smoke", client: "Claude" },
-        { client },
+        { client }
       );
       expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
         {
@@ -756,7 +756,7 @@ describe("run_eval_suite target selection", () => {
       });
       const result = await runEvalSuiteOperation.execute(
         { suite: "Smoke", clients: ["Claude", "ChatGPT"] },
-        { client },
+        { client }
       );
       expect(result.startedCount).toBe(2);
       expect(bodiesTo(fetchMock, "/eval-run-groups").length).toBe(1);
@@ -787,7 +787,7 @@ describe("run_eval_suite target selection", () => {
       const error = await runEvalSuiteOperation
         .execute(
           { suite: "Smoke", client: "Claude", clients: ["ChatGPT"] },
-          { client },
+          { client }
         )
         .catch((caught: unknown) => caught);
       expect((error as PlatformApiError).message).toBe(
@@ -934,7 +934,7 @@ describe("run_eval_suite target selection", () => {
       });
       await runEvalCaseOperation.execute(
         { suite: "Smoke", case: "echo works", client: "Claude" },
-        { client },
+        { client }
       );
       expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
         {
@@ -976,12 +976,10 @@ describe("run_eval_suite target selection", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", environments: ["Staging"], servers: ["echo"] },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
-    expect((error as PlatformApiError).message).toContain(
-      "closed server set",
-    );
+    expect((error as PlatformApiError).message).toContain("closed server set");
     expect((error as PlatformApiError).message).not.toContain("Attach it");
     expect(bodiesTo(fetchMock, "/eval-runs")).toHaveLength(0);
     expect(bodiesTo(fetchMock, "/eval-run-groups")).toHaveLength(0);
@@ -1001,7 +999,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     expect(result.outcome).toBe("partial");
     expect(result.startedCount).toBe(1);
@@ -1032,7 +1030,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     expect(result.outcome).toBe("partial");
     expect(result.targets[1]).toEqual({
@@ -1066,7 +1064,7 @@ describe("run_eval_suite target selection", () => {
         iterations: 2,
         idempotencyKey: "group-key",
       },
-      { client },
+      { client }
     );
     expect(result.targets[1]).toEqual({
       status: "failed",
@@ -1110,7 +1108,7 @@ describe("run_eval_suite target selection", () => {
         environments: ["env-stg", "env-prod"],
         idempotencyKey: "group-key",
       },
-      { client },
+      { client }
     );
     expect(result.outcome).toBe("partial");
     expect(result.targets[1]).toEqual({
@@ -1147,7 +1145,7 @@ describe("run_eval_suite target selection", () => {
         environments: ["env-stg", "env-prod"],
         idempotencyKey: "group-key",
       },
-      { client },
+      { client }
     );
     expect(result.targets[0]).toMatchObject({
       status: "started",
@@ -1194,10 +1192,10 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true, idempotencyKey: "group-key" },
-      { client },
+      { client }
     );
     const failed = result.targets.filter(
-      (target) => target.status === "failed",
+      (target) => target.status === "failed"
     );
     expect(failed).toHaveLength(2);
     for (const target of failed) {
@@ -1231,7 +1229,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true, idempotencyKey: "group-key" },
-      { client },
+      { client }
     );
     const failed = result.targets.find((target) => target.status === "failed");
     expect(failed && "resume" in failed ? failed.resume : undefined).toEqual({
@@ -1265,7 +1263,7 @@ describe("run_eval_suite target selection", () => {
         environments: ["Staging", "env-prod"],
         idempotencyKey: "group-key",
       },
-      { client },
+      { client }
     );
     const failed = result.targets.find((target) => target.status === "failed");
     expect(failed && "resume" in failed ? failed.resume : undefined).toEqual({
@@ -1294,7 +1292,7 @@ describe("run_eval_suite target selection", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", cases: ["echo works"], idempotencyKey: "k" },
-        { client },
+        { client }
       )
       .catch((caught: unknown) => caught);
     expect((error as PlatformApiError).details?.resume).toEqual({
@@ -1315,7 +1313,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     const [body] = bodiesTo(fetchMock, "/eval-run-groups") as Array<{
       idempotencyKey?: string;
@@ -1362,7 +1360,7 @@ describe("run_eval_suite target selection", () => {
       {
         client,
         onDisclosureUnavailable: (reason) => unavailable.push(reason),
-      },
+      }
     );
     expect(result.outcome).toBe("started");
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
@@ -1408,7 +1406,7 @@ describe("run_eval_suite target selection", () => {
     const retried = makeClient({ detail });
     const result = await runEvalSuiteOperation.execute(
       runEvalSuiteOperation.inputSchema.parse(resume.arguments),
-      { client: retried.client },
+      { client: retried.client }
     );
     expect(result.outcome).toBe("started");
     expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
@@ -1430,7 +1428,10 @@ describe("run_eval_suite target selection", () => {
     };
     const refused = makeClient({ singleRefusal: recovery });
     const error = await runEvalSuiteOperation
-      .execute({ suite: "Smoke", allAttached: true }, { client: refused.client })
+      .execute(
+        { suite: "Smoke", allAttached: true },
+        { client: refused.client }
+      )
       .catch((caught: unknown) => caught);
     const resume = (error as PlatformApiError).details?.resume as {
       arguments: Record<string, unknown>;
@@ -1445,7 +1446,7 @@ describe("run_eval_suite target selection", () => {
     const retried = makeClient();
     const result = await runEvalSuiteOperation.execute(
       runEvalSuiteOperation.inputSchema.parse(resume.arguments),
-      { client: retried.client },
+      { client: retried.client }
     );
     expect(result.outcome).toBe("started");
     expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
@@ -1470,7 +1471,7 @@ describe("run_eval_suite target selection", () => {
       const error = await runEvalSuiteOperation
         .execute(
           { suite: "Smoke", allAttached: true },
-          { client: refused.client },
+          { client: refused.client }
         )
         .catch((caught: unknown) => caught);
       const resume = (error as PlatformApiError).details?.resume as {
@@ -1481,12 +1482,12 @@ describe("run_eval_suite target selection", () => {
       await expect(
         runEvalSuiteOperation.execute(
           runEvalSuiteOperation.inputSchema.parse(resume.arguments),
-          { client: retried.client },
-        ),
+          { client: retried.client }
+        )
       ).rejects.toThrow(/has an environment or client attached now/);
       expect(bodiesTo(retried.fetchMock, "/eval-runs")).toHaveLength(0);
       expect(bodiesTo(retried.fetchMock, "/eval-run-groups")).toHaveLength(0);
-    },
+    }
   );
 
   it("refuses a server-override replay once the suite has an attachment", async () => {
@@ -1496,8 +1497,8 @@ describe("run_eval_suite target selection", () => {
     await expect(
       runEvalSuiteOperation.execute(
         { suite: "Smoke", servers: ["server-1"], requireNoAttachments: true },
-        { client },
-      ),
+        { client }
+      )
     ).rejects.toThrow(/has an environment or client attached now/);
     expect(bodiesTo(fetchMock, "/eval-runs")).toHaveLength(0);
   });
@@ -1517,7 +1518,7 @@ describe("run_eval_suite target selection", () => {
     const error = await runEvalSuiteOperation
       .execute(
         { suite: "Smoke", servers: ["Search"] },
-        { client: refused.client },
+        { client: refused.client }
       )
       .catch((caught: unknown) => caught);
     const resume = (error as PlatformApiError).details?.resume as {
@@ -1533,7 +1534,7 @@ describe("run_eval_suite target selection", () => {
     const retried = makeClient({ detail });
     const result = await runEvalSuiteOperation.execute(
       runEvalSuiteOperation.inputSchema.parse(resume.arguments),
-      { client: retried.client },
+      { client: retried.client }
     );
     expect(result.outcome).toBe("started");
     expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
@@ -1567,7 +1568,7 @@ describe("run_eval_suite target selection", () => {
     const { client, fetchMock } = makeClient();
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", idempotencyKey: "caller-key" },
-      { client },
+      { client }
     );
     const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
       idempotencyKey?: string;
@@ -1580,7 +1581,7 @@ describe("run_eval_suite target selection", () => {
     const { client, fetchMock } = makeClient();
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke" },
-      { client },
+      { client }
     );
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([{ suiteId: "suite-1" }]);
     expect(result).not.toHaveProperty("idempotencyKey");
@@ -1604,11 +1605,11 @@ describe("run_eval_suite target selection", () => {
       await expect(
         runEvalSuiteOperation.execute(
           { suite: "Smoke", resumeFromRunId: "run-stopped", ...selector },
-          { client },
-        ),
+          { client }
+        )
       ).rejects.toThrow(expected);
       expect(fetchMock).not.toHaveBeenCalled();
-    },
+    }
   );
 
   it("refuses a resume with compose before composing anything", async () => {
@@ -1620,8 +1621,8 @@ describe("run_eval_suite target selection", () => {
           resumeFromRunId: "run-stopped",
           compose: { host: "Claude", saveTargets: true },
         },
-        { client },
-      ),
+        { client }
+      )
     ).rejects.toThrow(/resumeFromRunId or compose, not both/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -1643,7 +1644,7 @@ describe("run_eval_suite target selection", () => {
     });
     const result = await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     expect(result.outcome).toBe("failed");
     expect(result.startedCount).toBe(0);
@@ -1701,7 +1702,7 @@ describe("run_eval_case host selection", () => {
     });
     const result = await runEvalCaseOperation.execute(
       { suite: "Smoke", case: "echo works", host: "Claude", iterations: 2 },
-      { client },
+      { client }
     );
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
       {
@@ -1719,10 +1720,10 @@ describe("run_eval_case host selection", () => {
     const { client, fetchMock } = makeClient();
     await runEvalCaseOperation.execute(
       { suite: "Smoke", case: "echo works" },
-      { client },
+      { client }
     );
     const detailReads = fetchMock.mock.calls.filter(([target]) =>
-      /\/eval-suites\/suite-1$/.test(new URL(String(target)).pathname),
+      /\/eval-suites\/suite-1$/.test(new URL(String(target)).pathname)
     );
     expect(detailReads).toHaveLength(0);
   });
@@ -1737,7 +1738,7 @@ describe("per-run import approvals reach the launch", () => {
     const { client, fetchMock } = makeClient();
     await runEvalCaseOperation.execute(
       { suite: "Smoke", case: "echo works", importApprovals: APPROVALS },
-      { client },
+      { client }
     );
     // Without this the operation could never launch an `approximated` case:
     // the platform refuses a selected approximation carrying no approval, so
@@ -1755,13 +1756,13 @@ describe("per-run import approvals reach the launch", () => {
     const { client, fetchMock } = makeClient();
     await runEvalCaseOperation.execute(
       { suite: "Smoke", case: "echo works", importApprovals: APPROVALS },
-      { client },
+      { client }
     );
     const single = bodiesTo(fetchMock, "/eval-runs");
     const suiteRun = makeClient();
     await runEvalSuiteOperation.execute(
       { suite: "Smoke", cases: ["echo works"], importApprovals: APPROVALS },
-      { client: suiteRun.client },
+      { client: suiteRun.client }
     );
     const viaSuite = bodiesTo(suiteRun.fetchMock, "/eval-runs") as Array<
       Record<string, unknown>
@@ -1780,7 +1781,7 @@ describe("per-run import approvals reach the launch", () => {
     const { client, fetchMock } = makeClient();
     await runEvalCaseOperation.execute(
       { suite: "Smoke", case: "echo works" },
-      { client },
+      { client }
     );
     const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<
       Record<string, unknown>
@@ -1801,7 +1802,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
         onDisclosure: (disclosure) => {
           received = disclosure;
         },
-      },
+      }
     );
     expect(callOrder).toEqual(["getEvalRunDisclosure", "createEvalRun"]);
     expect(received).toMatchObject({ contractVersion: 1 });
@@ -1816,7 +1817,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
     });
     await runEvalSuiteOperation.execute(
       { suite: "Smoke", allAttached: true },
-      { client },
+      { client }
     );
     expect(callOrder[0]).toBe("getEvalRunDisclosure");
     expect(callOrder).toContain("createEvalRunGroup");
@@ -1837,13 +1838,13 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
         client,
         onDisclosure: () => (onDisclosureCalled = true),
         onDisclosureUnavailable: (reason) => (unavailableReason = reason),
-      },
+      }
     );
     expect(result.outcome).toBe("started");
     expect(result.disclosure).toBeUndefined();
     expect(onDisclosureCalled).toBe(false);
     expect(unavailableReason).toMatch(
-      /predates the pre-run disclosure contract/,
+      /predates the pre-run disclosure contract/
     );
   });
 
@@ -1857,7 +1858,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
         {
           client,
           onDisclosureUnavailable: (reason) => (unavailableReason = reason),
-        },
+        }
       );
       await vi.advanceTimersByTimeAsync(11_000);
       const result = await resultPromise;
@@ -1889,7 +1890,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
         client,
         onDisclosure: () => (disclosureCalled = true),
         onDisclosureUnavailable: (reason) => (unavailableReason = reason),
-      },
+      }
     );
     expect(result.outcome).toBe("started");
     expect(result.disclosure).toBeDefined();
@@ -1897,7 +1898,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
     expect(unavailableReason).toBeUndefined();
     expect(disclosureSpy).toHaveBeenCalledWith(
       expect.objectContaining({ namedHostId: "host-claude" }),
-      expect.anything(),
+      expect.anything()
     );
   });
 
@@ -1925,11 +1926,13 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
         client,
         onDisclosure: () => (disclosureCalled = true),
         onDisclosureUnavailable: (reason) => (unavailableReason = reason),
-      },
+      }
     );
     expect(result.disclosure).toBeUndefined();
     expect(disclosureCalled).toBe(false);
-    expect(unavailableReason).toMatch(/multi-target launch that includes a host/);
+    expect(unavailableReason).toMatch(
+      /multi-target launch that includes a host/
+    );
     // The fetch itself must never happen — there is no single query for it.
     expect(disclosureSpy).not.toHaveBeenCalled();
   });
@@ -1956,7 +1959,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
           client,
           signal: controller.signal,
           onDisclosureUnavailable: (reason) => (unavailableReason = reason),
-        },
+        }
       )
       .catch((error: unknown) => error);
     expect(result).toBeDefined();
@@ -1979,7 +1982,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
             await Promise.resolve();
             throw new Error("async callback rejection");
           },
-        },
+        }
       );
       expect(result.outcome).toBe("started");
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -2007,7 +2010,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
             await Promise.resolve();
             throw new Error("async callback rejection");
           },
-        },
+        }
       );
       expect(result.outcome).toBe("started");
       expect(result.disclosure).toMatchObject({ contractVersion: 1 });
@@ -2029,7 +2032,7 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
       const { client } = makeClient({ disclosureStalls: true });
       const resultPromise = runEvalSuiteOperation.execute(
         { suite: "Smoke" },
-        { client },
+        { client }
       );
       // Past the disclosure fetch's own bound, comfortably under the
       // client's default request timeout — only the disclosure-specific
@@ -2050,14 +2053,14 @@ describe("run_eval_suite pre-run disclosure (G4b)", () => {
     const spy = vi.spyOn(client, "getEvalRunDisclosure");
     await runEvalSuiteOperation.execute(
       { suite: "Smoke", environment: "Staging" },
-      { client },
+      { client }
     );
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({
         suiteId: "suite-1",
         environmentId: "env-stg",
       }),
-      expect.anything(),
+      expect.anything()
     );
   });
 });
@@ -2072,13 +2075,10 @@ describe("get_eval_run_disclosure target resolution parity with run_eval_suite",
       detail: suiteDetail({ environmentIds: ["env-stg"] }),
     });
     const spy = vi.spyOn(client, "getEvalRunDisclosure");
-    await getEvalRunDisclosureOperation.execute(
-      { suite: "Smoke" },
-      { client },
-    );
+    await getEvalRunDisclosureOperation.execute({ suite: "Smoke" }, { client });
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({ suiteId: "suite-1", environmentId: "env-stg" }),
-      expect.anything(),
+      expect.anything()
     );
   });
 
@@ -2113,11 +2113,14 @@ describe("get_eval_run_disclosure target resolution parity with run_eval_suite",
     const spy = vi.spyOn(client, "getEvalRunDisclosure");
     await getEvalRunDisclosureOperation.execute(
       { suite: "Smoke", environment: "Prod" },
-      { client },
+      { client }
     );
     expect(spy).toHaveBeenCalledWith(
-      expect.objectContaining({ suiteId: "suite-1", environmentId: "env-prod" }),
-      expect.anything(),
+      expect.objectContaining({
+        suiteId: "suite-1",
+        environmentId: "env-prod",
+      }),
+      expect.anything()
     );
   });
 
@@ -2140,7 +2143,7 @@ describe("get_eval_run_disclosure target resolution parity with run_eval_suite",
         suiteId: "suite-1",
         namedHostId: "host-claude",
       }),
-      expect.anything(),
+      expect.anything()
     );
     // ONE AXIS: never both, which the backend refuses outright.
     expect(spy.mock.calls[0]![0]).not.toHaveProperty("environmentId");
@@ -2159,14 +2162,14 @@ describe("get_eval_run_disclosure target resolution parity with run_eval_suite",
     const spy = vi.spyOn(client, "getEvalRunDisclosure");
     await getEvalRunDisclosureOperation.execute(
       { suite: "Smoke", host: "ChatGPT" },
-      { client },
+      { client }
     );
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({
         suiteId: "suite-1",
         namedHostId: "host-chatgpt",
       }),
-      expect.anything(),
+      expect.anything()
     );
   });
 
@@ -2211,11 +2214,14 @@ describe("get_eval_run_disclosure target resolution parity with run_eval_suite",
     });
     const spy = vi.spyOn(client, "getEvalRunDisclosure");
     const error = await getEvalRunDisclosureOperation
-      .execute({ suite: "Smoke", host: "Claude", environment: "Stg" }, { client })
+      .execute(
+        { suite: "Smoke", host: "Claude", environment: "Stg" },
+        { client }
+      )
       .catch((caught: unknown) => caught as PlatformApiError);
     expect(error).toBeInstanceOf(PlatformApiError);
     expect((error as PlatformApiError).message).toMatch(
-      /environments or hosts, not both/,
+      /environments or hosts, not both/
     );
     expect(spy).not.toHaveBeenCalled();
   });
@@ -2263,11 +2269,11 @@ describe("get_eval_run_disclosure target resolution parity with run_eval_suite",
     const spy = vi.spyOn(client, "getEvalRunDisclosure");
     await getEvalRunDisclosureOperation.execute(
       { suite: "Smoke", environment: "env-stg" },
-      { client },
+      { client }
     );
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({ suiteId: "suite-1", environmentId: "env-stg" }),
-      expect.anything(),
+      expect.anything()
     );
   });
 });

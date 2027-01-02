@@ -23,7 +23,7 @@ import {
 const servers: http.Server[] = [];
 
 async function start(
-  handler: http.RequestListener,
+  handler: http.RequestListener
 ): Promise<{ origin: string; hits: string[] }> {
   const hits: string[] = [];
   const server = http.createServer((req, res) => {
@@ -43,8 +43,8 @@ afterEach(async () => {
         new Promise<void>((resolve) => {
           server.closeAllConnections?.();
           server.close(() => resolve());
-        }),
-    ),
+        })
+    )
   );
 });
 
@@ -92,7 +92,11 @@ describe("the unauthenticated probe", () => {
 
   it("records a genuine MCP result as served without credentials", async () => {
     const { origin } = await start((_req, res) => {
-      json(res, 200, { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } });
+      json(res, 200, {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocolVersion: "2025-06-18" },
+      });
     });
 
     const evidence = await discoverClaudeAuthEvidence({
@@ -115,7 +119,7 @@ describe("the unauthenticated probe", () => {
           jsonrpc: "2.0",
           id: 1,
           result: { protocolVersion: "2025-06-18" },
-        })}\n\n`,
+        })}\n\n`
       );
       // Deliberately left OPEN: a server may keep the stream up after
       // answering, and the probe must not wait for it to close.
@@ -137,7 +141,7 @@ describe("the unauthenticated probe", () => {
           jsonrpc: "2.0",
           id: 1,
           error: { code: -32600, message: "no" },
-        })}\n\n`,
+        })}\n\n`
       );
     });
 
@@ -176,7 +180,10 @@ describe("PRM discovery order", () => {
         return;
       }
       if (req.url === "/custom/prm.json") {
-        json(res, 200, { resource: `${origin}/mcp`, authorization_servers: [] });
+        json(res, 200, {
+          resource: `${origin}/mcp`,
+          authorization_servers: [],
+        });
         return;
       }
       res.writeHead(404);
@@ -200,7 +207,10 @@ describe("PRM discovery order", () => {
         return;
       }
       if (req.url === "/.well-known/oauth-protected-resource/mcp") {
-        json(res, 200, { resource: `${origin}/mcp`, authorization_servers: [] });
+        json(res, 200, {
+          resource: `${origin}/mcp`,
+          authorization_servers: [],
+        });
         return;
       }
       res.writeHead(404);
@@ -217,7 +227,10 @@ describe("PRM discovery order", () => {
   it("reports the root well-known form as such, so 'reachable by luck' is visible", async () => {
     const { origin } = await start((req, res) => {
       if (req.url === "/.well-known/oauth-protected-resource") {
-        json(res, 200, { resource: `${origin}/mcp`, authorization_servers: [] });
+        json(res, 200, {
+          resource: `${origin}/mcp`,
+          authorization_servers: [],
+        });
         return;
       }
       res.writeHead(401);
@@ -252,7 +265,10 @@ describe("authorization server metadata", () => {
   it("reads entry zero only, never a later entry", async () => {
     const auth = await start((req, res) => {
       if (req.url?.startsWith("/.well-known/")) {
-        json(res, 200, { issuer: "second", code_challenge_methods_supported: ["S256"] });
+        json(res, 200, {
+          issuer: "second",
+          code_challenge_methods_supported: ["S256"],
+        });
         return;
       }
       res.writeHead(404);
@@ -275,7 +291,9 @@ describe("authorization server metadata", () => {
       fetchFn: fetch,
     });
 
-    expect(evidence.firstAuthorizationServer?.issuer).toBe("https://broken.invalid");
+    expect(evidence.firstAuthorizationServer?.issuer).toBe(
+      "https://broken.invalid"
+    );
     expect(evidence.firstAuthorizationServer?.reachable).toBe(false);
     // The healthy second entry was never dialled — probing it would grade a
     // client that falls back, which Claude is not.
@@ -456,7 +474,9 @@ describe("the transport is the caller's", () => {
   it("never reaches the global fetch on its own", async () => {
     // A default `fetchFn` would make "forgot to pass the guard" the silent
     // case, and the silent case is the one that reaches 169.254.169.254.
-    const spy = vi.fn<typeof fetch>(async () => new Response("{}", { status: 404 }));
+    const spy = vi.fn<typeof fetch>(
+      async () => new Response("{}", { status: 404 })
+    );
     await discoverClaudeAuthEvidence({
       enteredUrl: "https://mcp.example.com/mcp",
       fetchFn: spy,

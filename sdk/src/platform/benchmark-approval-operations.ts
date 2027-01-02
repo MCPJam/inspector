@@ -4,7 +4,11 @@ import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
 } from "./operation-support.js";
-import { type PlatformResourceRef, derivePermalinks, isPlatformResourceType } from "./permalinks.js";
+import {
+  type PlatformResourceRef,
+  derivePermalinks,
+  isPlatformResourceType,
+} from "./permalinks.js";
 import type { PlatformOperation } from "./operations.js";
 import type {
   BenchmarkApproval,
@@ -25,35 +29,53 @@ const approvalPin = z.strictObject({
   buildId: id,
   catalogHash: digest,
 });
-const request = z.strictObject({
-  skillScope: planEvalBenchmarkSchema.shape.skillScope,
-  limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
-  verificationOf: id.optional(),
-  approvedMock: z.strictObject({
-    climbId: id,
-    control: approvalMockPin,
-    candidate: approvalMockPin,
-  }).optional(),
-  approvedPreview: z.strictObject({
-    climbId: id,
-    control: approvalPin,
-    candidate: approvalPin,
-    readOnly: z.literal(true),
-  }).optional(),
-  project,
-  suiteId: id,
-  caseIds: z.array(id).min(1).max(64).optional(),
-  environmentIds: z.array(id).min(1).max(64).optional(),
-  repetitions: z.number().int().min(1).max(64),
-  planHash: digest,
-  inputHash: digest,
-}).refine(
-  (plan) => plan.limitMicros === undefined ||
-    !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
-  { message: "Set the spending limit only on the original Benchmark request.", path: ["limitMicros"] },
-);
+const request = z
+  .strictObject({
+    skillScope: planEvalBenchmarkSchema.shape.skillScope,
+    limitMicros: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
+    verificationOf: id.optional(),
+    approvedMock: z
+      .strictObject({
+        climbId: id,
+        control: approvalMockPin,
+        candidate: approvalMockPin,
+      })
+      .optional(),
+    approvedPreview: z
+      .strictObject({
+        climbId: id,
+        control: approvalPin,
+        candidate: approvalPin,
+        readOnly: z.literal(true),
+      })
+      .optional(),
+    project,
+    suiteId: id,
+    caseIds: z.array(id).min(1).max(64).optional(),
+    environmentIds: z.array(id).min(1).max(64).optional(),
+    repetitions: z.number().int().min(1).max(64),
+    planHash: digest,
+    inputHash: digest,
+  })
+  .refine(
+    (plan) =>
+      plan.limitMicros === undefined ||
+      !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
+    {
+      message: "Set the spending limit only on the original Benchmark request.",
+      path: ["limitMicros"],
+    }
+  );
 const reference = z.strictObject({ project, requestId: id });
-function approvalLink({ projectId, requestId }: BenchmarkApprovalRef): PlatformResourceRef[] {
+function approvalLink({
+  projectId,
+  requestId,
+}: BenchmarkApprovalRef): PlatformResourceRef[] {
   const type = "preview_approval";
   return isPlatformResourceType(type)
     ? [{ type, projectId, id: requestId }]
@@ -105,7 +127,10 @@ export const getBenchmarkApprovalOperation: PlatformOperation<
       nextAction:
         result.status === "pending"
           ? "await_member_decision"
-          : result.status === "active" && result.allowanceId && result.selection && result.pins
+          : result.status === "active" &&
+              result.allowanceId &&
+              result.selection &&
+              result.pins
             ? "check_plan"
             : "stop",
     };

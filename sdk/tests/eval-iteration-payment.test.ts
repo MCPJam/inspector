@@ -149,7 +149,12 @@ it("keeps pre-cancelled standalone results local with strict auto-save", async (
     ...options,
     iterations: 3,
     signal: AbortSignal.abort(new Error("cancelled before run")),
-    mcpjam: { ...options.mcpjam, enabled: true, apiKey: "sk_test", strict: true },
+    mcpjam: {
+      ...options.mcpjam,
+      enabled: true,
+      apiKey: "sk_test",
+      strict: true,
+    },
   });
 
   expect(result).toMatchObject({ iterations: 3, failures: 3 });
@@ -190,7 +195,11 @@ it("ends stalled payment attempts at ten seconds with zero completed iterations"
   vi.useFakeTimers();
   const payments = online(() => new Promise<Response>(() => {}));
   const execute = vi.fn(async () => {});
-  const test = new EvalTest({ id: "case_a", name: "payment deadline", execute });
+  const test = new EvalTest({
+    id: "case_a",
+    name: "payment deadline",
+    execute,
+  });
   const run = test.run(executor(), options);
   const failure = expect(run).rejects.toMatchObject({
     code: "PLATFORM_FEE_UNAVAILABLE",
@@ -203,35 +212,56 @@ it("ends stalled payment attempts at ten seconds with zero completed iterations"
 });
 
 it("refuses a mismatched payment receipt before executing the callback", async () => {
-  const payments = online((body) => Response.json({
-    ok: true, ...body, iterationKey: crypto.randomUUID(), paymentId: "mismatched",
-  }));
+  const payments = online((body) =>
+    Response.json({
+      ok: true,
+      ...body,
+      iterationKey: crypto.randomUUID(),
+      paymentId: "mismatched",
+    })
+  );
   const execute = vi.fn(async () => {});
-  const test = new EvalTest({ id: "case_a", name: "mismatched receipt", execute });
-  await expect(test.run(executor(), options)).rejects.toMatchObject({ code: "INVALID_PAYMENT_RESPONSE" });
+  const test = new EvalTest({
+    id: "case_a",
+    name: "mismatched receipt",
+    execute,
+  });
+  await expect(test.run(executor(), options)).rejects.toMatchObject({
+    code: "INVALID_PAYMENT_RESPONSE",
+  });
   expect(payments).toHaveLength(1);
   expect(execute).not.toHaveBeenCalled();
 });
 
-it.each(["test", "suite"])("counts startup against the %s caller deadline", async (kind) => {
-  vi.useFakeTimers();
-  const getAuth = vi.fn(() => new Promise<string>(() => {}));
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  const execute = vi.fn(async () => {});
-  const test = new EvalTest({ id: "case_a", name: "startup deadline", execute });
-  const suite = new EvalSuite({ name: "startup deadline" });
-  suite.add(test);
-  const run = (kind === "test" ? test : suite).run(executor(), {
-    ...options, apiKey: undefined, mcpjamAuth: { getAuth }, runTimeoutMs: 50,
-  });
-  const failure = expect(run).rejects.toThrow("deadline exceeded");
-  await vi.advanceTimersByTimeAsync(50);
-  await failure;
-  expect(getAuth).toHaveBeenCalledTimes(1);
-  expect(fetch).not.toHaveBeenCalled();
-  expect(execute).not.toHaveBeenCalled();
-});
+it.each(["test", "suite"])(
+  "counts startup against the %s caller deadline",
+  async (kind) => {
+    vi.useFakeTimers();
+    const getAuth = vi.fn(() => new Promise<string>(() => {}));
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const execute = vi.fn(async () => {});
+    const test = new EvalTest({
+      id: "case_a",
+      name: "startup deadline",
+      execute,
+    });
+    const suite = new EvalSuite({ name: "startup deadline" });
+    suite.add(test);
+    const run = (kind === "test" ? test : suite).run(executor(), {
+      ...options,
+      apiKey: undefined,
+      mcpjamAuth: { getAuth },
+      runTimeoutMs: 50,
+    });
+    const failure = expect(run).rejects.toThrow("deadline exceeded");
+    await vi.advanceTimersByTimeAsync(50);
+    await failure;
+    expect(getAuth).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  }
+);
 
 it.each([false, true])(
   "keeps overflow terminal when caught and replaced=%s",

@@ -40,7 +40,7 @@ const manager = () =>
     getConnectionStatus: vi.fn(() => "connected"),
     getToolsForAiSdk: vi.fn(async () => ({})),
     getServerReplayConfigs: () => [],
-  } as unknown as MCPClientManager);
+  }) as unknown as MCPClientManager;
 const input = () => ({
   client: "My client",
   projectId: "project1",
@@ -813,7 +813,9 @@ describe("saved client model selection", () => {
     const { executor } = await run();
     // The runner applies it (and so drops the temperature it would replace).
     expect(
-      (executor as unknown as { getReasoningEffort(): string }).getReasoningEffort()
+      (
+        executor as unknown as { getReasoningEffort(): string }
+      ).getReasoningEffort()
     ).toBe("high");
   });
 

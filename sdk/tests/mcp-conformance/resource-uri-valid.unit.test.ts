@@ -30,7 +30,11 @@ function makeContext({
     manager: {},
     client: {},
     serverId: "server-1",
-    config: { era: "legacy", checkTimeout: 1000, fixtures: { toolCalls: [], promptGets: [] } },
+    config: {
+      era: "legacy",
+      checkTimeout: 1000,
+      fixtures: { toolCalls: [], promptGets: [] },
+    },
     initializationInfo: { serverCapabilities: capabilities },
     listingErrors: listingError
       ? new Map([["resources", listingError]])
@@ -49,7 +53,12 @@ describe("resource-uri-valid", () => {
 
     expect(MCP_CHECK_IDS.map(String)).toContain(CHECK_ID);
     expect(check.title).toBe("Resource URI Valid");
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const) {
+    for (const version of [
+      "2025-03-26",
+      "2025-06-18",
+      "2025-11-25",
+      "2026-07-28",
+    ] as const) {
       expect(checkRunsOnVersion(check.id, version)).toBe(true);
     }
   });
@@ -57,8 +66,12 @@ describe("resource-uri-valid", () => {
   it("passes when every listed URI is valid", async () => {
     const result = await getCheck().run(
       makeContext({
-        uris: ["hello://greeting", "https://example.com/a", "file:///tmp/a.txt"],
-      }),
+        uris: [
+          "hello://greeting",
+          "https://example.com/a",
+          "file:///tmp/a.txt",
+        ],
+      })
     );
 
     expect(result).toMatchObject({
@@ -71,14 +84,14 @@ describe("resource-uri-valid", () => {
     "fails a listed URI that isn't a valid RFC 3986 URI: %s",
     async (uri) => {
       const result = await getCheck().run(
-        makeContext({ uris: ["hello://greeting", uri] }),
+        makeContext({ uris: ["hello://greeting", uri] })
       );
 
       expect(result).toMatchObject({
         status: "failed",
         details: { invalidUris: [{ index: 1, uri }] },
       });
-    },
+    }
   );
 
   it("doesn't apply when the server lists no resources", async () => {
@@ -104,7 +117,7 @@ describe("resource-uri-valid", () => {
       makeContext({
         listingError: new MCPAuthError("Authorization required", 401),
         unlisted: true,
-      }),
+      })
     );
 
     expect(result).toMatchObject({
@@ -119,7 +132,7 @@ describe("resource-uri-valid", () => {
       makeContext({
         listingError: new Error("Invalid result for resources/list"),
         unlisted: true,
-      }),
+      })
     );
 
     expect(result).toMatchObject({

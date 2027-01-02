@@ -14,13 +14,24 @@ const input = z.strictObject({
   suiteId: id,
   runId: id.describe("The accepted finding's source Benchmark run."),
   findingId: id,
-  decidedAt: z.number().int().positive().describe("The exact acceptance timestamp from Review."),
-  toolName: id.describe("The tool called twice in a row with identical arguments."),
+  decidedAt: z
+    .number()
+    .int()
+    .positive()
+    .describe("The exact acceptance timestamp from Review."),
+  toolName: id.describe(
+    "The tool called twice in a row with identical arguments."
+  ),
 });
 
 export const proposeFindingEvaluatorOperation: PlatformOperation<
   z.infer<typeof input>,
-  { projectId: string; suiteId: string; runId: string; draft: EvalBacktestDraft }
+  {
+    projectId: string;
+    suiteId: string;
+    runId: string;
+    draft: EvalBacktestDraft;
+  }
 > = {
   name: "propose_finding_evaluator",
   title: "Draft a repeated-call check for an accepted finding",
@@ -29,7 +40,12 @@ export const proposeFindingEvaluatorOperation: PlatformOperation<
   readOnly: true,
   inputSchema: input,
   permalink: derivePermalinks(({ projectId, suiteId, runId }) => [
-    { type: "eval_run", id: runId, parent: { type: "eval_suite", id: suiteId }, projectId },
+    {
+      type: "eval_run",
+      id: runId,
+      parent: { type: "eval_suite", id: suiteId },
+      projectId,
+    },
   ]),
   async execute({ project: selector, ...scope }, context) {
     const { project } = await resolveProjectOrThrow(context, selector);
@@ -37,15 +53,21 @@ export const proposeFindingEvaluatorOperation: PlatformOperation<
       { projectId: project.id, ...scope },
       { signal: context.signal }
     );
-    return { projectId: project.id, suiteId: scope.suiteId, runId: scope.runId, draft };
+    return {
+      projectId: project.id,
+      suiteId: scope.suiteId,
+      runId: scope.runId,
+      draft,
+    };
   },
 };
 
-
 const acceptance = input.omit({ toolName: true }).extend({
-  outcomeRunId: id.optional().describe(
-    "One completed regular run in this Benchmark. Read the linked repeated-call check's recorded advisory results, not proof of a fix."
-  ),
+  outcomeRunId: id
+    .optional()
+    .describe(
+      "One completed regular run in this Benchmark. Read the linked repeated-call check's recorded advisory results, not proof of a fix."
+    ),
 });
 
 export const getFindingResolutionOperation: PlatformOperation<
@@ -54,17 +76,20 @@ export const getFindingResolutionOperation: PlatformOperation<
 > = {
   name: "get_finding_resolution",
   title: "Check an accepted finding's resolution",
-  description: "Read the linked evaluator version, current state and latest supporting run for one accepted Benchmark finding. Use the original run and decidedAt from list_review_findings. Optionally pass outcomeRunId for per-iteration advisory outcomes; this does not verify a fix.",
+  description:
+    "Read the linked evaluator version, current state and latest supporting run for one accepted Benchmark finding. Use the original run and decidedAt from list_review_findings. Optionally pass outcomeRunId for per-iteration advisory outcomes; this does not verify a fix.",
   readOnly: true,
   inputSchema: acceptance,
-  permalink: derivePermalinks(({ advisory, supportingRunId }, { suiteId, runId }, { resolvedScope }) => [
-    {
-      type: "eval_run",
-      id: advisory?.runId ?? supportingRunId ?? runId,
-      parent: { type: "eval_suite", id: suiteId },
-      projectId: resolvedScope?.projectId,
-    },
-  ]),
+  permalink: derivePermalinks(
+    ({ advisory, supportingRunId }, { suiteId, runId }, { resolvedScope }) => [
+      {
+        type: "eval_run",
+        id: advisory?.runId ?? supportingRunId ?? runId,
+        parent: { type: "eval_suite", id: suiteId },
+        projectId: resolvedScope?.projectId,
+      },
+    ]
+  ),
   async execute({ project: selector, ...scope }, context) {
     const { project } = await resolveProjectOrThrow(context, selector);
     return context.client.getFindingResolution(

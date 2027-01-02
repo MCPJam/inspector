@@ -312,10 +312,7 @@ describe("MCPClientManager", () => {
       try {
         await manager.connectToServer("cwd-server", {
           command: process.execPath,
-          args: [
-            "-e",
-            buildInlineCwdServerScript(),
-          ],
+          args: ["-e", buildInlineCwdServerScript()],
           cwd,
         });
 
@@ -349,10 +346,7 @@ describe("MCPClientManager", () => {
       await expect(
         manager.connectToServer("silent-timeout", {
           command: process.execPath,
-          args: [
-            "-e",
-            "setInterval(() => {}, 1000);",
-          ],
+          args: ["-e", "setInterval(() => {}, 1000);"],
           stderr: "pipe",
           timeout: 200,
         })
@@ -379,10 +373,7 @@ describe("MCPClientManager", () => {
     it("keeps draining stderr after startup for noisy stdio servers", async () => {
       await manager.connectToServer("stderr-flood", {
         command: process.execPath,
-        args: [
-          "-e",
-          buildInlineStderrFloodServerScript(),
-        ],
+        args: ["-e", buildInlineStderrFloodServerScript()],
         stderr: "pipe",
         timeout: 5000,
       });
@@ -519,7 +510,9 @@ describe("MCPClientManager", () => {
         });
 
         expect(exchanges.length).toBeGreaterThan(0);
-        expect(JSON.stringify(exchanges)).toContain('"x-tenant-key":"<redacted>"');
+        expect(JSON.stringify(exchanges)).toContain(
+          '"x-tenant-key":"<redacted>"'
+        );
         expect(JSON.stringify(exchanges)).not.toContain("tok_EFTW41_SECRET");
       } finally {
         await logManager.disconnectAllServers();
@@ -677,7 +670,6 @@ describe("MCPClientManager", () => {
       expect((result as any).content[0].text).toBe("Hello, MCP!");
     }, 10000);
   });
-
 
   it("lets a Streamable HTTP handshake outwait the normal connect cap when queued", async () => {
     const server = await startMockStreamableHttpServer();
@@ -1120,7 +1112,9 @@ describe("MCPClientManager", () => {
       // `server/discover`; the ping contract's EmptyResult is preserved.
       const fakeClient = {
         getProtocolEra: jest.fn().mockReturnValue("modern"),
-        discover: jest.fn().mockResolvedValue({ supportedVersions: ["2026-07-28"] }),
+        discover: jest
+          .fn()
+          .mockResolvedValue({ supportedVersions: ["2026-07-28"] }),
         ping: jest.fn(),
       };
 
@@ -1286,9 +1280,9 @@ describe("MCPClientManager", () => {
           return fakeClient as any;
         });
 
-      await expect(manager.listTools("hosted-oauth-second-401")).rejects.toThrow(
-        "HTTP 401"
-      );
+      await expect(
+        manager.listTools("hosted-oauth-second-401")
+      ).rejects.toThrow("HTTP 401");
 
       expect(onUnauthorized).toHaveBeenCalledTimes(1);
       expect(fakeClient.listTools).toHaveBeenCalledTimes(2);
@@ -1491,7 +1485,10 @@ describe("MCPClientManager", () => {
       const promise = manager.listTools("retry-read-abort", undefined, {
         signal: abortController.signal,
       });
-      setTimeout(() => abortController.abort(new Error("Request cancelled")), 5);
+      setTimeout(
+        () => abortController.abort(new Error("Request cancelled")),
+        5
+      );
 
       await expect(promise).rejects.toThrow("Request cancelled");
       expect(connectSpy).toHaveBeenCalledTimes(1);

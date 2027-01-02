@@ -21,14 +21,14 @@ const STAMP = { evaluatedAt: "2026-08-19T12:00:00.000Z" };
 
 function grade(
   overrides: Record<string, unknown> = {},
-  extra: { annotatedTools?: string[]; frameDomains?: string[] } = {},
+  extra: { annotatedTools?: string[]; frameDomains?: string[] } = {}
 ) {
   const parsed = parseOpenAISubmissionProfile(
-    completeSubmissionProfile(overrides as never),
+    completeSubmissionProfile(overrides as never)
   );
   return runOpenAISubmissionChecks(
     { profile: parsed.profile, profileIssues: parsed.issues, ...extra },
-    STAMP,
+    STAMP
   );
 }
 
@@ -47,8 +47,8 @@ describe("with no profile at all", () => {
       findings.every(
         (finding) =>
           (finding.details as { missingInput?: string })?.missingInput ===
-          "submissionProfile",
-      ),
+          "submissionProfile"
+      )
     ).toBe(true);
   });
 
@@ -57,7 +57,7 @@ describe("with no profile at all", () => {
     // form, and `serverInfo.name` is a different thing that frequently differs.
     const findings = runOpenAISubmissionChecks({ profileIssues: [] }, STAMP);
     expect(findings.some((finding) => finding.status === "satisfied")).toBe(
-      false,
+      false
     );
   });
 });
@@ -66,7 +66,7 @@ describe("a malformed profile", () => {
   it("is reported as the caller's mistake, not as absent input", () => {
     const findings = runOpenAISubmissionChecks(
       { profileIssues: ["name: Required"] },
-      STAMP,
+      STAMP
     );
     const valid = byId(findings, "openai.submission.profile-valid");
     expect(valid.status).toBe("violated");
@@ -137,12 +137,12 @@ describe("test cases are counted by kind", () => {
 describe("attestations", () => {
   it("names which one is missing rather than counting", () => {
     const attestations = Object.fromEntries(
-      OPENAI_ATTESTATIONS.map((attestation) => [attestation, true]),
+      OPENAI_ATTESTATIONS.map((attestation) => [attestation, true])
     );
     delete attestations.keepsListingAccurate;
     const finding = byId(
       grade({ attestations }),
-      "openai.submission.attestations",
+      "openai.submission.attestations"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toContain("keepsListingAccurate");
@@ -152,13 +152,13 @@ describe("attestations", () => {
     // A key present and `false` is a decision; an absent key is a blank field.
     // Both fail, and a maintainer needs to know which.
     const attestations = Object.fromEntries(
-      OPENAI_ATTESTATIONS.map((attestation) => [attestation, true]),
+      OPENAI_ATTESTATIONS.map((attestation) => [attestation, true])
     );
     attestations.noProhibitedContent = false;
     delete attestations.keepsListingAccurate;
     const finding = byId(
       grade({ attestations }),
-      "openai.submission.attestations",
+      "openai.submission.attestations"
     );
     expect(finding.details).toMatchObject({
       missing: expect.arrayContaining([
@@ -176,7 +176,7 @@ describe("release notes", () => {
     // that has nothing to describe.
     const finding = byId(
       grade({ hasPublishedVersion: false }),
-      "openai.submission.release-notes",
+      "openai.submission.release-notes"
     );
     expect(finding.status).toBe("not-applicable");
   });
@@ -185,14 +185,14 @@ describe("release notes", () => {
     expect(
       byId(
         grade({ hasPublishedVersion: true, releaseNotes: undefined }),
-        "openai.submission.release-notes",
-      ).status,
+        "openai.submission.release-notes"
+      ).status
     ).toBe("violated");
     expect(
       byId(
         grade({ hasPublishedVersion: true, releaseNotes: "Fixed a thing." }),
-        "openai.submission.release-notes",
-      ).status,
+        "openai.submission.release-notes"
+      ).status
     ).toBe("satisfied");
   });
 });
@@ -203,7 +203,7 @@ describe("demo access", () => {
       grade({
         demoCredentials: { provided: false, delivery: "not-required-authless" },
       }),
-      "openai.submission.demo-access",
+      "openai.submission.demo-access"
     );
     expect(finding.status).toBe("satisfied");
   });
@@ -214,7 +214,7 @@ describe("demo access", () => {
         demoCredentials: { provided: false, delivery: "not-required-authless" },
         demoRecordingProvided: false,
       }),
-      "openai.submission.demo-access",
+      "openai.submission.demo-access"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toContain("recording");
@@ -224,7 +224,7 @@ describe("demo access", () => {
 describe("justifications are matched to what was observed", () => {
   it("is not applicable when nothing was annotated", () => {
     expect(
-      byId(grade(), "openai.submission.annotation-justifications").status,
+      byId(grade(), "openai.submission.annotation-justifications").status
     ).toBe("not-applicable");
   });
 
@@ -232,9 +232,9 @@ describe("justifications are matched to what was observed", () => {
     const finding = byId(
       grade(
         { annotationJustifications: { deleteThing: "it deletes a thing" } },
-        { annotatedTools: ["deleteThing", "searchWeb"] },
+        { annotatedTools: ["deleteThing", "searchWeb"] }
       ),
-      "openai.submission.annotation-justifications",
+      "openai.submission.annotation-justifications"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toContain("searchWeb");
@@ -244,7 +244,7 @@ describe("justifications are matched to what was observed", () => {
   it("does the same for frame domains", () => {
     const finding = byId(
       grade({}, { frameDomains: ["maps.example.com"] }),
-      "openai.submission.frame-domain-explanations",
+      "openai.submission.frame-domain-explanations"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toContain("maps.example.com");
@@ -255,7 +255,7 @@ describe("the account", () => {
   it("fails without the app-write permission", () => {
     const finding = byId(
       grade({ accountPermissions: [] }),
-      "openai.submission.account",
+      "openai.submission.account"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toContain("api.apps.write");
@@ -264,7 +264,7 @@ describe("the account", () => {
   it("fails without identity verification", () => {
     expect(
       byId(grade({ identityVerified: false }), "openai.submission.account")
-        .status,
+        .status
     ).toBe("violated");
   });
 });
@@ -274,7 +274,7 @@ describe("scan currency", () => {
     // Nobody said the scan was stale; nobody said it was fresh either.
     const finding = byId(
       grade({ lastScanAt: undefined }),
-      "openai.submission.scan-currency",
+      "openai.submission.scan-currency"
     );
     expect(finding.status).toBe("not-evaluated");
   });
@@ -282,7 +282,7 @@ describe("scan currency", () => {
   it("passes a scan dated before the run, and records its age", () => {
     const finding = byId(
       grade({ lastScanAt: "2026-08-19T11:00:00.000Z" }),
-      "openai.submission.scan-currency",
+      "openai.submission.scan-currency"
     );
     expect(finding.status).toBe("satisfied");
     // The age is for a reader to judge staleness with; this check does not
@@ -307,7 +307,7 @@ describe("scan currency", () => {
         profile: { ...parsed.profile!, lastScanAt: "sometime last week" },
         profileIssues: [],
       },
-      STAMP,
+      STAMP
     ).find((entry) => entry.id === "openai.submission.scan-currency")!;
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toContain("not a readable date");
@@ -320,7 +320,7 @@ describe("scan currency", () => {
     // standing in for the fact it claims.
     const finding = byId(
       grade({ lastScanAt: "2027-01-01T00:00:00.000Z" }),
-      "openai.submission.scan-currency",
+      "openai.submission.scan-currency"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toContain("later than this run");
@@ -332,7 +332,7 @@ describe("scan currency", () => {
     // check about freshness.
     const finding = byId(
       grade({ lastScanAt: "2026-08-19T11:00:00.000Z" }),
-      "openai.submission.scan-currency",
+      "openai.submission.scan-currency"
     );
     expect(finding.title).not.toContain("current");
   });

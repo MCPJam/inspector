@@ -474,23 +474,71 @@ describe("plugin UI", () => {
   });
 
   it("requires each referencing tool to provide its own observation and reports a known failure even with partial coverage", () => {
-    const resource = uiResource({ observedDomains: undefined, referencedByTools: ["forecast", "detail"] });
-    const receipt = { uri: resource.uri, tool: "forecast", caseId: "today", engine: "mcpjam-emulator", outputSchema: "passed", withoutWidget: "failed" } as const;
-    const findings = runOpenAIAppsUiChecks({ resources: [resource], emulatorReceipts: [receipt] }, STAMP);
-    expect(byId(findings, "openai.ui.output-schema").status).toBe("not-evaluated");
-    expect(byId(findings, "openai.ui.useful-without-ui").status).toBe("violated");
-    const complete = runOpenAIAppsUiChecks({ resources: [resource], emulatorReceipts: [receipt, { ...receipt, tool: "detail", caseId: "detail" }] }, STAMP);
+    const resource = uiResource({
+      observedDomains: undefined,
+      referencedByTools: ["forecast", "detail"],
+    });
+    const receipt = {
+      uri: resource.uri,
+      tool: "forecast",
+      caseId: "today",
+      engine: "mcpjam-emulator",
+      outputSchema: "passed",
+      withoutWidget: "failed",
+    } as const;
+    const findings = runOpenAIAppsUiChecks(
+      { resources: [resource], emulatorReceipts: [receipt] },
+      STAMP
+    );
+    expect(byId(findings, "openai.ui.output-schema").status).toBe(
+      "not-evaluated"
+    );
+    expect(byId(findings, "openai.ui.useful-without-ui").status).toBe(
+      "violated"
+    );
+    const complete = runOpenAIAppsUiChecks(
+      {
+        resources: [resource],
+        emulatorReceipts: [
+          receipt,
+          { ...receipt, tool: "detail", caseId: "detail" },
+        ],
+      },
+      STAMP
+    );
     expect(byId(complete, "openai.ui.output-schema").status).toBe("satisfied");
   });
 
   it("does not report tool-declared, unlisted templates as inapplicable", () => {
     const uri = "ui://template/unlisted";
-    const evidence = { resources: [], referencedByTools: { [uri]: ["weather"] } };
-    expect(byId(runOpenAIAppsUiChecks(evidence, STAMP), "openai.ui.output-schema").status).toBe("not-evaluated");
-    const findings = runOpenAIAppsUiChecks({ ...evidence, emulatorReceipts: [{
-      uri, tool: "weather", caseId: "case", engine: "mcpjam-emulator", outputSchema: "passed", withoutWidget: "passed",
-      template: { mimeType: "text/html;profile=mcp-app", domain: "card.weather.example.com" },
-    }] }, STAMP);
+    const evidence = {
+      resources: [],
+      referencedByTools: { [uri]: ["weather"] },
+    };
+    expect(
+      byId(runOpenAIAppsUiChecks(evidence, STAMP), "openai.ui.output-schema")
+        .status
+    ).toBe("not-evaluated");
+    const findings = runOpenAIAppsUiChecks(
+      {
+        ...evidence,
+        emulatorReceipts: [
+          {
+            uri,
+            tool: "weather",
+            caseId: "case",
+            engine: "mcpjam-emulator",
+            outputSchema: "passed",
+            withoutWidget: "passed",
+            template: {
+              mimeType: "text/html;profile=mcp-app",
+              domain: "card.weather.example.com",
+            },
+          },
+        ],
+      },
+      STAMP
+    );
     expect(byId(findings, "openai.ui.output-schema").status).toBe("satisfied");
     expect(byId(findings, "openai.ui.domain-present").status).toBe("satisfied");
   });
@@ -530,7 +578,9 @@ describe("plugin UI", () => {
       },
       STAMP
     );
-    expect(byId(findings, "openai.ui.output-schema").status).toBe("not-evaluated");
+    expect(byId(findings, "openai.ui.output-schema").status).toBe(
+      "not-evaluated"
+    );
   });
 
   it("reports a tool that is meaningless without a UI", () => {

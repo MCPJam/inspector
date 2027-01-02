@@ -3,9 +3,13 @@
  * of a server and rerun the same eval suite against it.
  */
 import type { RoundSkillDifference } from "../mocks/skill-evidence.js";
-import type { RoundFieldChange, ServerChange } from "../mocks/server-changes.js";
+import type {
+  RoundFieldChange,
+  ServerChange,
+} from "../mocks/server-changes.js";
 
-export type PlatformClimbTargetKind = "pass_rate" | "goal" | "finding" | "tokens" | "tool_calls";
+export type PlatformClimbTargetKind =
+  "pass_rate" | "goal" | "finding" | "tokens" | "tool_calls";
 
 export interface PlatformClimbTarget {
   key: string;
@@ -383,4 +387,5 @@ export interface PlatformClimbRoundChanges {
   skillEvidence?: RoundSkillDifference | null;
 }
 
-export type PlatformClimbChanges = PlatformClimbHandOver | PlatformClimbRoundChanges;
+export type PlatformClimbChanges =
+  PlatformClimbHandOver | PlatformClimbRoundChanges;

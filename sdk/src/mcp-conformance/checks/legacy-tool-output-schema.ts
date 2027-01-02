@@ -44,7 +44,10 @@ import {
 import { gradeToolOutputSchemas } from "./tool-output-schema.js";
 import { terminateSession } from "./transport.js";
 
-type CheckMeta = Pick<MCPCheckResult, "id" | "category" | "title" | "description">;
+type CheckMeta = Pick<
+  MCPCheckResult,
+  "id" | "category" | "title" | "description"
+>;
 
 /** The first revision whose tools can declare an `outputSchema`. */
 export const FIRST_OUTPUT_SCHEMA_VERSION =

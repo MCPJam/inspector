@@ -17,7 +17,7 @@ function hasToolCall(message: ContextCompactionMessage): boolean {
 
 export function assertSafeCompactionCut(
   messages: readonly ContextCompactionMessage[],
-  covers: number,
+  covers: number
 ): void {
   const pendingToolCalls = new Set<string>();
   for (const message of messages.slice(0, covers)) {
@@ -40,7 +40,9 @@ export function assertSafeCompactionCut(
     }
   }
   if (pendingToolCalls.size > 0) {
-    throw new RangeError("Compaction cut cannot separate a tool call from its result.");
+    throw new RangeError(
+      "Compaction cut cannot separate a tool call from its result."
+    );
   }
 }
 
@@ -62,7 +64,10 @@ export function findCompactionCut(
     const latestUserIndex = findLatestUserMessageIndex(messages);
     if (latestUserIndex < 0) return 0;
     for (let index = latestUserIndex - 1; index >= 0; index -= 1) {
-      if (messages[index].role === "assistant" && !hasToolCall(messages[index])) {
+      if (
+        messages[index].role === "assistant" &&
+        !hasToolCall(messages[index])
+      ) {
         return index;
       }
     }

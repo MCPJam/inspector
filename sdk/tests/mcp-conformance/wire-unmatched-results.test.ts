@@ -68,7 +68,10 @@ describe("results check 44 cannot tie to their request", () => {
   it("does not count an answer with id null", () => {
     // JSON-RPC: "if there was an error in detecting the id … it MUST be Null".
     expect(
-      unmatched({ jsonrpc: "2.0", foo: 1 }, { jsonrpc: "2.0", id: null, result: {} })
+      unmatched(
+        { jsonrpc: "2.0", foo: 1 },
+        { jsonrpc: "2.0", id: null, result: {} }
+      )
     ).toEqual([]);
   });
 

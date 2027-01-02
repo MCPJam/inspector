@@ -15,7 +15,10 @@ function eraNegotiationError(message: string): Error {
  * `@modelcontextprotocol/client` to a different copy than the SDK does, which
  * is exactly why the predicate matches on name + shape.
  */
-function unsupportedVersionError(supported: string[], requested: string): Error {
+function unsupportedVersionError(
+  supported: string[],
+  requested: string
+): Error {
   return Object.assign(new Error("Unsupported protocol version"), {
     name: "UnsupportedProtocolVersionError",
     supported,
@@ -26,7 +29,7 @@ function unsupportedVersionError(supported: string[], requested: string): Error 
 describe("readUnsupportedVersionFailure", () => {
   it("reads the server's own list when discover parsed and simply didn't match", () => {
     const verdict = readUnsupportedVersionFailure(
-      unsupportedVersionError(["2025-03-26", "2025-06-18"], "2026-07-28"),
+      unsupportedVersionError(["2025-03-26", "2025-06-18"], "2026-07-28")
     );
 
     expect(verdict).toEqual({ supported: ["2025-03-26", "2025-06-18"] });
@@ -35,8 +38,8 @@ describe("readUnsupportedVersionFailure", () => {
   it("recognizes the pin refusal, which carries no list", () => {
     const verdict = readUnsupportedVersionFailure(
       eraNegotiationError(
-        "Version negotiation failed: the server did not offer pinned protocol version 2026-07-28 via server/discover (no fallback in pin mode)",
-      ),
+        "Version negotiation failed: the server did not offer pinned protocol version 2026-07-28 via server/discover (no fallback in pin mode)"
+      )
     );
 
     expect(verdict).toEqual({ supported: [] });
@@ -59,19 +62,26 @@ describe("readUnsupportedVersionFailure", () => {
       "transport closed mid-probe",
       "Version negotiation failed: the transport was closed during the server/discover probe",
     ],
-  ])("ignores an era-negotiation failure that is really %s", (_name, message) => {
-    expect(readUnsupportedVersionFailure(eraNegotiationError(message))).toBeUndefined();
-  });
+  ])(
+    "ignores an era-negotiation failure that is really %s",
+    (_name, message) => {
+      expect(
+        readUnsupportedVersionFailure(eraNegotiationError(message))
+      ).toBeUndefined();
+    }
+  );
 
   it("ignores ordinary transport errors", () => {
-    expect(readUnsupportedVersionFailure(new Error("fetch failed"))).toBeUndefined();
+    expect(
+      readUnsupportedVersionFailure(new Error("fetch failed"))
+    ).toBeUndefined();
     expect(readUnsupportedVersionFailure(undefined)).toBeUndefined();
   });
 
   it("sees through a wrapper's cause chain", () => {
     // The manager wraps connect failures, so the verdict is rarely the
     // top-level object by the time anything inspects it.
-    const wrapped = new Error("Failed to connect to MCP server \"acme\"", {
+    const wrapped = new Error('Failed to connect to MCP server "acme"', {
       cause: unsupportedVersionError(["2025-06-18"], "2026-07-28"),
     });
 
@@ -86,7 +96,7 @@ describe("readUnsupportedVersionFailure", () => {
   // recognized the failure was reported as "the server appears to be down".
   it("reads the version a legacy initialize refusal names", () => {
     const verdict = readUnsupportedVersionFailure(
-      new Error("Server's protocol version is not supported: 2025-06-18"),
+      new Error("Server's protocol version is not supported: 2025-06-18")
     );
 
     expect(verdict).toEqual({ supported: ["2025-06-18"] });
@@ -101,8 +111,8 @@ describe("readUnsupportedVersionFailure", () => {
       new Error(
         'Failed to connect to MCP server "slack" using HTTP transports. ' +
           "Streamable HTTP error: Server's protocol version is not supported: 2025-06-18. " +
-          "SSE error: SSE error: Non-200 status code (405).",
-      ),
+          "SSE error: SSE error: Non-200 status code (405)."
+      )
     );
 
     expect(verdict).toEqual({ supported: ["2025-06-18"] });
@@ -143,8 +153,8 @@ describe("readUnsupportedVersionFailure", () => {
   it("ignores a refusal that names no version", () => {
     expect(
       readUnsupportedVersionFailure(
-        new Error("Server's protocol version is not supported: banana"),
-      ),
+        new Error("Server's protocol version is not supported: banana")
+      )
     ).toBeUndefined();
   });
 

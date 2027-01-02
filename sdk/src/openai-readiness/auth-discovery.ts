@@ -24,7 +24,7 @@ import {
  * header — the same normalization the shared tool-result parser applies.
  */
 export function readMetaWwwAuthenticate(
-  document: Record<string, unknown> | undefined,
+  document: Record<string, unknown> | undefined
 ): string | undefined {
   const error = document?.error;
   if (typeof error !== "object" || error === null) return undefined;
@@ -34,8 +34,7 @@ export function readMetaWwwAuthenticate(
     TOOL_RESULT_AUTH_CHALLENGE_META_KEY
   ];
   const entries = (Array.isArray(value) ? value : [value]).filter(
-    (entry): entry is string =>
-      typeof entry === "string" && entry.trim() !== "",
+    (entry): entry is string => typeof entry === "string" && entry.trim() !== ""
   );
   if (entries.length === 0) return undefined;
   const joined = entries.join(", ");
@@ -57,7 +56,7 @@ export function readMetaWwwAuthenticate(
  */
 export async function discoverOpenAIAuthMetadata(
   options: OpenAIDiscoveryOptions,
-  pointer: string | undefined,
+  pointer: string | undefined
 ): Promise<
   Pick<
     OpenAIAuthEvidence,

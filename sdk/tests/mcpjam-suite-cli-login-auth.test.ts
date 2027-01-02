@@ -23,7 +23,8 @@ import { releaseMcpjamModelLeases } from "../src/mcpjam-model-lease.js";
 import { createModelFromString } from "../src/model-factory.js";
 
 const PLATFORM_BASE = "https://platform.example.test";
-const PROXY_BASE = "https://proxy.example.test/web/harness/model-proxy/anthropic";
+const PROXY_BASE =
+  "https://proxy.example.test/web/harness/model-proxy/anthropic";
 
 type Sent = { url: string; headers: Record<string, string>; body: string };
 
@@ -181,7 +182,9 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
       'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5". ' +
         "Set MCPJAM_API_KEY, or pass it as the runner's apiKey."
     );
-    expect(sent.find((req) => req.url.endsWith("/model-leases"))).toBeUndefined();
+    expect(
+      sent.find((req) => req.url.endsWith("/model-leases"))
+    ).toBeUndefined();
   });
 
   it("prefers MCPJAM_API_KEY over a saved CLI login inside EvalSuite", async () => {

@@ -161,7 +161,9 @@ describe("scorer-rollup fixtures — required D10 cohorts", () => {
     ]) {
       expect(compareIds.has(required), required).toBe(true);
     }
-    expect(fixtures.identity.length + fixtures.compare.length).toBeGreaterThan(20);
+    expect(fixtures.identity.length + fixtures.compare.length).toBeGreaterThan(
+      20
+    );
   });
 });
 
@@ -287,7 +289,9 @@ describe("scorer-rollup schema and rates", () => {
 
   it("keeps a measured zero pass rate as 0, not null", () => {
     expect(passRateOf({ passed: 0, countable: 4 })).toBe(0);
-    expect(countableOf({ passed: 0, failed: 3, errors: 1, skipped: 0 })).toBe(4);
+    expect(countableOf({ passed: 0, failed: 3, errors: 1, skipped: 0 })).toBe(
+      4
+    );
   });
 
   it("refuses a fingerprint that is not the snapshot digest", () => {
@@ -335,7 +339,9 @@ describe("scorer-rollup schema and rates", () => {
   it("keeps schema and source versions pinned", () => {
     expect(SCORER_ROLLUP_SCHEMA_VERSION).toBe(1);
     expect(SCORER_ROLLUP_SOURCE_VERSION).toBe(1);
-    expect(SCORER_ROLLUP_PARITY_BLOCKERS).toContain("missingFrozenHostIdentity");
+    expect(SCORER_ROLLUP_PARITY_BLOCKERS).toContain(
+      "missingFrozenHostIdentity"
+    );
   });
 
   it("re-exports the parity helpers from @mcpjam/sdk/contract", () => {

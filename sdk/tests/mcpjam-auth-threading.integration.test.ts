@@ -15,7 +15,8 @@ import {
   releaseMcpjamModelLeases,
 } from "../src/mcpjam-model-lease.js";
 
-const PROXY_BASE = "https://proxy.example.com/web/harness/model-proxy/anthropic";
+const PROXY_BASE =
+  "https://proxy.example.com/web/harness/model-proxy/anthropic";
 
 type Sent = { url: string; headers: Record<string, string>; body: string };
 

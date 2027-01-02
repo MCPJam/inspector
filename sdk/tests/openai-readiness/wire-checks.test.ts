@@ -42,7 +42,7 @@ const byId = (findings: OpenAIReadinessFinding[], id: string) =>
 // ---------------------------------------------------------------- endpoint
 
 function endpoint(
-  overrides: Partial<OpenAIEndpointEvidence> = {},
+  overrides: Partial<OpenAIEndpointEvidence> = {}
 ): OpenAIEndpointEvidence {
   return {
     enteredUrl: "https://plugin.example.com/mcp",
@@ -65,7 +65,7 @@ describe("endpoint", () => {
     // the right words.
     const findings = runOpenAIEndpointChecks(
       endpoint({ enteredUrl: "not a url", redirectChain: [] }),
-      STAMP,
+      STAMP
     );
     const path = byId(findings, "openai.endpoint.path");
     expect(path.status).toBe("not-evaluated");
@@ -78,7 +78,7 @@ describe("endpoint", () => {
         enteredUrl: "http://plugin.example.com/mcp",
         redirectChain: [{ url: "http://plugin.example.com/mcp", status: 200 }],
       }),
-      STAMP,
+      STAMP
     );
     const https = byId(findings, "openai.endpoint.https");
     expect(https.status).toBe("violated");
@@ -106,10 +106,10 @@ describe("endpoint", () => {
           { url: "https://plugin.example.com/mcp2", status: 200 },
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.endpoint.redirects-stay-https").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -121,10 +121,10 @@ describe("endpoint", () => {
         ],
         redirectLimitHit: true,
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.endpoint.redirects-terminate").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -138,7 +138,7 @@ describe("endpoint", () => {
           { url: "https://plugin.example.com/api/mcp-endpoint", status: 200 },
         ],
       }),
-      STAMP,
+      STAMP
     );
     const path = byId(findings, "openai.endpoint.path");
     expect(path.status).toBe("violated");
@@ -148,10 +148,10 @@ describe("endpoint", () => {
   it("names the input when no endpoint was supplied", () => {
     const findings = runOpenAIEndpointChecks(undefined, STAMP);
     expect(
-      findings.every((finding) => finding.status === "not-evaluated"),
+      findings.every((finding) => finding.status === "not-evaluated")
     ).toBe(true);
     expect(
-      (findings[0].details as { missingInput?: string })?.missingInput,
+      (findings[0].details as { missingInput?: string })?.missingInput
     ).toBe("serverUrl");
   });
 });
@@ -159,7 +159,7 @@ describe("endpoint", () => {
 // -------------------------------------------------------------------- auth
 
 function authEvidence(
-  overrides: Partial<OpenAIAuthEvidence> = {},
+  overrides: Partial<OpenAIAuthEvidence> = {}
 ): OpenAIAuthEvidence {
   return {
     enteredUrl: "https://plugin.example.com/mcp",
@@ -224,7 +224,7 @@ describe("auth", () => {
         prm: { discoveredVia: "not-found" },
         authorizationServers: [],
       }),
-      STAMP,
+      STAMP
     );
     const prm = byId(findings, "openai.auth.prm-discoverable");
     expect(prm.status).toBe("not-evaluated");
@@ -240,10 +240,10 @@ describe("auth", () => {
         prm: { discoveredVia: "not-found" },
         authorizationServers: [],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.prm-discoverable").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -253,10 +253,10 @@ describe("auth", () => {
     // believe.
     const findings = runOpenAIAuthChecks(authEvidence(), STAMP);
     expect(byId(findings, "openai.auth.challenge").derivedFrom).toContain(
-      "oauth-conformance:oauth-401-www-authenticate",
+      "oauth-conformance:oauth-401-www-authenticate"
     );
     expect(byId(findings, "openai.auth.pkce-s256").derivedFrom).toContain(
-      "oauth-conformance:oauth-pkce-s256",
+      "oauth-conformance:oauth-pkce-s256"
     );
   });
 
@@ -269,7 +269,7 @@ describe("auth", () => {
         authorizationServers: undefined,
         advertisedAuthorizationServerCount: 0,
       }),
-      STAMP,
+      STAMP
     );
     // Not-applicable, not unmet: an authless server has nothing to authorize.
     for (const finding of findings) {
@@ -278,17 +278,45 @@ describe("auth", () => {
   });
 
   it("grades a protected-call challenge even when anonymous initialize publishes no PRM", () => {
-    const findings = runOpenAIAuthChecks(authEvidence({ unauthenticated: { status: 200 }, prm: { discoveredVia: "not-found" } }), STAMP, {
-      lazyAuthProbe: { attempted: true, protocolVersion: "2025-06-18", eraNote: "test",
-        protectedCall: { toolName: "read_order", selectedBy: "named", schemes: { schemes: [], source: "unresolved" }, outcome: "unauthorized",
-          challenge: { source: "http_401", facets: { challengeHeader: "bearer", hasResourceMetadata: false, hasScope: false, hasErrorParams: false } },
+    const findings = runOpenAIAuthChecks(
+      authEvidence({
+        unauthenticated: { status: 200 },
+        prm: { discoveredVia: "not-found" },
+      }),
+      STAMP,
+      {
+        lazyAuthProbe: {
+          attempted: true,
+          protocolVersion: "2025-06-18",
+          eraNote: "test",
+          protectedCall: {
+            toolName: "read_order",
+            selectedBy: "named",
+            schemes: { schemes: [], source: "unresolved" },
+            outcome: "unauthorized",
+            challenge: {
+              source: "http_401",
+              facets: {
+                challengeHeader: "bearer",
+                hasResourceMetadata: false,
+                hasScope: false,
+                hasErrorParams: false,
+              },
+            },
+          },
         },
-      },
-    });
-    expect(byId(findings, "openai.auth.prm-discoverable").status).toBe("violated");
-    expect(byId(findings, "openai.auth.runtime-challenge").status).not.toBe("not-applicable");
+      }
+    );
+    expect(byId(findings, "openai.auth.prm-discoverable").status).toBe(
+      "violated"
+    );
+    expect(byId(findings, "openai.auth.runtime-challenge").status).not.toBe(
+      "not-applicable"
+    );
     // The design is lazy, so there is no connect-time 401 to ask for.
-    expect(byId(findings, "openai.auth.challenge").status).toBe("not-applicable");
+    expect(byId(findings, "openai.auth.challenge").status).toBe(
+      "not-applicable"
+    );
   });
 
   it("reads a protected-call 401 with no parsed challenge as a sign-in request, not as authless", () => {
@@ -328,10 +356,10 @@ describe("auth", () => {
     // Reading every 2xx as authless graded this whole surface not-applicable.
     const findings = runOpenAIAuthChecks(
       authEvidence({ unauthenticated: { status: 200 } }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.challenge").status).toBe(
-      "not-applicable",
+      "not-applicable"
     );
     for (const id of [
       "openai.auth.prm-discoverable",
@@ -362,7 +390,7 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     const resolve = byId(findings, "openai.auth.issuers-resolve");
     expect(resolve.status).toBe("violated");
@@ -379,7 +407,7 @@ describe("auth", () => {
     // strength of five.
     const findings = runOpenAIAuthChecks(
       authEvidence({ advertisedAuthorizationServerCount: 200 }),
-      STAMP,
+      STAMP
     );
     for (const id of [
       "openai.auth.issuers-resolve",
@@ -393,7 +421,7 @@ describe("auth", () => {
       // would equally match a reason mentioning an HTTP 200 or a byte count,
       // so a rewording that dropped the advertised count would still pass.
       expect(finding.notEvaluatedReason, id).toMatch(
-        /of the 200 advertised authorization servers/,
+        /of the 200 advertised authorization servers/
       );
     }
   });
@@ -412,10 +440,10 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.issuers-resolve").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -433,10 +461,10 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.client-acquisition").status).toBe(
-      "not-evaluated",
+      "not-evaluated"
     );
   });
 
@@ -457,16 +485,19 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
-    for (const id of ["openai.auth.pkce-s256", "openai.auth.unsupported-flows"]) {
+    for (const id of [
+      "openai.auth.pkce-s256",
+      "openai.auth.unsupported-flows",
+    ]) {
       const finding = byId(findings, id);
       expect(finding.status, id).toBe("not-evaluated");
       expect(finding.notEvaluatedReason, id).toContain("auth2.example.com");
     }
     // And the check whose whole job is to report those issuers still does.
     expect(byId(findings, "openai.auth.issuers-resolve").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -487,7 +518,7 @@ describe("auth", () => {
           withoutIss,
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.rfc9207-iss").status).toBe("violated");
   });
@@ -508,7 +539,7 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     const iss = byId(findings, "openai.auth.rfc9207-iss");
     expect(iss.status).toBe("informational");
@@ -530,10 +561,10 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.client-acquisition").status).toBe(
-      "satisfied",
+      "satisfied"
     );
   });
 
@@ -553,10 +584,10 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.unsupported-flows").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -581,10 +612,10 @@ describe("auth", () => {
           },
         ],
       }),
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.auth.unsupported-flows").status).toBe(
-      "satisfied",
+      "satisfied"
     );
   });
 
@@ -596,12 +627,12 @@ describe("auth", () => {
           rejectedPointer: "https://evil.example.net/.well-known/x",
         },
       }),
-      STAMP,
+      STAMP
     );
     const pointer = byId(findings, "openai.auth.prm-pointer");
     expect(pointer.status).toBe("violated");
     expect(pointer.details?.rejectedPointer).toBe(
-      "https://evil.example.net/.well-known/x",
+      "https://evil.example.net/.well-known/x"
     );
   });
 
@@ -651,7 +682,9 @@ describe("auth", () => {
       }
       send(404, {});
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
       const evidence = await discoverOpenAIAuthEvidence({
@@ -661,7 +694,7 @@ describe("auth", () => {
       // The array was read, joined as one header would have carried it.
       expect(evidence.unauthenticated?.wwwAuthenticate).toBeUndefined();
       expect(evidence.unauthenticated?.metaWwwAuthenticate).toContain(
-        `resource_metadata="${origin}/meta/prm.json"`,
+        `resource_metadata="${origin}/meta/prm.json"`
       );
       // ...and its pointer is what found the metadata.
       expect(evidence.prm?.discoveredVia).toBe("www-authenticate");
@@ -671,7 +704,7 @@ describe("auth", () => {
       // server as publishing no challenge.
       expect(byId(findings, "openai.auth.challenge").status).toBe("satisfied");
       expect(byId(findings, "openai.auth.prm-discoverable").status).toBe(
-        "satisfied",
+        "satisfied"
       );
       // A refused INITIALIZE is not a mid-session challenge: that needs a
       // protected tool call, which only the lazy-auth probe makes. The
@@ -679,7 +712,7 @@ describe("auth", () => {
       const runtime = byId(findings, "openai.auth.runtime-challenge");
       expect(runtime.status).toBe("not-evaluated");
       expect(runtime.details?.initializeMetaWwwAuthenticate).toContain(
-        "error_description",
+        "error_description"
       );
     } finally {
       server.closeAllConnections?.();
@@ -691,7 +724,7 @@ describe("auth", () => {
 // ------------------------------------------------------------- annotations
 
 const tool = (
-  overrides: Partial<OpenAIToolEvidence> = {},
+  overrides: Partial<OpenAIToolEvidence> = {}
 ): OpenAIToolEvidence => ({
   name: "get_forecast",
   description: "Look up a forecast",
@@ -706,7 +739,10 @@ const tool = (
 
 describe("per-tool securitySchemes", () => {
   const schemesFinding = (tools: OpenAIToolEvidence[]) =>
-    byId(runOpenAIAnnotationChecks(tools, STAMP), "openai.tools.security-schemes");
+    byId(
+      runOpenAIAnnotationChecks(tools, STAMP),
+      "openai.tools.security-schemes"
+    );
 
   it("passes well-formed declarations and names the tools that inherit the default", () => {
     const finding = schemesFinding([
@@ -726,7 +762,7 @@ describe("per-tool securitySchemes", () => {
     expect(
       schemesFinding([
         tool({ _meta: { securitySchemes: [{ type: "noauth" }] } }),
-      ]).status,
+      ]).status
     ).toBe("satisfied");
   });
 
@@ -758,7 +794,7 @@ describe("annotations", () => {
   it("names the tool and the hint it is missing", () => {
     const findings = runOpenAIAnnotationChecks(
       [tool({ annotations: { readOnlyHint: true } })],
-      STAMP,
+      STAMP
     );
     const annotations = byId(findings, "openai.tools.annotations");
     expect(annotations.status).toBe("violated");
@@ -770,7 +806,7 @@ describe("annotations", () => {
     // An unannotated tool is unreviewable, not assumed safe.
     const findings = runOpenAIAnnotationChecks(
       [tool({ annotations: {} })],
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.tools.annotations").status).toBe("violated");
   });
@@ -787,7 +823,7 @@ describe("annotations", () => {
           },
         }),
       ],
-      STAMP,
+      STAMP
     );
     const honesty = byId(findings, "openai.tools.annotation-honesty");
     // Three independent guards: informational status, heuristic class, and a
@@ -801,7 +837,7 @@ describe("annotations", () => {
   it("treats a server with no tools as inapplicable, not as a gap", () => {
     const findings = runOpenAIAnnotationChecks([], STAMP);
     expect(
-      findings.every((finding) => finding.status === "not-applicable"),
+      findings.every((finding) => finding.status === "not-applicable")
     ).toBe(true);
   });
 
@@ -814,7 +850,7 @@ describe("annotations", () => {
           name: "c",
           annotations: { destructiveHint: false, openWorldHint: false },
         }),
-      ]),
+      ])
     ).toEqual(["a", "b"]);
   });
 });
@@ -831,13 +867,13 @@ describe("domain verification", () => {
   it("passes when the served body matches the declared token", () => {
     const findings = runOpenAIDomainVerificationChecks(
       { evidence: served, declaredToken: "token-abc" },
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.domain.challenge-served").status).toBe(
-      "satisfied",
+      "satisfied"
     );
     expect(byId(findings, "openai.domain.challenge-matches").status).toBe(
-      "satisfied",
+      "satisfied"
     );
   });
 
@@ -846,10 +882,10 @@ describe("domain verification", () => {
     // worth reporting.
     const findings = runOpenAIDomainVerificationChecks(
       { evidence: served, declaredToken: "token-abc" },
-      STAMP,
+      STAMP
     );
     expect(
-      JSON.stringify(byId(findings, "openai.domain.challenge-matches")),
+      JSON.stringify(byId(findings, "openai.domain.challenge-matches"))
     ).not.toContain("token-abc");
   });
 
@@ -858,28 +894,32 @@ describe("domain verification", () => {
     // 200 alone proves only that a path exists.
     const findings = runOpenAIDomainVerificationChecks(
       { evidence: served },
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.domain.challenge-served").status).toBe(
-      "satisfied",
+      "satisfied"
     );
     const matches = byId(findings, "openai.domain.challenge-matches");
     expect(matches.status).toBe("not-evaluated");
     expect((matches.details as { missingInput?: string })?.missingInput).toBe(
-      "submissionProfile",
+      "submissionProfile"
     );
   });
 
   it.each(["<!doctype html><html>App</html>", "", "   "])(
     "does not establish a served challenge from a fallback or empty response",
     (body) => {
-      const check = (declaredToken?: string) => byId(
-        runOpenAIDomainVerificationChecks({ evidence: { ...served, body }, declaredToken }, STAMP),
-        "openai.domain.challenge-served",
-      );
+      const check = (declaredToken?: string) =>
+        byId(
+          runOpenAIDomainVerificationChecks(
+            { evidence: { ...served, body }, declaredToken },
+            STAMP
+          ),
+          "openai.domain.challenge-served"
+        );
       expect(check().status).toBe("not-evaluated");
       expect(check("token-abc").status).toBe("violated");
-    },
+    }
   );
 
   it("reports a mismatch without echoing either value", () => {
@@ -888,7 +928,7 @@ describe("domain verification", () => {
         evidence: { ...served, body: "stale-token" },
         declaredToken: "token-abc",
       },
-      STAMP,
+      STAMP
     );
     const matches = byId(findings, "openai.domain.challenge-matches");
     expect(matches.status).toBe("violated");
@@ -898,10 +938,10 @@ describe("domain verification", () => {
   it("reports a 404 at the challenge path", () => {
     const findings = runOpenAIDomainVerificationChecks(
       { evidence: { ...served, status: 404, body: "" }, declaredToken: "t" },
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.domain.challenge-served").status).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -911,22 +951,22 @@ describe("domain verification", () => {
         evidence: { url: served.url, fetchError: "ECONNREFUSED" },
         declaredToken: "t",
       },
-      STAMP,
+      STAMP
     );
     expect(byId(findings, "openai.domain.challenge-served").status).toBe(
-      "not-evaluated",
+      "not-evaluated"
     );
   });
 
   it("marks the comparison's provenance as declared", () => {
     const findings = runOpenAIDomainVerificationChecks(
       { evidence: served, declaredToken: "token-abc" },
-      STAMP,
+      STAMP
     );
     // Half this comparison is the submitter's own statement about what the
     // portal issued, and the provenance has to say so.
     expect(byId(findings, "openai.domain.challenge-matches").provenance).toBe(
-      "declared",
+      "declared"
     );
   });
 });

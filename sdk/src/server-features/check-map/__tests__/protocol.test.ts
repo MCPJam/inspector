@@ -17,6 +17,8 @@ describe("protocol check map", () => {
     expect(featuresForCheck(ref)).toEqual([
       "transport-behavior.protocol-version-header",
     ]);
-    expect(checksForFeature("transport-behavior.protocol-version-header")).toContain(ref);
+    expect(
+      checksForFeature("transport-behavior.protocol-version-header")
+    ).toContain(ref);
   });
 });

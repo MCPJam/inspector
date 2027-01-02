@@ -48,8 +48,13 @@ export const MOCK_AUTH_FAULTS = {
 
 export type MockAuthFaultId = keyof typeof MOCK_AUTH_FAULTS;
 
-export const MOCK_AUTH_FAULT_IDS = Object.keys(MOCK_AUTH_FAULTS) as MockAuthFaultId[];
+export const MOCK_AUTH_FAULT_IDS = Object.keys(
+  MOCK_AUTH_FAULTS
+) as MockAuthFaultId[];
 
 export function isMockAuthFaultId(value: unknown): value is MockAuthFaultId {
-  return typeof value === "string" && Object.prototype.hasOwnProperty.call(MOCK_AUTH_FAULTS, value);
+  return (
+    typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(MOCK_AUTH_FAULTS, value)
+  );
 }

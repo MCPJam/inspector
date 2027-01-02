@@ -304,7 +304,10 @@ describe("stage 2 — every selected case is validated before anything runs", ()
 `;
     const error = await refused(suite(decided));
     expect(
-      error.details.problems!.map((problem) => [problem.reason, problem.stepId ?? problem.pointer ?? null])
+      error.details.problems!.map((problem) => [
+        problem.reason,
+        problem.stepId ?? problem.pointer ?? null,
+      ])
     ).toEqual([
       // A deny rule the local run ignored would let cancel_booking run.
       ["toolApprovals", null],

@@ -88,7 +88,9 @@ describe("platformRefusalHint", () => {
 
   it("omits zero retryAfterMs so non-retryable denials never report Retry after 0s", () => {
     expect(
-      describePlatformRefusal(refusal429({ retryAfterMs: 0, isRetryable: false }))
+      describePlatformRefusal(
+        refusal429({ retryAfterMs: 0, isRetryable: false })
+      )
     ).not.toHaveProperty("retryAfterSeconds");
   });
 

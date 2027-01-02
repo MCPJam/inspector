@@ -40,7 +40,7 @@ import {
 } from "./evidence.js";
 export class TaskOperations {
   step?: { resume?: TaskPollCursor; next?: TaskPollCursor };
-  firstObservation?: Record<string,unknown>;
+  firstObservation?: Record<string, unknown>;
   readonly requestHeaders = new TaskRequestHeaders();
   readonly responseStatuses = new TaskResponseStatuses();
   constructor(readonly config: NormalizedMCPTasksConformanceConfig) {}
@@ -168,7 +168,10 @@ export class TaskOperations {
     const sentBefore = sent.length;
     const receivedBefore = received.length;
     const finalResult = () =>
-      findToolCallResult(sent.slice(sentBefore), received.slice(receivedBefore));
+      findToolCallResult(
+        sent.slice(sentBefore),
+        received.slice(receivedBefore)
+      );
     const observed = await this.responseStatuses.capture("tools/call", () =>
       manager.executeTool(serverId, toolName, this.config.toolArguments ?? {})
     );
@@ -665,7 +668,11 @@ export class TaskOperations {
     let last: Record<string, unknown> | undefined;
     const previous = this.step?.resume;
     const scheduler = new TaskLifecycleEngine({ absoluteFloorMs: 1 });
-    const identity = { serverId, taskId, wire: wire === "extension" ? "extension" as const : "legacy" as const };
+    const identity = {
+      serverId,
+      taskId,
+      wire: wire === "extension" ? ("extension" as const) : ("legacy" as const),
+    };
     scheduler.register(identity, { pollIntervalMs: previous?.intervalMs });
     let consecutiveInputRequired = previous?.parked ?? 0;
     let rereadNow = false;
@@ -674,8 +681,9 @@ export class TaskOperations {
       rereadNow = false;
       this.config.signal?.throwIfAborted();
       try {
-        const task = this.firstObservation ?? (
-          wire === "extension"
+        const task =
+          this.firstObservation ??
+          (wire === "extension"
             ? ((await manager.getTaskExt(serverId, taskId)) as unknown)
             : ((await manager.getTask(serverId, taskId)) as unknown));
         this.firstObservation = undefined;
@@ -736,15 +744,22 @@ export class TaskOperations {
         ? Number(last.pollIntervalMs ?? last.pollInterval)
         : NaN;
       const record = scheduler.observe(identity, {
-        status: last?.status === "input_required" ? "input_required" : "working",
-        pollIntervalMs: Number.isFinite(suggested) && suggested > 0
-          ? suggested : scheduler.get(identity)?.pollIntervalMs ?? 250,
+        status:
+          last?.status === "input_required" ? "input_required" : "working",
+        pollIntervalMs:
+          Number.isFinite(suggested) && suggested > 0
+            ? suggested
+            : (scheduler.get(identity)?.pollIntervalMs ?? 250),
       });
       if (this.step && last && wire !== "none") {
         this.step.next = {
-          wire, taskId, nextPollAt: record.nextPollAt,
-          intervalMs: record.pollIntervalMs, parked: consecutiveInputRequired,
-          answered: previous?.answered ?? [], timeline: previous?.timeline ?? [],
+          wire,
+          taskId,
+          nextPollAt: record.nextPollAt,
+          intervalMs: record.pollIntervalMs,
+          parked: consecutiveInputRequired,
+          answered: previous?.answered ?? [],
+          timeline: previous?.timeline ?? [],
         };
         return { task: last };
       }

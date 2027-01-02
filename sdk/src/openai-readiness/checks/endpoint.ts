@@ -88,7 +88,7 @@ function isHttps(url: string): boolean | undefined {
 
 export function runOpenAIEndpointChecks(
   evidence: OpenAIEndpointEvidence | undefined,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   if (!evidence) {
     return ALL.map((definition) =>
@@ -96,8 +96,8 @@ export function runOpenAIEndpointChecks(
         definition,
         stamp,
         "this run was given no endpoint to trace",
-        missingInput(OPENAI_READINESS_INPUTS.serverUrl),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.serverUrl)
+      )
     );
   }
 
@@ -117,7 +117,7 @@ export function runOpenAIEndpointChecks(
     findings.push(
       violated(HTTPS_REQUIRED, stamp, "The endpoint is not a parseable URL.", {
         enteredUrl: evidence.enteredUrl,
-      }),
+      })
     );
   } else if (secure) {
     findings.push(satisfied(HTTPS_REQUIRED, stamp));
@@ -127,8 +127,8 @@ export function runOpenAIEndpointChecks(
         HTTPS_REQUIRED,
         stamp,
         "Serve the MCP endpoint over HTTPS; ChatGPT will not connect to a plaintext endpoint.",
-        { enteredUrl: evidence.enteredUrl },
-      ),
+        { enteredUrl: evidence.enteredUrl }
+      )
     );
   }
 
@@ -136,10 +136,10 @@ export function runOpenAIEndpointChecks(
   // destination alone, which is why the trace records every hop and this looks
   // at all of them rather than at where it landed.
   const insecureHops = evidence.redirectChain.filter(
-    (hop) => isHttps(hop.url) === false,
+    (hop) => isHttps(hop.url) === false
   );
   const insecureTargets = evidence.redirectChain.filter(
-    (hop) => hop.location !== undefined && isHttps(resolve(hop)) === false,
+    (hop) => hop.location !== undefined && isHttps(resolve(hop)) === false
   );
   const downgrades = [...insecureHops, ...insecureTargets];
 
@@ -148,15 +148,15 @@ export function runOpenAIEndpointChecks(
       notEvaluated(
         REDIRECT_STAYS_SECURE,
         stamp,
-        "the endpoint could not be reached, so no redirect chain was observed",
-      ),
+        "the endpoint could not be reached, so no redirect chain was observed"
+      )
     );
     findings.push(
       notEvaluated(
         REDIRECT_TERMINATES,
         stamp,
-        "the endpoint could not be reached, so no redirect chain was observed",
-      ),
+        "the endpoint could not be reached, so no redirect chain was observed"
+      )
     );
   } else {
     findings.push(
@@ -168,8 +168,8 @@ export function runOpenAIEndpointChecks(
             REDIRECT_STAYS_SECURE,
             stamp,
             "A redirect in the chain moves to a plaintext URL; the whole chain must stay HTTPS.",
-            { downgrades: downgrades.map((hop) => hop.url) },
-          ),
+            { downgrades: downgrades.map((hop) => hop.url) }
+          )
     );
     findings.push(
       evidence.redirectLimitHit
@@ -177,11 +177,11 @@ export function runOpenAIEndpointChecks(
             REDIRECT_TERMINATES,
             stamp,
             "The endpoint's redirect chain did not terminate within the hop limit.",
-            { hops: evidence.redirectChain.length },
+            { hops: evidence.redirectChain.length }
           )
         : satisfied(REDIRECT_TERMINATES, stamp, {
             hops: evidence.redirectChain.length,
-          }),
+          })
     );
   }
 
@@ -195,7 +195,7 @@ export function runOpenAIEndpointChecks(
       ? notEvaluated(
           EXPECTED_PATH,
           stamp,
-          "the entered endpoint is not a parseable URL, so it has no path to compare",
+          "the entered endpoint is not a parseable URL, so it has no path to compare"
         )
       : path === OPENAI_EXPECTED_MCP_PATH
         ? satisfied(EXPECTED_PATH, stamp, { path })
@@ -203,8 +203,8 @@ export function runOpenAIEndpointChecks(
             EXPECTED_PATH,
             stamp,
             `The docs describe the endpoint at ${OPENAI_EXPECTED_MCP_PATH}; a reviewer will look there first.`,
-            { path },
-          ),
+            { path }
+          )
   );
 
   return findings;

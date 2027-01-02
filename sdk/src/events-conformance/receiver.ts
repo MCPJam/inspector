@@ -17,7 +17,10 @@ import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { trimTrailingSlashes } from "../deployment/address.js";
-import { MemoryEventInbox, type ReceiveResult } from "../events/memory-inbox.js";
+import {
+  MemoryEventInbox,
+  type ReceiveResult,
+} from "../events/memory-inbox.js";
 import { verifyWebhookDelivery } from "../events/standard-webhooks.js";
 
 export interface ReceiverObservation {
@@ -60,7 +63,8 @@ export interface ReceiverRejection {
  * Which event deliveries to a slot get an error in place of an acceptance:
  * the first one only, every attempt to deliver the first event, or all.
  */
-export type ReceiverAnswerScope = "first-attempt" | "first-event" | "every-event";
+export type ReceiverAnswerScope =
+  "first-attempt" | "first-event" | "every-event";
 
 /**
  * Shared async receiver interface implemented by both the local Node
@@ -72,7 +76,12 @@ export interface EventsConformanceReceiverPort {
   readonly insecure: boolean;
   /** Remote receivers can poll less often than the in-memory listener. */
   /** Wait for a live notification, then read the authoritative observations again. */
-  waitForObservation?(slotId: string, after: number, deadlineMs: number, signal?: AbortSignal): Promise<void>;
+  waitForObservation?(
+    slotId: string,
+    after: number,
+    deadlineMs: number,
+    signal?: AbortSignal
+  ): Promise<void>;
   readonly observationPollIntervalMs?: number;
   allocateSlot(args: {
     logicalSubscriptionId: string;
@@ -89,7 +98,11 @@ export interface EventsConformanceReceiverPort {
    * Answer event deliveries to this slot with `answer`. Control bodies are
    * answered as usual. A receiver without this can only accept deliveries.
    */
-  answerEvents?(slotId: string, answer: ReceiveResult, scope: ReceiverAnswerScope): Promise<void> | void;
+  answerEvents?(
+    slotId: string,
+    answer: ReceiveResult,
+    scope: ReceiverAnswerScope
+  ): Promise<void> | void;
   /** Answer every verification challenge to this slot with `answer`. */
   answerChallenge?(slotId: string, answer: ReceiveResult): Promise<void> | void;
   /**
@@ -97,8 +110,12 @@ export interface EventsConformanceReceiverPort {
    * that follows the redirect calls it, and `getRedirectHits` lists the calls.
    */
   trapUrl?(slotId: string): Promise<string> | string;
-  getObservations(slotId?: string): Promise<ReceiverObservation[]> | ReceiverObservation[];
-  getRejections(slotId?: string): Promise<ReceiverRejection[]> | ReceiverRejection[];
+  getObservations(
+    slotId?: string
+  ): Promise<ReceiverObservation[]> | ReceiverObservation[];
+  getRejections(
+    slotId?: string
+  ): Promise<ReceiverRejection[]> | ReceiverRejection[];
   /** The local listener records 307 responses as well as requests that followed them. */
   readonly recordsRedirectResponses?: boolean;
   /**
@@ -128,7 +145,9 @@ interface MountedEventsInbox extends EventsConformanceReceiver {
 }
 
 /** Mount an isolated test inbox on an existing signed webhook route. */
-export function createEventsConformanceInbox(publicOrigin: string): MountedEventsInbox {
+export function createEventsConformanceInbox(
+  publicOrigin: string
+): MountedEventsInbox {
   const origin = trimTrailingSlashes(publicOrigin);
   const inbox = new MemoryEventInbox({ publicOrigin: origin });
   /** The signing secret of each slot. */
@@ -140,10 +159,16 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
   const trapped = new Set<string>();
   const challengeAnswers = new Map<string, ReceiveResult>();
   const redirectHits: string[] = [];
-  const answers = new Map<string, { answer: ReceiveResult; scope: ReceiverAnswerScope; firstEvent?: string }>();
+  const answers = new Map<
+    string,
+    { answer: ReceiveResult; scope: ReceiverAnswerScope; firstEvent?: string }
+  >();
 
   /** The answer a check asked for, when this delivery is one it asked about. */
-  const answerFor = (slotId: string, seen: ReceiverObservation): ReceiveResult | undefined => {
+  const answerFor = (
+    slotId: string,
+    seen: ReceiverObservation
+  ): ReceiveResult | undefined => {
     if (seen.bodyKind === "verification") return challengeAnswers.get(slotId);
     const asked = answers.get(slotId);
     if (!asked || seen.bodyKind !== "event") return undefined;
@@ -151,7 +176,9 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     const first = asked.firstEvent === undefined;
     asked.firstEvent ??= event;
     const wanted =
-      asked.scope === "every-event" || first || (asked.scope === "first-event" && asked.firstEvent === event);
+      asked.scope === "every-event" ||
+      first ||
+      (asked.scope === "first-event" && asked.firstEvent === event);
     return wanted ? asked.answer : undefined;
   };
 
@@ -160,14 +187,23 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     return inbox.callbackUrlFor(`trap${slotId}`);
   };
 
-  const receive: MountedEventsInbox["receive"] = async ({ slotId, body, headers, method = "POST" }) => {
+  const receive: MountedEventsInbox["receive"] = async ({
+    slotId,
+    body,
+    headers,
+    method = "POST",
+  }) => {
     const path = new URL(inbox.callbackUrlFor(slotId)).pathname;
     const secret = allocated.get(slotId);
     if (secret === undefined) {
       // Keep the redirect on the same tunnel, route and inbox. A trap has
       // a longer ID than any real slot and belongs to a single probe.
       const source = slotId.slice(4);
-      if (slotId.startsWith("trap") && allocated.has(source) && trapped.has(source)) {
+      if (
+        slotId.startsWith("trap") &&
+        allocated.has(source) &&
+        trapped.has(source)
+      ) {
         redirectHits.push(path);
         return { status: 200, body: { challenge: "trap" } };
       }
@@ -195,12 +231,22 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       bodyBytes: body.length,
     };
     try {
-      const parsed = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>;
-      observation.bodyKind = typeof parsed.type === "string" ? parsed.type : "event";
-      if (typeof parsed.eventId === "string") observation.eventId = parsed.eventId;
+      const parsed = JSON.parse(new TextDecoder().decode(body)) as Record<
+        string,
+        unknown
+      >;
+      observation.bodyKind =
+        typeof parsed.type === "string" ? parsed.type : "event";
+      if (typeof parsed.eventId === "string")
+        observation.eventId = parsed.eventId;
       if (typeof parsed.name === "string") observation.eventName = parsed.name;
-      if (typeof parsed.timestamp === "string") observation.eventTimestamp = parsed.timestamp;
-      if (parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)) {
+      if (typeof parsed.timestamp === "string")
+        observation.eventTimestamp = parsed.timestamp;
+      if (
+        parsed.data &&
+        typeof parsed.data === "object" &&
+        !Array.isArray(parsed.data)
+      ) {
         observation.eventData = parsed.data as Record<string, unknown>;
       }
     } catch {
@@ -212,7 +258,10 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       result = asked;
     } else if (redirecting.has(slotId)) {
       result = { status: 307, headers: { location: trapUrl(slotId) } };
-    } else if (refusing.has(slotId) && observation.bodyKind === "verification") {
+    } else if (
+      refusing.has(slotId) &&
+      observation.bodyKind === "verification"
+    ) {
       result = { status: 200, body: { challenge: "not-the-challenge" } };
     } else {
       result = await inbox.receive({ slotId, headers, body });
@@ -227,7 +276,13 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     receive,
     rejectOversized(slotId, bodyBytes) {
       if (!allocated.has(slotId)) return;
-      inbox.rejections.push({ slotId, at: Date.now(), headerNames: [], bodyBytes, reason: "body_too_large" });
+      inbox.rejections.push({
+        slotId,
+        at: Date.now(),
+        headerNames: [],
+        bodyBytes,
+        reason: "body_too_large",
+      });
       if (inbox.rejections.length > 200) inbox.rejections.shift();
     },
     origin,
@@ -241,7 +296,9 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
         bindingKey: "conformance",
         dispatch: false,
         idempotencyKey: args.idempotencyKey,
-        ...(args.pendingTtlMs !== undefined ? { pendingTtlMs: args.pendingTtlMs } : {}),
+        ...(args.pendingTtlMs !== undefined
+          ? { pendingTtlMs: args.pendingTtlMs }
+          : {}),
       });
       allocated.set(slot.slotId, slot.secret);
       return slot;
@@ -289,18 +346,27 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
   };
 }
 
-export async function startEventsConformanceReceiver(options: {
-  tls?: { cert: string; key: string };
-  host?: string;
-  port?: number;
-  /** Public https origin when the receiver sits behind a tunnel. */
-  publicOrigin?: string;
-} = {}): Promise<EventsConformanceReceiver> {
+export async function startEventsConformanceReceiver(
+  options: {
+    tls?: { cert: string; key: string };
+    host?: string;
+    port?: number;
+    /** Public https origin when the receiver sits behind a tunnel. */
+    publicOrigin?: string;
+  } = {}
+): Promise<EventsConformanceReceiver> {
   let receiver: MountedEventsInbox | undefined;
   const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
-    const match = /\/i\/([a-z2-7]+)\/s\/([a-z2-7]+)$/.exec((req.url ?? "").split("?")[0]!);
+    const match = /\/i\/([a-z2-7]+)\/s\/([a-z2-7]+)$/.exec(
+      (req.url ?? "").split("?")[0]!
+    );
     const active = receiver;
-    if (!active || (req.method !== "POST" && req.method !== "GET") || !match || match[1] !== active.inbox.inboxId) {
+    if (
+      !active ||
+      (req.method !== "POST" && req.method !== "GET") ||
+      !match ||
+      match[1] !== active.inbox.inboxId
+    ) {
       res.writeHead(404).end();
       return;
     }
@@ -311,9 +377,18 @@ export async function startEventsConformanceReceiver(options: {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
-      active.receive({ method: req.method, slotId: match[2]!, headers, body: Buffer.concat(chunks) })
+      active
+        .receive({
+          method: req.method,
+          slotId: match[2]!,
+          headers,
+          body: Buffer.concat(chunks),
+        })
         .then((result) => {
-          res.writeHead(result.status, result.statusText, { "content-type": "application/json", ...result.headers });
+          res.writeHead(result.status, result.statusText, {
+            "content-type": "application/json",
+            ...result.headers,
+          });
           res.end(result.body === undefined ? "" : JSON.stringify(result.body));
         })
         .catch(() => res.writeHead(500).end());
@@ -321,7 +396,10 @@ export async function startEventsConformanceReceiver(options: {
   };
 
   const server = options.tls
-    ? https.createServer({ cert: options.tls.cert, key: options.tls.key }, handler)
+    ? https.createServer(
+        { cert: options.tls.cert, key: options.tls.key },
+        handler
+      )
     : http.createServer(handler);
   await new Promise<void>((resolve, reject) => {
     const onError = (error: Error) => {

@@ -172,13 +172,19 @@ export interface InboxPort {
    * does not report it is read as alive). A terminated receiver stays
    * unusable even if a racing Pause moved it back to pending.
    */
-  getSecret(
-    slotId: string
-  ): Promise<{ secret: string; previousSecret?: string; state?: string; terminated?: boolean }>;
+  getSecret(slotId: string): Promise<{
+    secret: string;
+    previousSecret?: string;
+    state?: string;
+    terminated?: boolean;
+  }>;
   reconcile(
     slotId: string,
     serverSubscriptionId: string
-  ): Promise<{ state: string; conflict?: { existing: string; proposed: string } }>;
+  ): Promise<{
+    state: string;
+    conflict?: { existing: string; proposed: string };
+  }>;
   /**
    * Back to `pending`, keeping the secret and URL, with its reconciled id
    * cleared and no pending expiry (C3) — after a successful unsubscribe, so

@@ -67,7 +67,12 @@ export function snapshot(
     revision:
       revisionNumber === null
         ? null
-        : { revisionNumber, capturedAt: 500, counts: { tools: 64 }, contractHash },
+        : {
+            revisionNumber,
+            capturedAt: 500,
+            counts: { tools: 64 },
+            contractHash,
+          },
   };
 }
 

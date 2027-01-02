@@ -18,7 +18,9 @@ describe("MCPClientManager connect rejection handling", () => {
   beforeAll(async () => {
     server = createServer();
     server.on("connection", (socket) => socket.destroy());
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     const address = server.address();
     if (typeof address === "string" || address === null) {
       throw new Error("expected an AddressInfo from the test server");

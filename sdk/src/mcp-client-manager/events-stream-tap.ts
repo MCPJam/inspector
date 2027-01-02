@@ -48,7 +48,10 @@ export class EventsStreamTap {
   readonly catalog = new CatalogListenCapture();
   private readonly registrations = new Map<string, EventsStreamRegistration>();
 
-  register(streamKey: string, registration: EventsStreamRegistration): () => void {
+  register(
+    streamKey: string,
+    registration: EventsStreamRegistration
+  ): () => void {
     this.registrations.set(streamKey, registration);
     return () => {
       if (this.registrations.get(streamKey) === registration) {
@@ -59,7 +62,11 @@ export class EventsStreamTap {
 
   /** Internal: claim the registration for an outgoing message, if ours. */
   take(message: JSONRPCMessage):
-    | { message: JSONRPCMessage; registration: EventsStreamRegistration; id: string | number }
+    | {
+        message: JSONRPCMessage;
+        registration: EventsStreamRegistration;
+        id: string | number;
+      }
     | undefined {
     // A request is the only message with both a method and an id.
     if (!("method" in message) || !("id" in message)) return undefined;
@@ -73,7 +80,8 @@ export class EventsStreamTap {
       ...message,
       params: { ...message.params, _meta: rest },
     };
-    if (!registration) return { message: stripped, registration: NOOP, id: message.id };
+    if (!registration)
+      return { message: stripped, registration: NOOP, id: message.id };
     return { message: stripped, registration, id: message.id };
   }
 }
@@ -113,7 +121,10 @@ export function wrapTransportForEventStreams(
       }
     }
 
-    async send(message: JSONRPCMessage, options?: TransportSendOptions): Promise<void> {
+    async send(
+      message: JSONRPCMessage,
+      options?: TransportSendOptions
+    ): Promise<void> {
       tap.catalog.send(message);
       const ours = tap.take(message);
       if (!ours) {

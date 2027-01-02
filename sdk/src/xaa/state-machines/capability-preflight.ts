@@ -10,12 +10,7 @@ import type { XaaCapabilityEvidence } from "../mcp-init.js";
 export { JWT_BEARER_GRANT };
 
 export type XAAVendor =
-  | "okta"
-  | "auth0"
-  | "workos"
-  | "stytch"
-  | "keycloak"
-  | "unknown";
+  "okta" | "auth0" | "workos" | "stytch" | "keycloak" | "unknown";
 
 export type XAAVendorVerdict = "native" | "unknown" | "unsupported";
 
@@ -29,10 +24,7 @@ export type XAACheckStatus = "pass" | "fail" | "warn" | "unknown";
 
 export interface XAACompatibilityCheck {
   id:
-    | "jwt_bearer_grant"
-    | "token_endpoint"
-    | "id_jag_profile"
-    | "cimd_supported";
+    "jwt_bearer_grant" | "token_endpoint" | "id_jag_profile" | "cimd_supported";
   label: string;
   status: XAACheckStatus;
   detail: string;

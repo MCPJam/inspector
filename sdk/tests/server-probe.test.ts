@@ -71,11 +71,14 @@ describe("probeMcpServer", () => {
     const fetchFn: typeof fetch = async (_, init) => {
       const { method } = JSON.parse(String(init?.body));
       if (method === "server/discover") {
-        return jsonResponse({
-          jsonrpc: "2.0",
-          id: 1,
-          error: { code: -32601, message: "Method not found" },
-        }, 400);
+        return jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            error: { code: -32601, message: "Method not found" },
+          },
+          400
+        );
       }
       expect(method).toBe("initialize");
       return jsonResponse({
@@ -104,15 +107,19 @@ describe("probeMcpServer", () => {
     const result = await probeMcpServer({
       url: "https://mcp.example.com/mcp",
       protocolVersion: "auto",
-      fetchFn: async () => jsonResponse({
-        jsonrpc: "2.0",
-        id: 1,
-        error: {
-          code: -32022,
-          message: "Unsupported protocol version",
-          data: { supported: ["2027-01-01"] },
-        },
-      }, 400),
+      fetchFn: async () =>
+        jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            error: {
+              code: -32022,
+              message: "Unsupported protocol version",
+              data: { supported: ["2027-01-01"] },
+            },
+          },
+          400
+        ),
     });
 
     expect(result.status).toBe("reachable");
@@ -353,7 +360,9 @@ describe("probeMcpServer", () => {
     });
 
     expect(result.status).toBe("oauth_required");
-    expect(result.transport.attempts[0]?.name).toBe("stateless_server_discover");
+    expect(result.transport.attempts[0]?.name).toBe(
+      "stateless_server_discover"
+    );
     expect(result.transport.attempts.map(({ name }) => name)).not.toContain(
       "streamable_initialize"
     );
@@ -728,7 +737,9 @@ describe("probeMcpServer", () => {
       const result = await probeMcpServer({ url: serverUrl, fetchFn });
 
       expect(result.status).toBe("oauth_required");
-      expect(result.oauth.discoveryError).toMatch(/link-local or cloud-metadata/);
+      expect(result.oauth.discoveryError).toMatch(
+        /link-local or cloud-metadata/
+      );
       expect(requestedUrls(fetchFn)).not.toContain(internal);
     });
 
@@ -854,7 +865,9 @@ describe("probeMcpServer", () => {
 
       const result = await probeMcpServer({ url: serverUrl, fetchFn });
 
-      expect(result.oauth.discoveryError).toMatch(/link-local or cloud-metadata/);
+      expect(result.oauth.discoveryError).toMatch(
+        /link-local or cloud-metadata/
+      );
       expect(bodyWasRead).toBe(false);
     });
 

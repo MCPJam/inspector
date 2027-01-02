@@ -19,10 +19,13 @@ async function fixture() {
     getAuth: () => "test",
     fetch: async (input, init) => {
       const url = new URL(String(input));
-      if (!authorized) return Response.json({ message: "No project access" }, { status: 403 });
-      if (url.pathname.endsWith("/me")) return Response.json({ id: "reviewer" });
+      if (!authorized)
+        return Response.json({ message: "No project access" }, { status: 403 });
+      if (url.pathname.endsWith("/me"))
+        return Response.json({ id: "reviewer" });
       const requested = Number(url.searchParams.get("version") ?? latest);
-      const req = init?.method === "POST" ? JSON.parse(String(init.body)) : null;
+      const req =
+        init?.method === "POST" ? JSON.parse(String(init.body)) : null;
       if (req) writes.push(req);
       if (url.pathname.endsWith("/export"))
         return Response.json({
@@ -44,7 +47,10 @@ async function fixture() {
         document: { findings: [] },
         versions: [
           { version: 1, status: "published" },
-          { version: latest, status: step === "published" ? "published" : "draft" },
+          {
+            version: latest,
+            status: step === "published" ? "published" : "draft",
+          },
         ],
       });
     },
@@ -63,7 +69,8 @@ async function fixture() {
     await client.close();
     await server.close();
   });
-  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+  const call = (name: string, args: Record<string, unknown>) =>
+    client.callTool({ name, arguments: args });
   return {
     call,
     writes,
@@ -82,8 +89,14 @@ const ref = { projectId: "p", reportId: "r", version: 2 };
 describe("versioned Report App decisions", () => {
   it("accepts only the reviewed current version and exact review answers", async () => {
     const f = await fixture();
-    const values = { ...ref, review: { verdicts: [{ runId: "sample", agrees: true }] } };
-    const prepared = await f.call("prepare_report_action", { action: "publish_report", values });
+    const values = {
+      ...ref,
+      review: { verdicts: [{ runId: "sample", agrees: true }] },
+    };
+    const prepared = await f.call("prepare_report_action", {
+      action: "publish_report",
+      values,
+    });
     const receipt = prepared._meta?.["mcpjam/reportConfirmation"];
     expect(
       (
@@ -94,19 +107,36 @@ describe("versioned Report App decisions", () => {
         })
       ).isError
     ).toBe(true);
-    expect((await f.call("publish_report", { ...values, receipt })).structuredContent?.committed).toBe(true);
+    expect(
+      (await f.call("publish_report", { ...values, receipt })).structuredContent
+        ?.committed
+    ).toBe(true);
     expect(f.writes).toEqual([
-      { step: "report_review", action: "approve", version: 2, review: values.review },
+      {
+        step: "report_review",
+        action: "approve",
+        version: 2,
+        review: values.review,
+      },
     ]);
-    expect((await f.call("publish_report", { ...values, receipt })).isError).toBe(true);
+    expect(
+      (await f.call("publish_report", { ...values, receipt })).isError
+    ).toBe(true);
   });
   it("refuses an approved old draft when another reviewer redrafts", async () => {
     const f = await fixture();
-    const grant = await f.call("prepare_report_action", { action: "redraft_report", values: ref });
+    const grant = await f.call("prepare_report_action", {
+      action: "redraft_report",
+      values: ref,
+    });
     f.advance();
     expect(
-      (await f.call("redraft_report", { ...ref, receipt: grant._meta?.["mcpjam/reportConfirmation"] }))
-        .isError
+      (
+        await f.call("redraft_report", {
+          ...ref,
+          receipt: grant._meta?.["mcpjam/reportConfirmation"],
+        })
+      ).isError
     ).toBe(true);
     expect(f.writes).toEqual([]);
   });
@@ -114,12 +144,20 @@ describe("versioned Report App decisions", () => {
     const f = await fixture();
     expect((await f.call("export_report_pdf", ref)).isError).toBe(true);
     const out = await f.call("export_report_pdf", { ...ref, version: 1 });
-    expect(out._meta?.["mcpjam/reportDownload"]).toBe("https://download.test/private");
-    expect(JSON.stringify([out.content, out.structuredContent])).not.toContain("download.test");
+    expect(out._meta?.["mcpjam/reportDownload"]).toBe(
+      "https://download.test/private"
+    );
+    expect(JSON.stringify([out.content, out.structuredContent])).not.toContain(
+      "download.test"
+    );
     f.wrongPdf();
-    expect((await f.call("export_report_pdf", { ...ref, version: 1 })).isError).toBe(true);
+    expect(
+      (await f.call("export_report_pdf", { ...ref, version: 1 })).isError
+    ).toBe(true);
     f.revoke();
-    expect((await f.call("export_report_pdf", { ...ref, version: 1 })).isError).toBe(true);
+    expect(
+      (await f.call("export_report_pdf", { ...ref, version: 1 })).isError
+    ).toBe(true);
     expect(f.writes).toEqual([{ version: 1 }, { version: 1 }]);
   });
 });

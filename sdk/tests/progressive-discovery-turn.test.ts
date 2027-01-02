@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  dynamicTool,
-  jsonSchema,
-  type ModelMessage,
-  type ToolSet,
-} from "ai";
+import { dynamicTool, jsonSchema, type ModelMessage, type ToolSet } from "ai";
 import {
   readDiscoveryMode,
   startProgressiveTurn,
@@ -82,7 +77,10 @@ describe("startProgressiveTurn", () => {
       META_TOOL_SEARCH,
     ]);
     expect(turn.prepareStep(0).activeTools).toContain("tool_1");
-    expect(turn.currentStep()?.shown).toEqual([META_TOOL_SEARCH, META_TOOL_LOAD]);
+    expect(turn.currentStep()?.shown).toEqual([
+      META_TOOL_SEARCH,
+      META_TOOL_LOAD,
+    ]);
   });
 
   it("makes a tool callable on the step after load_mcp_tools loads it", async () => {
@@ -103,9 +101,16 @@ describe("startProgressiveTurn", () => {
   });
 
   it("keeps unloaded calls unavailable when the profile disables them", () => {
-    const turn = startProgressiveTurn({ tools: makeTools(3), mode: true, runUnloadedToolCalls: false });
+    const turn = startProgressiveTurn({
+      tools: makeTools(3),
+      mode: true,
+      runUnloadedToolCalls: false,
+    });
     turn?.prepareStep(0);
-    expect(turn?.currentStep()?.callable).toEqual([META_TOOL_SEARCH, META_TOOL_LOAD]);
+    expect(turn?.currentStep()?.callable).toEqual([
+      META_TOOL_SEARCH,
+      META_TOOL_LOAD,
+    ]);
   });
 
   it("keeps a tool an earlier turn loaded, without forcing another search", () => {
@@ -123,8 +128,17 @@ describe("startProgressiveTurn", () => {
         ],
       },
     ];
-    priorMessages.push({ role: "tool", content: [{ type: "tool-result", toolCallId: "earlier",
-      toolName: META_TOOL_LOAD, output: { type: "json", value: { loaded: [{ name: "tool_2" }] } } }] });
+    priorMessages.push({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "earlier",
+          toolName: META_TOOL_LOAD,
+          output: { type: "json", value: { loaded: [{ name: "tool_2" }] } },
+        },
+      ],
+    });
     const turn = startProgressiveTurn({
       tools,
       mode: true,

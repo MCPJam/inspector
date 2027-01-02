@@ -118,9 +118,12 @@ describe("a sanitized trace contains no raw secret", () => {
   });
   const serialized = JSON.stringify(snapshot);
 
-  it.each(Object.entries(SECRETS))("does not contain the %s", (_name, value) => {
-    expect(serialized).not.toContain(value);
-  });
+  it.each(Object.entries(SECRETS))(
+    "does not contain the %s",
+    (_name, value) => {
+      expect(serialized).not.toContain(value);
+    }
+  );
 
   it("still says enough to debug with", () => {
     // Redaction that produces an empty trace would pass the test above and be
@@ -137,7 +140,7 @@ describe("a sanitized trace contains no raw secret", () => {
       projectOAuthTraceSnapshot({
         sanitize: false,
         state: buildStateWithEverySecret(),
-      }),
+      })
     );
 
     // The inspector's whole purpose locally is to show what actually happened.

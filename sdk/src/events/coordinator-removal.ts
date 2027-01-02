@@ -119,7 +119,10 @@ export async function stepRemoval(
   record: SubscriptionRecord
 ): Promise<StepOutcome> {
   const now = ctx.now();
-  if (record.observedState === "removed" && record.settledRemovalAt !== undefined) {
+  if (
+    record.observedState === "removed" &&
+    record.settledRemovalAt !== undefined
+  ) {
     return ctx.idle();
   }
   const settled: StepOutcome = {

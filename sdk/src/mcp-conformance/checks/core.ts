@@ -7,11 +7,21 @@ import {
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { UTF8_CHECK } from "./messages-utf8.js";
-import { META_KEY_PREFIX_CHECK, pingForMetadata, withRecordedMetaPrefixes } from "./meta-key-prefix-format.js";
-import { META_PREFIX_LABEL_EDGES_CHECK, gradeMetaPrefixLabelEdges } from "./meta-prefix-label-edges.js";
+import {
+  META_KEY_PREFIX_CHECK,
+  pingForMetadata,
+  withRecordedMetaPrefixes,
+} from "./meta-key-prefix-format.js";
+import {
+  META_PREFIX_LABEL_EDGES_CHECK,
+  gradeMetaPrefixLabelEdges,
+} from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { META_PREFIX_CHECK, gradeMetaPrefixes } from "./meta-prefix.js";
-import { META_KEY_NAME_CHECK, withRecordedMetaKeys } from "./meta-key-name-edges.js";
+import {
+  META_KEY_NAME_CHECK,
+  withRecordedMetaKeys,
+} from "./meta-key-name-edges.js";
 import type { ObservedWireMessage } from "../wire-observations.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
@@ -58,9 +68,9 @@ export function templateVariableNames(uriTemplate: string): string[] {
  * argument, or a listed template's own variable. A name the server never
  * declared earns a correct -32602, and that would be MCPJam's mistake.
  */
-function selectCompletionReference(ctx: Parameters<
-  MCPClientCheckDefinition["run"]
->[0]) {
+function selectCompletionReference(
+  ctx: Parameters<MCPClientCheckDefinition["run"]>[0]
+) {
   for (const name of ctx.availablePrompts) {
     const argument = ctx.promptArguments?.[name]?.[0];
     if (argument) {
@@ -106,13 +116,13 @@ export function httpRpcErrorCode(error: unknown): number | undefined {
 function checkCapabilityConsistency(
   caps: Record<string, unknown>,
   ctx: MCPClientCheckContext,
-  mismatches: string[],
+  mismatches: string[]
 ) {
   const hasToolsCap = !!caps.tools;
   const hasTools = ctx.availableTools.length > 0;
   if (hasTools && !hasToolsCap) {
     mismatches.push(
-      "Server returned tools but does not advertise capabilities.tools",
+      "Server returned tools but does not advertise capabilities.tools"
     );
   }
 
@@ -120,7 +130,7 @@ function checkCapabilityConsistency(
   const hasPrompts = ctx.availablePrompts.length > 0;
   if (hasPrompts && !hasPromptsCap) {
     mismatches.push(
-      "Server returned prompts but does not advertise capabilities.prompts",
+      "Server returned prompts but does not advertise capabilities.prompts"
     );
   }
 
@@ -130,7 +140,7 @@ function checkCapabilityConsistency(
     ctx.availableResourceTemplates.length > 0;
   if (hasResources && !hasResourcesCap) {
     mismatches.push(
-      "Server returned resources but does not advertise capabilities.resources",
+      "Server returned resources but does not advertise capabilities.resources"
     );
   }
 }
@@ -149,7 +159,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return failedResult(
           this,
           durationMs,
-          "Initialization info is unavailable after connecting to the server",
+          "Initialization info is unavailable after connecting to the server"
         );
       }
 
@@ -201,7 +211,8 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
           skipReason: "not-applicable" as const,
           durationMs: 0,
           error: {
-            message: "Server does not advertise the optional logging capability",
+            message:
+              "Server does not advertise the optional logging capability",
           },
         };
       }
@@ -234,7 +245,10 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       "Servers that send log messages must declare the logging capability.",
     async run(ctx) {
       const startedAt = Date.now();
-      const probe = ownOrShared(ctx.config.loggingCapabilityProbe, ctx.config.logProbe);
+      const probe = ownOrShared(
+        ctx.config.loggingCapabilityProbe,
+        ctx.config.logProbe
+      );
       if (!probe) {
         return couldNotRunResult(
           this,
@@ -353,7 +367,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         // failed listing could be hiding the very prompt or template, so that
         // case stays untested rather than excused.
         const unread = (ctx.unlisted ?? []).some(
-          (listing) => listing === "prompts" || listing === "resourceTemplates",
+          (listing) => listing === "prompts" || listing === "resourceTemplates"
         );
         const listedAny =
           ctx.availablePrompts.length > 0 ||
@@ -386,7 +400,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
             "completion/complete did not return a values array",
             {
               result: result as Record<string, unknown>,
-            },
+            }
           );
         }
 
@@ -415,7 +429,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
               ref: completionReference.ref,
               argument: completionReference.argument,
               error: errorMessage(error),
-            },
+            }
           );
         }
         return caughtErrorResult(
@@ -438,7 +452,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       const completionReference = selectCompletionReference(ctx);
       if (!completionReference) {
         const unread = (ctx.unlisted ?? []).some(
-          (listing) => listing === "prompts" || listing === "resourceTemplates",
+          (listing) => listing === "prompts" || listing === "resourceTemplates"
         );
         const listedAny =
           ctx.availablePrompts.length > 0 ||
@@ -454,7 +468,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
 
       const capabilityDeclared = Boolean(
-        ctx.initializationInfo?.serverCapabilities?.completions,
+        ctx.initializationInfo?.serverCapabilities?.completions
       );
       const details = {
         completionsCapabilityDeclared: capabilityDeclared,
@@ -521,7 +535,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return failedResult(
           this,
           Date.now() - startedAt,
-          "Initialization info is unavailable after connecting to the server",
+          "Initialization info is unavailable after connecting to the server"
         );
       }
 
@@ -532,7 +546,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       const problems: string[] = [];
       if (info.protocolVersion !== ctx.config.protocolVersion) {
         problems.push(
-          `negotiated protocol version ${String(info.protocolVersion)} does not match the pinned ${String(ctx.config.protocolVersion)}`,
+          `negotiated protocol version ${String(info.protocolVersion)} does not match the pinned ${String(ctx.config.protocolVersion)}`
         );
       }
       if (!info.serverCapabilities) {
@@ -553,7 +567,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
           {
             protocolVersion: info.protocolVersion,
             serverVersion: info.serverVersion as Record<string, unknown>,
-          },
+          }
         );
       }
 
@@ -583,7 +597,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return failedResult(
           this,
           Date.now() - startedAt,
-          "Server capabilities are unavailable after initialization",
+          "Server capabilities are unavailable after initialization"
         );
       }
 
@@ -603,7 +617,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
           this,
           Date.now() - startedAt,
           `Capability mismatches: ${mismatches.join("; ")}`,
-          { mismatches, ...details },
+          { mismatches, ...details }
         );
       }
 
@@ -613,7 +627,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return couldNotRunResult(
           this,
           `${unanswered.method} got no usable list to compare with the declaration (${unanswered.message}), so this check could not run`,
-          details,
+          details
         );
       }
 

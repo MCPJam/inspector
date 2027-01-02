@@ -58,7 +58,7 @@ describe("interactive authorization session", () => {
         timeoutMs: 2_000,
         openUrl: async () => {
           await fetch(
-            `${session.redirectUrl}?code=test-code&state=expected-state`,
+            `${session.redirectUrl}?code=test-code&state=expected-state`
           );
         },
       });
@@ -81,7 +81,7 @@ describe("interactive authorization session", () => {
         recordCallbackCodeCount,
         openUrl: async () => {
           await fetch(
-            `${session.redirectUrl}?code=test-code&state=expected-state&code=test-code`,
+            `${session.redirectUrl}?code=test-code&state=expected-state&code=test-code`
           );
         },
       });
@@ -103,7 +103,7 @@ describe("interactive authorization session", () => {
         recordCallbackStateCount,
         openUrl: async () => {
           await fetch(
-            `${session.redirectUrl}?code=test-code&state=expected-state&state=expected-state`,
+            `${session.redirectUrl}?code=test-code&state=expected-state&state=expected-state`
           );
         },
       });
@@ -125,12 +125,12 @@ describe("interactive authorization session", () => {
         recordCallbackStateCount,
         openUrl: async () => {
           await fetch(
-            `${session.redirectUrl}?code=test-code&state=other-state&state=expected-state`,
+            `${session.redirectUrl}?code=test-code&state=other-state&state=expected-state`
           );
         },
       });
       await expect(resultPromise).rejects.toThrow(
-        /Authorization state mismatch/,
+        /Authorization state mismatch/
       );
       expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
     } finally {
@@ -150,12 +150,12 @@ describe("interactive authorization session", () => {
         recordCallbackStateCount,
         openUrl: async () => {
           await fetch(
-            `${session.redirectUrl}?code=test-code&state=wrong-a&state=wrong-b`,
+            `${session.redirectUrl}?code=test-code&state=wrong-a&state=wrong-b`
           );
         },
       });
       await expect(resultPromise).rejects.toThrow(
-        /Authorization state mismatch/,
+        /Authorization state mismatch/
       );
       expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
     } finally {
@@ -193,18 +193,18 @@ describe("interactive authorization session", () => {
           recordCallbackIss,
           openUrl: async () => {
             await fetch(
-              `${session.redirectUrl}?${query}&iss=https%3A%2F%2Fauth.example.com`,
+              `${session.redirectUrl}?${query}&iss=https%3A%2F%2Fauth.example.com`
             );
           },
         });
         await expect(resultPromise).rejects.toThrow(rejection);
         expect(recordCallbackIss).toHaveBeenCalledExactlyOnceWith(
-          "https://auth.example.com",
+          "https://auth.example.com"
         );
       } finally {
         await session.stop();
       }
-    },
+    }
   );
 
   it.each([
@@ -228,7 +228,7 @@ describe("interactive authorization session", () => {
           recordCallbackIss,
           openUrl: async () => {
             await fetch(
-              `${session.redirectUrl}?code=test-code&state=expected-state${issQuery}`,
+              `${session.redirectUrl}?code=test-code&state=expected-state${issQuery}`
             );
           },
         });
@@ -237,7 +237,7 @@ describe("interactive authorization session", () => {
       } finally {
         await session.stop();
       }
-    },
+    }
   );
 
   it("surfaces OAuth error responses from the callback without waiting for timeout", async () => {

@@ -3,7 +3,13 @@ import { z } from "zod";
 import type { PlatformReportPlanningGoals } from "../../platform/report-types.js";
 import { appOnly, readOnly, reportResult } from "../report-plugin.js";
 import { readReport, reportRef } from "./read.js";
-import { checkpoint, approvalReceipt, mutation, status, type ReportClientResolver } from "./research.js";
+import {
+  checkpoint,
+  approvalReceipt,
+  mutation,
+  status,
+  type ReportClientResolver,
+} from "./research.js";
 import type { ReportConsent } from "./consent.js";
 
 export function reportWorkload(scope: PlatformReportPlanningGoals) {
@@ -18,7 +24,11 @@ export function reportWorkload(scope: PlatformReportPlanningGoals) {
     estimatedCredits: null,
   };
 }
-export function registerLaunch(server: McpServer, resolve: ReportClientResolver, consent: ReportConsent) {
+export function registerLaunch(
+  server: McpServer,
+  resolve: ReportClientResolver,
+  consent: ReportConsent
+) {
   server.registerTool(
     "load_report_planning_choices",
     {
@@ -47,12 +57,20 @@ export function registerLaunch(server: McpServer, resolve: ReportClientResolver,
             .map(({ id, name, role }) => ({ id, name, role })),
           goals: goals.items
             .filter((g) => g.projectId === ref.projectId)
-            .map(({ id, name, goal, personaId }) => ({ id, name, goal, personaId })),
+            .map(({ id, name, goal, personaId }) => ({
+              id,
+              name,
+              goal,
+              personaId,
+            })),
           hosts: hosts.items.map(({ id, name }) => ({ id, name })),
           environments: environments.items
             .filter((e) => e.projectId === ref.projectId)
             .map(({ id, name }) => ({ id, name })),
-          models: models.items.map(({ id, name }) => ({ id, name: name ?? id })),
+          models: models.items.map(({ id, name }) => ({
+            id,
+            name: name ?? id,
+          })),
         },
         "Planning choices loaded."
       );
@@ -79,7 +97,9 @@ export function registerLaunch(server: McpServer, resolve: ReportClientResolver,
         r.planning?.step !== "goals_review" ||
         r.planningRevision !== values.expectedPlanningRevision
       ) {
-        throw new Error("The scope changed. Review the latest saved plan before launching.");
+        throw new Error(
+          "The scope changed. Review the latest saved plan before launching."
+        );
       }
       const work = reportWorkload(r.planning.goals);
       if (!work.goals || !work.clients)
@@ -96,12 +116,19 @@ export function registerLaunch(server: McpServer, resolve: ReportClientResolver,
         `Approve ${work.sessions} paid swarm session${work.sessions === 1 ? "" : "s"} and a separate conformance run for ${r.productName}? ${risk} The credit price is unknown.`,
         receipt,
         async () => {
-          const result = await c.continueReport({ ...values, step: "goals_review", action: "approve" });
+          const result = await c.continueReport({
+            ...values,
+            step: "goals_review",
+            action: "approve",
+          });
           return reportResult(
             {
               ...status(result),
               committed: true,
-              launch: { swarmId: result.launch?.swarmId, conformanceRunId: result.launch?.conformanceRunId },
+              launch: {
+                swarmId: result.launch?.swarmId,
+                conformanceRunId: result.launch?.conformanceRunId,
+              },
             },
             "Evaluation run authorized."
           );

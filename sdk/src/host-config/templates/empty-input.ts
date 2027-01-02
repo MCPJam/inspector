@@ -122,7 +122,9 @@ export function emptyHostConfigInputV2(
     systemPrompt: partial.systemPrompt ?? "",
     temperature: partial.temperature ?? DEFAULT_TEMPERATURE_V2,
     requireToolApproval: partial.requireToolApproval ?? false,
-    ...(partial.requireNativeToolDiscovery !== undefined ? { requireNativeToolDiscovery: partial.requireNativeToolDiscovery } : {}),
+    ...(partial.requireNativeToolDiscovery !== undefined
+      ? { requireNativeToolDiscovery: partial.requireNativeToolDiscovery }
+      : {}),
     // Default ON: every new config respects SEP-1865 visibility filtering
     // unless the template (e.g. Cursor) explicitly opts out. Matches the
     // spec-default behavior.

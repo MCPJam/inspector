@@ -98,12 +98,15 @@ export async function exchangePlatformToken(
 ): Promise<{ accessToken: string; refreshToken?: string; expiresAt?: number }> {
   let response: Response;
   try {
-    response = await awaitWithSignal(fetchFn(tokenEndpoint, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(params).toString(),
-      ...(signal ? { signal } : {}),
-    }), signal);
+    response = await awaitWithSignal(
+      fetchFn(tokenEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(params).toString(),
+        ...(signal ? { signal } : {}),
+      }),
+      signal
+    );
   } catch (error) {
     throw new PlatformAuthConnectionError(
       `${failureMessage} Could not reach ${tokenEndpoint}: ${
@@ -113,17 +116,17 @@ export async function exchangePlatformToken(
     );
   }
 
-  const body = (await awaitWithSignal(response.json().catch(() => null), signal)) as Record<
-    string,
-    unknown
-  > | null;
+  const body = (await awaitWithSignal(
+    response.json().catch(() => null),
+    signal
+  )) as Record<string, unknown> | null;
   if (!response.ok || typeof body?.access_token !== "string") {
     const detail =
       typeof body?.error_description === "string"
         ? body.error_description
         : typeof body?.error === "string"
-        ? body.error
-        : `HTTP ${response.status}`;
+          ? body.error
+          : `HTTP ${response.status}`;
     throw new Error(`${failureMessage} (${detail})`);
   }
 

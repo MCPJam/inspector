@@ -36,7 +36,7 @@ function answers(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     return raw;
@@ -48,12 +48,12 @@ function rejectsAfter(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     throw new SdkError(
       SdkErrorCode.InvalidResult,
-      "Invalid result for prompts/get",
+      "Invalid result for prompts/get"
     );
   };
 }
@@ -131,7 +131,9 @@ describe("prompt-image-data-base64", () => {
 
   it("asks for a login when prompts/get itself is refused", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
-    getPrompt.mockRejectedValue(new MCPAuthError("Authorization required", 401));
+    getPrompt.mockRejectedValue(
+      new MCPAuthError("Authorization required", 401)
+    );
 
     const result = await getCheck().run(context);
 
@@ -246,7 +248,12 @@ describe("prompt-image-data-base64", () => {
     ["a space inside", { data: "SGVs bG8h" }, "invalid", answers],
     ["a line break inside", { data: "SGVs\nbG8h" }, "invalid", answers],
     ["the URL-safe alphabet", { data: "SGV-bG8_" }, "invalid", answers],
-    ["a data: URL", { data: `data:image/png;base64,${PNG}` }, "invalid", answers],
+    [
+      "a data: URL",
+      { data: `data:image/png;base64,${PNG}` },
+      "invalid",
+      answers,
+    ],
     ["a number", { data: 42 }, "invalid", rejectsAfter],
     ["no data", {}, "missing", rejectsAfter],
   ] as const)(
@@ -254,7 +261,7 @@ describe("prompt-image-data-base64", () => {
     async (_case, fields, problem, reply) => {
       const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
       getPrompt.mockImplementation(
-        reply(promptResult({ type: "text", text: "Intro" }, image(fields))),
+        reply(promptResult({ type: "text", text: "Intro" }, image(fields)))
       );
 
       const result = await getCheck().run(context);
@@ -267,13 +274,13 @@ describe("prompt-image-data-base64", () => {
           ],
         },
       });
-    },
+    }
   );
 
   it("fails only the bad image in a mix", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
-      rejectsAfter(promptResult(image({ data: PNG }), image({ data: "@@@" }))),
+      rejectsAfter(promptResult(image({ data: PNG }), image({ data: "@@@" })))
     );
 
     const result = await getCheck().run(context);

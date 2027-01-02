@@ -32,7 +32,7 @@ const byId = (findings: OpenAIReadinessFinding[], id: string) =>
   findings.find((finding) => finding.id === id)!;
 
 function snapshot(
-  overrides: Partial<Parameters<typeof captureOpenAIMetadataSnapshot>[0]> = {},
+  overrides: Partial<Parameters<typeof captureOpenAIMetadataSnapshot>[0]> = {}
 ): OpenAIMetadataSnapshot {
   return captureOpenAIMetadataSnapshot({
     endpointUrl: "https://plugin.example.com/mcp",
@@ -63,11 +63,11 @@ function snapshot(
 
 const grade = (
   published: OpenAIMetadataSnapshot,
-  draft: OpenAIMetadataSnapshot,
+  draft: OpenAIMetadataSnapshot
 ) =>
   runOpenAIReleaseContractChecks(
     { published, draft, hasPublishedVersion: true },
-    STAMP,
+    STAMP
   );
 
 describe("applicability", () => {
@@ -75,23 +75,23 @@ describe("applicability", () => {
     // Nothing was left unverified — there is no contract to break.
     const findings = runOpenAIReleaseContractChecks(
       { hasPublishedVersion: false },
-      STAMP,
+      STAMP
     );
     expect(
-      findings.every((finding) => finding.status === "not-applicable"),
+      findings.every((finding) => finding.status === "not-applicable")
     ).toBe(true);
   });
 
   it("names the snapshot it lacks when a version IS published", () => {
     const findings = runOpenAIReleaseContractChecks(
       { hasPublishedVersion: true, draft: snapshot() },
-      STAMP,
+      STAMP
     );
     expect(
-      findings.every((finding) => finding.status === "not-evaluated"),
+      findings.every((finding) => finding.status === "not-evaluated")
     ).toBe(true);
     expect(
-      (findings[0].details as { missingInput?: string })?.missingInput,
+      (findings[0].details as { missingInput?: string })?.missingInput
     ).toBe("publishedSnapshot");
   });
 });
@@ -102,7 +102,7 @@ describe("an unchanged server", () => {
     expect(byId(findings, "openai.release.origin").status).toBe("satisfied");
     expect(byId(findings, "openai.release.contract").status).toBe("satisfied");
     expect(byId(findings, "openai.release.schema-compatibility").status).toBe(
-      "satisfied",
+      "satisfied"
     );
   });
 
@@ -131,8 +131,8 @@ describe("an unchanged server", () => {
     });
     expect(
       compareOpenAISnapshots(published, draft).filter(
-        (delta) => delta.impact !== "live-compatible",
-      ),
+        (delta) => delta.impact !== "live-compatible"
+      )
     ).toEqual([]);
   });
 
@@ -153,7 +153,7 @@ describe("the delta matrix", () => {
   it("classifies an origin change as a new plugin", () => {
     const findings = grade(
       snapshot(),
-      snapshot({ endpointUrl: "https://plugin2.example.com/mcp" }),
+      snapshot({ endpointUrl: "https://plugin2.example.com/mcp" })
     );
     const origin = byId(findings, "openai.release.origin");
     expect(origin.status).toBe("violated");
@@ -164,10 +164,10 @@ describe("the delta matrix", () => {
   it("treats a port change as an origin change", () => {
     const deltas = compareOpenAISnapshots(
       snapshot(),
-      snapshot({ endpointUrl: "https://plugin.example.com:8443/mcp" }),
+      snapshot({ endpointUrl: "https://plugin.example.com:8443/mcp" })
     );
     expect(deltas.some((delta) => delta.impact === "new-plugin-required")).toBe(
-      true,
+      true
     );
   });
 
@@ -176,7 +176,7 @@ describe("the delta matrix", () => {
     // a routine move.
     const findings = grade(
       snapshot(),
-      snapshot({ endpointUrl: "https://plugin.example.com/mcp/v2" }),
+      snapshot({ endpointUrl: "https://plugin.example.com/mcp/v2" })
     );
     expect(byId(findings, "openai.release.origin").status).toBe("satisfied");
     expect(byId(findings, "openai.release.contract").status).toBe("violated");
@@ -272,7 +272,7 @@ describe("schema compatibility is never decided automatically", () => {
     expect(compatibility.status).toBe("not-evaluated");
     expect(compatibility.class).toBe("manual-review");
     expect(compatibility.notEvaluatedReason).toContain(
-      "tools.get_forecast.inputSchema",
+      "tools.get_forecast.inputSchema"
     );
   });
 
@@ -298,10 +298,10 @@ describe("schema compatibility is never decided automatically", () => {
             annotations: { readOnlyHint: true },
           },
         ],
-      }),
+      })
     );
     expect(
-      deltas.find((delta) => delta.subject.endsWith("outputSchema"))?.impact,
+      deltas.find((delta) => delta.subject.endsWith("outputSchema"))?.impact
     ).toBe("unknown-compatibility");
   });
 });
@@ -330,10 +330,10 @@ describe("live-compatible changes", () => {
             declaredCspDomains: ["cdn.example.com"],
           },
         ],
-      }),
+      })
     );
     expect(
-      deltas.filter((delta) => delta.impact === "live-compatible"),
+      deltas.filter((delta) => delta.impact === "live-compatible")
     ).toEqual([]);
   });
 });

@@ -38,7 +38,9 @@ export class ToolDeclarationCapture {
     signal: AbortSignal | undefined,
     read: () => Promise<T>
   ): Promise<T> {
-    return restricted ? serializeByServer(this, serverId, read, signal) : read();
+    return restricted
+      ? serializeByServer(this, serverId, read, signal)
+      : read();
   }
 
   clear(serverId: string): void {
@@ -132,7 +134,9 @@ export class ToolDeclarationCapture {
           : {}),
         ...(value._meta &&
         typeof value._meta === "object" &&
-        Array.isArray((value._meta as { securitySchemes?: unknown }).securitySchemes)
+        Array.isArray(
+          (value._meta as { securitySchemes?: unknown }).securitySchemes
+        )
           ? {
               _meta: {
                 securitySchemes: (value._meta as { securitySchemes: unknown })

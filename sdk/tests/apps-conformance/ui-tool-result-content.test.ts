@@ -36,7 +36,7 @@ const PLAIN_TOOL = { name: "plain", inputSchema: { type: "object" } };
 const grade = (
   outcomes: UiToolCallOutcome[],
   fixtures = [{ toolName: UI_TOOL }],
-  uiToolNames = [UI_TOOL],
+  uiToolNames = [UI_TOOL]
 ) => gradeUiToolResultContent({ uiToolNames, fixtures, outcomes });
 
 const verdict = (check: { status: string; skipReason?: string } | undefined) =>
@@ -122,11 +122,11 @@ describe("ui-tool-result-content-present: grading", () => {
       const check = grade(
         outcomes,
         [{ toolName: UI_TOOL }, { toolName: "other" }],
-        [UI_TOOL, "other"],
+        [UI_TOOL, "other"]
       );
       expect(check.status).toBe("failed");
       expect(check.error?.message).toBe(
-        "Tool other returned an empty content array. A UI tool must still return at least one content item.",
+        "Tool other returned an empty content array. A UI tool must still return at least one content item."
       );
     }
   });
@@ -138,7 +138,7 @@ describe("ui-tool-result-content-present: grading", () => {
         { toolName: UI_TOOL, error: new MCPAuthError("Unauthorized", 401) },
       ],
       [{ toolName: UI_TOOL }, { toolName: "other" }],
-      [UI_TOOL, "other"],
+      [UI_TOOL, "other"]
     );
     expect(verdict(check)).toBe("could-not-run");
     expect(check.details).toMatchObject({ missingInput: "login" });
@@ -148,7 +148,7 @@ describe("ui-tool-result-content-present: grading", () => {
     const check = grade([], [{ toolName: "plain" }]);
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toBe(
-      '"plain" is not a UI tool on this server, so no UI tool\'s result was seen. Pick a tool that links a UI resource: "show_chart".',
+      '"plain" is not a UI tool on this server, so no UI tool\'s result was seen. Pick a tool that links a UI resource: "show_chart".'
     );
     // Not a setup gap: the UI tool's result went unseen.
     expect(check.details).not.toHaveProperty("missingInput");
@@ -161,7 +161,7 @@ describe("ui-tool-result-content-present: grading", () => {
   it("grades the UI tool and names the other tool when both are given", () => {
     const check = grade(
       [{ toolName: UI_TOOL, result: { content: TEXT } }],
-      [{ toolName: "plain" }, { toolName: UI_TOOL }],
+      [{ toolName: "plain" }, { toolName: UI_TOOL }]
     );
     expect(check.status).toBe("passed");
     expect(check.details).toMatchObject({ notUiTools: ["plain"] });
@@ -185,7 +185,7 @@ describe("ui-tool-result-content-present: grading", () => {
         { toolName: "other", result: { content: [] } },
       ],
       [{ toolName: UI_TOOL }, { toolName: "other" }],
-      [UI_TOOL, "other"],
+      [UI_TOOL, "other"]
     );
     expect(check.status).toBe("failed");
   });
@@ -199,13 +199,13 @@ describe("ui-tool-result-content-present: grading", () => {
       uiToolCalls: [{ toolName: UI_TOOL, result: { content: TEXT } }],
     };
     expect(
-      gradeMCPApps(base).checks.find((check) => check.id === ID)?.status,
+      gradeMCPApps(base).checks.find((check) => check.id === ID)?.status
     ).toBe("passed");
     expect(
       gradeMCPApps({ ...base, checkIds: [ID] }).checks.map((check) => [
         check.id,
         check.status,
-      ]),
+      ])
     ).toEqual([[ID, "passed"]]);
   });
 });
@@ -219,7 +219,7 @@ describe("ui-tool-result-content-present: config", () => {
   it("is accepted by id", () => {
     expect(
       normalizeMCPAppsConformanceConfig({ command: "echo", checkIds: [ID] })
-        .checkIds,
+        .checkIds
     ).toEqual([ID]);
   });
 
@@ -233,7 +233,7 @@ describe("ui-tool-result-content-present: config", () => {
             { toolName: "chart", arguments: { range: "1d" } },
           ],
         },
-      }).fixtures,
+      }).fixtures
     ).toEqual({
       toolCalls: [
         { toolName: "hello-app" },
@@ -241,7 +241,7 @@ describe("ui-tool-result-content-present: config", () => {
       ],
     });
     expect(
-      normalizeMCPAppsConformanceConfig({ command: "echo" }).fixtures,
+      normalizeMCPAppsConformanceConfig({ command: "echo" }).fixtures
     ).toEqual({ toolCalls: [] });
   });
 
@@ -250,13 +250,13 @@ describe("ui-tool-result-content-present: config", () => {
       normalizeMCPAppsConformanceConfig({
         command: "echo",
         fixtures: { toolCalls: [{ toolName: "  " }] },
-      }),
+      })
     ).toThrow("fixtures.toolCalls[0] requires a non-empty toolName");
     expect(() =>
       normalizeMCPAppsConformanceConfig({
         command: "echo",
         fixtures: { toolCalls: [{ toolName: "a", arguments: [] as never }] },
-      }),
+      })
     ).toThrow("fixtures.toolCalls[0].arguments must be an object");
   });
 });
@@ -270,7 +270,7 @@ afterEach(async () => {
 async function runRaw(
   options: RawAppsFixtureOptions,
   config: Record<string, unknown> = {},
-  tools: Record<string, unknown>[] = [PLAIN_TOOL, rawUiTool()],
+  tools: Record<string, unknown>[] = [PLAIN_TOOL, rawUiTool()]
 ): Promise<MCPAppsConformanceResult> {
   const fixture = await serveRawAppsFixture({ tools }, {}, options);
   closers.push(() => fixture.close());
@@ -299,7 +299,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
         fixtures: {
           toolCalls: [{ toolName: UI_TOOL, arguments: { range: "1d" } }],
         },
-      },
+      }
     );
     expect(only(result).status).toBe("passed");
     expect(calls).toEqual([{ name: UI_TOOL, arguments: { range: "1d" } }]);
@@ -327,7 +327,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
     expect(result.passed).toBe(false);
     expect(result.outcome).toBe("failed");
     expect(result.summary).toBe(
-      "0/1 checks passed, 1 failed, 0 could not run, 0 not applicable",
+      "0/1 checks passed, 1 failed, 0 could not run, 0 not applicable"
     );
     expect(scoreFromAppsResult(result)).toMatchObject({
       score: 0,
@@ -349,7 +349,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
     const result = await runRaw(
       { callTool: () => ({ content: TEXT }), calls },
       { fixtures: { toolCalls: [{ toolName: "plain" }] } },
-      [PLAIN_TOOL],
+      [PLAIN_TOOL]
     );
     expect(verdict(only(result))).toBe("not-applicable");
     expect(calls).toEqual([]);
@@ -359,7 +359,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
     const calls: RawAppsFixtureOptions["calls"] = [];
     const result = await runRaw(
       { callTool: () => ({ content: TEXT }), calls },
-      { fixtures: undefined },
+      { fixtures: undefined }
     );
     expect(verdict(only(result))).toBe("not-applicable");
     expect(calls).toEqual([]);
@@ -376,7 +376,7 @@ describe("ui-tool-result-content-present: on the wire", () => {
     const calls: RawAppsFixtureOptions["calls"] = [];
     const result = await runRaw(
       { callTool: () => ({ content: TEXT }), calls },
-      { fixtures: { toolCalls: [{ toolName: "plain" }] } },
+      { fixtures: { toolCalls: [{ toolName: "plain" }] } }
     );
     expect(verdict(only(result))).toBe("could-not-run");
     expect(only(result).error?.message).toContain('"plain" is not a UI tool');
@@ -387,13 +387,15 @@ describe("ui-tool-result-content-present: on the wire", () => {
   it("could not run when the server answers the call with a JSON-RPC error", async () => {
     const result = await runRaw({ callTool: () => undefined });
     expect(verdict(only(result))).toBe("could-not-run");
-    expect(only(result).error?.message).toContain(`Calling "${UI_TOOL}" failed`);
+    expect(only(result).error?.message).toContain(
+      `Calling "${UI_TOOL}" failed`
+    );
   });
 
   it("runs with the other checks in a default run", async () => {
     const result = await runRaw(
       { callTool: () => ({ content: TEXT }) },
-      { checkIds: undefined },
+      { checkIds: undefined }
     );
     expect(result.checks.map((check) => check.id)).toEqual([
       ...MCP_APPS_CHECK_IDS,
@@ -407,11 +409,11 @@ describe("ui-tool-result-content-present: on the wire", () => {
   it("a failing result fails the run and costs a point, like any other check", async () => {
     const failing = await runRaw(
       { callTool: () => ({ content: [] }) },
-      { checkIds: undefined },
+      { checkIds: undefined }
     );
     const without = await runRaw(
       { callTool: () => ({ content: [] }) },
-      { checkIds: MCP_APPS_CHECK_IDS.filter((id) => id !== ID) },
+      { checkIds: MCP_APPS_CHECK_IDS.filter((id) => id !== ID) }
     );
     expect(failing.checks.at(-1)).toMatchObject({ id: ID, status: "failed" });
     expect(failing.outcome).toBe("failed");
@@ -486,13 +488,13 @@ describe("ui-tool-result-content-present: 2025-11-25 and 2026-07-28 clients", ()
     "passes on a UI tool and warns on a plain tool on %s",
     async (version) => {
       const server = http.createServer(
-        toNodeHandler(createFixtureHandler({ apps: true })),
+        toNodeHandler(createFixtureHandler({ apps: true }))
       );
       await new Promise<void>((resolve) =>
-        server.listen(0, "127.0.0.1", resolve),
+        server.listen(0, "127.0.0.1", resolve)
       );
       closers.push(
-        () => new Promise<void>((resolve) => server.close(() => resolve())),
+        () => new Promise<void>((resolve) => server.close(() => resolve()))
       );
       const { port } = server.address() as AddressInfo;
       const run = (toolName: string, args?: Record<string, unknown>) =>
@@ -508,8 +510,8 @@ describe("ui-tool-result-content-present: 2025-11-25 and 2026-07-28 clients", ()
       expect(only(await run("show-widget")).status).toBe("passed");
       expect(only(await run("show-widget-flat")).status).toBe("passed");
       expect(verdict(only(await run("echo", { message: "hi" })))).toBe(
-        "could-not-run",
+        "could-not-run"
       );
-    },
+    }
   );
 });

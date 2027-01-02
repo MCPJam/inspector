@@ -59,7 +59,12 @@ type EvaluateRow = {
     conditions?: Array<
       Pick<
         SuiteGateConditionVerdictV1,
-        "condition" | "status" | "reason" | "observed" | "threshold" | "scorerId"
+        | "condition"
+        | "status"
+        | "reason"
+        | "observed"
+        | "threshold"
+        | "scorerId"
       >
     >;
     policyError?: { reason: string };
@@ -95,7 +100,8 @@ const WAIVER: GateWaiver = {
 };
 
 function suiteReport(outcome: SuiteGateOutcomeV1): SuiteGateReportV1 {
-  const policy = outcome === "not_configured" ? {} : { noGatingScoreErrors: true };
+  const policy =
+    outcome === "not_configured" ? {} : { noGatingScoreErrors: true };
   return {
     schemaVersion: SUITE_GATE_SCHEMA_VERSION,
     evaluatorVersion: SUITE_GATE_EVALUATOR_VERSION,
@@ -173,7 +179,9 @@ describe("gate-policy fixtures — evaluateSuiteGateEvidence", () => {
       expect(report.evaluatorVersion).toBe(SUITE_GATE_EVALUATOR_VERSION);
       expect(report.outcome).toBe(row.expected.outcome);
       if (row.expected.policyError) {
-        expect(report.policyError?.reason).toBe(row.expected.policyError.reason);
+        expect(report.policyError?.reason).toBe(
+          row.expected.policyError.reason
+        );
         return;
       }
       const parsed = parseSuiteGatePolicyForRead(row.policy);
@@ -218,7 +226,11 @@ describe("gate-policy fixtures — composeSuiteGateWithBaseReport", () => {
     const failedBase = {
       outcome: "failed" as const,
       verdicts: [
-        { gate: "minimumPassRate", status: "failed" as const, message: "missed" },
+        {
+          gate: "minimumPassRate",
+          status: "failed" as const,
+          message: "missed",
+        },
       ],
       scoreIntegrity: "valid" as const,
     };
@@ -280,9 +292,9 @@ describe("suite-gate authoring vs read", () => {
     expect(SUITE_GATE_CONDITION_REQUIRED_FIELDS.noGatingScoreErrors).toContain(
       "subject.scores"
     );
-    expect(
-      SUITE_GATE_CONDITION_REQUIRED_FIELDS.maximumPassRateDrop
-    ).toContain("baseline.resolved");
+    expect(SUITE_GATE_CONDITION_REQUIRED_FIELDS.maximumPassRateDrop).toContain(
+      "baseline.resolved"
+    );
   });
 });
 
@@ -319,9 +331,9 @@ describe("CLI flag behavior remains pinned", () => {
     expect(
       policyFromOptions({ minPassRatePercent: "100" }).minimumPassRate
     ).toBe(1);
-    expect(
-      policyFromOptions({ minPassRatePercent: "3" }).minimumPassRate
-    ).toBe(0.03);
+    expect(policyFromOptions({ minPassRatePercent: "3" }).minimumPassRate).toBe(
+      0.03
+    );
   });
 
   it("comparePolicyFromGateOptions still requires a baseline for comparative flags", () => {

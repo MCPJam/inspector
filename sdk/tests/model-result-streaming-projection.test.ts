@@ -1,7 +1,10 @@
 import { stepCountIs, streamText } from "ai";
 import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
-import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/client";
+import type {
+  CallToolResult,
+  ListToolsResult,
+} from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
 import { convertMCPToolsToVercelTools } from "../src/mcp-client-manager/tool-converters.js";
 
@@ -52,35 +55,36 @@ describe("streaming MCP model-result projection", () => {
     const model = new MockLanguageModelV3({
       doStream: async () => {
         requestCount += 1;
-        const chunks: LanguageModelV3StreamPart[] = requestCount === 1
-          ? [
-              { type: "stream-start", warnings: [] },
-              { type: "tool-input-start", id: "call-1", toolName: "probe" },
-              { type: "tool-input-delta", id: "call-1", delta: "{}" },
-              { type: "tool-input-end", id: "call-1" },
-              {
-                type: "tool-call",
-                toolCallId: "call-1",
-                toolName: "probe",
-                input: "{}",
-              },
-              {
-                type: "finish",
-                finishReason: { unified: "tool-calls", raw: "tool_calls" },
-                usage,
-              },
-            ]
-          : [
-              { type: "stream-start", warnings: [] },
-              { type: "text-start", id: "text-1" },
-              { type: "text-delta", id: "text-1", delta: "done" },
-              { type: "text-end", id: "text-1" },
-              {
-                type: "finish",
-                finishReason: { unified: "stop", raw: "stop" },
-                usage,
-              },
-            ];
+        const chunks: LanguageModelV3StreamPart[] =
+          requestCount === 1
+            ? [
+                { type: "stream-start", warnings: [] },
+                { type: "tool-input-start", id: "call-1", toolName: "probe" },
+                { type: "tool-input-delta", id: "call-1", delta: "{}" },
+                { type: "tool-input-end", id: "call-1" },
+                {
+                  type: "tool-call",
+                  toolCallId: "call-1",
+                  toolName: "probe",
+                  input: "{}",
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                  usage,
+                },
+              ]
+            : [
+                { type: "stream-start", warnings: [] },
+                { type: "text-start", id: "text-1" },
+                { type: "text-delta", id: "text-1", delta: "done" },
+                { type: "text-end", id: "text-1" },
+                {
+                  type: "finish",
+                  finishReason: { unified: "stop", raw: "stop" },
+                  usage,
+                },
+              ];
         return { stream: simulateReadableStream({ chunks }) };
       },
     });

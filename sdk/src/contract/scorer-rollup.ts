@@ -112,7 +112,11 @@ export const SCORER_ROLLUP_SCHEMA_ID =
 export const MAX_SCORER_ROLLUP_ENTRIES = 200;
 
 const countSchema = z.number().int().min(0);
-const configuredTrialsCountSchema = z.number().int().min(1).max(MAX_REPETITIONS);
+const configuredTrialsCountSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_REPETITIONS);
 
 // ── configured trial identity ────────────────────────────────────────────────
 
@@ -464,7 +468,10 @@ export const evalScorerRollupSchema =
             `${row.entries.length} stored entries`,
         });
       }
-      if (row.truncation.retained + row.truncation.omitted !== row.truncation.total) {
+      if (
+        row.truncation.retained + row.truncation.omitted !==
+        row.truncation.total
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["truncation", "total"],
@@ -475,7 +482,9 @@ export const evalScorerRollupSchema =
       }
     }
   });
-export type EvalScorerRollupV1 = z.infer<typeof evalScorerRollupStructuralSchema>;
+export type EvalScorerRollupV1 = z.infer<
+  typeof evalScorerRollupStructuralSchema
+>;
 
 export type ScorerRollupScoreIntegrity = NonNullable<
   EvalScorerRollupV1["scoreIntegrity"]
@@ -633,13 +642,15 @@ export function normalizeScorerRollupObservedPopulation(
       const variant = normalizeVariant(row.executionVariant);
       if (variant) normalized.executionVariant = variant;
       if (row.missing !== undefined) normalized.missing = row.missing;
-      if (row.quarantined !== undefined) normalized.quarantined = row.quarantined;
+      if (row.quarantined !== undefined)
+        normalized.quarantined = row.quarantined;
       return normalized;
     })
     .sort((left, right) => {
       const byIdentity = compareCaseVariant(left, right);
       if (byIdentity !== 0) return byIdentity;
-      if (left.countable !== right.countable) return left.countable - right.countable;
+      if (left.countable !== right.countable)
+        return left.countable - right.countable;
       if (left.scored !== right.scored) return left.scored - right.scored;
       if (left.errors !== right.errors) return left.errors - right.errors;
       if (left.skipped !== right.skipped) return left.skipped - right.skipped;
@@ -713,7 +724,10 @@ export function normalizeScorerRollupExecutionIdentity(
           variantSortKey(right.executionVariant)
         );
         if (byVariant !== 0) return byVariant;
-        const byProvider = compareStrings(left.provider ?? "", right.provider ?? "");
+        const byProvider = compareStrings(
+          left.provider ?? "",
+          right.provider ?? ""
+        );
         if (byProvider !== 0) return byProvider;
         const byModel = compareStrings(left.model, right.model);
         if (byModel !== 0) return byModel;
@@ -825,21 +839,15 @@ export function isScorerRollupParityBlocker(
   );
 }
 
-function hasFrozenHost(
-  execution: ScorerRollupExecutionIdentityV1
-): boolean {
+function hasFrozenHost(execution: ScorerRollupExecutionIdentityV1): boolean {
   return execution.hostHarness !== undefined;
 }
 
-function hasFrozenModels(
-  execution: ScorerRollupExecutionIdentityV1
-): boolean {
+function hasFrozenModels(execution: ScorerRollupExecutionIdentityV1): boolean {
   return (execution.effectiveModels?.length ?? 0) > 0;
 }
 
-function hasFrozenServer(
-  execution: ScorerRollupExecutionIdentityV1
-): boolean {
+function hasFrozenServer(execution: ScorerRollupExecutionIdentityV1): boolean {
   return execution.serverEnvironment !== undefined;
 }
 
@@ -992,7 +1000,10 @@ export function scorerRollupParityBlockers(
       pushUnique(blockers, "differentDefinition");
       continue;
     }
-    if (!entry.observedPopulationFingerprint || !sameDefinition.observedPopulationFingerprint) {
+    if (
+      !entry.observedPopulationFingerprint ||
+      !sameDefinition.observedPopulationFingerprint
+    ) {
       pushUnique(blockers, "missingObservedPopulationIdentity");
     } else if (
       entry.observedPopulationFingerprint !==

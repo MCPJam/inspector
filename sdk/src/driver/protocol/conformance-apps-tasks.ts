@@ -43,7 +43,9 @@ export const appsOptions = {
     .object({
       toolCalls: z
         .array(
-          z.object({ toolName: z.string(), arguments: record.optional() }).strict()
+          z
+            .object({ toolName: z.string(), arguments: record.optional() })
+            .strict()
         )
         .optional(),
     })

@@ -50,10 +50,9 @@ const stream = (ctx: DriverContext, ref: HandleRef) =>
 const receiver = (ctx: DriverContext, ref: HandleRef) =>
   ctx.get<EventsConformanceReceiver>(ref, "EventsConformanceReceiver");
 
-export function eventsFromWire<T extends { receiver?: HandleRef; triggerEvent?: CallbackRef }>(
-  ctx: DriverContext,
-  { receiver: receiverRef, triggerEvent, ...rest }: T
-) {
+export function eventsFromWire<
+  T extends { receiver?: HandleRef; triggerEvent?: CallbackRef },
+>(ctx: DriverContext, { receiver: receiverRef, triggerEvent, ...rest }: T) {
   const trigger = triggerEvent ? ctx.callback(triggerEvent) : undefined;
   return {
     ...rest,

@@ -42,14 +42,23 @@ describe("suite-file runner exports", () => {
 
   it("the root entry re-exports the facade", () => {
     const index = readFileSync(join(here, "../src/index.ts"), "utf8");
-    for (const name of ["runSuiteFile", "createSuiteFileRunner", "SuiteFileRunError", "formatLocalEvalRunSummary"]) {
+    for (const name of [
+      "runSuiteFile",
+      "createSuiteFileRunner",
+      "SuiteFileRunError",
+      "formatLocalEvalRunSummary",
+    ]) {
       expect(index).toContain(`  ${name},`);
     }
     expect(index).toContain('} from "./suite-file-run/index.js";');
   });
 
   it("stays out of the browser and contract entries", () => {
-    for (const name of ["runSuiteFile", "createSuiteFileRunner", "SuiteFileRunError"]) {
+    for (const name of [
+      "runSuiteFile",
+      "createSuiteFileRunner",
+      "SuiteFileRunError",
+    ]) {
       expect(name in browser, `browser exports ${name}`).toBe(false);
       expect(name in contract, `contract exports ${name}`).toBe(false);
     }

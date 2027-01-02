@@ -244,12 +244,12 @@ describe("projectMcpToolResultForModel — the rule replaces the App scrub when 
         },
       }
     );
-    expect(await projectMcpToolResultForModel(distinct, appToolMeta, {})).toEqual(
-      {
-        type: "json",
-        value: { content: distinct.content },
-      }
-    );
+    expect(
+      await projectMcpToolResultForModel(distinct, appToolMeta, {})
+    ).toEqual({
+      type: "json",
+      value: { content: distinct.content },
+    });
     expect(
       await projectMcpToolResultForModel(structuredOnly, appToolMeta, {})
     ).toEqual({

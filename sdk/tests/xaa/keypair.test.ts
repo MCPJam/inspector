@@ -49,7 +49,10 @@ describe("xaa-idp-keypair secret loading", () => {
     tempDir = mkdtempSync(path.join(os.tmpdir(), "xaa-idp-secret-"));
     process.env.XAA_IDP_KEY_DIR = tempDir;
     const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    secretPem = pair.privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+    secretPem = pair.privateKey.export({
+      type: "pkcs8",
+      format: "pem",
+    }) as string;
     resetXAAIdpKeyPairForTests();
   });
 
@@ -84,7 +87,7 @@ describe("xaa-idp-keypair secret loading", () => {
 
   it("accepts a base64-encoded PEM secret", () => {
     process.env.XAA_IDP_PRIVATE_KEY = Buffer.from(secretPem, "utf-8").toString(
-      "base64",
+      "base64"
     );
     initXAAIdpKeyPair();
     expect(publishedModulus()).toBe(modulusOf(secretPem));

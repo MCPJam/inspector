@@ -65,13 +65,15 @@ export function interruptedEventsResult(input: {
   const streamFailed = !timedOut && input.streamFailed;
   const reason = streamFailed
     ? "Events result stream interrupted"
-    : timedOut ? "Run timed out" : "Run cancelled";
+    : timedOut
+      ? "Run timed out"
+      : "Run cancelled";
   const triggers = (input.triggers ?? partial?.triggers)?.map((entry) => {
     if (entry.status !== "started" && entry.status !== "pending")
       return { ...entry };
     return {
       ...entry,
-      status: streamFailed ? "uncertain" as const : "cancelled" as const,
+      status: streamFailed ? ("uncertain" as const) : ("cancelled" as const),
       note:
         entry.status === "started"
           ? `${reason} during trigger, outcome unknown`

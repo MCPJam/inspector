@@ -169,8 +169,8 @@ async function postJson(
         typeof parsed.message === "string"
           ? parsed.message
           : typeof parsed.error === "string"
-          ? parsed.error
-          : `Conformance ingest failed (${response.status})`;
+            ? parsed.error
+            : `Conformance ingest failed (${response.status})`;
       throw new Error(message);
     }
     return parsed;

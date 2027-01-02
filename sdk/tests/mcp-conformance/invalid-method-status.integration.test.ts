@@ -69,7 +69,10 @@ async function serve(options: {
         capabilities: {},
         serverInfo: { name: "status-fixture", version: "1.0.0" },
       };
-      if (options.version === "2026-07-28" && message.method === "server/discover") {
+      if (
+        options.version === "2026-07-28" &&
+        message.method === "server/discover"
+      ) {
         return send(200, {
           result: {
             resultType: "complete",
@@ -149,7 +152,7 @@ describe("2026-07-28: an unknown method", () => {
     expect(probe(fixture)).toEqual({ method: UNKNOWN_METHOD, status: 200 });
     expect(check.status).toBe("failed");
     expect(check.error?.message).toBe(
-      "Expected HTTP 404 Not Found with the -32601 error for an unrecognized method (required on 2026-07-28), got HTTP 200",
+      "Expected HTTP 404 Not Found with the -32601 error for an unrecognized method (required on 2026-07-28), got HTTP 200"
     );
     expect(check.details).toMatchObject({
       status: 200,

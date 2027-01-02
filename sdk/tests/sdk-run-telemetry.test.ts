@@ -61,7 +61,11 @@ const mockExecutor = () =>
 
 describe("EvalTest.run", () => {
   const evalTest = (passes: boolean) =>
-    new EvalTest({ id: "c_telemetry", name: "telemetry", test: async () => passes });
+    new EvalTest({
+      id: "c_telemetry",
+      name: "telemetry",
+      test: async () => passes,
+    });
 
   it("sends passed or failed with the iteration count", async () => {
     await evalTest(true).run(mockExecutor(), {

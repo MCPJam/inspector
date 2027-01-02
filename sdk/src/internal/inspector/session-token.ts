@@ -11,7 +11,7 @@ const tokenCache = new Map<string, { token: string; fetchedAt: number }>();
 const tokenRequests = new Map<string, Promise<string>>();
 
 export async function fetchInspectorSessionToken(
-  baseUrl: string,
+  baseUrl: string
 ): Promise<string> {
   const normalizedBaseUrl = normalizeInspectorBaseUrl(baseUrl);
   const cached = tokenCache.get(normalizedBaseUrl);
@@ -27,7 +27,7 @@ export async function fetchInspectorSessionToken(
   const request = fetchFreshInspectorSessionToken(normalizedBaseUrl).finally(
     () => {
       tokenRequests.delete(normalizedBaseUrl);
-    },
+    }
   );
   tokenRequests.set(normalizedBaseUrl, request);
   return request;
@@ -46,7 +46,7 @@ export function clearInspectorSessionTokenCache(baseUrl?: string): void {
 }
 
 async function fetchFreshInspectorSessionToken(
-  normalizedBaseUrl: string,
+  normalizedBaseUrl: string
 ): Promise<string> {
   const endpoint = new URL(normalizedBaseUrl);
   if (!isLoopbackHostname(endpoint.hostname))
@@ -93,13 +93,13 @@ async function fetchFreshInspectorSessionToken(
   } catch (error) {
     throw operationalError(
       "Failed to contact the local Inspector session-token endpoint.",
-      error instanceof Error ? error.message : String(error),
+      error instanceof Error ? error.message : String(error)
     );
   }
 
   if (!response.ok) {
     throw operationalError(
-      `Inspector session-token request failed with ${response.status}.`,
+      `Inspector session-token request failed with ${response.status}.`
     );
   }
 

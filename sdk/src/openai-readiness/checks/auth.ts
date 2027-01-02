@@ -124,7 +124,6 @@ const RUNTIME_CHALLENGE: OpenAICheckDefinition = {
   provenance: "wire",
 };
 
-
 const UNSUPPORTED_FLOWS: OpenAICheckDefinition = {
   id: "openai.auth.unsupported-flows",
   title: "The server does not require a flow public submissions cannot use",
@@ -171,7 +170,7 @@ export interface OpenAIAuthCheckContext {
 export function runOpenAIAuthChecks(
   evidence: OpenAIAuthEvidence | undefined,
   stamp: OpenAICheckStamp,
-  context: OpenAIAuthCheckContext = {},
+  context: OpenAIAuthCheckContext = {}
 ): OpenAIReadinessFinding[] {
   if (!evidence) {
     return ALL.map((definition) =>
@@ -179,8 +178,8 @@ export function runOpenAIAuthChecks(
         definition,
         stamp,
         "this run was given no endpoint to authenticate against",
-        missingInput(OPENAI_READINESS_INPUTS.serverUrl),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.serverUrl)
+      )
     );
   }
 
@@ -222,16 +221,16 @@ export function runOpenAIAuthChecks(
         stamp,
         unauth?.error
           ? `the endpoint could not be reached: ${unauth.error}`
-          : "the endpoint could not be reached",
-      ),
+          : "the endpoint could not be reached"
+      )
     );
   } else if (authless) {
     findings.push(
       notApplicable(
         CHALLENGE_PRESENT,
         stamp,
-        "the endpoint answered an unauthenticated initialize and publishes no resource metadata, so it does not authenticate users",
-      ),
+        "the endpoint answered an unauthenticated initialize and publishes no resource metadata, so it does not authenticate users"
+      )
     );
   } else if (lazyShaped) {
     // Anonymous access allowed, OAuth available. The connect-time 401 this
@@ -243,8 +242,8 @@ export function runOpenAIAuthChecks(
         stamp,
         publishesPrm
           ? "the endpoint serves an unauthenticated initialize and publishes Protected Resource Metadata (anonymous access with OAuth available, the lazy-authentication shape); its sign-in challenge belongs to a protected tool call, graded by openai.auth.runtime-challenge"
-          : "the endpoint serves an unauthenticated initialize and asks for sign-in on a protected tool call (the lazy-authentication shape); that challenge is graded by openai.auth.runtime-challenge",
-      ),
+          : "the endpoint serves an unauthenticated initialize and asks for sign-in on a protected tool call (the lazy-authentication shape); that challenge is graded by openai.auth.runtime-challenge"
+      )
     );
   } else if (unauth.status === 401) {
     const challenge = unauth.wwwAuthenticate ?? unauth.metaWwwAuthenticate;
@@ -257,14 +256,14 @@ export function runOpenAIAuthChecks(
               header: unauth.wwwAuthenticate,
               meta: unauth.metaWwwAuthenticate,
             }),
-            "oauth-conformance:oauth-401-www-authenticate",
+            "oauth-conformance:oauth-401-www-authenticate"
           )
         : violated(
             CHALLENGE_PRESENT,
             stamp,
             "Answer an unauthenticated call with 401 and a WWW-Authenticate challenge naming the resource metadata.",
-            { status: unauth.status },
-          ),
+            { status: unauth.status }
+          )
     );
   } else {
     findings.push(
@@ -272,8 +271,8 @@ export function runOpenAIAuthChecks(
         CHALLENGE_PRESENT,
         stamp,
         `An unauthenticated call answered ${unauth.status}; ChatGPT starts authorization from a 401 challenge.`,
-        { status: unauth.status },
-      ),
+        { status: unauth.status }
+      )
     );
   }
 
@@ -292,16 +291,16 @@ export function runOpenAIAuthChecks(
         notApplicable(
           definition,
           stamp,
-          "the endpoint does not authenticate users, so there is no authorization server to grade",
-        ),
+          "the endpoint does not authenticate users, so there is no authorization server to grade"
+        )
       );
     }
     findings.push(
       notApplicable(
         RUNTIME_CHALLENGE,
         stamp,
-        "the endpoint does not authenticate users",
-      ),
+        "the endpoint does not authenticate users"
+      )
     );
     return findings;
   }
@@ -324,8 +323,8 @@ export function runOpenAIAuthChecks(
           stamp,
           prm?.fetchError
             ? `the resource metadata document could not be fetched: ${prm.fetchError}`
-            : "the endpoint could not be reached, so its resource metadata was never fetched",
-        ),
+            : "the endpoint could not be reached, so its resource metadata was never fetched"
+        )
       );
     } else {
       findings.push(
@@ -333,8 +332,8 @@ export function runOpenAIAuthChecks(
           PRM_DISCOVERABLE,
           stamp,
           "Publish a Protected Resource Metadata document at the well-known path for the endpoint.",
-          { fetchError: prm?.fetchError },
-        ),
+          { fetchError: prm?.fetchError }
+        )
       );
     }
   } else {
@@ -344,8 +343,8 @@ export function runOpenAIAuthChecks(
           discoveredVia: prm.discoveredVia,
           url: prm.url,
         }),
-        "oauth-conformance:oauth-prm-discoverable",
-      ),
+        "oauth-conformance:oauth-prm-discoverable"
+      )
     );
   }
 
@@ -355,7 +354,7 @@ export function runOpenAIAuthChecks(
           PRM_POINTER_USABLE,
           stamp,
           "The challenge's resource_metadata pointer is off-origin or not http(s); no conforming client can follow it.",
-          { rejectedPointer: prm.rejectedPointer },
+          { rejectedPointer: prm.rejectedPointer }
         )
       : prm && prm.discoveredVia !== "not-found"
         ? satisfied(PRM_POINTER_USABLE, stamp, {
@@ -364,8 +363,8 @@ export function runOpenAIAuthChecks(
         : notEvaluated(
             PRM_POINTER_USABLE,
             stamp,
-            "no Protected Resource Metadata document was found, so no pointer was followed",
-          ),
+            "no Protected Resource Metadata document was found, so no pointer was followed"
+          )
   );
 
   // ---------------------------------------------------------- the issuers
@@ -408,7 +407,7 @@ export function runOpenAIAuthChecks(
   const overFetchedIssuers = (
     definition: OpenAICheckDefinition,
     conclusive: OpenAIReadinessFinding,
-    overturnable: boolean,
+    overturnable: boolean
   ): OpenAIReadinessFinding => {
     if (!overturnable) return conclusive;
     if (untested > 0) return notEvaluated(definition, stamp, untestedReason);
@@ -428,8 +427,8 @@ export function runOpenAIAuthChecks(
         notEvaluated(
           definition,
           stamp,
-          "no Protected Resource Metadata document named an authorization server",
-        ),
+          "no Protected Resource Metadata document named an authorization server"
+        )
       );
     }
   } else {
@@ -442,7 +441,7 @@ export function runOpenAIAuthChecks(
               advertised,
               fetched: servers.length,
             }),
-            true,
+            true
           )
         : violated(
             ALL_ISSUERS_RESOLVE,
@@ -458,8 +457,8 @@ export function runOpenAIAuthChecks(
                 issuer: server.issuer,
                 fetchError: server.fetchError,
               })),
-            },
-          ),
+            }
+          )
     );
 
     const withoutS256 = servers
@@ -467,8 +466,8 @@ export function runOpenAIAuthChecks(
       .filter(
         (server) =>
           !stringArray(
-            server.document?.code_challenge_methods_supported,
-          ).includes("S256"),
+            server.document?.code_challenge_methods_supported
+          ).includes("S256")
       );
     findings.push(
       withoutS256.length === 0
@@ -476,9 +475,9 @@ export function runOpenAIAuthChecks(
             PKCE_S256,
             derivedFrom(
               satisfied(PKCE_S256, stamp, { issuers: servers.length }),
-              "oauth-conformance:oauth-pkce-s256",
+              "oauth-conformance:oauth-pkce-s256"
             ),
-            true,
+            true
           )
         : violated(
             PKCE_S256,
@@ -486,8 +485,8 @@ export function runOpenAIAuthChecks(
             `Advertise \`code_challenge_methods_supported: ["S256"]\` on: ${withoutS256
               .map((server) => server.issuer)
               .join(", ")}.`,
-            { issuers: withoutS256.map((server) => server.issuer) },
-          ),
+            { issuers: withoutS256.map((server) => server.issuer) }
+          )
     );
 
     // RFC 9207 matters HERE in a way it does not for a single-issuer host:
@@ -497,14 +496,14 @@ export function runOpenAIAuthChecks(
       .filter(
         (server) =>
           server.document?.authorization_response_iss_parameter_supported !==
-          true,
+          true
       );
     findings.push(
       withoutIss.length === 0
         ? overFetchedIssuers(
             ISSUER_PARAMETER,
             satisfied(ISSUER_PARAMETER, stamp, { issuers: servers.length }),
-            true,
+            true
           )
         : advertised > 1
           ? violated(
@@ -513,21 +512,21 @@ export function runOpenAIAuthChecks(
               `Advertise \`authorization_response_iss_parameter_supported: true\` on: ${withoutIss
                 .map((server) => server.issuer)
                 .join(
-                  ", ",
+                  ", "
                 )}. With more than one issuer a client cannot otherwise tell which one answered.`,
-              { issuers: withoutIss.map((server) => server.issuer) },
+              { issuers: withoutIss.map((server) => server.issuer) }
             )
           : informational(
               ISSUER_PARAMETER,
               stamp,
               { issuers: withoutIss.map((server) => server.issuer) },
-              "This server advertises a single issuer, so RFC 9207 is not load-bearing here; it becomes required if a second is added.",
-            ),
+              "This server advertises a single issuer, so RFC 9207 is not load-bearing here; it becomes required if a second is added."
+            )
     );
 
     // ------------------------------------------------ how a client gets an id
     const anyRegistration = servers.some(
-      (server) => typeof server.document?.registration_endpoint === "string",
+      (server) => typeof server.document?.registration_endpoint === "string"
     );
     // Client ID Metadata Documents are the documented alternative to dynamic
     // registration: a server supporting either is usable without a human
@@ -535,13 +534,13 @@ export function runOpenAIAuthChecks(
     const anyCimd = servers.some((server) =>
       stringArray(
         server.document?.client_id_metadata_document_supported_methods ??
-          server.document?.client_registration_types_supported,
-      ).some((method) => method.toLowerCase().includes("automatic")),
+          server.document?.client_registration_types_supported
+      ).some((method) => method.toLowerCase().includes("automatic"))
     );
     const cimdFlag =
       servers.some(
         (server) =>
-          server.document?.client_id_metadata_document_supported === true,
+          server.document?.client_id_metadata_document_supported === true
       ) || anyCimd;
 
     findings.push(
@@ -558,10 +557,10 @@ export function runOpenAIAuthChecks(
               CLIENT_ACQUISITION,
               stamp,
               "Support dynamic client registration or Client ID Metadata Documents; otherwise every install needs a manual pre-registration step.",
-              { issuers: servers.map((server) => server.issuer) },
+              { issuers: servers.map((server) => server.issuer) }
             ),
-            true,
-          ),
+            true
+          )
     );
 
     // -------------------------------------------------- flows that cannot work
@@ -583,7 +582,7 @@ export function runOpenAIAuthChecks(
         ? overFetchedIssuers(
             UNSUPPORTED_FLOWS,
             satisfied(UNSUPPORTED_FLOWS, stamp),
-            true,
+            true
           )
         : violated(
             UNSUPPORTED_FLOWS,
@@ -596,15 +595,13 @@ export function runOpenAIAuthChecks(
                 issuer: server.issuer,
                 grantTypes: stringArray(server.document?.grant_types_supported),
               })),
-            },
-          ),
+            }
+          )
     );
   }
 
   // ------------------------------------------------------- runtime challenge
-  findings.push(
-    gradeRuntimeChallenge(context.lazyAuthProbe, unauth, stamp),
-  );
+  findings.push(gradeRuntimeChallenge(context.lazyAuthProbe, unauth, stamp));
 
   return findings;
 }
@@ -628,16 +625,18 @@ export function runOpenAIAuthChecks(
 function gradeRuntimeChallenge(
   probe: DirectoryLazyAuthProbeEvidence | undefined,
   unauth: OpenAIAuthEvidence["unauthenticated"],
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding {
   const call = probe?.protectedCall;
   if (!probe || !probe.attempted || !call) {
     const reason = !probe
-      ? 'a mid-session challenge appears only on a protected tool call, and this run did not make one; arm the lazy-auth probe to observe it'
+      ? "a mid-session challenge appears only on a protected tool call, and this run did not make one; arm the lazy-auth probe to observe it"
       : !probe.attempted
         ? `the lazy-auth probe did not run: ${probe.reason ?? "it was refused"}`
         : `the lazy-auth probe made no protected call: ${
-            probe.protectedCallSkipped ?? probe.reason ?? "no protected tool was selected"
+            probe.protectedCallSkipped ??
+            probe.reason ??
+            "no protected tool was selected"
           }`;
     // No `missingInput`: this finding is `recommended`, so it never holds a
     // lane open, and naming the probe in every lane's coverage would read as
@@ -671,14 +670,14 @@ function gradeRuntimeChallenge(
         RUNTIME_CHALLENGE,
         stamp,
         `the protected call to "${call.toolName}" could not be reached${call.error ? `: ${call.error}` : ""}`,
-        details,
+        details
       );
     case "succeeded":
       return notEvaluated(
         RUNTIME_CHALLENGE,
         stamp,
         `"${call.toolName}" ran without credentials, so it produced no challenge to grade; name a tool that requires sign-in`,
-        details,
+        details
       );
     default:
       break;
@@ -690,7 +689,7 @@ function gradeRuntimeChallenge(
       RUNTIME_CHALLENGE,
       stamp,
       `"${call.toolName}" rejected the probe's empty arguments before any authorization decision; name a protected read-only tool that takes no required arguments`,
-      details,
+      details
     );
   }
 
@@ -702,7 +701,7 @@ function gradeRuntimeChallenge(
       call.outcome === "unauthorized"
         ? `"${call.toolName}" refused an unauthenticated call with HTTP 401. OpenAI documents the tool-level sign-in trigger as an isError tool result carrying _meta["mcp/www_authenticate"]; add that to the refusal for ChatGPT.`
         : `"${call.toolName}" refused an unauthenticated call (${call.outcome}${call.status ? `, HTTP ${call.status}` : ""}) without _meta["mcp/www_authenticate"]. ChatGPT reads a tool-level sign-in request only from that key on an isError result.`,
-      details,
+      details
     );
   }
 
@@ -711,7 +710,7 @@ function gradeRuntimeChallenge(
       RUNTIME_CHALLENGE,
       stamp,
       `"${call.toolName}" declares no securitySchemes, so it inherits the server default (unresolved): this run cannot see that default, and ChatGPT acts on the challenge only when the tool's schemes include oauth2. Declare securitySchemes on the tool to make this explicit.`,
-      details,
+      details
     );
   }
   if (!hasOAuth2Scheme(call.schemes)) {
@@ -719,7 +718,7 @@ function gradeRuntimeChallenge(
       RUNTIME_CHALLENGE,
       stamp,
       `"${call.toolName}" returned a _meta challenge but its securitySchemes do not include oauth2. ChatGPT shows its sign-in UI for a _meta challenge only on a tool that declares an oauth2 scheme.`,
-      details,
+      details
     );
   }
   if (!signal.facets.hasErrorParams) {
@@ -727,7 +726,7 @@ function gradeRuntimeChallenge(
       RUNTIME_CHALLENGE,
       stamp,
       `The _meta["mcp/www_authenticate"] challenge on "${call.toolName}" needs both error and error_description before ChatGPT shows sign-in.`,
-      details,
+      details
     );
   }
   return satisfied(RUNTIME_CHALLENGE, stamp, details);

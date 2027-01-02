@@ -31,7 +31,9 @@ export interface LifecycleAdapter {
   makeInbox(clock: { now(): number }): Promise<{
     inbox: InboxPort;
     /** Journal entries for a logical subscription, oldest first. */
-    entries(logicalSubscriptionId: string): Promise<
+    entries(
+      logicalSubscriptionId: string
+    ): Promise<
       Array<{ kind: string; eventId?: string; cursor: string | null }>
     >;
     /** Make the next N appends fail with backpressure. */
@@ -41,7 +43,11 @@ export interface LifecycleAdapter {
 }
 
 type PollPage = {
-  events: Array<{ eventId: string; name?: string; data?: Record<string, unknown> }>;
+  events: Array<{
+    eventId: string;
+    name?: string;
+    data?: Record<string, unknown>;
+  }>;
   cursor?: string | null;
   hasMore?: boolean;
   truncated?: boolean;
@@ -53,7 +59,12 @@ export class ScriptedEventsServer implements EventsRpcPort {
   calls: Array<{ method: string; params: any }> = [];
   pollPages: Array<PollPage | Error> = [];
   subscribeAnswers: Array<
-    | { id: string; refreshBefore: string | null; cursor?: string | null; truncated?: boolean }
+    | {
+        id: string;
+        refreshBefore: string | null;
+        cursor?: string | null;
+        truncated?: boolean;
+      }
     | Error
   > = [];
   unsubscribeAnswers: Array<"removed" | "already-gone" | Error> = [];
@@ -102,14 +113,20 @@ export class ScriptedEventsServer implements EventsRpcPort {
   }
 }
 
-export function rpcError(code: number, message = "error", data?: unknown): Error {
+export function rpcError(
+  code: number,
+  message = "error",
+  data?: unknown
+): Error {
   const error = new Error(message) as Error & { code: number; data?: unknown };
   error.code = code;
   if (data !== undefined) error.data = data;
   return error;
 }
 
-function baseRecord(overrides: Partial<SubscriptionRecord>): SubscriptionRecord {
+function baseRecord(
+  overrides: Partial<SubscriptionRecord>
+): SubscriptionRecord {
   return {
     id: "esub_suite",
     projectId: "proj_1",
@@ -132,7 +149,12 @@ function baseRecord(overrides: Partial<SubscriptionRecord>): SubscriptionRecord 
 export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
   describe(`events coordinator lifecycle — ${adapter.name}`, () => {
     async function setup(options: { maxPagesPerStep?: number } = {}) {
-      const clock = { value: 1_000_000, now() { return this.value; } };
+      const clock = {
+        value: 1_000_000,
+        now() {
+          return this.value;
+        },
+      };
       const harness = await adapter.makeInbox(clock);
       const server = new ScriptedEventsServer();
       const coordinator = new EventsCoordinator({
@@ -181,7 +203,9 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
     });
 
     it("drains hasMore with bounded fairness", async () => {
-      const { server, coordinator, harness } = await setup({ maxPagesPerStep: 2 });
+      const { server, coordinator, harness } = await setup({
+        maxPagesPerStep: 2,
+      });
       server.pollPages.push(
         { events: [{ eventId: "e1" }], cursor: "p1", hasMore: true },
         { events: [{ eventId: "e2" }], cursor: "p2", hasMore: true },
@@ -219,7 +243,9 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       server.pollPages.push({ events: [{ eventId: "e1" }], cursor: "p1" });
       sub = applySubscriptionPatch(sub, await coordinator.step(sub));
       expect(sub.lastCursor).toBe("p1");
-      expect((await harness.entries(sub.id)).map((e) => e.eventId)).toEqual(["e1"]);
+      expect((await harness.entries(sub.id)).map((e) => e.eventId)).toEqual([
+        "e1",
+      ]);
       await harness.close?.();
     });
 
@@ -228,9 +254,15 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       const sub = baseRecord({ lastCursor: "p0" });
       server.pollPages.push({ events: [{ eventId: "e1" }], cursor: "p1" });
       await coordinator.step(sub); // committed to the inbox, patch "lost"
-      server.pollPages.push({ events: [{ eventId: "e1" }, { eventId: "e2" }], cursor: "p2" });
+      server.pollPages.push({
+        events: [{ eventId: "e1" }, { eventId: "e2" }],
+        cursor: "p2",
+      });
       await coordinator.step(sub); // same cursor re-polled
-      expect((await harness.entries(sub.id)).map((e) => e.eventId)).toEqual(["e1", "e2"]);
+      expect((await harness.entries(sub.id)).map((e) => e.eventId)).toEqual([
+        "e1",
+        "e2",
+      ]);
       await harness.close?.();
     });
 
@@ -257,7 +289,10 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       const unauthorized = new Error("Unauthorized");
       unauthorized.name = "UnauthorizedError";
       server.pollPages.push(unauthorized);
-      let sub = applySubscriptionPatch(baseRecord({}), await coordinator.step(baseRecord({})));
+      let sub = applySubscriptionPatch(
+        baseRecord({}),
+        await coordinator.step(baseRecord({}))
+      );
       expect(sub.observedState).toBe("paused_auth");
       expect(sub.nextActionAt).toBe(IDLE_NEXT_ACTION_AT);
       const again = await coordinator.step(sub);
@@ -265,7 +300,10 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       expect(server.count("events/poll")).toBe(1);
       // Forbidden from the events profile is the same condition.
       server.pollPages.push(rpcError(-32012, "Forbidden"));
-      sub = applySubscriptionPatch(baseRecord({}), await coordinator.step(baseRecord({})));
+      sub = applySubscriptionPatch(
+        baseRecord({}),
+        await coordinator.step(baseRecord({}))
+      );
       expect(sub.observedState).toBe("paused_auth");
       await harness.close?.();
     });
@@ -273,12 +311,18 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
     it("stops on terminal errors and backs off on transient ones", async () => {
       const { server, coordinator, harness } = await setup();
       server.pollPages.push(rpcError(-32011, "NotFound", { kind: "event" }));
-      let sub = applySubscriptionPatch(baseRecord({}), await coordinator.step(baseRecord({})));
+      let sub = applySubscriptionPatch(
+        baseRecord({}),
+        await coordinator.step(baseRecord({}))
+      );
       expect(sub.observedState).toBe("error");
       expect(sub.lastError?.retryable).toBe(false);
       expect((await coordinator.step(sub)).action).toBe("idle");
 
-      server.pollPages.push(new Error("socket hang up"), new Error("socket hang up"));
+      server.pollPages.push(
+        new Error("socket hang up"),
+        new Error("socket hang up")
+      );
       sub = baseRecord({});
       const first = await coordinator.step(sub);
       sub = applySubscriptionPatch(sub, first);
@@ -291,21 +335,28 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
     });
 
     it("pins -32011..-32015 to events methods only", async () => {
-      const { classifyEventsRpcError } = await import(
-        "../../src/mcp-client-manager/events-ext-guards.js"
-      );
-      expect(classifyEventsRpcError("events/poll", rpcError(-32013))?.kind).toBe(
-        "ResourceExhausted"
-      );
-      expect(classifyEventsRpcError("tools/call", rpcError(-32013))).toBeUndefined();
-      expect(classifyEventsRpcError("events/poll", rpcError(-32000))).toBeUndefined();
+      const { classifyEventsRpcError } =
+        await import("../../src/mcp-client-manager/events-ext-guards.js");
+      expect(
+        classifyEventsRpcError("events/poll", rpcError(-32013))?.kind
+      ).toBe("ResourceExhausted");
+      expect(
+        classifyEventsRpcError("tools/call", rpcError(-32013))
+      ).toBeUndefined();
+      expect(
+        classifyEventsRpcError("events/poll", rpcError(-32000))
+      ).toBeUndefined();
     });
 
     // ---- webhook ---------------------------------------------------------
 
     it("health-checks a no-expiry grant instead of never looking again", async () => {
       const { server, coordinator, harness } = await setup();
-      server.subscribeAnswers.push({ id: "sub_1", refreshBefore: null, cursor: "w1" });
+      server.subscribeAnswers.push({
+        id: "sub_1",
+        refreshBefore: null,
+        cursor: "w1",
+      });
       const sub = applySubscriptionPatch(
         baseRecord({ mode: "webhook" }),
         await coordinator.step(baseRecord({ mode: "webhook" }))
@@ -327,7 +378,11 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
     it("refreshes before refreshBefore with the persisted cursor", async () => {
       const { clock, server, coordinator, harness } = await setup();
       const grant = new Date(1_000_000 + 10 * 60 * 1000).toISOString();
-      server.subscribeAnswers.push({ id: "sub_1", refreshBefore: grant, cursor: "w1" });
+      server.subscribeAnswers.push({
+        id: "sub_1",
+        refreshBefore: grant,
+        cursor: "w1",
+      });
       let sub = applySubscriptionPatch(
         baseRecord({ mode: "webhook" }),
         await coordinator.step(baseRecord({ mode: "webhook" }))
@@ -335,7 +390,11 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       // 10% of 10 min = 60 s lead.
       expect(sub.nextActionAt).toBe(1_000_000 + 9 * 60 * 1000);
       clock.value = sub.nextActionAt;
-      server.subscribeAnswers.push({ id: "sub_1", refreshBefore: grant, cursor: "w2" });
+      server.subscribeAnswers.push({
+        id: "sub_1",
+        refreshBefore: grant,
+        cursor: "w2",
+      });
       const refreshed = await coordinator.step(sub);
       expect(refreshed.action).toBe("refreshed");
       expect(server.calls.at(-1)!.params.cursor).toBe("w1");
@@ -350,7 +409,9 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       let sub = baseRecord({ mode: "webhook" });
       for (let attempt = 0; attempt < 5; attempt += 1) {
         server.subscribeAnswers.push(
-          rpcError(-32015, "CallbackEndpointError", { reason: "challenge_failed" })
+          rpcError(-32015, "CallbackEndpointError", {
+            reason: "challenge_failed",
+          })
         );
         sub = applySubscriptionPatch(sub, await coordinator.step(sub));
       }
@@ -478,10 +539,15 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       sub = applySubscriptionPatch(sub, await coordinator.step(sub));
       expect(sub.observedState).toBe("active");
       expect(sub.slotId).toBe(dropped!.slotId);
-      expect(server.calls.at(-1)!.params.delivery.url).toBe(dropped!.callbackUrl);
+      expect(server.calls.at(-1)!.params.delivery.url).toBe(
+        dropped!.callbackUrl
+      );
       expect(
         await harness.inbox.findAllocation(
-          computeSlotAllocationKey({ logicalSubscriptionId: sub.id, replaces: null })
+          computeSlotAllocationKey({
+            logicalSubscriptionId: sub.id,
+            replaces: null,
+          })
         )
       ).toMatchObject({ slotId: dropped!.slotId });
       await harness.close?.();
@@ -499,7 +565,9 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       const recovered = await coordinator.step(sub);
       expect(recovered.action).toBe("subscribed");
       expect(recovered.patch.slotId).toBe(lost.patch.slotId);
-      expect(server.calls.at(-1)!.params.delivery.url).toBe(lost.patch.callbackUrl);
+      expect(server.calls.at(-1)!.params.delivery.url).toBe(
+        lost.patch.callbackUrl
+      );
       await harness.close?.();
     });
 
@@ -509,14 +577,20 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       const lost = await coordinator.step(record);
       expect(lost.action).toBe("subscribed");
       // Removed before any step recovered the slot: the record holds none.
-      let sub: SubscriptionRecord = { ...record, desiredState: "removed", generation: 2 };
+      let sub: SubscriptionRecord = {
+        ...record,
+        desiredState: "removed",
+        generation: 2,
+      };
       sub = applySubscriptionPatch(sub, await coordinator.step(sub));
       expect(sub.observedState).toBe("removing");
       expect(server.calls.at(-1)).toMatchObject({
         method: "events/unsubscribe",
         params: { delivery: { url: lost.patch.callbackUrl } },
       });
-      expect((await harness.inbox.getSecret(lost.patch.slotId!)).state).toBe("removed");
+      expect((await harness.inbox.getSecret(lost.patch.slotId!)).state).toBe(
+        "removed"
+      );
       clock.value = sub.nextActionAt;
       server.unsubscribeAnswers.push("already-gone");
       sub = applySubscriptionPatch(sub, await coordinator.step(sub));
@@ -537,7 +611,9 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
         .filter((call) => call.method === "events/unsubscribe")
         .map((call) => call.params.delivery.url);
       expect(unsubscribed).toEqual([sub.callbackUrl]);
-      expect((await harness.inbox.getSecret(sub.slotId!)).state).toBe("removed");
+      expect((await harness.inbox.getSecret(sub.slotId!)).state).toBe(
+        "removed"
+      );
       await harness.close?.();
     });
 
@@ -555,8 +631,13 @@ export function runEventsLifecycleSuite(adapter: LifecycleAdapter): void {
       const unsubscribed = server.calls
         .filter((call) => call.method === "events/unsubscribe")
         .map((call) => call.params.delivery.url);
-      expect(unsubscribed).toEqual([expired.callbackUrl, lost.patch.callbackUrl]);
-      expect((await harness.inbox.getSecret(lost.patch.slotId!)).state).toBe("removed");
+      expect(unsubscribed).toEqual([
+        expired.callbackUrl,
+        lost.patch.callbackUrl,
+      ]);
+      expect((await harness.inbox.getSecret(lost.patch.slotId!)).state).toBe(
+        "removed"
+      );
       await harness.close?.();
     });
 

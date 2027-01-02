@@ -253,7 +253,7 @@ describe("elicitation declared-mode enforcement (-32602)", () => {
 
   function setup(declared: Record<string, unknown> | undefined) {
     const manager = new ElicitationManager();
-    const callback = jest.fn(async () => ({ action: "accept" } as any));
+    const callback = jest.fn(async () => ({ action: "accept" }) as any);
     manager.setGlobalCallback(callback);
     const fake = createHandlerCapturingClient();
     manager.applyToClient("srv", fake.client, declared);
@@ -313,7 +313,7 @@ describe("elicitation declared-mode enforcement (-32602)", () => {
 
   it("enforces declared modes on the server-specific handler branch too", async () => {
     const manager = new ElicitationManager();
-    const handler = jest.fn(async () => ({ action: "accept" } as any));
+    const handler = jest.fn(async () => ({ action: "accept" }) as any);
     manager.setHandler("srv", handler);
     const fake = createHandlerCapturingClient();
     manager.applyToClient("srv", fake.client, { form: {} });
@@ -440,7 +440,7 @@ describe("buildCapabilities elicitation shape", () => {
 
   it("preserves an explicit {form:{},url:{}} verbatim when a callback is registered", () => {
     const manager = new MCPClientManager();
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
     const capabilities = buildCapabilities(manager, "srv", {
       url: "https://example.com/mcp",
@@ -452,7 +452,7 @@ describe("buildCapabilities elicitation shape", () => {
 
   it("preserves a bare {} elicitation verbatim when a callback is registered", () => {
     const manager = new MCPClientManager();
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
     const capabilities = buildCapabilities(manager, "srv", {
       url: "https://example.com/mcp",
@@ -476,7 +476,7 @@ describe("buildCapabilities elicitation shape", () => {
   it("strips elicitation when only a different server has a handler", () => {
     const manager = new MCPClientManager();
     (manager as any).registeredServers.set("other", { config: {}, timeout: 1 });
-    manager.setElicitationHandler("other", () => ({ action: "cancel" } as any));
+    manager.setElicitationHandler("other", () => ({ action: "cancel" }) as any);
 
     const capabilities = buildCapabilities(manager, "srv", {
       url: "https://example.com/mcp",
@@ -497,7 +497,8 @@ describe("non-retryable marker", () => {
     expect(isNonRetryableMarkedError(impostor)).toBe(false);
 
     const polluted = new Error("transient");
-    (polluted as unknown as Record<string, unknown>).__mcpjamNonRetryable = true;
+    (polluted as unknown as Record<string, unknown>).__mcpjamNonRetryable =
+      true;
     expect(isNonRetryableMarkedError(polluted)).toBe(false);
   });
 
@@ -513,7 +514,7 @@ describe("non-retryable marker", () => {
     const error = markNonRetryableError(new Error("verdict"));
     expect(Object.keys(error)).not.toContain("__mcpjamNonRetryable");
     expect(
-      Object.getOwnPropertyNames(error).some((k) => k.includes("Retryable")),
+      Object.getOwnPropertyNames(error).some((k) => k.includes("Retryable"))
     ).toBe(false);
   });
 
@@ -806,7 +807,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("overrides the upstream timeout to base + extension once a handler exists", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 60_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
     const callTool = jest.fn().mockResolvedValue({ content: [] });
     attachClient(manager, callTool);
 
@@ -820,7 +821,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("survives past the base timeout while an elicitation is pending", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 600_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
     let resolveCall!: (value: unknown) => void;
     let received: AbortSignal | undefined;
@@ -850,7 +851,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("still kills a hung server at the base timeout when nothing is pending", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 600_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
     let received: AbortSignal | undefined;
     // A server that never answers, and never elicits: this is the hang the
@@ -882,7 +883,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("aborts when the suspended budget is exhausted", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 10_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
     const callTool = jest.fn(
       (_params: unknown, options: any) =>
@@ -907,7 +908,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("propagates a caller abort through the composed signal", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 600_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
     let received: AbortSignal | undefined;
     const callTool = jest.fn((_params: unknown, options: any) => {
@@ -983,7 +984,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("disposes the watchdog once the call settles", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 600_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
     attachClient(manager, jest.fn().mockResolvedValue({ content: [] }));
     setPending(manager, () => false);
 
@@ -994,7 +995,7 @@ describe("executeTool elicitation-aware timeout", () => {
 
   it("disposes the watchdog when the call throws", async () => {
     const manager = buildManager({ elicitationTimeoutExtensionMs: 600_000 });
-    manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+    manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
     attachClient(
       manager,
       jest
@@ -1010,7 +1011,6 @@ describe("executeTool elicitation-aware timeout", () => {
     expect(jest.getTimerCount()).toBe(before);
   });
 });
-
 
 describe("ElicitationManager pending accounting", () => {
   it("stops counting a handler that never settles, past the age bound", () => {

@@ -77,7 +77,10 @@ describe("uploadLocalEvalRun", () => {
     const reporter = vi.fn(async () => {
       throw new EvalReportingError(
         'DECLARED_SUITE_NOT_FOUND: Suite "checkout-smoke" was not found in this project.',
-        { statusCode: 404, endpoint: "/api/v1/projects/proj_123/eval-ingest/report" }
+        {
+          statusCode: 404,
+          endpoint: "/api/v1/projects/proj_123/eval-ingest/report",
+        }
       );
     });
 
@@ -152,14 +155,15 @@ describe("uploadLocalEvalRun", () => {
 
   it("classifies 404 with code=DECLARED_SUITE_NOT_FOUND (even when omitted from message) as suiteNotFound", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          code: "DECLARED_SUITE_NOT_FOUND",
-          message: "Suite was not found in this project.",
-        }),
-        { status: 404, headers: { "content-type": "application/json" } }
-      )
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            code: "DECLARED_SUITE_NOT_FOUND",
+            message: "Suite was not found in this project.",
+          }),
+          { status: 404, headers: { "content-type": "application/json" } }
+        )
     ) as typeof fetch;
 
     try {
@@ -178,14 +182,16 @@ describe("uploadLocalEvalRun", () => {
 
   it("classifies 409 with DECLARED_SUITE_CASE_NOT_FOUND as caseNotFound with re-register command", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          code: "DECLARED_SUITE_CASE_NOT_FOUND",
-          message: 'Case "c_new" is not registered in suite "checkout-smoke".',
-        }),
-        { status: 409, headers: { "content-type": "application/json" } }
-      )
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            code: "DECLARED_SUITE_CASE_NOT_FOUND",
+            message:
+              'Case "c_new" is not registered in suite "checkout-smoke".',
+          }),
+          { status: 409, headers: { "content-type": "application/json" } }
+        )
     ) as typeof fetch;
 
     try {
@@ -226,7 +232,10 @@ describe("uploadLocalEvalRun", () => {
 
     expect(first.status).toBe("keptLocal");
     expect(second.status).toBe("uploaded");
-    expect(seenExternalRunIds).toEqual(["local-run-uuid-1", "local-run-uuid-1"]);
+    expect(seenExternalRunIds).toEqual([
+      "local-run-uuid-1",
+      "local-run-uuid-1",
+    ]);
   });
 
   it("builds iterations command alongside trace command", () => {
@@ -254,12 +263,7 @@ describe("secret scrubbing for uploaded results", () => {
 
     addServerConfigSecrets(scrubber, {
       command: "node",
-      args: [
-        "server.js",
-        "--api-key",
-        argSecret,
-        `--token=${eqArgSecret}`,
-      ],
+      args: ["server.js", "--api-key", argSecret, `--token=${eqArgSecret}`],
       url: `https://svc.example.test/mcp?api_key=${encodeURIComponent(urlToken)}`,
       env: {
         DB_PASS: jsonPass,
@@ -300,9 +304,14 @@ describe("secret scrubbing for uploaded results", () => {
       },
     });
 
-    const dsn = ["postgres", "ql://", "user", ":", "postgres", "@db.local/app"].join(
-      ""
-    );
+    const dsn = [
+      "postgres",
+      "ql://",
+      "user",
+      ":",
+      "postgres",
+      "@db.local/app",
+    ].join("");
     const scrubbed = scrubEvalResultInput(scrubber, {
       caseId: "postgres_smoke",
       caseTitle: "Runs postgres_query",
@@ -343,9 +352,9 @@ describe("secret scrubbing for uploaded results", () => {
 
     expect(scrubbed.caseId).toBe("postgres_smoke");
     expect(scrubbed.actualToolCalls?.[0]?.toolName).toBe("postgres_query");
-    expect(JSON.stringify(scrubbed.actualToolCalls?.[0]?.arguments)).not.toContain(
-      "postgres"
-    );
+    expect(
+      JSON.stringify(scrubbed.actualToolCalls?.[0]?.arguments)
+    ).not.toContain("postgres");
     const traceJson = JSON.stringify(scrubbed.trace);
     expect(traceJson).toContain('"toolName":"postgres_query"');
     expect(traceJson).toContain('"toolCallId":"call_postgres_1"');
@@ -466,8 +475,8 @@ describe("secret scrubbing for uploaded results", () => {
     );
     expect(outHtml).not.toContain(apiSecret);
     expect(outHtml).toContain('const leaked = "[REDACTED]";');
-    expect(JSON.stringify(scrubbed.widgetSnapshots?.[0]?.toolMetadata)).not.toContain(
-      apiSecret
-    );
+    expect(
+      JSON.stringify(scrubbed.widgetSnapshots?.[0]?.toolMetadata)
+    ).not.toContain(apiSecret);
   });
 });

@@ -10,7 +10,8 @@ import { HostRunner } from "../src/HostRunner.js";
 import { releaseMcpjamModelLeases } from "../src/mcpjam-model-lease.js";
 import { judgeScorer } from "../src/scorers/judge-scorer.js";
 
-const PROXY_BASE = "https://proxy.example.com/web/harness/model-proxy/anthropic";
+const PROXY_BASE =
+  "https://proxy.example.com/web/harness/model-proxy/anthropic";
 
 function anthropicOkResponse(model: string, text = "ok"): Response {
   return Response.json({
@@ -234,8 +235,7 @@ describe("AI SDK warning filtering", () => {
 
     const emitActionable = () => {
       const logger = holder.AI_SDK_LOG_WARNINGS as
-        | ((log: AiSdkWarningLog) => void)
-        | undefined;
+        ((log: AiSdkWarningLog) => void) | undefined;
       expect(typeof logger).toBe("function");
       logger?.({
         provider: "anthropic.messages",

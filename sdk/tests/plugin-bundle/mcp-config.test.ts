@@ -304,9 +304,7 @@ describe("stdio server normalization", () => {
   });
 
   it("requires a command", async () => {
-    const parsed = await parsePluginBundle(
-      withMcp({ bad: { type: "stdio" } })
-    );
+    const parsed = await parsePluginBundle(withMcp({ bad: { type: "stdio" } }));
     expect(parsed.skipped).toEqual([
       expect.objectContaining({ key: "bad", kind: "server" }),
     ]);
@@ -591,9 +589,7 @@ describe("secret hygiene", () => {
     }
     expect(JSON.stringify(parsed)).not.toContain("sk-live-abc123");
     expect(
-      parsed.warnings.some(
-        (issue) => issue.code === "MCP_HEADER_VALUE_OMITTED"
-      )
+      parsed.warnings.some((issue) => issue.code === "MCP_HEADER_VALUE_OMITTED")
     ).toBe(true);
   });
 });

@@ -324,8 +324,8 @@ export function createInProcessXaaExecutor(
       init?.redirect === "manual"
         ? "manual"
         : init?.redirect === "follow"
-        ? "follow"
-        : undefined;
+          ? "follow"
+          : undefined;
     // `enforcePublicHost` (the caller-influenced CIMD document fetch) uses the
     // connection-pinned GET: resolve once, reject private/reserved (RFC 6890),
     // and pin the validated IP into the socket so there is no second DNS
@@ -369,10 +369,7 @@ export function createInProcessXaaExecutor(
 function isTokenAuthMethod(
   value: unknown
 ): value is
-  | "client_secret_post"
-  | "client_secret_basic"
-  | "none"
-  | "private_key_jwt" {
+  "client_secret_post" | "client_secret_basic" | "none" | "private_key_jwt" {
   return (
     value === "client_secret_post" ||
     value === "client_secret_basic" ||

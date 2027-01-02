@@ -2,8 +2,7 @@ import type { DeliveryErrorCategory } from "../mcp-client-manager/events-ext-sch
 
 /** The two committed report transitions that a verified webhook may receive. */
 export type PlatformReportEventName =
-  | "report.review_required"
-  | "report.published";
+  "report.review_required" | "report.published";
 
 export type PlatformReportEventScope = {
   projectId: string;

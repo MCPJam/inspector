@@ -275,7 +275,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function boundedString(
   value: unknown,
-  max: number,
+  max: number
 ): { ok: true; value: string } | { ok: false; why: string } {
   if (typeof value !== "string") return { ok: false, why: "is not a string" };
   const trimmed = value.trim();
@@ -312,7 +312,7 @@ export function parseDirectoryObservationEnvelope<
   Id extends string,
 >(
   value: unknown,
-  schema: DirectoryObservationSchema<Kind, Id>,
+  schema: DirectoryObservationSchema<Kind, Id>
 ): DirectoryObservationParseResult<Kind, Id> {
   const root = asRecord(value);
   if (!root) return fail("the envelope is not a JSON object");
@@ -320,8 +320,8 @@ export function parseDirectoryObservationEnvelope<
   if (root.readinessKind !== schema.readinessKind) {
     return fail(
       `envelope readinessKind ${JSON.stringify(
-        root.readinessKind,
-      )} is not ${JSON.stringify(schema.readinessKind)}`,
+        root.readinessKind
+      )} is not ${JSON.stringify(schema.readinessKind)}`
     );
   }
 
@@ -332,8 +332,8 @@ export function parseDirectoryObservationEnvelope<
   ) {
     return fail(
       `observationKind ${JSON.stringify(
-        observationKind,
-      )} is not one of ${schema.observationKinds.join(", ")}`,
+        observationKind
+      )} is not one of ${schema.observationKinds.join(", ")}`
     );
   }
 
@@ -344,22 +344,22 @@ export function parseDirectoryObservationEnvelope<
   if (root.observationSchemaVersion !== schema.schemaVersion) {
     return fail(
       `observationSchemaVersion ${JSON.stringify(
-        root.observationSchemaVersion,
+        root.observationSchemaVersion
       )} is not the ${JSON.stringify(
-        schema.schemaVersion,
-      )} this build understands`,
+        schema.schemaVersion
+      )} this build understands`
     );
   }
 
   const promptVersion = boundedString(
     root.promptVersion,
-    DIRECTORY_OBSERVATION_LIMITS.maxVersionChars,
+    DIRECTORY_OBSERVATION_LIMITS.maxVersionChars
   );
   if (!promptVersion.ok) return fail(`promptVersion ${promptVersion.why}`);
 
   const modelId = boundedString(
     root.modelId,
-    DIRECTORY_OBSERVATION_LIMITS.maxModelIdChars,
+    DIRECTORY_OBSERVATION_LIMITS.maxModelIdChars
   );
   if (!modelId.ok) return fail(`modelId ${modelId.why}`);
 
@@ -373,7 +373,7 @@ export function parseDirectoryObservationEnvelope<
   }
   if (root.observations.length > DIRECTORY_OBSERVATION_LIMITS.maxObservations) {
     return fail(
-      `observations holds ${root.observations.length} entries, over the ${DIRECTORY_OBSERVATION_LIMITS.maxObservations} cap`,
+      `observations holds ${root.observations.length} entries, over the ${DIRECTORY_OBSERVATION_LIMITS.maxObservations} cap`
     );
   }
 
@@ -389,8 +389,8 @@ export function parseDirectoryObservationEnvelope<
     if (typeof id !== "string" || !known.has(id)) {
       return fail(
         `observations[${index}].id ${JSON.stringify(
-          id,
-        )} is not a published observation id`,
+          id
+        )} is not a published observation id`
       );
     }
     // DUPLICATES ARE REFUSED. Two entries for one ID would render as two
@@ -398,14 +398,14 @@ export function parseDirectoryObservationEnvelope<
     // reported twice as a problem twice as large.
     if (seen.has(id)) {
       return fail(
-        `observations[${index}].id ${JSON.stringify(id)} is repeated`,
+        `observations[${index}].id ${JSON.stringify(id)} is repeated`
       );
     }
     seen.add(id);
 
     const summary = boundedString(
       record.summary,
-      DIRECTORY_OBSERVATION_LIMITS.maxSummaryChars,
+      DIRECTORY_OBSERVATION_LIMITS.maxSummaryChars
     );
     if (!summary.ok) {
       return fail(`observations[${index}].summary ${summary.why}`);
@@ -415,13 +415,13 @@ export function parseDirectoryObservationEnvelope<
     if (
       typeof confidence !== "string" ||
       !(DIRECTORY_OBSERVATION_CONFIDENCE as readonly string[]).includes(
-        confidence,
+        confidence
       )
     ) {
       return fail(
         `observations[${index}].confidence ${JSON.stringify(
-          confidence,
-        )} is not low, medium or high`,
+          confidence
+        )} is not low, medium or high`
       );
     }
 
@@ -432,18 +432,18 @@ export function parseDirectoryObservationEnvelope<
     const refs = (rawRefs ?? []) as unknown[];
     if (refs.length > DIRECTORY_OBSERVATION_LIMITS.maxEvidenceRefs) {
       return fail(
-        `observations[${index}].evidenceRefs holds ${refs.length} entries, over the ${DIRECTORY_OBSERVATION_LIMITS.maxEvidenceRefs} cap`,
+        `observations[${index}].evidenceRefs holds ${refs.length} entries, over the ${DIRECTORY_OBSERVATION_LIMITS.maxEvidenceRefs} cap`
       );
     }
     const evidenceRefs: string[] = [];
     for (const [refIndex, ref] of refs.entries()) {
       const bounded = boundedString(
         ref,
-        DIRECTORY_OBSERVATION_LIMITS.maxEvidenceRefChars,
+        DIRECTORY_OBSERVATION_LIMITS.maxEvidenceRefChars
       );
       if (!bounded.ok) {
         return fail(
-          `observations[${index}].evidenceRefs[${refIndex}] ${bounded.why}`,
+          `observations[${index}].evidenceRefs[${refIndex}] ${bounded.why}`
         );
       }
       evidenceRefs.push(bounded.value);
@@ -536,7 +536,7 @@ export function mapObservationsToFindings<
 >(
   envelope: DirectoryObservationEnvelope<string, Id> | undefined,
   catalog: DirectoryObservationCatalog<Lane, SourceRef, Id>,
-  stamp: DirectoryCheckStamp,
+  stamp: DirectoryCheckStamp
 ): DirectoryReadinessFinding<Lane, SourceRef, Capability>[] {
   if (!envelope) return [];
 
@@ -582,8 +582,8 @@ export function mapObservationsToFindings<
           observedAt: envelope.observedAt,
           summary: observation.summary,
         },
-        mapping.remediation ?? observation.summary,
-      ),
+        mapping.remediation ?? observation.summary
+      )
     );
   }
 
@@ -627,15 +627,15 @@ export function observationFailure(
     DirectoryObservationStatus,
     "completed" | "not-requested" | "pending"
   >,
-  detail: string,
+  detail: string
 ): DirectoryObservationState {
   const reason: DirectoryObservationReason =
     status === "ai-unavailable"
       ? "ai_unavailable"
       : status === "billing-blocked"
-      ? "billing_limit_reached"
-      : status === "invalid-output"
-      ? "schema_invalid"
-      : "provider_error";
+        ? "billing_limit_reached"
+        : status === "invalid-output"
+          ? "schema_invalid"
+          : "provider_error";
   return { status, reason, detail };
 }

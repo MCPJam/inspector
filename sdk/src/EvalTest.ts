@@ -16,10 +16,7 @@ import {
   type EvalIdentityOptions,
   type EvalRunContext,
 } from "./eval-run-start.js";
-import type {
-  McpjamAuthContext,
-  McpjamGetAuth,
-} from "./mcpjam-model-lease.js";
+import type { McpjamAuthContext, McpjamGetAuth } from "./mcpjam-model-lease.js";
 import {
   assertEvalCaptureWithinLimit,
   DEFAULT_MAX_CAPTURED_BYTES,
@@ -140,9 +137,7 @@ import { canonicalizeCheckRole } from "./predicates/policy.js";
 
 const fallbackAuthGetters = new WeakMap<McpjamAuthContext, McpjamGetAuth>();
 
-function toMcpjamFallbackAuth(
-  connection: EvalRunContext["connection"]
-):
+function toMcpjamFallbackAuth(connection: EvalRunContext["connection"]):
   | (McpjamAuthContext & {
       project?: string;
       explicit?: boolean;
@@ -991,7 +986,8 @@ export class EvalTest {
           mcpjam: await awaitWithSignal(
             prepareReportingConfig({
               ...options.mcpjam,
-              apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
+              apiKey:
+                options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
             }),
             controller.signal
           ),
@@ -1321,7 +1317,9 @@ export class EvalTest {
             // number over a truncated run means nothing. A gating judge skipped
             // here fails closed by default, which is the correct reading of "the
             // gate never ran".
-            const executionStatus = lastAttemptTimedOut ? "timed_out" : "failed";
+            const executionStatus = lastAttemptTimedOut
+              ? "timed_out"
+              : "failed";
             iteration.executed(attempts, {
               status: controller.signal.aborted ? "cancelled" : executionStatus,
               prompts: failedPromptResults,

@@ -33,7 +33,7 @@ export type OAuthConformanceProfile = z.infer<
  * dropped so partially-filled UI rows don't create `""` headers.
  */
 export function normalizeCustomHeaders(
-  input: OAuthConformanceProfile["customHeaders"] | undefined,
+  input: OAuthConformanceProfile["customHeaders"] | undefined
 ): Record<string, string> | undefined {
   if (!input || input.length === 0) return undefined;
   const headers: Record<string, string> = {};

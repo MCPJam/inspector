@@ -5,13 +5,13 @@ import { resolveToolUiResourceUri } from "../src/widget-runtime/tool-ui-resource
 describe("resolveToolUiResourceUri", () => {
   it("resolves the nested ui.resourceUri", () => {
     expect(
-      resolveToolUiResourceUri({ ui: { resourceUri: "ui://server/app.html" } }),
+      resolveToolUiResourceUri({ ui: { resourceUri: "ui://server/app.html" } })
     ).toBe("ui://server/app.html");
   });
 
   it("resolves the deprecated flat ui/resourceUri", () => {
     expect(
-      resolveToolUiResourceUri({ "ui/resourceUri": "ui://legacy/app.html" }),
+      resolveToolUiResourceUri({ "ui/resourceUri": "ui://legacy/app.html" })
     ).toBe("ui://legacy/app.html");
   });
 
@@ -33,7 +33,7 @@ describe("resolveToolUiResourceUri", () => {
   ])("answers null for %s rather than throwing", (_label, resourceUri) => {
     expect(resolveToolUiResourceUri({ ui: { resourceUri } })).toBeNull();
     expect(
-      resolveToolUiResourceUri({ "ui/resourceUri": resourceUri }),
+      resolveToolUiResourceUri({ "ui/resourceUri": resourceUri })
     ).toBeNull();
   });
 
@@ -45,7 +45,7 @@ describe("resolveToolUiResourceUri", () => {
       resolveToolUiResourceUri({
         ui: { resourceUri: "" },
         "ui/resourceUri": "ui://server/app.html",
-      }),
+      })
     ).toBeNull();
   });
 
@@ -56,7 +56,7 @@ describe("resolveToolUiResourceUri", () => {
   // INSPECTOR-CLIENT-227. Fail here at upgrade time instead of in production.
   it("pins the upstream malformed-URI error message the guard matches on", () => {
     expect(() =>
-      getToolUiResourceUri({ _meta: { ui: { resourceUri: "" } } }),
+      getToolUiResourceUri({ _meta: { ui: { resourceUri: "" } } })
     ).toThrow(/^Invalid UI resource URI:/);
   });
 

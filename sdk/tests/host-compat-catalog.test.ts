@@ -115,10 +115,12 @@ describe("bundledHostCompatCatalog", () => {
   });
 
   it("preserves interactive CLI skills support when parsing the live catalog", () => {
-    const catalog = hostCompatCatalogSchema.parse(clone(bundledHostCompatCatalog()));
-    expect(getCatalogHost(catalog, "claude-code")?.mcpSkillsInteractiveSince).toBe(
-      "2.1.331"
+    const catalog = hostCompatCatalogSchema.parse(
+      clone(bundledHostCompatCatalog())
     );
+    expect(
+      getCatalogHost(catalog, "claude-code")?.mcpSkillsInteractiveSince
+    ).toBe("2.1.331");
   });
 
   it("preserves Copilot vendor-doc evidence without leaking it into host config", () => {
@@ -497,7 +499,10 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
     const hosts = bundled().hostsById;
     const future = { ...minimalHost("future"), harness: "future-runtime" };
     const apps = Object.fromEntries(
-      APP_HARNESS_IDS.map((harness) => [harness, { ...minimalHost(harness), harness }])
+      APP_HARNESS_IDS.map((harness) => [
+        harness,
+        { ...minimalHost(harness), harness },
+      ])
     );
     const parsed = hostCompatCatalogSchema.parse({
       hostsById: { ...hosts, ...apps, future },
@@ -508,8 +513,9 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
 
   it.each([null, 42, "", " "])("rejects malformed harness %j", (harness) => {
     const host = { ...minimalHost("broken"), harness };
-    expect(hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success)
-      .toBe(false);
+    expect(
+      hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success
+    ).toBe(false);
   });
 
   it("strips unknown keys instead of failing", () => {

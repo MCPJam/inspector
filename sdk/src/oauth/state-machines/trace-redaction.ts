@@ -107,7 +107,9 @@ const DESCRIPTIVE_NAME_SUFFIXES = [
 ];
 
 function isDescriptiveName(normalized: string): boolean {
-  return DESCRIPTIVE_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+  return DESCRIPTIVE_NAME_SUFFIXES.some((suffix) =>
+    normalized.endsWith(suffix)
+  );
 }
 
 /**
@@ -127,8 +129,9 @@ function matchesSensitiveName(normalized: string): boolean {
     return false;
   }
   return (
-    /(^|_)(token|secret|password|credential|cookie|auth)(_|$)/.test(normalized) ||
-    /(^|_)api_?key(_|$)/.test(normalized)
+    /(^|_)(token|secret|password|credential|cookie|auth)(_|$)/.test(
+      normalized
+    ) || /(^|_)api_?key(_|$)/.test(normalized)
   );
 }
 
@@ -189,17 +192,16 @@ const CREDENTIAL_PARAM_NAMES =
  */
 const CREDENTIAL_QUERY_PARAM_RE = new RegExp(
   `(^|[^\\w-])((?:[\\w-]*[_-])?(?:${CREDENTIAL_PARAM_NAMES}))=[^&\\s"'<>]+`,
-  "gi",
+  "gi"
 );
-const CREDENTIAL_JSON_FIELD_NAME =
-  `(?:(?:[\\w-]*[_-])?(?:${CREDENTIAL_PARAM_NAMES}))`;
+const CREDENTIAL_JSON_FIELD_NAME = `(?:(?:[\\w-]*[_-])?(?:${CREDENTIAL_PARAM_NAMES}))`;
 const CREDENTIAL_JSON_FIELD_RE = new RegExp(
   `("${CREDENTIAL_JSON_FIELD_NAME}"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`,
-  "gi",
+  "gi"
 );
 const CREDENTIAL_JSON_FIELD_UNTERMINATED_RE = new RegExp(
   `("${CREDENTIAL_JSON_FIELD_NAME}"\\s*:\\s*)"(?:\\\\[\\s\\S]?|[^"\\\\])*$`,
-  "gi",
+  "gi"
 );
 
 /** Default output length of a redacted message. Exported so a test can
@@ -236,7 +238,7 @@ const UNAMBIGUOUS_CREDENTIAL_NAMES =
 
 const CREDENTIAL_ASSIGNMENT_RE = new RegExp(
   `\\b((?:[\\w-]*[_-])?(?:${UNAMBIGUOUS_CREDENTIAL_NAMES}))(\\s*[:=]\\s*)("(?:\\\\.|[^"\\\\])*"|[^&\\s"'<>,;]+)`,
-  "gi",
+  "gi"
 );
 
 /**
@@ -310,7 +312,7 @@ export function sanitizeTraceErrorMessage(
     maxLength?: number;
     /** Scan cap. Raise alongside `maxLength`; see {@link MAX_SCANNED}. */
     maxScanned?: number;
-  } = {},
+  } = {}
 ): string {
   const maxScanned = options.maxScanned ?? MAX_SCANNED;
   const maxReported = options.maxLength ?? MAX_REPORTED;
@@ -332,7 +334,7 @@ export function sanitizeTraceErrorMessage(
     .replace(
       CREDENTIAL_ASSIGNMENT_RE,
       (_match, name: string, separator: string, value: string) =>
-        `${name}${separator}${value.startsWith('"') ? '"[redacted]"' : "[redacted]"}`,
+        `${name}${separator}${value.startsWith('"') ? '"[redacted]"' : "[redacted]"}`
     )
     // 2. ?client_secret=… / &token=… / &state=…
     //
@@ -343,7 +345,7 @@ export function sanitizeTraceErrorMessage(
     // 3a. An echoed `Authorization:` header — redact whatever follows.
     .replace(
       /\b((?:proxy-)?authorization\s*[:=]\s*)(bearer|basic)\s+\S+/gi,
-      "$1$2 [redacted]",
+      "$1$2 [redacted]"
     )
     // 3b. A bare `Bearer <value>` with no header context. This one must not
     // fire on prose — see `isCredentialShapedAuthValue`, which owns that call.
@@ -381,7 +383,7 @@ export type OAuthRequestFields = Record<string, string>;
  * JSON body can be redacted by field name rather than by regex.
  */
 export function parseOAuthRequestFields(
-  body: unknown,
+  body: unknown
 ): OAuthRequestFields | undefined {
   if (!body) return undefined;
 
@@ -457,7 +459,7 @@ function looksLikeRequestFields(fields: OAuthRequestFields): boolean {
     // No `:` — it is not legal in an OAuth parameter name, and allowing it lets
     // `rejected:access_token=…` parse as one "field" whose key is in no
     // sensitive set, losing the redaction the string path would have applied.
-    (key) => key.length <= 64 && /^[A-Za-z0-9_.\-[\]]+$/.test(key),
+    (key) => key.length <= 64 && /^[A-Za-z0-9_.\-[\]]+$/.test(key)
   );
 }
 
@@ -567,7 +569,7 @@ export function sanitizeOAuthTraceValue(value: unknown): unknown {
         return [key, redactSensitiveTraceValue(entryValue)];
       }
       return [key, sanitizeOAuthTraceValue(entryValue)];
-    }),
+    })
   );
 }
 
@@ -580,7 +582,7 @@ function sanitizeOAuthHeaderValue(value: string): string {
 }
 
 export function sanitizeOAuthHeaders(
-  headers: Record<string, string>,
+  headers: Record<string, string>
 ): Record<string, string> {
   return Object.fromEntries(
     Object.entries(headers).map(([key, value]) => {
@@ -588,7 +590,7 @@ export function sanitizeOAuthHeaders(
         return [key, redactSensitiveTraceValue(value)];
       }
       return [key, sanitizeOAuthHeaderValue(value)];
-    }),
+    })
   );
 }
 

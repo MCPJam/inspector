@@ -6,7 +6,10 @@ import { appOnly, readOnly } from "../report-plugin.js";
 import { mutation, type ReportClientResolver } from "./research.js";
 
 export const reportExtensions = {
-  "openai/settings": { readTool: "read_report_settings", updateTool: "update_report_settings" },
+  "openai/settings": {
+    readTool: "read_report_settings",
+    updateTool: "update_report_settings",
+  },
   "openai/mentions": { searchTool: "search_report_mentions" },
 };
 const choice = (row: { name: string; id: string }) => `${row.name} (${row.id})`;
@@ -21,13 +24,27 @@ type Setting = {
   minimum?: number;
   maximum?: number;
 };
-async function settings(c: PlatformApiClient, saved: PlatformReportPreferences) {
+async function settings(
+  c: PlatformApiClient,
+  saved: PlatformReportPreferences
+) {
   const projects = (await c.listProjects({})).items;
   const project = projects.find((p) => p.id === saved.projectId);
-  const hosts = project ? (await c.listHosts({ projectId: project.id })).items : [];
+  const hosts = project
+    ? (await c.listHosts({ projectId: project.id })).items
+    : [];
   const props: Record<string, Setting> = {
-    project: { type: "string", title: "Default project", enum: [unset, ...projects.map(choice)] },
-    sessionsPerGoal: { type: "integer", title: "Sessions per goal and client", minimum: 1, maximum: 5 },
+    project: {
+      type: "string",
+      title: "Default project",
+      enum: [unset, ...projects.map(choice)],
+    },
+    sessionsPerGoal: {
+      type: "integer",
+      title: "Sessions per goal and client",
+      minimum: 1,
+      maximum: 5,
+    },
     judgeModel: { type: "string", title: "Judge model ID (optional)" },
   };
   const values: Record<string, string | boolean | number> = {
@@ -56,12 +73,24 @@ async function settings(c: PlatformApiClient, saved: PlatformReportPreferences) 
         ]
       : []),
   ];
-  return { projects, hosts, data: { schema: { type: "object", properties: props }, values, layout } };
+  return {
+    projects,
+    hosts,
+    data: { schema: { type: "object", properties: props }, values, layout },
+  };
 }
-export function registerReportSettings(server: McpServer, resolve: ReportClientResolver) {
+export function registerReportSettings(
+  server: McpServer,
+  resolve: ReportClientResolver
+) {
   server.registerTool(
     "load_report_defaults",
-    { title: "Load planning defaults", _meta: appOnly, annotations: readOnly, inputSchema: z.strictObject({}) },
+    {
+      title: "Load planning defaults",
+      _meta: appOnly,
+      annotations: readOnly,
+      inputSchema: z.strictObject({}),
+    },
     async () => {
       const defaults = await (await resolve()).getReportPreferences();
       return { content: [], structuredContent: { defaults } };
@@ -74,7 +103,11 @@ export function registerReportSettings(server: McpServer, resolve: ReportClientR
       _meta: appOnly,
       annotations: readOnly,
       inputSchema: z.strictObject({}),
-      outputSchema: z.object({ schema: record, values: valuesSchema, layout: z.array(record) }),
+      outputSchema: z.object({
+        schema: record,
+        values: valuesSchema,
+        layout: z.array(record),
+      }),
     },
     async () => {
       const c = await resolve();
@@ -97,7 +130,9 @@ export function registerReportSettings(server: McpServer, resolve: ReportClientR
       const current = await settings(c, saved);
       if (
         !Object.keys(set).length ||
-        Object.keys(set).some((k) => !Object.hasOwn(current.data.schema.properties, k))
+        Object.keys(set).some(
+          (k) => !Object.hasOwn(current.data.schema.properties, k)
+        )
       )
         throw new Error(
           "Choose a current report default. Refresh the settings to see your available projects and clients."
@@ -105,17 +140,28 @@ export function registerReportSettings(server: McpServer, resolve: ReportClientR
       const patch: Partial<PlatformReportPreferences> = {};
       if (set.project !== undefined) {
         const p = current.projects.find((p) => choice(p) === set.project);
-        if (!p && set.project !== unset) throw new Error("Choose a project you can access.");
+        if (!p && set.project !== unset)
+          throw new Error("Choose a project you can access.");
         patch.projectId = p?.id ?? null;
       }
       if (set.sessionsPerGoal !== undefined)
-        patch.sessionsPerGoal = z.int().min(1).max(5).parse(set.sessionsPerGoal);
+        patch.sessionsPerGoal = z
+          .int()
+          .min(1)
+          .max(5)
+          .parse(set.sessionsPerGoal);
       if (set.judgeModel !== undefined)
-        patch.judgeModel = z.string().trim().max(200).parse(set.judgeModel) || null;
+        patch.judgeModel =
+          z.string().trim().max(200).parse(set.judgeModel) || null;
       const hostKeys = Object.keys(set).filter((k) => k.startsWith("client_"));
       if (hostKeys.length) {
-        if (patch.projectId !== undefined && patch.projectId !== saved.projectId)
-          throw new Error("Save the new project first, then select its clients.");
+        if (
+          patch.projectId !== undefined &&
+          patch.projectId !== saved.projectId
+        )
+          throw new Error(
+            "Save the new project first, then select its clients."
+          );
         const ids = new Set(saved.hostIds);
         for (const key of hostKeys) {
           if (z.boolean().parse(set[key])) ids.add(key.slice(7));
@@ -124,7 +170,10 @@ export function registerReportSettings(server: McpServer, resolve: ReportClientR
         patch.hostIds = [...ids];
       }
       const updated = await settings(c, await c.updateReportPreferences(patch));
-      return { content: [], structuredContent: { values: updated.data.values } };
+      return {
+        content: [],
+        structuredContent: { values: updated.data.values },
+      };
     }
   );
 }

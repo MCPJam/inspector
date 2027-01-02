@@ -35,7 +35,10 @@ function rpcError(code: number | string, message: string): Error {
 const sdkTimeout = () => rpcError("REQUEST_TIMEOUT", "Request timed out");
 
 function fakeManager(getTaskResult: ReturnType<typeof vi.fn>) {
-  return { getTaskResult } as unknown as Pick<MCPClientManager, "getTaskResult">;
+  return { getTaskResult } as unknown as Pick<
+    MCPClientManager,
+    "getTaskResult"
+  >;
 }
 
 function form(property: string, values: string[], message = `${property}?`) {
@@ -156,10 +159,10 @@ describe("TaskInputAnswers", () => {
     });
 
     expect(await answers.handler(form("seat", ["window", "aisle"]))).toEqual(
-      accept({ seat: "aisle" }),
+      accept({ seat: "aisle" })
     );
     expect(await answers.handler(form("meal", ["vegetarian"]))).toEqual(
-      accept({ meal: "vegetarian" }),
+      accept({ meal: "vegetarian" })
     );
     expect(answers.log.map((entry) => entry.key)).toEqual(["seat", "meal"]);
   });
@@ -170,7 +173,7 @@ describe("TaskInputAnswers", () => {
     const answers = new TaskInputAnswers({ seat: accept({ seat: "roof" }) });
 
     expect(await answers.handler(form("seat", ["window", "aisle"]))).toEqual(
-      accept({ seat: "roof" }),
+      accept({ seat: "roof" })
     );
     // Recorded as not fitting, so the report can say which answer to fix.
     expect(answers.log).toEqual([
@@ -194,10 +197,10 @@ describe("TaskInputAnswers", () => {
     } as never;
 
     expect(await answers.handler(optionalNotes)).toEqual(
-      accept({ notes: "none" }),
+      accept({ notes: "none" })
     );
     expect(await answers.handler(form("seat", ["window", "aisle"]))).toEqual(
-      accept({ seat: "aisle" }),
+      accept({ seat: "aisle" })
     );
   });
 
@@ -210,14 +213,14 @@ describe("TaskInputAnswers", () => {
         message: "Sign in on this page",
         url: "https://example.test/consent",
         elicitationId: "e-1",
-      } as never),
+      } as never)
     ).toEqual({ action: "cancel" });
     expect(answers.log).toEqual([
       { message: "Sign in on this page", action: "cancel", mode: "url" },
     ]);
     // The form that comes next still gets its answer.
     expect(await answers.handler(form("seat", ["aisle"]))).toEqual(
-      accept({ seat: "aisle" }),
+      accept({ seat: "aisle" })
     );
   });
 
@@ -231,7 +234,7 @@ describe("TaskInputAnswers", () => {
     });
 
     expect(await answers.handler(form("seat", ["window"]))).toEqual(
-      accept({ seat: "aisle" }),
+      accept({ seat: "aisle" })
     );
     expect(answers.log.map((entry) => entry.key)).toEqual(["seat"]);
   });
@@ -283,7 +286,7 @@ describe("taskInputAnswersFor: when the run declares it will answer", () => {
   const ANSWERS = { seat: accept({ seat: "aisle" }) };
   const config = (
     mcpProtocolVersion: string | undefined,
-    inputResponses?: Record<string, unknown>,
+    inputResponses?: Record<string, unknown>
   ) =>
     normalizeMCPTasksConformanceConfig({
       url: "https://example.test/mcp",
@@ -314,12 +317,15 @@ describe("taskInputAnswersFor: when the run declares it will answer", () => {
   it.each([
     ["the extension wire's revision", "2026-07-28"],
     ["no pin", undefined],
-  ])("leaves %s as it is, and says the answers were not sent", (_label, pin) => {
-    const other = config(pin, ANSWERS);
+  ])(
+    "leaves %s as it is, and says the answers were not sent",
+    (_label, pin) => {
+      const other = config(pin, ANSWERS);
 
-    expect(taskInputAnswersFor(other)).toBeUndefined();
-    expect(answersNeedPin(other)).toBe(true);
-  });
+      expect(taskInputAnswersFor(other)).toBeUndefined();
+      expect(answersNeedPin(other)).toBe(true);
+    }
+  );
 });
 
 describe("serverConfigForAnswers: the client says it can answer", () => {
@@ -331,7 +337,7 @@ describe("serverConfigForAnswers: the client says it can answer", () => {
     // would never be told the client can answer.
     const config = serverConfigForAnswers(
       { ...(base as object), clientCapabilities: { extensions: {} } } as never,
-      answers,
+      answers
     );
 
     expect(config.clientCapabilities).toEqual({
@@ -361,14 +367,16 @@ describe("serverConfigForAnswers: the client says it can answer", () => {
 });
 
 describe("InputRequiredResultLeg: when polling goes on after the call", () => {
-  const run = (leg: InputRequiredResultLeg, getTaskResult: ReturnType<typeof vi.fn>) =>
-    leg.run(fakeManager(getTaskResult), "server", "task-1", 2_000);
+  const run = (
+    leg: InputRequiredResultLeg,
+    getTaskResult: ReturnType<typeof vi.fn>
+  ) => leg.run(fakeManager(getTaskResult), "server", "task-1", 2_000);
 
   it("reads the task again at once when the server returned: the task has ended", async () => {
     const leg = new InputRequiredResultLeg();
 
     expect(await run(leg, vi.fn().mockResolvedValue({ content: [] }))).toBe(
-      "reread",
+      "reread"
     );
     // The final result is in hand, so tasks-inline-result need not ask again.
     expect(leg.returnedResult()).toEqual({ result: { content: [] } });
@@ -378,7 +386,7 @@ describe("InputRequiredResultLeg: when polling goes on after the call", () => {
     const leg = new InputRequiredResultLeg();
 
     expect(
-      await run(leg, vi.fn().mockRejectedValue(rpcError(-32603, "failed"))),
+      await run(leg, vi.fn().mockRejectedValue(rpcError(-32603, "failed")))
     ).toBe("reread");
     expect(leg.returnedResult()).toBeUndefined();
     // Kept, so a task that then reads as failed is graded on it.
@@ -419,9 +427,9 @@ describe("InputRequiredResultLeg: when polling goes on after the call", () => {
     const getTaskResult = vi.fn();
     const leg = new InputRequiredResultLeg();
 
-    expect(await leg.run(fakeManager(getTaskResult), "server", "task-1", 0)).toBe(
-      false,
-    );
+    expect(
+      await leg.run(fakeManager(getTaskResult), "server", "task-1", 0)
+    ).toBe(false);
     expect(getTaskResult).not.toHaveBeenCalled();
     expect(leg.details()).toBeUndefined();
   });
@@ -503,7 +511,7 @@ describe("InputRequiredResultLeg: what the report says", () => {
         result: { content: [] },
         waitedMs: 12,
         answered: [],
-      }),
+      })
     ).toEqual({ outcome: "returned", waitedMs: 12 });
     expect(
       describeResultCall({
@@ -512,7 +520,7 @@ describe("InputRequiredResultLeg: what the report says", () => {
         message: "failed",
         waitedMs: 20,
         answered: [],
-      }),
+      })
     ).toEqual({
       outcome: "error",
       code: -32603,
@@ -525,7 +533,7 @@ describe("InputRequiredResultLeg: what the report says", () => {
         message: "Request timed out",
         waitedMs: 5_000,
         answered: [],
-      }),
+      })
     ).toEqual({
       outcome: "no-answer",
       message: "Request timed out",
@@ -539,14 +547,14 @@ describe("InputRequiredResultLeg: what the report says", () => {
       fakeManager(vi.fn().mockRejectedValue(sdkTimeout())),
       "server",
       "task-1",
-      100,
+      100
     );
 
     expect(leg.details()?.resultWhileInputRequired).toMatchObject({
       answersNotSent: expect.stringContaining("pinned to 2025-11-25"),
     });
     expect(leg.unfinishedReason("failed").message).toContain(
-      "pinned to 2025-11-25",
+      "pinned to 2025-11-25"
     );
   });
 
@@ -557,7 +565,7 @@ describe("InputRequiredResultLeg: what the report says", () => {
         fakeManager(vi.fn().mockRejectedValue(rpcError(-32603, "failed"))),
         "server",
         "task-1",
-        100,
+        100
       );
 
       expect(leg.unfinishedReason("failed")).toEqual({
@@ -575,11 +583,11 @@ describe("InputRequiredResultLeg: what the report says", () => {
           vi.fn().mockImplementation(async () => {
             await answers.handler(form("seat", ["aisle"]));
             throw rpcError(-32603, "failed");
-          }),
+          })
         ),
         "server",
         "task-1",
-        100,
+        100
       );
 
       expect(leg.couldNotAnswer()).toBe(true);
@@ -599,11 +607,11 @@ describe("InputRequiredResultLeg: what the report says", () => {
           vi.fn().mockImplementation(async () => {
             await answers.handler(form("seat", ["aisle"]));
             throw rpcError(-32603, "failed");
-          }),
+          })
         ),
         "server",
         "task-1",
-        100,
+        100
       );
 
       expect(leg.couldNotAnswer()).toBe(false);
@@ -629,11 +637,11 @@ describe("InputRequiredResultLeg: what the report says", () => {
           vi.fn().mockImplementation(async () => {
             await answers.handler(form("meal", ["standard"]));
             throw rpcError(-32603, "failed");
-          }),
+          })
         ),
         "server",
         "task-1",
-        100,
+        100
       );
 
       const reason = leg.unfinishedReason("cancelled");
@@ -655,7 +663,7 @@ describe("TaskOperations.pollToTerminal: one budget for the whole step", () => {
       normalizeMCPTasksConformanceConfig({
         url: "https://example.test/mcp",
         pollTimeoutMs: 2_000,
-      }),
+      })
     );
     const continueAfterInput = vi.fn().mockResolvedValue(false);
 
@@ -664,7 +672,7 @@ describe("TaskOperations.pollToTerminal: one budget for the whole step", () => {
       "server",
       "legacy",
       "task-1",
-      { stopOnInputRequired: true, continueAfterInput },
+      { stopOnInputRequired: true, continueAfterInput }
     );
 
     // Three reads 50 ms apart came out of the 2 s first.
@@ -692,7 +700,7 @@ describe("TaskOperations.pollToTerminal: one budget for the whole step", () => {
       normalizeMCPTasksConformanceConfig({
         url: "https://example.test/mcp",
         pollTimeoutMs: 2_000,
-      }),
+      })
     );
     const startedAt = Date.now();
 
@@ -704,7 +712,7 @@ describe("TaskOperations.pollToTerminal: one budget for the whole step", () => {
       {
         stopOnInputRequired: true,
         continueAfterInput: vi.fn().mockResolvedValue("reread"),
-      },
+      }
     );
 
     expect(polled.task?.status).toBe("completed");
@@ -722,7 +730,7 @@ describe("TaskOperations.pollToTerminal: one budget for the whole step", () => {
       normalizeMCPTasksConformanceConfig({
         url: "https://example.test/mcp",
         pollTimeoutMs: 2_000,
-      }),
+      })
     );
     const continueAfterInput = vi
       .fn()
@@ -734,7 +742,7 @@ describe("TaskOperations.pollToTerminal: one budget for the whole step", () => {
       "server",
       "legacy",
       "task-1",
-      { stopOnInputRequired: true, continueAfterInput },
+      { stopOnInputRequired: true, continueAfterInput }
     );
 
     expect(polled.inputRequired).toBe(true);

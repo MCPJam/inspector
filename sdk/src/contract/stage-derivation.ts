@@ -1170,9 +1170,7 @@ function deriveCall(
   const callPredicates = gatingPredicateResults(e.predicateResults).filter(
     (r) => isCallPredicateKind(r.predicate?.type)
   );
-  const failedCallPredicates = callPredicates.filter(
-    (r) => r.passed === false
-  );
+  const failedCallPredicates = callPredicates.filter((r) => r.passed === false);
   if (failedCallPredicates.length > 0) {
     return row(
       "call",

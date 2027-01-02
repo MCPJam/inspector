@@ -148,8 +148,7 @@ function behaviorHints(tool: Tool): {
   destructive?: boolean;
 } {
   const annotations = tool.annotations as
-    | { readOnlyHint?: unknown; destructiveHint?: unknown }
-    | undefined;
+    { readOnlyHint?: unknown; destructiveHint?: unknown } | undefined;
   return {
     readOnly:
       typeof annotations?.readOnlyHint === "boolean"
@@ -192,7 +191,7 @@ export interface ClaudeToolListingCompleteness {
 export function runClaudeToolChecks(
   tools: Tool[] | undefined,
   stamp: ClaudeCheckStamp,
-  listing?: ClaudeToolListingCompleteness,
+  listing?: ClaudeToolListingCompleteness
 ): ClaudeReadinessFinding[] {
   const definitions = [
     TOOL_NAME_LENGTH,
@@ -221,8 +220,8 @@ export function runClaudeToolChecks(
         // server whose sole problem is "we could not authenticate" got told to
         // run the one probe that must never be aimed at someone else's
         // production server.
-        { missingInput: CLAUDE_TOOL_LISTING_INPUT },
-      ),
+        { missingInput: CLAUDE_TOOL_LISTING_INPUT }
+      )
     );
   }
   // A PARTIAL LISTING GRADES NOTHING — not even the entries that did arrive.
@@ -240,8 +239,8 @@ export function runClaudeToolChecks(
         definition,
         stamp,
         `${why}, so a requirement about every tool cannot be graded`,
-        { missingInput: CLAUDE_TOOL_LISTING_INPUT, toolsRead: tools.length },
-      ),
+        { missingInput: CLAUDE_TOOL_LISTING_INPUT, toolsRead: tools.length }
+      )
     );
   }
 
@@ -250,15 +249,15 @@ export function runClaudeToolChecks(
       notApplicable(
         definition,
         stamp,
-        "the server advertises no tools, so there is nothing to grade",
-      ),
+        "the server advertises no tools, so there is nothing to grade"
+      )
     );
   }
 
   const findings: ClaudeReadinessFinding[] = [];
 
   const overlong = tools.filter(
-    (tool) => tool.name.length > CLAUDE_SUBMISSION_LIMITS.toolNameMaxLength,
+    (tool) => tool.name.length > CLAUDE_SUBMISSION_LIMITS.toolNameMaxLength
   );
   findings.push(
     overlong.length === 0
@@ -267,8 +266,8 @@ export function runClaudeToolChecks(
           TOOL_NAME_LENGTH,
           stamp,
           `Shorten these tool names to ${CLAUDE_SUBMISSION_LIMITS.toolNameMaxLength} characters or fewer.`,
-          { tools: overlong.map((tool) => tool.name) },
-        ),
+          { tools: overlong.map((tool) => tool.name) }
+        )
   );
 
   const untitled = tools.filter((tool) => !annotationTitle(tool)?.trim());
@@ -279,8 +278,8 @@ export function runClaudeToolChecks(
           TOOL_TITLE_PRESENT,
           stamp,
           "Set `annotations.title` on each tool — Claude shows it to users in place of the raw tool name, and its directory does not read a top-level `title`.",
-          { tools: untitled.map((tool) => tool.name) },
-        ),
+          { tools: untitled.map((tool) => tool.name) }
+        )
   );
 
   const unhinted = tools.filter((tool) => {
@@ -294,8 +293,8 @@ export function runClaudeToolChecks(
           TOOL_HINTS_PRESENT,
           stamp,
           "Set `annotations.readOnlyHint` or `annotations.destructiveHint` on each tool so Claude can tell which calls need confirmation.",
-          { tools: unhinted.map((tool) => tool.name) },
-        ),
+          { tools: unhinted.map((tool) => tool.name) }
+        )
   );
 
   // Presence and CONSISTENCY are separate checks. A tool can carry both hints
@@ -312,8 +311,8 @@ export function runClaudeToolChecks(
           TOOL_HINTS_CONSISTENT,
           stamp,
           "A tool cannot be both read-only and destructive; clear whichever hint is wrong.",
-          { tools: contradictory.map((tool) => tool.name) },
-        ),
+          { tools: contradictory.map((tool) => tool.name) }
+        )
   );
 
   // "Demonstrably" — an ENUMERATED operation set with verbs from both sides —
@@ -323,8 +322,12 @@ export function runClaudeToolChecks(
   const catchAll = tools
     .map((tool) => ({ tool, evidence: demonstrableReadWriteVerbs(tool) }))
     .filter(
-      (entry): entry is { tool: Tool; evidence: NonNullable<typeof entry.evidence> } =>
-        entry.evidence !== undefined,
+      (
+        entry
+      ): entry is {
+        tool: Tool;
+        evidence: NonNullable<typeof entry.evidence>;
+      } => entry.evidence !== undefined
     );
   findings.push(
     catchAll.length === 0
@@ -340,15 +343,15 @@ export function runClaudeToolChecks(
               safeValues: entry.evidence.safe,
               unsafeValues: entry.evidence.unsafe,
             })),
-          },
-        ),
+          }
+        )
   );
 
   const freeString = tools
     .map((tool) => ({ tool, parameter: freeStringDispatch(tool) }))
     .filter(
       (entry): entry is { tool: Tool; parameter: string } =>
-        entry.parameter !== undefined,
+        entry.parameter !== undefined
     );
   findings.push(
     freeString.length === 0
@@ -362,8 +365,8 @@ export function runClaudeToolChecks(
               name: entry.tool.name,
               parameter: entry.parameter,
             })),
-          },
-        ),
+          }
+        )
   );
 
   return findings;

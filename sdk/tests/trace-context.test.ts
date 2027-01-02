@@ -54,10 +54,12 @@ describe("parseTraceparent", () => {
   });
 
   it("reads the sampled bit off trace-flags", () => {
-    expect(parseTraceparent(SPEC_TRACEPARENT.replace(/-01$/, "-00"))?.sampled)
-      .toBe(false);
-    expect(parseTraceparent(SPEC_TRACEPARENT.replace(/-01$/, "-03"))?.sampled)
-      .toBe(true);
+    expect(
+      parseTraceparent(SPEC_TRACEPARENT.replace(/-01$/, "-00"))?.sampled
+    ).toBe(false);
+    expect(
+      parseTraceparent(SPEC_TRACEPARENT.replace(/-01$/, "-03"))?.sampled
+    ).toBe(true);
   });
 
   it.each([
@@ -87,7 +89,7 @@ describe("isValidTracestate", () => {
   it("accepts single and multi-member lists", () => {
     expect(isValidTracestate("rojo=00f067aa0ba902b7")).toBe(true);
     expect(isValidTracestate("rojo=00f067aa0ba902b7,congo=t61rcWkgMzE")).toBe(
-      true,
+      true
     );
   });
 
@@ -102,7 +104,10 @@ describe("isValidTracestate", () => {
     ["no key", "=value"],
     ["uppercase key", "Rojo=1"],
     ["an equals sign inside a value", "rojo=a=b"],
-    ["over 32 members", Array.from({ length: 33 }, (_, i) => `k${i}=v`).join(",")],
+    [
+      "over 32 members",
+      Array.from({ length: 33 }, (_, i) => `k${i}=v`).join(","),
+    ],
   ])("rejects %s", (_label, value) => {
     expect(isValidTracestate(value)).toBe(false);
   });
@@ -142,7 +147,7 @@ describe("sanitizeTraceContext", () => {
         traceparent: "not-a-traceparent",
         tracestate: "rojo=1",
         baggage: "userId=alice",
-      }),
+      })
     ).toBeUndefined();
   });
 
@@ -152,7 +157,7 @@ describe("sanitizeTraceContext", () => {
         traceparent: SPEC_TRACEPARENT,
         tracestate: "Rojo=1",
         baggage: "=alice",
-      }),
+      })
     ).toEqual({ traceparent: SPEC_TRACEPARENT });
   });
 
@@ -179,7 +184,7 @@ describe("traceContextToMeta", () => {
         traceparent: SPEC_TRACEPARENT,
         tracestate: "rojo=1",
         baggage: "userId=alice",
-      }),
+      })
     ).toEqual({
       traceparent: SPEC_TRACEPARENT,
       tracestate: "rojo=1",
@@ -196,7 +201,7 @@ describe("extractTraceContext", () => {
         traceparent: SPEC_TRACEPARENT,
         tracestate: "rojo=1",
         baggage: "userId=alice",
-      }),
+      })
     ).toEqual({
       traceparent: SPEC_TRACEPARENT,
       tracestate: "rojo=1",
@@ -212,7 +217,7 @@ describe("extractTraceContext", () => {
     ["a non-string traceparent", { traceparent: 42 }],
   ])("returns undefined for %s", (_label, meta) => {
     expect(
-      extractTraceContext(meta as Record<string, unknown> | undefined | null),
+      extractTraceContext(meta as Record<string, unknown> | undefined | null)
     ).toBeUndefined();
   });
 });

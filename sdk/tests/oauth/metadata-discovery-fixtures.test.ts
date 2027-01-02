@@ -180,7 +180,9 @@ function recordingFetch(fixture: Fixture) {
   return { fetchFn, requests, sentHeaderNames };
 }
 
-async function settle<T>(run: () => Promise<T>): Promise<T | { error: string }> {
+async function settle<T>(
+  run: () => Promise<T>
+): Promise<T | { error: string }> {
   try {
     return await run();
   } catch (error) {
@@ -197,7 +199,10 @@ async function runCaller<T>(
   return { result, requests };
 }
 
-async function probe(fixture: Fixture, protocolVersion: "2025-06-18" | "2025-11-25") {
+async function probe(
+  fixture: Fixture,
+  protocolVersion: "2025-06-18" | "2025-11-25"
+) {
   const { result, requests } = await runCaller(fixture, (fetchFn) =>
     probeMcpServer({ url: fixture.serverUrl, protocolVersion, fetchFn })
   );

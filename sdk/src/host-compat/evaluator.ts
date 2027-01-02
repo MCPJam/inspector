@@ -209,10 +209,10 @@ function laneVerdict(
   const verdict: CompatVerdict = hasBlocker
     ? "blocked"
     : hasDegraded
-    ? "degraded"
-    : unknown
-    ? "unknown"
-    : "works";
+      ? "degraded"
+      : unknown
+        ? "unknown"
+        : "works";
   return {
     verdict,
     provenance: weakestProvenance(laneFindings, baseProvenance),
@@ -239,8 +239,8 @@ export function evaluateHostCompat(
       profile.rendersMcpApps && !profile.rendersOpenAiApps
         ? "Declare an MCP Apps template (`_meta.ui.resourceUri`) alongside the OpenAI one."
         : !profile.rendersMcpApps && profile.rendersOpenAiApps
-        ? "Declare an OpenAI Apps template (`openai/outputTemplate`) alongside the MCP Apps one."
-        : undefined; // host renders neither (CLI) — nothing to declare.
+          ? "Declare an OpenAI Apps template (`openai/outputTemplate`) alongside the MCP Apps one."
+          : undefined; // host renders neither (CLI) — nothing to declare.
 
     // App-only widgets have no text fallback: unrenderable = unusable tool.
     const blockedAppOnly = unrenderable.filter((name) =>

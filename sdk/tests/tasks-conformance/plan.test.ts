@@ -94,9 +94,8 @@ describe("Tasks execution plans", () => {
       "tasks-undeclared-capability-names-requirements",
     ]);
     expect(
-      groups.find((g) =>
-        g.checkIds.includes("tasks-listen-no-progress-or-log")
-      )?.checkIds
+      groups.find((g) => g.checkIds.includes("tasks-listen-no-progress-or-log"))
+        ?.checkIds
     ).toEqual(["tasks-listen-no-progress-or-log"]);
     expect(
       groups.filter((g) => g.inputResponses).map((g) => g.checkIds)
@@ -239,7 +238,11 @@ describe("group report aggregation", () => {
     );
     const result = mergeTasksConformanceResults(
       [first, second],
-      ["tasks-ttl-shape", "tasks-inline-result", "tasks-invalid-task-id-rejected"]
+      [
+        "tasks-ttl-shape",
+        "tasks-inline-result",
+        "tasks-invalid-task-id-rejected",
+      ]
     );
     expect(result.outcome).toBe("incomplete");
     expect(result.checks).toHaveLength(3);

@@ -31,7 +31,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
       const startedAt = Date.now();
       try {
         const refusal = declaredListRefusal(
-          ctx.initializationInfo?.serverCapabilities?.resources !== undefined,
+          ctx.initializationInfo?.serverCapabilities?.resources !== undefined
         );
         const result = await ctx.manager.listResources(
           ctx.serverId,
@@ -55,13 +55,15 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
             `Invalid resource definitions at indexes: ${invalidResources.join(", ")}`,
             {
               resourceCount: result.resources?.length ?? 0,
-            },
+            }
           );
         }
 
         return passedResult(this, Date.now() - startedAt, {
           resourceCount: result.resources?.length ?? 0,
-          resourceUris: (result.resources ?? []).map((resource) => resource.uri),
+          resourceUris: (result.resources ?? []).map(
+            (resource) => resource.uri
+          ),
         });
       } catch (error) {
         return listErrorResult(this, startedAt, error, {
@@ -88,14 +90,14 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
           loginRequiredDetails(listError, {
             accessToken: ctx.config.accessToken,
             headers: ctx.config.customHeaders,
-          }),
+          })
         );
       }
 
       const capabilityMissing = undeclaredCapabilityResult(
         this,
         ctx.initializationInfo?.serverCapabilities,
-        "resources",
+        "resources"
       );
       if (capabilityMissing) return capabilityMissing;
 
@@ -107,7 +109,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
           "Could not list the server's resources, so their URIs went unchecked.",
           listError !== undefined
             ? { listingError: errorMessage(listError) }
-            : undefined,
+            : undefined
         );
       }
 
@@ -115,19 +117,19 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
       if (uris.length === 0) {
         return notApplicableResult(
           this,
-          "The server lists no resources, so there is no URI to check.",
+          "The server lists no resources, so there is no URI to check."
         );
       }
 
       const invalidUris = uris.flatMap((uri, index) =>
-        isRfc3986Uri(uri) ? [] : [{ index, uri }],
+        isRfc3986Uri(uri) ? [] : [{ index, uri }]
       );
       if (invalidUris.length > 0) {
         return failedResult(
           this,
           Date.now() - startedAt,
           "Use a valid URI for each resource listed below.",
-          { invalidUris },
+          { invalidUris }
         );
       }
       return passedResult(this, Date.now() - startedAt, {
