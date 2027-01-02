@@ -39,8 +39,11 @@ vi.mock("@/hooks/useTraceCostEnabled", () => ({
 const query = vi.hoisted(() => ({
   useQuery: vi.fn<(...args: unknown[]) => IterationModelCall[] | undefined>(),
 }));
+const reporter = vi.hoisted(() => ({ reportBoundaryError: vi.fn() }));
 vi.mock("convex/react", () => ({ useQuery: query.useQuery }));
-vi.mock("@/lib/error-reporting", () => ({ reportBoundaryError: vi.fn() }));
+vi.mock("@/lib/error-reporting", () => ({
+  reportBoundaryError: reporter.reportBoundaryError,
+}));
 
 const estimate: ModelCallCostEvidence = {
   calculationVersion: 1,
@@ -104,6 +107,8 @@ describe("TraceCostSummary for an eval iteration", () => {
     cleanup();
     flag.on = true;
     query.useQuery.mockReset();
+    reporter.reportBoundaryError.mockReset();
+    vi.restoreAllMocks();
   });
 
   it("shows the iteration's stored total instead of summing spans", () => {
@@ -189,24 +194,31 @@ describe("TraceCostSummary for an eval iteration", () => {
       "$0.0040",
     );
     expect(screen.queryByTestId("trace-cost-unmatched-calls")).toBeNull();
+    expect(reporter.reportBoundaryError).not.toHaveBeenCalled();
   });
 
-  it("drops calls it loaded once the query fails for the same iteration", () => {
+  it("reports a redacted query failure and drops previously loaded calls", () => {
     query.useQuery.mockReturnValue(calls);
     const { rerender } = render(<Summary spans={spans} iteration={harness} />);
     expect(screen.getByTestId("trace-cost-unmatched-calls")).toBeTruthy();
 
+    const error = new Error(
+      "[CONVEX Q(evalIterationModelCalls:list)] [Request ID: 5eb87f6c9d3ef8d5] Server Error\n  Called by client",
+    );
     query.useQuery.mockImplementation(() => {
-      throw new Error(
-        "[CONVEX Q(evalIterationModelCalls:list)] [Request ID: 1] Server Error",
-      );
+      throw error;
     });
-    vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     rerender(<Summary spans={[...spans]} iteration={harness} />);
 
     expect(screen.queryByTestId("trace-cost-unmatched-calls")).toBeNull();
     expect(screen.getByTestId("trace-cost-summary")).toHaveTextContent(
       "$0.0040",
+    );
+    expect(reporter.reportBoundaryError).toHaveBeenCalledWith(
+      error,
+      expect.anything(),
+      "trace-cost-model-calls",
     );
   });
 

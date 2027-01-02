@@ -5,7 +5,10 @@ import {
   type ModelCallCostEvidence,
   type ModelCostRollup,
 } from "@mcpjam/sdk/browser";
-import { isConvexQueryNotServed } from "@/lib/convex-error";
+import {
+  isConvexQueryNotServed,
+  isConvexQueryUnavailable,
+} from "@/lib/convex-error";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { EvalIteration } from "../types";
 import { COST_SOURCE_LABEL } from "./cost-view";
@@ -143,9 +146,12 @@ export function joinModelCalls(
 }
 
 /**
- * The query is not deployed everywhere yet; until it is, it reads as absent,
- * including a redacted "Server Error" (see `isConvexQueryNotServed`).
+ * Only a known unavailable-query shape is expected; redacted failures may be
+ * real.
  */
 export function isIterationModelCallsUnavailable(error: Error): boolean {
-  return isConvexQueryNotServed(error, ITERATION_MODEL_CALLS_QUERY);
+  return (
+    isConvexQueryUnavailable(error) &&
+    isConvexQueryNotServed(error, ITERATION_MODEL_CALLS_QUERY)
+  );
 }

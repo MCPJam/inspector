@@ -171,7 +171,7 @@ describe("joinModelCalls", () => {
 });
 
 describe("isIterationModelCallsUnavailable", () => {
-  it("matches only this query not being served", () => {
+  it("matches only this query's explicit unavailable shape", () => {
     const q = "[CONVEX Q(evalIterationModelCalls:list)]";
     expect(
       isIterationModelCallsUnavailable(
@@ -180,9 +180,16 @@ describe("isIterationModelCallsUnavailable", () => {
     ).toBe(true);
     expect(
       isIterationModelCallsUnavailable(
-        new Error(`${q} [Request ID: 1] Server Error`),
+        new Error(
+          `${q} [Request ID: 5eb87f6c9d3ef8d5] Server Error\n  Called by client`,
+        ),
       ),
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      isIterationModelCallsUnavailable(
+        new Error("[CONVEX Q(other:list)] Could not find public function"),
+      ),
+    ).toBe(false);
     expect(
       isIterationModelCallsUnavailable(
         new Error("[CONVEX Q(other:list)] Server Error"),
