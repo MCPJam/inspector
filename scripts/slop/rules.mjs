@@ -10,6 +10,7 @@
  * types belongs in ESLint instead.
  */
 
+import { REVIEW_RULES } from "./review-rules.mjs";
 import { parse, typescript, walk } from "./parse.mjs";
 import { extractUiStrings, isUiFile } from "./ui-strings.mjs";
 
@@ -548,6 +549,7 @@ export const RULES = [
     appliesTo: isUiFile,
     count: (text) => countCopy(text, VAGUE_ERROR),
   },
+  ...REVIEW_RULES,
 ];
 
 /** Count every rule that applies to `path`. Rules that do not apply are 0. */
