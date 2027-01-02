@@ -197,7 +197,10 @@ describe("nothing is written until the person says so", () => {
     const bar = screen.getByTestId("suite-settings-commit-bar");
     expect(bar.textContent).toContain("1 unsaved change");
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(bar).toHaveTextContent("Unsaved: Name");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard unsaved changes" }),
+    );
     expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull();
   });
 
@@ -217,7 +220,7 @@ describe("nothing is written until the person says so", () => {
 });
 
 describe("adding a scorer", () => {
-  it("Add assertion appends an assertion and the sheet keeps rendering", async () => {
+  it("Add evaluator appends an assertion and the sheet keeps rendering", async () => {
     // Restored with the scorer table. The test that displaced it asserted the
     // sheet sent `disabledStageChecks` — an argument `applySuiteSettings` has
     // never declared — against a mock that validates nothing, so it certified
@@ -233,7 +236,7 @@ describe("adding a scorer", () => {
     });
     openSettingsRow(container, "checks");
 
-    await user.click(screen.getByRole("button", { name: "Add assertion" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     await user.click(
       await screen.findByTestId("add-step-item-check:noToolErrors"),
     );

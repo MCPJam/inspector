@@ -122,7 +122,7 @@ describe("SuitePassOrFailSection", () => {
     const advisory = renderSection();
     fireEvent.click(
       within(advisory.container).getByRole("button", {
-        name: "Edit evaluators",
+        name: "Expand all",
       }),
     );
     expect(
@@ -142,7 +142,7 @@ describe("SuitePassOrFailSection", () => {
     ) as HTMLElement;
     // The row's control reads Required; it sits on the row itself.
     fireEvent.click(
-      within(gating.container).getByRole("button", { name: "Edit evaluators" }),
+      within(gating.container).getByRole("button", { name: "Expand all" }),
     );
     const judgeRole = group.querySelector('[aria-label="Judge role"]');
     expect(

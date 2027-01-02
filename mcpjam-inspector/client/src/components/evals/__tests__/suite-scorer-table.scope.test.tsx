@@ -145,7 +145,7 @@ describe("suite scope", () => {
     expect(
       within(latencyRow).queryByRole("button", { name: latency.name }),
     ).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
     expect(
       within(latencyRow).getByRole("spinbutton", {
         name: "Max time in ms (strictly under)",
@@ -179,7 +179,7 @@ describe("case scope", () => {
     const inherited = row(container, "predicate:0");
     expect(inherited).toHaveAttribute("data-scorer-source", "suite");
     expect(within(inherited).queryByText("From suite")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
     expect(within(inherited).queryByRole("spinbutton")).toBeNull();
     expect(within(inherited).getByText(latency.label)).toBeInTheDocument();
     const own = row(container, "predicate:1");
@@ -283,7 +283,7 @@ describe("case scope", () => {
       },
       suppressedSuiteStandardCheckIds: [],
     });
-    await user.click(screen.getByRole("button", { name: "Add assertion" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     await user.click(
       await screen.findByTestId("add-step-item-check:noToolErrors"),
     );
@@ -318,7 +318,7 @@ describe("case scope", () => {
     );
     // Read-only threshold and role: the suite's, not the case's to edit.
     expect(screen.getByText(/threshold 0\.7/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
     expect(
       screen.queryByRole("spinbutton", { name: "Judge threshold" }),
     ).toBeNull();

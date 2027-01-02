@@ -24,6 +24,7 @@
  * in the same place as "what is on".
  */
 
+import { ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { type UserValueStage } from "@mcpjam/sdk/contract";
 import type { Predicate } from "@mcpjam/sdk/predicates";
@@ -298,7 +299,7 @@ export function SuiteScorerTable({
     <SuiteScorerLibraryMenu
       primary
       authorableKinds={authorableKinds}
-      triggerLabel="Add assertion"
+      triggerLabel="Add evaluator"
       onAdd={(kind) => addPredicate(blankPredicate(kind))}
     />
   );
@@ -411,9 +412,9 @@ export function SuiteScorerTable({
   const editableRowIds = table.groups.flatMap((group) =>
     group.rows.filter(rowOpensEditor).map((row) => row.id),
   );
-  const showEditEvaluators = editableRowIds.length > 0 || hasMatchEditor;
+  const canExpand = editableRowIds.length > 0 || hasMatchEditor;
   const allEditorsOpen =
-    showEditEvaluators && editMode && (!hasMatchEditor || matchEditorOpen);
+    canExpand && editMode && (!hasMatchEditor || matchEditorOpen);
   const openAllEditors = () => {
     setEditMode(true);
     if (hasMatchEditor) setMatchEditorOpen(true);
@@ -496,7 +497,7 @@ export function SuiteScorerTable({
               {stackedStages ? null : (
                 <span className="hidden sm:block">Evaluators</span>
               )}
-              {showEditEvaluators ? (
+              {canExpand ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -505,7 +506,11 @@ export function SuiteScorerTable({
                   aria-expanded={allEditorsOpen}
                   onClick={toggleAllEditors}
                 >
-                  {allEditorsOpen ? "Close evaluators" : "Edit evaluators"}
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn("size-4", allEditorsOpen && "rotate-90")}
+                  />
+                  {allEditorsOpen ? "Collapse all" : "Expand all"}
                 </Button>
               ) : null}
             </div>
@@ -717,9 +722,9 @@ function hasOnControl(row: ScorerTableRow): boolean {
 }
 
 /**
- * A row Edit evaluators opens. Built-in runner checks and match rows stay
+ * Rows opened by “Expand all”. Built-in runner checks and match rows stay
  * closed: their settings are either absent or live in the stage's own
- * disclosure. An off check still opens — the checkbox and Edit evaluators
+ * disclosure. An off check still opens — the checkbox and “Expand all”
  * reveal every check, selected or not. The title itself is not a control.
  */
 function rowOpensEditor(row: ScorerTableRow): boolean {
@@ -767,7 +772,7 @@ function ScorerRow({
   const title = onLabel;
   const inherited = scope === "case" && rule?.source === "suite";
   // A row that is off says only its name until its settings are opened.
-  // Edit evaluators opens every check, including ones that are still off.
+  // “Expand all” opens every check, including ones that are still off.
   const on = hasOnControl(row) ? row.enabled : true;
   // Muted text is for a row the reader cannot toggle (a required runner
   // fact, or a check this deployment will not accept). An off check they
@@ -792,7 +797,7 @@ function ScorerRow({
   const editorWritable =
     row.kind === "predicate" && editable && row.predicateIndex !== undefined;
   // Owned checks edit in place. A check that is off previews its fields
-  // here, because Edit evaluators opens it before the box is ticked. An
+  // here, because “Expand all” opens it before the box is ticked. An
   // inherited check that is already on keeps its number on the title line.
   const showEditorFields = Boolean(editorPredicate) && (editorWritable || !on);
   // Inherited suite checks stay unlabeled for now. A case-authored check
