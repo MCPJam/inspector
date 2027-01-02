@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, posix, resolve, win32 } from "node:path";
@@ -9,18 +10,31 @@ import {
   type SentryBoundaryOptions,
 } from "./telemetry.js";
 import { sentryInjectedDebugId } from "./sentry-protocol.js";
+import { environmentOptsOut } from "../deployment/api-privacy.js";
 import { deploymentPolicy } from "../deployment/managed-settings.js";
+
+// The CLI has per-command and persisted opt-outs that the SDK cannot read.
+// Scope them to the command's async work. Process-wide env changes would
+// affect unrelated SDK calls and the MCP servers the command starts.
+const cliPolicy = new AsyncLocalStorage<() => boolean>();
+
+/** @internal Only restrict SDK telemetry. The SDK's own opt-outs still apply. */
+export function withCliTelemetryPolicy<T>(
+  allowed: () => boolean,
+  action: () => T
+): T {
+  const outer = cliPolicy.getStore();
+  return cliPolicy.run(outer ? () => outer() && allowed() : allowed, action);
+}
 
 /**
  * The SDK's PostHog and Sentry are off when the user opts out, and whenever
  * the IT settings file locks the MCPJam server or is invalid.
  */
 export function sdkTelemetryDisabled(): boolean {
-  const optedOut = [
-    process.env.DO_NOT_TRACK,
-    process.env.MCPJAM_TELEMETRY_DISABLED,
-  ].some((value) => value === "1" || value === "true");
-  if (optedOut) return true;
+  if (environmentOptsOut(process.env) || cliPolicy.getStore()?.() === false) {
+    return true;
+  }
   const policy = deploymentPolicy();
   return policy.locked || policy.invalid !== undefined;
 }

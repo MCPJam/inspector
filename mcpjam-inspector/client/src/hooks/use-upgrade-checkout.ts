@@ -1,6 +1,7 @@
 import { canCheckoutPlan } from "@/lib/pricing-catalog";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
+import { useBillingIntervalPreference } from "./use-billing-interval-preference";
 import {
   useOrganizationBilling,
   type BillingInterval,
@@ -11,11 +12,19 @@ import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { isUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import { track } from "@/lib/analytics";
+import type { BillingEntryPoint } from "@/lib/billing-entry-point";
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 /** Which wall the user was standing at. Drives the return confirmation copy. */
 export type UpgradeOrigin = "evals" | "credits" | "native_harness" | "sidebar";
+
+const UPGRADE_ENTRY_POINT: Record<UpgradeOrigin, BillingEntryPoint> = {
+  evals: "evals",
+  credits: "credit_limit",
+  native_harness: "native_harness",
+  sidebar: "sidebar_pro_card",
+};
 
 /**
  * Marks a hosted-checkout return so the confirmation lands on the surface the
@@ -284,22 +293,19 @@ export function useUpgradeCheckout({
   const annualSupported = supportedIntervals.includes("annual");
   const monthlySupported = supportedIntervals.includes("monthly");
 
-  // Annual leads: it's the cheaper per-seat figure and matches the pricing
-  // page. Both prices render at once, so nothing is hidden behind the choice.
-  const [interval, setInterval] = useState<BillingInterval>(
-    annualSupported ? "annual" : "monthly",
+  const isSidebar = origin === "sidebar";
+  const [localInterval, setInterval] = useState<BillingInterval>(
+    !isSidebar && annualSupported ? "annual" : "monthly",
   );
-
-  useEffect(() => {
-    const availableInterval = resolveUpgradeInterval(
-      interval,
-      annualSupported,
-      monthlySupported,
-    );
-    if (availableInterval && availableInterval !== interval) {
-      setInterval(availableInterval);
-    }
-  }, [annualSupported, interval, monthlySupported]);
+  const rememberInterval = isSidebar && !!userId && !!organizationId;
+  const [preferredInterval, setPreference] = useBillingIntervalPreference(
+    rememberInterval ? userId : null,
+    organizationId,
+  );
+  const selectedInterval = rememberInterval ? preferredInterval : localInterval;
+  const interval =
+    resolveUpgradeInterval(selectedInterval, annualSupported, monthlySupported) ??
+    selectedInterval;
 
   const annualPriceLabel = formatSeatMonthlyPrice(
     teamEntry?.prices.annual ?? null,
@@ -318,14 +324,18 @@ export function useUpgradeCheckout({
 
   const selectInterval = useCallback(
     (nextInterval: BillingInterval) => {
+      if (nextInterval === interval) return;
       // The product choice happens first; telemetry is best-effort and cannot
       // prevent the selection even if the analytics SDK is unavailable.
-      setInterval(nextInterval);
+      if (rememberInterval) setPreference(nextInterval);
+      else setInterval(nextInterval);
       track("plan_limit_interval_selected", {
         location: "plan_limit_dialog",
         organization_id: organizationId,
         limit_kind: limitKind,
         origin,
+        entry_point: UPGRADE_ENTRY_POINT[origin],
+        previous_billing_interval: interval,
         billing_interval: nextInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
@@ -339,10 +349,13 @@ export function useUpgradeCheckout({
       canManageBilling,
       currentPlan,
       effectivePlan,
+      interval,
       limitKind,
       monthlySupported,
       organizationId,
       origin,
+      rememberInterval,
+      setPreference,
       teamEntry?.prices,
     ],
   );
@@ -383,6 +396,7 @@ export function useUpgradeCheckout({
     back.searchParams.set(UPGRADE_RETURN_ORIGIN_PARAM, origin);
 
     track("plan_limit_upgrade_clicked", {
+      entry_point: UPGRADE_ENTRY_POINT[origin],
       location: "plan_limit_dialog",
       organization_id: organizationId,
       limit_kind: limitKind,
@@ -462,6 +476,9 @@ export function useUpgradeCheckout({
     currentPlan,
     organizationName: billingStatus?.organizationName ?? "your organization",
     canManageBilling,
+    topUpEligible: billingStatus
+      ? billingStatus.billingConfigured && billingStatus.topUpEligible !== false
+      : undefined,
     isLoadingBilling,
     /** Prices and interval support come from here, so the CTA stays disabled
      * until it can name what the user is about to buy. */

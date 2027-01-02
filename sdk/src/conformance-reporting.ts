@@ -35,6 +35,11 @@ import type {
   MCPTasksConformanceResult,
   MCPTasksCheckResult,
 } from "./tasks-conformance/index.js";
+import type { EventsConformanceResult } from "./events-conformance/types.js";
+import {
+  createEventsConformanceReport,
+  isEventsConformanceResult,
+} from "./conformance-report-events.js";
 import {
   isDispositiveClaudeFinding,
   type ClaudeReadinessFinding,
@@ -58,6 +63,7 @@ export type ConformanceReportKind =
   | "oauth-conformance"
   | "apps-conformance"
   | "tasks-conformance"
+  | "events-conformance"
   // NOT a fifth conformance suite. Claude directory readiness grades a
   // PUBLISHER'S POLICY, not the MCP specification, so it carries no
   // `score` and is excluded from `pooledConformanceScore` by construction —
@@ -197,6 +203,7 @@ type SupportedSingleConformanceResult =
   | OAuthConformanceResult
   | MCPAppsConformanceResult
   | MCPTasksConformanceResult
+  | EventsConformanceResult
   | ClaudeReadinessResult
   | OpenAIReadinessResult
   | MuseReadinessResult;
@@ -1170,6 +1177,9 @@ export function toConformanceReport(
   result: MCPTasksConformanceResult,
 ): ConformanceReport;
 export function toConformanceReport(
+  result: EventsConformanceResult,
+): ConformanceReport;
+export function toConformanceReport(
   result: ClaudeReadinessResult,
 ): ConformanceReport;
 export function toConformanceReport(
@@ -1198,6 +1208,10 @@ export function toConformanceReport(
 
   if (isMcpSingleResult(result) || isMcpSuiteResult(result)) {
     return createProtocolReport(result);
+  }
+
+  if (isEventsConformanceResult(result)) {
+    return createEventsConformanceReport(result);
   }
 
   if (isTasksSingleResult(result)) {

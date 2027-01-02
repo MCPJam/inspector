@@ -1,4 +1,5 @@
 import { recordDesktopActivity } from "@/lib/desktop-diagnostics";
+import { requireWebAuthorizationUrl } from "./authorization-url";
 import { persistRequestedScopes } from "./requested-scopes";
 import {
   captureHostedOAuthConnection,
@@ -78,7 +79,7 @@ import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
   matchesHostedOAuthServerIdentity,
   readHostedOAuthPendingMarker,
-  writeHostedOAuthPendingMarker,
+  attachHostedOAuthSession,
   type HostedOAuthCallbackContext,
 } from "@/lib/hosted-oauth-callback";
 import { getRedirectUri } from "./constants";
@@ -1939,10 +1940,9 @@ async function createHostedOAuthSessionIfNeeded(input: {
     );
   }
 
-  writeHostedOAuthPendingMarker({
-    ...pendingMarker,
-    sessionId: result.sessionId,
-  });
+  if (!attachHostedOAuthSession(pendingMarker, result.sessionId)) {
+    throw new Error("Sign-in was canceled. Connect again to finish signing in.");
+  }
   return result.sessionId;
 }
 
@@ -2333,8 +2333,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL) {
-    recordDesktopActivity({ kind: "oauth_authorize", phase: "start" });
     const authorizationUrlString = authorizationUrl.toString();
+    requireWebAuthorizationUrl(authorizationUrlString);
+    recordDesktopActivity({ kind: "oauth_authorize", phase: "start" });
     captureServerDetailModalOAuthResume(this.serverName);
     // Store server name for callback recovery
     localStorage.setItem(OAUTH_PENDING_STORAGE_KEY, this.serverName);
@@ -2707,9 +2708,16 @@ function readStoredClientInformation(
   }
 }
 
-/**
- * Initiates OAuth flow for an MCP server
- */
+/** How the caller of a sign-in follows it, and stops it before the browser opens. */
+export interface OAuthFlowControl {
+  shouldContinue?: () => boolean;
+  /** Before the flow's first request, with the way to clear what it stores. */
+  onStart?: (clearStored: (state?: string) => void) => void;
+  /** The `state` the answer will carry, before the browser opens. */
+  onAuthorizationState?: (state: string | undefined) => void;
+  onBrowserOpened?: () => void;
+}
+
 /**
  * Start an interactive OAuth flow.
  *
@@ -2721,7 +2729,7 @@ function readStoredClientInformation(
  */
 export async function initiateOAuth(
   options: BuiltOAuthRequest,
-  control?: { shouldContinue?: () => boolean }
+  control?: OAuthFlowControl
 ): Promise<OAuthResult> {
   const assertCurrent = () => {
     if (control?.shouldContinue && !control.shouldContinue()) {
@@ -2799,6 +2807,10 @@ export async function initiateOAuth(
         useRegistryOAuthProxy: options.useRegistryOAuthProxy,
       },
       undefined
+    );
+    assertCurrent();
+    control?.onStart?.((state) =>
+      clearPendingOAuthAttempt(options.serverName, state)
     );
     const authorizationPlan = await resolveOAuthExecutionPlan(
       provider,
@@ -2953,6 +2965,7 @@ export async function initiateOAuth(
       },
       onAuthorizationRequest: async ({ authorizationUrl }) => {
         assertCurrent();
+        requireWebAuthorizationUrl(authorizationUrl);
         const electronAuthorization =
           buildElectronMcpAuthorizationRequest(authorizationUrl);
         const resourceMetadata = getState().resourceMetadata as
@@ -3030,17 +3043,17 @@ export async function initiateOAuth(
         const preRedirectTrace = emitTraceFromState(getState());
         saveOAuthTraceToSession(options.serverName, preRedirectTrace);
         assertCurrent();
+        const issuedState = getState().state;
+        const authorizationState =
+          typeof issuedState === "string" ? issuedState : undefined;
+        control?.onAuthorizationState?.(authorizationState);
         // A failed flow binding must stop navigation so the call remains recoverable.
-        await options.onAuthorizationRedirect?.({
-            state:
-              typeof getState().state === "string"
-                ? (getState().state as string)
-                : undefined,
-        });
+        await options.onAuthorizationRedirect?.({ state: authorizationState });
         assertCurrent();
         await provider.redirectToAuthorization(
           new URL(redirectedAuthorizationUrl)
         );
+        control?.onBrowserOpened?.();
         return { type: "redirect" };
       },
     });
@@ -3085,6 +3098,13 @@ export async function initiateOAuth(
       oauthTrace: trace,
     };
   } catch (error) {
+    // The trace shown now belongs to whatever replaced this attempt.
+    if (control?.shouldContinue?.() === false) {
+      return {
+        success: false,
+        error: "Sign-in was canceled. Connect again to finish signing in.",
+      };
+    }
     let errorMessage = "Unknown OAuth error";
 
     if (error instanceof Error) {
@@ -3685,6 +3705,27 @@ function recordIssMismatchWarning(
   });
 }
 
+function findPendingServerByIssuedState(
+  callbackState?: string | null,
+): string | null {
+  if (!callbackState) return null;
+  const prefix = "mcp-oauth-issued-state-";
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    if (localStorage.getItem(key) === callbackState) {
+      return key.slice(prefix.length) || null;
+    }
+  }
+  return null;
+}
+
+function clearPendingOAuthServerKey(serverName: string): void {
+  if (localStorage.getItem(OAUTH_PENDING_STORAGE_KEY) === serverName) {
+    localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+  }
+}
+
 export async function handleOAuthCallback(
   authorizationCode: string,
   options: {
@@ -3694,10 +3735,15 @@ export async function handleOAuthCallback(
     assertProjectAccess?: () => void;
     callbackState?: string | null;
     callbackIss?: string | null;
+    serverName?: string | null;
   } = {}
 ): Promise<OAuthResult & { serverName?: string }> {
-  // Get pending server name from localStorage (needed before creating interceptor)
-  const serverName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
+  // Prefer the state-matched server so another server completing concurrently
+  // cannot clobber this callback's pending pointer.
+  const serverName =
+    options.serverName ??
+    findPendingServerByIssuedState(options.callbackState) ??
+    localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
 
   // Read registryServerId from stored OAuth config if present
   const oauthConfig = readStoredOAuthConfig(serverName);
@@ -3750,7 +3796,7 @@ export async function handleOAuthCallback(
       });
       if (!security.ok) {
         clearOAuthFlowSession(serverName);
-        localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+        clearPendingOAuthServerKey(serverName);
         return { success: false, error: security.error, serverName };
       }
       showHttpWarningsForSession(serverUrl, storedSession);
@@ -3905,7 +3951,7 @@ export async function handleOAuthCallback(
       clearOAuthFlowSession(serverName);
       localStorage.removeItem(`mcp-verifier-${serverName}`);
       localStorage.removeItem(`mcp-oauth-issued-state-${serverName}`);
-      localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+      clearPendingOAuthServerKey(serverName);
       // Sent with this server's next connect (`takeOAuthFlowSummary`).
       rememberOAuthFlowSummary(
         serverName,
@@ -3970,7 +4016,7 @@ export async function handleOAuthCallback(
     // Clear the marker so the dead end is not retried on every reload. The
     // per-server keys stay: a fresh connect overwrites them, and dropping the
     // stored server URL here would make the retry harder, not safer.
-    localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+    clearPendingOAuthServerKey(serverName);
 
     return {
       success: false,

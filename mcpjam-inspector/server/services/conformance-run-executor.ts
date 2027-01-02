@@ -42,6 +42,7 @@ import {
   type ConformanceSuiteConfigs,
 } from "./conformance-run-settings.js";
 import { isAnalyticsDisabled } from "../utils/analytics.js";
+import { requestOptsOutOfAnalytics } from "../utils/request-analytics.js";
 import { resolveEnvironment } from "../utils/log-events.js";
 
 /** How long a stopped run waits for report writes already in flight. */
@@ -71,6 +72,7 @@ function conformanceRunTelemetry(
   if (
     (source === "api" || source === "github_app" || source === "benchmark") &&
     !isAnalyticsDisabled() &&
+    !requestOptsOutOfAnalytics() &&
     resolveEnvironment() === "prod"
   ) {
     return { __telemetryRunSource: source };
@@ -643,6 +645,7 @@ export async function executePersistedConformanceRun(
   // Writes the suites began before the run stopped, awaited before the run
   // records what they left unfinished.
   const progressWrites: Promise<void>[] = [];
+  let taskProgress: ConformanceReport | undefined;
 
   try {
     const refusal = await persistedConformanceTargetRefusal(args.server);
@@ -663,7 +666,14 @@ export async function executePersistedConformanceRun(
               signal: lifecycle.signal,
               ...(configs?.protocol ? { protocol: configs.protocol } : {}),
               ...(configs?.apps ? { apps: configs.apps } : {}),
-              ...(configs?.tasks ? { tasks: configs.tasks } : {}),
+              ...(args.runTimeoutSeconds && executionSuites.includes("tasks") ? {
+                tasks: {
+                  ...configs?.tasks,
+                  timeout: Math.min(args.server.timeout ?? 10_000, 10_000),
+                  pollTimeoutMs: args.runTimeoutSeconds * 1000,
+                },
+                onTaskProgress: (partial: ConformanceReport) => { if (!lifecycle.signal.aborted) taskProgress = partial; },
+              } : configs?.tasks ? { tasks: configs.tasks } : {}),
               ...(guarded.oauth ? { oauth: guarded.oauth } : {}),
               ...conformanceRunTelemetry(args.source),
               onProgress: (event) => {
@@ -707,6 +717,10 @@ export async function executePersistedConformanceRun(
       const reason = lifecycle.signal.reason;
       for (const suiteKind of executionSuites) {
         if (persisted.has(suiteKind)) continue;
+        if (suiteKind === "tasks" && taskProgress) {
+          await persistProgress({suiteKind, status: "completed", report: taskProgress});
+          continue;
+        }
         await recordIncomplete(
           suiteKind,
           reason instanceof Error ? reason.message : String(reason)

@@ -288,7 +288,9 @@ describe("handOverPrompt", () => {
     expect(prompt).toContain('Change the MCP server "docs" in its source code');
     expect(prompt).toContain("run with anthropic/claude-sonnet-4.5 and openai/gpt-5 on Claude Code.");
     expect(prompt).toContain("Kept: round 1 (Clearer search description) and round 3 (Answer missing pages).");
-    expect(prompt).toContain("A member kept round 3 by their own choice");
+    expect(prompt).toContain("A member selected round 3.");
+    expect(prompt).toContain("Keeping a change does not prove it improves performance.");
+    expect(prompt).not.toMatch(/did better|beat the noise|gain holds|held for one/);
     expect(prompt).toContain('1. (stand-in) Make the tool "get_page" answer');
     expect(prompt).toContain(
       '2. Change the description of the tool "search_docs".\n   Now:\n   ```\n   Searches docs.\n   ```\n   Change to:\n   ```\n   Search the docs by keyword.\n   ```'
@@ -302,10 +304,10 @@ describe("handOverPrompt", () => {
     const changes = serverChanges({}, { tools: { search_docs: { description: "Search the docs by keyword." } } }, listing);
     const intro = (ranWith?: HandOverRanWith) =>
       handOverPrompt({ serverName: "docs", ranWith, keptRounds: [{ number: 1, summary: "Clearer search" }], changes }).split("\n")[2];
-    expect(intro({ clientName: "Cursor" })).toContain("did better with them, run with Cursor. Kept:");
-    expect(intro({ models: ["openai/gpt-5"] })).toContain("did better with them, run with openai/gpt-5. Kept:");
-    expect(intro({ clientName: " ", models: [" "] })).toContain("did better with them. Kept:");
-    expect(intro()).toContain("did better with them. Kept:");
+    expect(intro({ clientName: "Cursor" })).toContain("on a mock, run with Cursor. Kept:");
+    expect(intro({ models: ["openai/gpt-5"] })).toContain("on a mock, run with openai/gpt-5. Kept:");
+    expect(intro({ clientName: " ", models: [" "] })).toContain("on a mock. Kept:");
+    expect(intro()).toContain("on a mock. Kept:");
   });
 });
 

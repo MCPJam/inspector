@@ -387,6 +387,7 @@ export type AuthKitBearerVerdict =
       sid?: string;
       orgId?: string;
       agent?: AgentRegistrationClaim;
+      appSession?: { issuer: string; audience: string; sessionExp: number };
     }
   | { kind: "invalid"; reason: string }
   | { kind: "foreign_audience"; sub: string }
@@ -585,8 +586,19 @@ export async function classifyAuthKitBearer(
     return agentRegistrationVerdict(payload, sub, issuer, audiences, resolved);
   }
   if (audiences.includes(resolved.clientId)) {
+    const appSession =
+      audiences.length === 1 &&
+      (issuer === resolveAuthkitIssuer(resolved.clientId) ||
+        issuer === `https://api.workos.com/user_management/${resolved.clientId}` ||
+        issuer === `https://api.mcpjam.com/user_management/${resolved.clientId}` ||
+        issuer === `https://auth.mcpjam.com/user_management/${resolved.clientId}`) &&
+      payload.act === undefined && payload.impersonator === undefined &&
+      typeof payload.exp === "number" && Number.isSafeInteger(payload.exp * 1000)
+        ? { issuer, audience: resolved.clientId, sessionExp: payload.exp * 1000 }
+        : undefined;
     return {
       kind: "verified",
+      ...(appSession ? { appSession } : {}),
       sub,
       sid: stringClaim(payload, "sid"),
       orgId: stringClaim(payload, "org_id"),

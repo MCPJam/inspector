@@ -34,6 +34,7 @@ import {
   heldEntryConflict,
   looksLikeUri,
   messagesOf,
+  resolveSkillRelativeReference,
 } from "./server-skill-held-entry.js";
 import {
   listLiveServerSkillFiles,
@@ -60,6 +61,8 @@ export interface LiveServerSkills {
   providers: LiveServerSkillProvider[];
   /** What those servers listed by the deadline, sorted by ref. */
   skills: CatalogEntry[];
+  /** A preview must not discover a second, unrecorded manifest by URI. */
+  listedOnly?: boolean;
 }
 
 /**
@@ -250,7 +253,7 @@ function liveServerSkillTarget(
     (skill) => skill.skillUri === identifier && hinted(skill.serverId),
   );
   if (listed.length === 1) return { kind: "listed", entry: listed[0]! };
-  if (listed.length > 1) return { kind: "unresolved" };
+  if (listed.length > 1 || live.listedOnly) return { kind: "unresolved" };
   const candidates = live.providers.filter((p) => hinted(p.serverId));
   return candidates.length === 1
     ? { kind: "unlisted", provider: candidates[0]!, uri: identifier }
@@ -430,8 +433,13 @@ export async function readLiveSkillFile(
   path: string,
   options: unknown,
 ): Promise<string> {
-  return (
-    (await heldEntryConflict(target.entry, messagesOf(options))) ??
-    readLiveServerSkillFile(target.live.manager, target.entry, path)
+  const conflict = await heldEntryConflict(
+    target.entry,
+    messagesOf(options),
+    (reason) => target.entry.onRead?.(
+      resolveSkillRelativeReference(target.entry.skillUri, path),
+      reason,
+    ),
   );
+  return conflict ?? readLiveServerSkillFile(target.live.manager, target.entry, path);
 }

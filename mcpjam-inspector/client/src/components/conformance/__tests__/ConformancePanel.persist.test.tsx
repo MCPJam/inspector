@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { taskGroupFailure, type MCPTasksCheckId } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -87,6 +88,8 @@ vi.mock("../ConformanceRunActions", async (importOriginal) => ({
   ),
 }));
 
+import { useConformanceRun } from "@/hooks/use-conformance-run";
+import { PersistConformanceRun } from "../PersistConformanceRun";
 import { ConformanceTab } from "../ConformanceTab";
 import { RUN_LABEL } from "../ConformancePageChrome";
 
@@ -161,7 +164,9 @@ function mockPassingSuites() {
 }
 
 describe("ConformanceTab persist", () => {
+  afterEach(() => {vi.unstubAllGlobals();});
   beforeEach(() => {
+    localStorage.clear();
     runtimeConfig.hosted = false;
     getHostedOAuthLoginStatus.mockReset();
     startRun.mockClear();
@@ -172,6 +177,26 @@ describe("ConformanceTab persist", () => {
     mockRunApps.mockImplementation(hang);
     mockRunTasks.mockImplementation(hang);
     mockStartOAuth.mockImplementation(hang);
+  });
+
+  it("attaches to the hosted receipt and leaves it active on unload and unmount", async () => {
+    const server = createHttpServer();
+    const { result } = renderHook(() => useConformanceRun({ server }));
+    const snapshot = {
+      ...result.current,
+      protocol: { ...result.current.protocol, status: "running" as const },
+      isRunning: true, runVersion: 1,
+    };
+    const page = render(<PersistConformanceRun persist={{projectId:"p",serverId:"s"}}
+      backgroundRunId="shared" server={server} snapshot={snapshot} />);
+    await waitFor(()=>expect(upsertReport).toHaveBeenCalledWith({
+      runId:"shared",suiteKind:"protocol",status:"running",
+    }));
+    window.dispatchEvent(new Event("beforeunload"));
+    page.unmount();
+    expect(startRun).not.toHaveBeenCalled();
+    expect(cancelRun).not.toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
   });
 
   it("does not create a Convex run on mount or remount", async () => {
@@ -234,7 +259,8 @@ describe("ConformanceTab persist", () => {
     expect(screen.queryByRole("button", { name: "Run in CI/CD" })).toBeNull();
   });
 
-  it("cancels a run the page leaves before it finalizes", async () => {
+  it("keeps a run open while an unfinished Tasks request can resume", async () => {
+    vi.stubGlobal("crypto", webcrypto);
     const user = userEvent.setup();
     const { unmount } = render(
       <ConformanceTab
@@ -243,7 +269,24 @@ describe("ConformanceTab persist", () => {
       />,
     );
     await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
-    await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(localStorage.setItem).toHaveBeenCalledWith(expect.stringMatching(/^mcpjam:conformance:tasks:/), expect.any(String)));
+    unmount();
+    expect(cancelRun).not.toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
+  });
+
+  it("cancels a run the page leaves after Tasks finished but Apps is still running", async () => {
+    mockPassingSuites();
+    mockRunApps.mockImplementation(hang);
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ConformanceTab
+        server={createHttpServer()}
+        persist={{ projectId: "proj_1", serverId: "srv_1" }}
+      />,
+    );
+    await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await waitFor(() => expect(upsertReport).toHaveBeenCalledWith(expect.objectContaining({suiteKind:"tasks",status:"completed"})));
 
     unmount();
 

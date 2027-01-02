@@ -43,8 +43,12 @@ export const openAuthorizedReal: OpenReal = async ({ resolved, caller, bearerTok
       pluginComputerRuntime: false,
       // The forward passes the real tool's progress on through its own callback.
       ownsProgress: true,
+      ...(resolved.baseJourneyReferenceVersion && {
+        journeyReferencePin: { serverId: id, version: resolved.baseJourneyReferenceVersion },
+      }),
       initializePins: profile.initializePins,
       xaaIssuer: profile.xaaIssuer,
+      ...(profile.advertiseSkillsExtension ? { advertiseSkillsExtension: true } : {}),
       // The account the sign-in chose at consent, and no other (D18).
       ...(resolved.realAccount && { connectionIds: { [id]: resolved.realAccount.connectionId } }),
       rpcLogger: ({ direction, message, serverId }) =>

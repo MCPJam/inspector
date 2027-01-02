@@ -1,4 +1,5 @@
-import { CheckCircle2, ChevronDown, ChevronRight, MinusCircle, XCircle } from "lucide-react";
+import { ChevronDown, ChevronRight, MinusCircle, XCircle } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { checkRole } from "@mcpjam/sdk/predicates";
 import type { Predicate, PredicateResult } from "@/shared/eval-matching";
 import {
@@ -10,8 +11,6 @@ import {
 import type { EvalTraceWidgetRenderObservationView } from "@/shared/eval-trace";
 import { RenderObservationCard } from "./browser-artifacts-view";
 import {
-  EVAL_FAILED_BADGE_STRONG_CLASS,
-  EVAL_PASSED_BADGE_STRONG_CLASS,
   EVAL_WARN_BADGE_STRONG_CLASS,
 } from "./constants";
 import type { EvalIteration } from "./types";
@@ -174,18 +173,12 @@ export function PredicatesList({
             No assertions applied. Each row says why.
           </div>
         ) : gating.length > 0 ? (
-          <div
-            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-              allPassed ? EVAL_PASSED_BADGE_STRONG_CLASS : EVAL_FAILED_BADGE_STRONG_CLASS
-            }`}
+          <ResultBadge
+            tone={allPassed ? "passed" : "failed"}
+            className="min-w-0 shrink whitespace-normal"
           >
-            {allPassed ? (
-              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
-            ) : (
-              <XCircle className="h-3 w-3 shrink-0" aria-hidden />
-            )}
             {`${passed} / ${gating.length} assertions passed`}
-          </div>
+          </ResultBadge>
         ) : null}
       </div>
 
@@ -227,26 +220,26 @@ function PredicateRow({
     >
       <details className="group" open={failed || errored}>
         <summary className="flex cursor-pointer list-none items-start gap-2 p-2 [&::-webkit-details-marker]:hidden">
-          <span
-            className={`mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-              notApplicable
-                ? "border border-border text-muted-foreground"
-                : errored
-                  ? EVAL_WARN_BADGE_STRONG_CLASS
-                  : row.passed
-                  ? EVAL_PASSED_BADGE_STRONG_CLASS
-                  : EVAL_FAILED_BADGE_STRONG_CLASS
-            }`}
-          >
-            {notApplicable ? (
-              <MinusCircle className="h-3 w-3" aria-hidden />
-            ) : row.passed && !errored ? (
-              <CheckCircle2 className="h-3 w-3" aria-hidden />
-            ) : (
-              <XCircle className="h-3 w-3" aria-hidden />
-            )}
-            {notApplicable ? "N/A" : errored ? "Error" : row.passed ? "PASS" : "FAIL"}
-          </span>
+          {notApplicable || errored ? (
+            <span
+              className={`mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                notApplicable
+                  ? "border border-border text-muted-foreground"
+                  : EVAL_WARN_BADGE_STRONG_CLASS
+              }`}
+            >
+              {notApplicable ? (
+                <MinusCircle className="h-3 w-3" aria-hidden />
+              ) : (
+                <XCircle className="h-3 w-3" aria-hidden />
+              )}
+              {notApplicable ? "N/A" : "Error"}
+            </span>
+          ) : (
+            <ResultBadge tone={row.passed ? "passed" : "failed"} className="mt-0.5">
+              {row.passed ? "Passed" : "Failed"}
+            </ResultBadge>
+          )}
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="text-xs font-medium">
@@ -334,7 +327,7 @@ function predicateRowTitle(row: PredicateResult): string {
  * (`passed`/`reason`/`type`) but NOT each variant's payload, so a
  * malformed-but-typed predicate — or a predicate type newer than this build —
  * must degrade to an empty summary rather than throw during render. The row's
- * PASS/FAIL badge and `reason` stay visible regardless, and the `type` is
+ * verdict badge and `reason` stay visible regardless, and the `type` is
  * already shown next to this summary, so the empty fallback loses nothing.
  */
 export function summarizePredicate(predicate: Predicate): string {

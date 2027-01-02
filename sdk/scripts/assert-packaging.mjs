@@ -1,6 +1,9 @@
 // Imports the built package the way a consumer does and checks that each public
 // export is present. Run from a file because the inline `node -e` form was
 // longer than cmd.exe allows (8,191 characters), so it failed on Windows.
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
 const root = await import("@mcpjam/sdk");
 for (const n of [
   "driveTaskToTerminal",
@@ -118,7 +121,18 @@ await import("@mcpjam/sdk/browser");
 await import("@mcpjam/sdk/worker");
 await import("@mcpjam/sdk/operations");
 await import("@mcpjam/sdk/skill-reference");
-await import("@mcpjam/sdk/model-factory");
+// These conditions can coexist with "node" in Worker builds. Exercise the
+// installed subpath with a real process.env, just as nodejs_compat provides.
+const factoryCheck = fileURLToPath(
+  new URL("./assert-model-factory-privacy.mjs", import.meta.url)
+);
+for (const condition of ["node", "browser", "worker", "workerd"]) {
+  execFileSync(
+    process.execPath,
+    [`--conditions=${condition}`, factoryCheck, condition],
+    { stdio: "inherit" }
+  );
+}
 await import("@mcpjam/sdk/matchers");
 const predicatesSubpath = await import("@mcpjam/sdk/predicates");
 const assertionsSubpath = await import("@mcpjam/sdk/assertions");

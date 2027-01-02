@@ -87,7 +87,7 @@ import { ResourceGrantError } from "../../services/plugin-host/resource-grants.j
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { getToolVisibility, isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { isAbortError } from "../../../shared/abort-errors.js";
 import {
   PluginActivationError,
@@ -1295,7 +1295,7 @@ async function invoke(
       if (origin === "app") {
         if (
           !resolved.appToolsEnabled ||
-          !getToolVisibility(resolved.tool._meta).includes("app")
+          isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls)
         )
           throw denied();
       } else if (origin === "quick-action") {
@@ -1707,7 +1707,7 @@ for (const action of ["execute", "call-tool"] as const)
           if (
             origin === "app" &&
             (!resolved.appToolsEnabled ||
-              !getToolVisibility(resolved.tool._meta).includes("app"))
+              isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls))
           )
             throw denied();
           pluginToolCallValidation(

@@ -17,6 +17,8 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("convex/react", () => ({
   useQuery: (name: string) =>
     name === "testSuites:getTestSuite" ? state.suite : state.cases,
+  useQueries: (requests: Record<string, unknown>) =>
+    requests.result ? { result: state.suite } : {},
   useMutation: (name: string) =>
     name === "testSuites:updateTestCase" ? state.update : state.create,
 }));

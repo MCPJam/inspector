@@ -21,14 +21,7 @@ vi.mock("../../lifecycle/drain.js", async () => {
 
 import { createDrainCoordinator } from "../../lifecycle/drain.js";
 import { detachPreparedEvalRun } from "../detached-run.js";
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 function detach(
   prepared: Parameters<typeof detachPreparedEvalRun>[0]["prepared"],

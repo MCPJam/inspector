@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BarChart3, Info, Settings } from "lucide-react";
 import { CoinStackIcon } from "@/components/ui/coin-stack-icon";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { Card, CardContent } from "@mcpjam/design-system/card";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -89,6 +90,7 @@ export function CreditBalanceCard({
   // manage credits — `canManageCredits` can arrive a render late while the
   // org role resolves.
   const [arrivedFromLimitModal, setArrivedFromLimitModal] = useState(false);
+  const [arrivedForAutoTopup, setArrivedForAutoTopup] = useState(false);
 
   // One-shot: consume the redirect flag from the URL so a reload doesn't
   // reopen the dialog. Source is recorded as `limit_modal` so the funnel can
@@ -97,6 +99,9 @@ export function CreditBalanceCard({
     if (consumeUrlFlag("topup", "open")) {
       setArrivedFromLimitModal(true);
     }
+    if (consumeUrlFlag("autoTopup", "open")) {
+      setArrivedForAutoTopup(true);
+    }
   }, []);
 
   // Open the dialog only once we know the user can manage credits. A member
@@ -104,17 +109,23 @@ export function CreditBalanceCard({
   // "ask an admin" hint below — not a silent dead-end where the flag was
   // consumed but nothing happened.
   useEffect(() => {
-    if (
-      arrivedFromLimitModal &&
-      canManageCredits &&
-      !isLoading &&
-      topUpEligible
-    ) {
+    if (!canManageCredits || isLoading || !topUpEligible) return;
+    if (arrivedFromLimitModal) {
       setTopupSource("limit_modal");
       setIsTopupOpen(true);
       setArrivedFromLimitModal(false);
     }
-  }, [arrivedFromLimitModal, canManageCredits, isLoading, topUpEligible]);
+    if (arrivedForAutoTopup) {
+      setIsAutoManageOpen(true);
+      setArrivedForAutoTopup(false);
+    }
+  }, [
+    arrivedFromLimitModal,
+    arrivedForAutoTopup,
+    canManageCredits,
+    isLoading,
+    topUpEligible,
+  ]);
 
   const handleManualTopup = () => {
     setTopupSource("billing_page");
@@ -464,9 +475,10 @@ export function CreditBalanceCard({
               {organizationId ? (
                 <a
                   className="underline underline-offset-4"
-                  href={`/organizations/${encodeURIComponent(
-                    organizationId,
-                  )}/plans`}
+                  href={buildPlansEntryPath(
+                    encodeURIComponent(organizationId),
+                    "usage_credits",
+                  )}
                 >
                   Compare plans for more monthly credits and top-ups
                 </a>

@@ -108,15 +108,16 @@ function sanitizeServerName(name: string): string {
  *  and thus Claude Code's `mcp__<key>__<tool>` names — can't drift. */
 function assignServerKeys<T extends { name: string }>(
   servers: T[],
+  maxLength?: number,
 ): Array<{ key: string; server: T }> {
   const used = new Set<string>();
   const out: Array<{ key: string; server: T }> = [];
   for (const server of servers) {
-    let key = sanitizeServerName(server.name);
-    if (used.has(key)) {
-      let i = 2;
-      while (used.has(`${key}_${i}`)) i++;
-      key = `${key}_${i}`;
+    const base = sanitizeServerName(server.name).slice(0, maxLength);
+    let key = base;
+    for (let i = 2; used.has(key); i++) {
+      const suffix = `_${i}`;
+      key = base.slice(0, maxLength && maxLength - suffix.length) + suffix;
     }
     used.add(key);
     out.push({ key, server });
@@ -194,9 +195,10 @@ function appendQueryParam(url: string, name: string, value: string): string {
  *  originating serverId (eval tool matching, trace spans, MCP App rendering). */
 export function harnessServerKeyToName(
   servers: Array<{ name: string }>,
+  maxLength?: number,
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const { key, server } of assignServerKeys(servers)) {
+  for (const { key, server } of assignServerKeys(servers, maxLength)) {
     out[key] = server.name;
   }
   return out;

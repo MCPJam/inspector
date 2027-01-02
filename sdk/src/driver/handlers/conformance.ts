@@ -19,6 +19,7 @@ import type {
 import type { CallbackRef, HandleRef } from "../protocol/common.js";
 import type { conformanceMethods } from "../protocol/conformance.js";
 import { notifier } from "./notify.js";
+import { eventsFromWire } from "./events.js";
 import {
   serverConfigFromWire,
   serverOptionsFromWire,
@@ -119,11 +120,13 @@ export const conformanceHandlers: MethodHandlers<
   async "ConformanceReport.renderJunitXml"({ self }, ctx) {
     return renderConformanceReportJUnitXml(report(ctx, self));
   },
-  async "functions.runConformance"({ config }, ctx) {
-    const { server, oauth, apps, tasks, onProgress, ...rest } = config;
+  async "functions.runConformance"({ config }, ctx, signal) {
+    const { server, oauth, apps, tasks, events, onProgress, ...rest } = config;
     const run = await runConformance({
       ...rest,
+      signal,
       server: serverConfigFromWire(ctx, server),
+      ...(events && { events: eventsFromWire(ctx, events) }),
       ...(apps && { apps: serverOptionsFromWire(ctx, apps) }),
       ...(tasks && { tasks: serverOptionsFromWire(ctx, tasks) }),
       ...(oauth && { oauth: oauthFromWire(ctx, oauth) }),

@@ -18,6 +18,11 @@ import {
 } from "../goal-completion-presentation";
 import type { JudgeCase } from "../goal-completion-presentation";
 
+vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
+  useQueries: () => ({}),
+}));
+
 const JUDGE_CASE: JudgeCase = {
   caseKey: "case_a",
   gradingKey: "case_a#1",

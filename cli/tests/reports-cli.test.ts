@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { PlatformApiClient, PlatformApiError } from "@mcpjam/sdk/platform";
 import { Command } from "commander";
 import { registerCloudCommands } from "../src/commands/cloud.js";
 import { registerReportsCommands } from "../src/commands/reports.js";
@@ -154,6 +155,17 @@ test("get --report-version reads that version", async () => {
   const requests = stubFetch();
   await run("get", ["--report", "report-1", "--report-version", "2"]);
   assert.equal(requests.at(-1)?.key, `GET ${BASE}/reports/report-1?version=2`);
+});
+
+test("an SDK deadline preserves the distinct continue and export instructions", async (t) => {
+  t.mock.method(PlatformApiClient.prototype, "listProjects", async () => {
+    throw new PlatformApiError("Request timed out", "TIMEOUT", { status: 0 });
+  });
+  await assert.rejects(
+    run("continue", ["--report", "report-1", "--step", "launching", "--action", "retry"]),
+    /mcpjam cloud reports get --report/,
+  );
+  await assert.rejects(run("export", ["--report", "report-1"]), /printing the PDF/);
 });
 
 test("continue approves goals_review with the goals it is given", async () => {

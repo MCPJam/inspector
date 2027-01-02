@@ -27,6 +27,18 @@ function makeRun(
   } as unknown as EvalSuiteRun;
 }
 
+it("keeps ordinary deep links but never adds a selected experiment to Compare", () => {
+  const original = makeRun({ _id: "original" });
+  const ordinary = makeRun({ _id: "mock" });
+  const control = makeRun({ _id: "control", experimentOrigin: { kind: "baseline" } });
+  const change = makeRun({ _id: "change", experimentOrigin: { kind: "change" } });
+  for (const currentRun of [ordinary, control, change]) {
+    const runs = currentRun === ordinary ? [original, control] : [original, ordinary, change];
+    const { lanes } = build(runs, [], { currentRun });
+    expect(lanes.flatMap((lane) => lane.rows.map((row) => row.runId)).sort()).toEqual(["mock", "original"]);
+  }
+});
+
 /** One completed trial. `updatedAt - startedAt` is what the latency reads. */
 function trial(
   runId: string,

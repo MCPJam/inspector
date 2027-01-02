@@ -1,6 +1,8 @@
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 const billingState = vi.hoisted(() => ({ effectivePlan: "team", canManageBilling: true, isLoadingBilling: false }));
 vi.mock("@/hooks/use-upgrade-checkout", () => ({ useUpgradeCheckout: () => billingState }));
+const billingAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing-error-telemetry", () => ({ trackBillingErrorAction: billingAction }));
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
@@ -16,6 +18,17 @@ let presetsState:
   | undefined;
 let presetsLoadingState: boolean;
 let presetQueryShouldThrow = false;
+
+const sendRequestMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    status: "sent",
+    recipientCount: 1,
+    primaryOwnerName: null,
+  }),
+);
+vi.mock("convex/react", () => ({
+  useMutation: () => sendRequestMock,
+}));
 
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
@@ -176,7 +189,6 @@ describe("TopupGatedErrorBox", () => {
     ).toBeGreaterThanOrEqual(1);
     errorSpy.mockRestore();
   });
-});
 
   it.each([
     ["free", true, true, "Compare plans"],
@@ -193,8 +205,59 @@ describe("TopupGatedErrorBox", () => {
     expect(useMCPJamLimitDialogStore.getState()).toMatchObject({ organizationId: "billed-org" });
   });
 
+  it.each([
+    ["free", true, true, "Compare plans", "upgrade"],
+    ["free", false, true, "Request upgrade", "request_owner"],
+    ["team", true, true, "Buy credits to keep chatting", "buy_credits"],
+    ["team", false, false, "Request credits", "request_owner"],
+  ])("reports a %s viewer's credit button on the free allowance banner", (plan, owner, manager, label, action) => {
+    Object.assign(billingState, { effectivePlan: plan, canManageBilling: owner, isLoadingBilling: false });
+    billingAction.mockReset();
+    presetQueryShouldThrow = false;
+    render(<TopupGatedErrorBox message="Unavailable" code="platform_free_budget_exhausted" canTopUp canManageCredits={manager} organizationId="billed-org" onTopUp={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(billingAction).toHaveBeenCalledExactlyOnceWith({ errorCode: "platform_free_budget_exhausted", action, activity: "chat" });
+  });
+
   it("does not advertise an upgrade before billing resolves", () => {
     Object.assign(billingState, { effectivePlan: "free", canManageBilling: true, isLoadingBilling: true });
     render(<TopupGatedErrorBox {...RATE_LIMIT_PROPS} canTopUp canManageCredits organizationId="org-1" />);
     expect(screen.queryByRole("button", { name: /Compare plans|Buy credits|Request/ })).not.toBeInTheDocument();
   });
+
+  it("sends requestKind update_card from Playground Ask to update card", async () => {
+    Object.assign(billingState, { effectivePlan: "pro", canManageBilling: false, isLoadingBilling: false });
+    sendRequestMock.mockClear();
+    render(
+      <TopupGatedErrorBox
+        message="Card declined"
+        code="auto_topup_declined"
+        organizationId="org-1"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask to update card" }));
+    expect(sendRequestMock).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      requestKind: "update_card",
+      creditState: "empty",
+    });
+  });
+
+  it("sends requestKind spend_limit from Playground Ask to update", async () => {
+    Object.assign(billingState, { effectivePlan: "pro", canManageBilling: false, isLoadingBilling: false });
+    sendRequestMock.mockClear();
+    render(
+      <TopupGatedErrorBox
+        message="Spend limit reached"
+        code="spend_budget_reached"
+        organizationId="org-1"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask to update" }));
+    expect(sendRequestMock).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      requestKind: "spend_limit",
+      creditState: "empty",
+    });
+  });
+});

@@ -517,7 +517,7 @@ function McpAppsModalAttempt({
                 mode: widgetPermissive || Object.keys(widgetCspDirectives ?? {}).length > 0 ? "debugger" : "declared",
               },
             } : undefined}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             csp={widgetCsp}
             permissions={widgetPermissions}
             permissive={widgetPermissive}

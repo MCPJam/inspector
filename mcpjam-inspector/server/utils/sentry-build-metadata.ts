@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { posix, resolve, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sentryInjectedDebugId } from "../../shared/strict-sentry.js";
@@ -27,7 +27,38 @@ export function sentryFrameAliases(
   );
 }
 
-/** Files are fixed package-owned bundle names supplied by each runtime. */
+/** `chunkFileNames: "[name]-[hash].cjs"` in `vite.main.config.ts`. */
+const HASHED_CHUNK = /^[\w.-]+-[\w-]{8}\.cjs$/;
+
+/**
+ * The hashed chunks a code-split build put beside its entry. Their names change
+ * with every build, so the source catalog cannot list them. `directory` must be
+ * the app's own build output: every match becomes a name frames may carry.
+ */
+export function sentryBuildChunks(root: string, directory: string): string[] {
+  try {
+    return readdirSync(resolve(root, directory))
+      .filter((name) => HASHED_CHUNK.test(name))
+      .sort()
+      .map((name) => `${directory}/${name}`);
+  } catch {
+    // No build output (a source checkout): only the fixed entry is known.
+    return [];
+  }
+}
+
+/**
+ * The injected ID sits in the first statement or on the last line. Decoding
+ * only the edges matters for the desktop server chunk, which is about 30 MB.
+ */
+function bundleEdges(path: string): string {
+  const code = readFileSync(path);
+  return [code.subarray(0, 4096), code.subarray(-1024)]
+    .map((edge) => edge.toString("latin1"))
+    .join("\n");
+}
+
+/** Files are package-owned bundle names supplied by each runtime. */
 export function sentryBuildMetadata(
   root: string,
   files: readonly string[],
@@ -45,9 +76,7 @@ export function sentryBuildMetadata(
     frameOutputNames[file] = canonical;
     frameAliases[canonical] = file;
     try {
-      const id = sentryInjectedDebugId(
-        readFileSync(resolve(root, file), "utf8"),
-      );
+      const id = sentryInjectedDebugId(bundleEdges(resolve(root, file)));
       if (id) frameDebugIds[canonical] = id;
     } catch {
       // Source checkouts and builds without injected maps retain file/line diagnostics.

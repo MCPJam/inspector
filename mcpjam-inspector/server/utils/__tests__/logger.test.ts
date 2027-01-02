@@ -1,5 +1,8 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { RequestLogContext, SystemLogContext } from "../log-events.js";
+
+enableMockTelemetry();
 
 // Mock Sentry before importing logger
 vi.mock("@sentry/node", () => ({
@@ -69,7 +72,9 @@ describe("logger", () => {
       expect(Axiom).not.toHaveBeenCalled();
 
       freshLogger.info("first log");
-      expect(Axiom).toHaveBeenCalledWith({ token: "test-token" });
+      expect(Axiom).toHaveBeenCalledWith(
+        expect.objectContaining({ token: "test-token", fetch: expect.any(Function) }),
+      );
     });
 
     it("does not initialize Axiom client when AXIOM_TOKEN is missing", async () => {
@@ -106,6 +111,35 @@ describe("logger", () => {
 
         const mod = await import("../logger.js");
         logger = mod.logger;
+      });
+
+      it("keeps each concurrent request's registered route, never its arguments", async () => {
+        const { Hono } = await import("hono");
+        const { requestLogContextMiddleware } = await import("../../middleware/request-log-context.js");
+        const app = new Hono();
+        app.use("*", requestLogContextMiddleware);
+        app.get("/api/apps/files/file/:fileId", async (c) => {
+          await Promise.resolve();
+          logger.warn("Failed to list tools for server PRIVATE", {
+            route: c.req.path, method: "DELETE", requestId: "PRIVATE",
+          });
+          return c.text("ok");
+        });
+        const replies = await Promise.all(["PRIVATE_A", "PRIVATE_B"].map((id) =>
+          app.request("/api/apps/files/file/" + id),
+        ));
+        const rows = mockIngest.mock.calls.flatMap(([, rows]) => rows)
+          .filter((row) => row.message === "Failed to list tools for server {}");
+        expect(rows).toHaveLength(2);
+        expect(new Set(rows.map((row) => row.requestId))).toEqual(
+          new Set(replies.map((reply) => reply.headers.get("x-request-id"))),
+        );
+        for (const row of rows) {
+          expect(row).toMatchObject({ method: "GET", route: "/api/apps/files/file/:fileId" });
+          expect(JSON.stringify(row)).not.toContain("PRIVATE");
+        }
+        logger.warn("background");
+        expect(mockIngest.mock.calls.at(-1)?.[1][0].route).toBe("unknown_route");
       });
 
       it("ingests error logs to Axiom with error details", () => {
@@ -254,6 +288,19 @@ describe("logger", () => {
         logger.debug("trace", "arg1", { city: "Lisbon", nights: 3 });
 
         expect(mockIngest).not.toHaveBeenCalled();
+      });
+
+      it("keeps exact debug labels without borrowing a warning template", () => {
+        logger.debug("[web-clients] PRIVATE failed while recording");
+        expect(mockIngest).not.toHaveBeenCalled();
+
+        logger.debug("[host-runtime-config] network error");
+        expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+          expect.objectContaining({
+            level: "debug",
+            message: "[host-runtime-config] network error",
+          }),
+        ]);
       });
 
       it("scrubs free-form context before it reaches Axiom", () => {

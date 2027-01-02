@@ -1,5 +1,6 @@
 import { startEvalRun, executorProviders } from "./eval-run-start.js";
-import { EvalBillingError } from "./eval-iteration-payment.js";
+import { EvalBillingError, EvalPaymentError } from "./eval-iteration-payment.js";
+import { awaitWithSignal } from "./abort-signal.js";
 import { randomUUID } from "node:crypto";
 import {
   createSavedClientRunner,
@@ -13,6 +14,14 @@ export type {
 export { UnsupportedModelSelectionError } from "./saved-client-runner.js";
 import { composeAbortSignals } from "./compose-abort-signals.js";
 import { formatRunSummaryTable } from "./eval-summary.js";
+import {
+  EvalObserverErrors,
+  EvalRunEvents,
+  asOwnRun,
+  bindRunEvents,
+  runProgress,
+} from "./eval-run-events.js";
+import type { EvalObserverError } from "./eval-run-event-types.js";
 import type { EvalSelectionManifest } from "./eval-selection.js";
 import { canonicalJson, sha256Hex } from "./contract/canonical.js";
 import type { HostExecutor } from "./HostExecutor.js";
@@ -77,6 +86,8 @@ export interface EvalSuiteResult {
     import("./run-evaluators.js").CaseRunEvaluation
   >;
   tests: Map<string, EvalRunResult>;
+  /** `onEvent` failures; each case's `onProgress` and `onFailure` failures are on its own result. */
+  observerErrors?: EvalObserverError[];
   aggregate: {
     iterations: number;
     successes: number;
@@ -421,7 +432,7 @@ export class EvalSuite {
       let executor: HostExecutor;
       if (typeof source === "function") {
         signal.throwIfAborted();
-        const prepared = await source(signal);
+        const prepared = await awaitWithSignal(source(signal), signal);
         reporting = prepared.reporting;
         executor = prepared.executor;
         signal.throwIfAborted();
@@ -487,8 +498,11 @@ export class EvalSuite {
     this.running = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let dispose: (() => void) | undefined;
+    const controller = new AbortController();
+    const observerErrors = new EvalObserverErrors();
+    let events: EvalRunEvents | undefined;
+    let failure: { error: unknown } | undefined;
     try {
-      const controller = new AbortController();
       if (options.runTimeoutMs !== undefined)
         timer = setTimeout(
           () => controller.abort(new Error("Suite deadline exceeded")),
@@ -511,16 +525,25 @@ export class EvalSuite {
       const selectionManifest = this.lastSelection;
       const base = options.mcpjam ?? this.mcpjamConfig;
       const runGroupId = base?.runGroupId ?? randomUUID();
-      const totalIterations = clients.length * this.tests.size * iterations;
-      const completedByClient = new Map<string, number>();
+      const cases = clients.length * this.tests.size;
+      const runEvents = (events = new EvalRunEvents(
+        options.onProgress
+          ? [runProgress(options.onProgress, cases * iterations)]
+          : [],
+        { onEvent: options.onEvent, errors: observerErrors }
+      ));
+      runEvents.startRun(options.surface, cases, cases * iterations);
 
       const settled = await Promise.allSettled(
         clients.map(async (requested): Promise<EvalSuiteClientRunResult> => {
           const leaseScope = new McpjamModelLeaseScope();
           try {
             signal.throwIfAborted();
-            const resolved = await createSavedClientRunner(
-              { ...selection, client: requested },
+            const resolved = await awaitWithSignal(
+              createSavedClientRunner(
+                { ...selection, client: requested },
+                signal
+              ),
               signal
             );
             signal.throwIfAborted();
@@ -559,16 +582,8 @@ export class EvalSuite {
                     ? { externalRunId: `${base.externalRunId}:${requested}` }
                     : {}),
                 },
-                onProgress: options.onProgress
-                  ? (completed) => {
-                      completedByClient.set(requested, completed);
-                      let overall = 0;
-                      for (const count of completedByClient.values())
-                        overall += count;
-                      return options.onProgress!(overall, totalIterations);
-                    }
-                  : undefined,
-              }
+              },
+              runEvents.forClient(requested)
             );
             return {
               ...result,
@@ -613,6 +628,7 @@ export class EvalSuite {
         runGroupId,
         clients: clientResults,
         failures,
+        ...(options.onEvent ? { observerErrors: observerErrors.errors } : {}),
       };
       this.lastRunResult = group;
       this.lastReportingReceipt = combineReceipts(
@@ -641,9 +657,14 @@ export class EvalSuite {
           `runWithClient failed for ${errors.length} of ${clients.length} clients`
         );
       return group;
+    } catch (error) {
+      failure = { error };
+      throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       dispose?.();
+      const aborted = controller.signal.aborted || !!options.signal?.aborted;
+      await events?.finishRun({ aborted, failure });
       this.running = false;
     }
   }
@@ -713,19 +734,51 @@ export class EvalSuite {
     }
   }
 
-  /**
-   * One run over `scope.tests`. Reads and writes only `scope`, never the
-   * suite's `last*` fields, so a multi-client launch can run several at once.
-   */
+  /** One run over `scope.tests`: its own, or one client's part of a group's. */
   private async executeRun(
     scope: RunScope,
     executor: HostExecutor,
-    options: RunOptions
+    options: RunOptions,
+    groupEvents?: EvalRunEvents
+  ): Promise<EvalSuiteResult> {
+    if (groupEvents) return this.runCases(scope, executor, options, groupEvents);
+    const iterations = options.iterations ?? this.defaults.iterations!;
+    const observerErrors = new EvalObserverErrors();
+    const events = new EvalRunEvents(
+      options.onProgress
+        ? [runProgress(options.onProgress, scope.tests.size * iterations)]
+        : [],
+      { onEvent: options.onEvent, errors: observerErrors }
+    );
+    try {
+      return await asOwnRun(
+        events,
+        () => options.signal?.aborted === true,
+        () => this.runCases(scope, executor, options, events)
+      );
+    } finally {
+      // Also when reporting fails after the cases ran.
+      if (options.onEvent && scope.result)
+        scope.result.observerErrors = observerErrors.errors;
+    }
+  }
+
+  /**
+   * Runs `scope.tests`. Reads and writes only `scope`, never the suite's
+   * `last*` fields, so a multi-client launch can run several at once.
+   */
+  private async runCases(
+    scope: RunScope,
+    executor: HostExecutor,
+    options: RunOptions,
+    events: EvalRunEvents
   ): Promise<EvalSuiteResult> {
     const iterations = options.iterations ?? this.defaults.iterations;
     const plannedIterations = scope.tests.size * iterations!;
-    const suiteReportingConfig = await prepareReportingConfig(
-      options.mcpjam ?? this.mcpjamConfig ?? {}
+    options.signal?.throwIfAborted();
+    const suiteReportingConfig = await awaitWithSignal(
+      prepareReportingConfig(options.mcpjam ?? this.mcpjamConfig ?? {}),
+      options.signal
     );
     if (
       suiteReportingConfig.expectedIterations !== undefined &&
@@ -743,6 +796,7 @@ export class EvalSuite {
       throw new Error(
         "Hosted subset reporting requires persisted selection support; use mcpjam.enabled=false for a local selected-scope run"
       );
+    events.startRun(options.surface, scope.tests.size, plannedIterations);
     const runContext =
       options.__evalRunContext ??
       (await startEvalRun({
@@ -753,13 +807,11 @@ export class EvalSuite {
       }));
     let billingError: EvalBillingError | undefined;
     const testResults = new Map<string, EvalRunResult>();
-
-    // Track total progress across all tests
-    const totalIterations = plannedIterations;
-    let completedIterations = 0;
+    bindRunEvents(runContext, events);
 
     // Run each test sequentially to avoid overwhelming the system
-    for (const [name, test] of scope.tests) {
+    for (const [index, [name, test]] of [...scope.tests].entries()) {
+      events.startCase(test.getId(), index, scope.tests.size, iterations!);
       const testOptions: EvalTestRunOptions = {
         ...options,
         iterations: iterations!,
@@ -771,25 +823,20 @@ export class EvalSuite {
           : undefined,
         __suppressMcpjamAutoSave: true,
         __evalRunContext: runContext,
-        onProgress: options.onProgress
-          ? (completed, _total) => {
-              // Calculate overall progress
-              const overallCompleted = completedIterations + completed;
-              return options.onProgress!(overallCompleted, totalIterations);
-            }
-          : undefined,
+        onProgress: undefined,
       };
 
       try {
         const result = await test.run(executor, testOptions);
         testResults.set(name, result);
-        completedIterations += result.iterations;
       } catch (error) {
         if (!(error instanceof EvalBillingError)) throw error;
         billingError = error;
         const partial = test.getResults();
         if (partial) testResults.set(name, partial);
         break;
+      } finally {
+        events.finishCase(test.getId());
       }
     }
 
@@ -825,6 +872,11 @@ export class EvalSuite {
         }
       }
     }
+    if (billingError instanceof EvalPaymentError)
+      throw billingError.withProgress(
+        runResult.aggregate.iterations,
+        plannedIterations
+      );
     if (billingError) throw billingError;
     return runResult;
   }

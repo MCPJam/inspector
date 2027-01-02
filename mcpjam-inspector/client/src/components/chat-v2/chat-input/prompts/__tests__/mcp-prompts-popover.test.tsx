@@ -1,26 +1,30 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactElement } from "react";
 import {
   act,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { getPrompt } from "@/lib/apis/mcp-prompts-api";
+import { withPageServices } from "@/test/page-services";
 import { PromptsPopover } from "../mcp-prompts-popover";
 
 const listPromptsForServersMock = vi.fn();
 const listSkillsMock = vi.fn();
+const getPrompt = vi.fn();
 
-vi.mock("@/lib/apis/mcp-prompts-api", () => ({
-  listPromptsForServers: (...args: unknown[]) =>
-    listPromptsForServersMock(...args),
-  getPrompt: vi.fn(),
-}));
-
-vi.mock("@/lib/apis/mcp-skills-api", () => ({
-  listSkills: (...args: unknown[]) => listSkillsMock(...args),
-}));
+// The popover asks for prompts and skills through its page's services.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      servers: {
+        listPromptsForServers: (...args) => listPromptsForServersMock(...args),
+        getPrompt: (...args) => getPrompt(...args),
+      },
+      skills: { listSkills: (...args) => listSkillsMock(...args) },
+    }),
+  });
 
 // Skills section pulls in upload/connect components that are noisy in jsdom
 // and aren't relevant to this loop test.

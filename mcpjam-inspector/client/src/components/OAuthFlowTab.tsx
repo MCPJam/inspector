@@ -1171,6 +1171,7 @@ export const OAuthFlowTab = ({
           onOpenChange={setIsAuthModalOpen}
           reopenRequest={authPopupReopenRequest}
           authorizationUrl={oauthFlowState.authorizationUrl}
+          onInvalidUrl={(error) => updateOAuthFlowState({ error })}
           onCallback={handlePopupCallback}
         />
       )}

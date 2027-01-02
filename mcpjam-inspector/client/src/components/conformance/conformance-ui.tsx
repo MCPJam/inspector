@@ -13,6 +13,7 @@ import {
   type OutcomeCheckLike,
 } from "@mcpjam/sdk/browser";
 import { cn } from "@/lib/utils";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 
 /** What each suite covers, in the rows' subtitle. */
 export const SUITE_COPY = {
@@ -34,6 +35,11 @@ export const SUITE_COPY = {
     title: "OAuth",
     description:
       "The authorization flow, from discovery to an authorized call.",
+  },
+  events: {
+    title: "Events",
+    description:
+      "Webhook, polling, and push event delivery, signatures, and cleanup.",
   },
 } as const;
 
@@ -160,6 +166,13 @@ export function VerdictBadge({
   tone: VerdictTone;
   spinning?: boolean;
 }) {
+  if (tone === "success" || (tone === "danger" && label === "FAILED")) {
+    return (
+      <ResultBadge tone={tone === "success" ? "passed" : "failed"}>
+        {label}
+      </ResultBadge>
+    );
+  }
   return (
     <span
       className={cn(
@@ -628,5 +641,39 @@ export function OverallScoreCard({
         </div>
       )}
     </div>
+  );
+}
+
+export function ConformanceRunNotices({
+  needsAuthorization,
+  timedOut,
+  eventsTimedOut,
+}: {
+  needsAuthorization: boolean;
+  timedOut: boolean;
+  eventsTimedOut?: boolean;
+}) {
+  const notice = "mt-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-relaxed";
+  return (
+    <>
+      {needsAuthorization && (
+        <div className={notice}>
+          Some checks could not run without sign-in. Reconnect the server with
+          OAuth from the server menu or update its access token, then run again.
+        </div>
+      )}
+      {eventsTimedOut ? (
+        <div className={notice}>
+          The run timed out. Completed checks kept their results. Run the
+          unfinished checks again.
+        </div>
+      ) : timedOut ? (
+        <div className={notice}>
+          Some checks timed out and remain untested. The score is incomplete.
+          Timeouts do not count as failures. Run the checks again when the
+          server responds.
+        </div>
+      ) : null}
+    </>
   );
 }

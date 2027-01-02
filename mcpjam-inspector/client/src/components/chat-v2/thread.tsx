@@ -15,6 +15,7 @@ import {
   useScenarioHostStyle,
   useScenarioHostTheme,
 } from "@/contexts/scenario-client-style-context";
+import { usePlaygroundTerminalPresentation } from "@/contexts/playground-terminal-presentation";
 import { UIMessage } from "@ai-sdk/react";
 import type { ContentBlock } from "@modelcontextprotocol/client";
 import type { TranscriptThreadProps } from "./thread/transcript-thread";
@@ -90,6 +91,7 @@ interface ThreadProps {
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;
+  showToolDetails?: TranscriptThreadProps["showToolDetails"];
   interactive?: boolean;
   widgetPolicy?: "live" | "placeholder";
   reasoningDisplayMode?: ReasoningDisplayMode;
@@ -119,6 +121,8 @@ interface ThreadProps {
   onEditUserMessage?: TranscriptThreadProps["onEditUserMessage"];
   /** Blocks editing while a response is streaming. */
   editDisabled?: TranscriptThreadProps["editDisabled"];
+  /** Hides the inline edit button for one specific user message. */
+  disabledEditMessageId?: TranscriptThreadProps["disabledEditMessageId"];
   /**
    * Per-message sender attribution in shared sessions. Both must be supplied
    * for avatars to render; otherwise the transcript looks identical to today.
@@ -188,6 +192,7 @@ export function Thread({
   toolRenderOverrides,
   showInlineEdit = true,
   minimalMode = false,
+  showToolDetails,
   interactive = true,
   widgetPolicy = "live",
   reasoningDisplayMode = LIVE_CHAT_REASONING_DISPLAY_MODE,
@@ -202,6 +207,7 @@ export function Thread({
   renderAssistantTurnFooter,
   onEditUserMessage,
   editDisabled,
+  disabledEditMessageId,
   showSenderAvatars,
   resolveSenderAvatar,
   recorder,
@@ -337,6 +343,7 @@ export function Thread({
     fullscreenChatInput.trim().length > 0;
 
   const scenarioHostStyle = useScenarioHostStyle();
+  const terminal = usePlaygroundTerminalPresentation();
   const scenarioHostTheme = useScenarioHostTheme();
   const hasBrandIndicator =
     useResolvedHostStyleForIndicator(model.provider) !== null;
@@ -424,6 +431,7 @@ export function Thread({
           toolRenderOverrides={toolRenderOverrides}
           showInlineEdit={showInlineEdit}
           minimalMode={minimalMode}
+          showToolDetails={showToolDetails}
           interactive={interactive}
           widgetPolicy={widgetPolicy}
           reasoningDisplayMode={reasoningDisplayMode}
@@ -436,13 +444,17 @@ export function Thread({
           lastRenderableMessageId={lastRenderableMessageId}
           contentClassName={
             contentClassName ??
-            cn(TRANSCRIPT_COLUMN_CLASS, "pt-8 pb-16 space-y-8")
+            cn(
+              TRANSCRIPT_COLUMN_CLASS,
+              terminal ? "space-y-3 pb-6 pt-5" : "space-y-8 pb-16 pt-8",
+            )
           }
           getMessageWrapperProps={getMessageWrapperProps}
           renderUserMessageActions={renderUserMessageActions}
           renderAssistantTurnFooter={renderAssistantTurnFooter}
           onEditUserMessage={onEditUserMessage}
           editDisabled={editDisabled}
+          disabledEditMessageId={disabledEditMessageId}
           showSenderAvatars={showSenderAvatars}
           resolveSenderAvatar={resolveSenderAvatar}
           recorder={recorder}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -173,11 +174,14 @@ export function XAAServerModal({
       setError("Server URL is required.");
       return;
     }
-    try {
-      // eslint-disable-next-line no-new
-      new URL(trimmedUrl);
-    } catch {
-      setError("Enter a valid server URL (e.g. https://staging.example.com).");
+    const resolved = normalizeServerUrl(trimmedUrl);
+    if (!resolved) {
+      setError(INVALID_SERVER_URL);
+      return;
+    }
+    setServerUrl(resolved);
+    if (HOSTED_MODE && new URL(resolved).protocol !== "https:") {
+      setError("HTTPS is required");
       return;
     }
 
@@ -219,7 +223,7 @@ export function XAAServerModal({
     // flow-header format toggle saves through the same one.
     const formData: ServerFormData = buildXaaServerFormData({
       name: trimmedName,
-      url: trimmedUrl,
+      url: resolved,
       clientId: trimmedClientId,
       clientSecret,
       clearClientSecret,
@@ -305,6 +309,9 @@ export function XAAServerModal({
               <Input
                 id="xaa-server-url"
                 value={serverUrl}
+                onBlur={() =>
+                  setServerUrl(normalizeServerUrl(serverUrl) ?? serverUrl)
+                }
                 onChange={(event) => setServerUrl(event.target.value)}
                 placeholder="https://staging.mcp.example.com"
                 spellCheck={false}

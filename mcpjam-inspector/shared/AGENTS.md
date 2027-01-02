@@ -14,7 +14,9 @@ its subpaths by package name, and packages that run in both browser and Node.
   `layers/no-cross-layer-imports` in `eslint.config.js`:
   `npm run lint -w @mcpjam/inspector`.
   Tests are exempt, and so is `vitest.config.ts`, which only Node loads.
-- No Node built-ins, as `node:fs` or bare `fs`. Same lint rule.
+- No Node built-ins, as `node:fs` or bare `fs`. Same lint rule. The bare names come
+  from the running Node's `builtinModules`, so an npm package that shares one
+  (`events`, `buffer`, `url`) fails too.
 - No raw `@modelcontextprotocol/sdk`; use `@mcpjam/sdk`. Enforced by
   `layers/no-raw-mcp-sdk-imports`. The three existing imports are suppressed
   under that id in `eslint-suppressions.json`; do not add entries.

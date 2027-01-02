@@ -47,6 +47,7 @@ import {
   observeExtensionOperation,
   type ExtensionOperationProfile,
 } from "@/lib/extension-operation-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import {
   PluginDescribedError,
   withPluginDeadline,
@@ -245,6 +246,7 @@ function OwnedRequest({
   active: boolean;
 }) {
   const convex = useConvex();
+  const { telemetry } = useClientPageServices();
   const [resolved, setResolved] = useState(false);
   const [schema, setSchema] = useState<unknown>(request.requestedSchema);
   const [schemaFailed, setSchemaFailed] = useState(false);
@@ -376,6 +378,7 @@ function OwnedRequest({
         profile: hostProfile,
         choice: formChoice(answer.action),
         applied: () => applied,
+        telemetry,
       },
       async () => {
         if (answer.action === "accept") {

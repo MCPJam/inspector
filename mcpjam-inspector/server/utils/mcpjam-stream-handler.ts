@@ -1,8 +1,11 @@
+import { journeyScopeCheck, journeyStepFields } from "../services/evals/journey-dispatch.js";
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
 import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
 import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
+import type { ClaudeEvidence } from "./harness/claude-evidence.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
 import { WIDGET_TOOL_VERBS } from "../services/widget-tool-verbs.js";
@@ -345,9 +348,10 @@ import {
 } from "./advertised-tools";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { normalizeFinishReason } from "@/shared/eval-trace";
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import {
   describeEmptyStepFailure,
-  hasSettledToolCallThisPrompt,
+  promptToolOutcome,
   isMcpjamOwnedEmptyStep,
   type EmptyStepFacts,
 } from "./empty-step-failure.js";
@@ -614,6 +618,8 @@ export interface MCPJamEngineErrorEvent {
   /** Whose lane refused a `platform_capacity`: user, organization, platform. */
   scope?: string;
   outstandingHolds?: number;
+  /** Structured LimitRefusal v2 payload when the backend returned one. */
+  refusal?: Record<string, unknown>;
   /**
    * Human-readable display message. For site (1) when the body
    * parsed structured, this is `"<error> <details>"`; otherwise the
@@ -1002,6 +1008,7 @@ function applyToolRefresh(
 export interface MCPJamHandlerOptions
   extends hostedContextCompaction.HostedContextCompactionOptions {
   turnAuthorization?: TurnAuthorization;
+  claudeEvidence?: ClaudeEvidence;
   /**
    * The route's stage timing. A harness turn adds its stages and first text,
    * and sends its closing event to the timing's `harnessTurnEvent` sink.
@@ -1253,6 +1260,9 @@ export interface MCPJamHandlerOptions
    *  global env. Absent ⇒ harness runs without proxied MCP. See
    *  `harness-proxy-strategy.ts`. */
   harnessMcpProxy?: HarnessMcpProxyStrategy;
+  firstPersonaMessage?: () => Promise<string>;
+  harnessServerNames?: Record<string, string>;
+  harnessDeadlineAt?: number;
   /**
    * Resolved `toolPolicy` decisions per selected server id, computed at launch
    * from the annotation cache. Present ⇒ each policied server's `.mcp.json`
@@ -1458,6 +1468,7 @@ export interface MCPJamHandlerOptions
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   harnessOwnedTasks?: boolean;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
@@ -1744,6 +1755,7 @@ interface LiveTraceTurnContext {
 interface StreamResult {
   contentParts: PersistedAssistantPart[];
   hasToolCalls: boolean;
+  suppressedToolCalls: boolean;
   finishChunk: UIMessageChunk | null;
   /**
    * `errorText` of every `tool-input-error` chunk this step produced.
@@ -2017,16 +2029,19 @@ function writeStepLimitNote(
   writer: { write: (chunk: UIMessageChunk) => void },
   messageHistory: ModelMessage[],
   traceTurn: LiveTraceTurnContext,
+  onLiveTextDelta?: (delta: string) => void,
+  contentParts?: AssistantModelMessage["content"],
 ): void {
   const id = `step-limit-${traceTurn.turnId}`;
   writer.write({ type: "start-step" });
   writer.write({ type: "text-start", id });
   writer.write({ type: "text-delta", id, delta: STEP_LIMIT_NOTE });
+  safelyEmitLiveTextDelta(onLiveTextDelta, STEP_LIMIT_NOTE);
   writer.write({ type: "text-end", id });
   writer.write({ type: "finish-step" });
   messageHistory.push({
     role: "assistant",
-    content: [{ type: "text", text: STEP_LIMIT_NOTE }],
+    content: contentParts ?? [{ type: "text", text: STEP_LIMIT_NOTE }],
   });
 }
 
@@ -2381,6 +2396,8 @@ export function parseStreamErrorChunkText(errorText: string): {
   code?: string;
   statusCode?: number;
   isRetryable?: boolean;
+  retryAfterMs?: number;
+  refusal?: Record<string, unknown>;
   details?: string;
 } {
   try {
@@ -2389,6 +2406,9 @@ export function parseStreamErrorChunkText(errorText: string): {
       message?: unknown;
       statusCode?: unknown;
       isRetryable?: unknown;
+      retryAfter?: unknown;
+      retryAfterMs?: unknown;
+      refusal?: unknown;
       details?: unknown;
     };
     if (body && typeof body === "object") {
@@ -2396,6 +2416,24 @@ export function parseStreamErrorChunkText(errorText: string): {
         typeof body.message === "string" && body.message.trim().length > 0
           ? body.message
           : errorText;
+      const structuredRefusal =
+        body.refusal &&
+        typeof body.refusal === "object" &&
+        !Array.isArray(body.refusal)
+          ? (body.refusal as Record<string, unknown>)
+          : undefined;
+      const rawRetryAfter =
+        typeof body.retryAfter === "number"
+          ? body.retryAfter
+          : typeof body.retryAfterMs === "number"
+            ? body.retryAfterMs
+            : undefined;
+      const positiveRetryAfterMs =
+        typeof rawRetryAfter === "number" &&
+        Number.isFinite(rawRetryAfter) &&
+        rawRetryAfter > 0
+          ? rawRetryAfter
+          : undefined;
       return {
         message,
         ...(typeof body.code === "string" ? { code: body.code } : {}),
@@ -2405,6 +2443,10 @@ export function parseStreamErrorChunkText(errorText: string): {
         ...(typeof body.isRetryable === "boolean"
           ? { isRetryable: body.isRetryable }
           : {}),
+        ...(positiveRetryAfterMs !== undefined
+          ? { retryAfterMs: positiveRetryAfterMs }
+          : {}),
+        ...(structuredRefusal ? { refusal: structuredRefusal } : {}),
         ...(typeof body.details === "string" ? { details: body.details } : {}),
       };
     }
@@ -2519,6 +2561,7 @@ function parseEngineErrorBody(
   | "gatedBy"
   | "scope"
   | "outstandingHolds"
+  | "refusal"
   | "infra"
 > {
   try {
@@ -2534,19 +2577,54 @@ function parseEngineErrorBody(
       gatedBy?: string;
       scope?: string;
       outstandingHolds?: number;
+      refusal?: unknown;
     };
     if (body && typeof body === "object") {
+      const structuredRefusal =
+        body.refusal &&
+        typeof body.refusal === "object" &&
+        !Array.isArray(body.refusal)
+          ? (body.refusal as Record<string, unknown>)
+          : undefined;
+      const hasV2Refusal = structuredRefusal?.version === 2;
+      const isGatewayCapacityCode =
+        typeof body.code === "string" &&
+        (body.code === "mcpjam_rate_limit" ||
+          body.code === "provider_overloaded" ||
+          body.code === "provider_rate_limit" ||
+          body.code === "spending_reservation_busy" ||
+          (body.code === "provider_error" &&
+            (status === 502 || status === 503 || status === 504)));
+      const refusalFacts =
+        structuredRefusal?.facts &&
+        typeof structuredRefusal.facts === "object" &&
+        !Array.isArray(structuredRefusal.facts)
+          ? (structuredRefusal.facts as Record<string, unknown>)
+          : undefined;
+      const refusalRetryAfterMs =
+        typeof refusalFacts?.retryAfterMs === "number" &&
+        Number.isFinite(refusalFacts.retryAfterMs) &&
+        refusalFacts.retryAfterMs > 0
+          ? refusalFacts.retryAfterMs
+          : undefined;
+      const positiveRetryAfterMs =
+        typeof body.retryAfter === "number" &&
+        Number.isFinite(body.retryAfter) &&
+        body.retryAfter > 0
+          ? body.retryAfter
+          : refusalRetryAfterMs;
       return {
         message: body.error
-          ? body.details
-            ? `${body.error} ${body.details}`
-            : body.error
+          ? hasV2Refusal || isGatewayCapacityCode
+            ? body.error
+            : body.details
+              ? `${body.error} ${body.details}`
+              : body.error
           : `Backend stream error: ${status} ${bodyText}`,
         ...(typeof body.code === "string" && body.code ? { code: body.code } : {}),
         ...(body.details ? { details: body.details } : {}),
-        ...(typeof body.retryAfter === "number" &&
-        Number.isFinite(body.retryAfter)
-          ? { retryAfterMs: body.retryAfter }
+        ...(positiveRetryAfterMs !== undefined
+          ? { retryAfterMs: positiveRetryAfterMs }
           : {}),
         ...(typeof body.isRetryable === "boolean"
           ? { isRetryable: body.isRetryable }
@@ -2564,6 +2642,7 @@ function parseEngineErrorBody(
         ...(typeof body.outstandingHolds === "number"
           ? { outstandingHolds: body.outstandingHolds }
           : {}),
+        ...(structuredRefusal ? { refusal: structuredRefusal } : {}),
         ...(typeof body.code === "string" && body.code
           ? { infra: backendModelEvidence(body.code, body.statusCode) }
           : {}),
@@ -2646,6 +2725,8 @@ async function processStream(
   validateCall?: (name: string, input: unknown) => Promise<string | undefined>,
   loadRequired?: readonly string[],
   onUserVisibleOutput?: () => void,
+  toolProvider?: string,
+  suppressToolCalls?: boolean,
 ): Promise<StreamResult> {
   const streamWriter = writer;
   writer = new Proxy(streamWriter, {
@@ -2667,6 +2748,7 @@ async function processStream(
   let pendingReasoningId: string | null = null;
   let pendingReasoningMetadata: TextPart["providerOptions"] | undefined;
   let hasToolCalls = false;
+  let suppressedToolCalls = false;
   let finishChunk: UIMessageChunk | null = null;
   let firstChunkAt: number | undefined;
   const rejectedChunkTypes = new Set<string>();
@@ -2863,6 +2945,10 @@ async function processStream(
         case "tool-input-error": {
           flushText();
           flushReasoning();
+          if (suppressToolCalls) {
+            suppressedToolCalls = true;
+            break;
+          }
           // A tool call the model DID emit, rejected before it could run —
           // `NoSuchToolError` / `InvalidToolInputError` on the backend's
           // `streamText`. It is recorded as a `tool-call` part and listed in
@@ -2929,6 +3015,10 @@ async function processStream(
         case "tool-input-available": {
           flushText();
           flushReasoning();
+          if (suppressToolCalls) {
+            suppressedToolCalls = true;
+            break;
+          }
           unfinishedTools.delete(String(chunk.toolCallId));
           const toolCallId = normalizeToolCallId(chunk.toolCallId);
           const serverIdForToolCall = readToolServerId(tools, chunk.toolName);
@@ -3081,6 +3171,7 @@ async function processStream(
               ? (chunk as { errorText: string }).errorText
               : String((chunk as { errorText?: unknown }).errorText ?? "");
           const parsed = parseStreamErrorChunkText(errorText);
+          reportToolNameRejection(parsed, toolProvider);
           // Classified HERE, where the structured body still exists. By the
           // time site 3 sees this it is an Error whose message is a sentence;
           // `describeError` could not recover the guardrail code, and the
@@ -3142,6 +3233,7 @@ async function processStream(
   return {
     contentParts,
     hasToolCalls,
+    suppressedToolCalls,
     finishChunk,
     firstChunkAt,
     toolInputErrors,
@@ -4116,6 +4208,15 @@ async function processOneStep(ctx: StepContext): Promise<{
   // holds tool calls. A caller's own `toolChoice` in `extraBodyFields` (hosted
   // evals) still wins.
   const toolChoice = isFinalStep ? ("none" as const) : undefined;
+  const callerToolChoice = ctx.extraBodyFields?.toolChoice;
+  const isCallerToolChoiceNone =
+    callerToolChoice === "none" ||
+    (typeof callerToolChoice === "object" &&
+      callerToolChoice !== null &&
+      (callerToolChoice as { type?: unknown }).type === "none");
+  const isAutomaticFinalStep =
+    Boolean(isFinalStep) && callerToolChoice === undefined;
+  const enforceNoToolExecution = isAutomaticFinalStep || isCallerToolChoiceNone;
 
   const { abortSignal } = ctx;
   if (abortSignal?.aborted) {
@@ -4239,18 +4340,29 @@ async function processOneStep(ctx: StepContext): Promise<{
   // paying, so a claim there is incoherent rather than merely misrouted.
   const dispatchPath =
     billingFeature !== undefined ? PLATFORM_STREAM_PATH : endpointPath;
-  // MCP allows tool names (`cart.add`) that the providers behind the backend
-  // reject, so the backend gets provider-safe aliases and `processStream`
-  // restores the originals.
-  const wireToolNames = createToolNameAliases([
-    ...Object.keys(tools),
-    ...rejectedToolCallNames(scrubbedMessages),
-  ]);
+  // The org route's provider key takes precedence over the model catalog.
+  const toolProvider =
+    dispatchPath === "/stream/org" && typeof extraBodyFields?.providerKey === "string"
+      ? extraBodyFields.providerKey
+      : provider;
+  const wireToolNames = createToolNameAliases(
+    [...Object.keys(tools), ...rejectedToolCallNames(scrubbedMessages)],
+    { provider: toolProvider, modelId },
+  );
+  const toolRenames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
+  const wireTools = activeToolDefs.map((def) => {
+    const rename = wireToolNames.renameFor(def.name);
+    if (rename) toolRenames.push(rename);
+    return { ...def, name: wireToolNames.toWire(def.name) };
+  });
+  if (toolRenames.length) openStep.toolRenames = toolRenames;
   let res: Response;
   // Everything above this line is ours; everything at or below it is the
   // model's turn. Marked HERE, at the handover, not once a response comes
   // back: a provider that rejects the request outright still failed as the
   // model, while a throw in the preparation above genuinely is ours.
+  const checkScope = journeyScopeCheck(extraBodyFields);
+  if (checkScope) await checkScope();
   onModelHandover?.();
   let admissionAttempts = 0;
   res = await withModelStepAdmissionRetry(
@@ -4273,10 +4385,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           model: modelId,
           systemPrompt: providerSystemPrompt,
           ...(temperature !== undefined ? { temperature } : {}),
-          tools: activeToolDefs.map((def) => ({
-            ...def,
-            name: wireToolNames.toWire(def.name),
-          })),
+          tools: wireTools,
           ...(hiddenToolDefs.length ? {
             hiddenTools: hiddenToolDefs.map((def) => {
               const name = wireToolNames.toWire(def.name);
@@ -4301,7 +4410,9 @@ async function processOneStep(ctx: StepContext): Promise<{
                 ),
               }
             : {}),
+          ...(isAutomaticFinalStep ? { isFinalStep: true } : {}),
           ...(extraBodyFields ?? {}),
+          ...journeyStepFields(extraBodyFields, stepIndex),
           // A hosted eval's own `toolChoice` rides in `extraBodyFields`.
           ...(extraBodyFields?.toolChoice
             ? {
@@ -4430,6 +4541,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       failAbs,
       {
         modelId,
+        toolRenames: openStep.toolRenames,
         messageStartIndex:
           stepMessageEndIndex != null
             ? traceTurn.promptMessageStartIndex
@@ -4455,6 +4567,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     // 429 reason on its SSE error event instead of the generic
     // "Backend stream failed during iteration" fallback.
     const parsed = parseEngineErrorBody(res.status, errorText);
+    reportToolNameRejection(parsed, toolProvider);
     traceTurn.failure = partialTurn.turnFailure(turnMs(failAbs), parsed.code ?? String(res.status));
     // Site (1): no Error object exists here, so classify from the response
     // itself. A 5xx from our own backend is the hosted-502 class — capture it,
@@ -4619,6 +4732,8 @@ async function processOneStep(ctx: StepContext): Promise<{
         () => {
           emittedBrowserOutput = true;
         },
+        toolProvider,
+        enforceNoToolExecution,
       ),
     canRetry: () => !emittedBrowserOutput,
     retry: (error) =>
@@ -4632,6 +4747,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   if (streamResult.kind === "retry") return streamResult.value;
   const {
     contentParts,
+    suppressedToolCalls,
     finishChunk,
     firstChunkAt,
     toolInputErrors,
@@ -4639,14 +4755,20 @@ async function processOneStep(ctx: StepContext): Promise<{
     unfinishedToolNames,
   } = streamResult.value;
   const llmEndAbs = Date.now();
-  const assistantParts =
-    hostedContextCompaction.completeHostedContextCompactionStep({
-      context: ctx,
-      parts: contentParts,
-      result: preparedCompaction,
-      finishChunk,
-      readUsage: readUsageFromFinishChunk,
-    });
+  const needsDeferredStepLimitNoteCompaction =
+    Boolean(isFinalStep) &&
+    enforceNoToolExecution &&
+    suppressedToolCalls &&
+    contentParts.length === 0;
+  const assistantParts = needsDeferredStepLimitNoteCompaction
+    ? []
+    : hostedContextCompaction.completeHostedContextCompactionStep({
+        context: ctx,
+        parts: contentParts,
+        result: preparedCompaction,
+        finishChunk,
+        readUsage: readUsageFromFinishChunk,
+      });
 
   // Update message history with assistant response
   if (assistantParts.length > 0) {
@@ -4692,6 +4814,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   // first-chunk relative to the LLM request start. Spread into every
   // pushBackendStepSuccessSpans call below.
   const harnessSpanMeta = {
+    toolRenames: openStep.toolRenames,
     provider,
     finishReason: readFinishReasonFromChunk(finishChunk),
     cost: readCallCostFromFinishChunk(finishChunk),
@@ -4717,8 +4840,16 @@ async function processOneStep(ctx: StepContext): Promise<{
     return gateToolsToAdvertisedSubset(tracedTools, () => callable);
   };
 
+  // On any step with no-tool enforcement (automatic final step or explicit
+  // caller `toolChoice: "none"`), never execute tools even if the model still
+  // emitted one (for example, when /stream omits toolChoice "none" for Claude
+  // to preserve thinking-block tool signatures).
+  const suppressedToolsForNoToolStep =
+    enforceNoToolExecution &&
+    (suppressedToolCalls || hasUnresolvedToolCalls(messageHistory));
+
   // Check for unresolved tool calls and execute them
-  if (hasUnresolvedToolCalls(messageHistory)) {
+  if (!suppressedToolsForNoToolStep && hasUnresolvedToolCalls(messageHistory)) {
     // We only pause when at least one unresolved tool call actually needs
     // approval this turn (`toolCallNeedsApproval`): a tool whose declaration
     // says so. Meta-tools declare `never` — gating progressive discovery
@@ -5169,6 +5300,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           messageStartIndex: stepMessageStartIndex,
           messageEndIndex: stepMessageEndIndex,
           pushAggregateSpan: false,
+          toolRenames: harnessSpanMeta.toolRenames,
           cost: harnessSpanMeta.cost,
         },
       );
@@ -5318,14 +5450,23 @@ async function processOneStep(ctx: StepContext): Promise<{
   // recorded as the success it is: `status: "ok"` spans, a trace snapshot and
   // one finish chunk, with no error chunk, no trace error event, no
   // `failureReporter` and no `onEngineError`.
+  // Keep reasoning for model replay, but it cannot explain a failed tool
+  // to the user. Only scan history when the last step has no visible answer.
+  const noAnswer = contentParts.every(
+    (part) =>
+      part.type === "reasoning" || (part.type === "text" && !part.text.trim()),
+  );
+  const toolOutcome = noAnswer
+    ? promptToolOutcome(messageHistory, traceTurn.promptMessageStartIndex)
+    : "none";
+  const failedToolWithoutAnswer = toolOutcome === "failed";
+  const emptyStep =
+    noAnswer && !contentParts.some((part) => part.type === "reasoning");
   const quietFinishAfterToolCall =
-    contentParts.length === 0 &&
+    emptyStep &&
     toolInputErrors.length === 0 &&
     harnessSpanMeta.finishReason === "stop" &&
-    hasSettledToolCallThisPrompt(
-      messageHistory,
-      traceTurn.promptMessageStartIndex,
-    );
+    toolOutcome === "settled";
 
   // Everything the carve-out does not cover is still a failure, and the finish
   // chunk has been holding the reason all along.
@@ -5342,16 +5483,22 @@ async function processOneStep(ctx: StepContext): Promise<{
   // trace error event, and one error chunk on the wire. Deliberately no finish
   // chunk: `didEmitFinish: false` with `shouldContinue: false` is the pair the
   // agentic loop reads as `settledWithError`.
-  if (contentParts.length === 0 && !quietFinishAfterToolCall) {
+  if (
+    !suppressedToolsForNoToolStep &&
+    (failedToolWithoutAnswer || (emptyStep && !quietFinishAfterToolCall))
+  ) {
     const emptyStepFacts: EmptyStepFacts = {
       finishReason: harnessSpanMeta.finishReason,
       toolInputErrors,
       unfinishedToolNames,
       outputTokens: stepUsage?.outputTokens,
     };
-    const emptyStepMessage = describeEmptyStepFailure(emptyStepFacts);
+    const emptyStepMessage = failedToolWithoutAnswer
+      ? FAILED_TOOL_EMPTY_STEP
+      : describeEmptyStepFailure(emptyStepFacts);
     const emptyStepNormalized = describeError(emptyStepMessage);
-    const emptyStepOwnedByMcpjam = isMcpjamOwnedEmptyStep(emptyStepFacts);
+    const emptyStepOwnedByMcpjam =
+      !failedToolWithoutAnswer && isMcpjamOwnedEmptyStep(emptyStepFacts);
     traceTurn.failure = partialTurn.turnFailure(turnMs(llmEndAbs), "provider_empty_response");
     pushBackendStepLlmFailureSpans(
       traceTurn.turnSpans,
@@ -5382,7 +5529,8 @@ async function processOneStep(ctx: StepContext): Promise<{
     // Same silent-cancel guard as the sites above: an empty step that lands
     // after the signal fired belongs to a turn the client already cancelled,
     // and must not inflate the operation-failure rate.
-    const emptyStepReport = abortSignal?.aborted
+    // A failed tool explains the missing answer without a platform incident.
+    const emptyStepReport = abortSignal?.aborted || failedToolWithoutAnswer
       ? undefined
       : failureReporter({
           message: "[mcpjam-stream-handler] backend step returned no content",
@@ -5456,6 +5604,36 @@ async function processOneStep(ctx: StepContext): Promise<{
     return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
+  const hasStepText = assistantParts.some(
+    (part) => part.type === "text" && part.text.trim().length > 0,
+  );
+  if (Boolean(isFinalStep) && suppressedToolsForNoToolStep && !hasStepText) {
+    const noteParts = needsDeferredStepLimitNoteCompaction
+      ? hostedContextCompaction.completeHostedContextCompactionStep({
+          context: ctx,
+          parts: [{ type: "text" as const, text: STEP_LIMIT_NOTE }],
+          result: preparedCompaction,
+          finishChunk,
+          readUsage: readUsageFromFinishChunk,
+        })
+      : undefined;
+    writeStepLimitNote(
+      writer,
+      messageHistory,
+      traceTurn,
+      onLiveTextDelta,
+      noteParts,
+    );
+  }
+  const finalStepMessageEndIndex =
+    messageHistory.length > traceTurn.promptMessageStartIndex
+      ? messageHistory.length - 1
+      : undefined;
+  const finalStepMessageStartIndex =
+    finalStepMessageEndIndex != null
+      ? traceTurn.promptMessageStartIndex
+      : undefined;
+
   pushBackendStepSuccessSpans(
     traceTurn.turnSpans,
     traceTurn.turnStartedAt,
@@ -5469,8 +5647,8 @@ async function processOneStep(ctx: StepContext): Promise<{
       inputTokens: stepUsage?.inputTokens,
       outputTokens: stepUsage?.outputTokens,
       totalTokens: stepUsage?.totalTokens,
-      messageStartIndex: stepMessageStartIndex,
-      messageEndIndex: stepMessageEndIndex,
+      messageStartIndex: finalStepMessageStartIndex,
+      messageEndIndex: finalStepMessageEndIndex,
       status: "ok",
       ...harnessSpanMeta,
     },
@@ -5479,10 +5657,31 @@ async function processOneStep(ctx: StepContext): Promise<{
     traceTurn.turnSpans,
     traceTurn.promptIndex,
     stepIndex,
-    stepMessageStartIndex,
-    stepMessageEndIndex,
+    finalStepMessageStartIndex,
+    finalStepMessageEndIndex,
   );
   emitTraceSnapshot(writer, messageHistory, tools, traceTurn);
+
+  if (suppressedToolsForNoToolStep) {
+    const suppressedFinishReason = isFinalStep ? "length" : "stop";
+    writer.write(
+      createClientFinishChunk(
+        finishChunk
+          ? ({
+              ...finishChunk,
+              finishReason: suppressedFinishReason,
+            } as UIMessageChunk)
+          : null,
+        traceTurn,
+        suppressedFinishReason,
+      ),
+    );
+    return {
+      shouldContinue: false,
+      didEmitFinish: true,
+      modelFinishReason: suppressedFinishReason,
+    };
+  }
 
   // No more tool calls - emit finish and stop
   const didEmitFinish = !!finishChunk;
@@ -5609,13 +5808,18 @@ export async function runChatEngineLoop(
     currentTurnHasUncertainToolResult ||= event.isError && !event.notDispatched;
     return forwardedOnToolResult?.(event);
   };
+  const providerKey = callerExtraBodyFields?.providerKey;
+  const orgProvider =
+    endpointPath === "/stream/org" && typeof providerKey === "string"
+      ? { providerKey }
+      : undefined;
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
     ...callerExtraBodyFields,
     ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
     ...streamSelectionFields(
       options.modelSelection ?? callerExtraBodyFields?.modelSelection,
-      { id: modelId, provider },
+      { id: modelId, provider, orgProvider },
       endpointPath ?? "/stream",
       options.modelSelectionOrigin,
     ),
@@ -6299,7 +6503,12 @@ export async function runChatEngineLoop(
       // no tool calls is one it does not resume. No model call: the backend
       // refuses a step past the budget (`step_out_of_range`).
       if (!mrtrPaused && steps === 0 && hitStepCap()) {
-        writeStepLimitNote(safeWriter, messageHistory, traceTurn);
+        writeStepLimitNote(
+          safeWriter,
+          messageHistory,
+          traceTurn,
+          onLiveTextDelta,
+        );
       }
 
       const turnEndedByLength =
@@ -6407,6 +6616,10 @@ export async function runChatEngineLoop(
           ...(streamFailure.isRetryable !== undefined
             ? { isRetryable: streamFailure.isRetryable }
             : {}),
+          ...(streamFailure.retryAfterMs !== undefined
+            ? { retryAfterMs: streamFailure.retryAfterMs }
+            : {}),
+          ...(streamFailure.refusal ? { refusal: streamFailure.refusal } : {}),
           ...(streamFailure.details ? { details: streamFailure.details } : {}),
           ...(loopFailureCode ? { code: loopFailureCode } : {}),
           ...(loopInfra ? { infra: loopInfra } : {}),

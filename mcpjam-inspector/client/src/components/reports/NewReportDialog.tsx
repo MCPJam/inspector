@@ -13,13 +13,7 @@ import {
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@mcpjam/design-system/select";
+import { SearchableSelect } from "@mcpjam/design-system/searchable-select";
 import type { RemoteServer } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { ErrorCard } from "@/components/ui/error-card";
@@ -112,35 +106,28 @@ export function NewReportDialog({
             >
               Server
             </Label>
-            <Select
+            <SearchableSelect
+              id="report-server"
+              options={(servers ?? []).map((candidate) => ({
+                value: candidate._id,
+                label: candidate.name,
+              }))}
               value={chosenId}
               onValueChange={setServerId}
               disabled={starting || noServers}
-            >
-              <SelectTrigger
-                id="report-server"
-                className="w-full"
-                aria-invalid={Boolean(errors.server)}
-                aria-describedby={
-                  errors.server ? "report-server-error" : undefined
-                }
-              >
-                <SelectValue
-                  placeholder={
-                    servers === undefined
-                      ? "Loading servers"
-                      : "Choose a server"
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {(servers ?? []).map((candidate) => (
-                  <SelectItem key={candidate._id} value={candidate._id}>
-                    {candidate.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              placeholder={
+                servers === undefined ? "Loading servers" : "Choose a server"
+              }
+              searchPlaceholder="Search servers…"
+              emptyMessage="No servers match your search."
+              ariaInvalid={Boolean(errors.server)}
+              ariaDescribedBy={
+                errors.server ? "report-server-error" : undefined
+              }
+              triggerClassName="w-full"
+              contentClassName="w-(--radix-popover-trigger-width)"
+              inModal
+            />
             {noServers ? (
               <p className="text-xs text-muted-foreground">
                 This project has no servers. Add one in Servers, then start a

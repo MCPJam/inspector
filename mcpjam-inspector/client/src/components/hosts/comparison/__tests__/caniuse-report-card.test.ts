@@ -269,3 +269,9 @@ describe("caniuse report card", () => {
     );
   });
 });
+
+it("describes declarations on the ui/message share card", async () => {
+  const field = hostConfigField("appsCap.messageContent.image");
+  const labels = await cardText(capabilityCoverage(field, clients), field.label, "");
+  expect(labels).toContain("Declared");
+});

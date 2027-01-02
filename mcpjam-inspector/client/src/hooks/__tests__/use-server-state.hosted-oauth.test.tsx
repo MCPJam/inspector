@@ -1,6 +1,7 @@
 import { toast as sonnerToast } from "sonner";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 import { useServerState } from "../use-server-state";
 import {
   readHostedOAuthPendingMarker,
@@ -274,6 +275,8 @@ function renderHostedServerState(
   );
 }
 
+afterEach(resetSignInsForTests);
+
 describe("useServerState hosted OAuth callback guards", () => {
   beforeEach(() => {
     config.hostedMode = true;
@@ -388,6 +391,35 @@ describe("useServerState hosted OAuth callback guards", () => {
       expect(readHostedOAuthPendingMarker()).toBeNull();
     },
   );
+
+  it("keeps the base connection intact when adding an account is denied", async () => {
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_asana",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      accessScope: "project_member",
+      returnPath: "#servers",
+      connectionIntent: { kind: "add" },
+    });
+    localStorage.setItem("mcp-oauth-pending", "asana");
+    window.history.replaceState(
+      {},
+      "",
+      "/oauth/callback?error=access_denied&state=add-flow",
+    );
+    const dispatch = vi.fn();
+    renderHostedServerState(dispatch);
+
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(sonnerToast.error).toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+    expect(localStorage.getItem("mcp-oauth-pending")).toBeNull();
+  });
 
   it("keeps the base connection intact when adding an account fails", async () => {
     window.history.replaceState({}, "", "/");
@@ -1536,6 +1568,71 @@ describe("useServerState hosted OAuth callback guards", () => {
           beforeRedirect: expect.any(Function),
         }),
       );
+    });
+  });
+
+  describe("a reconnect that has to sign in again", () => {
+    const signInRequired = {
+      success: false,
+      error:
+        'Server "srv_asana" requires OAuth authentication. Please complete the OAuth flow first.',
+    };
+    const asanaActions = (dispatch: ReturnType<typeof vi.fn>) =>
+      dispatch.mock.calls
+        .map(([action]) => action)
+        .filter((action) => action.name === "asana");
+    const isSignInState = (action: {
+      type: string;
+      server?: { connectionStatus?: string };
+    }) =>
+      action.type === "UPSERT_SERVER" &&
+      action.server?.connectionStatus === "oauth-flow";
+
+    it("shows the sign-in state once the browser opens, not while OAuth is preparing", async () => {
+      mockReconnectServer.mockResolvedValueOnce(signInRequired);
+      const dispatch = vi.fn();
+      let actionsBeforeBrowser: unknown[] = [];
+      mockEnsureAuthorizedForReconnect.mockImplementationOnce(
+        async (_server, options) => {
+          options.beforeRedirect({ serverUrl: "https://mcp.asana.com/sse" });
+          actionsBeforeBrowser = asanaActions(dispatch);
+          await options.onAuthorizationRedirect({ state: "issued-state" });
+          return { kind: "redirect" };
+        },
+      );
+      const { result } = renderHostedServerState(dispatch);
+
+      await act(async () => {
+        await result.current.handleReconnect("asana");
+      });
+
+      expect(actionsBeforeBrowser.some(isSignInState)).toBe(false);
+      expect(asanaActions(dispatch).at(-1)).toMatchObject({
+        type: "UPSERT_SERVER",
+        server: { connectionStatus: "oauth-flow" },
+      });
+    });
+
+    it("fails without showing the sign-in state when OAuth cannot start", async () => {
+      mockReconnectServer.mockResolvedValueOnce(signInRequired);
+      mockEnsureAuthorizedForReconnect.mockImplementationOnce(
+        async (_server, options) => {
+          options.beforeRedirect({ serverUrl: "https://mcp.asana.com/sse" });
+          return { kind: "error", error: "Discovery failed" };
+        },
+      );
+      const dispatch = vi.fn();
+      const { result } = renderHostedServerState(dispatch);
+
+      await act(async () => {
+        await result.current.handleReconnect("asana");
+      });
+
+      expect(asanaActions(dispatch).some(isSignInState)).toBe(false);
+      expect(asanaActions(dispatch).at(-1)).toMatchObject({
+        type: "CONNECT_FAILURE",
+        error: "Discovery failed",
+      });
     });
   });
 

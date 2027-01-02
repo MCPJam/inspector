@@ -150,6 +150,7 @@ export type ResolvedMcpAppsCapabilities = {
   openLinks: boolean;
   serverTools: boolean;
   serverResources: boolean;
+  serverResourcesList?: boolean;
   logging: boolean;
   updateModelContext: boolean;
   message: boolean;
@@ -642,6 +643,13 @@ export interface WidgetHostEnvironmentInputs {
   profileKey: string;
   /** `mcpProfile.apps.sandbox` projection (host-policy sandbox overrides). */
   profileSandbox: WidgetHostProfileSandbox | undefined;
+  /**
+   * `mcpProfile.apps.appTools` projection: which ways of offering app-provided
+   * tools the client supports. Absent, or a leaf absent, = on.
+   */
+  profileAppTools?: { mcpApps?: boolean; webmcp?: boolean };
+  /** Local policy for widget calls to model-only tools. */
+  blockModelOnlyCalls?: boolean;
   /** `mcpProfile.apps.uiInitialize.hostInfo` projection (AppBridge identity override). */
   profileHostInfo: { name?: unknown; version?: unknown } | undefined;
   draftHostContext: ProjectHostContextDraft;

@@ -59,7 +59,7 @@ const {
       this.name = "UiToolValidationError";
     }
   },
-  validateWidgetModelContextEntriesMock: vi.fn(() => []),
+  validateWidgetModelContextEntriesMock: vi.fn((): unknown[] => []),
   buildWidgetModelContextSystemPromptMock: vi.fn(() => ""),
   WidgetModelContextValidationErrorMock: class WidgetModelContextValidationError extends Error {
     constructor(message: string) {
@@ -674,6 +674,84 @@ describe("web routes — chat-v2 hosted mode", () => {
       expect.objectContaining({ hostId: "host-1" })
     );
     expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, true, false])("uses saved context delivery %s for queued widget updates", async (contextDelivery) => {
+    const { app, token } = createWebTestApp();
+    const widgetModelContext = [{
+      toolCallId: "board",
+      context: { content: [{ type: "text", text: "board marker" }] },
+    }];
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        selectedServerIds: ["server-1"],
+        mcpProfile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery } },
+        },
+      },
+    });
+    validateWidgetModelContextEntriesMock.mockReturnValueOnce(widgetModelContext);
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "host-context",
+      selectedServerIds: ["server-1"], widgetModelContext,
+      messages: [{ role: "user", parts: [{ type: "text", text: "continue" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(buildWidgetModelContextSystemPromptMock).toHaveBeenCalledWith(
+      contextDelivery === false ? [] : widgetModelContext,
+    );
+  });
+
+  it.each([
+    [undefined, { list: true, templates: true, read: true, omitUiFromLists: true }],
+    [
+      { list: true, read: false },
+      { list: true, templates: false, read: false, omitUiFromLists: true },
+    ],
+  ])("prepares a Playground turn with the client's saved resource setting %j", async (modelResources, expected) => {
+    const { app, token } = createWebTestApp();
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        selectedServerIds: ["server-1"],
+        mcpProfile: { profileVersion: 1, ...(modelResources ? { modelResources } : {}) },
+      },
+    });
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "host-resources",
+      selectedServerIds: ["server-1"],
+      messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(prepareChatV2Mock.mock.calls.at(-1)![0]).toMatchObject({
+      mcpResourceTools: true,
+      modelResources: expected,
+    });
+  });
+
+  it("prepares a tester's turn with the resource setting of the study's client", async () => {
+    const { app, token } = createWebTestApp();
+    fetchScenarioRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        mcpProfile: { profileVersion: 1, modelResources: { list: true, read: false } },
+      },
+    });
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", scenarioId: "cbx_1", accessVersion: 1,
+      chatSessionId: "study-resources", selectedServerIds: ["server-1"],
+      messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(prepareChatV2Mock.mock.calls.at(-1)![0]).toMatchObject({
+      mcpResourceTools: true,
+      modelResources: { list: true, templates: false, read: false, omitUiFromLists: true },
+    });
   });
 
   it("enforces a direct conversation's saved discovery requirement after a client edit", async () => {

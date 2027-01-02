@@ -6,9 +6,11 @@ import {
 } from "../extension-operation-health";
 import { PluginDescribedError } from "@/shared/plugin-operation";
 import { PluginSettingsRequestError } from "@/shared/plugin-settings";
+import { testPageServices } from "@/test/page-services";
 
-const track = vi.hoisted(() => vi.fn());
-vi.mock("../analytics", () => ({ track }));
+// The page's telemetry sink records each outcome.
+const track = vi.fn();
+const { telemetry } = testPageServices({ telemetry: { track } });
 
 const outcomes = () =>
   track.mock.calls
@@ -22,7 +24,7 @@ describe("extension operation outcomes", () => {
   it("records one success with closed props only", async () => {
     await expect(
       observeExtensionOperation(
-        { operation: "settings_save", profile: "codex" },
+        { telemetry, operation: "settings_save", profile: "codex" },
         async () => secret,
       ),
     ).resolves.toBe(secret);
@@ -44,7 +46,7 @@ describe("extension operation outcomes", () => {
     "counts a delivered %s as %s, not a failure",
     async (choice, outcome) => {
       await observeExtensionOperation(
-        { operation: "form_response", choice },
+        { telemetry, operation: "form_response", choice },
         async () => undefined,
       );
       expect(outcomes()).toEqual([
@@ -60,7 +62,7 @@ describe("extension operation outcomes", () => {
     );
     await expect(
       observeExtensionOperation(
-        { operation: "form_response", choice: "submit" },
+        { telemetry, operation: "form_response", choice: "submit" },
         async () => {
           throw error;
         },
@@ -81,7 +83,7 @@ describe("extension operation outcomes", () => {
   it("counts a declined choice whose send failed as a failure", async () => {
     await expect(
       observeExtensionOperation(
-        { operation: "form_response", choice: "decline" },
+        { telemetry, operation: "form_response", choice: "decline" },
         async () => {
           throw new Error(secret);
         },
@@ -100,6 +102,7 @@ describe("extension operation outcomes", () => {
     await observeExtensionOperation(
       {
         operation: "form_response",
+        telemetry,
         profile: "chatgpt",
         choice: "submit",
         applied: () => applied,
@@ -123,6 +126,7 @@ describe("extension operation outcomes", () => {
       observeExtensionOperation(
         {
           operation: "form_response",
+          telemetry,
           choice: "decline",
           applied: () =>
             Promise.resolve(
@@ -146,6 +150,7 @@ describe("extension operation outcomes", () => {
     await observeExtensionOperation(
       {
         operation: "form_response",
+        telemetry,
         applied: () =>
           Promise.resolve(new DOMException("stopped", "AbortError")),
       },
@@ -158,7 +163,7 @@ describe("extension operation outcomes", () => {
   it("counts a refused result as a failure", async () => {
     await expect(
       observeExtensionOperation(
-        { operation: "app_message", profile: "chatgpt" },
+        { telemetry, operation: "app_message", profile: "chatgpt" },
         async () => false,
         (sent) => sent,
       ),
@@ -174,7 +179,7 @@ describe("extension operation outcomes", () => {
 
   it("counts a denied approval as declined", async () => {
     await expect(
-      observeExtensionOperation({ operation: "settings_save" }, async () => {
+      observeExtensionOperation({ telemetry, operation: "settings_save" }, async () => {
         throw new PluginSettingsRequestError("APPROVAL_DENIED", false);
       }),
     ).rejects.toThrow();
@@ -188,7 +193,7 @@ describe("extension operation outcomes", () => {
 
   it("records nothing when the operation is withdrawn underneath it", async () => {
     await expect(
-      observeExtensionOperation({ operation: "form_response" }, async () => {
+      observeExtensionOperation({ telemetry, operation: "form_response" }, async () => {
         throw new DOMException("gone", "AbortError");
       }),
     ).rejects.toThrow("gone");

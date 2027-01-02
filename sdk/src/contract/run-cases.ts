@@ -138,7 +138,7 @@ export const GOAL_CASE_NOTES: readonly RunCaseNote[] = [
   {
     code: "judge_advisory",
     message:
-      "Eval judges are advisory for now, so a case with only an expected output passes whenever its run finishes, a failing one included. The judge's score is recorded beside it.",
+      "For suites using the expected outcome policy, an active goal judge is required unless set to advisory. Other suites keep their judge settings. An advisory grade cannot fail a case.",
   },
   {
     code: "forbidden_write_checks_need_rubric",
@@ -150,7 +150,7 @@ export const GOAL_CASE_NOTES: readonly RunCaseNote[] = [
 export type ProposedRunCaseBody = CompiledSessionCase["case"] & {
   expectedOutput?: string;
   checks?: { mode: "extend"; list: Array<FrozenGoalCriterion["predicate"]> };
-  /** False on a goal case: a tool error the agent recovered from doesn't fail it. Absent on a session case. */
+  /** No case-level tool error requirement. Suite requirements still apply. */
   failOnToolError?: false;
   source: { chatSessionId: string };
 };

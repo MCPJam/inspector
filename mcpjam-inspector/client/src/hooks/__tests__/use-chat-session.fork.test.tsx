@@ -1101,6 +1101,36 @@ describe("useChatSession fork preservation", () => {
     });
   });
 
+  it("reopens names-only turns without borrowing requests from a neighboring turn", async () => {
+    const payload = { system: "original", tools: {}, messages: [] };
+    const request = { turnId: "one", promptIndex: 0, stepIndex: 0, payload };
+    const fetchMock = vi.fn(async () => Response.json([
+      request, { ...request, turnId: "two", promptIndex: 1 },
+    ]));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() =>
+      useChatSession({ selectedServers: [], claudeRawScope: "viewer" }),
+    );
+    act(() => {
+      void result.current.loadChatSession({
+        chatSessionId: "mixed",
+        messagesBlobUrl: null,
+        version: 2,
+        turnTraces: [
+          { turnId: "one", promptIndex: 0, startedAt: 1, endedAt: 2,
+            requestPayloadsBlobUrl: "https://storage.test/one.json" },
+          { turnId: "two", promptIndex: 1, startedAt: 3, endedAt: 4 },
+        ],
+      });
+    });
+    await waitFor(() => expect(result.current.claudeRaw?.turns).toEqual([
+      { turnId: "one" }, { turnId: "two" },
+    ]));
+    expect(result.current.claudeRaw?.entries).toEqual([request]);
+    expect(result.current.claudeRaw?.generatedPreview).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("carries each reopened turn's event onto the trace envelope", async () => {
     // A trigger's thread as `/direct-chat/detail` returns it: three turns, the
     // second of them started by an event.

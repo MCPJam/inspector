@@ -115,7 +115,7 @@ export const HARNESS_BAKED_MARKER_AUTHOR = "mcpjam-harness-bake";
  * that limit and keep the toolchain file's pnpm.
  */
 export const HARNESS_TEMPLATE_NODE_VERSION = "24.22.3";
-export const HARNESS_TEMPLATE_PNPM_VERSION = "12.8.1";
+export const HARNESS_TEMPLATE_PNPM_VERSION = "12.10.1";
 
 /**
  * The idempotent pnpm guard a provider runs before the framework's bootstrap.

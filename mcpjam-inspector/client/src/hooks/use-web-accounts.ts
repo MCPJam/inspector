@@ -5,7 +5,11 @@ import {
   useCanManageProjectClients,
 } from "@/hooks/useProjects";
 import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
-import { webAccountsApi } from "@/lib/web-accounts/api";
+import { useSoftQuery } from "@/hooks/use-soft-query";
+import {
+  webAccountsApi,
+  type SuiteWebAccountChoice,
+} from "@/lib/web-accounts/api";
 import type { WebClientVendor } from "@/shared/web-clients";
 
 /**
@@ -54,14 +58,15 @@ export function useSuiteWebAccounts(suiteId: string, projectId: string) {
     isAuthenticated &&
     shouldQueryProjectId(projectId);
   const accounts = useQuery(webAccountsApi.list, asks ? { projectId } : "skip");
-  const selections = useQuery(
-    webAccountsApi.mySuiteChoices,
+  const selections = useSoftQuery<SuiteWebAccountChoice[]>(
+    "webClientSuites:getMySuiteWebAccountChoices",
     asks ? { suiteId } : "skip",
   );
   return {
     accounts: accounts ?? [],
-    selections: selections ?? [],
+    selections: selections.data ?? [],
     // An empty list would also mean "nothing saved yet", a different thing.
-    selectionsLoaded: selections !== undefined,
+    selectionsLoaded:
+      selections.data !== undefined || selections.error !== undefined,
   };
 }

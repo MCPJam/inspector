@@ -90,6 +90,34 @@ describe("buildBrokerDummyAuth", () => {
 });
 
 describe("startHarnessModelBroker", () => {
+  it.each([
+    ["codex", "anthropic"],
+    ["claude-code", "openai"],
+  ] as const)("ignores a capture handle for %s on the wrong protocol", async (harnessId, protocol) => {
+    mockFetch(() => Response.json({
+      ok: true,
+      runId: "run",
+      expiresAt: 123,
+      protocol,
+      proxyBaseUrl: "https://proxy.test",
+      delivery: "e2b-network-transform",
+      claudeCaptureHandle: "handle",
+    }));
+    const bind = vi.fn(() => "proof");
+    const result = await startHarnessModelBroker({
+      box: { kind: "sandbox", sandboxRowId: "box" },
+      harnessId,
+      modelId: harnessId === "codex" ? "openai/gpt-5-mini" : "anthropic/claude-haiku-4.5",
+      runId: "run",
+      bearer: "fixture",
+      claudeCapture: { sessionId: "session", turnId: "turn" },
+      claudeEvidence: { bind, current: () => true, read: vi.fn(), finish: vi.fn(), forSave: vi.fn() },
+    });
+    expect(bind).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(true);
+    expect(result).not.toHaveProperty("claudeCaptureHandle");
+  });
+
   it("POSTs the broker start payload and returns proxy info (never a lease)", async () => {
     let seenUrl = "";
     let seenBody: any = {};
@@ -541,6 +569,31 @@ describe("org-key leases", () => {
     upstreamModelId: "claude-sonnet-4-5",
     credentialRevision: "0123456789abcdef",
   };
+
+  it.each([
+    ["run_org", "handle", undefined],
+    ["run_org", undefined, undefined],
+    ["run_org", " ", undefined],
+    ["other", "handle", undefined],
+  ])("never opts an organization key into inventory (%s, %s)", async (runId, handle, expected) => {
+    const claudeCapture = { sessionId: "session", turnId: "turn" };
+    mockFetch((_url, init) => {
+      expect(JSON.parse(String(init.body))).not.toHaveProperty("claudeCapture");
+      expect(new Headers(init.headers).has("x-mcpjam-claude-proof")).toBe(false);
+      return Response.json({ ...orgStartResponse, runId, claudeCaptureHandle: handle });
+    });
+    const result = await startHarnessModelBroker({
+      box: { kind: "sandbox", sandboxRowId: "sbxrow_1" },
+      harnessId: "claude-code",
+      modelId: orgSelection.modelId,
+      modelSelection: orgSelection,
+      bearer: "fixture",
+      runId: "run_org",
+      claudeCapture,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.claudeCaptureHandle).toBe(expected);
+  });
 
   it("carries the org selection and the prepared revision, and returns the confirmed binding", async () => {
     let seenBody: Record<string, unknown> = {};

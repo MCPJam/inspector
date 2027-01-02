@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
   HISTORY_ACCESS_EXPIRED_LINK_COPY,
@@ -7,9 +8,10 @@ import {
 } from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import { useEventSwitch } from "@/components/playground/events/event-return";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
-import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { capturesModelDispatch, HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   hasComparisonAuthRecoveryRequest,
   markComparisonColumnSettled,
@@ -84,6 +86,8 @@ import {
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
 import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import type { PlaygroundToolsHandle } from "@/components/playground-tools/playground-tools-handle";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -161,6 +165,7 @@ import {
   FormEvent,
   useState,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useCallback,
   useMemo,
@@ -172,6 +177,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { CompareElicitationLane, CompareElicitationQueue } from "./compare-elicitation-queue";
 import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
@@ -186,13 +192,18 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
+import {
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -208,15 +219,13 @@ import {
   extractUserMessageText,
   UPSTREAM_ERROR_PAGE_CODE,
 } from "@/components/chat-v2/shared/chat-helpers";
-import { RepeatPromptTip } from "./repeat-prompt-tip";
 import { pickCompareTipSource } from "./repeat-prompt-match";
-import { SaveAsTestCaseAction } from "@/components/chat-v2/shared/save-as-test-case-action";
-import { MultiModelEmptyTraceDiagnosticsPanel } from "@/components/chat-v2/multi-model-empty-trace-diagnostics";
 import {
   MultiModelStarterPromptsBlock,
   MultiModelStartersEmptyLayout,
 } from "@/components/chat-v2/multi-model-starters-empty";
 import { TopupGatedErrorBox as ErrorBox } from "@/components/billing/TopupGatedErrorBox";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { ConfirmChatResetDialog } from "@/components/chat-v2/chat-input/dialogs/confirm-chat-reset-dialog";
 import {
   DETACH_FORK_FAILED_MESSAGE,
@@ -236,15 +245,14 @@ import {
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import { createDeterministicToolMessages } from "./playground-helpers";
-import {
-  clientCompareLane,
-  PlaygroundCompareLayout,
-} from "./playground-compare-layout";
+// Only compare's lane-data helper: its layout and cards come from devtools.
+import { clientCompareLane } from "./playground-compare-layout";
 import type { MCPPromptResult } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-types";
 import {
   type FileAttachment,
   attachmentsToFileUIParts,
+  createFileAttachment,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
 import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
@@ -315,7 +323,7 @@ import {
   type ComposerExecutionTarget,
   type ConversationExecutionTarget,
 } from "@/lib/conversation-execution-target";
-import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useComputersEnabled } from "@/hooks/useComputersEnabled";
 import { useBrowserTools } from "@/hooks/useBrowserTools";
 import { useComputerAttachmentUpload } from "@/hooks/useComputerAttachmentUpload";
@@ -342,6 +350,7 @@ import { clientDisplayName } from "@/lib/client-display-name";
 import {
   chipClientLimit,
   paneHostId,
+  paneTargetKey,
   promoteLeadPane,
   singleChatPanes,
   type ComparePaneTarget,
@@ -393,7 +402,6 @@ import {
 } from "@/hooks/use-chat-stop-controls";
 import { HandDrawnSendHint } from "./HandDrawnSendHint";
 import { PlaygroundCenterHeaderBar } from "@/components/playground/PlaygroundCenterHeaderBar";
-import { SingleModelTraceDiagnosticsBody } from "@/components/evals/single-model-trace-diagnostics-body";
 import type { PlaygroundServerSelectorProps } from "@/components/ActiveServerSelector";
 import {
   buildPreludeTraceEnvelope,
@@ -407,13 +415,11 @@ import {
 } from "./compare-broadcast";
 import { type BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
 import { type MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
-import {
-  MultiModelPlaygroundCard,
-  type PlaygroundDeterministicExecutionRequest,
-} from "@/components/ui-playground/multi-model-playground-card";
+import type { PlaygroundDeterministicExecutionRequest } from "@/components/ui-playground/multi-model-playground-card";
 import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
+import { claudeRawViewer, matchesClaudeHistory } from "./claude-raw-access";
 import { shouldRunPreview } from "./preview-autorun";
 import { usePlaygroundAutoRun } from "./use-compare-auto-run";
 import {
@@ -568,6 +574,7 @@ function PlaygroundCompareThemeScope({
 
 interface PlaygroundMainProps {
   activeProjectId?: string | null;
+  playgroundFormConsumer?: boolean;
   serverName: string;
   ensureServersReady?: (
     serverNames: string[],
@@ -653,6 +660,8 @@ interface PlaygroundMainProps {
    * may still show when supported.
    */
   hideCenterHeaderChrome?: boolean;
+  /** Horizontal padding for a composer embedded in a panel with its own header. */
+  composerGutter?: string;
   /**
    * When set, auto-send this prompt once on mount (after session bootstrap +
    * server readiness), fired a single time while the thread is still empty.
@@ -706,6 +715,8 @@ interface PlaygroundMainProps {
    * Playground itself and on the eval preview.
    */
   tester?: TesterChatRules;
+  /** The surface's Playground tools; without it the chat shows none. */
+  devtools?: PlaygroundToolsHandle;
   /**
    * One chat even when the project saved a comparison lineup. Record in the
    * steps editor reads one transcript, and only this chat carries its recorder.
@@ -745,6 +756,7 @@ type CompareMode = "none" | "model" | "host";
 
 export function PlaygroundMain({
   activeProjectId = null,
+  playgroundFormConsumer = false,
   serverName,
   ensureServersReady,
   onSaveHostContext,
@@ -783,6 +795,7 @@ export function PlaygroundMain({
   onEvalChatHandoffConsumed,
   hideWelcomeHero = false,
   hideCenterHeaderChrome = false,
+  composerGutter,
   autoRunInput,
   onAutoRunStarted,
   onAutoRunSent,
@@ -793,8 +806,21 @@ export function PlaygroundMain({
   recorder,
   syncConversationToUrl = false,
   tester,
+  devtools,
   singleChat = false,
 }: PlaygroundMainProps) {
+  // The Playground's own tools come only from the surface's devtools handle.
+  const compareViews = devtools?.view("compare");
+  const PlaygroundCompareLayout = compareViews?.PlaygroundCompareLayout;
+  const MultiModelPlaygroundCard = compareViews?.MultiModelPlaygroundCard;
+  const traceViews = devtools?.view("trace-views");
+  const SingleModelTraceDiagnosticsBody =
+    traceViews?.SingleModelTraceDiagnosticsBody;
+  const MultiModelEmptyTraceDiagnosticsPanel =
+    traceViews?.MultiModelEmptyTraceDiagnosticsPanel;
+  const testCaseViews = devtools?.view("save-as-test-case");
+  const RepeatPromptTip = testCaseViews?.RepeatPromptTip;
+  const SaveAsTestCaseAction = testCaseViews?.SaveAsTestCaseAction;
   const { signUp, user: compareAuthUser } = useInspectorAuth();
   const clearLogs = useTrafficLogStore((s) => s.clear);
 
@@ -1107,6 +1133,7 @@ export function PlaygroundMain({
     isAuthenticated: isConvexAuthenticated,
   });
   const projectOrganizationId = activeProject?.organizationId ?? null;
+  const isScenarioSession = Boolean(tester?.hostedContext.scenarioId);
   const hostedOrgModelConfig = useHostedOrgModelConfig({
     projectId: tester?.hostedContext.projectId ?? convexProjectId,
     organizationId: tester?.hostedContext.scenarioId
@@ -1176,7 +1203,9 @@ export function PlaygroundMain({
   // Same storage scope as `useComparePanes` / `usePreviewedHostId` below.
   // Hoisted above `useChatSession` because the environment target has to be in
   // the hosted context before the first transport body is built.
-  const multiHostProjectId = convexProjectId ?? activeProjectId ?? null;
+  const multiHostProjectId = tester
+    ? convexProjectId
+    : (convexProjectId ?? activeProjectId ?? null);
   // The Compare panes, pane 0 on the lead: `useComparePanes` reads the lead
   // from the per-project `usePreviewedHostId`.
   //
@@ -1271,12 +1300,9 @@ export function PlaygroundMain({
       previewedHost?.config?.modelVisibleMcpToolResults,
     ],
   );
-  // Native built-in tools for the previewed harness (if any) — fed into the Raw
-  // tab so a harness host's empty `tools` is annotated rather than confusing.
-  // `harnessId` is non-null exactly when this chat executes inside a harness
-  // runtime (Claude Code, Codex), which is what gates the edit affordance below.
-  const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
-    useHarnessBuiltinTools(previewedHostId);
+  const previewedHarnessId = previewedHost
+    ? (harnessTargetOfHost(previewedHost)?.harnessId ?? null)
+    : null;
 
   // Hoisted above the local-harness controller below, which needs the acting
   // user: an approval captured by one human does not describe what would
@@ -1536,6 +1562,25 @@ export function PlaygroundMain({
     (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
+  const { activeMembers: senderActiveMembers } = useProjectMembers({
+    isAuthenticated: isConvexAuthenticated,
+    projectId: convexProjectId ?? null,
+  });
+  const rawActorId = isSignedInMember && !isConvexAuthLoading
+    ? currentUserForSender?._id : undefined;
+  const claudeRawScope = !tester && capturesModelDispatch(previewedHarnessId)
+    ? claudeRawViewer({
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        rowId: activeHistorySessionId,
+        hostId: previewedHostId,
+        role: senderActiveMembers.find(member =>
+          member.userId === rawActorId && member.projectId === convexProjectId &&
+          member.hasAccess && member.revokedAt == null
+        )?.role,
+        visibility: pendingDirectVisibility,
+      })
+    : undefined;
   const {
     messages,
     setMessages,
@@ -1573,6 +1618,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -1581,6 +1627,7 @@ export function PlaygroundMain({
     readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
+    claudeRaw,
     hasTraceSnapshot,
     hasLiveTimelineContent,
     traceViewsSupported,
@@ -1613,6 +1660,9 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    requestLocation: "ui_playground",
+    playgroundFormConsumer,
+    claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
@@ -1627,7 +1677,11 @@ export function PlaygroundMain({
     reasoningEffortHarness: (previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness),
     // Opt-in from the Tools panel's Page tools section. Off unless the user
     // ticked it for the page they currently have open in the WebMCP tab.
-    usePageTools: webmcpPageToolsEnabled,
+    usePageTools:
+      webmcpPageToolsEnabled &&
+      (tester
+        ? tester.executionConfig.webmcp
+        : previewedHost?.config?.mcpProfile?.webmcp) !== false,
     ...(eventAgentTools ? { eventAgentTools } : {}),
     directVisibility: pendingDirectVisibility,
     hostedOrgModelConfig,
@@ -2718,15 +2772,22 @@ export function PlaygroundMain({
     result.status === "ready" ? [result.column] : [],
   );
   const skillsSection = useComparePaneSkillsSection(paneMember ? convexProjectId : null, environmentsEnabled);
+  const { confirmSwitch: confirmEventSwitch, reset: resetEventReturns, keep: keepPaneEvents } = useEventSwitch();
+  const switchingEventClient = useRef<{ row: string; hostId: string; chat: string } | null>(null);
   // A pane on a new target starts a new conversation.
   const handlePaneTarget = useCallback(
     (paneId: string, target: ComparePaneTarget) => {
-      delete compareTranscriptsRef.current[
-        `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
-      ];
-      setPaneTarget(paneId, target);
+      const { clients, environments } = compareEnvironments.targets;
+      const options = target.kind === "host" ? clients : environments;
+      const to = options.find((item) => paneTargetKey(item.target) === paneTargetKey(target))?.label;
+      confirmEventSwitch(paneId, target, to ?? "another client", () => {
+        delete compareTranscriptsRef.current[
+          `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
+        ];
+        setPaneTarget(paneId, target);
+      });
     },
-    [activeProjectId, multiModelSessionGeneration, setPaneTarget],
+    [activeProjectId, multiModelSessionGeneration, setPaneTarget, confirmEventSwitch, compareEnvironments.targets],
   );
   const connectedServerNames = useMemo(
     () =>
@@ -2735,7 +2796,43 @@ export function PlaygroundMain({
       ),
     [servers],
   );
+  // When viewing a history session the transcript lives on the single chat
+  // session; compare layout would override that render. Matches ChatTabV2.
+  // Multi-host wins over multi-model when both flags accidentally race
+  // (mutually exclusive at the toggle layer below, but defense in depth).
+  const isMultiModelMode =
+    canEnableMultiModel &&
+    multiModelEnabled &&
+    !viewingHistoryReplay &&
+    !isMultiHostMode;
+  // Editing a card's effort changes its comparison key. Only an explicit
+  // edit carries the conversation forward. Adding another card starts fresh.
+  const [eventChatIds, setEventChatIds] = useState<Record<string, string>>({});
+  const modelEventChatId = useCallback((key: string) =>
+    JSON.stringify(["model", multiModelSessionGeneration, eventChatIds[key] ?? key]),
+    [eventChatIds, multiModelSessionGeneration],
+  );
+  const modelPanes = useMemo(
+    () => isMultiModelMode ? modelCompareCards.map(({ key, label, model }) => ({
+      paneId: `model:${key}`,
+      label,
+      logoSrc: getProviderLogo(model.provider, globalThemeMode) ?? undefined,
+      hostId: previewedHostId ?? null,
+      environmentId: null,
+      serverNames: null,
+      events: {
+        conversationId: modelEventChatId(key),
+        client: previewedHost?.config ?? null,
+        servers: selectedServers,
+        unavailable: previewedHostConfigUnresolved,
+      },
+    })) : undefined,
+    [isMultiModelMode, modelCompareCards, modelEventChatId, globalThemeMode, previewedHostId,
+      previewedHost?.config, selectedServers, previewedHostConfigUnresolved],
+  );
   const paneControls = useComparePaneControls({
+    replaying: viewingHistoryReplay,
+    modelPanes,
     sections: skillsSection,
     active: isMultiHostMode,
     panes: comparePanes,
@@ -2775,7 +2872,14 @@ export function PlaygroundMain({
   const selectedComparePaneId = useComparePaneStore(
     (state) => state.selectedPaneId ?? state.panes[0]?.paneId ?? null,
   );
+  const clientTranscriptKey = (id: string) =>
+    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const compareHandoff = useCompareEnvironmentHandoff({
+    onKeepHost: (paneId, hostId) => {
+      if (!isMultiHostMode || !keepPaneEvents(paneId, hostId)) return;
+      const transcript = compareTranscriptsRef.current[clientTranscriptKey(paneId)];
+      void startChatWithMessages(cloneUiMessages(transcript ?? []));
+    },
     panes: comparePanes,
     restorePanes,
     setSelectedHostIds,
@@ -2814,15 +2918,6 @@ export function PlaygroundMain({
       });
   }, [absentRestoredHostKey, convexProjectId]);
 
-  // When viewing a history session the transcript lives on the single chat
-  // session; compare layout would override that render. Matches ChatTabV2.
-  // Multi-host wins over multi-model when both flags accidentally race
-  // (mutually exclusive at the toggle layer below, but defense in depth).
-  const isMultiModelMode =
-    canEnableMultiModel &&
-    multiModelEnabled &&
-    !viewingHistoryReplay &&
-    !isMultiHostMode;
   // A compare card on a saved model the organization's AI key policy no
   // longer allows never sends (its picker warns on the trigger): a personal
   // key in local mode has no server-side check to refuse it.
@@ -2938,9 +3033,10 @@ export function PlaygroundMain({
     return false;
   };
 
-  const [selectedCompareLaneId, setSelectedCompareLaneId] = useState<
-    string | null
-  >(null);
+  const selectComparePane = useComparePaneStore((state) => state.selectPane);
+  const selectedCompareLaneId = isMultiHostMode && selectedComparePaneId
+    ? `host:${selectedComparePaneId}`
+    : selectedComparePaneId;
 
   // What each column's host actually attaches, resolved by the SAME hook the
   // single pane uses (`effectiveBuiltInToolIds` above). The grid used to
@@ -3017,8 +3113,6 @@ export function PlaygroundMain({
     [],
   );
 
-  const clientTranscriptKey = (id: string) =>
-    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const handleClientTranscriptSync = useCallback(
     (id: string, transcript: UIMessage[]) => {
       compareTranscriptsRef.current[`host:${activeProjectId}:${multiModelSessionGeneration}:${id}`] =
@@ -3925,13 +4019,22 @@ export function PlaygroundMain({
     enabled: isConvexAuthenticated && !!activeHistorySessionId && !isStreaming,
   });
 
+  const showLiveClaude = !apiSessionViewOnly && !loadingHistorySessionId &&
+    (isStreaming || !activeHistorySessionId);
+  const claudeHistoryId =
+    claudeRawScope && !apiSessionViewOnly && !loadingHistorySessionId &&
+    !isStreaming && activeHistorySessionId && reactiveHistorySession &&
+    matchesClaudeHistory(reactiveHistorySession, {
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        visibility: pendingDirectVisibility,
+        sessionId: activeHistorySessionId,
+        chatSessionId,
+      }) ? activeHistorySessionId : null;
+
   // Shared-session sender attribution: only active for project-visible
   // threads. Members load via Convex for authenticated users with a
   // projectId; private sessions skip the avatar entirely.
-  const { activeMembers: senderActiveMembers } = useProjectMembers({
-    isAuthenticated: isConvexAuthenticated,
-    projectId: convexProjectId ?? null,
-  });
   const senderProfileByUserId = useMemo(
     () => buildProjectOwnerProfileByUserId(senderActiveMembers),
     [senderActiveMembers],
@@ -4304,6 +4407,7 @@ export function PlaygroundMain({
   const recoveryReads = useRecoveryColumnReads(comparisonRecovery);
   // What a compare column needs to restore its chat and to save its place.
   const multiModelColumnProps = (columnKey: string) => ({
+    playgroundFormConsumer,
     comparisonRecovery: recoveryReads.recoveryFor(columnKey),
     onRecoveryColumnRead: recoveryReads.markRead,
     multiModelPosition: multiModelSessions.positionFor(columnKey),
@@ -4582,13 +4686,14 @@ export function PlaygroundMain({
   }, [availableModels, chatSessionId, selectedModel, setSelectedModel]);
 
   const resetMultiModelSessions = useCallback(() => {
+    resetEventReturns();
     clearComparisonAuthRecovery();
     setComparisonRecovery(null);
     setComparisonRecoveryRequested(false);
     clearMultiModelUiState();
     compareTranscriptsRef.current = {};
     setMultiModelSessionGeneration((previous) => previous + 1);
-  }, [clearMultiModelUiState]);
+  }, [clearMultiModelUiState, resetEventReturns]);
 
   const handleNewChat = useCallback(
     async (options?: { shared?: boolean; isCurrent?: () => boolean }) => {
@@ -4931,9 +5036,22 @@ export function PlaygroundMain({
     }
   }, [traceViewsSupported]);
 
+  const detachSwitchedClient = useEffectEvent(() => {
+    // A client switch can mint an empty chat while the previous history row
+    // is still selected. Its pre-send check would discard the first event.
+    const previous = switchingEventClient.current;
+    switchingEventClient.current = null;
+    if (previous && previous.hostId === previewedHostId &&
+        previous.row === activeHistorySessionId && previous.chat !== chatSessionId &&
+        isThreadEmpty && !viewingHistoryReplay) {
+      detachHistorySession("", { silent: true });
+    }
+  });
+
   useEffect(() => {
     setTraceViewMode("chat");
     setPreludeTraceExecutions([]);
+    detachSwitchedClient();
   }, [chatSessionId]);
 
   // Keyboard shortcut for clear chat (Cmd/Ctrl+Shift+K)
@@ -5451,20 +5569,19 @@ export function PlaygroundMain({
 
   usePublishEventAgent({
     scope: `${chatSessionId}:${selectedModel ? modelRowKey(selectedModel) : ""}:${previewedHostId ?? ""}`,
+    isBusy: () => isStreamingActive || isPreparingServerForSend || readAppMessageReplyState?.() === "busy",
     blockedReason: !isSessionBootstrapComplete ||
       !isSelectedModelResolved || previewedHostLoading || restoringAdhoc
       ? "Wait for the agent conversation to finish loading."
-      : isCompareMode
-      ? "Choose one agent to run events."
       : sendInColumn
       ? "Events can't run in a saved column. Open the multi-model session, then trigger the event again."
       : isStreamingActive || isPreparingServerForSend
-        ? "Event skipped while the agent is busy. Trigger it again when the turn finishes."
+        ? "Wait for the current reply to finish before connecting an event."
         : composerDisabled || sendBlocked || conversationSendBlockedRef.current
           ? "The conversation is not ready. Check the agent settings, then trigger the event again."
           : null,
     send: handleSendFollowUp,
-  });
+  }, undefined, !isCompareMode);
 
   const compareAutoRun = usePlaygroundAutoRun({
     autoRunInput,
@@ -5666,6 +5783,12 @@ export function PlaygroundMain({
       const next = setCompareCardEffort(compareCards, cardKey, effort);
       if (!next) return;
       compareSeedSourceRef.current[next.key] = cardKey;
+      const fresh = crypto.randomUUID();
+      setEventChatIds((ids) => ({
+        ...ids,
+        [next.key]: ids[cardKey] ?? cardKey,
+        [cardKey]: fresh,
+      }));
       // The replaced card unmounts, perhaps mid-restore; left unsettled, its
       // saved column would bring the old effort back on the next reload.
       markComparisonColumnSettled(convexProjectId ?? "local", {
@@ -5675,11 +5798,11 @@ export function PlaygroundMain({
       setCompareSelections(next.selections);
       // A new effort is a new comparison key; the selected tab follows
       // the card rather than falling back to the first one.
-      setSelectedCompareLaneId((current) =>
-        current === `model:${cardKey}` ? `model:${next.key}` : current,
-      );
+      if (selectedCompareLaneId === `model:${cardKey}`) {
+        selectComparePane(`model:${next.key}`);
+      }
     },
-    [compareCards, convexProjectId, setCompareSelections],
+    [compareCards, convexProjectId, setCompareSelections, selectedCompareLaneId, selectComparePane],
   );
 
   // Efforts in the model menu: a model and its effort in one pick; in
@@ -6178,6 +6301,12 @@ export function PlaygroundMain({
         left,
       });
       if (!sent) return false;
+      lastSubmittedExtrasRef.current = {
+        draftText: composerText,
+        files: fileAttachments.map((a) => a.file),
+        mcpPromptResults,
+        skillResults,
+      };
       composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
       setModelContextQueue(keepUnsent(modelContextQueue));
@@ -6501,9 +6630,41 @@ export function PlaygroundMain({
     lastUserMessageText &&
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      errorMessage?.code === "mcpjam_rate_limit" ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const lastSubmittedExtrasRef = useRef<{
+    draftText: string;
+    files: File[];
+    mcpPromptResults: MCPPromptResult[];
+    skillResults: SkillResult[];
+  } | null>(null);
+  const requestTooLargeTurn = useMemo(
+    () =>
+      !isCompareMode && isRequestBodyTooLargeError(errorMessage)
+        ? extractRejectedChatTurn(
+            messages,
+            extractLimitBytesFromDetails(errorMessage?.details),
+          )
+        : null,
+    [errorMessage, isCompareMode, messages],
+  );
+  const handleEditOversizedMessage = useCallback(() => {
+    if (!requestTooLargeTurn?.canEditLastMessage) return;
+    discardRejectedTurn(requestTooLargeTurn.priorMessages);
+    if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+    const extras = lastSubmittedExtrasRef.current;
+    lastSubmittedExtrasRef.current = null;
+    if (extras && extras.draftText === requestTooLargeTurn.draftText) {
+      if (extras.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+      if (extras.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+      if (extras.skillResults.length) setSkillResults(extras.skillResults);
+    }
+  }, [composer, discardRejectedTurn, requestTooLargeTurn]);
+  const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
+    ? handleEditOversizedMessage
+    : undefined;
 
   // Starter chips render in both empty states (compare grid and single-model
   // hero), so route by mode like `submitAgentToolPrompt`: compare mode feeds
@@ -6907,7 +7068,7 @@ export function PlaygroundMain({
   const compareTipTurns = isCompareMode ? Object.values(settledCompareTurns) : [];
   const compareTipSource = pickCompareTipSource(compareTipTurns);
   // Record in the steps editor is already turning this chat into a case.
-  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps ? null : (
+  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps || !RepeatPromptTip ? null : (
     <RepeatPromptTip
       projectId={convexProjectId}
       chatSessionId={compareTipSource?.chatSessionId ?? chatSessionId}
@@ -6919,7 +7080,21 @@ export function PlaygroundMain({
     />
   );
   const sharedChatInputProps = {
+    sharedClientComposer: isMultiHostMode,
     hideExecutionControls: isMultiHostMode,
+    renderVoiceLimitNotice: ({
+      refusal,
+      onRetry,
+    }: {
+      refusal: import("@/shared/limit-refusal").LimitRefusal;
+      onRetry: () => void;
+    }) => (
+      <SurfaceLimitNotice
+        refusal={refusal}
+        activity="playground"
+        onRetry={onRetry}
+      />
+    ),
     showContextPopover: tester ? false : !isMultiHostMode,
     mentions: composerMentions.mentions,
     // Forms take the composer's place whether or not mentions are on.
@@ -6966,7 +7141,16 @@ export function PlaygroundMain({
           cloudProjectId: convexProjectId,
           currentHostId: previewedHostId ?? null,
           selectedHostIds,
-          onHostChange: (hostId: string) => setPreviewedHostId(hostId),
+          onHostChange: (hostId: string) => {
+            const host = hostList.find((item) => item.hostId === hostId);
+            const to = host ? clientDisplayName(host) : "another client";
+            confirmEventSwitch("", { kind: "host", hostId }, to, (withEvents) => {
+              if (withEvents && activeHistorySessionId && !isCompareMode && !viewingHistoryReplay) {
+                switchingEventClient.current = { row: activeHistorySessionId, hostId, chat: chatSessionId };
+              }
+              setPreviewedHostId(hostId);
+            });
+          },
           ...compareHandoff,
           // The saved lineup stays as it is for the Playground; this chip
           // shows only the one client this chat runs.
@@ -7251,7 +7435,10 @@ export function PlaygroundMain({
               style={{ backgroundColor: hostBackgroundColor }}
             >
               <div
-                className="flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden px-4"
+                className={cn(
+                  "flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden",
+                  composerGutter ?? "px-4",
+                )}
                 data-testid="playground-empty-state-body"
               >
                 <div
@@ -7284,10 +7471,12 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7359,10 +7548,12 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7509,8 +7700,16 @@ export function PlaygroundMain({
                         : handleEditUserMessage
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
+                    disabledEditMessageId={
+                      requestTooLargeTurn?.priorHistoryExceedsLimit
+                        ? requestTooLargeTurn.rejectedMessageId
+                        : undefined
+                    }
                     renderUserMessageActions={
-                      !tester && chatSessionId && convexProjectId
+                      !tester &&
+                      chatSessionId &&
+                      convexProjectId &&
+                      SaveAsTestCaseAction
                         ? (message) => {
                             const promptIndex = userPromptIndexById.get(
                               message.id,
@@ -7554,7 +7753,9 @@ export function PlaygroundMain({
               <div
                 className={cn(
                   "mx-auto w-full max-w-4xl shrink-0",
-                  threadLayoutEmpty ? "px-4 pb-4" : "p-3",
+                  composerGutter
+                    ? cn(composerGutter, "pb-4 pt-3")
+                    : threadLayoutEmpty ? "px-4 pb-4" : "p-3",
                 )}
               >
                 {errorMessage && (
@@ -7562,14 +7763,20 @@ export function PlaygroundMain({
                     <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                       onManageOrgProviders={manageOrgProviders}
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
                       code={errorMessage.code}
+                      recovery={errorMessage.recovery}
                       statusCode={errorMessage.statusCode}
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onEditLastMessage={requestTooLargeEditHandler}
+                      requestTooLargeHistoryExceeded={
+                        requestTooLargeTurn?.historyExceedsLimit
+                      }
                       onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
@@ -7881,8 +8088,13 @@ export function PlaygroundMain({
           onConfirm={handleClearChat}
         />
 
+        {!tester && !isMultiModelLayoutMode && (
+          <ToolRenameNotice spans={effectiveLiveTraceEnvelope?.spans} />
+        )}
         <div className="flex-1 min-h-0 overflow-hidden">
-          {isMultiModelLayoutMode ? (
+          {isMultiModelLayoutMode &&
+          PlaygroundCompareLayout &&
+          MultiModelPlaygroundCard ? (
             <PlaygroundCompareThemeScope
               hostStyle={hostStyle}
               hostCapabilitiesOverride={hostCapabilitiesOverride}
@@ -7894,7 +8106,9 @@ export function PlaygroundMain({
               effectiveThreadTheme={globalThemeMode}
               hostShellStyle={{ colorScheme: globalThemeMode }}
             >
-              {showMultiModelTraceEmptyPanel && multiModelTracePanelModel ? (
+              {showMultiModelTraceEmptyPanel &&
+              multiModelTracePanelModel &&
+              MultiModelEmptyTraceDiagnosticsPanel ? (
                 <MultiModelEmptyTraceDiagnosticsPanel
                   activeTraceViewMode={activeTraceViewMode}
                   effectiveHasMessages={effectiveHasMessages}
@@ -7918,14 +8132,20 @@ export function PlaygroundMain({
                         <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                           onManageOrgProviders={manageOrgProviders}
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
                           code={errorMessage.code}
+                          recovery={errorMessage.recovery}
                           statusCode={errorMessage.statusCode}
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
                             errorMessage.isMCPJamPlatformError
+                          }
+                          onEditLastMessage={requestTooLargeEditHandler}
+                          requestTooLargeHistoryExceeded={
+                            requestTooLargeTurn?.historyExceedsLimit
                           }
                           onResetChat={handleResetAllChats}
                         />
@@ -7996,7 +8216,7 @@ export function PlaygroundMain({
                         }))
                   }
                   selectedLaneId={selectedCompareLaneId}
-                  onSelectLane={setSelectedCompareLaneId}
+                  onSelectLane={(id) => selectComparePane(isMultiHostMode ? id.slice("host:".length) : id)}
                   gridTestId={
                     isMultiHostMode
                       ? "playground-multi-host-grid"
@@ -8049,7 +8269,10 @@ export function PlaygroundMain({
                             clientCount: multiHostColumns.length,
                           }}
                           {...multiModelColumnProps(`host:${column.compareId}`)}
-                          usePageTools={webmcpPageToolsEnabled}
+                          usePageTools={
+                            webmcpPageToolsEnabled &&
+                            column.hostConfig.mcpProfile?.webmcp !== false
+                          }
                           // Include `compareKind` in the key so a mode
                           // swap between multi-model and multi-host can't
                           // accidentally reuse a card instance keyed by a
@@ -8058,6 +8281,7 @@ export function PlaygroundMain({
                           readinessNotice={resolution.pausedReason}
                           onSendReadinessChange={reportCompareReadiness}
                           compareId={column.compareId}
+                          eventConversationId={JSON.stringify(["host", multiModelSessionGeneration, column.compareId])}
                           compareLabel={column.compareLabel}
                           compareKind="host"
                           compareSubLabel={column.compareSubLabel}
@@ -8176,13 +8400,18 @@ export function PlaygroundMain({
                               clientCount: modelCompareCards.length,
                             }}
                             {...multiModelColumnProps(`model:${compareId}`)}
-                            usePageTools={webmcpPageToolsEnabled}
+                            usePageTools={
+                              webmcpPageToolsEnabled &&
+                              previewedHost?.config?.mcpProfile?.webmcp !==
+                                false
+                            }
                             // Phase 3: include `compareKind` in the key so
                             // model-mode and host-mode keys never collide
                             // during mode-swap transitions.
                             key={`${multiModelSessionGeneration}:model:${compareId}`}
                             onSendReadinessChange={reportCompareReadiness}
                             compareId={compareId}
+                            eventConversationId={modelEventChatId(compareId)}
                             compareLabel={entry.label}
                             pluginHostResolved={!previewedHostConfigUnresolved}
                             pluginComputerAttached={!!previewedHost?.config?.computer}
@@ -8313,7 +8542,7 @@ export function PlaygroundMain({
             </PlaygroundCompareThemeScope>
           ) : (
             <>
-              {showLiveTraceDiagnostics && (
+              {showLiveTraceDiagnostics && SingleModelTraceDiagnosticsBody && (
                 <ScenarioHostStyleProvider value={hostStyle}>
                   <PlaygroundCapabilitiesScope
                     inheritOuter={Boolean(tester)}
@@ -8354,7 +8583,17 @@ export function PlaygroundMain({
                             entries: requestPayloadHistory,
                             hasUiMessages: !isThreadEmpty,
                           }}
-                          harnessBuiltinTools={harnessBuiltinTools}
+                          claudeRaw={claudeRaw && {
+                            ...claudeRaw,
+                            turns: showLiveClaude
+                              ? claudeRaw.turns
+                              : claudeRaw.turns.map(({ turnId }) => ({ turnId })),
+                            sessionId: claudeHistoryId,
+                            scope: JSON.stringify([
+                              claudeRawScope, compareAuthUser?.id,
+                              chatSessionId, reactiveHistorySession?.version,
+                            ]),
+                          }}
                           rawEmptyTestId="playground-live-raw-pending"
                           timelineEmptyTestId="playground-live-trace-pending"
                           nonRawShellClassName="flex-1 min-h-0 overflow-hidden px-4 py-4"
@@ -8366,10 +8605,12 @@ export function PlaygroundMain({
                                 <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                                   onManageOrgProviders={manageOrgProviders}
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
                                   code={errorMessage.code}
+                                  recovery={errorMessage.recovery}
                                   statusCode={errorMessage.statusCode}
                                   isRetryable={errorMessage.isRetryable}
                                   isMCPJamPlatformError={
@@ -8482,16 +8723,27 @@ export function PlaygroundMain({
         Playground had no elicitation UI at all — a server that asked for input
         here would block until the request timed out with no way to answer.
       */}
-      <ElicitationRequestDialog
-        key={pendingElicitations[0]?.rendezvousId ?? "none"}
-        request={pendingElicitations[0] ?? null}
-        onRespond={async (answer) => {
-          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+      {isCompareMode && playgroundFormConsumer ? (
+        <CompareElicitationLane
+          chatSessionId={chatSessionId}
+          label="Main chat"
+          requests={pendingElicitations}
+          respond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
             kind: "answer", request, action: answer.action, content: answer.content,
-          }));
-        }}
-        loading={elicitationResponding}
-      />
+          }))}
+        />
+      ) : (
+        <ElicitationRequestDialog
+          key={pendingElicitations[0]?.rendezvousId ?? "none"}
+          request={pendingElicitations[0] ?? null}
+          onRespond={async (answer) => {
+            await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+              kind: "answer", request, action: answer.action, content: answer.content,
+            }));
+          }}
+          loading={elicitationResponding}
+        />
+      )}
       <PlaygroundLocalElicitation
         key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
         requests={playgroundLocalElicitation.requests}
@@ -8514,8 +8766,10 @@ export function PlaygroundMain({
   // Parts of the thread that show a policy refusal (the web search tool
   // card) read who is reading it, and the fix, from here.
   return (
-    <OrgAiRefusalHandoffProvider value={refusalHandoff}>
-      {surface}
-    </OrgAiRefusalHandoffProvider>
+    <ClientPageDevtoolsProvider value={devtools}>
+      <OrgAiRefusalHandoffProvider value={refusalHandoff}>
+        <CompareElicitationQueue>{surface}</CompareElicitationQueue>
+      </OrgAiRefusalHandoffProvider>
+    </ClientPageDevtoolsProvider>
   );
 }

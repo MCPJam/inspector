@@ -180,6 +180,7 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "browser" ? (
           <BrowserTab
+            savedDraft={savedDraft}
             readOnly={readOnly}
             showPersonalSettings
             projectId={projectId}
@@ -221,6 +222,7 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "apps" ? (
           <AppsExtensionTab
+            savedDraft={savedDraft}
             readOnly={readOnly}
             key={hostId}
             draft={draft}

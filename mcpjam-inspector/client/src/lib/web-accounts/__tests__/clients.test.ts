@@ -25,6 +25,17 @@ describe("web accounts helpers", () => {
     expect(webClientVendorOfHost({})).toBeUndefined();
   });
 
+  it("hides app configs regardless of web rollout or previous selection", () => {
+    const hosts = [
+      { hostId: "ios", harness: "claude-ios-app", runtime: null },
+      { hostId: "desktop", agentLoop: "chatgpt-windows-app" },
+      { hostId: "claude-ios", harness: "claude-code" },
+    ];
+    for (const enabled of [true, false]) {
+      expect(pickableHosts(hosts, enabled, ["ios", "desktop"])).toEqual([hosts[2]]);
+    }
+  });
+
   it("leaves web clients out of every picker while the flag is off", () => {
     const hosts = [
       { hostId: "web", runtime: "chatgpt-web" },

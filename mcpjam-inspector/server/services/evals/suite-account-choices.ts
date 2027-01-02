@@ -63,7 +63,7 @@ export async function loadQuickRunAccounts(
   ]);
   if (runAccounts?.length && !plan?.length) {
     throw new WebRouteError(409, ErrorCode.CONFLICT,
-      "Choose one-off accounts for shared MCP servers in a saved case's run.");
+      "For a saved case, choose your own account or a shared project account for this run.");
   }
   const accountContext = plan?.length ? { plan, serverIds, ...(runAccounts ? { runAccounts } : {}) } : undefined;
   return {

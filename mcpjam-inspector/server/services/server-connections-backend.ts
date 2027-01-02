@@ -201,7 +201,7 @@ export async function reportDiscovery(
 export interface ReportValidationInput {
   requestId: string;
   leaseId: string;
-  outcome: "ready" | "authentication-failed" | "retryable" | "terminal";
+  outcome: "ready" | "oauth_required" | "authentication-failed" | "retryable" | "terminal";
   errorCode?: string;
   errorMessage?: string;
 }

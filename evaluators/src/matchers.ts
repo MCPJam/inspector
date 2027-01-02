@@ -64,6 +64,8 @@ export type EvalArgumentMismatch = {
   toolName: string;
   expectedArgs: Record<string, unknown>;
   actualArgs: Record<string, unknown>;
+  /** Explicit mode on this expected call when it has one. */
+  argumentMatching?: NonNullable<EvalMatchOptions["argumentMatching"]>;
 };
 
 export type EvalOutOfOrderToolCall = {
@@ -133,6 +135,8 @@ export type EvalToolCallMatchResult = {
   extra: EvalToolCall[];
   outOfOrder: EvalOutOfOrderToolCall[];
   argumentMismatches: EvalArgumentMismatch[];
+  /** Argument-checking expectations and their paired calls, for per-call modes. */
+  argumentComparisons?: { expected: number; compared: number };
   /** Failed attempts graded as part of their retry; empty for a negative test. */
   retries: EvalToolCallRetry[];
   passed: boolean;
@@ -402,9 +406,7 @@ function comparesNoArguments(
 /**
  * How arguments are compared: one mode for every expected call, or a resolver
  * that picks the mode of expected call `i`. The resolver form exists so a
- * caller that carries a mode per expectation (`tool-expectations`) pairs
- * through this same code instead of a copy of it; `evaluateToolCalls` always
- * passes the single-mode form.
+ * Callers that carry a mode per expectation use the same pairing code.
  */
 export type EvalArgumentMatchingSpec =
   | NonNullable<EvalMatchOptions["argumentMatching"]>
@@ -668,6 +670,9 @@ export function evaluateToolCalls(
   expected: EvalToolCall[],
   actual: EvalToolCall[],
   options?: EvalMatchOptions & { isNegativeTest?: boolean },
+  expectedArgumentModes?: Partial<
+    Record<number, NonNullable<EvalMatchOptions["argumentMatching"]>>
+  >,
 ): EvalToolCallMatchResult {
   const normalizedExpected = Array.isArray(expected) ? expected : [];
   const normalizedActual = Array.isArray(actual) ? actual : [];
@@ -701,16 +706,23 @@ export function evaluateToolCalls(
     };
   }
 
+  const modeFor = (index: number) =>
+    expectedArgumentModes?.[index] ?? argumentMatching;
+  const argumentComparisons = expectedArgumentModes && {
+    expected: normalizedExpected.filter(
+      (_, index) => modeFor(index) !== "ignore",
+    ).length,
+    compared: 0,
+  };
+
   if (normalizedActual.length === 0) {
-    // Positive test: matches today's inspector behavior — any empty-actual
-    // positive run fails, including the both-empty case. Callers that want
-    // "no expected + no actual = pass" should mark the case as negative or
-    // pass `argumentMatching: "ignore"` and check counts themselves.
+    // A positive test fails without actual calls, even with empty expectations.
     return {
       missing: normalizedExpected,
       extra: [],
       outOfOrder: [],
       argumentMismatches: [],
+      ...(argumentComparisons && { argumentComparisons }),
       retries: [],
       passed: false,
     };
@@ -732,15 +744,23 @@ export function evaluateToolCalls(
     normalizedExpected,
     graded,
     toolCallOrder,
-    argumentMatching,
+    expectedArgumentModes ? modeFor : argumentMatching,
   );
   const matchedExpectedIndices = new Set<number>(expectedToActual.keys());
   const matchedActualIndices = new Set<number>(expectedToActual.values());
+  if (argumentComparisons) {
+    argumentComparisons.compared = [...matchedExpectedIndices].filter(
+      (index) => modeFor(index) !== "ignore",
+    ).length;
+  }
   const argumentMismatches: EvalArgumentMismatch[] =
     argumentMismatchExpected.map((ei) => ({
       toolName: normalizedExpected[ei].toolName,
       expectedArgs: normalizedExpected[ei].arguments ?? {},
       actualArgs: graded[expectedToActual.get(ei)!].arguments ?? {},
+      ...(expectedArgumentModes?.[ei] && {
+        argumentMatching: expectedArgumentModes[ei],
+      }),
     }));
 
   // Order analysis is folded into the per-mode primitive: `strict` only
@@ -770,6 +790,7 @@ export function evaluateToolCalls(
     extra,
     outOfOrder,
     argumentMismatches,
+    ...(argumentComparisons && { argumentComparisons }),
     retries,
     passed,
   };
