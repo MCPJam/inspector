@@ -7,8 +7,8 @@ import { Combobox } from "@/components/ui/combobox";
 import type { EventDescriptorView } from "@/shared/events-api";
 import {
   eventsInModes,
+  parseOptionalReplayLimit,
   type DeliveryModeKey,
-  type InputNeeds,
   type ModeDraft,
 } from "./events-conformance-draft";
 import { modeLabels } from "./events-check-selection";
@@ -24,8 +24,6 @@ export interface EventsModeCheckCardProps {
   namesOffLimits?: boolean;
   /** The check needs all its boxes: only the user knows the replay limit. */
   takesReplayLimit?: boolean;
-  /** What is still missing, shown in red. */
-  needs?: InputNeeds;
   catalogStatus: "loading" | "ready" | "error";
   catalogEvents: readonly EventDescriptorView[];
   serverTools: readonly Tool[];
@@ -43,7 +41,6 @@ export function EventsModeCheckCard({
   showTrigger = true,
   namesOffLimits = false,
   takesReplayLimit = false,
-  needs,
   catalogStatus,
   catalogEvents,
   serverTools,
@@ -63,8 +60,8 @@ export function EventsModeCheckCard({
       ? "Choose an event"
       : AUTOMATIC_EVENT;
   const eventLabel = namesOffLimits ? "Off-limits event" : "Event";
-  // With no events to choose from, the picker itself says why.
-  const eventNeed = modeEvents.length ? needs?.event : undefined;
+  // An empty box is not an error: the check's "Needs input" label asks for it.
+  const wrongLimit = !parseOptionalReplayLimit(draft.replayLimit).ok;
 
   return (
     <div
@@ -87,8 +84,6 @@ export function EventsModeCheckCard({
           </span>
           <Combobox
             aria-label={eventLabel}
-            aria-invalid={Boolean(eventNeed)}
-            aria-describedby={eventNeed && `${id}-event`}
             className={`h-8 w-full text-xs ${takesReplayLimit && !draft.eventName ? "text-muted-foreground" : ""}`}
             items={[
               ...(takesReplayLimit ? [] : [{ value: "", label: unset }]),
@@ -117,9 +112,6 @@ export function EventsModeCheckCard({
               }
             }}
           />
-          <FieldError id={`${id}-event`} className="text-xs">
-            {eventNeed}
-          </FieldError>
           {namesOffLimits && (
             <p className="text-xs text-muted-foreground">
               Choose an event and arguments this connection has no permission
@@ -156,14 +148,15 @@ export function EventsModeCheckCard({
               min={1}
               max={MAX_REPLAY_LIMIT}
               aria-label="Replay limit"
-              aria-invalid={Boolean(needs?.limit)}
-              aria-describedby={`${id}-help${needs?.limit ? ` ${id}-limit` : ""}`}
+              aria-invalid={wrongLimit}
+              aria-describedby={`${id}-help${wrongLimit ? ` ${id}-limit` : ""}`}
               value={draft.replayLimit}
               onChange={(e) => onChange({ replayLimit: e.target.value })}
               className="h-8 text-xs"
             />
             <FieldError id={`${id}-limit`} className="text-xs">
-              {needs?.limit}
+              {wrongLimit &&
+                `Enter a whole number from 1 to ${MAX_REPLAY_LIMIT}.`}
             </FieldError>
           </div>
         )}
@@ -176,7 +169,6 @@ export function EventsModeCheckCard({
             serverTools={serverTools}
             onChange={onChange}
             canWait={!takesReplayLimit}
-            need={needs?.trigger}
           />
         )}
       </div>

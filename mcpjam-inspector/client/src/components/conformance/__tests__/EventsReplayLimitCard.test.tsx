@@ -48,10 +48,7 @@ vi.mock("@/lib/apis/mcp-events-api", () => ({
 
 const id = "events-3";
 const title = "Polls for an event";
-const noEvent = "Choose the event your trigger makes.";
-const noLimit = "Enter a whole number from 1 to 1000.";
-const noTool = "Choose a tool that makes this event.";
-const noUrl = "Enter a URL that makes this event.";
+const wrongLimit = "Enter a whole number from 1 to 1000.";
 const publish = { kind: "tool" as const, toolName: "publish" };
 
 const formRef = createRef<EventsFormHandle>();
@@ -79,6 +76,7 @@ const box = () => screen.getByLabelText(`Run ${title}`);
 const tick = () => fireEvent.click(box());
 const redTexts = () =>
   screen.queryAllByRole("alert").map((text) => text.textContent);
+const redBoxes = () => [...document.querySelectorAll('[aria-invalid="true"]')];
 const type = (field: HTMLElement, value: string) =>
   fireEvent.change(field, { target: { value } });
 const limit = () => screen.getByLabelText("Replay limit");
@@ -106,34 +104,31 @@ beforeEach(() => {
   savedPosts.mockReset();
 });
 
-it("says at each box what is missing, until it is filled in", async () => {
+it("asks for its inputs with a label, and no red on empty boxes", async () => {
   await open();
-  // Nothing is asked for while the check will not run.
-  expect(redTexts()).toEqual([]);
   expect(screen.getByText("Needs input")).toBeVisible();
   expect(screen.queryByText(/check needs input/)).toBeNull();
 
   tick();
-  expect(redTexts()).toEqual([noEvent, noLimit, noTool]);
+  expect(redTexts()).toEqual([]);
+  expect(redBoxes()).toEqual([]);
+  expect(screen.getByText("Needs input")).toBeVisible();
   expect(screen.getByText(/check needs input/)).toBeVisible();
   expect(box()).not.toBeChecked();
   expect(screen.getByText("0/5 checks selected")).toBeVisible();
 
   const event = screen.getByRole("combobox", { name: "Event" });
   expect(event).toHaveTextContent("Choose an event");
-  expect(event).toHaveAccessibleDescription(noEvent);
   fireEvent.click(event);
   expect(screen.queryByText("Automatic")).toBeNull();
   fireEvent.click(screen.getByText("order"));
-  expect(redTexts()).toEqual([noLimit, noTool]);
   expect(screen.queryByText("Subscription arguments")).toBeNull();
 
   type(limit(), "2");
-  expect(redTexts()).toEqual([noTool]);
+  expect(screen.getByText("Needs input")).toBeVisible();
   // No tool yet, so no arguments to ask for.
   expect(screen.queryByText("Tool arguments")).toBeNull();
   type(screen.getByPlaceholderText(/Tool name/), "publish");
-  expect(redTexts()).toEqual([]);
   expect(screen.getByText("Tool arguments")).toBeVisible();
   expect(screen.queryByText(/needs input/i)).toBeNull();
   expect(box()).toBeChecked();
@@ -163,7 +158,7 @@ it("makes the events itself, also when a wait was saved", async () => {
   const kinds = screen.getAllByRole("option").map((kind) => kind.textContent);
   expect(kinds).toEqual(["Call MCP tool", "POST URL"]);
   fireEvent.click(screen.getByRole("option", { name: "POST URL" }));
-  expect(redTexts()).toEqual([noEvent, noLimit, noUrl]);
+  expect(screen.getByText("Needs input")).toBeVisible();
 });
 
 it.each([
@@ -181,7 +176,8 @@ it.each([
 ])("still runs without the %s, and fires nothing", async (_, saved, target) => {
   await open(saved);
   tick();
-  expect(redTexts()).toHaveLength(1);
+  expect(screen.getByText("Needs input")).toBeVisible();
+  expect(redTexts()).toEqual([]);
   expect(await sent()).toEqual({ [id]: target });
 });
 
@@ -201,13 +197,18 @@ it.each([
 it("saves the limit, and stops a run on one that is out of range", async () => {
   const view = await open({ eventName: "order", trigger: publish });
   type(limit(), "1001");
-  expect(redTexts()).toEqual([noLimit]);
+  expect(redTexts()).toEqual([wrongLimit]);
+  expect(redBoxes()).toEqual([limit()]);
+  expect(limit()).toHaveAccessibleDescription(new RegExp(wrongLimit));
   expect(await collect()).toBeUndefined();
   expect(
     screen.getByText(/must be a whole number from 1 to 1000/),
   ).toBeVisible();
 
+  type(limit(), "");
+  expect(redBoxes()).toEqual([]);
   type(limit(), "1000");
+  expect(redBoxes()).toEqual([]);
   expect((await sent())[id]?.replayLimit).toBe(1000);
   const saved = (await collect())?.input?.checkInputs?.[id];
   expect(saved?.replayLimit).toBe(1000);
@@ -252,7 +253,7 @@ it("does not ask for a saved URL while it is still loading", async () => {
   savedPosts.mockReturnValue([]);
   await open({ ...saved, trigger: { kind: "url" } });
   tick();
-  expect(redTexts()).toEqual([noUrl]);
+  expect(screen.getByText("Needs input")).toBeVisible();
 });
 
 it("is the card of events-5 in the real catalog", async () => {
