@@ -13,7 +13,11 @@ vi.mock("../../evals/route-helpers.js", () => ({
 }));
 
 /** A goal's estimate: one model line, and a judge line unless it is off. */
-function estimateOf(judge?: { units: number; credits: number | null }) {
+function estimateOf(judge?: {
+  units: number;
+  usdPerUnit?: number | null;
+  credits: number | null;
+}) {
   const lines: GoalCostEstimate["lines"] = [{ units: 6, credits: 40 }];
   if (judge) lines.push({ kind: "judge", ...judge });
   return { lines };
@@ -154,6 +158,106 @@ describe("estimateJudgeSpend", () => {
 
   it("answers nothing for a plan with no goals", async () => {
     expect(await estimateJudgeSpend([], vi.fn())).toBeUndefined();
+  });
+
+  it("returns 0 credits and skips estimating fully sponsored goals", async () => {
+    const estimate = vi.fn(async () =>
+      estimateOf({ units: 2, usdPerUnit: 0.025, credits: 5 }),
+    );
+
+    const spend = await estimateJudgeSpend(
+      [{ goalId: "g1" }, { goalId: "g2" }],
+      estimate,
+      {
+        pricing: { kind: "priced", perGoal: [2, 1], sponsored: 3, credits: 0 },
+        plannedSessions: [2, 1],
+      },
+    );
+
+    expect(spend).toEqual({
+      credits: 0,
+      lowerBoundCredits: 0,
+      sessions: 0,
+      unpricedGoals: 0,
+    });
+    expect(estimate).not.toHaveBeenCalled();
+  });
+
+  it("counts only user-paid judge sessions on a mixed launch", async () => {
+    const answers: Record<string, GoalCostEstimate> = {
+      g1: estimateOf({ units: 2, usdPerUnit: 0.024, credits: 5 }),
+      g2: estimateOf({ units: 2, credits: 5 }),
+      g3: estimateOf({ units: 2, usdPerUnit: 0.024, credits: 5 }),
+    };
+    const estimate = vi.fn(async (args: { journeyId: string }) => {
+      return answers[args.journeyId]!;
+    });
+
+    const spend = await estimateJudgeSpend(
+      [{ goalId: "g1" }, { goalId: "g2" }, { goalId: "g3" }],
+      estimate,
+      {
+        pricing: {
+          kind: "priced",
+          perGoal: [2, 1, 0],
+          sponsored: 3,
+          credits: 3,
+        },
+        plannedSessions: [2, 2, 2],
+      },
+    );
+
+    // g1 is fully sponsored (0); g2 has 1 paid of 2 without usdPerUnit -> ceil(5 * 1 / 2) = 3;
+    // g3 has 0 sponsored -> full 5 credits verbatim.
+    expect(spend).toEqual({
+      credits: 8,
+      lowerBoundCredits: 8,
+      sessions: 3,
+      unpricedGoals: 0,
+    });
+    expect(estimate).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses usdPerUnit with ceil(usd * 100) for mixed goals when available", async () => {
+    const estimate = vi.fn(async () =>
+      estimateOf({ units: 2, usdPerUnit: 0.025, credits: 5 }),
+    );
+
+    const spend = await estimateJudgeSpend([{ goalId: "g1" }], estimate, {
+      pricing: { kind: "priced", perGoal: [1], sponsored: 1, credits: 1 },
+      plannedSessions: [2],
+    });
+
+    // 1 paid session at $0.025 -> ceil(2.5) = 3 credits.
+    expect(spend).toEqual({
+      credits: 3,
+      lowerBoundCredits: 3,
+      sessions: 1,
+      unpricedGoals: 0,
+    });
+  });
+
+  it("returns credits: null (not 0) when funding preview is unavailable", async () => {
+    const estimate = vi.fn(async () =>
+      estimateOf({ units: 2, usdPerUnit: 0.025, credits: 5 }),
+    );
+
+    const spend = await estimateJudgeSpend(
+      [{ goalId: "g1" }, { goalId: "g2" }],
+      estimate,
+      {
+        pricing: { kind: "unavailable" },
+        plannedSessions: [2, 2],
+      },
+    );
+
+    expect(spend).toEqual({
+      credits: null,
+      lowerBoundCredits: 0,
+      sessions: 0,
+      unpricedGoals: 2,
+    });
+    expect(estimate).not.toHaveBeenCalled();
   });
 });
 

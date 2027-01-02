@@ -530,4 +530,78 @@ describe("planSwarmRun", () => {
       );
     }
   });
+
+  it("reports 0 judge credits when every planned session is sponsored", async () => {
+    const fakes = createSwarmFakes({
+      plan: planOf(GOALS),
+      preview: previewOf([2, 2, 2]),
+    });
+    vi.mocked(fakes.ports.estimateGoal).mockResolvedValue({
+      lines: [{ kind: "judge", units: 2, usdPerUnit: 0.025, credits: 5 }],
+    });
+
+    const result = await planSwarmRun(input(), fakes.deps, fakes.ports);
+
+    expect(result).toMatchObject({
+      status: 200,
+      body: {
+        funding: { supported: true, sponsored: 6, credits: 0 },
+        judgeSpendEstimate: {
+          credits: 0,
+          lowerBoundCredits: 0,
+          sessions: 0,
+          unpricedGoals: 0,
+        },
+      },
+    });
+    expect(fakes.ports.estimateGoal).not.toHaveBeenCalled();
+  });
+
+  it("excludes sponsored sessions from judgeSpendEstimate on a mixed plan", async () => {
+    const fakes = createSwarmFakes({
+      plan: planOf(GOALS),
+      preview: previewOf([2, 1, 0]),
+    });
+    vi.mocked(fakes.ports.estimateGoal).mockResolvedValue({
+      lines: [{ kind: "judge", units: 2, usdPerUnit: 0.025, credits: 5 }],
+    });
+
+    const result = await planSwarmRun(input(), fakes.deps, fakes.ports);
+
+    // g1: 2/2 sponsored -> 0; g2: 1/2 sponsored -> ceil(0.025 * 1 * 100) = 3; g3: 0/2 sponsored -> 5.
+    expect(result).toMatchObject({
+      status: 200,
+      body: {
+        funding: { supported: true, sponsored: 3, credits: 3 },
+        judgeSpendEstimate: {
+          credits: 8,
+          lowerBoundCredits: 8,
+          sessions: 3,
+          unpricedGoals: 0,
+        },
+      },
+    });
+  });
+
+  it("reports unknown judgeSpendEstimate (credits: null) when funding preview fails", async () => {
+    const fakes = createSwarmFakes({ plan: planOf(GOALS) });
+    vi.mocked(fakes.ports.previewFunding).mockRejectedValue(
+      new Error("preview down"),
+    );
+
+    const result = await planSwarmRun(input(), fakes.deps, fakes.ports);
+
+    expect(result).toMatchObject({
+      status: 200,
+      body: {
+        judgeSpendEstimate: {
+          credits: null,
+          lowerBoundCredits: 0,
+          sessions: 0,
+          unpricedGoals: GOALS.length,
+        },
+      },
+    });
+    expect(fakes.ports.estimateGoal).not.toHaveBeenCalled();
+  });
 });
