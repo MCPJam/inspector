@@ -10,7 +10,7 @@
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ensureInspectorLayer,
   inspectorLayerBase,
@@ -21,6 +21,12 @@ import {
   verifyInspectorLayer,
 } from "../inspector-layer.js";
 import { computeTreeDigest, digestFileSet } from "../tree-digest.js";
+
+// The real filesystem, with `chmod` recorded.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, chmod: vi.fn(fs.chmod) };
+});
 
 let root: string;
 beforeEach(async () => {
@@ -165,8 +171,8 @@ describe("ensureInspectorLayer", () => {
 });
 
 // Directory links, which Windows lets anyone plant as a junction. Modes are
-// compared with what they were, because NTFS reports its own; a chmod that
-// followed a link would still change them.
+// compared with what they were, because NTFS reports its own. Windows also
+// reports the same mode for 0o755 and 0o700, so the calls are checked too.
 describe("removeReadOnlyTree never reaches through a link", () => {
   it("removes a planted entry link without changing what it points at", async () => {
     const outside = join(root, "outside");
@@ -182,8 +188,10 @@ describe("removeReadOnlyTree never reaches through a link", () => {
     await symlink(outside, join(retired, "bridge.mjs"), "junction");
     await chmod(join(retired, "launcher.mjs"), 0o444);
     await chmod(retired, 0o555);
+    vi.mocked(chmod).mockClear();
 
     await removeReadOnlyTree(retired);
+    expect(vi.mocked(chmod).mock.calls.map(([path]) => path).sort()).toEqual([retired, join(retired, "launcher.mjs")]);
     await expect(stat(retired)).rejects.toThrow();
     expect([(await stat(outside)).mode, (await stat(secret)).mode]).toEqual(modes);
     expect(await readFile(secret, "utf8")).toBe("not the layer's\n");
@@ -197,8 +205,10 @@ describe("removeReadOnlyTree never reaches through a link", () => {
     const mode = (await stat(target)).mode;
     const link = join(root, "retired-link");
     await symlink(target, link, "junction");
+    vi.mocked(chmod).mockClear();
 
     await removeReadOnlyTree(link);
+    expect(chmod).not.toHaveBeenCalled();
     await expect(stat(link)).rejects.toThrow();
     expect((await stat(target)).mode).toBe(mode);
     expect(await readFile(join(target, "keep.txt"), "utf8")).toBe("keep\n");
