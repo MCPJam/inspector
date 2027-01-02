@@ -1,4 +1,5 @@
 import {
+  DEFAULT_HOST_STYLE,
   isKnownHostStyleId,
   type HostThemeMode,
 } from "@/lib/client-styles";
@@ -35,7 +36,7 @@ export function resolveWebHostAlias(hostId: string | null | undefined) {
  * mark. That mark is never wrong, just anonymous, which beats an empty circle.
  */
 const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
-  [/mcpjam/i, "mcpjam"],
+  [/mcp-?jam/i, "mcpjam"],
   // BEFORE the bare /claude[ -]?code/i: "Claude Code Desktop" and "Claude
   // Code Web" are their own hosts.
   [/claude[ -]?code[ -]?desktop/i, "claude-code-desktop"],
@@ -64,6 +65,12 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   // Skip GitHub names so "GitHub Copilot in VS Code" reaches /vs ?code/i and
   // bare "GitHub Copilot" falls back to the generic mark instead of Microsoft 365.
   [/^(?!.*github).*copilot/i, "copilot"],
+  // BEFORE both Cursor hints: Grokbot's connector sends Cursor's handshake, so
+  // a name like "Grokbot via Cursor" is Grokbot. Grok Build is Cursor itself, so
+  // "Cursor (Grok Build)" is not. Other names that mention Grok keep their own
+  // host and reach the bare /grok/i below.
+  [/grokbot.*(cursor|grok[ -]?build)|(cursor|grok[ -]?build).*grokbot/i, "grokbot"],
+  [/^(?!.*grok[ -]?build).*(grok.*cursor|cursor.*grok)/i, "grokbot"],
   // BEFORE the bare /cursor/i, same ordering trap as claude-code above: a host
   // named "Cursor CLI" must resolve to the `cursor-cli` id, not to `cursor`.
   // The two happen to share a logo file today, so this is about the resolved ID
@@ -82,7 +89,7 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/grok/i, "grokbot"],
   [/\bmuse\b/i, "muse"],
   [/slack/i, "slack"],
-  [/mistral/i, "mistral"],
+  [/mistral|\ble chat\b/i, "mistral"],
 ];
 
 /**
@@ -126,16 +133,23 @@ export function resolveHostLogoByName(
 }
 
 /**
- * A saved client's logo. Prefers the style it emulates, which the client list
- * carries, so a renamed client ("Codex QA") keeps its mark; falls back to the
- * name for rows from older backends or with an unregistered style.
+ * A saved client's logo, for the client list and the host canvas alike. A style
+ * someone chose decides it, so a renamed client ("Codex QA") keeps its mark.
+ * The default style is what a client gets when nobody chose one, so there, as
+ * with a missing or unregistered style, a recognised name decides ("Grok
+ * Build" shows Cursor's). A name that matches nothing leaves the default
+ * style's own mark.
  */
 export function resolveHostLogo(
   host: { name: string; hostStyle?: string | null },
   themeMode?: HostThemeMode | null,
 ): string {
   const hostStyle = resolveWebHostAlias(host.hostStyle);
-  if (isKnownHostStyleId(hostStyle)) {
+  if (
+    isKnownHostStyleId(hostStyle) &&
+    (hostStyle !== DEFAULT_HOST_STYLE.id ||
+      resolveHostStyleByName(host.name) === null)
+  ) {
     return getScenarioHostLogo(hostStyle, undefined, themeMode);
   }
   return resolveHostLogoByName(host.name, themeMode);
