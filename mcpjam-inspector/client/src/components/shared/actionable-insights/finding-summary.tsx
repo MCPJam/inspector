@@ -364,7 +364,7 @@ export function FindingSummary({
   provenance,
   view,
   lead = false,
-  showCopy = !lead,
+  showCopy = true,
   context,
   onOpenEvidence,
   iterationRows = {},
@@ -374,7 +374,7 @@ export function FindingSummary({
   provenance: InsightsFindingProvenance | null;
   view: FindingView;
   lead?: boolean;
-  /** Header Copy tracks the current slide; slides omit their own button. */
+  /** Report sections omit the per-finding copy action. */
   showCopy?: boolean;
   context?: FindingPromptContext;
   onOpenEvidence?: (locator: FindingEvidenceLocator) => void;
