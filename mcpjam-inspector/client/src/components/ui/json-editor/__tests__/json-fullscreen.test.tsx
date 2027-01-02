@@ -46,7 +46,8 @@ it.each([
   render(viewer);
   const button = screen.getByRole("button", { name: "Expand JSON" });
   await user.click(button);
-  const dialog = within(await screen.findByRole("dialog"));
+  expect(await screen.findByRole("dialog")).toHaveClass("ph-no-capture");
+  const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByRole("region")).toHaveTextContent("hello");
   expect(dialog.queryByLabelText("Expand JSON")).toBeNull();
   await user.type(dialog.getByLabelText("Search full payload"), "hello");

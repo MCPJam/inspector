@@ -514,7 +514,7 @@ function InvoiceReceiptCell({ invoice }: { invoice: InvoiceHistoryEntry }) {
       rel="noopener noreferrer"
       referrerPolicy="no-referrer"
       data-ph-no-capture
-      className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+      className="ph-no-capture inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
     >
       View invoice
       <ExternalLink aria-hidden="true" className="size-3.5" />
@@ -628,7 +628,7 @@ function ReceiptCell({
         aria-label={`View receipt for ${formatDate(
           entry.occurredAt
         )} payment (opens in new tab)`}
-        className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+        className="ph-no-capture inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
         onClick={() => {
           track("credit_topup_receipt_opened", {
             location: "billing_payments_history",
