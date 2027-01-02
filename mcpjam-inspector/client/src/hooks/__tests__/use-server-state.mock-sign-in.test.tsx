@@ -12,6 +12,8 @@ import {
   resetSignInsForTests,
 } from "@/lib/oauth/sign-in-claims";
 import { toast } from "@/lib/toast";
+import { navigateApp } from "@/lib/app-navigation";
+import { useElectronOAuth } from "../useElectronOAuth";
 import { useServerState } from "../use-server-state";
 import type { RemoteServer } from "../useProjects";
 import type { AppState, Project, ServerWithName } from "@/state/app-types";
@@ -69,6 +71,10 @@ vi.mock("@/lib/apis/web/context", () => ({
   injectHostedServerMapping: vi.fn(),
   tryGetHostedServerDisplayName: vi.fn(),
   tryResolveProjectServer: mockTryResolveProjectServer,
+}));
+vi.mock("@/lib/app-navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/app-navigation")>()),
+  navigateApp: vi.fn(),
 }));
 vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 vi.mock("@/stores/ui-playground-store", () => ({
@@ -322,6 +328,78 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
         toastError.mockRestore();
       },
     );
+
+    it("Cancel frees the server for a new sign-in and drops the old answer", async () => {
+      let answer: (url: string) => void = () => {};
+      vi.stubGlobal("isElectron", true);
+      vi.stubGlobal("electronAPI", {
+        oauth: {
+          onCallback: (fn: typeof answer) => {
+            answer = fn;
+          },
+          removeCallback: vi.fn(),
+        },
+      });
+      renderHook(useElectronOAuth);
+      const { result } = renderWithMockRow();
+      const connect = () =>
+        act(
+          async () =>
+            void (await result.current.reconnectServerWithResult(mockRow.name)),
+        );
+      const late = (state: string) =>
+        act(() =>
+          answer(`mcpjam://oauth/callback?flow=mcp&code=c&state=${state}`),
+        );
+
+      await connect();
+      dispatch.mockClear();
+      act(() => result.current.handleRuntimeDisconnect(mockRow.name));
+      expect(getPendingSignIn(mockRow.name)).toBeUndefined();
+      expect(dispatch.mock.calls).toEqual([
+        [{ type: "DISCONNECT", name: mockRow.name }],
+      ]);
+      late("s0");
+      expect(navigateApp).not.toHaveBeenCalled();
+
+      await connect();
+      expect(openBrowser).toHaveBeenCalledTimes(2);
+      late("s0");
+      expect(navigateApp).not.toHaveBeenCalled();
+      expect(getPendingSignIn(mockRow.name)?.phase).toBe("browser");
+      late("s1");
+      expect(navigateApp).toHaveBeenCalledTimes(1);
+      vi.unstubAllGlobals();
+    });
+
+    it("Cancel while the sign-in is being prepared stops it before the browser", async () => {
+      let prepared = () => {};
+      let mayOpen: boolean | undefined;
+      mockEnsureAuthorizedForReconnect
+        .mockResolvedValueOnce({ kind: "ready", serverConfig: mockRow.config })
+        .mockImplementationOnce(async (_server, { control }) => {
+          control.onStart(vi.fn());
+          await new Promise<void>((resolve) => {
+            prepared = resolve;
+          });
+          mayOpen = control.shouldContinue();
+          return { kind: "error", error: "Sign-in stopped." };
+        });
+      const { result } = renderWithMockRow();
+      let outcome: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        outcome = result.current.reconnectServerWithResult(mockRow.name);
+      });
+      expect(getPendingSignIn(mockRow.name)?.phase).toBe("opening");
+      act(() => result.current.handleRuntimeDisconnect(mockRow.name));
+      dispatch.mockClear();
+      await act(async () => {
+        prepared();
+        await outcome;
+      });
+      expect(mayOpen).toBe(false);
+      expect(dispatch).not.toHaveBeenCalled();
+    });
 
     it("can be tried again after the browser fails to open", async () => {
       openBrowser.mockReturnValueOnce(false);

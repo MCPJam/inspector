@@ -43,6 +43,7 @@ import { ServerWithName } from "@/hooks/use-app-state";
 import { exportServerApi } from "@/lib/apis/mcp-export-api";
 import { ErrorCard } from "@/components/ui/error-card";
 import { MockMarker } from "./mock/MockMarker";
+import { CancelSignInButton } from "./CancelSignInButton";
 import { PendingSignInNotice } from "./PendingSignInNotice";
 import {
   canShowSignInDialog,
@@ -112,6 +113,8 @@ function isContextMenuExemptTarget(target: EventTarget | null): boolean {
 interface ServerConnectionCardProps {
   server: ServerWithName;
   onDisconnect: (serverName: string) => void;
+  /** Drops the sign-in waiting in the browser and keeps the server. */
+  onCancelSignIn?: (serverName: string) => void;
   onReconnect: (
     serverName: string,
     options?: {
@@ -156,6 +159,7 @@ interface ServerConnectionCardProps {
 export function ServerConnectionCard({
   server,
   onDisconnect,
+  onCancelSignIn,
   onReconnect,
   onRemove,
   serverTunnelUrl,
@@ -697,6 +701,13 @@ export function ServerConnectionCard({
                       : connectionStatusLabel}
                   </span>
                 </span>
+
+                {onCancelSignIn && (
+                  <CancelSignInButton
+                    serverName={server.name}
+                    onCancel={onCancelSignIn}
+                  />
+                )}
 
                 <Switch
                   data-server-card-context-menu-exempt
