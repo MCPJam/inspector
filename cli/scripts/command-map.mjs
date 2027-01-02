@@ -44,15 +44,22 @@ export async function withoutFeatureCache(fn) {
   }
 }
 
+/** The help page of `commandPath`, or undefined when the CLI has no such command. */
 async function helpText(main, commandPath) {
   const originalWrite = process.stdout.write.bind(process.stdout);
+  const originalErrorWrite = process.stderr.write;
   let stdout = "";
+  let stderr = "";
   process.stdout.write = (chunk, ...rest) => {
     if (typeof chunk === "string") {
       stdout += chunk;
       return true;
     }
     return originalWrite(chunk, ...rest);
+  };
+  process.stderr.write = (chunk) => {
+    stderr += chunk;
+    return true;
   };
   let result;
   try {
@@ -61,10 +68,12 @@ async function helpText(main, commandPath) {
     });
   } finally {
     process.stdout.write = originalWrite;
+    process.stderr.write = originalErrorWrite;
   }
+  if (stderr.includes("unknown command")) return undefined;
   if (result.exitCode !== 0) {
     throw new Error(
-      `mcpjam ${commandPath.join(" ")} --help exited ${result.exitCode}`,
+      `mcpjam ${commandPath.join(" ")} --help exited ${result.exitCode}: ${stderr}`,
     );
   }
   return stdout;
@@ -115,9 +124,9 @@ function parseHelp(help) {
 
 /**
  * Whether `help` is the page of the command at `commandPath`. Text a command
- * adds after its help can look like a command row, and
- * `mcpjam <group> <unknown> --help` prints the group's page with exit 0, so
- * following such a row would never end.
+ * adds after its help can look like a command row. Most groups reject it as an
+ * unknown command, but one that takes its own arguments prints its own page
+ * with exit 0, so following such a row would never end.
  */
 function isHelpFor(help, commandPath) {
   const usage = help.match(/^Usage: (.*)$/m)?.[1] ?? "";
@@ -138,7 +147,7 @@ async function collectTree(main, commandPath, help, underApiUrl) {
   for (const child of commands) {
     const childPath = [...commandPath, child.name];
     const childHelp = await helpText(main, childPath);
-    if (!isHelpFor(childHelp, childPath)) continue;
+    if (!childHelp || !isHelpFor(childHelp, childPath)) continue;
     children.push({
       ...child,
       ...(await collectTree(

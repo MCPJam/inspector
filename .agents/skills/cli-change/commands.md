@@ -6,7 +6,7 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
 
 ## Local MCP testing
 
-- `mcpjam test <file>` [contacts MCPJam]: Run a suite file locally against your MCP servers (BYOK or MCPJam-hosted inference). Results are never uploaded.
+- `mcpjam test <file>` [contacts MCPJam]: Run a suite file locally against your MCP servers on MCPJam's eval engine (BYOK or MCPJam-hosted inference). Results stay local unless you pass --upload or confirm at the prompt.
 - `mcpjam server`: Inspect MCP server connectivity and capabilities
   - `mcpjam server probe`: Probe an HTTP MCP server without using the full client connect flow
   - `mcpjam server doctor`: Run a stateless diagnostic sweep against an MCP server
@@ -58,7 +58,7 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
   - `mcpjam events watch <name>`: Watch occurrences and control messages for an event type as MCPJam NDJSON until Ctrl-C, --duration or --max-events. On exit, stop polling, close the push stream, or unsubscribe the webhook. Modes: push (events/stream), poll (events/poll loop) or webhook (a local receiver behind --public-url). Default: webhook when a receiver flag (--public-url, --listen, --insecure-local-receiver) is given, else push when the event offers it, else poll.
   - `mcpjam events subscribe <name>`: Send one events/subscribe for a webhook receiver you run yourself, and print the result. The secret is generated unless --secret-file already holds one, and is written only to --secret-file (0600) — never printed.
   - `mcpjam events unsubscribe <name>`: Send events/unsubscribe for a webhook subscription and print {"outcome": "removed" | "already-gone"}
-  - `mcpjam events conformance`: Run the profile-aware MCP Events conformance checks (MUST fails, SHOULD warns). Result JSON on stdout, a table on stderr. Exit 0 passed, 1 failed, 3 incomplete.
+  - `mcpjam events conformance`: Run the profile-aware MCP Events conformance checks (MUST fails, SHOULD warns). The delivery checks need an event published during the run: pass --trigger-tool or --trigger-url. Result JSON on stdout, a table on stderr. Exit 0 passed, 1 failed, 3 incomplete.
 - `mcpjam oauth`: Run MCP OAuth login, proxy, and conformance flows
   - `mcpjam oauth login`: Run an OAuth login flow against an HTTP MCP server
   - `mcpjam oauth conformance` [contacts MCPJam with --upload]: Run OAuth conformance against an HTTP MCP server
@@ -94,7 +94,7 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
 
 ## MCPJam Cloud
 
-- `mcpjam cloud` [contacts MCPJam]: MCPJam Cloud account commands (login, projects, evals, tunnels). Local MCP testing stays at the top level — `mcpjam oauth login` is MCP OAuth; `mcpjam cloud login` is your MCPJam account.
+- `mcpjam cloud` [contacts MCPJam]: MCPJam Cloud account commands (login, projects, eval, tunnels). Local MCP testing stays at the top level — `mcpjam oauth login` is MCP OAuth; `mcpjam cloud login` is your MCPJam account.
   - `mcpjam cloud login`: Log in to MCPJam Cloud. Opens your browser for OAuth and stores the session locally.
   - `mcpjam cloud logout`: Remove the stored MCPJam Cloud login.
   - `mcpjam cloud whoami`: Show the MCPJam Cloud account behind the current credentials.
@@ -109,6 +109,7 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
     - `mcpjam cloud projects delete`: Delete a project and its project-owned resources
     - `mcpjam cloud projects capabilities`: Show what you may do in a project: your role, which betas the organization has, your plan's limits, and a can-block of booleans. Ask this before scripting anything that authors, launches or publishes.
     - `mcpjam cloud projects servers`: List and manage the servers saved in a project
+      - `mcpjam cloud projects servers list`: List the servers saved in a project
       - `mcpjam cloud projects servers create` (alias: add): Create a saved MCP server
       - `mcpjam cloud projects servers get`: Get one saved MCP server
       - `mcpjam cloud projects servers revisions`: List a saved server's stored revisions, newest first: captures of its tools and server info
@@ -117,8 +118,8 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
       - `mcpjam cloud projects servers update`: Update one saved MCP server
       - `mcpjam cloud projects servers delete` (alias: remove): Delete one saved MCP server
       - `mcpjam cloud projects servers connect`: Connect an MCP server URL to a project, authorizing in a browser if needed
-      - `mcpjam cloud projects servers connect-status`: Check a connection request started by `server connect`
-      - `mcpjam cloud projects servers connect-cancel`: Cancel a pending connection request started by `server connect`
+      - `mcpjam cloud projects servers connect-status`: Check a connection request started by `cloud projects servers connect`
+      - `mcpjam cloud projects servers connect-cancel`: Cancel a pending connection request started by `cloud projects servers connect`
     - `mcpjam cloud projects status`: Health-check every server in a project (hosted doctor per server)
   - `mcpjam cloud sessions`: List Playground chat sessions, or search conversations across Playground, user testing, evals and swarms.
     - `mcpjam cloud sessions list`: List Playground chat sessions, newest first (one project; pass --all-projects to include every accessible project)
@@ -140,7 +141,7 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
     - `mcpjam cloud sessions propose-cases`: Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases: a goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Prints { nextCursor?, skipped, cases }; save each case with `cloud eval cases create --json`.
     - `mcpjam cloud sessions summarize-app-actions`: Count persona app clicks and recording coverage across goal-run sessions
   - `mcpjam cloud tunnel [target...]`: Expose a local MCP server through an MCPJam tunnel and register it as a server in your project
-  - `mcpjam cloud eval`: Author and run eval suites in your hosted MCPJam projects
+  - `mcpjam cloud eval` (alias: evals): Author and run eval suites in your hosted MCPJam projects
     - `mcpjam cloud eval create`: Create a runnable eval suite from authored test cases (does not run it)
     - `mcpjam cloud eval list`: List the eval suites saved in a project
     - `mcpjam cloud eval runs`: List a suite's run history, newest first
