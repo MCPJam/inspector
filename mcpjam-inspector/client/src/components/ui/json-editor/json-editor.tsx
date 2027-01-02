@@ -379,7 +379,8 @@ function EditableJsonEditor({
             onRedo={editor.redo}
             onEscape={fullscreen ? undefined : handleEscape}
             isValid={editor.isValid}
-            height={editorHeight}
+            // Only the space the toolbar and status bar leave, not the whole box.
+            height="100%"
             maxHeight={editorMaxHeight}
             showLineNumbers={showLineNumbers}
             wrapLongLines={wrapLongLinesInEdit}

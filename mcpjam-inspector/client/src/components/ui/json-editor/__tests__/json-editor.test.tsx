@@ -105,6 +105,17 @@ describe("JsonEditor", () => {
   });
 
   describe("wrapLongLinesInEdit", () => {
+    it("keeps a fixed-height editor inside the space its bars leave", () => {
+      const { container } = render(
+        <JsonEditor rawContent="{}" mode="edit" height={144} />,
+      );
+
+      const text = container.querySelector<HTMLElement>(
+        "[data-ph-no-capture]:has(.cm-editor)",
+      );
+      expect(text?.style.height).toBe("100%");
+    });
+
     it("enables soft wrapping in edit mode when configured", () => {
       render(
         <JsonEditor
