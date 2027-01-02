@@ -7080,6 +7080,7 @@ export function PlaygroundMain({
     />
   );
   const sharedChatInputProps = {
+    sharedClientComposer: isMultiHostMode,
     hideExecutionControls: isMultiHostMode,
     renderVoiceLimitNotice: ({
       refusal,
