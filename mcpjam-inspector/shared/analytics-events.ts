@@ -26,6 +26,8 @@
 
 export const ANALYTICS_EVENTS = {
   // One outcome per logical plugin App launch (closed vocabulary, no content).
+  app_admission_recovery: { source: "client" },
+  app_admission_failed: { source: "client" },
   extension_launch_completed: { source: "client" },
   // One outcome per form response, Settings save or App message
   // (closed vocabulary, no content; shared/extension-operation-event.ts).
@@ -35,6 +37,10 @@ export const ANALYTICS_EVENTS = {
   // One-time feature callouts (FeatureSpotlight); action is shown | closed.
   feature_spotlight_engagement: { source: "client" },
   // --- Chat (paired: client event + server twin) ---
+  chat_request_started: { source: "client" },
+  chat_request_outcome: { source: "client" },
+  tool_request_started: { source: "client" },
+  tool_request_outcome: { source: "client" },
   send_message: { source: "client" },
   send_message_server: { source: "server" },
   // Client-only by design: the twin is deliberately absent. A rewind re-sends
@@ -186,7 +192,16 @@ export const ANALYTICS_EVENTS = {
   // properties. Organization attribution belongs only in PostHog's native
   // `organization` group.
   billing_plans_viewed: { source: "client" },
+  billing_interval_shown: { source: "client" },
+  billing_interval_switched: { source: "client" },
   billing_flow_started: { source: "client" },
+  // The `/upgrade` page: plan, interval, org_state and `source`, categorical.
+  upgrade_page_viewed: { source: "client" },
+  upgrade_interval_changed: { source: "client" },
+  upgrade_payment_submitted: { source: "client" },
+  upgrade_payment_failed: { source: "client" },
+  upgrade_completed: { source: "client" },
+  upgrade_page_left: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
   billing_handoff_succeeded: { source: "client" },
@@ -194,6 +209,10 @@ export const ANALYTICS_EVENTS = {
   // paid seat, scheduled plan change, or confirmed cancellation).
   billing_action_succeeded: { source: "client" },
   billing_flow_failed: { source: "client" },
+  // BA-66: one per billing or limit refusal a person sees, then what they did
+  // next. Closed values only (shared/billing-error-event.ts).
+  billing_error_shown: { source: "client" },
+  billing_error_action: { source: "client" },
   credit_topup_checkout_started: { source: "client" },
   credit_topup_checkout_failed: { source: "client" },
   credit_topup_return_cancelled: { source: "client" },
@@ -207,7 +226,9 @@ export const ANALYTICS_EVENTS = {
   app_launched: { source: "client" },
   // Sent before any actor is known; see the strict catalog entries.
   app_startup_started: { source: "client" },
+  app_startup_ready: { source: "client" },
   app_startup_blocked: { source: "client" },
+  app_startup_recovered: { source: "client" },
   cancel_button_clicked: { source: "client" },
   chat_attachment_button_clicked: { source: "client" },
   chat_cleared: { source: "client" },
@@ -507,7 +528,6 @@ export const ANALYTICS_EVENTS = {
   plan_limit_interval_selected: { source: "client" },
   plan_limit_upgrade_clicked: { source: "client" },
   plan_limit_upgrade_failed: { source: "client" },
-  plan_limit_upgrade_resolved: { source: "client" },
   plan_limit_upgrade_returned: { source: "client" },
   plan_limit_dialog_dismissed: { source: "client" },
   plan_limit_enterprise_cta_clicked: { source: "client" },
@@ -518,6 +538,21 @@ export const ANALYTICS_EVENTS = {
   // sign-in vs create-account conversion across control and treatment.
   plan_limit_create_account_clicked: { source: "client" },
   plan_limit_see_plans_clicked: { source: "client" },
+  // 7-day Free history window placements (BA-88): organization-scoped via the
+  // `plan_limit_` prefix. Categorical props only (`surface`, `variant`,
+  // `context`) so PostHog can compare impression -> click -> upgrade conversion
+  // per placement and retire low-performing surfaces.
+  plan_limit_history_notice_shown: { source: "client" },
+  plan_limit_history_upgrade_clicked: { source: "client" },
+  plan_limit_history_expired_link_shown: { source: "client" },
+  // Proactive Sidebar Credits spotlight popover (KES-1554): organization-scoped
+  // via the `plan_limit_` prefix. Tracks impressions, dismissals, CTA clicks,
+  // 1-click owner email sends, and copy-message actions by persona & state.
+  plan_limit_credit_spotlight_shown: { source: "client" },
+  plan_limit_credit_spotlight_dismissed: { source: "client" },
+  plan_limit_credit_spotlight_cta_clicked: { source: "client" },
+  plan_limit_owner_request_sent: { source: "client" },
+  plan_limit_owner_request_copied: { source: "client" },
   // --- Plan confirmation step on the organization plans page ---
   // The modal that stands between an Upgrade/Change plan card and Stripe.
   // `shown` vs `submitted` measures how many confirmations are abandoned, and
@@ -576,8 +611,8 @@ export const ANALYTICS_EVENTS = {
   // How a connect, reconnect or OAuth completion ended — one per attempt, from
   // `lib/connect-outcome-telemetry.ts`. Props: outcome (success | failure |
   // timeout | cancelled), flow (connect | reconnect | background), hosted,
-  // transport, error_slug?, http_status?, duration_ms?. Never a server
-  // name, URL or error text.
+  // transport, duration_ms?, error_slug?, error_type?, failure_step?,
+  // http_status? (upstream), inspector_http_status?. No server name, URL or text.
   server_connect_outcome: { source: "client" },
   server_detail_modal_closed: { source: "client" },
   server_detail_modal_connect_clicked: { source: "client" },
@@ -606,6 +641,7 @@ export const ANALYTICS_EVENTS = {
   trace_span_clicked: { source: "client" },
   trace_view_mode_changed: { source: "client" },
   triggers_tab_viewed: { source: "client" },
+  tunnel_lifecycle: { source: "client" },
   tunnel_closed: { source: "client" },
   tunnel_created: { source: "client" },
   tunnel_rotated: { source: "client" },

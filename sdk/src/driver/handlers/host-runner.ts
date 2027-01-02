@@ -62,7 +62,7 @@ export const hostRunnerHandlers: MethodHandlers<
     });
     return { handle: ctx.handles.put("HostRunner", runner) };
   },
-  async "HostExecutor.run"({ self, message, options }, ctx) {
+  async "HostExecutor.run"({ self, message, options }, ctx, abortSignal) {
     const executor = ctx.get<HostExecutor>(self, ...EXECUTOR_KINDS);
     const { context: refs, stopWhen, ...rest } = options ?? {};
     const context = refs
@@ -79,9 +79,11 @@ export const hostRunnerHandlers: MethodHandlers<
       : undefined;
     const result = await executor.run(message, {
       ...rest,
+      abortSignal,
       ...(context ? { context } : {}),
       ...(conditions ? { stopWhen: conditions } : {}),
     });
+    abortSignal.throwIfAborted();
     return {
       handle: ctx.handles.put("PromptResult", result),
       data: promptResultData(result),

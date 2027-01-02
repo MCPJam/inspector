@@ -1,3 +1,4 @@
+import { approvalNotes, swarmApprovalNotes } from "./swarm-approval-notes";
 import type {
   LiveChatTraceTurnSummary,
   LiveChatTraceTurnEvent,
@@ -144,6 +145,7 @@ export function adaptTraceToUiMessages(params: {
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
   toolResultDisplay?: ToolResultDisplay;
+  showClientRefusals?: boolean;
   hideInternalScreenshotCalls?: boolean;
 }): AdaptedTraceResult {
   const traceSpans =
@@ -156,6 +158,17 @@ export function adaptTraceToUiMessages(params: {
   const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
     ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
     : undefined;
+  const toolResultDisplay = params.toolResultDisplay ?? "sibling-text";
+  const notes = swarmApprovalNotes(traceSpans);
+  const refusedIds = toolResultDisplay === "tool-card" || params.showClientRefusals
+    ? new Set(traceSpans.flatMap((span) =>
+        span.category === "tool" &&
+        (span.clientRefused === true || span.clientDenial === "refused") &&
+        span.toolCallId
+          ? [span.toolCallId]
+          : [],
+      ))
+    : undefined;
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time
   // checking against the package shape.
@@ -164,7 +177,9 @@ export function adaptTraceToUiMessages(params: {
     toolsMetadata: params.toolsMetadata,
     toolServerMap: params.toolServerMap,
     connectedServerIds: params.connectedServerIds,
-    toolResultDisplay: params.toolResultDisplay,
+    toolResultDisplay: refusedIds?.size && toolResultDisplay !== "tool-card"
+      ? (toolCallId) => (refusedIds.has(toolCallId) ? "tool-card" : toolResultDisplay)
+      : toolResultDisplay,
     internalScreenshotToolCallIds,
   });
   // Stabilize message React keys across the streaming-trace → persisted-blob
@@ -197,7 +212,17 @@ export function adaptTraceToUiMessages(params: {
     if (seenIds.has(nextId)) nextId = `${nextId}-${index}`;
     seenIds.add(nextId);
     if (message.id && nextId !== message.id) idRemap.set(message.id, nextId);
-    return nextId === message.id ? message : { ...message, id: nextId };
+    const renderedParts = refusedIds?.size || notes.size
+      ? message.parts.map((part) => {
+          if (!("toolCallId" in part)) return part;
+          if (refusedIds?.has(part.toolCallId)) return { ...part, clientRefused: true };
+          const lines = notes.get(part.toolCallId);
+          return lines ? { ...part, [approvalNotes]: lines } : part;
+        })
+      : message.parts;
+    return nextId === message.id && renderedParts === message.parts
+      ? message
+      : { ...message, id: nextId, parts: renderedParts };
   });
 
   // Re-keying tool messages above also requires remapping the package's

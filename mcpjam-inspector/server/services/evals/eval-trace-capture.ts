@@ -1,4 +1,5 @@
 import { withToolNotifications } from "../chat-turn/tool-notifications.js";
+import { withRunningToolCall } from "../../utils/running-tool-call.js";
 import type { ToolNotification } from "../../../shared/tool-notification.js";
 import {
   mockAnswerSpan,
@@ -64,6 +65,7 @@ type StepSpanMeta = {
   responseId?: string;
   responseTimestamp?: string;
   ttfcMs?: number;
+  toolRenames?: EvalTraceSpan["toolRenames"];
   /** The step's one provider call; applied to the llm span alone, never the step. */
   cost?: ModelCallCostEvidence;
 };
@@ -79,6 +81,7 @@ export type AiSdkEvalTraceContext = {
       spanId: string;
       startAt: number;
       firstToolStartAt?: number;
+      toolRenames?: EvalTraceSpan["toolRenames"];
       modelId?: string;
       promptIndex: number;
     }
@@ -173,6 +176,9 @@ function applyStepMeta(span: EvalTraceSpan, meta?: StepSpanMeta): void {
     meta.responseTimestamp.length > 0
   ) {
     span.responseTimestamp = meta.responseTimestamp;
+  }
+  if (span.category === "llm" && meta.toolRenames?.length) {
+    span.toolRenames = meta.toolRenames;
   }
   if (typeof meta.ttfcMs === "number") {
     span.ttfcMs = meta.ttfcMs;
@@ -352,14 +358,14 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
                   );
                 },
               },
-              () => {
+              () => withRunningToolCall(toolCallId, () => {
                 const emit = ctx.onToolNotification;
                 return emit
                   ? withToolNotifications({ toolCallId, serverId, emit }, () =>
                       origExecute(input, sent.options),
                     )
                   : origExecute(input, sent.options);
-              },
+              }),
             ),
           );
           notRun =
@@ -509,6 +515,7 @@ export function emitAiSdkOnStepFinish(
     ...(spanMeta?.cost ? { cost: spanMeta.cost } : {}),
   };
   applyStepMeta(llmSpan, {
+    toolRenames: stepMeta.toolRenames,
     modelId: spanMeta?.modelId ?? stepMeta.modelId,
     inputTokens: spanMeta?.inputTokens,
     outputTokens: spanMeta?.outputTokens,
@@ -701,6 +708,7 @@ export function finalizeAiSdkTraceOnFailure(
         stepIndex: sn,
         status: "error",
         modelId: failModelId,
+        ...(meta.toolRenames ? { toolRenames: meta.toolRenames } : {}),
         ...createOffsetInterval(runStartedAt, meta.startAt, failAt),
       });
     } else {
@@ -713,6 +721,7 @@ export function finalizeAiSdkTraceOnFailure(
         stepIndex: sn,
         status: "ok",
         modelId: failModelId,
+        ...(meta.toolRenames ? { toolRenames: meta.toolRenames } : {}),
         ...createOffsetInterval(runStartedAt, meta.startAt, firstTool),
       });
     }
@@ -818,12 +827,11 @@ export function pushBackendStepLlmFailureSpans(
   // Model-call counts, llm token totals and cost rollups read llm spans only,
   // so that call keeps one, as on the success path. Totals never read the
   // step span, so its tokens are not counted twice, and it never carries cost.
-  if (
-    meta?.cost ||
+  const hasModelSpan = meta?.cost ||
     typeof meta?.inputTokens === "number" ||
     typeof meta?.outputTokens === "number" ||
-    typeof meta?.totalTokens === "number"
-  ) {
+    typeof meta?.totalTokens === "number";
+  if (meta && hasModelSpan) {
     const llmSpan: EvalTraceSpan = {
       id: `${stepParentId}-llm`,
       parentId: stepParentId,
@@ -846,6 +854,8 @@ export function pushBackendStepLlmFailureSpans(
     promptIndex,
     stepIndex,
     status: "error",
+    // Preserve request evidence without counting a rejected request as a model response.
+    ...(!hasModelSpan && meta?.toolRenames ? { toolRenames: meta.toolRenames } : {}),
     ...createOffsetInterval(runStartedAt, llmPhaseStartAbs, failAbs),
   });
 }
@@ -1003,7 +1013,9 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
             (marks) => mockMarks.push(...marks),
             () =>
               withEngineToolStep(params.stepIndex, () =>
-                origExecute(input, sent.traceparent ? sent.options : options),
+                withRunningToolCall(toolCallId, () =>
+                  origExecute(input, sent.traceparent ? sent.options : options),
+                ),
               ),
           );
           outcome = { result };

@@ -45,6 +45,9 @@ vi.mock("../ConformanceCheckPicker", () => ({
           >
             Toggle prompt check
           </button>
+          <output aria-label={`${id} input`}>
+            {props.checkInputStatus?.("protocol", id) ?? "none"}
+          </output>
           {props.renderCheckExtra?.(
             "protocol",
             id,
@@ -65,22 +68,58 @@ vi.mock("../ConformanceProbeField", () => ({
 vi.mock("@/lib/apis/mcp-prompts-api", () => ({
   listPrompts: vi
     .fn()
-    .mockResolvedValue([{ name: "hello-prompt" }]),
+    .mockResolvedValue([
+      { name: "hello-prompt", arguments: [{ name: "name" }] },
+    ]),
 }));
 
-function Editor({ stdio = false }: { stdio?: boolean }) {
+// The Raw JSON box is a code editor, which jsdom cannot type in.
+vi.mock("@/components/events/SubscribeForm", () => ({
+  EventJsonEditor: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
+
+function Editor({
+  stdio = false,
+  noPick = false,
+  capabilities,
+}: {
+  stdio?: boolean;
+  /** Start with no prompt picked. */
+  noPick?: boolean;
+  /** The capabilities the connected server declared. */
+  capabilities?: Record<string, unknown>;
+}) {
   const [server, setServer] = useState(() =>
     createConnectedServer({
       name: "server",
       config: stdio
         ? createServerConfig()
         : createHttpServerConfig("http://localhost:8787/mcp"),
+      ...(capabilities
+        ? { initializationInfo: { serverCapabilities: capabilities } as never }
+        : {}),
     }),
   );
   const [selection, setSelection] = useState<ConformanceSelection>({});
-  const [probes, setProbes] = useState<ConformanceProbes>({
-    promptOverrides: { [URI_CHECK]: { promptName: "hello-prompt" } },
-  });
+  const [probes, setProbes] = useState<ConformanceProbes>(
+    noPick
+      ? {}
+      : { promptOverrides: { [URI_CHECK]: { promptName: "hello-prompt" } } },
+  );
   const [valid, setValid] = useState(true);
 
   return (
@@ -117,7 +156,8 @@ it("clears invalid prompt drafts when reconnecting remounts the row", async () =
   render(<Editor />);
 
   const row = within(screen.getByRole("region", { name: URI_CHECK }));
-  const argumentsField = row.getByRole("textbox", { name: "Arguments (JSON)" });
+  await user.click(await row.findByRole("button", { name: "Raw JSON" }));
+  const argumentsField = row.getByRole("textbox", { name: "Prompt arguments" });
   fireEvent.change(argumentsField, { target: { value: "not-json" } });
   await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeDisabled());
 
@@ -132,8 +172,9 @@ it("blocks Run on invalid prompt arguments until they are fixed or the check is 
   render(<Editor />);
 
   const row = within(screen.getByRole("region", { name: URI_CHECK }));
-  const args = { name: "Arguments (JSON)" };
+  const args = { name: "Prompt arguments" };
   expect(row.getByRole("combobox")).toHaveTextContent("hello-prompt");
+  await user.click(await row.findByRole("button", { name: "Raw JSON" }));
 
   fireEvent.change(row.getByRole("textbox", args), {
     target: { value: "not-json" },
@@ -165,4 +206,18 @@ it("shows no prompt picker for a stdio server, where the Protocol suite never ru
 
   const row = within(screen.getByRole("region", { name: URI_CHECK }));
   expect(row.queryByRole("combobox", { name: "Prompt" })).toBeNull();
+});
+
+it.each([
+  { case: "the server has prompts", capabilities: { prompts: {} }, status: "missing" },
+  { case: "it is not known yet whether the server has prompts", capabilities: undefined, status: "missing" },
+  { case: "the server has no prompts", capabilities: { tools: {} }, status: "missing" },
+])("needs a prompt picked when $case", ({ capabilities, status }) => {
+  render(<Editor noPick capabilities={capabilities} />);
+  expect(screen.getByRole("status", { name: `${URI_CHECK} input` })).toHaveTextContent(status);
+});
+
+it("needs no prompt once one is picked", () => {
+  render(<Editor capabilities={{ prompts: {} }} />);
+  expect(screen.getByRole("status", { name: `${URI_CHECK} input` })).toHaveTextContent("none");
 });

@@ -127,6 +127,8 @@ export interface BuildOAuthRequestOptions {
    * discovery honors a non-default metadata location on re-authorization.
    */
   resourceMetadataUrl?: string;
+  /** See `MCPOAuthOptions.requestEverySupportedScope`: a mock's sign-in only. */
+  requestEverySupportedScope?: boolean;
 }
 
 /**
@@ -267,6 +269,7 @@ export function buildOAuthRequest(
     // Explicit `=== true`: an undefined toggle must read as off, never as
     // "inherit whatever the last caller did".
     allowPathScopedIssuer: source.allowPathScopedIssuer === true,
+    requestEverySupportedScope: options.requestEverySupportedScope === true,
     protocolMode: source.protocolMode,
     protocolVersion: source.protocolVersion,
     protocolResolutionSource: source.protocolResolutionSource,

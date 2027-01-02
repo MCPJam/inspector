@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { replayMutationEvents } from "./fixtures/replay-mutations.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
@@ -47,6 +48,8 @@ import {
   findSyntheticPii,
   SYNTHETIC_PII,
 } from "../../../shared/__tests__/fixtures/telemetry-pii.js";
+
+enableMockTelemetry();
 
 const ORIGINAL_FETCH = global.fetch;
 const TOKEN = "relay-bearer-token";
@@ -267,6 +270,44 @@ describe("relay privacy gate", () => {
     setTelemetryPolicyQueryForTests(null);
     vi.useRealTimers();
   });
+
+  it.each(["DO_NOT_TRACK", "MCPJAM_TELEMETRY_DISABLED"])(
+    "rechecks %s after an in-flight policy lookup and permits a fresh request",
+    async (setting) => {
+      const send = () =>
+        post("/tlm/s/", batch([snapshotEvent(stamp([PUBLIC_ORG]))]), {
+          Authorization: `Bearer ${TOKEN}`,
+        });
+      const resolve = vi.fn(async () => {
+        vi.stubEnv(setting, "1");
+        return FULL;
+      });
+      setTelemetryPolicyQueryForTests(resolve);
+      const stopped = await send();
+      expect(resolve).toHaveBeenCalledOnce();
+      expect(stopped.status).toBe(403);
+      expect(await stopped.json()).toEqual({ error: "telemetry_disabled" });
+      expect(fetch).not.toHaveBeenCalled();
+
+      vi.stubEnv(setting, "0");
+      backend({ [PUBLIC_ORG]: FULL });
+      expect((await send()).status).toBe(200);
+      expect(fetch).toHaveBeenCalledOnce();
+      loggedEvents.length = 0;
+      flushRelayStats();
+      expect(loggedEvents).toEqual([{
+        name: "relay.stats",
+        fields: expect.objectContaining({
+          requests: 2,
+          res2xx: 1,
+          res3xx: 0,
+          res4xx: 1,
+          res5xx: 0,
+          upstream4xx: 0,
+        }),
+      }]);
+    },
+  );
 
   it("forwards a fully resolved batch as captured, minus the bearer and the stamp, with the client IP", async () => {
     const calls = backend({ [PUBLIC_ORG]: FULL });

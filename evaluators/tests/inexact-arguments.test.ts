@@ -6,6 +6,7 @@
 import {
   evaluateToolCalls,
   findToolCallRetries,
+  pairToolCalls,
   type EvalToolCall,
 } from "../src/matchers";
 import { evaluatePredicate } from "../src/index";
@@ -71,6 +72,19 @@ describe("the tool-call matcher", () => {
     expect(
       findToolCallRetries([{ ...inexact(), failed: true }, inexact()])
     ).toEqual([]);
+  });
+
+  it("reserves incomplete calls for evidence after pairing complete calls", () => {
+    const expected = [exact({ scene: "cat" }), exact({ scene: "dog" })];
+    const actual = [inexact(), exact({ scene: "bird" })];
+    const pairing = pairToolCalls(expected, actual, "ignore", "exact");
+
+    expect(pairing.expectedToActual).toEqual(new Map([[0, 1]]));
+    expect(pairing.argumentMismatchExpected).toEqual([0]);
+    expect(pairing.unverifiedArgumentPairs).toEqual(new Map([[1, 0]]));
+    expect(
+      evaluateToolCalls(expected, actual, { argumentMatching: "exact" }).missing,
+    ).toEqual([expected[1]]);
   });
 });
 

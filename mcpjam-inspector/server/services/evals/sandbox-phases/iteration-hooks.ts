@@ -33,6 +33,7 @@ export function iterationPhaseContext(args: {
   caseId?: string;
   bearer: () => string;
   deadlineAt: number;
+  sandboxWait?: IterationPhaseContext["sandboxWait"];
   signal?: AbortSignal;
 }): IterationPhaseContext | undefined {
   if (!args.config || !args.runId || !args.iterationId) return undefined;
@@ -44,6 +45,7 @@ export function iterationPhaseContext(args: {
     ...(args.caseId ? { caseId: args.caseId } : {}),
     bearer: args.bearer,
     deadlineAt: args.deadlineAt,
+    sandboxWait: args.sandboxWait,
     ...(args.signal ? { signal: args.signal } : {}),
   };
 }
@@ -179,12 +181,13 @@ export async function finishIterationPhases(
 ): Promise<CodeGradingResult | undefined> {
   if (!ctx) return undefined;
   const evaluators = ctx.config.codeEvaluators;
-  const result: CodeGradingResult | undefined =
-    evaluators.length === 0
-      ? undefined
-      : args.notRun || !args.input
-        ? { evaluators, outcomes: {}, notRun: args.notRun ?? "Not run." }
-        : await gradeIteration(ctx, args.input(), args.files);
-  await runIterationCleanupInto(ctx, metadata);
-  return result;
+  try {
+    if (evaluators.length === 0) return undefined;
+    if (args.notRun || !args.input) {
+      return { evaluators, outcomes: {}, notRun: args.notRun ?? "Not run." };
+    }
+    return await gradeIteration(ctx, args.input(), args.files);
+  } finally {
+    await runIterationCleanupInto(ctx, metadata);
+  }
 }

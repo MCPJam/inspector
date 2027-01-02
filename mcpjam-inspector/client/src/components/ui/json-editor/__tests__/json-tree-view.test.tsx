@@ -18,12 +18,10 @@ function deeplyNested(levels: number): Record<string, unknown> {
   return root;
 }
 
-// Copy buttons carry no accessible name; the collapse toggles are the only
-// other buttons in the tree.
 function copyButtons(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLButtonElement>(
-      "button:not(.json-collapse-toggle)",
+      'button[aria-label^="Copy "]',
     ),
   );
 }
@@ -31,6 +29,48 @@ function copyButtons(container: HTMLElement) {
 describe("JsonTreeView", () => {
   beforeEach(() => {
     vi.mocked(copyToClipboard).mockClear();
+  });
+
+  it("names object and array controls and reports expansion changes", () => {
+    const { getByRole } = render(
+      <JsonTreeView value={{ trips: [{ id: 1 }] }} defaultExpandDepth={4} />,
+    );
+    for (const path of ["root.trips.0", "root.trips", "root"]) {
+      const name = "Toggle " + path;
+      fireEvent.click(getByRole("button", { name, expanded: true }));
+      fireEvent.click(getByRole("button", { name, expanded: false }));
+      expect(getByRole("button", { name, expanded: true })).toBeVisible();
+    }
+  });
+
+  it("toggles dotted keys independently of nested keys", () => {
+    const value = { "a.b": [1], a: { b: { c: 2 } } };
+    const { getByRole } = render(
+      <JsonTreeView value={value} defaultExpandDepth={2} />,
+    );
+    const literal = getByRole("button", { name: 'Toggle root["a.b"]' });
+    const nested = getByRole("button", { name: "Toggle root.a.b" });
+    expect(literal).toHaveAttribute("aria-expanded", "true");
+    expect(nested).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(nested);
+    fireEvent.click(literal);
+    expect(literal).toHaveAttribute("aria-expanded", "false");
+    expect(nested).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("escapes displayed keys without changing copied values", () => {
+    const value = { 'a"b': { "c\\d": [{ 'e"\\f': 'raw"\\text' }] } };
+    const { getByText, getByRole } = render(
+      <JsonTreeView value={value} defaultExpandDepth={5} />,
+    );
+    for (const key of ['a"b', "c\\d", 'e"\\f']) {
+      expect(getByText(JSON.stringify(key))).toBeVisible();
+    }
+    fireEvent.click(getByRole("button", { name: 'Copy root.a"b.c\\d.0.e"\\f' }));
+    expect(copyToClipboard).toHaveBeenCalledWith('raw"\\text');
+    fireEvent.click(getByRole("button", { name: "Copy root" }));
+    expect(copyToClipboard).toHaveBeenCalledWith(JSON.stringify(value, null, 2));
   });
 
   it("honors defaultExpandDepth on the first paint (INSPECTOR-CLIENT-232)", () => {

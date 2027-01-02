@@ -1,4 +1,8 @@
 import {
+  formatDeletedServerActionReason,
+  suiteDeletedServerNames,
+} from "./deleted-server-helpers";
+import {
   iterationDurationMs,
   iterationFinishedAt,
 } from "@/shared/eval-iteration-times";
@@ -24,6 +28,7 @@ import { RESULT_STATUS } from "./constants";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { clientDisplayName } from "@/lib/client-display-name";
 import { findHostStyle, type HostThemeMode } from "@/lib/client-styles";
+import { resolveWebHostAlias } from "@/lib/host-logo";
 import {
   getScenarioHostLabel,
   getScenarioHostLogo,
@@ -355,7 +360,7 @@ export function runClientLogo(
   run: RunContextSource,
   theme?: HostThemeMode,
 ): string | undefined {
-  const style = runClientIdentity(run).hostStyle;
+  const style = resolveWebHostAlias(runClientIdentity(run).hostStyle);
   return style && findHostStyle(style)
     ? getScenarioHostLogo(style, undefined, theme)
     : undefined;
@@ -511,7 +516,7 @@ export function runContextRevisionSummary(
 /**
  * The launch-time environment-drift 409 (`ENVIRONMENT_REVISION_CONFLICT`),
  * distinguished from a generic run failure so the retry-able cause is visible.
- * Returns the server's readable message ("Environment changed — retry the run.")
+ * Returns the server's readable message ("The environment changed. Retry the run.")
  * or `null` when this isn't a drift conflict.
  */
 export function getEnvironmentConflictMessage(error: unknown): string | null {
@@ -520,7 +525,7 @@ export function getEnvironmentConflictMessage(error: unknown): string | null {
   const message = error instanceof Error ? error.message : null;
   return message && message.length > 0
     ? message
-    : "Environment changed since the suite was configured — retry the run.";
+    : "The environment changed. Retry the run.";
 }
 
 /**
@@ -1568,7 +1573,7 @@ export function costUnavailableReason(
   cost?: number | null,
 ): string | null {
   if (basis?.source === "sdk_runner") {
-    return "Reported by your runner — MCPJam did not price this run.";
+    return "Reported by your runner. MCPJam did not price this run.";
   }
   if (typeof cost === "number") return null;
   if (basis?.status === "estimated") return null;
@@ -1745,9 +1750,18 @@ export function generationEnvironmentTarget(
     };
   }
   const runnable = targets.filter(
-    (target) => target.serverNames.length > 0 || target.pluginVersionCount > 0,
+    (target) =>
+      !(target.deletedServerNames && target.deletedServerNames.length > 0) &&
+      (target.serverNames.length > 0 || target.pluginVersionCount > 0),
   );
   if (runnable.length === 0) {
+    const deletedNames = suiteDeletedServerNames(suite);
+    if (deletedNames.length > 0) {
+      return {
+        kind: "none",
+        reason: formatDeletedServerActionReason(deletedNames),
+      };
+    }
     return {
       kind: "none",
       reason:
@@ -1872,6 +1886,11 @@ export function resolveGenerationEnvironmentRequest(
         error: `it has no environment "${requested}". Its environments: ${
           list || "none"
         }.`,
+      };
+    }
+    if (match.deletedServerNames && match.deletedServerNames.length > 0) {
+      return {
+        error: formatDeletedServerActionReason(match.deletedServerNames),
       };
     }
     if (match.serverNames.length === 0 && match.pluginVersionCount === 0) {

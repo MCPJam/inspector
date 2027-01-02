@@ -1,3 +1,4 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 /**
  * Asks before a run from the page makes a saved test plan's calls. Anyone who
  * can save a plan could otherwise turn another member's "Run checks" into
@@ -45,9 +46,9 @@ const HINT = "text-xs text-muted-foreground";
 /** A value exactly as the run sends it: whole, wrapped, never cut short. */
 function Json({ value }: { value: unknown }) {
   return (
-    <pre className="whitespace-pre-wrap break-all rounded border border-border/40 bg-muted/30 p-2 font-mono text-xs">
-      {JSON.stringify(value, null, 2)}
-    </pre>
+    <div className="rounded border border-border/40 bg-muted/30 text-xs">
+      <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
+    </div>
   );
 }
 

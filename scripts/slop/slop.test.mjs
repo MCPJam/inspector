@@ -228,6 +228,25 @@ describe("rules", () => {
     );
   });
 
+  it("counts JSON.stringify printed in a <pre>, only in client TSX", () => {
+    const text = [
+      "const a = <pre>{JSON.stringify(value, null, 2)}</pre>;",
+      'const b = <pre className="x"><code>{JSON.stringify(v)}</code></pre>;',
+      "const c = <pre>{text}</pre>;",
+      "const d = <JsonEditor value={value} viewOnly />;",
+      "copy(JSON.stringify(value, null, 2));",
+      "// <pre>{JSON.stringify(value)}</pre>",
+    ].join("\n");
+    assert.equal(
+      count(text, "mcpjam-inspector/client/src/a.tsx")["client-json-pre"],
+      2,
+    );
+    assert.equal(
+      count(text, "mcpjam-inspector/server/a.tsx")["client-json-pre"],
+      0,
+    );
+  });
+
   it("counts effects and timers only in executable code", () => {
     const path = "mcpjam-inspector/client/src/a.tsx";
     const commented = [
@@ -941,6 +960,25 @@ describe("ratchet", () => {
 
   it("passes when nothing changed", () => {
     assert.equal(run().code, 0);
+  });
+
+  it("advises on new nondeterministic tests without applying source rules", () => {
+    const path = "mcpjam-inspector/client/src/__tests__/poll.test.ts";
+    write(path, [
+      "const sample = Math.random(); // Date.now()",
+      "it.each([1,2,3,4,5,6,7,8,9,10])(String, check);",
+      'const label = "waitFor()";',
+      "await new Promise((done) => setTimeout(done, 50));",
+      "await waitFor(() => screen.getByTestId('status'));",
+      "it('waits', { timeout: 5000 }, () => Date.now());",
+    ].join("\n"));
+    const result = run();
+    assert.equal(result.code, 0);
+    for (const kind of ["sleep", "clock", "random", "poll", "test-id", "timeout", "examples"]) {
+      assert.ok(result.stdout.includes(`${kind} +1`), result.stdout);
+    }
+    write(path, 'const example = "Math.random()"; // Date.now()');
+    assert.doesNotMatch(run().stdout, /Test advice/);
   });
 
   it("fails when a change adds a cast", () => {

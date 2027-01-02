@@ -327,9 +327,9 @@ describe("EventTriggersTab", () => {
     expect(within(detail).getByText("github.add_label")).toBeInTheDocument();
     expect(within(detail).getByText("outcome unknown")).toBeInTheDocument();
     // Event data is untrusted: text, never markup.
-    expect(within(detail).getByTestId("event-data")).toHaveTextContent(
-      "<img src=x onerror=alert(1)>",
-    );
+    const [payload, settings] = within(detail).getAllByTestId("event-data");
+    expect(payload).toHaveTextContent("<img src=x onerror=alert(1)>");
+    expect(settings).toHaveTextContent("Label the issue.");
     expect(container.querySelector("img")).toBeNull();
   });
 

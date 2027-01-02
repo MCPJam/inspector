@@ -15,6 +15,7 @@
  * and is not applicable, which costs the server nothing.
  */
 
+import { progressToolFor } from "../own-probe.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import {
   checkTimedOutDetails,
@@ -292,12 +293,13 @@ export type ProgressGrader = (
 export async function runLegacyProgressCheck(
   ctx: RawHttpCheckContext,
   meta: CheckMetadata,
-  grade: ProgressGrader
+  grade: ProgressGrader,
+  observeCompletion = false
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   const protocolVersion =
     ctx.config.protocolVersion ?? DEFAULT_LEGACY_PROTOCOL_VERSION;
-  const tool = ctx.config.progressProbe;
+  const tool = progressToolFor(ctx.config, meta.id);
   if (!tool) return noProgressProbeResult(meta);
 
   let sessionId: string | undefined;
@@ -359,6 +361,8 @@ export async function runLegacyProgressCheck(
             sessionId,
             protocolVersion,
             acceptBatchedReplies: true,
+            inspectAllMessages: observeCompletion,
+            requireMatchingResponseId: observeCompletion,
           });
         },
         badArgs: async (toolName, args, httpStatus) => {

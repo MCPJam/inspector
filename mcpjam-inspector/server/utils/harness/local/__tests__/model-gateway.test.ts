@@ -66,7 +66,109 @@ async function gateway(
   return started;
 }
 
+describe("a caller's upstream (a headless run)", () => {
+  it("forwards on the caller's fetch, with the provider path and no lease or proof", async () => {
+    const sent: Array<{ path: string; headers: Record<string, string>; body: string }> = [];
+    const g = await gateway({
+      lease: "",
+      upstreamBaseUrl: "",
+      upstreamFetch: async (path, init) => {
+        expect(init.redirect).toBe("error");
+        sent.push({
+          path,
+          headers: init.headers as Record<string, string>,
+          body: Buffer.from(init.body as Uint8Array).toString("utf8"),
+        });
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const post = (path: string) =>
+      fetch(g.baseUrl + path, {
+        method: "POST",
+        headers: { "x-api-key": g.sessionCapability, "anthropic-version": "2023-06-01" },
+        body: '{"model":"claude-haiku-4-5"}',
+      });
+    expect(await (await post("/v1/messages?beta=true")).json()).toEqual({ ok: true });
+    // An OpenAI child posts under its `/v1` base without the prefix.
+    await (await post("/responses")).text();
+    expect(sent.map((entry) => entry.path)).toEqual(["/v1/messages?beta=true", "/v1/responses"]);
+    expect(sent[0]!.body).toBe('{"model":"claude-haiku-4-5"}');
+    expect(sent[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+    for (const { headers } of sent) {
+      expect(Object.keys(headers)).not.toEqual(
+        expect.arrayContaining(["authorization"]),
+      );
+      expect(headers["x-mcpjam-harness-lease"]).toBeUndefined();
+      expect(headers["x-mcpjam-pop"]).toBeUndefined();
+    }
+    // The capability still guards the door.
+    const refused = await fetch(g.baseUrl + "/v1/messages", { method: "POST", body: "{}" });
+    expect(refused.status).toBe(401);
+    expect(sent).toHaveLength(2);
+  });
+});
+
 describe("the gateway's front door", () => {
+  it("observes only dispatched messages and excludes requests crossing a rebind", async () => {
+    const peer = Promise.withResolvers<number | null>();
+    const started = Promise.withResolvers<void>();
+    const g = await gateway({
+      resolvePeerPid: async () => { started.resolve(); return peer.promise; },
+      isSupervisedPid: () => true,
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const send = async (suffix = "") => (await fetch(g.baseUrl + "/v1/messages" + suffix, {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    })).text();
+    const crossing = send();
+    await started.promise;
+    g.hold();
+    g.rebind(fakeLease("next"));
+    g.observeClaude?.(observe);
+    peer.resolve(1);
+    await crossing;
+    await send("/count_tokens");
+    expect(observe).not.toHaveBeenCalled();
+    await send();
+    expect(observe).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'), "anthropic");
+    g.hold();
+    g.rebind(fakeLease("last"));
+    await send();
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("observes an OpenAI generation with its wire, and no other OpenAI request", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const headers = { authorization: `Bearer ${g.sessionCapability}` };
+    await (await fetch(`${g.baseUrl}/models`, { headers })).text();
+    expect(observe).not.toHaveBeenCalled();
+    const body = '{"tools":[{"type":"function","name":"exec_command"}]}';
+    await (await fetch(`${g.baseUrl}/responses`, { method: "POST", headers, body })).text();
+    expect(observe).toHaveBeenCalledExactlyOnceWith(Buffer.from(body), "openai");
+  });
+
+  it("preserves the upstream response if the observer fails", async () => {
+    const g = await gateway();
+    g.observeClaude?.(() => {
+      throw new Error("fixture");
+    });
+    const response = await fetch(g.baseUrl + "/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    });
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
   it("keeps only first-generation counts, skipping count_tokens", async () => {
     const g = await gateway({
       fetchImpl: async (url) =>

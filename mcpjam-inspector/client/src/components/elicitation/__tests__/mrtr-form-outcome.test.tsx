@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import userEvent from "@testing-library/user-event";
 import {
   HostedMrtrHost,
@@ -14,8 +22,10 @@ import {
   __resetComposerFormStore,
 } from "../composer-form-store";
 
-const track = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/analytics", () => ({ track }));
+// The page's telemetry sink records each outcome.
+const track = vi.fn();
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: withPageServices({ telemetry: { track } }) });
 
 const pluginRound = (
   overrides: Partial<HostedMrtrRound> = {},
@@ -53,7 +63,7 @@ const outcomes = () =>
   track.mock.calls
     .filter((call) => call[0] === "extension_operation_completed")
     .map((call) => call[1]);
-function enqueue(value: HostedMrtrRound, submit: () => Promise<void>) {
+function enqueue(value: HostedMrtrRound, submit: () => Promise<unknown>) {
   act(() => {
     useHostedMrtrStore.getState().enqueue(value, { submit: submit as never });
   });
@@ -108,6 +118,71 @@ describe("MRTR plugin form round outcome", () => {
     await waitFor(() => expect(outcomes()).toHaveLength(1));
     expect(outcomes()).toEqual([
       expect.objectContaining({ outcome: "failure", error_code: "other" }),
+    ]);
+  });
+
+  it("records the outcome when the resumed answer is applied, not when it is sent", async () => {
+    const slot = document.createElement("div");
+    document.body.append(slot);
+    let release!: () => void;
+    act(() => {
+      release = registerComposerSlot("workspace", slot);
+    });
+    let apply!: () => void;
+    const applied = new Promise<undefined>((resolve) => {
+      apply = () => resolve(undefined);
+    });
+    render(<HostedMrtrHost />);
+    enqueue(pluginRound({ hostProfile: "chatgpt" }), async () => ({ applied }));
+    await userEvent.type(await screen.findByRole("textbox"), "value");
+    await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    // The person is not held while the resume turn runs.
+    await waitFor(() =>
+      expect(useHostedMrtrStore.getState().rounds).toHaveLength(0),
+    );
+    expect(outcomes()).toEqual([]);
+    act(apply);
+    await waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()).toEqual([
+      expect.objectContaining({
+        host_profile: "chatgpt",
+        outcome: "success",
+        error_code: "none",
+      }),
+    ]);
+    act(release);
+    slot.remove();
+  });
+
+  it("records a failure when the resume fails after the answer was sent", async () => {
+    render(<HostedMrtrHost />);
+    enqueue(pluginRound({ hostProfile: "chatgpt" }), async () => ({
+      applied: Promise.resolve(
+        Object.assign(new Error("CONTINUATION_DENIED"), {
+          code: "CONTINUATION_DENIED",
+        }),
+      ),
+    }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Decline" }),
+    );
+    await waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()).toEqual([
+      expect.objectContaining({
+        outcome: "failure",
+        error_code: "CONTINUATION_DENIED",
+      }),
+    ]);
+  });
+
+  it("labels a round without its own profile with the host's", async () => {
+    render(<HostedMrtrHost hostProfile="codex" />);
+    enqueue(pluginRound(), async () => {});
+    await userEvent.type(await screen.findByRole("textbox"), "value");
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()).toEqual([
+      expect.objectContaining({ host_profile: "codex", outcome: "success" }),
     ]);
   });
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { HOSTED_MODE } from "../../../config.js";
 
 /**
  * The bench relay is the whole edge in front of `/internal/v1/bench/*`, and
@@ -932,13 +933,17 @@ describe("egress hardening", () => {
 
 describe("backend verdict passthrough", () => {
   it.each([
-    [400, "VALIDATION_ERROR"],
-    [401, "UNAUTHORIZED"],
-    [402, "BILLING_LIMIT_REACHED"],
-    [403, "FORBIDDEN"],
-    [409, "CONFLICT"],
-    [429, "RATE_LIMITED"],
-  ])("keeps a %i verdict as %s", async (status, code) => {
+    [400, "VALIDATION_ERROR", "The benchmark service rejected this request."],
+    [401, "UNAUTHORIZED", "Sign in again to run a benchmark."],
+    [
+      402,
+      "BILLING_LIMIT_REACHED",
+      "This benchmark run exceeds your plan's limits.",
+    ],
+    [403, "FORBIDDEN", "You do not have access to this benchmark."],
+    [409, "CONFLICT", "This benchmark run is no longer in that state."],
+    [429, "RATE_LIMITED", "Too many benchmark requests. Try again shortly."],
+  ])("keeps a %i verdict as %s", async (status, code, hostedMessage) => {
     global.fetch = vi.fn(async () =>
       Response.json({ ok: false, error: "backend says no" }, { status }),
     ) as any;
@@ -958,7 +963,7 @@ describe("backend verdict passthrough", () => {
     expect(res.status).toBe(status);
     const body = await res.json();
     expect(body.code).toBe(code);
-    expect(body.message).toBe("backend says no");
+    expect(body.message).toBe(HOSTED_MODE ? hostedMessage : "backend says no");
   });
 
   /**

@@ -16,6 +16,7 @@ import type {
 } from "@mcpjam/sdk/browser";
 import { compactModelLabel } from "@/components/chat-v2/shared/model-helpers";
 import {
+  applyWorkloadCapabilityLocks,
   isOrgKeysDisallowedRow,
   orgKeysDisallowedRow,
   savedModelRow,
@@ -113,21 +114,30 @@ export function orgSavableModels(
 }
 
 /**
- * The rows an eval model picker offers: {@link orgSavableModels}, with a
- * harness's lock on each row it can't run (under the policy, a harness runs
- * only on an organization connection that serves its API).
+ * The rows an eval target picker offers, with the same harness and tool
+ * calling requirements used to check whether a run can use a model.
  */
 export function evalModelRows(
   models: ModelDefinition[],
   harnessTargets: ReadonlyArray<HarnessModelTarget | null | undefined>,
   requireOrgKeys: boolean,
 ): ModelDefinition[] {
-  return applyHarnessModelLocks(
-    orgSavableModels(models, requireOrgKeys),
-    harnessTargets,
-    "eval",
-    { requireOrgKeys },
+  return applyWorkloadCapabilityLocks(
+    applyHarnessModelLocks(
+      orgSavableModels(models, requireOrgKeys),
+      harnessTargets,
+      "eval",
+      { requireOrgKeys },
+    ),
+    "evalTarget",
   );
+}
+
+export function selectableOrgEvalModelRows(
+  models: ModelDefinition[],
+  harnessTargets: ReadonlyArray<HarnessModelTarget | null | undefined> = [],
+): ModelDefinition[] {
+  return evalModelRows(models, harnessTargets, true).filter((row) => !row.disabled);
 }
 
 /** A saved strict target must name its source and connection, not just a model id. */

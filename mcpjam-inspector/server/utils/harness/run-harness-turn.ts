@@ -1,3 +1,4 @@
+import { firstPromptGate, needsFirstPromptGate } from "./first-prompt.js";
 import type { PersistChatOutcome } from "../chat-ingestion.js";
 import { createHash, randomBytes } from "node:crypto";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
@@ -50,7 +51,8 @@ import {
   type NativeResultPresentation,
 } from "./forwarding/native-transcript.js";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
+  supportsProxyPlaygroundForms,
   harnessConnectionFingerprint,
   enhancedConnectionProfiles,
 } from "./harness-connection-profile.js";
@@ -163,6 +165,7 @@ import {
   setToolSpanMessageRangesFromResults,
 } from "../live-chat-trace-stream.js";
 import { StreamTurnDriver } from "../stream-turn-driver.js";
+import { ClaudeTurnCapture } from "./claude-turn-capture.js";
 import {
   getHarnessAdapter,
   buildBrokerDummyAuth,
@@ -183,6 +186,7 @@ import { withWarmBridgeRuntime } from "./warm-bridge-runtime.js";
 import { withWarmBridgeBootstrap } from "./warm-bridge-files.js";
 import { warmBridgeWindowMs, warmRetentionFor } from "./warm-retention.js";
 import { OrgLeaseTurn } from "./org-lease-turn.js";
+import { failedTurnErrorText } from "./harness-org-lease.js";
 import {
   harnessBrokerDeliveryEnabled,
   nativeForwardingEnabled,
@@ -203,7 +207,8 @@ import {
   emitToolOutputError,
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
-import { approvalAnswerOf, clientDenialOf, clientDenialResultOf, needsApprovalFor, RECORDED_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { approvalAnswerOf, caseApprovalBlockedResult, clientDenialOf, type ClientDenial, needsApprovalFor, RECORDED_APPROVAL_DENIAL, refusedCallResult } from "@/shared/tool-approval";
+import { clientDenialResultOf, withoutClientDenial } from "./proxy-denial-receipt.js";
 import { caseToolInvocationId, consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
@@ -214,13 +219,14 @@ import {
   projectSelectedMcpServersAsHostTools,
   type HostExecutedMcpProjection,
 } from "./host-executed-mcp-tools.js";
-import { identifyHarnessTool } from "./harness-tool-names.js";
+import { gatewayToolNameTarget, identifyHarnessTool } from "./harness-tool-names.js";
 import {
   logPluginSkillDelivery,
   pluginVersionsFingerprint,
   selectDeliverableServerIds,
 } from "./plugin-delivery.js";
 import { logger } from "../logger.js";
+import { reportToolNameRejection } from "../tool-name-rejection.js";
 import { participantSafeStudyError } from "../scenario-runtime-config.js";
 import {
   createUiChunkProvenanceSigner,
@@ -281,6 +287,7 @@ import {
 } from "./external-account-plan-wall.js";
 import { resolveOrgKeyCredentialPlan } from "./external-account-credentials.js";
 import {
+  capturesModelDispatch,
   harnessSurfaceOfSource,
   harnessSurfaceRefusal,
 } from "@/shared/harness-descriptors";
@@ -381,7 +388,7 @@ import {
   type HarnessPolicyBlockEvent,
 } from "./harness-policy-block-channel.js";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
-import { withoutStructuredContentRule } from "@mcpjam/sdk";
+import { withoutStructuredContentRule, type McpCallSpanFields } from "@mcpjam/sdk";
 import {
   harnessScopeStepUpServerMatches,
   matchHarnessScopeStepUpToolCall,
@@ -420,6 +427,7 @@ export const HARNESS_EMPTY_VISIBLE_OUTPUT_TEXT =
  * selected id with no live config is skipped.
  */
 export async function buildHarnessProxyMcpJsonFromManager(args: {
+  toolCallTimeoutForServer?: MCPJamHandlerOptions["toolCallTimeoutForServer"];
   caseToolScope?: (serverId: string) => CaseToolScope | undefined;
   refuseUnattendedTools?: true;
   manager: MCPJamHandlerOptions["mcpClientManager"];
@@ -461,6 +469,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   evidenceScope?: { iterationId: string; turnId: string };
   /** Interactive Playground chat session id for hosted proxy form elicitation. */
   chatSessionId?: string;
+  playgroundForms?: true;
 }) {
   const {
     manager,
@@ -489,7 +498,9 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
       caseToolScope: args.caseToolScope,
+      toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
+      playgroundForms: args.playgroundForms,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
@@ -530,13 +541,14 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         serverId: id,
         authHeader,
       });
-      const profile = harnessConnectionProfile(manager, id);
+      const profile = harnessProxyConnectionProfile(manager, id, args.playgroundForms);
       const policy = forwardingToolPolicy(toolPolicy?.[id]);
       inputs.push({
         name: id,
         proxyUrl: url,
         // The sealed profile carries connection behavior and the tool policy together.
         sealedProxyToken: sealHarnessProxyToken({
+          toolCallTimeoutMs: args.toolCallTimeoutForServer?.(id),
           caseToolScope: args.caseToolScope?.(id),
           refuseUnattendedTools: args.refuseUnattendedTools,
           turn: args.proxyTurn,
@@ -546,6 +558,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           policy,
           profile,
           ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
+          ...(args.playgroundForms && supportsProxyPlaygroundForms(profile) ? { playgroundForms: true } : {}),
           swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
           expiresAtMs:
             args.toolPolicySealExpiresAtMs ??
@@ -929,7 +942,7 @@ export async function runHarnessTurn(
     projectId,
     mcpClientManager,
     selectedServers,
-    abortSignal,
+    abortSignal: callerSignal,
     onConversationComplete,
     onStreamComplete,
     onStreamWriterReady,
@@ -1064,16 +1077,43 @@ export async function runHarnessTurn(
   const turnStartedAt = Date.now();
   const turnId = crypto.randomUUID();
   let resumedApprovalContinuation = false;
-  const currentAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
+  const runtimeAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
     if (!authHeader) throw new Error("Harness authorization is unavailable");
     return authHeader;
   });
-  const cleanupAuthorization = options.turnAuthorization?.getCleanupAuthorization ?? currentAuthorization;
+  // Use the last normal runtime send for reads. Capture never mints or renews.
+  let lastAuthorization = "";
+  const remember = (authorization: string) => (lastAuthorization = authorization);
+  const currentAuthorization = () => runtimeAuthorization().then(remember);
+  const cleanupAuthorization = () => (options.turnAuthorization?.getCleanupAuthorization ?? runtimeAuthorization)().then(remember);
+  // A stopped turn is saved under its request ID, so a resent Stop cannot add
+  // a second turn.
+  const interruptedRequestId =
+    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
+      ? harnessRequestId
+      : undefined;
+  const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
+    capturesModelDispatch(harnessAdapter.id) && !options.harnessApiInput && !options.harnessApiApproval &&
+    options.isGuest === false && authHeader && chatSessionId && projectId &&
+    !scenarioId && !evalIterationId && !journeyRunId &&
+    (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
+    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId: interruptedRequestId ?? turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
+    : undefined;
+  // A captured turn uses that request ID from the start. Live Raw and
+  // every save of the turn, including a Stop save, then agree on one turn.
+  const traceTurnId = claudeCapture ? interruptedRequestId ?? turnId : turnId;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
   // history like runChatEngineLoop's getPromptIndex. Hardcoding 0 collapses a
   // multi-turn session: persisted traces rehydrate sorted by promptIndex, so
   // every turn claiming 0 mislabels/merges them in the Trace tab.
   const promptIndex = getPromptIndex(messages);
+  // Native Eval turns carry only the latest user message, even on resume.
+  const gate = streamSink === "none" && promptIndex === 0 &&
+    ((sourceType === "eval" && !options.evalRequireResume) || sourceType === "swarm") &&
+    selectedServers && needsFirstPromptGate(harness, selectedServers.length)
+      ? firstPromptGate(harnessAdapter.displayName, selectedServers, options.firstPersonaMessage, options.harnessServerNames, options.harnessDeadlineAt)
+      : undefined;
+  const abortSignal = gate ? AbortSignal.any([gate.signal, ...(callerSignal ? [callerSignal] : [])]) : callerSignal;
   let aborted = false;
   let runSucceeded = false;
   // The turn failed with an error, not a Stop. Kept apart from the pause
@@ -1342,6 +1382,10 @@ export async function runHarnessTurn(
   // so this keeps the harness trace gapless and on parity. Setup time still
   // shows in the [harness][timing] phase log.
   let traceBaseMs = turnStartedAt;
+  let streamEndedAt: number | undefined;
+  const markStreamEnded = (at: number = Date.now()) => {
+    streamEndedAt ??= at;
+  };
   let stepStartedAt = turnStartedAt;
   const toolSetForTrace: Record<string, { _serverId?: string }> = {};
   // The shared per-turn ritual (turn_start / onStepFinish / turn_finish /
@@ -1350,10 +1394,6 @@ export async function runHarnessTurn(
   let driver: StreamTurnDriver | undefined;
   // A Stop can arrive before the current assistant/tool segment has been flushed.
   let flushInterruptedSegment: (() => void) | undefined;
-  const interruptedRequestId =
-    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
-      ? harnessRequestId
-      : undefined;
   // The route decided after servers connect, recorded on the turn trace.
   let turnMcpPlan: HarnessMcpPlan | undefined;
   /**
@@ -1390,6 +1430,7 @@ export async function runHarnessTurn(
     const caseApproval = evalCaseApprovalForTurn();
     onStreamWriterReady?.(writer);
     options.turnAuthorization?.start(turnId, writer);
+    if (gate?.failure) return;
     if (effectiveAbortSignal.aborted) {
       aborted = true;
       return;
@@ -1409,6 +1450,13 @@ export async function runHarnessTurn(
     // which shows the raw result and projects for the model alone. Claimed once
     // per tool result and then dropped, so the map cannot outgrow the turn.
     const hostExecutedRawResults = new Map<string, unknown>();
+    // HOST-EXECUTED delivery only: each settled call's MCP span fields, by `toolCallId`.
+    const hostExecutedCallFields = new Map<string, McpCallSpanFields>();
+    const localClientDenials = new Map<string, ReturnType<typeof caseApprovalBlockedResult>>();
+    const nativePersonaDenials = new Set<string>();
+    const rememberClientDenial = (callId: string, decision: ClientDenial, reason?: string) => {
+      localClientDenials.set(callId, decision === "refused" ? refusedCallResult(reason) : caseApprovalBlockedResult(decision));
+    };
     const retainedResourceSources = new Map<string, RetainedResourcePresentation>();
     const retainedResourceRefusals = new Set<string>();
     const drainOpenToolCalls = new Set<string>();
@@ -1863,6 +1911,7 @@ export async function runHarnessTurn(
         session,
         ...(session && harnessAdapter.fingerprintsMcpConfig ? { fingerprintedSession: true } : {}),
         manager: mcpClientManager,
+        toolCallTimeoutForServer: options.toolCallTimeoutForServer,
         selectedServerIds: selectedServers ?? [],
         unavailableServerIds: options.unavailableServerIds,
         authHeader,
@@ -1888,7 +1937,7 @@ export async function runHarnessTurn(
           : {}),
         ...(sourceType === "direct" && !evalIterationId && !journeyRunId && !scenarioId &&
           !options.harnessApiInput && streamSink === "ui" && chatSessionId
-          ? { chatSessionId }
+          ? { chatSessionId, ...(options.playgroundProxyForms ? { playgroundForms: true } : {}) }
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);
@@ -2006,6 +2055,9 @@ export async function runHarnessTurn(
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
+              toolNameTarget: org.upstreamProfile === "org-gateway"
+                ? gatewayToolNameTarget(harnessAdapter.id)
+                : { provider, modelId, harness: harnessAdapter.id },
               manager: mcpClientManager,
               selectedServerIds: selectedServers ?? [],
               serverDisplayNames: Object.fromEntries(
@@ -2039,6 +2091,7 @@ export async function runHarnessTurn(
                   },
                 }),
               } : caseApproval),
+              onClientDenial: rememberClientDenial,
               // The plugin executor an emulated turn wraps its tools with:
               // a server's OpenAI form reaches the composer card, and an App
               // result becomes an owned model App with its own context.
@@ -2056,6 +2109,7 @@ export async function runHarnessTurn(
               onRawResult: ({ toolCallId, raw }) => {
                 hostExecutedRawResults.set(toolCallId, raw);
               },
+              onCallFields: ({ toolCallId, fields }) => hostExecutedCallFields.set(toolCallId, fields),
               // The host's own tool-CONSTRUCTION inputs. Everything the
               // emulated engine derives for `getToolsForAiSdk` lands here too,
               // via the same shared builder — this projection is the host's
@@ -2071,6 +2125,7 @@ export async function runHarnessTurn(
                 modelVisibleMcpToolResults,
                 includeAppOnly: respectToolVisibility === false,
                 tasks,
+                toolCallTimeoutForServer: options.toolCallTimeoutForServer,
               },
             })
           : { tools: {}, keyToServerId: {}, toolRegistry: new Map() };
@@ -2810,6 +2865,7 @@ export async function runHarnessTurn(
         localEligibility = preparation.eligibility;
         localSessionId = preparation.sessionId;
         localPrepared = preparation.prepared;
+        if (claudeCapture) localPrepared.observeClaude?.(claudeCapture.observeLocal);
         // A failed or stopped turn must not erase an already saved conversation.
         retainLocalState = Boolean(localEligibility?.resume && localPrepared.sessionStateExists);
         localTeardown = preparation.prepared.teardown;
@@ -2819,6 +2875,7 @@ export async function runHarnessTurn(
           localMcpPlane = await localPrepared.bindMcpPlane({
             manager: mcpClientManager, serverIds: selectedServers ?? [], turnId,
             toolPolicy: harnessToolPolicy, evidence: localEvidence?.evidence, failureReporter,
+            toolCallTimeoutForServer: options.toolCallTimeoutForServer,
             caseApproval: caseApproval && (async (call) => {
               if (!caseApproval.applies(call.serverId, call.toolName)) return;
               if (call.invocationId === null) return "refused";
@@ -3092,6 +3149,7 @@ export async function runHarnessTurn(
         if (!confirmed || !harnessMcpProxy || (harnessAdapter.fingerprintsMcpConfig && !lane?.laneId))
           throw new Error("Native forwarding was not confirmed.");
         nativeForwarding = await prepareNativeForwarding({ ...confirmed, expiresAt, turnId: turnRunId, promptIndex, strategy: harnessMcpProxy, authHeader, policies: harnessToolPolicy, writer,
+          toolCallTimeoutForServer: options.toolCallTimeoutForServer,
           correlationKey: forwardingRuntime?.correlationKey, tasks, attributeToolCall: harnessAdapter.attributeToolCall,
           ...(lane ? { session: { owner: lane.owner, leaseId: lane.leaseId, turnId } } : {}),
           ...(lane && !harnessAdapter.fingerprintsMcpConfig
@@ -3176,6 +3234,8 @@ export async function runHarnessTurn(
         reportStartup("authorization");
         brokerRunId = turnRunId;
         const broker = await org.start({
+          ...(claudeCapture && options.claudeEvidence && harnessSandboxBinding
+            ? { claudeCapture: claudeCapture.binding, claudeEvidence: options.claudeEvidence } : {}),
           ...(useNativeForwarding ? { nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
           ...(sessionGrantOrigin && continuity?.laneId
             ? { sessionGrant: { laneId: continuity.laneId, leaseId: continuity.leaseId } }
@@ -3194,6 +3254,9 @@ export async function runHarnessTurn(
           bearer: await currentAuthorization(),
           ...(abortSignal ? { signal: abortSignal } : {}),
         });
+        if (broker.ok && broker.claudeCaptureHandle) {
+          claudeCapture?.bindHosted(broker.claudeCaptureHandle, broker.runId);
+        }
         await settleMcpConfig();
         if (!broker.ok) {
           // Throws propagate to the turn's outer catch; onFinishEngine frees the
@@ -3297,6 +3360,7 @@ export async function runHarnessTurn(
         harnessAdapter.mcpDelivery === "harness" &&
         harnessAdapter.mcpNativeDelivery === "session-config"
           ? harnessAdapter.createHarness({
+              ...(gate ? { waitForTools: true } : {}),
               startupTimeoutMs,
               sandboxHomeDir,
               warmAgent: warmAgentPilot,
@@ -3315,6 +3379,7 @@ export async function runHarnessTurn(
               ...org.runtimeField(),
             })
           : harnessAdapter.createHarness({
+              ...(gate ? { waitForTools: true } : {}),
               ...(harnessAdapter.id === "opencode" && sourceType === "eval"
                 ? { openCodeEval: { resumeSessionId: nativeResumeId } } : {}),
               startupTimeoutMs,
@@ -3347,11 +3412,16 @@ export async function runHarnessTurn(
               { retainUntil: warmRetention.retainUntil, onAttach: turnEvent.warmAttach },
             )
         : buildRuntime();
-      if (elicitationServerIds.size > 0 && onHarnessElicitation) {
+      if (gate || (elicitationServerIds.size > 0 && onHarnessElicitation)) {
         harnessRuntime = withHarnessElicitation(harnessRuntime, {
           keyToServerId: harnessKeyToServerId,
           allowedServerIds: elicitationServerIds,
-          handle: onHarnessElicitation,
+          handle: onHarnessElicitation ?? (async () => ({ action: "cancel" })),
+          inventory: gate && (async rows => {
+            const prompt = await gate.accept(rows, harnessKeyToServerId, effectiveAbortSignal, !nativeMcpDelivery);
+            modelInvoked = !!prompt;
+            return prompt;
+          }),
           signal: effectiveAbortSignal,
         });
       }
@@ -3392,6 +3462,7 @@ export async function runHarnessTurn(
         harnessRuntime = withServerSkillCommandGate(harnessRuntime, {
           ...commandGate,
           pendingApprovals: approvalContinuations,
+          onClientDenial: rememberClientDenial,
           log: { harness: harnessAdapter.id, turnId },
         });
       }
@@ -3434,9 +3505,10 @@ export async function runHarnessTurn(
                 return nativeCaseApprovalAnswer(await caseApproval.decide(decision));
               }
               const answer = await savedApprovalDriver?.(decision);
+              if (answer === "denied") nativePersonaDenials.add(request.toolCallId);
               return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
-            }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
-          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
+            }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver"), onClientDenial: rememberClientDenial })
+          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson, onClientDenial: rememberClientDenial });
       }
       // MCPJam's server-executed tools. The harness forwards each as a tool spec
       // to the runtime; when the runtime calls one it pauses, the agent runs the
@@ -3493,13 +3565,16 @@ export async function runHarnessTurn(
                 const identity = hostExecutedMcp.toolRegistry.get(name);
                 if (!identity || ownHostTools[name] !== hostExecutedMcp.tools[name] ||
                     !selectedServers?.includes(identity.serverId)) return false;
+                const tool = hostExecutedMcp.tools[name] as import("@mcpjam/sdk").ConnectionToolMetadata;
                 return savedApprovalDriver({
                   ...identity,
+                  toolName: tool._mcpToolName ?? identity.toolName,
+                  connectionForInput: tool._connectionForInput,
                   input,
                   invocationId: execution.toolCallId,
                   signal: execution.abortSignal ?? effectiveAbortSignal,
                 });
-              }))
+              }), rememberClientDenial)
             : ownHostTools,
           serverSkills,
           commandGate,
@@ -3956,7 +4031,7 @@ export async function runHarnessTurn(
         const toolResultContinuations = savedForm
           ? await projectApiFormResult(savedForm, hostExecutedMcp, hostExecutedRawResults, effectiveAbortSignal)
           : undefined;
-        modelInvoked = true;
+        modelInvoked = !gate;
         const res = resumeFromApproval || resumeFromForm
           ? await agent.continueStream({
               session,
@@ -4082,6 +4157,9 @@ export async function runHarnessTurn(
               finishReason: turnFinishReason,
               ...stepUsage,
             };
+            if (!firstModelSpan && hostExecutedMcp.toolRenames?.length) {
+              span.toolRenames = hostExecutedMcp.toolRenames;
+            }
             firstModelSpan ??= span;
             capturedSpans.push(span);
           }
@@ -4155,6 +4233,7 @@ export async function runHarnessTurn(
           }
           activeDriver.usage = usage ?? drainStepUsage;
           activeDriver.fireStepFinish(stepIndex, false);
+          claudeCapture?.step(activeDriver, writer);
           // Stream the cumulative spans + messages to the live Trace tab. This
           // is the event that flips the tab off its "Sample trace" placeholder.
           emitTraceSnapshot(
@@ -4171,7 +4250,7 @@ export async function runHarnessTurn(
         // Anchor the trace clock to stream start so setup latency isn't a gap.
         traceBaseMs = Date.now();
         const activeDriver = new StreamTurnDriver({
-          turnId,
+          turnId: traceTurnId,
           promptIndex,
           modelId,
           engine: "harness",
@@ -4355,6 +4434,7 @@ export async function runHarnessTurn(
                 rawToolName,
                 toolName,
                 serverId,
+                harnessId: harnessAdapter.id,
                 hostTools: hostExecutedTools,
                 nativeTools: harnessAdapter.listBuiltinTools?.() ?? [],
               }),
@@ -4461,20 +4541,6 @@ export async function runHarnessTurn(
               nativePresentations.set(toolCallId, { result: hostPresentation, metadata: { mcpjam: { resultPresentation: true } } });
             }
             const runtimeOutput = errorEvent ? harnessToolErrorText(part) : modelOutput;
-            // Claude Code hands a denial back as an error carrying the marked
-            // result's JSON text; the marked result is what the call returned.
-            const output = (hasRawHostExecuted ? undefined : clientDenialResultOf(runtimeOutput)) ??
-              (errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
-            const clientDenial = clientDenialOf(output);
-            const caseDenied = clientDenial === "denied";
-            // Surface tool failures the harness reports so eval/trace consumers
-            // that key off isError classify them correctly.
-            const outputError = errorEvent ? undefined : harnessToolOutputError(output);
-            const isError = !caseDenied && (
-              errorEvent || outputError !== undefined ||
-              (part as { isError?: unknown }).isError === true ||
-              (part as { error?: unknown }).error != null ||
-              (isCallToolResult(output) && output.isError === true));
             // Result-only resumes retain the saved MCP identity even when the
             // runtime echoes an unqualified tool name.
             const resultToolName = String(
@@ -4496,6 +4562,25 @@ export async function runHarnessTurn(
                 ? { serverId: historicalCall.serverId, toolName: historicalCall.toolName }
                 : {}),
             };
+            const localDenial = localClientDenials.get(toolCallId);
+            localClientDenials.delete(toolCallId);
+            const deniedByPersona = nativePersonaDenials.delete(toolCallId);
+            const verifiedDenial = localDenial ?? (!hasRawHostExecuted && meta.serverId
+              ? clientDenialResultOf(runtimeOutput, {
+                  plane: localMcpPlane ? "local" : "hosted",
+                  turnId, toolCallId, serverId: meta.serverId, toolName: meta.toolName,
+                })
+              : undefined);
+            const output = verifiedDenial ?? withoutClientDenial(errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
+            const clientDenial = clientDenialOf(verifiedDenial);
+            const caseDenied = clientDenial === "denied";
+            const outputError = errorEvent ? undefined : harnessToolOutputError(output);
+            const isError = !caseDenied && (
+              clientDenial === "refused" ||
+              errorEvent || outputError !== undefined ||
+              (part as { isError?: unknown }).isError === true ||
+              (part as { error?: unknown }).error != null ||
+              (isCallToolResult(output) && output.isError === true));
             // A tool call the MCP proxy blocked on policy, recognised only when
             // THIS run sealed a policy for that server, and only ever with the
             // verdict that snapshot already holds — a server echoing the block
@@ -4604,20 +4689,9 @@ export async function runHarnessTurn(
                 harnessAdapter.id === "claude-code"
                 ? claudeNativeMcpContentResult(output)
                 : rawNativeResult;
-              await onToolResult?.({
-                toolCallId,
-                toolName: meta.toolName,
-                output,
-                ...(appResult !== undefined ? { rawResult: appResult } : {}),
-                isError,
-                ...(clientDenial ? { notDispatched: true as const } : {}),
-                stepIndex,
-                promptIndex,
-                serverId: meta.serverId,
-              });
               // Record a tool span for the turn trace (cumulative; snapshotted
               // into each onStepFinish and the final PersistedTurnTrace.spans).
-              capturedSpans.push({
+              const toolSpan: EvalTraceSpan = {
                 id: crypto.randomUUID(),
                 name: meta.toolName,
                 category: "tool",
@@ -4631,6 +4705,7 @@ export async function runHarnessTurn(
                 stepIndex,
                 status: isError ? "error" : "ok",
                 ...(clientDenial === "refused" ? { clientDenial } : {}),
+                ...(deniedByPersona ? { clientRefused: true } : {}),
                 toolCallId,
                 toolName: meta.toolName,
                 toolOrigin:
@@ -4639,6 +4714,7 @@ export async function runHarnessTurn(
                     rawToolName: String((part as { toolName?: unknown }).toolName ?? meta.toolName),
                     toolName: meta.toolName,
                     serverId: meta.serverId,
+                    harnessId: harnessAdapter.id,
                     hostTools: hostExecutedTools,
                     nativeTools: harnessAdapter.listBuiltinTools?.() ?? [],
                   }),
@@ -4651,7 +4727,24 @@ export async function runHarnessTurn(
                 ...(toolMeta.get(toolCallId)?.skill
                   ? { skill: toolMeta.get(toolCallId)!.skill }
                   : {}),
+                ...hostExecutedCallFields.get(toolCallId),
+              };
+              capturedSpans.push(toolSpan);
+              await onToolResult?.({
+                toolCallId,
+                toolName: meta.toolName,
+                output,
+                ...(appResult !== undefined ? { rawResult: withoutClientDenial(appResult) } : {}),
+                isError,
+                ...(clientDenial ? { notDispatched: true as const } : {}),
+                ...(toolSpan.clientRefused || toolSpan.clientDenial === "refused"
+                  ? { refusalSpan: toolSpan }
+                  : {}),
+                stepIndex,
+                promptIndex,
+                serverId: meta.serverId,
               });
+              hostExecutedCallFields.delete(toolCallId);
             }
             // `!policyBlock` for the SAME reason the result and span above
             // exclude it: a policy block never reached the server, so no tool
@@ -4665,7 +4758,7 @@ export async function runHarnessTurn(
             pendingResults.push({
               toolCallId,
               toolName: meta.toolName,
-              output: hasRawHostExecuted && !errorEvent ? modelOutput : output,
+              output: hasRawHostExecuted && !errorEvent ? withoutClientDenial(modelOutput) : output,
               isError,
               caseDenied,
               ...(meta.serverId ? { serverId: meta.serverId } : {}),
@@ -4943,7 +5036,10 @@ export async function runHarnessTurn(
         // full harness run finishes). The finally below destroys the harness
         // session, stopping the in-sandbox Claude Code run.
         if (isLivenessFailure()) throw effectiveAbortSignal.reason;
-        if (aborted) return;
+        if (aborted) {
+          markStreamEnded();
+          return;
+        }
 
         // Paused awaiting approval or form input. Do NOT `await res.text` — the turn
         // hasn't finished (it's suspended), so awaiting it would hang. Close
@@ -4966,6 +5062,7 @@ export async function runHarnessTurn(
           activeDriver.usage = usage;
           activeDriver.finishReason = "tool-calls" as FinishReason;
           activeDriver.emitErrorTurnFinish(writer);
+          markStreamEnded();
           return;
         }
         if (pausedForScopeStepUp) {
@@ -4978,6 +5075,7 @@ export async function runHarnessTurn(
             activeDriver.emitErrorTurnFinish(writer);
           };
           if (!managedHandoffUncommitted) finishScopePause();
+          markStreamEnded();
           return;
         }
 
@@ -5071,6 +5169,7 @@ export async function runHarnessTurn(
         activeDriver.finishTurn(writer, { alreadyEmittedFinish: true });
         runSucceeded = true;
         const tStream = turnEvent.mark("stream");
+        markStreamEnded(tStream);
         // Whether the box's runtime came from the baked template or was
         // installed this turn (and if so why), plus the pinned versions —
         // empty on the local path. Inlined for the console, and passed as
@@ -5127,6 +5226,7 @@ export async function runHarnessTurn(
           );
         }
       } finally {
+        markStreamEnded();
         if (scopeStepUpCreation) await scopeStepUpCreation;
         captureFinalizationEvidence(suspendedState);
         if (effectiveAbortSignal.aborted && !drainEndedByAbort) aborted = true;
@@ -5422,6 +5522,7 @@ export async function runHarnessTurn(
       if (!sessionEstablished && boxSkillsWritten) {
         reportBoxSkillsWritten(boxSkillsWritten);
       }
+      if (gate?.failure) return;
       const unconfirmedCheckpoint = err instanceof ApiFormCommitUnconfirmedError;
       const livenessFailed = isLivenessFailure();
       if (!unconfirmedCheckpoint && !livenessFailed && (effectiveAbortSignal.aborted || isAbortError(err))) {
@@ -5435,8 +5536,10 @@ export async function runHarnessTurn(
       const rawErrorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
+      if (!livenessFailed) reportToolNameRejection(err, provider, harnessAdapter.id);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
-      const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
+      const failedTurn = await org.failedTurnEvidence(evidence, modelInvoked);
+      const typedEvidence = failedTurn.evidence;
       const errorText = !livenessFailed && sourceType === "direct" &&
         modelEndpoint === "platform" && typedEvidence?.source === "harness_runtime" &&
         typedEvidence.code === "spend_admission"
@@ -5471,9 +5574,12 @@ export async function runHarnessTurn(
       // Close any open text block so the UI stream stays balanced.
       closeReasoning();
       if (textId !== undefined) emitTextEnd(writer, textId);
-      emitError(writer, failureEvidence?.code
-        ? JSON.stringify({ message: errorText, code: failureEvidence.code })
-        : errorText);
+      const failureText = failedTurnErrorText(
+        errorText,
+        failureEvidence?.code,
+        failedTurn.recovery,
+      );
+      emitError(writer, failureText.streamText);
       // A mid-stream failure still gets a final snapshot + turn_finish so the
       // Trace tab renders what happened (parity with runChatEngineLoop). Guarded
       // by the driver's `traceStarted` so a pre-stream failure emits no phantom
@@ -5490,7 +5596,7 @@ export async function runHarnessTurn(
       }
       onEngineError?.({
         message: errorText,
-        rawText: rawErrorText,
+        rawText: failedTurn.recovery ? failureText.rawText : rawErrorText,
         ...(unconfirmedCheckpoint ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws
@@ -5513,6 +5619,7 @@ export async function runHarnessTurn(
         reportedCaptured: report.captured,
       });
     } finally {
+      markStreamEnded();
       if (!sessionEstablished) {
         try {
           await removeTurnRuntimeCredentials();
@@ -5595,6 +5702,10 @@ export async function runHarnessTurn(
         logger.warn("[harness] broker cleanup deferred to expiry", { error });
       });
     }
+    // With no driver, a Stop saves this trace, so its proof binds the same fields.
+    const finalInventory = await claudeCapture?.finish(driver, receiptWriter, {
+      turnId: traceTurnId, promptIndex, traceBaseMs: turnStartedAt,
+    });
     // The box was claimed but never leased — preparation failed, or the turn was
     // aborted during it. Hand the box back now; the reservation's TTL would
     // otherwise make the next turn wait minutes for a box nobody is using.
@@ -5672,12 +5783,13 @@ export async function runHarnessTurn(
       } = interruptedSaveContext;
       flushInterruptedSegment?.();
       const trace: PersistedTurnTrace = {
-        ...(driver?.buildPersistedTrace() ?? {
+        ...(driver?.buildPersistedTrace(streamEndedAt) ?? {
           promptIndex,
           modelId,
           startedAt: turnStartedAt,
-          endedAt: Date.now(),
+          endedAt: streamEndedAt ?? Date.now(),
           spans: [],
+          ...(finalInventory ? { claudeInventory: finalInventory } : {}),
         }),
         // A redelivery of the same cancelled request must not append another turn.
         turnId: interruptedRequestId,
@@ -5740,7 +5852,7 @@ export async function runHarnessTurn(
       // Stream start (matches the span offset base) so rehydrated traces align
       // with the live ones — see traceBaseMs.
       const trace: PersistedTurnTrace = {
-        ...driver.buildPersistedTrace(),
+        ...driver.buildPersistedTrace(streamEndedAt),
         ...(turnErrored ? { finishReason: "error" as const } : {}),
         ...inspectorDiscoveryRunMetadata(undefined, true),
       };
@@ -5822,7 +5934,7 @@ export async function runHarnessTurn(
       if (capturedSpans.length > 0 || messageHistory.length > messages.length) {
         driver.usage ??= usage;
         capturedTurnTrace = {
-          ...driver.buildPersistedTrace(),
+          ...driver.buildPersistedTrace(streamEndedAt),
           finishReason: turnErrored ? "error" : "interrupted",
         };
       }
@@ -5921,6 +6033,13 @@ export async function runHarnessTurn(
   try {
     await executeEngine({ writer: noopWriter });
   } finally {
+    gate?.dispose();
+    if (gate?.failure && !callerSignal?.aborted) {
+      aborted = false;
+      turnErrored = true;
+      const { message, code } = gate.failure;
+      onEngineError?.({ message, rawText: message, code, promptIndex, phase: "setup" });
+    }
     // onFinishEngine runs the broker teardown for this path too (see above).
     await onFinishEngine().finally(closeTurnEvent);
     stopListeningAfterPark();

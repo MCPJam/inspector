@@ -342,6 +342,62 @@ describe("swarm-agent reportAttempt — targetId echo", () => {
   });
 });
 
+describe("swarm-agent attempt recovery — wire contract", () => {
+  const fetchMock = vi.fn();
+  const recovery = {
+    version: 1 as const,
+    reason: "budget_reached" as const,
+    action: "raise_budget" as const,
+    actor: "owner_or_admin" as const,
+    url: "https://app.mcpjam.com/organizations/org_paid/budget",
+  };
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () =>
+      Response.json({ ok: true, applied: true })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const bodyOf = (call: number) =>
+    JSON.parse(fetchMock.mock.calls[call]![1].body);
+
+  it("sends a terminal's recovery on the attempt and on finalize-pending", async () => {
+    await reportAttempt(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      hostId: "h",
+      sessionIdx: 0,
+      status: "rate_limited",
+      errorCode: "spend_cap_exceeded",
+      recovery,
+    });
+    await finalizePendingAttempts(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      terminalStatus: "rate_limited",
+      errorCode: "spend_cap_exceeded",
+      recovery,
+    });
+
+    expect(bodyOf(0).recovery).toEqual(recovery);
+    expect(bodyOf(1).recovery).toEqual(recovery);
+  });
+
+  it("sends no recovery when the terminal has none", async () => {
+    await reportAttempt(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      hostId: "h",
+      sessionIdx: 0,
+      status: "failed",
+      errorCode: "session_failed",
+    });
+    expect(bodyOf(0)).not.toHaveProperty("recovery");
+  });
+});
+
 describe("swarm-agent sponsored swarm allowance — capability negotiation", () => {
   const fetchMock = vi.fn();
   beforeEach(() => {

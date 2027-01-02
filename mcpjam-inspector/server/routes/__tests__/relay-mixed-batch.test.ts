@@ -1,3 +1,4 @@
+import { enableMockTelemetry } from "../../test/support/mock-telemetry.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { gunzipSync } from "node:zlib";
@@ -10,6 +11,8 @@ import {
   CONSERVATIVE_TELEMETRY_POLICY,
   TELEMETRY_CONTEXT_PROPERTY,
 } from "../../../shared/telemetry-privacy";
+
+enableMockTelemetry();
 
 afterEach(() => {
   setTelemetryPolicyQueryForTests(null);

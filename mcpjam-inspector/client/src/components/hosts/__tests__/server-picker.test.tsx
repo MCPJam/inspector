@@ -88,7 +88,7 @@ vi.mock("@/lib/app-navigation", () => ({
 }));
 
 import { toast } from "@/lib/toast";
-import { createDeferred } from "@/test/utils";
+import { deferred as createDeferred } from "@mcpjam/testing/unit";
 import { ServerPicker } from "../server-picker";
 import { isServerStandIn } from "../server-picker-model";
 
@@ -2475,5 +2475,36 @@ describe("ServerPicker — long lists", () => {
       "max-h-(--radix-popover-content-available-height)",
       "overflow-y-auto",
     );
+  });
+});
+
+describe("ServerPicker — pending bare server", () => {
+  it("displays the pending server name on the trigger and marks it current without mutating", async () => {
+    mockState.attachments = [];
+    mockState.servers = [{ _id: "srv_1", name: "alpha" }];
+    render(
+      <ServerPicker
+        projectId="p_1"
+        value={null}
+        onChange={vi.fn()}
+        emptyTriggerLabel="Pick a server or group"
+        pendingServer={{ id: "srv_1", name: "alpha" }}
+      />,
+    );
+
+    const trigger = screen.getByTestId("server-picker-trigger");
+    expect(trigger).toHaveTextContent("alpha");
+    expect(mockState.createSpy).not.toHaveBeenCalled();
+
+    await userEvent.click(trigger);
+    const row = await serverRow("srv_1");
+    expect(row).toHaveAttribute("aria-current", "true");
+    expect(mockState.createSpy).not.toHaveBeenCalled();
+
+    // Clicking the already-current pending server closes the popover without
+    // minting a group, so a subsequent Cancel leaves no stray row behind.
+    await userEvent.click(row);
+    expect(mockState.createSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("tab", { name: "Servers" })).toBeNull();
   });
 });

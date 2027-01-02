@@ -7,6 +7,7 @@ import {
   wrapToolSetForEvalTrace,
 } from "../eval-trace-capture";
 import { toMCPServerConfig } from "../../../utils/local-server-resolver.js";
+import { createAuthorizedManager } from "../../../routes/web/auth.js";
 import { registerLocalMrtrCollector } from "../../../routes/mcp/mrtr.js";
 import {
   ORDERS_READ_SCOPE,
@@ -147,4 +148,59 @@ describe.each(["eval", "hosted"] as const)("on the %s engine", (engine) => {
     });
     expect(span).not.toHaveProperty("authRefresh");
   });
+});
+
+it("keeps a tokenless discovery sign-in challenge without recording a refresh", async () => {
+  const authorize = vi.fn(() =>
+    Response.json({
+      results: {
+        orders: {
+          ok: true,
+          role: "owner",
+          accessLevel: "project_member",
+          permissions: { chatOnly: false },
+          serverConfig: {
+            transportType: "http",
+            url: server.url,
+            authMethod: "auto",
+          },
+        },
+      },
+    }),
+  );
+  const forceRefresh = vi.fn(() => new Response(null, { status: 500 }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "https://example.convex.site/web/authorize-batch")
+        return authorize();
+      if (String(input) === FORCE_REFRESH) return forceRefresh();
+      return realFetch(input, init);
+    }),
+  );
+  ({ manager } = await createAuthorizedManager(
+    {},
+    "bearer-token",
+    "project-1",
+    ["orders"],
+    10_000,
+    undefined,
+    undefined,
+    { mrtrInputCollectorForServer: () => undefined },
+  ));
+  registerLocalMrtrCollector(manager, "orders");
+  const tool = (await manager.getToolsForAiSdk("orders")).get_my_orders!;
+  const span = await toolSpan("hosted", tool);
+
+  expect(authorize).toHaveBeenCalledTimes(1);
+  expect(forceRefresh).not.toHaveBeenCalled();
+  expect(server.requests.filter((request) => request.toolName === "get_my_orders"))
+    .toMatchObject([{ status: 401 }]);
+  expect(server.requests.some((request) => request.path === "/token")).toBe(
+    false,
+  );
+  expect(span).toMatchObject({
+    authChallenge: { kind: "http_401", status: 401 },
+  });
+  expect(span).not.toHaveProperty("authRefresh");
 });

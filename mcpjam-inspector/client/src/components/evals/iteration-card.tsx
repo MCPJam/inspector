@@ -23,7 +23,7 @@ export function IterationCard({
   const isPending =
     iteration.status === "pending" ||
     iteration.status === "running" ||
-    iteration.result === "pending";
+    (iteration.result === "pending" && iteration.status !== "setup_failed");
 
   return (
     <div

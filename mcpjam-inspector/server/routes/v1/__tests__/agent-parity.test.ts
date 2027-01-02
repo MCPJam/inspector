@@ -13,6 +13,7 @@ import backlog from "./agent-parity/backlog.json";
 import { checkParity, type ParityInputs } from "./agent-parity/check.js";
 import {
   BACKLOG_MAX,
+  HELD_CONNECTOR_OPERATIONS,
   COVERED,
   NOT_BACKEND_PREFIXES,
   NOT_EXPOSED,
@@ -60,6 +61,14 @@ describe("agent parity", () => {
     );
   });
 
+  it.each(Object.entries(HELD_CONNECTOR_OPERATIONS))(
+    "exposes %s through v1 and %s without requiring a UI caller",
+    (fn, operation) => {
+      expect(reachable.has(fn)).toBe(true);
+      expect(ALL_OPERATIONS.some((op) => op.name === operation)).toBe(true);
+    },
+  );
+
   it("accounts for every backend function the app calls", () => {
     const problems = checkParity({
       appCalls,
@@ -80,13 +89,17 @@ describe("agent parity", () => {
 });
 
 describe("agent parity scanner", () => {
-  it("ignores JSX placeholder text but keeps calls and function props", () => {
+  it("ignores JSX display values but keeps calls and function props", () => {
     const root = mkdtempSync(join(tmpdir(), "agent-parity-"));
     const path = join(root, "input.tsx");
     try {
       writeFileSync(
         path,
         `<>
+          <div className="md:hidden" />
+          <div className={cn("size-8", (runIdSet || !byRun) && "lg:hidden")} />
+          <div className={cn(useQuery("lg:visibility") ? "sm:block" : "xl:hidden")} />
+          <div className={cn(useQuery("md:style"), useQuery("sm:style"))} />
           <Input placeholder="orders:prompt" />
           <Input placeholder={("orders:filter")} />
           <Input placeholder={\`orders:help\`} />
@@ -98,8 +111,11 @@ describe("agent parity scanner", () => {
           />
         </>`,
       );
-      expect(backendNamesIn([path], root, new Set())).toEqual(
+      expect(backendNamesIn([path], root, PREFIXES)).toEqual(
         new Map([
+          ["lg:visibility", ["input.tsx"]],
+          ["md:style", ["input.tsx"]],
+          ["sm:style", ["input.tsx"]],
           ["orders:detail", ["input.tsx"]],
           ["orders:hint", ["input.tsx"]],
           ["orders:list", ["input.tsx"]],

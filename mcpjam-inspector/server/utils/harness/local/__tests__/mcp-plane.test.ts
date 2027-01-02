@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { clientDenialOf, clientDenialResultOf } from "@/shared/tool-approval";
+import { clientDenialOf } from "@/shared/tool-approval";
 import { startLocalHarnessMcpPlane } from "../mcp-plane.js";
+import { clientDenialResultOf } from "../../proxy-denial-receipt.js";
 import { evalCaseApprovalForTurn, withEvalNativeModelApprovals, withModelToolApprovals } from "../../../../services/evals/model-tool-approvals.js";
 let plane: Awaited<ReturnType<typeof startLocalHarnessMcpPlane>> | undefined;
 afterEach(async () => { await plane?.close(); plane = undefined; });
@@ -84,7 +85,7 @@ describe("local MCP plane", () => {
 async function call(name = "echo") {
   return fetch(`${plane!.strategy.baseUrl}/selected`, {
     method: "POST", headers: { "content-type": "application/json", "x-mcpjam-proxy-token": plane!.strategy.token },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: { value: "hello" } } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: { value: "hello" }, _meta: { "claudecode/toolUseId": "native-call" } } }),
   });
 }
 it("blocks denied tools before execution or evidence capture", async () => {
@@ -114,7 +115,11 @@ it("uses the turn's case ledger for authenticated calls outside the Eval scope",
       return answer === "approved" ? undefined : answer;
     },
   });
-  expect((await (await call()).json()).result).toMatchObject({ mcpjamClientDenial: "denied" });
+  const { result: denied } = await (await call()).json();
+  expect(denied).toMatchObject({ mcpjamClientDenial: "denied" });
+  expect(clientDenialResultOf(denied, {
+    plane: "local", turnId: "turn", serverId: "selected", toolName: "echo", toolCallId: "native-call",
+  })).toMatchObject({ mcpjamClientDenial: "denied" });
   expect(callTool).not.toHaveBeenCalled();
   expect((await (await call()).json()).result).toMatchObject({ content: [{ type: "text", text: "hello" }] });
   expect((await (await call()).json()).result).toMatchObject({ mcpjamClientDenial: "refused", isError: true });
@@ -150,10 +155,14 @@ it.each(["denied", "refused"] as const)(
       await client.connect(transport, { prior: { kind: "legacy" } });
       // listTools caches the output schema used by the client's callTool.
       expect((await client.listTools()).tools).toEqual([tool]);
-      const blocked = await client.callTool({ name: "echo", arguments: { value: "blocked" } });
+      const blocked = await client.callTool({
+        name: "echo", arguments: { value: "blocked" }, _meta: { "claudecode/toolUseId": "schema-check-call" },
+      });
       expect(blocked).toMatchObject({ isError: true });
       expect(blocked).not.toHaveProperty("structuredContent");
-      expect(clientDenialOf(clientDenialResultOf(blocked))).toBe(answer);
+      expect(clientDenialOf(clientDenialResultOf(blocked, {
+        plane: "local", turnId: "turn", serverId: "selected", toolName: "echo", toolCallId: "schema-check-call",
+      }))).toBe(answer);
       expect(callTool).not.toHaveBeenCalled();
       expect(await client.callTool({ name: "echo", arguments: { value: "hello" } })).toEqual(success);
       expect(callTool).toHaveBeenCalledOnce();

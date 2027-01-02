@@ -1,4 +1,5 @@
-import { useContext, useState, type MouseEvent } from "react";
+import { createContext, useContext, useMemo, useState, type MouseEvent } from "react";
+import { previewResultOrigin, withPreviewResultOrigin } from "../authoring/preview-result-navigation";
 import { UNSAFE_LocationContext } from "react-router";
 import {
   buildEvaluatePath,
@@ -13,7 +14,22 @@ import type { IterationVia } from "./run-view-events";
 import { forgetRunView } from "./run-view-memory";
 
 export type MatrixTarget = RunResultsMatrixData["targets"][number];
-export type RunRef = { suiteId: string; runId: string };
+export type RunRef = {
+  suiteId: string;
+  runId: string;
+  origin?: ReturnType<typeof previewResultOrigin>;
+};
+
+export const PreviewResultSearch = createContext("");
+
+export function useResultRunRef(suiteId: string, runId: string): RunRef {
+  const search = useContext(PreviewResultSearch);
+  return useMemo(() => ({
+    suiteId,
+    runId,
+    origin: search ? previewResultOrigin(search, suiteId) : null,
+  }), [suiteId, runId, search]);
+}
 
 export const FROM_GRID_STATE = { runResultVia: "grid" } as const;
 export const FROM_PAGER_STATE = { runResultVia: "pager" } as const;
@@ -48,7 +64,9 @@ export function findTarget(
 }
 
 function resultPath(run: RunRef, resultPage?: RunResultPageRoute): string {
-  return buildEvaluatePath({ type: "run-detail", ...run, resultPage });
+  const { suiteId, runId, origin } = run;
+  const path = buildEvaluatePath({ type: "run-detail", suiteId, runId, resultPage });
+  return origin ? withPreviewResultOrigin(path, origin) : path;
 }
 
 export function resultHref(run: RunRef, resultPage?: RunResultPageRoute) {
@@ -81,6 +99,7 @@ export function followLink(
 }
 
 export function useCaseResultLinks(run: { suiteId: string; _id: string }) {
+  const ref = useResultRunRef(run.suiteId, run._id);
   const enabled = useRunResultPagesEnabled();
   const navigationType = useContext(UNSAFE_LocationContext)?.navigationType;
   const state = useCurrentLocationState();
@@ -96,16 +115,16 @@ export function useCaseResultLinks(run: { suiteId: string; _id: string }) {
     return null;
   });
   if (enabled !== true) return {};
-  const ref = { suiteId: run.suiteId, runId: run._id };
-  const page = (caseKey: string, target: MatrixTarget | null) => ({
+  const page = (caseKey: string, target: MatrixTarget | null, iterationId?: string) => ({
     caseKey,
+    iterationId,
     ...(target ? { target: targetParam(target) } : {}),
   });
   return {
-    caseResultHref: (caseKey: string, target: MatrixTarget | null) =>
-      resultHref(ref, page(caseKey, target)),
-    onOpenCaseResult: (caseKey: string, target: MatrixTarget | null) =>
-      openResult(ref, page(caseKey, target), { state: FROM_GRID_STATE }),
+    caseResultHref: (caseKey: string, target: MatrixTarget | null, iterationId?: string) =>
+      resultHref(ref, page(caseKey, target, iterationId)),
+    onOpenCaseResult: (caseKey: string, target: MatrixTarget | null, iterationId?: string) =>
+      openResult(ref, page(caseKey, target, iterationId), { state: FROM_GRID_STATE }),
     // The pages read back what the grid showed, so only they keep it.
     viewMemoryRunId: run._id,
   };

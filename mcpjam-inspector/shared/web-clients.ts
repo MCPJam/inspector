@@ -87,5 +87,13 @@ export function webConnectorPath(connectorId: string): string {
  */
 export type WebConnectorAuth = "oauth" | "capability";
 
+/**
+ * How a turn the vendor's site signed out of starts its message, so the chat
+ * can offer to sign in and send again.
+ */
+export function webClientNeedsSignInLead(name: string): string {
+  return `${name} needs sign-in.`;
+}
+
 /** Status of a project's web account, as the UI shows it. */
 export type WebAccountStatus = "ready" | "needs_sign_in" | "checking";

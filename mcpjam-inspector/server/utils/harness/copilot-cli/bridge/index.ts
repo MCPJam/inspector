@@ -124,7 +124,7 @@ type Start = {
   resumeThreadId?: string;
   /** MCPJam proxy or forwarder endpoints the CLI's own MCP client dials. */
   nativeMcpServers?: unknown;
-  /** Forwarded servers: stamp the forwarder's correlation id on each call. */
+  /** Stamp the runtime's tool call id for proxy receipts or forwarding. */
   correlateNativeMcp?: boolean;
   permissionMode?: string;
   caseApprovalTools?: Record<string, readonly string[]>;

@@ -62,7 +62,18 @@ vi.mock("@/hooks/useClients", () => ({
   }),
 }));
 vi.mock("@/hooks/use-available-models", () => ({
-  useAvailableModels: () => ({ availableModels: [] }),
+  useAvailableModels: () => ({
+    availableModels: [
+      {
+        id: "openai/gpt-5",
+        name: "GPT-5",
+        provider: "openai",
+        hosted: false,
+        orgProvider: { id: "openai", providerKey: "openai" },
+        judgeEligible: true,
+      },
+    ],
+  }),
 }));
 vi.mock("@/hooks/use-org-models-handoff", () => ({
   useOrgModelsHandoff: () => undefined,

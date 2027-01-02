@@ -14,8 +14,10 @@ import type {
   EventsFeedEntryView,
   EventsRejectionView,
   EventsHostView,
+  EventsSlotStateResponse,
   EventsSubscriptionView,
 } from "@/shared/events-api";
+import type { InboxSlotStateResponse } from "./inbox-client.js";
 
 export type LocalOverride = "insecure-local-receiver";
 
@@ -123,5 +125,28 @@ export function rejectionView(rejection: Rejection): EventsRejectionView {
     at: rejection.at,
     headerNames: [...rejection.headerNames],
     bodyBytes: rejection.bodyBytes,
+  };
+}
+
+/** An inbox slot's state and recent rejected deliveries. */
+export function slotStateView(state: InboxSlotStateResponse): EventsSlotStateResponse {
+  return {
+    state: String(state.state),
+    ...(typeof state.serverSubscriptionId === "string"
+      ? { serverSubscriptionId: state.serverSubscriptionId }
+      : {}),
+    ...(Array.isArray(state.observedSubscriptionIds)
+      ? { observedSubscriptionIds: state.observedSubscriptionIds }
+      : {}),
+    ...(state.counts ? { counts: state.counts } : {}),
+    rejections: (state.rejections ?? []).map((rejection) => ({
+      reason: rejection.reason,
+      ...(rejection.slotId ? { slotId: rejection.slotId } : {}),
+      at: rejection.at,
+      headerNames: Array.isArray(rejection.headerNames)
+        ? rejection.headerNames
+        : [],
+      bodyBytes: rejection.bodyBytes,
+    })),
   };
 }

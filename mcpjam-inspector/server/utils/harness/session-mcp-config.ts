@@ -14,7 +14,8 @@ import { createHash } from "node:crypto";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
+  supportsProxyPlaygroundForms,
   type HarnessConnectionProfile,
 } from "./harness-connection-profile.js";
 import { forwardingToolPolicy, nativePolicyDigest } from "./forwarding/native-policy.js";
@@ -89,6 +90,8 @@ export function sessionPolicyDigest(
   swarmMcpTraffic?: SwarmMcpTrafficScope,
   caseToolScope?: CaseToolScope,
   refuseUnattendedTools?: true,
+  toolCallTimeoutMs?: number,
+  playgroundForms?: true,
 ): string {
   // Over the profile as every instance reads it from an envelope: the
   // negotiation rides outside it, where instances that predate it never look.
@@ -96,7 +99,9 @@ export function sessionPolicyDigest(
   return nativePolicyDigest(
     { [serverId]: policy },
     { profile: profile && shared, ...(swarmMcpTraffic ? { swarmMcpTraffic } : {}), ...(caseToolScope ? { caseToolScope } : {}),
-      ...(refuseUnattendedTools ? { refuseUnattendedTools } : {}) },
+      ...(refuseUnattendedTools ? { refuseUnattendedTools } : {}),
+      ...(playgroundForms ? { playgroundForms } : {}),
+      ...(toolCallTimeoutMs !== undefined ? { toolCallTimeoutMs } : {}) },
   );
 }
 
@@ -142,13 +147,17 @@ export async function sessionProxyInputs(args: {
   session: HarnessSessionTurn;
   fingerprinted?: boolean;
   chatSessionId?: string;
+  playgroundForms?: true;
+  toolCallTimeoutForServer?: (serverId: string) => number;
 }): Promise<{
   servers: HarnessProxyServerInput[];
   harnessEvidence?: HarnessEvidenceDecision;
 }> {
   const servers = args.serverIds.map((serverId) => {
     const policy = forwardingToolPolicy(args.toolPolicy?.[serverId]);
-    const profile = harnessConnectionProfile(args.manager, serverId);
+    const profile = harnessProxyConnectionProfile(args.manager, serverId, args.playgroundForms);
+    const playgroundForms = supportsProxyPlaygroundForms(profile) ? args.playgroundForms : undefined;
+    const toolCallTimeoutMs = args.toolCallTimeoutForServer?.(serverId);
     const swarmMcpTraffic = swarmMcpTrafficByManager.get(args.manager)?.get(serverId);
     const caseToolScope = args.caseToolScope?.(serverId);
     return {
@@ -157,7 +166,9 @@ export async function sessionProxyInputs(args: {
       profile,
       swarmMcpTraffic,
       caseToolScope,
-      policyDigest: sessionPolicyDigest(serverId, policy, profile, swarmMcpTraffic, caseToolScope, args.refuseUnattendedTools),
+      toolCallTimeoutMs,
+      playgroundForms,
+      policyDigest: sessionPolicyDigest(serverId, policy, profile, swarmMcpTraffic, caseToolScope, args.refuseUnattendedTools, toolCallTimeoutMs, playgroundForms),
     };
   });
   const { handles, harnessEvidence } = await bindSessionTurnHandles(
@@ -166,7 +177,7 @@ export async function sessionProxyInputs(args: {
     args.authHeader,
   );
   const proxyServers = await Promise.all(
-    servers.map(async ({ serverId, policy, profile, swarmMcpTraffic, caseToolScope }) => {
+    servers.map(async ({ serverId, policy, profile, swarmMcpTraffic, caseToolScope, toolCallTimeoutMs, playgroundForms }) => {
       const proxyUrl = await resolveHarnessProxyUrl({
         strategy: args.strategy,
         serverId,
@@ -177,6 +188,8 @@ export async function sessionProxyInputs(args: {
         serverId,
         policy,
         profile,
+        toolCallTimeoutMs,
+        playgroundForms,
         swarmMcpTraffic,
         caseToolScope,
         refuseUnattendedTools: args.refuseUnattendedTools,

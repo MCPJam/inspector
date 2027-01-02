@@ -163,11 +163,13 @@ export interface NegotiationOutcomeEvent {
   /** Negotiated wire protocol version once connected (`undefined` on failure). */
   negotiatedProtocolVersion?: string;
   /**
-   * Coarse, non-PII failure class on failure — the era-negotiation-unwrapped
+   * Local callback only. May contain arbitrary text from the unwrapped
    * error's `name` (or `code`), e.g. `"UnauthorizedError"`,
    * `"EraNegotiationFailed"`, `"TypeError"`. `undefined` on success.
    */
   failureClass?: string;
+  /** Bounded primary transport evidence on failures. */
+  failure?: import("../internal/negotiation-evidence.js").NegotiationFailure;
 }
 
 /**
@@ -865,6 +867,8 @@ export interface ExecuteToolRequest {
   metadata?: Record<string, unknown>;
   /** Request options for the tool call */
   request?: ClientRequestOptions;
+  /** Timeout for tools/call wire requests, independent of setup and discovery. */
+  toolCallTimeoutMs?: number;
   /** Honor the connection's saved tool cancellation policy and await the wire result. */
   respectCancellationPolicy?: boolean;
   /** Task options for task-augmented tool calls (2025-11-25 legacy wire only) */

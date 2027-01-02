@@ -10,8 +10,11 @@ export type ConformanceInputKey =
   | "inputRequiredProbe"
   | "progressProbe"
   | "toolCallProbe"
+  | "absentParamHeaderProbe"
   | "promptSelection"
   | "login"
+  | "eventsEvent"
+  | "eventsWebhookReceiver"
   | "protocolVersion";
 
 /** `details` key holding the setup gap's own plain-English fix, when it has one. */
@@ -49,8 +52,11 @@ function inputDetail(details: unknown): ConformanceInputKey | undefined {
     case "inputRequiredProbe":
     case "progressProbe":
     case "toolCallProbe":
+    case "absentParamHeaderProbe":
     case "promptSelection":
     case "login":
+    case "eventsEvent":
+    case "eventsWebhookReceiver":
     case "protocolVersion":
       return details.missingInput;
     default:
@@ -125,8 +131,12 @@ const INPUT_MESSAGES: Record<ConformanceInputKey, string> = {
   progressProbe:
     "Select a tool that reports progress in setup, then run again.",
   toolCallProbe: "Select a tool to check output in setup, then run again.",
+  absentParamHeaderProbe:
+    "Select a tool with an optional x-mcp-header argument in setup, then run again.",
   promptSelection: "Select a prompt for this check, then run again.",
   login: "This server needs a login. Log in, then run again.",
+  eventsEvent: "Choose an event for this check.",
+  eventsWebhookReceiver: "Set up an HTTPS receiver to test delivery.",
   protocolVersion:
     "This server doesn't support the protocol version this run uses. Run it on a version the server supports.",
 };

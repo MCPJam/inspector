@@ -36,6 +36,7 @@ import type { SystemPromptDefault } from "./types.js";
 import { canonicalizeHostConfigV2 } from "./canonicalize.js";
 import {
   CONFORMANCE_PROFILE_KEYS,
+  isAppHarness,
   type CanonicalHostConfigV2,
   type HostConfigInputV2,
   type HostConfigMcpProfileV1,
@@ -185,6 +186,9 @@ function serverOverridesToPublic(
  * vocabulary). No implementation names cross this boundary.
  */
 export function canonicalToPublic(c: CanonicalHostConfigV2): HostJson {
+  if (isAppHarness(c.harness) || isAppHarness(c.agentLoop)) {
+    throw new Error("This app isn't available. Choose another client.");
+  }
   const out: HostJson = {
     style: c.hostStyle,
     model: c.modelId,
@@ -769,6 +773,7 @@ export function isHostJson(value: unknown): value is HostJson {
   if (!value || typeof value !== "object") return false;
   if (value instanceof Host) return false;
   const c = value as Partial<HostJson>;
+  if (isAppHarness(c.harness) || isAppHarness(c.agentLoop)) return false;
   // Require the full normalized shape — fields that `HostJson` always
   // carries (with concrete types / non-optional) but `HostInit` typically
   // leaves out. A naked init like `{ style, model, servers }` therefore

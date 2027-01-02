@@ -27,13 +27,10 @@ import { makeFunctionReference } from "convex/server";
 import { z } from "zod";
 import type {
   EventsAccess,
-  EventsListResponse,
   EventsPollResponse,
-  EventsSlotStateResponse,
-  EventsSupportView,
   EventsViewerTokenResponse,
 } from "@/shared/events-api";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import { readEventCatalog } from "./event-catalog.js";
 import { InboxBackpressureError } from "@mcpjam/sdk/events";
 import {
   createManualHostedConnection,
@@ -61,6 +58,7 @@ import {
   issueViewerToken,
   MIN_VIEWER_KEY_LENGTH,
 } from "../../services/events/viewer-token.js";
+import { slotStateView } from "../../services/events/views.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
@@ -182,7 +180,7 @@ export function setWebEventsDepsForTests(
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function requireEventsAccess(
+export async function requireEventsAccess(
   c: Context,
   projectId: string,
 ): Promise<EventsAccess> {
@@ -274,7 +272,7 @@ function decodeJwtSub(bearer: string): string | undefined {
  * Always a VERIFIED identity: the gateway's, or — once the Events access read
  * above has accepted the bearer — the bearer's own subject.
  */
-async function viewerUserId(c: Context): Promise<string> {
+export async function viewerUserId(c: Context): Promise<string> {
   const known =
     (c.get("mcpjamUserId") as string | undefined) ??
     (c.get("workosUserId") as string | undefined);
@@ -290,30 +288,41 @@ async function viewerUserId(c: Context): Promise<string> {
   );
 }
 
-function supportView(
-  manager: MCPClientManager,
-  serverId: string,
-): {
-  support: EventsSupportView;
-  rawCapabilities?: Record<string, unknown>;
-  protocolVersion?: string;
-} {
-  const support = manager.getEventsSupport(serverId);
-  const captured = manager.getCapturedEventsCapability(serverId);
-  const protocolVersion = manager.getNegotiatedProtocolVersion?.(serverId) ?? captured?.protocolVersion;
+/**
+ * The key this server signs feed tokens with. A short one would make signing
+ * throw a config error (a 500); it is the same configuration gap as a missing
+ * one.
+ */
+export function requireViewerKey(): string {
+  const viewerKey = getEventsInboxViewerKey();
+  if (!viewerKey || viewerKey.length < MIN_VIEWER_KEY_LENGTH) {
+    throw new WebRouteError(
+      503,
+      ErrorCode.EVENTS_UNAVAILABLE,
+      "The events feed is not configured on this deployment.",
+    );
+  }
+  return viewerKey;
+}
+
+/** A short-lived token for one inbox's feed, and where to read it. */
+export async function feedAccess(args: {
+  inboxId: string;
+  projectId: string;
+  userId: string;
+  access: EventsAccess;
+}): Promise<EventsViewerTokenResponse> {
+  // The token must carry the inbox's CURRENT epoch; a bumped epoch revokes
+  // every older token, so it is read, never assumed.
+  const epoch = await deps.inbox(args.inboxId).getViewerEpoch();
+  const issued = issueViewerToken({ ...args, epoch, nowMs: deps.now() });
+  const origin = getEventsInboxUrl();
   return {
-    support: {
-      handshakeObserved: support.handshakeObserved,
-      declared: support.declared,
-      ...(support.beta ? { beta: true } : {}),
-      listChanged: support.listChanged,
-      ...(support.capability ? { capability: support.capability } : {}),
-      ...(support.source ? { source: support.source } : {}),
-    },
-    ...(captured?.rawCapabilities
-      ? { rawCapabilities: captured.rawCapabilities }
-      : {}),
-    ...(protocolVersion ? { protocolVersion } : {}),
+    inboxId: args.inboxId,
+    token: issued.token,
+    expiresAt: issued.expiresAt,
+    feedUrl: `${origin}/i/${args.inboxId}/deliveries`,
+    streamUrl: `${origin}/i/${args.inboxId}/stream`,
   };
 }
 
@@ -407,26 +416,7 @@ events.post("/catalog-changes", async (c) => {
 events.post("/list", async (c) =>
   withEphemeralConnection(c, eventsListSchema, async (manager, body) =>
     mapEventsErrors("events/list", async () => {
-      const support = await manager.ensureEventsSupport(body.serverId);
-      if (!support.declared) {
-        // Nothing is sent to a server that did not declare events; the tab
-        // still shows what the handshake DID carry.
-        const undeclared: EventsListResponse = {
-          events: [],
-          ...supportView(manager, body.serverId),
-        };
-        return undeclared;
-      }
-      const result = await manager.listServerEvents(
-        body.serverId,
-        body.cursor ? { cursor: body.cursor } : undefined,
-      );
-      const response: EventsListResponse = {
-        events: result.events as EventsListResponse["events"],
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-        ...supportView(manager, body.serverId),
-      };
-      return response;
+      return readEventCatalog(manager, body.serverId, body.cursor);
     }),
     { observeFeatures: true },
   ),
@@ -464,38 +454,16 @@ events.post("/viewer-token", async (c) =>
   handleRoute(c, async () => {
     const body = parseWithSchema(viewerTokenSchema, await readJsonBody(c));
     requireEventsPlane();
-    // A short key would make signing throw a config error (a 500); it is the
-    // same configuration gap as a missing one.
-    const viewerKey = getEventsInboxViewerKey();
-    if (!viewerKey || viewerKey.length < MIN_VIEWER_KEY_LENGTH) {
-      throw new WebRouteError(
-        503,
-        ErrorCode.EVENTS_UNAVAILABLE,
-        "The events feed is not configured on this deployment.",
-      );
-    }
+    requireViewerKey();
     const access = await requireEventsAccess(c, body.projectId);
     const userId = await viewerUserId(c);
     const { inboxId } = await deps.backend().ensureInbox(body.projectId);
-    // The token must carry the inbox's CURRENT epoch; a bumped epoch revokes
-    // every older token, so it is read, never assumed.
-    const epoch = await deps.inbox(inboxId).getViewerEpoch();
-    const issued = issueViewerToken({
+    const response = await feedAccess({
       inboxId,
       projectId: body.projectId,
       userId,
-      epoch,
-      nowMs: deps.now(),
       access,
     });
-    const origin = getEventsInboxUrl();
-    const response: EventsViewerTokenResponse = {
-      inboxId,
-      token: issued.token,
-      expiresAt: issued.expiresAt,
-      feedUrl: `${origin}/i/${inboxId}/deliveries`,
-      streamUrl: `${origin}/i/${inboxId}/stream`,
-    };
     c.header("Cache-Control", "no-store");
     return response;
   }),
@@ -558,26 +526,7 @@ events.post("/slot-state", async (c) =>
       );
     }
     const state = await deps.inbox(row.inboxId).slotState(row.slotId);
-    const response: EventsSlotStateResponse = {
-      state: String(state.state),
-      ...(typeof state.serverSubscriptionId === "string"
-        ? { serverSubscriptionId: state.serverSubscriptionId }
-        : {}),
-      ...(Array.isArray(state.observedSubscriptionIds)
-        ? { observedSubscriptionIds: state.observedSubscriptionIds }
-        : {}),
-      ...(state.counts ? { counts: state.counts } : {}),
-      rejections: (state.rejections ?? []).map((rejection) => ({
-        reason: rejection.reason,
-        ...(rejection.slotId ? { slotId: rejection.slotId } : {}),
-        at: rejection.at,
-        headerNames: Array.isArray(rejection.headerNames)
-          ? rejection.headerNames
-          : [],
-        bodyBytes: rejection.bodyBytes,
-      })),
-    };
-    return response;
+    return slotStateView(state);
   }),
 );
 

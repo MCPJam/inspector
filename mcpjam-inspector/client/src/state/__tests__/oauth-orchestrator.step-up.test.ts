@@ -107,7 +107,8 @@ describe("resolveInsufficientScopeStepUp (SEP-2350)", () => {
       expect.objectContaining({
         serverName: "asana",
         scopes: ["read", "write", "admin"],
-      })
+      }),
+      undefined,
     );
   });
 
@@ -250,7 +251,8 @@ describe("resolveInsufficientScopeStepUp (SEP-2350)", () => {
     expect(outcome.reauthorization).toEqual({ kind: "redirect" });
     // The fresh flow requests the widened union.
     expect(initiateOAuthMock).toHaveBeenCalledWith(
-      expect.objectContaining({ scopes: ["read", "write", "admin"] })
+      expect.objectContaining({ scopes: ["read", "write", "admin"] }),
+      undefined,
     );
   });
 
@@ -479,7 +481,8 @@ describe("resolveInsufficientScopeStepUp (SEP-2350)", () => {
     expect(outcome.action).toBe("reauthorize");
     // The challenge's metadata URL is threaded down to PRM discovery.
     expect(initiateOAuthMock).toHaveBeenCalledWith(
-      expect.objectContaining({ resourceMetadataUrl })
+      expect.objectContaining({ resourceMetadataUrl }),
+      undefined,
     );
   });
 
@@ -500,7 +503,8 @@ describe("resolveInsufficientScopeStepUp (SEP-2350)", () => {
 
     expect(outcome.action).toBe("reauthorize");
     expect(initiateOAuthMock).toHaveBeenCalledWith(
-      expect.objectContaining({ resourceMetadataUrl })
+      expect.objectContaining({ resourceMetadataUrl }),
+      undefined,
     );
   });
 
@@ -518,7 +522,8 @@ describe("resolveInsufficientScopeStepUp (SEP-2350)", () => {
 
     expect(outcome.action).toBe("reauthorize");
     expect(initiateOAuthMock).toHaveBeenCalledWith(
-      expect.objectContaining({ resourceMetadataUrl: undefined })
+      expect.objectContaining({ resourceMetadataUrl: undefined }),
+      undefined,
     );
   });
 
@@ -540,7 +545,8 @@ describe("resolveInsufficientScopeStepUp (SEP-2350)", () => {
       expect.objectContaining({
         scopes: ["read", "write"],
         resourceMetadataUrl,
-      })
+      }),
+      undefined,
     );
   });
 });
@@ -567,6 +573,7 @@ describe("applyToolCallStepUp: a bare insufficient_scope", () => {
     expect(outcome.scopes).toEqual(["read", "write", "admin"]);
     expect(initiateOAuthMock).toHaveBeenCalledWith(
       expect.objectContaining({ scopes: ["read", "write", "admin"] }),
+      undefined,
     );
   });
 
@@ -583,6 +590,7 @@ describe("applyToolCallStepUp: a bare insufficient_scope", () => {
     expect(outcome.scopes).toEqual(["plugin:read", "tasks:write"]);
     expect(initiateOAuthMock).toHaveBeenCalledWith(
       expect.objectContaining({ scopes: ["plugin:read", "tasks:write"] }),
+      undefined,
     );
   });
 

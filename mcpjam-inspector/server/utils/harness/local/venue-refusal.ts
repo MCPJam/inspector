@@ -53,7 +53,7 @@ export function localVenueRefusalText(
     case "rollout-unknown":
       return `Couldn't check whether ${name} can run on this machine. Check your connection, then run the eval again.`;
     case "flags-off":
-      return `Couldn't run ${name} on this machine because DO_NOT_TRACK is set, so this Inspector can't check access to local clients. Choose another client.`;
+      return `Couldn't check access to ${name} on this machine because telemetry is off. Choose another client.`;
     case "unattended-unverified": {
       const machines = unattendedMachines(harnessId);
       return machines
@@ -87,7 +87,7 @@ export function localVenueStatus(
     case "rollout-unknown":
       return { message: `Couldn't check whether ${name} can run on this machine. Check your connection, then retry.`, fix: "retry" };
     case "flags-off":
-      return { message: `DO_NOT_TRACK is set, so this Inspector can't check whether ${name} can run on this machine.`, fix: "choose-another" };
+      return { message: `Couldn't check whether ${name} can run on this machine because telemetry is off.`, fix: "choose-another" };
     case "unattended-unverified": {
       const machines = unattendedMachines(harnessId);
       return {

@@ -17,6 +17,7 @@ import internalToV1Fixture from "../__fixtures__/internal-to-v1-code.json";
 import envelopes from "../__fixtures__/envelopes.json";
 
 import { ErrorCode } from "../../web/errors.js";
+import { V1_EVAL_LAUNCH_REFUSALS } from "../eval-launch-refusal.js";
 
 // Mirrors mcpjam-backend/convex/publicApi/__tests__/contract.test.ts against
 // byte-identical golden fixtures. If the two public surfaces drift, both
@@ -94,6 +95,8 @@ describe("internal-code -> public-code mapping", () => {
     // Inspector-only (a local stdio spawn this device has not approved), and
     // mapped at the v1 boundary the same way: FORBIDDEN, terms in `details`.
     "STDIO_COMMAND_APPROVAL_REQUIRED",
+    // The v1 boundary maps these launch refusals and keeps their typed reason.
+    ...Object.keys(V1_EVAL_LAUNCH_REFUSALS),
     // Produced only by `mapTargetServerError` on the hosted `/api/web/*`
     // routes. The v1 surface maps through `mapRuntimeError` and never sees it.
     "UPSTREAM_HTTP_ERROR",
