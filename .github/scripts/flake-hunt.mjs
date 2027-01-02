@@ -6,8 +6,8 @@
 // It reads GitHub Actions runs through `gh api`, groups every attempt of every
 // run by workflow, event and head SHA, and treats a job that failed on one try
 // and passed on a later try of the same commit as flaked. It downloads those
-// jobs' logs, pulls out the failing Vitest and Playwright tests, and ranks
-// them by how many flaked jobs they appeared in.
+// jobs' logs, pulls out the failing tests, and ranks them by how many flaked
+// jobs they appeared in.
 //
 // Logs, finished attempts' job lists and run lists are cached under --cache
 // (default: <tmpdir>/mcpjam-flake-hunt), so a second run the same day refetches
@@ -217,7 +217,16 @@ async function triesOf(github, cache, group) {
       if (final && !["success", "failure", "timed_out", "cancelled"].includes(run.conclusion)) continue;
       const jobs = await listJobs(github, cache, run.id, attempt);
       const starts = jobs.map((job) => job.startedAt).filter(Boolean).sort();
-      tries.push({ attempt, startedAt: starts[0] ?? run.createdAt, jobs });
+      const startedAt = starts[0] ?? run.createdAt;
+      const endedAt = jobs.map((job) => job.completedAt ?? "").sort().at(-1) ?? "";
+      // The workflow's concurrency group cancels a run when a newer one starts.
+      // A job that hits its time limit also leaves the run "cancelled", so that
+      // alone is not enough. The run list holds only the last attempt's conclusion.
+      const superseded =
+        final &&
+        run.conclusion === "cancelled" &&
+        group.some(({ id, createdAt }) => id !== run.id && createdAt >= run.createdAt && createdAt <= endedAt);
+      tries.push({ attempt, startedAt, superseded, jobs });
     }
   }
   return { workflow: group[0].workflow, tries };
@@ -263,9 +272,10 @@ export async function hunt(options, github = createGitHub(options)) {
     retried = retriedCommits(runs);
     for (const group of retried) commits.push(await triesOf(github, cache, group));
   });
-  const flaked = commits.flatMap(({ workflow, tries }) =>
+  const found = commits.flatMap(({ workflow, tries }) =>
     findFlakedJobs(tries).map((job) => ({ job, workflow })),
   );
+  const flaked = found.filter(({ job }) => !job.repeat);
   if (!budgetHit) {
     stage = "reading logs";
     // One at a time: several `gh` processes at once can exhaust a Windows
@@ -291,6 +301,7 @@ export async function hunt(options, github = createGitHub(options)) {
     retriedCommits: retried.length,
     commitsRead: commits.length,
     flakedJobs: events.length,
+    repeats: found.length - flaked.length,
     apiCalls: github.calls,
     budgetHit,
     stoppedWhile: budgetHit ? stage : null,

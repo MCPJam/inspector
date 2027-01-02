@@ -30,9 +30,10 @@ jobs. Keep `--max-calls` well under what `rate_limit` reports, since other
 agents use the same token.
 
 Each entry is a test, a Vitest unhandled error (ranked under the test file it
-came from), a Playwright failure, or a job whose log named no test (ranked
+came from), a Playwright, pytest or `node --test` failure, or a job whose log named no test (ranked
 under its job name and first `##[error]`). Counts are flaked jobs, and each
-entry links example job logs.
+entry links example job logs. Summary jobs such as `Run Tests` are left out when
+a job they need failed or a newer run cancelled theirs, and the report says how many.
 
 ## 2. Choose the flake
 

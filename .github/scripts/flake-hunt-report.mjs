@@ -4,11 +4,13 @@
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+// Package lanes run several workspaces at once and prefix each line: `[sdk] …`.
+const WORKSPACE = /^\[[\w-]+\] /;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
-/** A log line without colour codes or the runner's timestamp prefix. */
+/** A log line without colour codes or the timestamp and workspace prefixes. */
 export function cleanLine(line) {
-  return line.replace(ANSI, "").replace(TIMESTAMP, "").replace(/\r$/, "");
+  return line.replace(ANSI, "").replace(TIMESTAMP, "").replace(WORKSPACE, "").replace(/\r$/, "");
 }
 
 // Example job links per test, and entries per list in the report.
@@ -17,21 +19,38 @@ const TOP = 20;
 
 const FAILED_JOB = new Set(["failure", "timed_out"]);
 
+// Jobs that only report the result of the jobs they `need`, and the names of
+// those jobs. Listed by hand because the jobs API does not return `needs`. If a
+// job is renamed in the workflow, its summary job is ranked again, not lost.
+const SUMMARY_JOBS = new Map([
+  ["Python SDK", /^Python SDK \(/],
+  ["Run Tests", /^(Package tests \(|Inspector Tests \(shard )/],
+  ["Build and Test", /^(Lint and repo checks|Typecheck .*|Build Inspector|Pending changesets|Text checks)$/],
+]);
+
+// A summary job repeats a job that failed in the same attempt, or a run that a
+// newer one cancelled. With neither, it is the only trace of the failure: GitHub
+// also reports a job that hit its time limit as cancelled.
+const isRepeat = (job, { jobs, superseded }) =>
+  SUMMARY_JOBS.has(job.name) &&
+  (superseded ||
+    jobs.some((other) => SUMMARY_JOBS.get(job.name).test(other.name) && FAILED_JOB.has(other.conclusion)));
+
 /**
  * The failed jobs that passed on a later try of the same commit.
  *
  * `tries` is every attempt of every run of one workflow and event on one
- * head SHA: `{ attempt, startedAt, jobs }`. Tries are ordered by when
+ * head SHA: `{ attempt, startedAt, superseded, jobs }`. Tries are ordered by when
  * the attempt started, since a rerun of an older run can start after a newer
  * run failed. A failed job flaked when a later try ran a job of the same name
  * that passed. A skipped job, or one the later try did not run, proves
- * nothing.
+ * nothing. `repeat` marks a summary job that adds nothing to the others.
  */
 export function findFlakedJobs(tries) {
   const ordered = [...tries].sort(
     (a, b) => a.startedAt.localeCompare(b.startedAt) || a.attempt - b.attempt,
   );
-  return ordered.flatMap(({ jobs }, index) => {
+  return ordered.flatMap((attempt, index) => {
     const passedLater = new Set(
       ordered
         .slice(index + 1)
@@ -39,7 +58,9 @@ export function findFlakedJobs(tries) {
         .filter((job) => job.conclusion === "success")
         .map((job) => job.name),
     );
-    return jobs.filter((job) => FAILED_JOB.has(job.conclusion) && passedLater.has(job.name));
+    return attempt.jobs
+      .filter((job) => FAILED_JOB.has(job.conclusion) && passedLater.has(job.name))
+      .map((job) => ({ ...job, repeat: isRepeat(job, attempt) }));
   });
 }
 
@@ -143,15 +164,35 @@ function parsePlaywright(lines) {
   return found;
 }
 
+// `FAILED tests/test_a.py::test_name - AssertionError: …` in pytest's summary;
+// ERROR is a fixture that failed.
+function parsePytest(line) {
+  const match = /^(?:FAILED|ERROR) (\S+\.py)::(.+?)(?: - .*)?$/.exec(line);
+  return match && { kind: "pytest", project: null, file: match[1], name: match[2] };
+}
+
+// `node --test` ends with `test at file:line:col`, then `✖ name (12.3ms)`, for
+// each failure.
+function parseNodeTest(line, index, lines) {
+  const file = /^test at (\S+):\d+:\d+$/.exec(line)?.[1];
+  const name = /^✖ (.+) \([\d.]+ms\)$/.exec(lines[index + 1] ?? "")?.[1];
+  return file && name ? { kind: "node", project: null, file, name } : null;
+}
+
 /**
  * The tests a failed job log names: Vitest `FAIL` lines, Vitest unhandled
- * errors (attributed to the file they came from) and Playwright failures.
+ * errors (attributed to the file they came from), and Playwright, pytest and
+ * `node --test` failures.
  * Each failure appears once even when the log prints it twice. `error` is the
  * first `##[error]` line: why a job failed when no test did.
  */
 export function parseLog(logText) {
   const lines = logText.split("\n").map(cleanLine);
-  const named = [...lines.map(parseVitestFail).filter(Boolean), ...parseUnhandled(lines), ...parsePlaywright(lines)];
+  const named = [
+    ...[parseVitestFail, parsePytest, parseNodeTest].flatMap((parse) => lines.map(parse).filter(Boolean)),
+    ...parseUnhandled(lines),
+    ...parsePlaywright(lines),
+  ];
   const error = lines.map((line) => /##\[error\](.*)$/.exec(line)).find(Boolean);
   return {
     failures: [...new Map(named.map((failure) => [failureKey(failure), failure])).values()],
@@ -222,6 +263,9 @@ export function formatReport(ranking, summary) {
   const lines = [
     `Flake report for ${summary.repo}, ${summary.since} to ${summary.until} (${summary.workflows.join(", ")})`,
     `${summary.runs} completed runs, ${summary.retriedCommits} commits tried more than once, ${summary.flakedJobs} jobs failed and then passed.`,
+    ...(summary.repeats
+      ? [`Not ranked: ${summary.repeats} more summary jobs that only repeated a failed job or a run that a newer one cancelled.`]
+      : []),
     `GitHub API calls: ${summary.apiCalls}${
       summary.budgetHit
         ? ` (stopped at the budget while ${summary.stoppedWhile}, after ${summary.runListsRead} of ${summary.runLists} run lists and ${summary.commitsRead} of ${summary.retriedCommits} retried commits; the report is partial)`

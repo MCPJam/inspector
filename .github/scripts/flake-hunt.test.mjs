@@ -89,6 +89,54 @@ test("parseLog reads Playwright failures but not its flaky list", () => {
   ]);
 });
 
+// The next three are lines from real flaked jobs (164338676777, 162944470507
+// and 161438823533).
+test("parseLog reads a Vitest failure behind a workspace prefix", () => {
+  const log = [
+    "2027-01-01T01:57:51.4146857Z [sdk] ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯",
+    "2027-01-01T01:57:51.4148645Z [sdk] \x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m tests/modern-evidence.integration.test.ts\x1b[2m > \x1b[22mcancellation suppression\x1b[2m > \x1b[22muses the caller's schema discovery timeout with MRTR=true and wire cancellation disabled",
+    "2027-01-01T01:57:51.4152769Z [sdk] Error: Hook timed out in 10000ms.",
+  ].join("\n");
+  assert.deepEqual(parseLog(log).failures, [
+    {
+      kind: "test",
+      project: null,
+      file: "tests/modern-evidence.integration.test.ts",
+      name: "cancellation suppression > uses the caller's schema discovery timeout with MRTR=true and wire cancellation disabled",
+    },
+  ]);
+});
+
+test("parseLog reads node --test failures", () => {
+  const log = [
+    "2026-12-30T01:23:21.2231714Z ℹ duration_ms 47555.995945",
+    "2026-12-30T01:23:21.2232063Z ✖ failing tests:",
+    "2026-12-30T01:23:21.2232212Z ",
+    "2026-12-30T01:23:21.2232538Z test at scripts/__tests__/release-artifact-check.test.mjs:409:1",
+    "2026-12-30T01:23:21.2233337Z ✖ portable Bash and timeout fallback preserve the verification flow (5992.285928ms)",
+    "2026-12-30T01:23:21.2233961Z   Error: spawnSync bash ETIMEDOUT",
+  ].join("\n");
+  assert.deepEqual(parseLog(log).failures, [
+    {
+      kind: "node",
+      project: null,
+      file: "scripts/__tests__/release-artifact-check.test.mjs",
+      name: "portable Bash and timeout fallback preserve the verification flow",
+    },
+  ]);
+});
+
+test("parseLog reads pytest failures", () => {
+  const log = [
+    "2026-12-28T02:03:28.0909940Z =========================== short test summary info ============================",
+    "2026-12-28T02:03:28.1021870Z FAILED tests/test_wheel_build.py::test_bundled_node_below_the_floor_names_it - AssertionError: assert ('The bundled Node needs glibc 2.28 or newer, and this system has glibc 2.17.'",
+    "2026-12-28T02:03:28.1091210Z =================== 1 failed, 444 passed in 70.12s (0:01:10) ===================",
+  ].join("\n");
+  assert.deepEqual(parseLog(log).failures, [
+    { kind: "pytest", project: null, file: "tests/test_wheel_build.py", name: "test_bundled_node_below_the_floor_names_it" },
+  ]);
+});
+
 test("parseLog returns the first ##[error] message", () => {
   assert.equal(parseLog(vitestLog).error, "Process completed with exit code 1.");
   assert.equal(parseLog("nothing here").error, null);
@@ -158,6 +206,20 @@ test("findFlakedJobs orders tries by when the attempt started, not when its run 
     flaked.map((failed) => failed.id),
     [1, 2],
   );
+});
+
+test("findFlakedJobs marks a summary job only when another job or a newer run explains it", () => {
+  const passed = { attempt: 2, startedAt: "2026-11-20T01:00:00Z", jobs: [job("Run Tests", "success"), job("Python SDK", "success")] };
+  const repeats = (superseded, ...jobs) =>
+    findFlakedJobs([{ attempt: 1, startedAt: "2026-11-20T00:00:00Z", superseded, jobs }, passed]).map(({ name, repeat }) => [name, repeat]);
+  const runTests = job("Run Tests", "failure");
+  assert.deepEqual(repeats(false, runTests, job("Inspector Tests (shard 9/18)", "failure")), [["Run Tests", true]]);
+  assert.deepEqual(repeats(true, job("Python SDK", "failure"), job("Python SDK (macos-latest, 3.11)", "cancelled")), [["Python SDK", true]]);
+  // Nothing it needs failed: it failed by itself, or a job hit its time limit.
+  assert.deepEqual(repeats(false, runTests, job("Package tests (cli)", "success")), [["Run Tests", false]]);
+  assert.deepEqual(repeats(false, runTests, job("Package tests (cli)", "cancelled")), [["Run Tests", false]]);
+  // Run Tests does not need shards 1 to 6.
+  assert.deepEqual(repeats(false, runTests, job("Inspector Tests 3/6", "failure")), [["Run Tests", false]]);
 });
 
 test("rankFlakes counts flaked jobs per test and per file, newest first on ties", () => {
@@ -309,6 +371,46 @@ test("hunt counts a job that passed inside a later cancelled run", () =>
     );
     assert.equal(result.summary.flakedJobs, 1);
     assert.equal(result.ranking.tests[0].name, "Suite > opens the dialog");
+  }));
+
+test("hunt leaves repeated summary jobs out of the ranking and says how many", () =>
+  withCache(async (cache) => {
+    const calls = [];
+    const result = await huntWith(
+      cache,
+      50,
+      fakeGh(calls, {
+        jobs: {
+          "7/1": [ghJob(70, "Package tests (cli)", "failure", "2026-11-21T01:00:00Z"), ghJob(74, "Run Tests", "failure", "2026-11-21T01:00:00Z")],
+          "7/2": [ghJob(72, "Package tests (cli)", "success", "2026-11-21T02:00:00Z"), ghJob(75, "Run Tests", "success", "2026-11-21T02:00:00Z")],
+        },
+      }),
+    );
+    assert.deepEqual([result.summary.flakedJobs, result.summary.repeats], [1, 1]);
+    assert.ok(result.ranking.tests.every((entry) => entry.kind === "test"));
+    assert.ok(!calls.some((path) => path.endsWith("/jobs/74/logs")));
+    assert.match(formatReport(result.ranking, result.summary), /Not ranked: 1 more summary jobs/);
+  }));
+
+test("hunt ranks a summary job whose run was cancelled by a time limit, not by a newer run", () =>
+  withCache(async (cache) => {
+    // Run 8 ends at 01:10; the passing run starts either after that or before it.
+    const withNextRunAt = (time, name) =>
+      huntWith(
+        join(cache, name),
+        50,
+        fakeGh([], {
+          runs: [ghRun(8, { conclusion: "cancelled" }), ghRun(9, { created_at: `${today}T${time}Z` })],
+          jobs: {
+            "8/1": [ghJob(80, "Python SDK (macos-latest, 3.11)", "cancelled", `${today}T01:00:00Z`), ghJob(71, "Python SDK", "failure", `${today}T01:00:00Z`)],
+            "9/1": [ghJob(90, "Python SDK", "success", `${today}T02:00:00Z`)],
+          },
+        }),
+      );
+    const timedOut = await withNextRunAt("01:30:00", "timed-out");
+    assert.deepEqual([timedOut.summary.flakedJobs, timedOut.summary.repeats], [1, 0]);
+    const superseded = await withNextRunAt("01:05:00", "superseded");
+    assert.deepEqual([superseded.summary.flakedJobs, superseded.summary.repeats], [0, 1]);
   }));
 
 test("a log is read without the escape-sequence flag when gh does not know it", async () => {
