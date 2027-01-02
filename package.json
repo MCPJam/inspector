@@ -108,11 +108,14 @@
     "@google/design.md": {
       "zod": "^4.6.6"
     },
+    "e2b": {
+      "glob": "^15.0.14"
+    },
     "@sentry/bundler-plugins": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.14"
     },
     "@joshwooding/vite-plugin-react-docgen-typescript": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.14"
     },
     "minimatch@^9.0.0": "^11.0.8",
     "minimatch@^10.0.0": "^11.0.8",
