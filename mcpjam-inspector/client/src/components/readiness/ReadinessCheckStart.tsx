@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FileText, LoaderCircle, Search } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorCard } from "@/components/ui/error-card";
 
@@ -8,43 +8,32 @@ function ClientExample({ claude }: { claude?: boolean }) {
   return (
     <article
       aria-label={`${name} example`}
-      className={`w-full rounded-xl border bg-card text-card-foreground lg:w-11/12 ${claude ? "lg:-rotate-2" : "lg:ml-auto lg:rotate-2"}`}
+      className={`relative w-full rounded-2xl border bg-background p-4 text-sm shadow-[0_6px_0_var(--muted)] md:w-[87%] ${claude ? "-rotate-3" : "ml-auto rotate-3"}`}
     >
-      <header className="flex items-center gap-2 border-b px-4 py-2.5 text-sm font-medium">
-        <img
-          src={claude ? "/claude_logo.png" : "/openai_logo.png"}
-          alt=""
-          className="size-4"
-        />
+      <header className="flex items-center justify-between border-b pb-3 font-semibold">
+        <span className="grid size-7 place-items-center rounded-lg border bg-muted">
+          <img src={claude ? "/claude_logo.png" : "/openai_logo.png"} alt="" className="size-4" />
+        </span>
         {name}
       </header>
-      <div className="space-y-3 p-4 text-sm">
-        <p className="ml-auto w-fit rounded-lg bg-muted px-3 py-1.5">
-          How do I undo the last deploy?
+      <p className="my-4 ml-auto w-fit rounded-lg bg-muted px-3 py-2">
+        {claude ? "Where is the incident response playbook?" : "Who owns the on-call handoff?"}
+      </p>
+      <p className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Check aria-hidden className="size-3.5" />
+        {claude ? "Searched Acme Docs" : "Used Acme Docs"}
+      </p>
+      {claude ? (
+        <p>
+          Start with <strong>Incident response → Triage</strong>. It lists the on-call roles and the
+          first steps for a new incident.
         </p>
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Search aria-hidden="true" className="size-3.5" />
-          {claude ? "Used Docs connector" : "Searched deployment docs"}
+      ) : (
+        <p>
+          <strong>The outgoing incident lead.</strong> They update the incident channel and confirm who
+          is taking over.
         </p>
-        {claude ? (
-          <p className="font-serif text-base">
-            Open <strong>Deployments → Production</strong>, select the last
-            healthy release, and choose <strong>Roll back</strong>.
-          </p>
-        ) : (
-          <div>
-            <p className="font-medium">Roll back to the last healthy release</p>
-            <ol className="ml-5 list-decimal">
-              <li>Open Deployments → Production.</li>
-              <li>Select the last healthy release and choose Roll back.</li>
-            </ol>
-          </div>
-        )}
-        <p className="flex w-fit items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground">
-          <FileText aria-hidden="true" className="size-3.5" />
-          Deployment rollback guide
-        </p>
-      </div>
+      )}
     </article>
   );
 }
@@ -57,25 +46,24 @@ export function ReadinessCheckStart({
   children?: ReactNode;
 }) {
   return (
-    <section className="grid min-h-full items-center gap-8 px-5 py-10 sm:px-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-16 lg:px-12">
-      <div className="w-full max-w-md space-y-5">
-        <h1 className="max-w-[18ch] text-pretty text-4xl font-semibold tracking-tight xl:text-5xl">
-          Bring your server to Claude and ChatGPT
+    <section className="grid min-h-full items-center gap-9 px-5 py-12 sm:px-10 @[50rem]:grid-cols-2 @[60rem]:gap-16 lg:px-12">
+      <div className="min-w-0 space-y-5">
+        <h1 className="max-w-[13ch] text-[clamp(2.35rem,5.2cqw,3.875rem)] font-bold leading-[1.02] tracking-[-0.06em]">
+          Bring your MCP server to Claude and ChatGPT
         </h1>
         <p className="max-w-[42ch] text-muted-foreground">
-          You’ve built the server. See what’s ready and what to fix before you
-          submit.
+          Check what your server needs before you submit it to a directory.
         </p>
         <div className="space-y-3">
           {selection}
           {children}
         </div>
       </div>
-      <figure className="mx-auto grid w-full max-w-xl gap-3 lg:gap-1">
+      <figure className="isolate mx-auto w-full max-w-xl px-3 py-5">
         <ClientExample claude />
         <ClientExample />
-        <figcaption className="pt-2 text-xs text-muted-foreground">
-          Simulated conversations
+        <figcaption className="pt-6 text-center text-xs text-muted-foreground">
+          Example conversations using the same MCP server
         </figcaption>
       </figure>
     </section>
@@ -117,9 +105,7 @@ export function ReadinessRunNotice({
       )}
       {!running && failure && <ErrorCard error={failure} />}
       {unavailable && (
-        <p className="text-sm text-muted-foreground">
-          Choose a saved remote server to run checks.
-        </p>
+        <p className="text-sm text-muted-foreground">Choose a saved remote server to run checks.</p>
       )}
       {cancelled && !running && (
         <p role="status" className="text-sm text-muted-foreground">

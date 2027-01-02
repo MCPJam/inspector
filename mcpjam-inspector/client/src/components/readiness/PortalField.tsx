@@ -34,6 +34,8 @@ const INPUT =
 const LABELLED = ["text", "textarea", "select", "secret"];
 
 export interface PortalFieldProps {
+  compact?: boolean;
+  saved?: boolean;
   field: DirectoryFlowField;
   value: DirectoryAnswerValue | undefined;
   /** The portal's error line, shown once its step is marked. */
@@ -378,7 +380,7 @@ export function PortalField(props: PortalFieldProps) {
   // The review page alone asks for these, so the form shows no mark.
   const required = field.required && field.requiredOn !== "review";
   return (
-    <div className="space-y-2">
+    <div className={props.compact ? "space-y-1.5 [&_input]:border-border [&_input]:bg-background [&_textarea]:border-border [&_textarea]:bg-background" : "space-y-2"}>
       {field.control === "checkbox" ? null : (
         <label
           id={`${id}-label`}
@@ -390,6 +392,7 @@ export function PortalField(props: PortalFieldProps) {
         >
           {label ?? field.label}
           {required && !label ? REQUIRED : null}
+          {props.saved && <span aria-hidden className="ml-2 text-xs font-normal text-muted-foreground">Saved</span>}
         </label>
       )}
       <Control
@@ -403,7 +406,7 @@ export function PortalField(props: PortalFieldProps) {
           Error: {issue.message}
         </p>
       ) : null}
-      {field.maxLength !== undefined ? (
+      {field.maxLength !== undefined && (!props.compact || over) ? (
         <p
           className={cn(
             "text-sm tabular-nums",
@@ -413,7 +416,7 @@ export function PortalField(props: PortalFieldProps) {
           {length} / {field.maxLength} characters
         </p>
       ) : null}
-      {field.helper ? (
+      {field.helper && !props.compact ? (
         <p className="text-sm text-muted-foreground">{field.helper}</p>
       ) : null}
       {mark}

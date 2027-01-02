@@ -18,6 +18,7 @@ import {
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@mcpjam/design-system/select";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import type { SubmissionEventBody } from "@/lib/apis/directory-submissions-api";
 import { sentenceOf } from "./error-sentence";
@@ -39,24 +40,38 @@ const newKey = () => `ui-status-${crypto.randomUUID()}`;
 const given = (value: string) => (value.trim() ? value : undefined);
 
 function Choice<T extends string>(props: {
+  compact?: boolean;
   label: string;
   value: T;
   options: ReadonlyArray<readonly [T, string]>;
   onChange: (value: T) => void;
 }) {
   const id = useId();
+  function select(next: string) {
+    const option = props.options.find(([value]) => value === next);
+    if (option) props.onChange(option[0]);
+  }
   return (
     <div className="space-y-2">
       <p id={id} className="text-sm font-medium">
         {props.label}
       </p>
+      {props.compact ? (
+        <Select value={props.value} onValueChange={select}>
+          <SelectTrigger aria-labelledby={id} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {props.options.map(([value, text]) => (
+              <SelectItem key={value} value={value}>{text}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
       <RadioGroup
         aria-labelledby={id}
         value={props.value}
-        onValueChange={(next) => {
-          const option = props.options.find(([value]) => value === next);
-          if (option) props.onChange(option[0]);
-        }}
+        onValueChange={select}
         className="gap-2"
       >
         {props.options.map(([value, text]) => (
@@ -65,7 +80,7 @@ function Choice<T extends string>(props: {
             {text}
           </label>
         ))}
-      </RadioGroup>
+      </RadioGroup>)}
     </div>
   );
 }
@@ -79,7 +94,7 @@ function TextField(props: {
 }) {
   const id = useId();
   return (
-    <div className="space-y-1.5">
+    <div className={props.long ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}>
       <Label htmlFor={id}>{props.label}</Label>
       {props.long ? (
         <Textarea
@@ -104,12 +119,14 @@ function TextField(props: {
 export function RecordStatusDialog({
   directory,
   first,
+  inline = false,
   onRecord,
   onClose,
 }: {
   directory: string;
   /** "Mark as submitted": the first status, with the receipt's details. */
   first: boolean;
+  inline?: boolean;
   onRecord: (bodies: SubmissionEventBody[]) => Promise<void>;
   onClose: () => void;
 }) {
@@ -173,42 +190,7 @@ export function RecordStatusDialog({
     }
   };
 
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <form onSubmit={(event) => void submit(event)} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>
-              {first ? "Mark as submitted" : "Record a new status"}
-            </DialogTitle>
-            <DialogDescription>
-              {first
-                ? `Record it once you have submitted in the ${directory} portal. MCPJam does not submit for you.`
-                : `Record what happened in the ${directory} portal. MCPJam never changes a status by itself.`}
-            </DialogDescription>
-          </DialogHeader>
-          {first ? null : (
-            <Choice
-              label="Status"
-              value={state}
-              options={STATES.map((value) => [value, STATUS_LABELS[value]])}
-              onChange={edited(setState)}
-            />
-          )}
-          <Choice
-            label="How do you know?"
-            value={source}
-            options={[
-              ["observed", `I saw it in the ${directory} portal`],
-              ["reported", `${directory} or someone else told me`],
-            ]}
-            onChange={edited(setSource)}
-          />
+  const details = (<>
           {receipt ? (
             <TextField
               label="Confirmation reference"
@@ -234,6 +216,42 @@ export function RecordStatusDialog({
             value={text.link}
             onChange={field("link")}
           />
+  </>);
+  const form = (
+        <form onSubmit={(event) => void submit(event)} className={inline ? "grid items-start gap-4 sm:grid-cols-2" : "space-y-4"}>
+          {!inline && <DialogHeader>
+            <DialogTitle>
+              {first ? "Mark as submitted" : "Record a new status"}
+            </DialogTitle>
+            <DialogDescription>
+              {first
+                ? `Record it once you have submitted in the ${directory} portal. MCPJam does not submit for you.`
+                : `Record what happened in the ${directory} portal. MCPJam never changes a status by itself.`}
+            </DialogDescription>
+          </DialogHeader>}
+          {first ? null : (
+            <Choice compact={inline}
+              label="Status"
+              value={state}
+              options={STATES.map((value) => [value, STATUS_LABELS[value]])}
+              onChange={edited(setState)}
+            />
+          )}
+          <Choice compact={inline}
+            label="How do you know?"
+            value={source}
+            options={[
+              ["observed", `I saw it in the ${directory} portal`],
+              ["reported", `${directory} or someone else told me`],
+            ]}
+            onChange={edited(setSource)}
+          />
+          {inline ? (
+            <details className="sm:col-span-2">
+              <summary className="cursor-pointer text-sm">Portal details and link (optional)</summary>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">{details}</div>
+            </details>
+          ) : details}
           {changes ? (
             <>
               <TextField
@@ -243,7 +261,7 @@ export function RecordStatusDialog({
                 value={text.said}
                 onChange={field("said")}
               />
-              <Choice
+              <Choice compact={inline}
                 label="How it reached you"
                 value={via}
                 options={VIAS}
@@ -263,7 +281,11 @@ export function RecordStatusDialog({
               {error}
             </p>
           ) : null}
-          <DialogFooter>
+          {inline ? (
+            <Button className="justify-self-start sm:col-span-2" type="submit" disabled={busy || (changes && !given(text.said))}>
+              {busy ? "Saving…" : "Save status"}
+            </Button>
+          ) : <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
@@ -273,8 +295,19 @@ export function RecordStatusDialog({
             >
               {first ? "Mark as submitted" : "Record status"}
             </Button>
-          </DialogFooter>
+          </DialogFooter>}
         </form>
+  );
+  if (inline) return form;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        {form}
       </DialogContent>
     </Dialog>
   );

@@ -1,7 +1,7 @@
 import { Dialog, DialogContent, DialogTitle } from "@mcpjam/design-system/dialog";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { generatePublishingDraft, publishingHttpsUrl, type DirectoryFlow } from "@mcpjam/sdk/browser";
+import { generatePublishingDraft, type DirectoryFlow } from "@mcpjam/sdk/browser";
 import { AddPluginModal } from "@/components/plugins/AddPluginModal";
 import type { DirectorySubmissionSession } from "@/hooks/use-directory-submission";
 import type { SubmissionScope } from "@/lib/apis/directory-submissions-api";
@@ -16,35 +16,10 @@ import {
   useSubmissionPack,
 } from "./SubmissionMaterials";
 
-export type Phase = "Check server" | "Prepare" | "Submit & track";
-
-export function PhaseNav({
-  phase,
-  go,
-  disabled,
-}: {
-  phase: Phase;
-  go: (phase: Phase) => void;
-  disabled: boolean;
-}) {
-  const phases: Phase[] = ["Check server", "Prepare", "Submit & track"];
-  return (
-    <ol aria-label="Submission phases" className="flex flex-wrap gap-2 border-b py-3">
-      {phases.map((name, index) => (
-        <li key={name} aria-current={name === phase ? "step" : undefined}>
-          <Button
-            size="sm"
-            variant={name === phase ? "secondary" : "ghost"}
-            disabled={disabled}
-            onClick={() => go(name)}
-          >
-            {index + 1}. {name}
-          </Button>
-        </li>
-      ))}
-    </ol>
-  );
-}
+import { BookOpen, Check, WandSparkles } from "lucide-react";
+import { cn } from "@mcpjam/design-system/cn";
+import { ReadinessCheckStatus } from "./ReadinessCheckStatus";
+import type { Phase } from "./PhaseNav";
 
 function Suggest({
   scope,
@@ -84,7 +59,7 @@ function Suggest({
   if (!preview)
     return (
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void suggest()}>
-        {busy ? "Suggesting…" : "Suggest"}
+        <WandSparkles aria-hidden /> {busy ? "Suggesting…" : "Suggest"}
       </Button>
     );
   return (
@@ -112,20 +87,20 @@ export function Application({
   flow,
   session,
   scope,
-  status,
   go,
   name,
   url,
+  useSavedUrl,
   pluginsEnabled,
 }: {
   phase: Phase;
   flow: DirectoryFlow;
   session: DirectorySubmissionSession;
   scope: SubmissionScope;
-  status: ReactNode;
   go: (phase: Phase) => void;
   name: string;
   url?: string;
+  useSavedUrl: boolean;
   pluginsEnabled: boolean;
 }) {
   const [index, setIndex] = useState(0);
@@ -137,12 +112,36 @@ export function Application({
   // Older drafts may predate explicit URL selection. Use the saved endpoint
   // for the form and handoff without overwriting an existing answer.
   const serverKey = "connection.serverUrl";
-  const useSavedUrl = !chat && !session.values[serverKey] && url && publishingHttpsUrl(url);
-  const values = useSavedUrl ? { ...session.values, [serverKey]: url } : session.values;
-  const issues = useSavedUrl ? session.issues.filter(({ key }) => key !== serverKey) : session.issues;
+
+  const values = useSavedUrl && url ? { ...session.values, [serverKey]: url } : session.values;
+  const issues = useSavedUrl ? session.reviewIssues.filter(({ key }) => key !== serverKey) : session.reviewIssues;
   const step = flow.steps[index];
   const last = index === flow.steps.length - 1;
   const review = phase === "Submit & track";
+  const directory = chat ? "ChatGPT" : "Claude";
+  const marks = flow.steps.map((item, i) => {
+    if (i === flow.steps.length - 1) return "Summary";
+    if (item.id === "compliance" || item.id === "submit") return "Portal";
+    if (item.id === "upload" && !version) return "To do";
+    if (session.view?.steps[i]?.counts.blockers) return "Fix";
+    if (
+      item.fields.some(
+        (field) =>
+          portalInput(field) &&
+          (field.managedBy === "package"
+            ? field.required && !packageValue(pack.plugin, field.key)
+            : issues.some((issue) => issue.key === field.key)),
+      )
+    )
+      return "To do";
+    return "";
+  });
+  const open = marks.filter((mark) => mark === "Fix" || mark === "To do").length;
+  const [visited, setVisited] = useState(new Set<number>());
+  function jump(next: number) {
+    setVisited((previous) => new Set(previous).add(index));
+    setIndex(next);
+  }
   if (editingPack)
     return (
       <Dialog open>
@@ -164,21 +163,25 @@ export function Application({
     go("Prepare");
   }
   return (
-    <div className="mx-auto max-w-5xl space-y-6 py-5">
-      {review && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
-            Submit in the official portal, then record your status here.
+    <div className="space-y-5 py-5">
+      {review ? (
+        <ReadinessCheckStatus directory={directory} {...scope} />
+      ) : (
+        <div className="border-b pb-4">
+          <p className="font-semibold">
+            {open} {open === 1 ? "section" : "sections"} with open items
           </p>
-          <Button asChild>
-            <a target="_blank" rel="noreferrer" href={flow.submissionUrl}>
-              Open {chat ? "ChatGPT" : "Claude"} portal
-            </a>
-          </Button>
+          <p className="text-sm text-muted-foreground">
+            * Required ·{" "}
+            {session.error || session.conflict
+              ? "Check unsaved edits"
+              : session.saving
+                ? "Saving…"
+                : "Changes save automatically"}
+          </p>
         </div>
       )}
-      {review && status}
-      {chat && (
+      {chat && !review && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {version && (
             <span className="break-all">
@@ -217,7 +220,7 @@ export function Application({
           )}
         </div>
       )}
-      {(!chat || (pluginsEnabled && pack.plugin)) && (review || last) && (
+      {(!chat || (pluginsEnabled && pack.plugin)) && last && !review && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
           <Button
             variant="outline"
@@ -240,73 +243,143 @@ export function Application({
           onEdit={edit}
         />
       ) : (
-        <div className="grid items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
-          <nav aria-label="Portal steps" className="grid gap-1">
+        <div className="grid items-start gap-6 @[48rem]:grid-cols-[14rem_minmax(0,1fr)]">
+          <nav
+            aria-label="Portal steps"
+            className="grid gap-1 border-b pb-3 @[48rem]:border-r @[48rem]:border-b-0 @[48rem]:pr-4"
+          >
+            <h2 className="px-2 pb-2 text-sm font-medium">{directory} application</h2>
             {flow.steps.map((item, i) => (
               <Button
                 key={item.id}
                 variant={index === i ? "secondary" : "ghost"}
-                className="h-auto justify-start whitespace-normal text-left"
-                onClick={() => setIndex(i)}
+                className="h-auto justify-start gap-2 whitespace-normal px-2 py-2 text-left font-normal"
+                aria-label={i + 1 + ". " + item.title}
+                aria-current={index === i ? "step" : undefined}
+                onClick={() => jump(i)}
               >
-                {i + 1}. {item.title}
+                <span className="grid size-5 shrink-0 place-items-center rounded border bg-background text-xs">
+                  {i + 1}
+                </span>
+                {item.title}
+                {marks[i] ? (
+                  <span
+                    className={cn(
+                      "ml-auto shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium",
+                      marks[i] === "Fix"
+                        ? "border-destructive/40 bg-destructive/10"
+                        : marks[i] !== "Summary" && "border-warning/40 bg-warning/10",
+                    )}
+                  >
+                    {marks[i]}
+                  </span>
+                ) : (
+                  <Check aria-label="Complete" className="ml-auto text-success" />
+                )}
               </Button>
             ))}
           </nav>
-          <section key={step.id} className="min-w-0 space-y-5 rounded-xl border p-5">
-            <h2 className="text-lg font-semibold">{step.title}</h2>
-            <p className="text-sm text-muted-foreground">{step.intro}</p>
-            {step.fields.map((field) => {
-              if (/\.(identity|expected|fixtures)/.test(field.key)) return null;
-              if (!portalInput(field))
+          <section key={step.id} className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-2xl font-bold tracking-tight">{step.title}</h2>
+              <Button asChild variant="outline" size="sm">
+                <a href={flow.source.url} target="_blank" rel="noreferrer">
+                  <BookOpen aria-hidden />
+                  {directory} publishing guide
+                </a>
+              </Button>
+            </div>
+            {step.id !== "listing" && <p className="text-sm text-muted-foreground">{step.intro}</p>}
+            <div className="grid items-start gap-4 @[54rem]:grid-cols-2">
+              {step.fields.map((field) => {
+                if (/\.(identity|expected|fixtures)/.test(field.key)) return null;
+                if (!portalInput(field))
+                  return (
+                    <p key={field.key} className="text-sm">
+                      {field.label} · Complete separately in the portal
+                    </p>
+                  );
+                if (field.managedBy === "package")
+                  return (
+                    <div key={field.key} className="break-words text-sm">
+                      <p className="text-muted-foreground">{field.label} · ZIP draft</p>
+                      {packageValue(pack.plugin, field.key) || "Check your plugin ZIP"}
+                    </div>
+                  );
                 return (
-                  <p key={field.key} className="text-sm">
-                    {field.label} · Complete separately in the portal
-                  </p>
-                );
-              if (field.managedBy === "package")
-                return (
-                  <div key={field.key} className="break-words text-sm">
-                    <p className="text-muted-foreground">{field.label} · ZIP draft</p>
-                    {packageValue(pack.plugin, field.key) || "Check your plugin ZIP"}
+                  <div
+                    key={field.key}
+                    className={cn(
+                      "min-w-0 space-y-1.5",
+                      step.id !== "listing" || field.control === "textarea" ? "col-span-full" : "",
+                    )}
+                  >
+                    <PortalField
+                      field={field}
+                      value={values[field.key]}
+                      serverUrl={url}
+                      serverName={name}
+                      compact
+                      saved={
+                        session.view?.answers.some(answer => answer.key === field.key && answer.value === values[field.key]) &&
+                        !session.saving &&
+                        !session.error &&
+                        !session.conflict
+                      }
+                      issue={
+                        visited.has(index) || values[field.key]
+                          ? issues.find((issue) => issue.key === field.key)
+                          : undefined
+                      }
+                      onChange={(value) => session.setAnswer(field.key, value)}
+                    />
+                    {!chat && url && ["listing.name", "listing.description"].includes(field.key) && (
+                      <Suggest
+                        scope={scope}
+                        name={name}
+                        url={url}
+                        field={field.key}
+                        apply={(text) => session.setAnswer(field.key, text)}
+                      />
+                    )}
                   </div>
                 );
-              return (
-                <div key={field.key} className="space-y-2">
-                  <PortalField
-                    field={field}
-                    value={values[field.key]}
-                    serverUrl={url}
-                    serverName={name}
-                    issue={issues.find((issue) => issue.key === field.key)}
-                    onChange={(value) => session.setAnswer(field.key, value)}
-                  />
-                  {!chat && url && ["listing.name", "listing.description"].includes(field.key) && (
-                    <Suggest
-                      scope={scope}
-                      name={name}
-                      url={url}
-                      field={field.key}
-                      apply={(text) => session.setAnswer(field.key, text)}
-                    />
-                  )}
-                </div>
-              );
-            })}
+              })}
+            </div>
           </section>
         </div>
       )}
-      <footer className="flex flex-wrap justify-between gap-2 border-t pt-4">
+      {review && (
+        <section className="space-y-3 rounded-xl border p-5">
+          <h2 className="text-lg font-semibold">{directory} portal</h2>
+          <p className="text-sm text-muted-foreground">
+            {chat
+              ? "Upload the plugin ZIP, confirm policies and submit in ChatGPT."
+              : "Review your application, confirm compliance and submit in Claude."}
+          </p>
+          <Button asChild>
+            <a href={flow.submissionUrl} target="_blank" rel="noreferrer">
+              Open {directory} portal
+            </a>
+          </Button>
+        </section>
+      )}
+      <footer
+        className={cn(
+          "flex flex-wrap justify-between gap-2 border-t pt-3",
+          !review && !last && "@[48rem]:ml-[15.5rem]",
+        )}
+      >
         <Button
           variant="outline"
-          onClick={() => (review || index === 0 ? go("Check server") : setIndex(index - 1))}
+          onClick={() => (review || index === 0 ? go("Check server") : jump(index - 1))}
         >
           {review || index === 0 ? "Back to checks" : "Back"}
         </Button>
         {!review && (
           <Button
             disabled={session.pluginSaving}
-            onClick={() => (last ? go("Submit & track") : setIndex(index + 1))}
+            onClick={() => (last ? go("Submit & track") : jump(index + 1))}
           >
             {last ? "Continue to Submit & track" : "Continue"}
           </Button>
