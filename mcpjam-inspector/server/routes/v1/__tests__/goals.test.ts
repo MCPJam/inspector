@@ -746,6 +746,7 @@ describe("setupWrites config forwarding", () => {
           body: JSON.stringify({
             personaId: "persona_1",
             goal: "Test",
+            environmentIds: ["env_1"],
             iterations: 1,
             maxTurns: 6,
             setupWrites,
@@ -828,6 +829,7 @@ describe("the deprecated /journeys alias", () => {
         body: JSON.stringify({
           personaId: "persona_1",
           goal: "Test",
+          environmentIds: ["env_1"],
           maxTurns: 6,
           ...body,
         }),

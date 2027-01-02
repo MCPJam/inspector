@@ -45,6 +45,7 @@ const CONTEXT = { signal: new AbortController().signal };
 const CREATE = {
   goal: "Delete the note named Q3",
   persona: "persona-1",
+  environmentIds: ["env-1"],
   iterations: 1,
   maxTurns: 6,
 };

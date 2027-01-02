@@ -8,6 +8,11 @@
  * swarm run's or a swarm's goals. `iterations` and `environmentIds` apply to
  * every goal that does not set its own.
  */
+import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MIN_SWARM_ITERATIONS,
+} from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import type {
   GoalOverrides,
@@ -17,12 +22,14 @@ import type {
 
 /** The backend's bounds, repeated so a malformed request never reaches it. */
 const MAX_GOALS = 100;
-const MAX_ITERATIONS = 5;
-const MAX_ENVIRONMENTS = 10;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 
-const iterations = z.number().int().min(1).max(MAX_ITERATIONS);
-const environmentIds = z.array(z.string().min(1)).max(MAX_ENVIRONMENTS);
+const iterations = z
+  .number()
+  .int()
+  .min(MIN_SWARM_ITERATIONS)
+  .max(MAX_SWARM_ITERATIONS);
+const environmentIds = z.array(z.string().min(1)).max(MAX_SWARM_ENVIRONMENTS);
 
 /** The launch fields, for a route that adds its own (the web route's `projectId`). */
 export const swarmLaunchRequestFields = {

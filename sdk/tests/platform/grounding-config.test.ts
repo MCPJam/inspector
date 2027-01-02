@@ -18,6 +18,7 @@ describe("setupWrites operation schemas", () => {
         project: "p",
         persona: "a",
         goal: "g",
+        environmentIds: ["env-1"],
         ...config,
       });
       const swarm = createSwarmOperation.inputSchema.parse({

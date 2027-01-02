@@ -35,6 +35,13 @@ import {
   goalLineageUpdateInput,
   type GoalLineageFlags,
 } from "./goal-lineage-options.js";
+import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MAX_SWARM_MAX_TURNS,
+  MIN_SWARM_ITERATIONS,
+  MIN_SWARM_MAX_TURNS,
+} from "@mcpjam/sdk/contract";
 import { usageError } from "../lib/output.js";
 import {
   archiveGoalOperation,
@@ -75,8 +82,14 @@ import {
 } from "../lib/platform-command.js";
 
 /** Bounds mirrored from the operation schemas, so a typo fails locally. */
-const SESSIONS_BOUNDS = { min: 1, max: 100 };
-const TURNS_BOUNDS = { min: 1, max: 200 };
+const SESSIONS_BOUNDS = {
+  min: MIN_SWARM_ITERATIONS,
+  max: MAX_SWARM_ITERATIONS,
+};
+const TURNS_BOUNDS = {
+  min: MIN_SWARM_MAX_TURNS,
+  max: MAX_SWARM_MAX_TURNS,
+};
 const JOURNEY_COUNT_BOUNDS = { min: 1, max: 5 };
 const PERSONA_COUNT_BOUNDS = { min: 1, max: 12 };
 const PAGE_BOUNDS = { min: 1, max: 200 };
@@ -172,9 +185,9 @@ function addConfigOptions(command: Command, required: boolean): Command {
   const legacyIterations = "--sessions-per-target <n>";
   const turns = "--max-turns <n>";
   const iterationsHelp =
-    "Sessions run against EACH target. Total sessions = targets x this, and the total is what spends.";
+    `Sessions run against EACH target (${MIN_SWARM_ITERATIONS}-${MAX_SWARM_ITERATIONS}). Total sessions = targets x this, and the total is what spends.`;
   const legacyHelp = "Deprecated alias for --iterations.";
-  const turnsHelp = "Cap on assistant turns per session.";
+  const turnsHelp = `Cap on assistant turns per session (${MIN_SWARM_MAX_TURNS}-${MAX_SWARM_MAX_TURNS}).`;
   const withIterations = command
     .option(iterations, iterationsHelp)
     .option(legacyIterations, legacyHelp);
@@ -201,10 +214,29 @@ function iterationsOf(options: IterationOptions): number | undefined {
       "Use either --iterations or its deprecated --sessions-per-target alias, not both."
     );
   }
+  const flag =
+    options.iterations !== undefined ? "--iterations" : "--sessions-per-target";
   const raw = options.iterations ?? options.sessionsPerTarget;
   return raw === undefined
     ? undefined
-    : parseIntegerOption(raw, "--iterations", SESSIONS_BOUNDS);
+    : parseIntegerOption(raw, flag, SESSIONS_BOUNDS);
+}
+
+function validateEnvironmentFlag(
+  environments: string[] | undefined,
+  { required = false }: { required?: boolean } = {}
+): string[] | undefined {
+  if (required && (!environments || environments.length === 0)) {
+    throw usageError(
+      "Provide at least one --environment <id> or --compose-client with --compose-server."
+    );
+  }
+  if (environments && environments.length > MAX_SWARM_ENVIRONMENTS) {
+    throw usageError(
+      `--environment can be passed at most ${MAX_SWARM_ENVIRONMENTS} times`
+    );
+  }
+  return environments?.length ? environments : undefined;
 }
 
 /**
@@ -464,27 +496,31 @@ export function registerSwarmAuthoringCommands(
         maxTurns: string;
         idempotencyKey?: string;
       }
-    ) => ({
-      project: options.project,
-      goal: options.goal,
-      ...swarmComposeField(options),
-      persona: options.persona,
-      iterations: requiredIterationsOf(options),
-      maxTurns: parseRequiredIntegerOption(
-        options.maxTurns,
-        "--max-turns",
-        TURNS_BOUNDS
-      ),
-      ...(options.name !== undefined ? { name: options.name } : {}),
-      ...(options.swarm !== undefined ? { swarm: options.swarm } : {}),
-      ...(options.environment?.length
-        ? { environmentIds: options.environment }
-        : {}),
-      ...goalLineageCreateInput(options),
-      ...(options.idempotencyKey !== undefined
-        ? { idempotencyKey: options.idempotencyKey }
-        : {}),
-    })
+    ) => {
+      const compose = swarmComposeField(options);
+      const environmentIds = validateEnvironmentFlag(options.environment, {
+        required: compose.compose === undefined,
+      });
+      return {
+        project: options.project,
+        goal: options.goal,
+        ...compose,
+        persona: options.persona,
+        iterations: requiredIterationsOf(options),
+        maxTurns: parseRequiredIntegerOption(
+          options.maxTurns,
+          "--max-turns",
+          TURNS_BOUNDS
+        ),
+        ...(options.name !== undefined ? { name: options.name } : {}),
+        ...(options.swarm !== undefined ? { swarm: options.swarm } : {}),
+        ...(environmentIds ? { environmentIds } : {}),
+        ...goalLineageCreateInput(options),
+        ...(options.idempotencyKey !== undefined
+          ? { idempotencyKey: options.idempotencyKey }
+          : {}),
+      };
+    }
   );
 
   bindOperation(
@@ -505,7 +541,7 @@ export function registerSwarmAuthoringCommands(
           )
           .option(
             "--clear-environments",
-            "Drop the fan-out and return the goal to its host targets."
+            "Drop the fan-out and return a legacy host-based goal to its host targets."
           )
       ),
       false
@@ -528,10 +564,11 @@ export function registerSwarmAuthoringCommands(
         // Both would mean "set these, and also unset them". Failing here is
         // better than picking one, which would silently do half of what was
         // asked on a field that decides where the goal runs.
-        throw new Error(
+        throw usageError(
           "--clear-environments and --environment cannot be used together"
         );
       }
+      const environmentIds = validateEnvironmentFlag(options.environment);
       // One `config` object upstream, so the server rejects a one-sided edit.
       // Saying so here names both flags; the server's message names a nested
       // field the user never typed.
@@ -550,8 +587,8 @@ export function registerSwarmAuthoringCommands(
         ...goalLineageUpdateInput(options),
         ...(options.clearEnvironments
           ? { environmentIds: null }
-          : options.environment?.length
-          ? { environmentIds: options.environment }
+          : environmentIds
+          ? { environmentIds }
           : {}),
         ...(iterationsOf(options) !== undefined
           ? { iterations: iterationsOf(options)! }
@@ -818,25 +855,26 @@ export function registerSwarmAuthoringCommands(
         maxTurns: string;
         idempotencyKey?: string;
       }
-    ) => ({
-      project: options.project,
-      name: options.name,
-      iterations: requiredIterationsOf(options),
-      maxTurns: parseRequiredIntegerOption(
-        options.maxTurns,
-        "--max-turns",
-        TURNS_BOUNDS
-      ),
-      ...(options.description !== undefined
-        ? { description: options.description }
-        : {}),
-      ...(options.environment?.length
-        ? { environmentIds: options.environment }
-        : {}),
-      ...(options.idempotencyKey !== undefined
-        ? { idempotencyKey: options.idempotencyKey }
-        : {}),
-    })
+    ) => {
+      const environmentIds = validateEnvironmentFlag(options.environment);
+      return {
+        project: options.project,
+        name: options.name,
+        iterations: requiredIterationsOf(options),
+        maxTurns: parseRequiredIntegerOption(
+          options.maxTurns,
+          "--max-turns",
+          TURNS_BOUNDS
+        ),
+        ...(options.description !== undefined
+          ? { description: options.description }
+          : {}),
+        ...(environmentIds ? { environmentIds } : {}),
+        ...(options.idempotencyKey !== undefined
+          ? { idempotencyKey: options.idempotencyKey }
+          : {}),
+      };
+    }
   );
 
   bindOperation(
@@ -869,26 +907,40 @@ export function registerSwarmAuthoringCommands(
         sessionsPerTarget?: string;
         maxTurns?: string;
       }
-    ) => ({
-      project: options.project,
-      swarm: options.swarm,
-      ...(options.name !== undefined ? { name: options.name } : {}),
-      ...(options.description !== undefined
-        ? { description: options.description }
-        : {}),
-      ...(options.environment?.length
-        ? { environmentIds: options.environment }
-        : {}),
-      // Through the shared fold, like `goals update`: `addConfigOptions`
-      // registers BOTH flags on this command, so reading only the deprecated
-      // one would accept `--iterations` and silently change nothing.
-      ...(iterationsOf(options) !== undefined
-        ? { iterations: iterationsOf(options)! }
-        : {}),
-      ...(options.maxTurns !== undefined
-        ? { maxTurns: parseIntegerOption(options.maxTurns, "--max-turns") }
-        : {}),
-    })
+    ) => {
+      requireTogether(
+        {
+          flag: "--iterations",
+          value: options.iterations ?? options.sessionsPerTarget,
+        },
+        { flag: "--max-turns", value: options.maxTurns }
+      );
+      const environmentIds = validateEnvironmentFlag(options.environment);
+      return {
+        project: options.project,
+        swarm: options.swarm,
+        ...(options.name !== undefined ? { name: options.name } : {}),
+        ...(options.description !== undefined
+          ? { description: options.description }
+          : {}),
+        ...(environmentIds ? { environmentIds } : {}),
+        // Through the shared fold, like `goals update`: `addConfigOptions`
+        // registers BOTH flags on this command, so reading only the deprecated
+        // one would accept `--iterations` and silently change nothing.
+        ...(iterationsOf(options) !== undefined
+          ? { iterations: iterationsOf(options)! }
+          : {}),
+        ...(options.maxTurns !== undefined
+          ? {
+              maxTurns: parseIntegerOption(
+                options.maxTurns,
+                "--max-turns",
+                TURNS_BOUNDS
+              ),
+            }
+          : {}),
+      };
+    }
   );
 
   bindOperation(

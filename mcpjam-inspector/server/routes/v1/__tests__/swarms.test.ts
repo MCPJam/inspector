@@ -125,4 +125,92 @@ describe("swarm name length limits", () => {
     });
     expect(mutationMock).not.toHaveBeenCalled();
   });
+
+  it("enforces 1-5 iterations/sessionsPerTarget, 1-20 maxTurns, and 1-10 environmentIds", async () => {
+    const tenEnvs = Array.from({ length: 10 }, (_, i) => `env_${i + 1}`);
+    const elevenEnvs = [...tenEnvs, "env_11"];
+
+    expect(
+      (
+        await post({
+          name: "valid-swarm",
+          iterations: 5,
+          maxTurns: 20,
+          environmentIds: tenEnvs,
+        })
+      ).status,
+    ).toBe(201);
+
+    // Swarms with no default environments remain valid.
+    expect(
+      (
+        await post({
+          name: "no-default-envs",
+          iterations: 1,
+          maxTurns: 10,
+        })
+      ).status,
+    ).toBe(201);
+
+    for (const [body, expectedMessage] of [
+      [
+        { name: "s", iterations: 6, maxTurns: 20 },
+        "iterations: must be an integer between 1 and 5",
+      ],
+      [
+        { name: "s", sessionsPerTarget: 6, maxTurns: 20 },
+        "sessionsPerTarget: must be an integer between 1 and 5",
+      ],
+      [
+        { name: "s", iterations: 5, maxTurns: 21 },
+        "maxTurns: must be an integer between 1 and 20",
+      ],
+      [
+        { name: "s", iterations: 5, maxTurns: 20, environmentIds: elevenEnvs },
+        "environmentIds: must contain between 1 and 10 environment IDs",
+      ],
+    ] as const) {
+      mutationMock.mockClear();
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: expectedMessage,
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+    }
+
+    expect(
+      (await patch({ iterations: 5, maxTurns: 20, environmentIds: tenEnvs }))
+        .status,
+    ).toBe(200);
+
+    for (const [body, expectedMessage] of [
+      [
+        { iterations: 6, maxTurns: 20 },
+        "iterations: must be an integer between 1 and 5",
+      ],
+      [
+        { sessionsPerTarget: 6, maxTurns: 20 },
+        "sessionsPerTarget: must be an integer between 1 and 5",
+      ],
+      [
+        { iterations: 5, maxTurns: 21 },
+        "maxTurns: must be an integer between 1 and 20",
+      ],
+      [
+        { environmentIds: elevenEnvs },
+        "environmentIds: must contain between 1 and 10 environment IDs",
+      ],
+    ] as const) {
+      mutationMock.mockClear();
+      const res = await patch(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: expectedMessage,
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+    }
+  });
 });

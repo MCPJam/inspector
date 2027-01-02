@@ -3,6 +3,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MAX_SWARM_MAX_TURNS,
+  MIN_SWARM_ENVIRONMENTS,
+  MIN_SWARM_ITERATIONS,
+  MIN_SWARM_MAX_TURNS,
+} from "@mcpjam/sdk/contract";
+import {
   PLATFORM_FEATURE_KEYS,
   type PlatformFeatureKey,
 } from "@mcpjam/sdk/platform";
@@ -22,7 +30,10 @@ const spec = JSON.parse(
   ),
 ) as {
   security?: unknown[];
-  components?: { parameters?: Record<string, { name?: string; in?: string }> };
+  components?: {
+    parameters?: Record<string, { name?: string; in?: string }>;
+    schemas?: Record<string, { properties?: Record<string, unknown> }>;
+  };
   paths: Record<
     string,
     Record<
@@ -921,5 +932,46 @@ describe("openapi.json ↔ /api/v1 route parity", () => {
     }
 
     expect(problems.sort(), problems.sort().join("\n")).toEqual([]);
+  });
+
+  it("matches @mcpjam/sdk/contract swarm goal and swarm authoring limits", () => {
+    const schemas = spec.components?.schemas ?? {};
+    const arraySchemaOf = (prop: Record<string, unknown> | undefined) => {
+      if (!prop) return undefined;
+      if (prop.type === "array") return prop;
+      const oneOf = prop.oneOf as Array<Record<string, unknown>> | undefined;
+      return oneOf?.find((branch) => branch.type === "array");
+    };
+
+    for (const schemaName of [
+      "GoalCreateRequest",
+      "GoalUpdateRequest",
+      "SwarmCreateRequest",
+      "SwarmUpdateRequest",
+    ]) {
+      const props = schemas[schemaName]?.properties as
+        | Record<string, Record<string, unknown>>
+        | undefined;
+      expect(props, `Missing schema ${schemaName}`).toBeDefined();
+
+      expect(props!.iterations).toMatchObject({
+        minimum: MIN_SWARM_ITERATIONS,
+        maximum: MAX_SWARM_ITERATIONS,
+      });
+      if (props!.sessionsPerTarget) {
+        expect(props!.sessionsPerTarget).toMatchObject({
+          minimum: MIN_SWARM_ITERATIONS,
+          maximum: MAX_SWARM_ITERATIONS,
+        });
+      }
+      expect(props!.maxTurns).toMatchObject({
+        minimum: MIN_SWARM_MAX_TURNS,
+        maximum: MAX_SWARM_MAX_TURNS,
+      });
+      expect(arraySchemaOf(props!.environmentIds)).toMatchObject({
+        minItems: MIN_SWARM_ENVIRONMENTS,
+        maxItems: MAX_SWARM_ENVIRONMENTS,
+      });
+    }
   });
 });
